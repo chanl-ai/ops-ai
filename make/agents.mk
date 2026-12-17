@@ -15,10 +15,10 @@ agent-test-audit: db-up ## Test effectiveness on the changed lines (mutation sco
 # The walks' roles: dev.mk sets AS to admin for the api target, so an AS that came from a makefile means none was given.
 WALK_AS = $(if $(filter file,$(origin AS)),admin$(comma)member,$(AS))
 
-agent-ui-walk: ## Screenshots and findings per route, role and width on any console, printing only failing pages and one summary line: make agent-ui-walk ROUTES="/knowledge /tools" [AS=admin,member] [WIDTHS=1440,390] [STATES=1] [ORIGIN=<url>] [ROLES_ENV=<file>] [VERBOSE=1]
+agent-ui-walk: ## Screenshots and findings per route, role and width on any console, printing only failing pages and one summary line: make agent-ui-walk ROUTES="/knowledge /tools" [AS=admin,member] [WIDTHS=1440,390] [STATES=1] [ORIGIN=<url>] [ROLES_ENV=<file>] [VERBOSE=1] [LAYOUT=1: also touching sections, raw values and tab strips with no fade] [THEME=dark]
 	@[ -n "$(ROUTES)" ] || { echo "make agent-ui-walk: name the routes, e.g. ROUTES='/knowledge /tools'" >&2; exit 2; }
 	@$(if $(ORIGIN),:,bash $(STACK) head-fresh)
-	@node scripts/agents/ui_walk.mjs --routes $(ROUTES) --as $(WALK_AS) $(if $(WIDTHS),--widths $(WIDTHS)) $(if $(STATES),--states) $(if $(ORIGIN),--origin $(ORIGIN)) $(if $(ROLES_ENV),--roles-env $(ROLES_ENV)) $(if $(VERBOSE),--verbose) --out $(AGENT_OUT)/ui-walk
+	@node scripts/agents/ui_walk.mjs --routes $(ROUTES) --as $(WALK_AS) $(if $(WIDTHS),--widths $(WIDTHS)) $(if $(STATES),--states) $(if $(LAYOUT),--layout) $(if $(THEME),--theme $(THEME)) $(if $(ORIGIN),--origin $(ORIGIN)) $(if $(ROLES_ENV),--roles-env $(ROLES_ENV)) $(if $(VERBOSE),--verbose) --out $(AGENT_OUT)/ui-walk
 
 local-verify: ## Run the checks for this branch's diff locally (the box gate reads ci-ok or ci-local, not this): make local-verify [ROUTES="/knowledge /tools"] (ROUTES required for a console diff; walks 1440 and 390 wide)
 	@python3 scripts/local_verify.py run $(if $(BASE),--base $(BASE)) $(if $(ROUTES),--routes $(ROUTES))

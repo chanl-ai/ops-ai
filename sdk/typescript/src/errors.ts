@@ -161,3 +161,14 @@ export class MissingCredential extends Error {
     this.name = 'MissingCredential';
   }
 }
+
+/** More than one agent has the name, so none is picked. `matches` holds each one (its id and name); pass the id. */
+export class AmbiguousName extends Error {
+  constructor(
+    readonly agentName: string,
+    readonly matches: { id?: unknown; name?: unknown }[],
+  ) {
+    super(`${matches.length} agents are named "${agentName}": ${matches.map((m) => String(m.id)).join(', ')}. Pass the id of the one you mean.`);
+    this.name = 'AmbiguousName';
+  }
+}

@@ -2,7 +2,8 @@
 reads false counted as empty, so Confirm refuses it; "yes" or "checked" kept as words instead of true;
 a JSON Schema boolean imported as a two-option enum that a document type then cannot save as a boolean;
 a quote that only looks like a yes or a no ("Policy No.", "not checked") backing an invented value at full confidence;
-a required-if check fired by a box that reads unticked."""
+a required-if check fired by a box that reads unticked; a quote that holds both a yes word and a no word, or a negated
+true, backing a value at full confidence."""
 
 from __future__ import annotations
 
@@ -13,7 +14,12 @@ from ops_extract import rules
 from ops_extract.checks import score
 from ops_extract.shapes import Check, FieldDefinition, from_json_schema, shape_problems
 
-PAGES = {1: "Applicant\nConsent given: true\nSmoker: No\nPolicy No. 4471\nBox not checked"}
+PAGES = {
+    1: (
+        "Applicant\nConsent given: true\nSmoker: No\nPolicy No. 4471\nBox not checked\n"
+        "Yes, no changes\nChecked: no\nNot true"
+    )
+}
 CONSENT: FieldDefinition = {"key": "consent", "type": "boolean", "required": True}
 SMOKER: FieldDefinition = {"key": "smoker", "type": "boolean", "required": True}
 
@@ -68,3 +74,22 @@ def test_required_if_is_not_fired_by_an_unticked_box_and_a_false_answer_still_fi
     assert rules.apply(read(ordered=False, po_reference=None), [po]) == []
     assert rules.apply(read(ordered=True, po_reference=None), [po]) == [po]
     assert rules.apply(read(order_date="2026-10-17", signed=False), [signed]) == []
+
+
+def test_a_quote_with_a_yes_word_and_a_no_word_backs_neither_value_at_full_confidence() -> None:
+    """ "Yes, no changes" and "Checked: no" each say both meanings, so whichever value the model answers from them is a
+    guess, and a guess must not skip review. "Smoker: No" says one meaning and still backs false in full."""
+    full = [
+        (quote, value)
+        for quote in ("Yes, no changes", "Checked: no")
+        for value in (True, False)
+        if scored(SMOKER, {"value": value, "quote": quote, "page": 1})["confidence"] == 1.0
+    ]
+    assert full == []
+    assert scored(SMOKER, {"value": False, "quote": "Smoker: No", "page": 1})["confidence"] == 1.0
+
+
+def test_a_negated_true_does_not_back_true() -> None:
+    """Negation before a tick word already flips it ("Box not checked"); "Not true" says the opposite of true too."""
+    assert scored(CONSENT, {"value": True, "quote": "Not true", "page": 1})["confidence"] == 0.0
+    assert scored(CONSENT, {"value": True, "quote": "Consent given: true", "page": 1})["confidence"] == 1.0

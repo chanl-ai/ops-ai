@@ -22,7 +22,7 @@ import { platformOperations } from './generated/platform-operations.js';
 import type { operations as ToolsOps } from './generated/tools.js';
 import { toolsOperations } from './generated/tools-operations.js';
 import { type CallArgs, type Config, eachPage, type Operation, pageItems, result, type Service, Transport } from './transport.js';
-import { Agents, based } from './agents.js';
+import { type AgentHandle, agentHandle, Agents, based } from './agents.js';
 import { Chat } from './chat.js';
 import { savedOptions } from './profile.js';
 import { Templates } from './templates.js';
@@ -478,6 +478,11 @@ export class OpsAI {
   static anonymous(baseUrl: string, options: Omit<Partial<Config>, 'baseUrl' | 'apiKey' | 'accessToken' | 'session' | 'team'> = {}): OpsAI {
     // A fetch is what says the caller carries identity itself, so the constructor lets the client be made without a key.
     return new OpsAI({ ...options, baseUrl, fetch: options.fetch ?? ((input, init) => globalThis.fetch(input, init)) });
+  }
+
+  /** The agent as a handle: `await ops.agent(id)('question')` asks it and every later question goes to the same thread. */
+  agent(id: string): AgentHandle {
+    return agentHandle(this.agents, id);
   }
 
   /** A client acting as a person. A session carries the teams the person was in when it was made. */
