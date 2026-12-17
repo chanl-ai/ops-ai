@@ -38,7 +38,12 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if python3 scripts/quarantine.py check > q.txt; then cat q.txt; exit 0; fi
+          # The one place skip-list dates are enforced; pull request and queue runs check only the list's shape.
+          if python3 scripts/quarantine.py check --dates > q.txt; then
+            cat q.txt
+            sed -n 's/^quarantine: warning: /::warning title=quarantine date soon::/p' q.txt
+            exit 0
+          fi
           cat q.txt
           gh issue create --title "quarantine expired on develop, $(date -u +%F)" --label nightly --body-file q.txt \
             || gh issue create --title "quarantine expired on develop, $(date -u +%F)" --body-file q.txt
