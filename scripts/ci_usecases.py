@@ -2,6 +2,8 @@
 """Which use cases CI runs, and a run that honours the quarantine.
 
     ci_usecases.py pick [--base REF] [--head REF]        use case ids the changed files affect, one per line
+                                                         (REF: the commit the change starts from, which
+                                                         scripts/ci-own-base.sh prints in CI; `git merge-base` locally)
     ci_usecases.py all [--shard I/N]                     every runnable use case, or the Ith of N slices of them
     ci_usecases.py run [--shard I/N] [--slots N] [--out FILE] [--no-gate] [--quarantine-ref REF] [--base SHA] ID...
     ci_usecases.py needs-stack ID...                     exit 0 when one of them has a scratch() script, else 1
