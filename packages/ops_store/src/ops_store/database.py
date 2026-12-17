@@ -52,7 +52,7 @@ Database = AsyncEngine
 _CHECKED_IN = "ops_checked_in"
 # The start of each statement running on a connection, for the request timing.
 _STARTED = "ops_statement_started"
-# The request that a connection's open transaction belongs to, and when it began.
+# The request that a connection's open transaction belongs to, and the time it began.
 _TX = "ops_transaction"
 
 
