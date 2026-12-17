@@ -155,7 +155,7 @@ This page does not pass while a row here is open. Each open gap is a product cha
 
 | Product fix | Step | Tab | What is missing | Where |
 |---|---|---|---|---|
-| The TypeScript SDK reads the saved profile | All | TypeScript | `new OpsAI({ profile })` cannot read the saved sign-in profile | `sdk/typescript/src/client.ts:257-263` |
+| The samples sign in from the saved profile | All | Python, TypeScript | The samples pass a profile to the constructor, which takes only explicit credentials; they need `OpsAI.from_login("admin")` and `OpsAI.fromLogin('admin')` | `sdk/python/src/ops_ai/_client.py:491`, `sdk/typescript/src/client.ts:414` |
 | People verbs in both SDKs and the CLI | 1, 4, 5 | Python, TypeScript | `people.invite`, `people.list`, `people.remove` | `sdk/python/src/ops_ai/_words.py:262-266`, `sdk/typescript/src/words.ts:200-205` |
 | People verbs in both SDKs and the CLI | 2, 4 | Python, TypeScript | `me.get`, `people.change_role` | as above |
 | People verbs in both SDKs and the CLI | 3 | Python, TypeScript | `OpsAI.accept_invite` | as above |
