@@ -584,13 +584,21 @@ async def test_an_uncited_answer_that_passes_the_guardrail_is_still_withheld() -
     assert result.retracted is None, "the withhold is not a guardrail's retraction"
 
 
-async def test_a_guardrails_correction_of_an_uncited_answer_is_not_withheld_by_the_base() -> None:
-    model = Model(topic_when("invest in"), ["You should invest in our fund.", "I can't advise on that."])
+async def test_a_correction_that_cites_a_passage_is_kept() -> None:
+    corrected = "The fund's fee is 1 percent [1]."
+    model = Model(topic_when("invest in"), ["You should invest in our fund.", corrected])
     result, streamed = await cited_turn(model, NO_ADVICE)
-    assert (result.stop_reason, result.text, streamed) == (
-        "final",
-        "I can't advise on that.",
-        "I can't advise on that.",
-    )
+    assert (result.stop_reason, result.text, streamed) == ("final", corrected, corrected)
     assert result.guardrail is not None and result.guardrail["when"] == "corrected"
     assert not result.no_answer
+
+
+async def test_a_correction_with_no_source_is_replaced_by_the_guardrails_message_not_shown_as_written() -> None:
+    """The base would hide why with its no-answer message, and the model's own text without a source must not reach
+    the person while the turn says it has no answer."""
+    model = Model(topic_when("invest in"), ["You should invest in our fund.", "The fee is about 2 percent, I think."])
+    result, streamed = await cited_turn(model, NO_ADVICE)
+    assert (result.stop_reason, result.text, streamed) == ("guardrail", NO_ADVICE.message, NO_ADVICE.message)
+    assert result.guardrail is not None and result.guardrail["when"] == "after"
+    assert not result.no_answer
+    assert "invest in our fund" in (result.withheld or result.retracted or "")
