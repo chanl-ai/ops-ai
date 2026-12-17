@@ -77,3 +77,81 @@ def test_a_layer_script_another_layer_loads_lifts_the_loading_layers(tmp_path: P
     held = ci_usecases.without_own({"uc-957"}, ci_usecases.own_layers(paths, ["uc-957"], tmp_path), layers)
 
     assert held == {"uc-957:sdk"}
+
+
+def _registry(*rows: str) -> str:
+    return "| Id | Service | Title | Layers | Status |\n|---|---|---|---|---|\n" + "\n".join(rows) + "\n"
+
+
+def _entry(uc: str, expires: str = "2999-01-01") -> dict[str, str]:
+    return {"id": uc, "owner": "a", "expires": expires}
+
+
+def _diff_of_lists_and_rows(monkeypatch, tmp_path: Path, was: dict, now: dict, *, was_rows: str, now_rows: str) -> None:
+    """A pull request that changes only the quarantine list and the registry: the base holds `was`, the branch `now`."""
+    lists = {"base": was, "HEAD": now}
+    rows = {"base": was_rows, "HEAD": now_rows}
+    (tmp_path / "README.md").write_text(now_rows, encoding="utf-8")
+    monkeypatch.setattr(ci_usecases, "REGISTRY", tmp_path / "README.md")
+    monkeypatch.setattr(ci_usecases, "git_changed", lambda base, head: ["config/quarantine.json"])
+    monkeypatch.setattr(ci_usecases, "fork_point", lambda base, head: "base")
+    monkeypatch.setattr(ci_usecases, "quarantine_data", lambda ref: lists.get(ref, was))
+    monkeypatch.setattr(ci_usecases, "registry_text", lambda ref: rows[ref])
+
+
+def test_taking_a_use_case_off_the_quarantine_list_runs_it_without_the_hold(
+    monkeypatch, tmp_path: Path, capsys
+) -> None:
+    """Removing uc-950's entry picks it, and the base's list that still holds it does not hide a red result."""
+    row = "| uc-950 | kb-service | One | api, ui | passing |"
+    _diff_of_lists_and_rows(
+        monkeypatch,
+        tmp_path,
+        {"entries": [_entry("uc-950")]},
+        {"entries": []},
+        was_rows=_registry(row),
+        now_rows=_registry(row),
+    )
+
+    assert ci_usecases.main(["pick", "--base", "base", "--head", "HEAD"]) == 0
+    assert capsys.readouterr().out.split() == ["uc-950"]
+
+    ran: list[str] = []
+
+    def fake_run(item: str, timeout: int) -> tuple[str, int, float, float, Path]:
+        ran.append(item)
+        return item, 1, 0.0, 0.0, tmp_path / "log"  # still red, as a parked use case is
+
+    monkeypatch.setattr(ci_usecases.usecase_batch, "run", fake_run)
+    monkeypatch.setattr(ci_usecases.usecase_batch, "LOGS", tmp_path / "batch")
+    assert ci_usecases.main(["run", "--quarantine-ref", "base", "--base", "base", "uc-950"]) == 1
+    assert ran == ["uc-950"]
+
+
+def test_a_pull_request_that_parks_a_use_case_does_not_run_it(monkeypatch, tmp_path: Path, capsys) -> None:
+    """Adding an entry and marking uc-951's row failing park it, and moving the expiry of uc-953's entry keeps it
+    parked: nothing is picked."""
+    steady = "| uc-953 | kb-service | Three | api | passing |"
+    _diff_of_lists_and_rows(
+        monkeypatch,
+        tmp_path,
+        {"entries": [_entry("uc-953", "2998-01-01")]},
+        {"entries": [_entry("uc-951"), _entry("uc-953")]},
+        was_rows=_registry("| uc-951 | kb-service | Two | api | passing |", steady),
+        now_rows=_registry("| uc-951 | kb-service | Two | api | failing |", steady),
+    )
+
+    assert ci_usecases.main(["pick", "--base", "base", "--head", "HEAD"]) == 0
+    assert capsys.readouterr().out.split() == []
+
+
+def test_a_changed_registry_row_that_nothing_parks_runs_the_use_case(monkeypatch, tmp_path: Path, capsys) -> None:
+    """uc-950's row drops two layers it never built; no entry holds it, so its remaining layers run."""
+    was = "| uc-950 | kb-service | One | api, sdk, cli, ui | passing |"
+    now = "| uc-950 | kb-service | One | api, ui | passing |"
+    _diff_of_lists_and_rows(
+        monkeypatch, tmp_path, {"entries": []}, {"entries": []}, was_rows=_registry(was), now_rows=_registry(now)
+    )
+
+    assert ci_usecases.main(["pick", "--base", "base", "--head", "HEAD"]) == 0
+    assert capsys.readouterr().out.split() == ["uc-950"]

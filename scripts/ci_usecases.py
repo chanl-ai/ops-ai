@@ -171,9 +171,12 @@ def pick(paths: list[str], mapping: dict[str, Any], known: list[str]) -> list[st
     return [uc for uc in known if uc in chosen]
 
 
-# A script that reaches the shared stack: through scratch(), or by the default port of a service
-# (`os.environ.get('OPS_AGENTS_PORT', '8700')`), which only `make up` binds.
-SHARED_STACK = re.compile(r"\bscratch\(|OPS_[A-Z_]+_PORT['\"],\s*['\"]87\d{2}['\"]")
+# A script that reaches the shared stack: through scratch(), by the default port of a service
+# (`os.environ.get('OPS_AGENTS_PORT', '8700')`), by a literal address on those ports, or through the harness's local
+# address book (`addresses("local")`, which `service_url` reads); only `make up` binds them.
+SHARED_STACK = re.compile(
+    r"\bscratch\(|OPS_[A-Z_]+_PORT['\"],\s*['\"]87\d{2}['\"]|127\.0\.0\.1:87\d{2}|\baddresses\(['\"]local['\"]\)|\bservice_url\("
+)
 
 
 def needs_stack(ids: list[str], root: Path = ROOT) -> bool:
@@ -308,6 +311,75 @@ def quarantine_data(ref: str) -> dict[str, Any]:
     if shown.returncode != 0:
         raise SystemExit(f"ci_usecases: cannot read {QUARANTINE_FILE} from {ref}: {shown.stderr.strip()}")
     return json.loads(shown.stdout)
+
+
+def reopened(
+    was: dict[str, Any], now: dict[str, Any], was_registry: str, now_registry: str, *, known: list[str], today: dt.date
+) -> dict[str, set[str] | None]:
+    """The use cases a diff takes off the quarantine list, or whose registry row (layers or status) it changes while
+    no entry parks them, each with the layers it frees (None: every layer). A pull request that unparks a use case has
+    to show it passing, so these run like the diff's own use cases. An entry the diff adds or extends parks, and runs
+    nothing."""
+    held_was, held_now = quarantine.active(was, today), quarantine.active(now, today)
+    layers = layers_of(now_registry)
+    freed: dict[str, set[str] | None] = {}
+
+    def free(uc: str, got: set[str] | None) -> None:
+        if uc in freed and freed[uc] is None:
+            return
+        freed[uc] = None if got is None else (freed.get(uc) or set()) | got
+
+    for entry in held_was - held_now:
+        uc, _, layer = quarantine.norm(entry).partition(":")
+        still = {quarantine.norm(h).partition(":")[2] for h in held_now if quarantine.norm(h).partition(":")[0] == uc}
+        free(uc, {layer} if layer else set(layers.get(uc, [])) - still)
+    parked = {quarantine.norm(h).partition(":")[0] for h in held_now}
+    rows = {uc: (lay, status) for uc, lay, status in _rows(was_registry)}
+    for uc, lay, status in _rows(now_registry):
+        if rows.get(uc) != (lay, status) and uc not in parked:
+            free(uc, None)
+    return {uc: freed[quarantine.norm(uc)] for uc in known if quarantine.norm(uc) in freed}
+
+
+def _rows(registry: str) -> list[tuple[str, str, str]]:
+    """Each registry row as (normalised id, layers, status)."""
+    return [(quarantine.norm(m.group(1)), m.group(2), m.group(3)) for m in map(ROW.match, registry.splitlines()) if m]
+
+
+def merge_own(a: dict[str, set[str] | None], b: dict[str, set[str] | None]) -> dict[str, set[str] | None]:
+    """Two sets of touched layers joined: a use case touched as a whole (None) stays whole."""
+    out = dict(a)
+    for uc, layers in b.items():
+        whole = layers is None or (uc in out and out[uc] is None)
+        out[uc] = None if whole else (out.get(uc) or set()) | (layers or set())
+    return out
+
+
+def reopened_between(base: str, head: str, known: list[str]) -> dict[str, set[str] | None]:
+    """`reopened` for the lists and registries at where `head` left `base` and at `head`."""
+    fork = fork_point(base, head)
+    return reopened(
+        quarantine_data(fork),
+        quarantine_data(head),
+        registry_text(fork),
+        registry_text(head),
+        known=known,
+        today=dt.date.today(),
+    )
+
+
+def fork_point(base: str, head: str) -> str:
+    """Where `head` left `base`: a list entry or registry row `base` gained since is not the branch's own change."""
+    out = subprocess.run(["git", "merge-base", base, head], cwd=ROOT, capture_output=True, text=True, check=False)
+    return out.stdout.strip() or base
+
+
+def registry_text(ref: str) -> str:
+    """The registry as `ref` holds it, empty when that ref has none."""
+    shown = subprocess.run(
+        ["git", "show", f"{ref}:docs/usecases/README.md"], cwd=ROOT, capture_output=True, text=True, check=False
+    )
+    return shown.stdout if shown.returncode == 0 else ""
 
 
 def _quarantine_cases() -> list[bool]:
@@ -446,8 +518,9 @@ def self_test() -> int:
         ok.append(code == 0 and seen == [1] and len(json.loads(out.read_text())["results"]) == 2)
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / "none.json"
-        real_changed = globals()["git_changed"]
+        real_changed, real_reopened = globals()["git_changed"], globals()["reopened_between"]
         globals()["git_changed"] = lambda base, head: ["docs/x.md"]  # a diff that affects no use case
+        globals()["reopened_between"] = lambda base, head, known: {}  # nor unparks or re-rows one
         buf, err = io.StringIO(), io.StringIO()
         try:
             with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(err):
@@ -457,7 +530,7 @@ def self_test() -> int:
         except SystemExit as e:  # argparse refusing the empty list
             pick_code = run_code = int(e.code or 0)
         finally:
-            globals()["git_changed"] = real_changed
+            globals()["git_changed"], globals()["reopened_between"] = real_changed, real_reopened
         # An empty pick prints nothing: a blank line becomes the output " ", which is not empty to the workflow's `if`.
         ok.append(picked == "" and pick_code == 0 and run_code == 0)
         ok.append(out.exists() and json.loads(out.read_text())["results"] == [])
@@ -472,7 +545,13 @@ def self_test() -> int:
             "AGENTS = f\"http://127.0.0.1:{os.environ.get('OPS_AGENTS_PORT', '8700')}\"\n"
         )
         (scripts / "test-uc-12-api.py").write_text("MAIL = os.environ.get('OPS_MAILPIT_PORT', '8025')\n")
+        (scripts / "test-uc-13-sdk.py").write_text('urls = api_as.addresses("local")\n')
+        (scripts / "test-uc-14-api.py").write_text("r = httpx.get(f\"{service_url('platform')}/v1/me\")\n")
+        (scripts / "test-uc-15-ui.mjs").write_text("const agents = SHARED ? 'http://127.0.0.1:8700' : T.agents;\n")
         ok += [
+            needs_stack(["uc-13"], Path(tmp)),  # the local address book is the shared stack's ports
+            needs_stack(["uc-14"], Path(tmp)),  # so is a service url, which reads it
+            needs_stack(["uc-15"], Path(tmp)),  # and a literal address on the stack's ports
             not needs_stack(["uc-12"], Path(tmp)),  # Mailpit's port is not one of the stack's service ports
             needs_stack(["uc-11"], Path(tmp)),  # a service reached by its default port is the shared stack too
             needs_stack(["uc-7"], Path(tmp)),  # one layer holds scratch(): the stack is needed
@@ -522,7 +601,8 @@ def main(argv: list[str]) -> int:
     if args.cmd == "pick":
         paths = git_changed(args.base, args.head)
         chosen = pick(paths, affected_usecases.load_map(), known)
-        own = own_cases(paths, known)
+        own = list(merge_own(own_layers(paths, known), reopened_between(args.base, args.head, known)))
+        chosen = sorted(set(chosen) | set(own), key=_order)
         print(
             f"ci_usecases: {len(paths)} files changed, {len(chosen)} use cases, {len(own)} of them the diff's own",
             file=sys.stderr,
@@ -550,7 +630,7 @@ def main(argv: list[str]) -> int:
     held = quarantine.active(quarantine_data(args.quarantine_ref), dt.date.today())
     if args.base:
         layers = layers_of(REGISTRY.read_text(encoding="utf-8"))
-        own = own_layers(git_changed(args.base, "HEAD"), known)
+        own = merge_own(own_layers(git_changed(args.base, "HEAD"), known), reopened_between(args.base, "HEAD", known))
         held = without_own(held, own, layers)
         ids = by_layer(ids, held, own, layers)
     results = run_ids(ids, args.slots, args.timeout, held=held, out=args.out)
