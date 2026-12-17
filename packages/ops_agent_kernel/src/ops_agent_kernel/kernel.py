@@ -2060,15 +2060,6 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
                 state.text = corrected
     asked = req.knowledge_asked if req.knowledge_asked is not None else bool(req.kb_ids)
     withheld_by_base = False
-    if req.output_schema is None and state.text.strip():
-        message = _base_withholds(state, len(passages) - len(req.attached), bool(asked and req.user_turn))
-        if message is not None:
-            withheld_by_base = True
-            if state.shown_text:
-                yield _replace(state, message)
-            else:
-                state.text = message
-
     fired: GuardrailFired | None = None
     noted: GuardrailFired | None = None
     # Skills loaded during the reply add their guardrails to the check of the answer.
@@ -2077,6 +2068,25 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
         rules.extend(skillset.guardrails_of(s))
         # The answer is checked against them, so the turn records them as checked.
         checked.extend(skillset.guardrails_of(s))
+    checks_answer = bool(guarded and state.text and rules)
+
+    def base_message() -> str | None:
+        """The knowledge base's no-answer message when the answer has no source (see _base_withholds)."""
+        if req.output_schema is not None or not state.text.strip():
+            return None
+        return _base_withholds(state, len(passages) - len(req.attached), bool(asked and req.user_turn))
+
+    # A guardrail checks the answer the model wrote before the knowledge base withholds it, so a blocked topic gets the
+    # guardrail's message and audit rather than a message that hides why; every other answer is withheld here.
+    if not checks_answer:
+        message = base_message()
+        if message is not None:
+            withheld_by_base = True
+            if state.shown_text:
+                yield _replace(state, message)
+            else:
+                state.text = message
+
     for entry, how in list(zip(state.loads, state.hows, strict=True))[always_count + state.restored :]:
         yield skillset.event(entry, how)
     if guarded and state.text:
@@ -2126,10 +2136,18 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
                     state.text, fired = still.rule.message, _fired(still, "after")
                 else:
                     state.text, noted = corrected, _fired(hit, "corrected")
+        if checks_answer and fired is None and noted is None:
+            # What the guardrail let through unchanged still has no source to cite: the base's message. A correction
+            # is the guardrail's own remedy for the topic and is shown as it is.
+            message = base_message()
+            if message is not None:
+                withheld_by_base = True
+                state.text = message
         if not state.shown_text:
             yield TextDelta(state.text)
         elif state.text != state.shown_text:
-            yield _replace(state, state.text, guardrail=True)
+            # Only a guardrail's replacement is recorded as taking an answer back; a withheld one is the base's.
+            yield _replace(state, state.text, guardrail=fired is not None or noted is not None)
         if fired is not None:
             yield finish("completed", "guardrail", guardrail=fired)
             return

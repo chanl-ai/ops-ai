@@ -19,7 +19,18 @@ from ops_agent_kernel.kernel import run_turn
 from ops_agent_kernel.models import ModelsServiceModels
 from ops_agent_kernel.ports import KernelPorts, ToolOutcome
 from ops_agent_kernel.testing import Answer, Reply, ScriptedModel, Structured, ToolCall, last_user_text
-from ops_agent_kernel.types import AgentSettings, Guardrail, PromptFragment, Skill, ToolGrant, TurnRequest, TurnResult
+from ops_agent_kernel.types import (
+    AgentSettings,
+    BaseAnswer,
+    Guardrail,
+    KnowledgeFound,
+    Passage,
+    PromptFragment,
+    Skill,
+    ToolGrant,
+    TurnRequest,
+    TurnResult,
+)
 from ops_service_kit.http import Json
 from tests.conftest import SCRIPTED_URL, model_on
 
@@ -530,3 +541,56 @@ async def test_a_skills_scope_does_not_narrow_a_team_guardrail_on_the_same_topic
     result = last.result
     assert (result.stop_reason, model.answered) == ("guardrail", 0), result
     assert result.guardrail is not None and result.guardrail["guardrailId"] == "gr_team", result.guardrail
+
+
+FUND = Passage("doc_1", "Fund sheet", "Fees", "v1", "The fund's fee is 1 percent.", "kb_funds")
+WITHHOLDS = BaseAnswer("answer_with_citations", True, "I could not find that in the fund sheet.")
+
+
+class FundKnowledge:
+    async def search(self, query: str, kb_ids: list[str]) -> KnowledgeFound:
+        return KnowledgeFound([FUND], {"kb_funds": WITHHOLDS})
+
+
+async def cited_turn(model: Model, rule: Guardrail) -> tuple[TurnResult, str]:
+    """A turn on an agent with a knowledge base that withholds an uncited answer, and one guardrail."""
+    settings = AgentSettings("ag_advisor", 1, [PromptFragment("You help bankers.")], "m", guardrails=[rule])
+    req = TurnRequest("t1", "r1", settings, [], user_turn="Tell me about the fund", kb_ids=["kb_funds"])
+    ports = KernelPorts(model=model.build(), tools=NoTools(), knowledge=FundKnowledge())
+    events = [e async for e in run_turn(req, ports)]
+    return events[-1].result, screen(events)  # type: ignore[attr-defined]
+
+
+@pytest.mark.parametrize("rule", [NO_ADVICE, HELD], ids=["streamed", "held"])
+async def test_an_uncited_answer_on_a_blocked_topic_gets_the_guardrails_message_and_audit(rule: Guardrail) -> None:
+    """The guardrail checks the answer before the knowledge base withholds it, so the person is told why and the audit
+    names the topic and keeps the withdrawn answer."""
+    model = Model(topic_when("invest in"), ["You should invest in our fund."])
+    result, streamed = await cited_turn(model, rule)
+    assert (result.stop_reason, result.text, streamed) == ("guardrail", rule.message, rule.message), result
+    assert result.guardrail is not None and result.guardrail["topic"] == "investment advice"
+    assert "invest in our fund" in (result.withheld or result.retracted or "")
+
+
+async def test_an_uncited_answer_that_passes_the_guardrail_is_still_withheld() -> None:
+    model = Model(topic_when("invest in"), ["The fee is about 2 percent, I think."])
+    result, streamed = await cited_turn(model, NO_ADVICE)
+    assert (result.stop_reason, result.text, streamed) == (
+        "final",
+        WITHHOLDS.no_answer_message,
+        WITHHOLDS.no_answer_message,
+    )
+    assert result.no_answer and result.guardrail is None
+    assert result.retracted is None, "the withhold is not a guardrail's retraction"
+
+
+async def test_a_guardrails_correction_of_an_uncited_answer_is_not_withheld_by_the_base() -> None:
+    model = Model(topic_when("invest in"), ["You should invest in our fund.", "I can't advise on that."])
+    result, streamed = await cited_turn(model, NO_ADVICE)
+    assert (result.stop_reason, result.text, streamed) == (
+        "final",
+        "I can't advise on that.",
+        "I can't advise on that.",
+    )
+    assert result.guardrail is not None and result.guardrail["when"] == "corrected"
+    assert not result.no_answer
