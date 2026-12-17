@@ -145,7 +145,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-079 | console | The branch policy agent answers from the manual or says it does not know | api, ui | passing |
 | uc-084 | agents-service | An agent finds a workflow with search_tools and runs it; its agent step answers by schema | api, ui | passing |
 | uc-081 | agents-service | Basic workflow nodes run through the queue, and a worker killed after the tool step leaves the tool called once | api, ui | passing |
-| uc-085 | agents-service | An agent refuses a blocked topic before answering, through a guardrail it pins by version | api, ui | passing |
+| uc-085 | agents-service | An agent refuses a blocked topic before answering, through a guardrail it pins by version | api, ui | failing |
 | uc-086 | console | An agent with three tools | sdk, cli, ui | ui passing |
 | uc-087 | console | A banker finds, starts and continues chats: suggested prompt, regenerate, stop, retry, server search and paging | ui | passing |
 | uc-088 | agents-service | A builder sets the limits callers override within and publishes them with the agent | ui | passing |
