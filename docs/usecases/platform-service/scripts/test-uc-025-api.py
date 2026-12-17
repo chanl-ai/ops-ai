@@ -1,4 +1,4 @@
-"""uc-025 audit, api layer: docs/usecases/platform-service/audit-log.md."""
+"""uc-025 audit log, api layer: docs/usecases/platform-service/audit-log.md."""
 
 from __future__ import annotations
 
