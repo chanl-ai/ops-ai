@@ -1,4 +1,4 @@
-# Sample project base: 48 documents, 40 questions, today's score
+# Sample project base: 56 documents, 54 questions, today's score
 
 Status: current, 2026-12-05. Scripts in `services/kb-service/experiments/sample_base/`: `make_base.py` (the documents),
 `questions.json` (the fixed questions), `proof.py` (the score). Run with `make kb-proof` on a running stack.
@@ -15,9 +15,9 @@ glossary in Markdown, a service levels workbook (xlsx) and a kickoff deck (pptx)
 ## How a question is scored
 
 `make kb-proof` loads the base into a new knowledge base and asks each question on the query route (the Playground's
-route), whose answer is written by the answer model from the passages and cites them. The 40 questions are the product
-seat's checked set (`questions.json`): 10 each of a single fact, a table or list, a fact from two documents and a
-question the base cannot answer.
+route), whose answer is written by the answer model from the passages and cites them. The 54 questions are the product
+seat's checked set (`questions.json`): 23 single facts, 10 tables or lists, 10 facts from two documents and 11 questions
+the base cannot answer.
 
 | Count | Rule |
 |---|---|
