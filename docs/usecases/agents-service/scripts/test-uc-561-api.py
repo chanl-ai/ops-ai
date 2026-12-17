@@ -41,15 +41,23 @@ def listed(api: httpx.Client, headers: dict[str, str] = TEAM) -> list[str]:
     return [str(m["value"]) for m in every_page(api, MINE, headers=headers)]
 
 
+def keep(api: httpx.Client, memory: str, headers: dict[str, str] = TEAM) -> None:
+    """The person answers a suggestion under the reply with Keep."""
+    kept = api.post(f"{MINE}/{memory}/confirm", headers=headers)
+    check("Keep puts a suggestion in use", kept.status_code == 200, kept.text[:200])
+
+
 with agents() as api:
     first = thread(api, "ag_branch", TEAM)
     saved = remembered(say(api, first, "Hello there, I prefer short bullet points."))
     check(
-        "the reply says it remembered the preference, in use, as new",
+        "a preference they only mention is suggested, as new, and not yet listed",
         [(m.get("value"), m.get("status"), m.get("decision")) for m in saved]
-        == [("short bullet points", "active", "new")],
+        == [("short bullet points", "suggested", "new")] and listed(api) == [],
         saved,
     )
+    if saved:
+        keep(api, str(saved[0]["id"]))
     again = remembered(say(api, thread(api, "ag_dispute", TEAM), "As I said before, I prefer short bullet points."))
     check(
         "said again to another agent, it is confirmed, not saved twice",
@@ -70,18 +78,28 @@ with agents() as api:
     )
     check("and their memory there is empty", listed(api, OTHER) == [], listed(api, OTHER))
 
-    say(api, thread(api, "ag_branch", TEAM), "Noted for later: my timezone is Eastern.")
+    say(api, thread(api, "ag_branch", TEAM), "Remember that my timezone is Eastern.")
     moved = remembered(say(api, thread(api, "ag_branch", TEAM), "I moved, so my timezone is Pacific."))
-    check("a changed value replaces the old one", [m.get("decision") for m in moved] == ["replaces"], moved)
-    check("only the new value is listed", sorted(listed(api)) == ["Pacific", "short bullet points"], listed(api))
+    check(
+        "a changed value waits as a suggestion that replaces the old one",
+        [(m.get("status"), m.get("decision")) for m in moved] == [("suggested", "replaces")]
+        and sorted(listed(api)) == ["Eastern", "short bullet points"],
+        {"moved": moved, "listed": listed(api)},
+    )
+    if moved:
+        keep(api, str(moved[0]["id"]))
+    check("kept, only the new value is listed", sorted(listed(api)) == ["Pacific", "short bullet points"], listed(api))
     say(api, thread(api, "ag_branch", TEAM), "As before, my timezone is Pacific.")
     clash = remembered(say(api, thread(api, "ag_branch", TEAM), "Actually my timezone is Mountain."))
     check(
-        "changing a confirmed memory in their own words replaces it",
-        [(m.get("status"), m.get("decision")) for m in clash] == [("active", "replaces")],
-        clash,
+        "changing a confirmed memory in their own words is suggested, not replaced",
+        [(m.get("status"), m.get("decision")) for m in clash] == [("suggested", "replaces")]
+        and "Pacific" in listed(api),
+        {"clash": clash, "listed": listed(api)},
     )
-    check("and only the new value is listed", "Mountain" in listed(api) and "Pacific" not in listed(api), listed(api))
+    if clash:
+        keep(api, str(clash[0]["id"]))
+    check("and once kept only the new value is listed", "Mountain" in listed(api) and "Pacific" not in listed(api), listed(api))
 
     preference = str(saved[0]["id"]) if saved else "missing"
     check(
@@ -147,11 +165,15 @@ with agents() as api:
         )
     )
     check(
-        "14 changing it in chat replaces it, with no question left waiting",
+        "14 changing it in chat is suggested, and the saved one stays in use until they keep it",
         [(m.get("value"), m.get("status"), m.get("decision")) for m in switched]
-        == [("short bullet-point summaries", "active", "replaces")],
+        == [("short bullet-point summaries", "suggested", "replaces")]
+        and [m["value"] for m in every_page(api, MINE, headers=TEAM) if m["kind"] == "preference"]
+        == ["short numbered summaries"],
         switched,
     )
+    if switched:
+        keep(api, str(switched[0]["id"]))
     kept = [m["value"] for m in every_page(api, MINE, headers=TEAM) if m["kind"] == "preference"]
     check("14 only the new preference is listed", kept == ["short bullet-point summaries"], kept)
     summary = say(api, thread(api, "ag_branch", TEAM), "Give me a summary of my day.")
