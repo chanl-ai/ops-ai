@@ -78,6 +78,8 @@ def trace_of(
             stop = str(d.get("stopReason") or "") or None
             loop = cast(str | None, d.get("loop")) or loop
             version = cast(int | None, d.get("agentVersion")) or version
+            # A turn that reached its discovery cap may still answer (stop reason final); the step names the cap.
+            capped = d.get("discoveryCapReached")
             add(
                 "model",
                 str(d.get("model") or "model"),
@@ -85,6 +87,7 @@ def trace_of(
                 model=d.get("model"),
                 status=d.get("status"),
                 usage=_usage(d),
+                detail={"discoveryCapReached": capped} if capped is not None else None,
             )
     return RunTrace(
         run_id=run_id,

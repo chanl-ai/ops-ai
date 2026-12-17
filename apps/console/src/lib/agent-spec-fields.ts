@@ -172,5 +172,13 @@ export function specWithFields(spec: AgentSpec, fields: AgentPatch): AgentSpec {
   if (f.widgetPins !== undefined) widgets.pins = f.widgetPins.map((p) => defined({ id: p.widgetId, version: p.version || undefined }));
   if (f.widgets !== undefined) Object.assign(widgets, { compose: f.widgets.compose, perTurn: f.widgets.perTurn });
   if (f.widgetPins !== undefined || f.widgets !== undefined) out.widgets = defined(widgets);
+  if (f.toolUse !== undefined) {
+    // Rebuilt whole from the page: a merge over the spec would keep a value the person cleared. Unset values are left
+    // out, and the install's default the read carries beside them is never part of the draft.
+    const t = f.toolUse;
+    const tools = defined({ pinned: t.pinned.length ? t.pinned : undefined, discoveryCap: t.discoveryCap, knowledgeSearch: t.knowledgeSearch });
+    if (Object.keys(tools).length) out.tools = tools;
+    else delete out.tools;
+  }
   return out as unknown as AgentSpec;
 }
