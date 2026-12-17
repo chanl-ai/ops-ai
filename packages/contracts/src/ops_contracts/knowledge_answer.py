@@ -135,9 +135,25 @@ def withholds(shape: str, withhold_uncited: bool) -> bool:
     return withhold_uncited and shape != "chunks"
 
 
+# Longer than this, a question can carry an answer inside it; asking which account or client fits well within it.
+_ASK_MAX = 160
+
+
+def only_asks(text: str) -> bool:
+    """Whether every sentence of `text` is a short question with no figure in it. Such a reply states nothing, so it
+    has nothing to cite: an agent asking which account or client the person means is kept, and a claim followed by
+    "Anything else?", a list of facts above a question, or a figure phrased as a question ("Did you know a wire costs
+    30.00?") is not."""
+    lines = [line for line in text.splitlines() if line.strip()]
+    sentences = [s.rstrip("*_ ") for line in lines for s in _sentences(line)]
+    return bool(sentences) and all(
+        s.endswith("?") and len(s) <= _ASK_MAX and not re.search(r"\d", s) for s in sentences
+    )
+
+
 def withheld(text: str, *, shape: str, withhold_uncited: bool, no_answer_message: str) -> str | None:
     """The base's no-answer message, said instead of `text` when the base withholds an uncited answer and `text` cites
-    no passage; None keeps `text`."""
-    if not withholds(shape, withhold_uncited) or not no_answer_message or cited_numbers(text):
+    no passage and is not only a question back to the person; None keeps `text`."""
+    if not withholds(shape, withhold_uncited) or not no_answer_message or cited_numbers(text) or only_asks(text):
         return None
     return no_answer_message

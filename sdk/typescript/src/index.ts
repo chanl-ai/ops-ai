@@ -1,12 +1,12 @@
 /** The Ops AI SDK for TypeScript; docs: https://opsai.chanl.ai/docs/sdk/typescript */
 export { type ArgsOf, type DataOf, NOUNS, OpsAI, Raw, Resource, TERMINAL, type WaitedRun } from './client.js';
-export { type AgentSpec, Agents } from './agents.js';
+export { type AgentHandle, type AgentSpec, Agents, Reply } from './agents.js';
 export { actionBody, Chat, connectCard } from './chat.js';
 export { type Frame, type HandoffFrame, type ModeFrame, type PlanFrame, readFrame, readFrames, type UnknownFrame } from './frames.js';
 export { Templates } from './templates.js';
 export { Schedules, Workflows, WorkflowCheck } from './workflows.js';
 export {
-  BadRequest, codeOf, Conflict, type ErrorKind, EvalGateFailed, Forbidden, NotFound, OpsError, PublishBlocked, type PublishProblem, RateLimited, type RunFailure, RunFailed, ServerError, StaleBase,
+  AmbiguousName, BadRequest, codeOf, Conflict, type ErrorKind, EvalGateFailed, Forbidden, NotFound, OpsError, PublishBlocked, type PublishProblem, RateLimited, type RunFailure, RunFailed, ServerError, StaleBase,
   Unauthorized,
 } from './errors.js';
 export type { Config, Service, ServerEvent } from './transport.js';
