@@ -50,6 +50,10 @@ reads it: the Accounts tab, Connectors › Mine, the chat picker, the step and a
 (`sdk/python/src/ops_ai/_cli/apps.py:35`). `pointsAt` is the same list without who signed in
 (`services/tools-service/src/ops_tools/apps.py:463`, `:1942`).
 
+An app card also carries `accountName`, the name the team gave the account when it is not the app's own title (none
+otherwise). The agent tools picker leads each card with it and puts the app's name under it, so two Salesforce orgs
+read as "Harbor Pine Salesforce" and another, not as two Salesforces (`GET /v1/agents/{id}/tool-apps`).
+
 | Source, in order | Example |
 |---|---|
 | The settings the plugin's `connection.identity` names (at most three, none secret; `validate.py:360-370`) | Salesforce: `instance_url` |

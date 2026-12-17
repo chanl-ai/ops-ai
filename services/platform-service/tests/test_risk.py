@@ -17,6 +17,7 @@ ROUTES = (
     "/v1/risk/assessments/asm_atlas_cra/draft",
     # The New project picker: the gate runs before the sample check, so it refuses as the reads do.
     "/v1/risk/subject-options",
+    "/v1/risk/owner-options",
     "/v1/risk/business-lines",
 )
 

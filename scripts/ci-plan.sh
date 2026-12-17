@@ -104,8 +104,9 @@ echo "packages=$(json ${packages[@]+"${packages[@]}"})"
 # make verify runs the console and docs gates whatever changed, so a full plan does too.
 if [ "$full" = true ]; then echo "console=true"; echo "docs=true"; else
   # The console builds on the generated SDK, so an SDK change runs it too; the use-case runner is TypeScript every UI
-  # use case imports, so the console job type-checks it.
-  echo "console=$(flag '^(apps/|sdk/|packages/usecase-runner/)')"
+  # use case imports, so the console job type-checks it; the masker's token list is read from its source by the console's
+  # masked-values test, which fails there when a token has no word.
+  echo "console=$(flag '^(apps/|sdk/|packages/usecase-runner/|packages/ops_pii/)')"
   echo "docs=$(flag '(\.md$|^docs/)')"
 fi
 # The script tests read ci.yml (test_ci_plan.py), so a workflow change runs them too; they also hold the parity and

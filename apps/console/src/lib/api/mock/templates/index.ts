@@ -61,7 +61,7 @@ export function templateDeps(s: {
       const slug = fields.name.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
       if (s.agents.some((a) => a.slug === slug)) throw new ApiError(`An agent with the handle ${slug} already exists.`, 409);
       const now = new Date().toISOString();
-      const a: AgentRecord = { id: id('ag'), slug, ...fields, paused: false, version: 1, updatedAt: now, tasks24h: 0, autoResolvedRate: 0, workflowIds: [] };
+      const a: AgentRecord = { id: id('ag'), slug, ...fields, allTeamKnowledgeBases: false, paused: false, version: 1, updatedAt: now, tasks24h: 0, autoResolvedRate: 0, workflowIds: [] };
       s.agents.unshift(a);
       for (const t of s.tools) if (fields.toolIds.includes(t.id)) t.grantedAgentIds = [...new Set([...t.grantedAgentIds, a.id])];
       s.versions[a.id] = [{ version: 1, publishedAt: now, publishedBy: s.me, note, changes: [note], current: true }];

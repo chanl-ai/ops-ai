@@ -93,6 +93,28 @@ with scratch() as run, client("platform", "admin") as admin, client("kb", "admin
     member_reads = {what: member.get(path).status_code for what, path in reads.items()}
     check("10 a builder is refused each of them (403)", set(member_reads.values()) == {403}, member_reads)
 
+    found = admin.get("/v1/risk/owner-options", params={"search": "j.richardson"})
+    james = next(iter(data(found).get("data", [])), {}).get("id") if found.status_code == 200 else None
+    owned_body = {"id": new_id("rp_", 12), "name": run.name("fraud-alerts-model"), "kind": "model", "usesAi": True, "ownerUserId": james}
+    owned = admin.post("/v1/risk/projects", json=owned_body)
+    check(
+        "11 the admin finds James among the owner options and makes him the owner of a new project (201)",
+        bool(james) and owned.status_code == 201 and data(owned).get("ownerUserId") == james,
+        {"options": found.status_code, "create": owned.text[:300]},
+    )
+    still_out = member.get(f"/v1/risk/projects/{owned_body['id']}/hub")
+    check("12 owning it gives James no access: he is still refused the project page (403)", still_out.status_code == 403, still_out.text[:200])
+    stranger = admin.post(
+        "/v1/risk/projects",
+        json={"id": new_id("rp_", 12), "name": run.name("no-such-owner"), "kind": "model", "usesAi": True, "ownerUserId": "usr_not_in_team"},
+    )
+    serr = stranger.json().get("error", {}) if stranger.status_code == 400 else {}
+    check(
+        "13 an owner who is not in the team is refused on the ownerUserId field (400)",
+        (serr.get("details") or {}).get("field") == "ownerUserId",
+        stranger.text[:300],
+    )
+
     # The corpus is the team's own and outlives the run, so the page this run added is removed from it.
     page_id = data(page).get("id") if page.status_code == 201 else None
     gone = kb.delete(f"/v1/items/{page_id}") if page_id else None

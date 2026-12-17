@@ -15,7 +15,7 @@ import unicodedata
 import regex
 
 # The value types and their canonical forms are shared with case types (ops_contracts.field_values).
-from ops_contracts.field_values import BOOLEAN_WORDS, DEFAULT_DATE_ORDER, as_date, as_number, normalise
+from ops_contracts.field_values import BOOLEAN_WORDS, DEFAULT_DATE_ORDER, NORMALISED, as_date, as_number, normalise
 from ops_extract.shapes import GROUP, LIST, FieldDefinition, children, kind_of
 from ops_service_kit.http import Json, JsonValue
 from ops_service_kit.narrow import Malformed, entries
@@ -212,9 +212,10 @@ def score(
     schema_below: float | None,
     floor: float,
     word_confidence: dict[int, dict[str, float]] | None = None,
+    in_row: bool = False,
 ) -> Json:
     """One field's result: the normalised value, what the model said, the confidence from the signals, whether a person
-    must check it, and where it came from."""
+    must check it, and where it came from. `in_row` is a cell of a list row, which may print a word for an amount."""
     said_value = (answer or {}).get("value")
     raw, tidied = cleaned(field, said_value)
     quote = (answer or {}).get("quote")
@@ -247,8 +248,15 @@ def score(
         }
     value, valid = normalise(field, raw)
     said = str(quote) if quote is not None else None
+    word = zero_amount_word(field, raw) if in_row else None
+    if word is not None:
+        # Free, Included or Waived where a row's amount goes: an amount of 0, and the word the quote must print.
+        value, valid = 0.0, NORMALISED
+        backed = said is not None and re.search(rf"\b{re.escape(word)}\b", fold(said)) is not None
+    else:
+        backed = in_quote(field, value, said)
     # The quote must be on its page and must say the value: either failing means nothing backs the value.
-    confidence = ground(said, page, pages) * valid * (1.0 if in_quote(field, value, said) else 0.0)
+    confidence = ground(said, page, pages) * valid * (1.0 if backed else 0.0)
     if page in ocr_pages:
         confidence *= quote_confidence(said, (word_confidence or {}).get(page))
     confidence = round(confidence, 3)
@@ -294,14 +302,40 @@ _AMOUNT_KINDS = ("number", "money")
 # What a document prints in an amount column when there is none.
 _NO_AMOUNT = frozenset({"", "n/a", "na", "n.a.", "nil", "none", "null"})
 _NO_AMOUNT_EDGES = " \t\r\n-*\N{EN DASH}\N{EM DASH}\N{MINUS SIGN}"
+# What a list row prints in its amount column when the line costs nothing. The row is real, so it is saved with an
+# amount of 0 and the word kept; a new word that means a zero amount goes in this set.
+ZERO_AMOUNT_WORDS = frozenset({"free", "included", "waived"})
+# TBD means the price is not set yet: a printed word, so not a note to send back, but not 0 either, which would read as
+# free. Its cell has no value and goes to a person.
+AMOUNT_WORDS = ZERO_AMOUNT_WORDS | {"tbd"}
 # Where a value sits in an answer: the keys and list indexes from the top.
 Place = tuple[str | int, ...]
 
 
+def amount_word(text: str) -> str | None:
+    """The word in `AMOUNT_WORDS` that a cell prints alone (with a footnote star or stray punctuation), else None."""
+    word = _word(text).strip("* ")
+    return word if word in AMOUNT_WORDS else None
+
+
+def zero_amount_word(field: FieldDefinition, raw: JsonValue) -> str | None:
+    """The word in `ZERO_AMOUNT_WORDS` a number or money cell prints alone, else None. Only a cell of a list row asks:
+    outside a list nothing marks such a word as a priced line, so a lone Free has no value."""
+    if isinstance(raw, str) and str(field.get("type")) in _AMOUNT_KINDS:
+        word = amount_word(raw)
+        return word if word in ZERO_AMOUNT_WORDS else None
+    return None
+
+
 def _is_note(text: str) -> bool:
-    """Text with no digit in it that is not an empty marker (blank, dashes, n/a, nil, none, null, with a footnote star):
-    a note such as "see attached" that would pass as a value and leave the row read as empty, with nobody asked."""
-    return not any(c.isdecimal() for c in text) and text.strip(_NO_AMOUNT_EDGES).casefold() not in _NO_AMOUNT
+    """Text with no digit in it that is neither an empty marker (blank, dashes, n/a, nil, none, null, with a footnote
+    star) nor an amount word (`AMOUNT_WORDS`): a note such as "see attached" that would pass as a value and leave the
+    row read as empty, with nobody asked."""
+    return (
+        not any(c.isdecimal() for c in text)
+        and text.strip(_NO_AMOUNT_EDGES).casefold() not in _NO_AMOUNT
+        and amount_word(text) is None
+    )
 
 
 def unread_amounts(answer: JsonValue, schema: JsonValue, at: Place = ()) -> list[tuple[Place, str]]:
