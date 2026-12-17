@@ -73,6 +73,7 @@ chat message carries it, so the turn reads "Not answered: No investment advice v
 | Exit | Result |
 |---|---|
 | The classification call fails or returns a topic it was not given | Stop reason `guardrail_unavailable`, error code `guardrail_unavailable`, no answer |
+| The budget runs out while the answer or its correction is checked | The answer is withheld, on screen and in the result, and the turn ends with the budget notice (stop reason `budget_reached`) |
 | The correction call fails for any reason | The guardrail's message |
 | A guarded turn ends early: tool or step limit, deadline, model error, any other exception, an approval stop | The unchecked text is dropped from the result and the stored message; only the notice or the error remains |
 

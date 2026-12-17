@@ -2088,6 +2088,20 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
             else:
                 state.text = message
 
+    async def check_failed(e: Exception) -> AsyncIterator[KernelEvent]:
+        """The check of a finished answer ended without a verdict. The answer is kept back, on screen and in the
+        result, and the turn ends: a spent budget as the budget ends a turn, any other failure as a check that did not
+        run, which never passes for a clean answer."""
+        if (cleared := _withhold(state, guarded)) is not None:
+            yield cleared
+        budget = isinstance(e, BudgetReachedError)
+        state.text = BUDGET_REACHED if budget else GUARDRAIL_UNAVAILABLE
+        yield TextDelta(state.text)
+        if budget:
+            yield finish("completed", "budget_reached")
+        else:
+            yield finish("failed", "guardrail_unavailable", error=str(e), error_code="guardrail_unavailable")
+
     for entry, how in list(zip(state.loads, state.hows, strict=True))[always_count + state.restored :]:
         yield skillset.event(entry, how)
     if guarded and state.text:
@@ -2101,9 +2115,9 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
                 yield StatusChanged("checking")
             try:
                 hit = await guard.check(guard_model, rules, state.text)
-            except guard.GuardrailUnavailable as e:
-                yield _replace(state, GUARDRAIL_UNAVAILABLE, guardrail=True)
-                yield finish("failed", "guardrail_unavailable", error=str(e), error_code="guardrail_unavailable")
+            except Exception as e:  # any end of the check without a verdict, a spent budget included
+                async for ended in check_failed(e):
+                    yield ended
                 return
             if hit is not None:
                 if not state.shown_text:
@@ -2127,11 +2141,9 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
                     # for a hit.
                     try:
                         still = await guard.check(guard_model, rules, corrected)
-                    except guard.GuardrailUnavailable as e:
-                        yield _replace(state, GUARDRAIL_UNAVAILABLE, guardrail=True)
-                        yield finish(
-                            "failed", "guardrail_unavailable", error=str(e), error_code="guardrail_unavailable"
-                        )
+                    except Exception as e:
+                        async for ended in check_failed(e):
+                            yield ended
                         return
                 if still is not None:
                     state.text, fired = still.rule.message, _fired(still, "after")
