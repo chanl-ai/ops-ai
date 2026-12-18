@@ -51,6 +51,8 @@ export const FAKE_OPENAI_KEY = 'sk-usecase-fake-openai';
 /** platform-service's dev seed: the demo's builder and Security approver, and the dev password. */
 const JAMES = 'j.richardson@harborpine.example';
 const NADIA = 'n.petrov@harborpine.example';
+// The operations approver, who decides reviews of team_ops agents.
+const MAYA = 'm.okafor@harborpine.example';
 // The Security team's admin: only they change egress and secrets.
 const SAM = 's.adeyemi@harborpine.example';
 // The workspace admin, who can make teams: the sample team installer signs in as them.
@@ -167,6 +169,29 @@ export async function approvePublishRequest(answered: { id: string; status?: str
   });
   if (!r.ok) throw new Error(`approving ${answered.id}: ${r.status} ${await r.text()}`);
   return ((await r.json()) as { data: Record<string, unknown> }).data;
+}
+
+/** The headers of `email` signed in through platform-service's password sign-in, acting in team_ops. */
+async function signedIn(email: string): Promise<Record<string, string>> {
+  const r = await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/auth/sign-in`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: DEMO_PASSWORD }) });
+  if (!r.ok) throw new Error(`${email} could not sign in: ${r.status} ${await r.text()}`);
+  const token = ((await r.json()) as { data: { token: string } }).data.token;
+  return { Authorization: `Bearer ${token}`, 'X-Team-Id': 'team_ops', 'Content-Type': 'application/json' };
+}
+
+/**
+ * Attaches a published skill to an agent as `builder` and publishes that version, as the agent page does; `approver`
+ * decides it when the team's rule asks for a second person. A seed pin that waited for review is never retried (the
+ * guardrail and skill seeds skip what already exists), so a demo stack attaches the skill the way a customer would.
+ */
+async function attachSkillAndPublish(agentId: string, skillId: string, builder: Record<string, string>, approver: Record<string, string>): Promise<void> {
+  const base = `http://127.0.0.1:${AGENTS_PORT}/v1/agents/${agentId}`;
+  const attached = await fetch(`${base}/skills/${skillId}`, { method: 'PUT', headers: builder, body: '{}' });
+  if (!attached.ok) throw new Error(`attaching ${skillId} to ${agentId}: ${attached.status} ${await attached.text()}`);
+  const spec = ((await (await fetch(`${base}/spec`, { headers: builder })).json()) as { data: { version: number } }).data;
+  const asked = await fetch(`${base}/publish-requests`, { method: 'POST', headers: builder, body: JSON.stringify({ version: spec.version }) });
+  if (!asked.ok) throw new Error(`publishing ${agentId} v${spec.version}: ${asked.status} ${await asked.text()}`);
+  await approvePublishRequest(((await asked.json()) as { data: { id: string; status?: string } }).data, approver);
 }
 
 /**
@@ -1221,6 +1246,9 @@ export async function withUiStack<T>(body: (consoleUrl: string, stack: Stack) =>
       // The bank reads first: the demo seed grants ag_advisor operations the reimport publishes.
       await runToEnd('demo-bank-module', ['uv', 'run', 'python', 'scripts/reimport_bank_module.py', '--tools', `http://127.0.0.1:${TOOLS_PORT}`, '--platform', `http://127.0.0.1:${PLATFORM_PORT}`, '--agents', `http://127.0.0.1:${AGENTS_PORT}`, '--as', JAMES, '--decide-as', NADIA], join(ROOT, 'services/tools-service'), demoEnv);
       await runToEnd('demo-knowledge', ['uv', 'run', 'python', 'scripts/seed_demo_knowledge.py', '--kb', `http://127.0.0.1:${KB_PORT}`, '--files', `http://127.0.0.1:${FILES_PORT}`, '--platform', `http://127.0.0.1:${PLATFORM_PORT}`, '--agents', `http://127.0.0.1:${AGENTS_PORT}`], kbDir, demoEnv);
+      // The advisor's hardship skill (services/agents-service/seed/skills.json, pinnedBy ag_advisor) is not attached by
+      // the seed on this stack: it opened a review the seed never retries. Attached here, as James, decided by Maya.
+      await attachSkillAndPublish('ag_advisor', 'sk_hardship_triage', await signedIn(JAMES), await signedIn(MAYA));
     }
     if (options.sampleTeam) {
       // The installer exits with its FAIL count, so a partial install stops the run before its first step.

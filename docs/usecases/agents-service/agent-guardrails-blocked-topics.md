@@ -9,7 +9,7 @@ Status: passing. Id: `uc-085`. Service: `agents-service`. Layers: api, ui.
 | PostgreSQL and OPA | `make db-up` |
 | The banker demo stack: models-service on the fake OpenAI with the committed demo rules, tools-service and the fake bank, kb-service | `demo()` in `lib/usecase_harness.py`, on the run's own ports |
 | The guardrail `gr_no_investment_advice` (blocks "investment advice") pinned on `ag_advisor` | `services/agents-service/seed/guardrails.json`, loaded at start beside the agents seed |
-| The skill `sk_hardship_triage` (always on, no tools) attached to `ag_advisor` | `services/agents-service/seed/skills.json`, loaded the same way |
+| The skill `sk_hardship_triage` (always on, no tools) attached to `ag_advisor` | `services/agents-service/seed/skills.json`, loaded the same way; the ui stack, whose publish rule reviews the seed's pin and never retries it, attaches and publishes it through the API (`attachSkillAndPublish` in the runner's harness) |
 
 ## Steps and expected results
 
@@ -36,8 +36,8 @@ anything else is the answering model.
 | ui | `agents-service/scripts/test-uc-085-ui.mjs` | passing |
 
 The ui layer, signed in as James on the demo stack: the blocked question in chat shows the guardrail's message and
-the line naming the guardrail that refused it; the agent page shows the pin checked and marked Enforced, with
-redaction and when-unsure marked "Not enforced yet"; unchecking the pin and saving sends a draft with no pin. The
+the line naming the guardrail that refused it; the agent's Settings tab shows the pin checked and marked Enforced and
+offers no when-unsure setting, which no turn acts on; unchecking the pin and saving sends a draft with no pin. The
 hardship question answers from the hardship skill, whose load stays in the call log and shows no line in the reply,
 and the agent page lists the skill
 from its own request to agents-service (the mock has a skill of the same name). On the Guardrails page a builder
