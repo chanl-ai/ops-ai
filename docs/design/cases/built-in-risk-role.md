@@ -1,99 +1,121 @@
-# A built-in Risk role
+# A built-in Risk user role
 
-Status: proposed design. Nothing here is built. The roles page ([roles and permissions](../../architecture/roles-and-permissions.md)) changes with the build, not before.
+Status: proposed design, second version (2026-12-18). It replaces the first draft and applies the decisions of 2026-12-02, 2026-12-13, 2026-12-15 and 2026-12-18 listed below. Nothing here is built. It is written against `develop` and against the open pull request #650, because the build starts after that pull request merges and ships as its own pull request.
 
 ## The problem
 
-A bank's second line (the risk function that checks what the business builds) needs to see every team's AI projects, record its own assessment of each, and take the evidence away. Today it can only do that as an Admin, and an Admin can also change the agents, workflows, members and roles it is supposed to be judging. A risk officer who can edit what they assess is not independent, and a bank's examiner will say so.
+A bank's second line (the risk function that checks what the business builds) needs to read every team's AI projects, record its own assessment of each, accept or reject what its review queue holds, and take the evidence away. Today only an Admin holds `access.manage`, the cell every risk route asks for. An Admin can also change the agents, workflows, members and roles being assessed, and a risk officer who can change what they assess is not independent.
 
 ## Today
 
 | What | Where | Effect |
 |---|---|---|
-| Every risk route asks for `access.manage` in the acting team | `services/platform-service/src/ops_platform/api/risk_routes.py:80` | Only Admin holds it. Builder, Reviewer and Viewer get 403 `admin_required` |
-| The area has no cell of its own | `docs/architecture/roles-and-permissions.md:462` | A risk officer has to be made an Admin, which also grants every change cell in the team |
-| The portfolio reads one team | `risk_routes.py:121` | A risk officer in `*` can act in any team, one at a time; there is no list across teams |
-| The audit log needs `audit.view` | `catalogue.py:156-166` (a Builder holds every area not in `_NOT_BUILDERS`, audit included), roles page grid | Held by Admin and Builder only; a Viewer or Reviewer cannot read it |
-| A project's named owner gets no access from being named | roles page row 462 | The owner of a project cannot open its risk record unless they are an Admin |
-| A custom role holding `access.manage` reaches the area | same gate | The change below must keep that working |
+| Every risk route asks for `access.manage` in the acting team | `services/platform-service/src/ops_platform/api/risk_routes.py:80` | Only Admin holds it; every other role gets 403 `admin_required` |
+| The area has no cell of its own | `docs/architecture/roles-and-permissions.md:462` | A risk officer has to be an Admin |
+| A person acts only in the teams the token lists: their memberships, plus every team for a workspace admin | `services/platform-service/src/ops_platform/store/identity.py:217-224`; `packages/ops_identity/src/ops_identity/resolve.py` `_pick_team` | A grant in every team (`*`) gives a non-admin no way to pick another team: 403 `team_forbidden` |
+| The portfolio, hub and inventory read the acting team's rows only | `risk_routes.py:121` | Isolation per request: one team picked in the switcher, that team's rows |
+| Any membership role carries the member reads and writes | `catalogue.py:109` (`_READS`), `:134` (`_MEMBER`), `:325` (`MEMBER_ROLE_TO_BUILTIN`) | A person given Viewer to get a sign-in also reads agents and uploads files |
+| The audit log needs `audit.view` | `catalogue.py:156-166` (a Builder holds every area not in `_NOT_BUILDERS`) | Admin and Builder only |
 
-## How others do it
+## Decided
 
-| Product | What it ships | What we take |
-|---|---|---|
-| IBM watsonx.governance | Role templates for model owner, model risk management and model validation ([reference](https://www.ibm.com/docs/en/SSLSRPV_latest/svc-watsonxgov/wxgov_reference.html)) | A risk role is a template with its own cells, separate from the owner's and the builder's |
-| ServiceNow AI Control Tower | Six roles, among them AI steward, AI asset owner and risk and compliance user ([roles](https://www.servicenow.com/docs/r/intelligent-experiences/aict-exploring.html)) | The risk user reads and assesses; the asset owner is a different role |
-
-Both are cited from the AI Risk rival review of 2026-12-18. That review did not record whether either lets the risk role change the assets it assesses; the independence rule below is ours.
-
-## Decisions
-
-| # | Question | Recommendation | What it costs |
-|---|---|---|---|
-| 1 | Where do the rights live? | A new area, `risk`, with its own cells, and a seeded role **Risk** that holds them. Not a reuse of `audit` or `access` cells | Several places change together (the areas list, the two exclusion lists, the seeded role, a migration, the roles page and its generated grid); a reused cell would hand risk rights to every Builder |
-| 2 | What may the role change? | Only risk records: `risk.edit`. It holds no create, edit, publish, delete, run, decide or manage cell on agents, workflows, skills, tools, knowledge, members or access | A risk officer cannot fix a typo in an agent; they tell its owner. This is what makes the assessment independent |
-| 3 | How does it see every team? | Given as a grant in every team (`*`), the way a workspace admin is, on top of a Viewer membership. A group from the identity provider may carry it (it holds no privileged cell) | The person needs one membership to sign in, then one grant. No change to the membership role column |
-| 4 | One list across teams? | Yes, in a second slice: `GET /v1/risk/portfolio?scope=workspace` returns every team's projects joined with the team name, for a person holding `risk.view` in `*`. The first slice already works one team at a time through the team switcher | One more read in the store; the per-team portfolio stays as it is. The console joins nothing |
-| 5 | Existing workspaces | A migration adds the Risk role, gives Admin the new cells (as `0016_builtin_grid_admin_every_cell` did) and gives every custom role that holds `access.manage` the three project cells, so nobody who reaches the area today loses it | One migration; Builder and Viewer gain nothing |
-| 6 | Refusal code | Keep 403 `admin_required` | A new code would be a contract change for the SDK and the console |
+| Date | Decision |
+|---|---|
+| 2026-12-02, 12-13 | The cells are `risk.view` (every read), `risk.run` (the question box on a hub, the asks in a draft), `risk.edit` (new project, record an assessment, rewrite and regenerate) and `risk.decide` (accept). AI Risk settings stay on `team.manage` |
+| 2026-12-15 | Built-in roles are fixed; a team copies one to change it |
+| 2026-12-18 | The Risk user is a fixed built-in role. Only Admin and the Risk user hold the risk cells by default; Viewer and Builder hold none, because every member reading and editing assessments was closed as a defect while the data was sample |
+| 2026-12-18 | A hand-set risk level stays with `team.manage`, so with Admin |
+| 2026-12-18 | The role ships after pull request #650 as its own pull request |
+| 2026-12-18 | A risk officer acts in other teams through the team switcher; isolation per request holds. Company sign-in groups may grant Risk across every team |
 
 ## The role
 
-Risk (`risk`): "Reads every project and its evidence and records risk assessments; changes nothing else." Editable and resettable like the other seeded roles.
+Risk user (`risk_user`): reads every project in the team and its evidence, asks questions, records assessments and accepts or rejects what its review queue holds. It holds no member reads: it sees the AI Risk section and what that section needs.
 
 | Area | Cells | Why |
 |---|---|---|
-| risk | view, edit | Read the portfolio, a project's hub, the inventory and Ask; record an assessment and set a level with a reason |
-| audit | view | Read and export the audit log; the account's own audit entries already need `audit.view` in `*` (roles page row 469) |
-| activity | view | The tool-call log, held by Reviewer for the same reason |
-| every area Viewer reads | view | The agents, workflows, knowledge and evals a project points at, so an assessment can be checked against the real thing |
+| risk | view, run, edit, decide | The four decided cells |
+| reviews | view, decide | The queue the risk reviews arrive in; a risk review is accepted with `risk.decide`, any other kind keeps `reviews.decide` |
+| knowledge | view, create, edit | A project's knowledge base is made and read as the person; an Ask needs `knowledge.view` |
+| audit | view | Evidence is gated on the area plus `audit.view` |
 
-The remaining cells of the new area (create, publish, delete, run, decide, manage) belong to Admin only. `risk.create` makes a project; `risk.decide` is held back for sign-off when stored assessments land.
+Admin holds every cell, as for every area. The role holds no create, edit, publish, delete, run or manage cell on agents, workflows, skills, tools, members, access or settings, and no cell from `_MEMBER` (files, documents, chat, cases). The role is fixed: editing its cells in place is refused, and a team copies it to change them. A person gets the role as their membership role in a team (stored value `risk_user`, added to `MEMBER_ROLE_TO_BUILTIN`, the invite roles and the rank list, lowest), so that membership carries no member reads. A sign-in group may give it in one team or in every team; it holds no privileged cell, so a group assignment is accepted.
 
-| Route | Cell now | Cell after |
-|---|---|---|
-| `GET /v1/risk/portfolio`, project hub, owner options, assessment draft, corpus read | `access.manage` | `risk.view` |
-| `POST /v1/risk/projects/{id}/answers`, `POST /v1/risk/answers` (an Ask is a read, asked as the person) | `access.manage` | `risk.view`, plus `knowledge.view` as today |
-| `POST /v1/risk/projects` | `access.manage` | `risk.create`, plus `knowledge.create` as today |
-| Corpus create, business lines | `access.manage`, then `team.manage` | `risk.view`, then `team.manage` as today |
+## Acting in other teams
 
-API keys stay refused (401 `person_sign_in_required`). A project is addressed by its id and its team is read from the record, so `risk.edit` is checked in the project's team and a `*` grant reaches every one.
+A grant in every team lets the person pick any team in the switcher; each request then acts in that one team and reads only its rows. Today the token's team list adds every active team for a workspace admin only. The change: `acting_teams` (`store/identity.py:217`) also adds every active team when an unexpired every-team assignment of the Risk user role applies, whether the person or a group holds it.
+
+| Blast radius | What changes |
+|---|---|
+| The token's `team_ids` | A Risk holder in every team lists every active team, as a workspace admin does; the token grows with the number of teams |
+| Every service | They pick `X-Team-Id` from the token, so a Risk holder is accepted in any team and refused nothing the grid allows; no service changes |
+| The team switcher | Lists every team for that person |
+| `GET /v1/me/permissions` | Reports the Risk cells in each team the person may pick |
+| Other roles in every team | Unchanged. An every-team Reviewer or Builder still cannot pick another team; extending that to any role is a separate decision |
+
+## Routes
+
+The twelve routes on `develop` and the eight pull request #650 adds (delete, inventory list and entry, provider options, evidence, assessment submit and read, hand-set level). After the change none of them asks for `access.manage`. The flag is checked first, then the cell; API keys stay refused (401 `person_sign_in_required`); the refusal code stays `admin_required`.
+
+| Route | Cell |
+|---|---|
+| `GET /v1/risk/portfolio`, `/subject-options`, `/owner-options`, `/inventory`, `/inventory/{id}`, `/provider-options`, `/business-lines`, `/corpus`, `/projects/{id}/hub`, `/projects/{id}/assessment`, `/assessments/{id}/draft` | `risk.view` |
+| `GET /v1/risk/projects/{id}/evidence` | `risk.view` and `audit.view` (the area plus `audit.require_view` today) |
+| `POST /v1/risk/projects/{id}/answers`, `POST /v1/risk/answers` | `risk.run`, plus `knowledge.view` as today |
+| `POST /v1/risk/projects` (needs `knowledge.create` too), `POST /v1/risk/projects/{id}/assessments` | `risk.edit` |
+| Accepting a risk review | `risk.decide`; any other kind keeps `reviews.decide` |
+| `DELETE /v1/risk/projects/{id}`, `POST /v1/risk/business-lines`, `POST /v1/risk/corpus`, `PUT /v1/risk/projects/{id}/risk-level` | `team.manage`, unchanged |
+
+A project is addressed in the acting team: a project of another team answers 404, as today.
+
+## Settings
+
+The role adds no setting. Its cells are the only setting, and a team changes them by copying the role (`access.manage`, in every team). The AI Risk on or off switch, the corpus and the business lines stay on `team.manage`.
+
+## Migration
+
+One migration, on PostgreSQL and SQL Server (`deploy/database/golden/mssql` is regenerated): the `risk` area's cells go to Admin's stored grid (as `0016_builtin_grid_admin_every_cell` did), the Risk user role is added, and every custom role that holds `access.manage` gets `risk.view`, `risk.run` and `risk.edit`, so nobody who reaches the area today loses it. Builder and Viewer gain nothing: `risk` joins both exclusion lists (`catalogue.py:109`, `:156`). The roles page changes with it (row 462, the seeded role count in D68, the grid) and `scripts/tests/test_builtin_roles_match_checks.py`.
+
+## Console
+
+The AI Risk row and the area's pages show for a person holding `risk.view` (`apps/console/src/lib/nav.ts:132-133`, `RiskAreaGate`), and so do the inventory pages from pull request #650. A person without `risk.edit`, `risk.decide` or `team.manage` sees no create, assess, accept, delete or set-level button. A Risk-only person sees the Risk-only shell drawn in the reviewed mock and no Build or Data rows.
 
 ## Proposed behaviour
 
-1. A person holding only Risk in `*` opens `/risk` in any team and sees that team's portfolio, hub and inventory, and records an assessment.
-2. The same person is refused every change outside risk: 403 on creating or editing an agent, a workflow, a member or a role.
-3. Risk held in one team reaches that team only; another team answers 403 `team_forbidden`.
-4. A Builder or Viewer is refused the area as today, because `risk` is left out of `_READS` and `_NOT_BUILDERS` (`catalogue.py:109`, `:156`).
-5. An Admin is unchanged: the every-cell grid includes the new cells.
-6. A custom role with `access.manage` before the migration still opens the area after it.
-7. A group given Risk in `*` is accepted (`POST /v1/roles/{id}/holders`, not refused as privileged).
-8. The Roles page lists six seeded roles; the new workspace seed has Risk with the cells above; `make python-verify` passes with the regenerated grid.
-9. Second slice: a person with `risk.view` in `*` gets one portfolio of every team's projects, each row naming its team; a person holding it in one team gets that team's rows only.
-10. The console shows the AI Risk row to anyone holding `risk.view`, at 1440 and 390 wide.
+1. A person with the Risk user role in every team (through a sign-in group) and a membership in team A picks team B in the switcher and reads B's portfolio, hubs, inventory and corpus.
+2. The same person is refused every change outside risk: 403 on editing an agent, a member's role, a role, deleting a project, adding a business line or creating the corpus.
+3. A hand-set level stands: the person cannot change it; an assessment they record keeps it and stores the computed level beside it.
+4. Builder and Viewer get 403 on every risk route and hold no risk cell.
+5. Risk in one team reaches that team only (403 `team_forbidden` elsewhere).
+6. Evidence downloads need `risk.view` and `audit.view`; one audit entry is written.
+7. Editing the Risk user's cells in place is refused; a copy saves.
+8. A custom role that held `access.manage` still opens the area after the migration; Admin holds every risk cell.
 
 ## Tests, by failure mode
 
+Each is seen red once before the build, and committed alone first.
+
 | # | Failure | Test (layer) | Revert to see it red |
 |---|---|---|---|
-| 1 | A Risk-only person cannot read another team's portfolio | Read a second team's portfolio as a `*` grant of Risk; expect 200 (api) | Gate back to `access.manage` |
-| 2 | The role can change what it assesses | Create and edit an agent, change a member's role as the same person; expect 403 each (api) | Add `agents.edit` to the role |
-| 3 | Builder or Viewer gain the area when `risk` joins the areas list | Builder and Viewer grids hold no `risk` cell; a Builder reading the portfolio gets 403 (catalogue, api) | Remove `risk` from `_NOT_BUILDERS` |
-| 4 | A custom `access.manage` role loses the area | Migrate a database holding one; it still reads the portfolio (migration) | Skip the custom-role step |
-| 5 | A one-team grant reaches another team | Read a second team's portfolio on a one-team grant; expect 403 `team_forbidden` (api) | Store the grant as `*` |
-| 6 | An identity-provider group cannot carry the role | Assign Risk to a group; expect 200 (api) | Add a risk cell to `PRIVILEGED` |
-| 7 | Evidence is unreachable | A Risk-only person reads the audit log in `*`; an API key is refused (api) | Drop `audit.view` from the role |
-| 8 | The cross-team list leaks or double-counts | Two teams, three projects: a `*` holder sees three rows with team names, a one-team holder sees its own (api, second slice) | Return the acting team only |
-| 9 | The console hides the area from the role | Sign in as the Risk-only person, open `/risk` at 1440 and 390 (ui) | Offer the row on `access.manage` |
+| F1 | An every-team Risk holder cannot reach a team they are not a member of | Risk in every team through a group, Viewer membership in A; mint the token; read B's portfolio, hub, inventory and corpus; expect 200 and B in `team_ids` (api) | `acting_teams` back to admins only |
+| F2 | The role changes what it assesses | The same person creates or edits an agent, changes a member role, edits a role, deletes a project, adds a business line, creates the corpus; expect 403 each (api) | Add `agents.edit` to the role |
+| F3 | A Risk user undoes a hand-set level | An admin sets high with a reason; the Risk-only person PUTs a level: 403; submits an assessment: level stays high, computed level recorded beside it (api) | Gate the level route on `risk.edit` |
+| F4 | Builder or Viewer gain the area | Both read the portfolio: 403; their grids hold no risk cell (api) | Remove `risk` from `_NOT_BUILDERS` |
+| F5 | The migration drops today's access | A custom `access.manage` role still reads the portfolio; Admin holds every risk cell; on PostgreSQL and SQL Server (api) | Skip the custom-role step |
+| F6 | A one-team grant or a foreign id crosses teams | Risk in A only: B answers 403 `team_forbidden`; a B project id while acting in A answers 404 (api) | Read the team from the record |
+| F7 | Evidence without audit access | A copy of Risk without `audit.view` downloads evidence: 403; Risk itself: 200 and one audit entry (api) | Drop `audit.require_view` |
+| F8 | The built-in role is edited in place | Editing Risk user cells is refused; a copy saves (api) | Remove Risk user from `FIXED_ROLES` |
+| F9 | The whole path through real services | A Risk-only person signs in, switches to B, opens the portfolio and a hub, submits an assessment, downloads evidence, sees no create, delete or set-level button, at 1440 and 390 (ui, a new use case beside uc-1001 and uc-1003) | Nav back to `access.manage` |
 
-Nine tests, over the budget of five for a small change and inside the ten for a medium one, because the change touches the catalogue, a migration, twelve routes and the console. Tests 1 to 7 belong to the first slice, 8 to the second, 9 to both.
+Nine tests, inside the budget of ten for a medium change that touches the catalogue, a migration on two databases, twenty routes, the token and the console.
 
 ## Not in this card
 
 | What | Why not |
 |---|---|
-| Stored assessments, levels set by answers | Open pull request; the role holds `risk.edit` now and the routes check it as they land |
-| Audit export and the evidence bundle | The export is in an open pull request and the bundle is not started; the role holds the cells that will gate them |
-| `risk.decide` sign-off | Needs stored assessments to decide on |
+| One list of every team's projects | Needs a named `isolation.tenant_wide` reason (`ops_store` `isolation.py:222`), an exceptions register row, SQL Server, and a choice between every-team only and a union of teams. A risk officer works team by team meanwhile |
+| An every-team grant of any other role letting a person pick any team | A separate decision; only Risk changes here |
+| A hand-set level by the Risk user | Stays with `team.manage` |
+| A project's named owner getting access from being named | Today the owner gets none; this card does not change it |
 | A risk officer limited to one business line | A scope inside a team; the grid scopes are `all` and `own` only |
-| An audit entry for each read by a risk officer | A separate setting for the audit log, not for the role |
+| An audit entry for each read by a risk officer | A separate setting for the audit log |
