@@ -477,6 +477,11 @@ def test_an_iban_is_masked_whole_under_any_name_and_in_prose(text: str) -> None:
     assert "[account]" in out
     assert "DE89" not in out and "GB82" not in out
     assert not re.search(r"\d{4}", out)
+    # Streamed, a spaced IBAN is cut at its own spaces; none of its groups may be released before the rest arrives.
+    said = f"The bank returned this for the customer: {text} and nothing else was on file today."
+    for cut in range(1, len(said)):
+        stream = StreamMasker()
+        assert stream.push(said[:cut]) + stream.push(said[cut:]) + stream.flush() == mask(said), cut
 
 
 @pytest.mark.parametrize("key", ["member_id", "Member_ID__c", "memberId"])

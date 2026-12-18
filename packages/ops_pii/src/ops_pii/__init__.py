@@ -41,6 +41,9 @@ _ACCOUNT = re.compile(r"(?<![\w,.])\d{8,17}(?![\w,.])")
 # An IBAN (ISO 13616): a country, two check digits and 11 to 30 letters or digits, written whole or in groups of four.
 # Masked whole under any name, a member id included, when its mod-97 check holds, so a code of the same shape is kept.
 _IBAN = re.compile(r"(?<![\w-])[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?(?![\w-])")
+# Text a stream is about to release that ends on the start of a spaced IBAN: a stream cuts at spaces, so the groups
+# after it may still be on their way.
+_OPEN_IBAN = re.compile(r"(?<![\w-])[A-Z]{2}\d{2}(?: [A-Z0-9]{4}){0,7}\s$")
 # The digits after an SSN, card or account word ("SSN ending 6789", "account no. 4410", "card ****4410").
 _WORDS = r"(?i)\b(ssn|social security(?: number)?|account|acct|card)\b"
 _BETWEEN = r"((?:\s+(?:number|no\.?|#|ending|ends|in|with))*\s*[:#]?\s*\**)"
@@ -596,6 +599,8 @@ class StreamMasker:
         cut = max((i + 1 for i in range(limit) if self.pending[i].isspace()), default=0)
         if (opened := _opened(self.pending[:cut])) is not None:
             cut = opened
+        if (iban := _OPEN_IBAN.search(self.pending, max(0, cut - 48), cut)) is not None:
+            cut = iban.start()
         if cut == 0:
             return ""
         out, self.pending = self.pending[:cut], self.pending[cut:]
