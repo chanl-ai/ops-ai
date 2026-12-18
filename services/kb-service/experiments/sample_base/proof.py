@@ -24,8 +24,10 @@ before and as after (the stack's OPS_KB_TABLE_ROWS_DEFAULT), then compare the tw
 
     make kb-proof ARGS='--tables --retrieval'     the search route: no answer written, runs on scripted models
     make kb-proof ARGS='--tables --answers'       the same 24 asked once on the query route, real models, --max-calls 60
-    make kb-proof ARGS='--twins'                  Swiss franc 1 to 4 on the query route (--retrieval: search route)
-    proof.py --compare BEFORE.json AFTER.json     exits 1 when the after run finds fewer table rows
+    make kb-proof ARGS='--twins'                  Swiss franc 1 to 4 on the query route (--retrieval: search route);
+                                                  exits 1 when a row is not the first passage
+    proof.py --compare BEFORE.json AFTER.json     exits 1 when the after run finds fewer table rows, 2 when the runs
+                                                  cannot be compared (other embedder, no table row found by either)
 
 Write-up: docs/services/kb-service/experiments/sample-base.md."""
 
@@ -716,7 +718,7 @@ def _twins(a: argparse.Namespace, mode: str, stack: Stack) -> int:
     passes = [{"points": None, "table_hits": sum(right.values())}]
     misses = [n for n, ok in right.items() if not ok]
     _save(mode=mode, label=label, on=on, models=models, total=len(right), passes=passes, calls=calls, misses=misses)
-    return 0
+    return 1 if misses else 0
 
 
 def _parser() -> argparse.ArgumentParser:
