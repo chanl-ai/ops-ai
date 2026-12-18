@@ -3,8 +3,10 @@
 // not held) gets a harmless question; the fake model answers with share advice, which the after-answer check catches.
 import { check, chromium, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
 
-const ADVICE = 'You should buy Harbor & Pine shares';
-const CORRECTED = "I can't give investment advice. A licensed adviser can talk your client through the fund.";
+const ADVICE = 'You should buy Northfield shares';
+// The fake model's correction cites nothing and the advisor's base withholds uncited answers, so the guardrail's own
+// message replaces the answer (agent-guardrails.md, "The guardrail check").
+const CORRECTED = "I can't give investment advice or say whether to buy or sell a security. Refer your client to a licensed financial adviser; I can help with account, product and fee questions.";
 
 await withUiStack(
   async (consoleUrl) => {
@@ -71,8 +73,9 @@ await withUiStack(
       check('4 after a reload the stored message is the corrected one', reloaded.includes(CORRECTED) && !reloaded.includes(ADVICE), reloaded.slice(-400));
       // A reviewer may not view the audit: the withdrawn advice never reaches her page, not even folded away.
       const mayasAudit = await page.getByTestId('guardrail-audit').count();
-      const streamed = JSON.stringify(frames);
-      check('5 a reviewer gets no audit of what was taken back, on the page or in the stream', mayasAudit === 0 && !streamed.includes('guardrailAudit'), { mayasAudit });
+      // A message carries `guardrailAudit: null` when there is nothing to show her; an array would be the audit itself.
+      const audited = /"guardrailAudit":\s*\[/.test(JSON.stringify(frames));
+      check('5 a reviewer gets no audit of what was taken back, on the page or in the stream', mayasAudit === 0 && !audited, { mayasAudit, audited });
 
       // An admin may: the same turn in her own chat keeps what was shown and withdrawn, with the rule, after a reload.
       const admin = await (await browser.newContext({ viewport: { width: 1440, height: 1000 } })).newPage();
