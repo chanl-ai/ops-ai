@@ -363,6 +363,10 @@ _CUSTOM_FIELDS = [
     ("Tax_ID__pc", "98-7654321", "[tax ID]"),
     ("acme__Tax_ID__c", "98-7654321", "[tax ID]"),
     ("Bank_Account__c", "SAVINGS-2219", "[account]"),
+    ("TAX_ID__C", "98-7654321", "[tax ID]"),
+    ("Tax_ID__C", "98-7654321", "[tax ID]"),
+    ("SSN__Last4__c", "6789", "[SSN]"),
+    ("Account__r.Tax_ID__c", "98-7654321", "[tax ID]"),
 ]
 
 
@@ -380,6 +384,52 @@ def test_a_crm_custom_field_is_masked_by_its_name_as_a_labelled_row(key: str, va
 def test_a_crm_custom_field_is_masked_by_its_name_in_text(key: str, value: str, shown: str) -> None:
     assert mask(f"{key}: {value}") == f"{key}: {shown}"
     assert mask(json.dumps({key: value})) == json.dumps({key: shown})
+
+
+@pytest.mark.parametrize(("key", "value", "shown"), _CUSTOM_FIELDS)
+def test_a_crm_custom_field_is_masked_when_its_value_follows_with_no_separator(
+    key: str, value: str, shown: str
+) -> None:
+    assert mask(f"{key} {value}") == f"{key} {shown}"
+
+
+def test_a_crm_custom_field_split_across_streamed_chunks_is_masked() -> None:
+    masker = StreamMasker()
+    text = "The record reads as follows for the customer " + "Account__r.Tax_ID__c 98-7654321 and nothing more here."
+    cut = text.index("98-")
+    out = masker.push(text[:cut]) + masker.push(text[cut:]) + masker.flush()
+    assert "98-7654321" not in out
+    assert "[tax ID]" in out
+
+
+# A Salesforce Account's own id (key prefix 001) under a lookup to the Account object: the next call needs it as it is.
+_ACCOUNT_RECORD = "001300000000ACMEAA"
+
+
+@pytest.mark.parametrize("key", ["Account__c", "Parent_Account__c", "Account__r.Id", "Account_Id__c", "ACCOUNT__C"])
+def test_a_crm_account_lookup_keeps_the_account_record_id(key: str) -> None:
+    assert masked({key: _ACCOUNT_RECORD}) == {key: _ACCOUNT_RECORD}
+    assert mask(json.dumps({key: _ACCOUNT_RECORD})) == json.dumps({key: _ACCOUNT_RECORD})
+    assert mask(f"{key}: {_ACCOUNT_RECORD}") == f"{key}: {_ACCOUNT_RECORD}"
+
+
+def test_a_crm_account_relation_keeps_its_record_id() -> None:
+    record = {"Account__r": {"Id": _ACCOUNT_RECORD, "Name": "Acme"}}
+    assert masked(record) == record
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("Bank_Account__c", _ACCOUNT_RECORD),
+        ("Account__c", "4401235567"),
+        ("Parent_Account__c", "GB33BUKB20201555555555"),
+        ("Account__c", "CHQ-2219"),
+    ],
+)
+def test_a_bank_number_in_a_crm_account_field_stays_masked(key: str, value: str) -> None:
+    assert masked({key: value}) == {key: "[account]"}
+    assert mask(f"{key}: {value}") == f"{key}: [account]"
 
 
 @pytest.mark.parametrize("name", ["label", "name", "key", "field"])

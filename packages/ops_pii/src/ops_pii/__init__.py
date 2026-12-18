@@ -57,13 +57,16 @@ _OPEN_TAIL = re.compile(_WORDS + _BETWEEN + r"$")
 # An unquoted value after a field name: a dashed SSN, a lettered id, or digits in groups as a card number is written.
 _BARE = r"-?[A-Za-z]{0,6}-?\d[\w.-]*(?: \d[\d-]*)*"
 _OPEN_KEYED = re.compile(
-    r"""(?:(["'])([A-Za-z][\w ]*?)\1|()([A-Za-z]\w{0,63}))(?:\s*(?:[:=|]|->|=>|→)\s*|\t+)"""
+    r"""(?:(["'])([A-Za-z][\w .]*?)\1|()([A-Za-z]\w{0,63}))(?:\s*(?:[:=|]|->|=>|→)\s*|\t+)"""
     r"""(?:["']?|\[[^\[\]{}\n]*|""" + _BARE + r""" ?|[A-Za-z][\w.-]* ?)$"""
 )
-_OPEN_LABELLED = re.compile(
-    r"(?i)\b(?:ssn|account|acct|card|tax(?:payer)?)(?:[\s_]+(?:id|number|no\.?|#))?(?:\s+last\s*4)?"
-    r"\s*(?:[:#|]|->|=>|→)?\s*$"
-)
+# A field's name written in words or as a field before its value ("Account id", "Tax_ID__c", "Account__r.Tax_ID__c",
+# "SSN__Last4__c"): up to seven runs of letters and digits split by spaces, underscores or dots. What it names is read
+# by `_words`, the reader every other route uses. Each run is bounded and must end at a split, so a start costs at most
+# seven runs of 64 characters.
+_LABEL_NAME = r"[A-Za-z][A-Za-z0-9]{0,63}(?:[\s_.]{1,4}[A-Za-z0-9]{1,64}){0,6}?(?![A-Za-z0-9])"
+_LABEL_SEP = r"(\.?\s*(?:[:#|]|->|=>|→)?\s*)"
+_OPEN_LABELLED = re.compile(r"\b(" + _LABEL_NAME.replace("{0,6}?", "{0,6}") + r")" + _LABEL_SEP + r"$")
 
 
 def _name_words(name: str) -> list[str]:
@@ -127,7 +130,7 @@ _GLUED = sorted({"ssn", *_KINDS, *_ID_WORDS}, key=len, reverse=True)
 _SEP = r"(?:\s*(?:[:=|]|->|=>|→)\s*|\t+)"
 _WORD_VALUE = r"(?!(?i:null|none|true|false|undefined)\b)[A-Za-z][\w.-]*"
 _KEYED = re.compile(
-    r"""(?:(["'])([A-Za-z][\w ]*?)\1|()([A-Za-z]\w{0,63}))("""
+    r"""(?:(["'])([A-Za-z][\w .]*?)\1|()([A-Za-z]\w{0,63}))("""
     + _SEP
     + r""")(?:(["'])([^"'\n]*)\6|("""
     + _BARE
@@ -142,22 +145,22 @@ _OPEN_XML = re.compile(r"<([A-Za-z][\w.-]*)(?:\s[^<>]*)?>[^<>]*$")
 # One item of a list written in text: a quoted text or a number.
 _ITEM = re.compile(r"""(["'])[^"'\n]*\1|-?\d[\d.]*""")
 # The name in words before the value, as a field is labelled in a sentence ("Account id BUS-7781", "Tax ID 98-7654321")
-# or a call is worded ("place_hold: account_id CHQ-2219"); the value holds a digit, so prose about the field is kept.
-_LABEL = r"(?:ssn|account|acct|card|tax(?:payer)?)(?:[\s_]+(?:id|number|no\.?|#))(?:\s+last\s*4)?"
-_LABELLED = re.compile(r"(?i)\b(" + _LABEL + r")(\s*(?:[:#|]|->|=>|→)?\s*)([A-Za-z]{0,12}-?\d[\w-]*)")
+# or a call is worded ("place_hold: account_id CHQ-2219", "Tax_ID__c 98-7654321"); the value holds a digit, so prose
+# about the field is kept. Which names count is `_labels`.
+_LABELLED = re.compile(r"\b(" + _LABEL_NAME + r")" + _LABEL_SEP + r"([A-Za-z]{0,12}-?\d[\w-]*)")
 
 
-# A CRM custom field's name: Salesforce ends it in __c (a person account's field in __pc, a relation in __r) and starts
-# a package's field with its namespace (up to 15 letters and digits). Neither part is a word of the name: read as words,
-# the suffix "c" follows the identifier word and the name no longer says it holds one, so Tax_ID__c showed in full.
-_CRM_NAME = re.compile(r"(?:[A-Za-z][A-Za-z0-9]{0,14}__)?([A-Za-z]\w*?)__(?:c|pc|r)")
+# A CRM custom field's suffix: Salesforce ends a field's name in __c (a person account's in __pc, a relation in __r, in
+# any case), also inside a dotted path (Account__r.Tax_ID__c). It is not a word of the name: read as one, the "c"
+# follows the identifier word and the name no longer says it holds one, so Tax_ID__c showed in full. A package's
+# namespace (acme__Tax_ID__c, SSN__Last4__c) stays a word: the kind is found at any word, and dropping the part before
+# "__" would drop SSN from SSN__Last4__c.
+_CRM_SUFFIX = re.compile(r"(?i)__(?:c|pc|r)(?=$|[._])")
 
 
 def _words(name: str) -> list[str]:
     """The words of a field name, a lower case word with no break read by the words it is made of ("accountid")."""
-    crm = _CRM_NAME.fullmatch(name)
-    if crm is not None:
-        name = crm.group(1)
+    name = _CRM_SUFFIX.sub("_", name)
     words: list[str] = []
     for word in (w.lower() for w in _name_words(name)):
         parts: list[str] = []
@@ -206,14 +209,32 @@ _ID_SHAPED = re.compile(r"[A-Za-z0-9][\w.-]{0,127}")
 _RECORD_NAMES = frozenset({"case", "ticket", "order", "invoice"})
 
 
+# The words before `account` in a custom lookup to the Account object (Parent_Account__c). A fixed list: any other word
+# (Bank_Account__c, Savings_Account__c) names a bank account, which stays masked.
+_ACCOUNT_RELATIONS = frozenset({"parent", "ultimate", "master", "related"})
+
+
+def _names_an_account_record(name: str) -> bool:
+    """Whether the field `name` holds a CRM Account's own id: AccountId, account_id, Account.Id, or a custom lookup to
+    the Account object (Account__c, Parent_Account__c, Account__r.Id, Account_Id__c)."""
+    words = _words(name)
+    if words in (["account", "id"], ["acct", "id"]):
+        return True
+    if _CRM_SUFFIX.search(name) is None:
+        return False
+    core = words[:-1] if words[-1:] == ["id"] else words
+    return core == ["account"] or (len(core) == 2 and core[0] in _ACCOUNT_RELATIONS and core[1] == "account")
+
+
 def _is_account_record_id(name: str, value: object) -> bool:
-    """Whether `value` is a CRM Account's own id: held under a field named as an account's id (AccountId, account_id)
-    and shaped as one. The same shape under accountNumber or acct_no is a number a bank account may hold."""
+    """Whether `value` is a CRM Account's own id: held under a field named as one (`_names_an_account_record`) and
+    shaped as one. The same shape under accountNumber, acct_no or Bank_Account__c is a number a bank account may
+    hold."""
     return (
         isinstance(value, str)
-        and _words(name) in (["account", "id"], ["acct", "id"])
         and _ACCOUNT_RECORD_ID.fullmatch(value) is not None
         and not value.isdecimal()
+        and _names_an_account_record(name)
     )
 
 
@@ -296,11 +317,31 @@ def _xml(m: re.Match[str]) -> str:
     return f"<{m.group(1)}{m.group(2) or ''}>{shown}</{m.group(1)}>"
 
 
+def _labels(name: str, sep: str) -> bool:
+    """Whether `name`, written before a value with `sep` between, labels it: the name says personal data
+    (`field_kind`) and ends in an identifier word ("account id"), is a CRM custom field (Bank_Account__c), or is
+    followed by "#". A kind word alone in a sentence ("the card 2 days ago") does not."""
+    words = _words(name)
+    return bool(words) and (words[-1] in _ID_WORDS or _CRM_SUFFIX.search(name) is not None or "#" in sep)
+
+
 def _labelled(m: re.Match[str]) -> str:
     shown = field_kind(m.group(1))
-    if shown is None or _shown_as_is(m.group(1), m.group(3)):
+    if shown is None or not _labels(m.group(1), m.group(2)) or _shown_as_is(m.group(1), m.group(3)):
         return m.group(0)
     return f"{m.group(1)}{m.group(2)}{shown}"
+
+
+# The words a name may still be completed from into a label: a kind word, an SSN's words.
+_LABEL_STARTS = frozenset({*_KINDS, "ssn", "social", "security"})
+
+
+def _may_label(name: str) -> bool:
+    """Whether `name`, at the end of released text, may be a label whose value has not arrived: its last kind word is
+    followed only by identifier words ("Tax", "Tax_ID__c", "account number")."""
+    words = _words(name)
+    last = max((i for i, w in enumerate(words) if w in _LABEL_STARTS), default=None)
+    return last is not None and all(w in _ID_WORDS for w in words[last + 1 :])
 
 
 def mask(text: str) -> str:
@@ -492,9 +533,10 @@ def _opened(released: str) -> int | None:
     """Where text about to be released ends on a word or field name still waiting for its value, else None: the
     earliest such start, so a quote or a bracket before a name is held with it."""
     starts = [
-        m.start() for m in (_OPEN_TAIL.search(released), _OPEN_RECORD.search(released), _OPEN_LABELLED.search(released))
-        if m is not None
+        m.start() for m in (_OPEN_TAIL.search(released), _OPEN_RECORD.search(released)) if m is not None
     ]  # fmt: skip
+    if (label := _OPEN_LABELLED.search(released)) is not None and _may_label(label.group(1)):
+        starts.append(label.start())
     named = ((_OPEN_KEYED, (2, 4)), (_OPEN_XML, (1,)), (_OPEN_NAME, (1, 2)))
     for pattern, groups in named:
         m = pattern.search(released)
