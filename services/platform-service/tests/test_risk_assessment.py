@@ -180,6 +180,31 @@ async def test_a_level_set_by_hand_needs_a_reason_and_records_it_in_the_audit_lo
     assert reason in entry and "high" in entry and "critical" in entry, entry
 
 
+async def test_a_new_assessment_keeps_a_hand_set_level_and_records_its_own_beside_it(
+    edge: Edge, signin: SignInRig
+) -> None:
+    project = await _project(signin, "Payroll anomaly model")
+    assert (await _submit(signin, project["id"], LOWEST)).status_code == 201
+    reason = "Payroll runs for every branch on this model's flags."
+    level = f"{PROJECTS}/{project['id']}/risk-level"
+    put = await signin.public.put(level, json={"riskLevel": "critical", "reason": reason}, headers=signin.admin)
+    assert put.status_code == 200, put.text
+    again = await _submit(signin, project["id"], _answers(decides="person"))
+    assert again.status_code == 201, again.text
+    held = {k: again.json()["data"][k] for k in ("riskLevel", "projectLevel", "levelSource", "levelReason")}
+    computed = held["riskLevel"]
+    assert computed != "critical" and held == {
+        "riskLevel": computed,
+        "projectLevel": "critical",
+        "levelSource": "manual",
+        "levelReason": reason,
+    }, held
+    latest = (await signin.public.get(f"{PROJECTS}/{project['id']}/assessment", headers=signin.admin)).json()["data"]
+    assert {k: latest[k] for k in held} == held, latest
+    portfolio = (await signin.public.get("/v1/risk/portfolio", headers=signin.admin)).json()["data"]["projects"]
+    assert [p["residual"] for p in portfolio] == ["critical"], portfolio
+
+
 async def test_an_assessment_and_a_hand_set_level_read_as_edits_with_a_line_that_keeps_the_reason(
     edge: Edge, signin: SignInRig
 ) -> None:
