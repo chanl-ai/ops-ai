@@ -80,7 +80,8 @@ await withUiStack(
       // The change saves itself into the draft a second later, so the wait is armed before it.
       // The hardship skill carries a guardrail line of its own, so its answer check would still run with the pin off, and
       // the fake model has no rule for that check; the skill is detached first, as the api layer's unpinned run does.
-      await fetch(`${agents}/v1/agents/ag_advisor/skills/sk_hardship_triage`, { method: 'DELETE', headers: J });
+      const detached = await fetch(`${agents}/v1/agents/ag_advisor/skills/sk_hardship_triage`, { method: 'DELETE', headers: J });
+      check('the hardship skill detaches from the advisor before its guardrail is switched off', detached.ok, detached.status);
       await page.goto(`${consoleUrl}/build/agents/ag_advisor/settings`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       await page.getByRole('switch', { name: 'Check No investment advice' }).waitFor({ timeout: 60_000 });
       const savedOff = armed(page.waitForResponse((r) => r.request().method() === 'PUT' && /\/v1\/agents\/ag_advisor\/spec$/.test(r.url()), { timeout: 60_000 }));
