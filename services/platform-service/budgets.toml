@@ -124,6 +124,12 @@ queries = 8
 status = 404   # listed: on the sample source no project is saved, so the id is not found; the stored row below measures the real read
 queries = 8
 
+["GET /v1/risk/projects/{project_id}/evidence"]
+status = 409   # listed: this seed runs on sample data, which has no evidence to download, so the route refuses after the gates
+queries = 12   # the session check, the caller's live roles for the access.manage decision, then the audit.view decision reads them again
+transactions = 3   # listed: the session and workspace-open checks run in their own, the gates in a third
+connections = 3
+
 ["GET /v1/risk/provider-options"]
 queries = 8
 
