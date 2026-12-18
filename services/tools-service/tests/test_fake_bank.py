@@ -82,6 +82,56 @@ def test_the_document_names_the_levy_operations() -> None:
     assert {"search_customers", "add_customer_note", "place_hold"} <= ops
 
 
+def test_a_wealth_portfolio_is_found_by_name_and_read_with_its_drift() -> None:
+    bank = client()
+    found = bank.get("/wealth/portfolios", params={"query": "okafor"}, headers=KEY)
+    assert found.status_code == 200, found.text
+    assert [p["id"] for p in found.json()] == ["PF-2041"]
+    portfolio = bank.get("/wealth/portfolios/PF-2041", headers=KEY).json()
+    drift = {d["assetClass"]: d["points"] for d in portfolio["drift"]}
+    # Cash 18 against a 5 target; equity 46 against 50; bonds 36 against 45.
+    assert drift == {"cash": 13, "equity": -4, "bonds": -9}
+    assert portfolio["riskProfileReviewed"] == "2025-10-14"
+    assert bank.get("/wealth/portfolios/PF-2041").status_code == 401
+    assert bank.get("/wealth/portfolios/PF-9999", headers=KEY).status_code == 404
+    # Its own document, so it imports as its own module and the bank's operations stay as they are.
+    wealth = {o["operationId"] for p in bank.get("/wealth/openapi.json").json()["paths"].values() for o in p.values()}
+    assert wealth == {"search_portfolios", "get_portfolio"}
+    assert not any(p.startswith("/wealth") for p in bank.get("/openapi.json").json()["paths"])
+
+
+def test_the_next_workdays_meeting_and_the_clients_email_are_found_whatever_day_it_runs() -> None:
+    bank = client()
+    day = datetime.now(UTC).date() + timedelta(days=1)
+    while day.weekday() >= 5:
+        day += timedelta(days=1)
+    tomorrow = day.isoformat()
+    found = bank.get("/workplace/meetings", params={"start": tomorrow}, headers=KEY)
+    assert found.status_code == 200, found.text
+    assert [m["client"] for m in found.json()] == ["Okafor Family Trust", "Rajendran, Arun"]
+    assert bank.get("/workplace/meetings/MTG-501", headers=KEY).json()["start"].startswith(tomorrow)
+    for query in ("okafor", "Okafor Family Trust"):
+        found = bank.get("/workplace/messages", params={"query": query}, headers=KEY).json()
+        assert [m["id"] for m in found] == ["MSG-7731"], query
+    assert bank.get("/workplace/meetings", params={"start": tomorrow}).status_code == 401
+    ops = {o["operationId"] for p in bank.get("/workplace/openapi.json").json()["paths"].values() for o in p.values()}
+    assert ops == {"list_meetings", "get_meeting", "search_mail"}
+    assert not any(p.startswith("/workplace") for p in bank.get("/openapi.json").json()["paths"])
+
+
+def test_on_a_friday_the_next_meeting_is_on_monday_and_the_email_names_no_weekday(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bank = client()
+    friday = datetime(2026, 12, 18, tzinfo=UTC).date()
+    monkeypatch.setattr(sys.modules["workplace"], "_today", lambda: friday, raising=False)
+    review = bank.get("/workplace/meetings/MTG-501", headers=KEY).json()
+    assert review["start"] == "2026-12-21T10:00", review["start"]
+    found = bank.get("/workplace/messages", params={"query": "okafor"}, headers=KEY).json()
+    days = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+    assert not [d for d in days if d in found[0]["body"]], found[0]["body"]
+
+
 def test_the_document_declares_the_shapes_chat_draws() -> None:
     paths = client().get("/openapi.json").json()["paths"]
     shapes = {

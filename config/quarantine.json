@@ -30,13 +30,6 @@
       "added": "2026-11-30"
     },
     {
-      "id": "uc-085:ui",
-      "owner": "release-mgr",
-      "expires": "2026-12-27",
-      "reason": "console chat shows no guardrail refusal and the advisor no attached skill on the demo stack, while the api layer sees both (bug card filed 12-17); the script's tab addresses follow with that fix; owner to fix or remove",
-      "added": "2026-11-30"
-    },
-    {
       "id": "uc-450:ui",
       "owner": "release-mgr",
       "expires": "2026-12-20",
@@ -69,13 +62,6 @@
       "owner": "release-mgr",
       "expires": "2026-12-20",
       "reason": "nightly-usecases runs 46416982521 and 46731512731 on develop: sdk step 14 (custom REST app holds the base address and token) and the ui script exits 1; card: bugs-tools; red in the nightlies of 12-10 to 12-13; owner to fix or remove",
-      "added": "2026-11-30"
-    },
-    {
-      "id": "uc-229:ui",
-      "owner": "release-mgr",
-      "expires": "2026-12-27",
-      "reason": "the script names the fake model's old bank in the advice, and an answer with no knowledge-base source is replaced by the withhold message before the guardrail runs, so the guardrail's replacement and audit never show; waits on the ordering decision; owner to fix or remove",
       "added": "2026-11-30"
     },
     {
@@ -280,6 +266,13 @@
       "expires": "2027-01-14",
       "reason": "ui: the chat plan card stays In progress beside the Done summary and has no link to the workflow run; red until both are fixed",
       "added": "2026-12-16"
+    },
+    {
+      "id": "uc-460:ui",
+      "owner": "release-mgr",
+      "expires": "2026-12-25",
+      "reason": "nightly red on develop 2026-12-18 (issue 708): step 12, Return on a publish request times out; owner to fix or remove",
+      "added": "2026-12-18"
     }
   ]
 }

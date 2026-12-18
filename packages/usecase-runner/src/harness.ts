@@ -170,6 +170,24 @@ export async function approvePublishRequest(answered: { id: string; status?: str
 }
 
 /**
+ * Attaches a published skill to an agent as `builder` and publishes that version, as the agent page does; `approver`
+ * decides it when the team's rule asks for a second person. A seed pin that waited for review is never retried (the
+ * guardrail and skill seeds skip what already exists), so a demo stack attaches the skill the way a customer would.
+ * Does nothing when the agent already holds the skill, as it will once the seed applies the pin itself.
+ */
+async function attachSkillAndPublish(agentId: string, skillId: string, builder: Record<string, string>, approver: Record<string, string>): Promise<void> {
+  const base = `http://127.0.0.1:${AGENTS_PORT}/v1/agents/${agentId}`;
+  const held = (await (await fetch(`${base}/skills`, { headers: builder })).json()) as { data?: { pins?: { skillId: string }[] } };
+  if (held.data?.pins?.some((p) => p.skillId === skillId)) return;
+  const attached = await fetch(`${base}/skills/${skillId}`, { method: 'PUT', headers: builder, body: '{}' });
+  if (!attached.ok) throw new Error(`attaching ${skillId} to ${agentId}: ${attached.status} ${await attached.text()}`);
+  const spec = ((await (await fetch(`${base}/spec`, { headers: builder })).json()) as { data: { version: number } }).data;
+  const asked = await fetch(`${base}/publish-requests`, { method: 'POST', headers: builder, body: JSON.stringify({ version: spec.version }) });
+  if (!asked.ok) throw new Error(`publishing ${agentId} v${spec.version}: ${asked.status} ${await asked.text()}`);
+  await approvePublishRequest(((await asked.json()) as { data: { id: string; status?: string } }).data, approver);
+}
+
+/**
  * Proves each unverified domain of a saved sign-in provider as a bank would: publishes the claim's TXT record
  * at the fake identity provider's DNS and asks platform-service to verify it. Throws on any refusal.
  */
@@ -1218,8 +1236,12 @@ export async function withUiStack<T>(body: (consoleUrl: string, stack: Stack) =>
         // 200 is tools-service's answer when the value is allowed already (`changed: false`).
         if (![200, 201, 409].includes(r.status)) throw new Error(`egress ${path} ${value}: ${r.status} ${await r.text()}`);
       }
-      // With --agents the seed sets the bank module up on --tools first, since ag_advisor is granted its operations.
-      await runToEnd('demo-knowledge', ['uv', 'run', 'python', 'scripts/seed_demo_knowledge.py', '--kb', `http://127.0.0.1:${KB_PORT}`, '--files', `http://127.0.0.1:${FILES_PORT}`, '--platform', `http://127.0.0.1:${PLATFORM_PORT}`, '--agents', `http://127.0.0.1:${AGENTS_PORT}`, '--tools', `http://127.0.0.1:${TOOLS_PORT}`, '--as', JAMES, '--bank-decide-as', NADIA], kbDir, demoEnv);
+      // The bank reads first: the demo seed grants ag_advisor operations the reimport publishes.
+      await runToEnd('demo-bank-module', ['uv', 'run', 'python', 'scripts/reimport_bank_module.py', '--tools', `http://127.0.0.1:${TOOLS_PORT}`, '--platform', `http://127.0.0.1:${PLATFORM_PORT}`, '--agents', `http://127.0.0.1:${AGENTS_PORT}`, '--as', JAMES, '--decide-as', NADIA], join(ROOT, 'services/tools-service'), demoEnv);
+      await runToEnd('demo-knowledge', ['uv', 'run', 'python', 'scripts/seed_demo_knowledge.py', '--kb', `http://127.0.0.1:${KB_PORT}`, '--files', `http://127.0.0.1:${FILES_PORT}`, '--platform', `http://127.0.0.1:${PLATFORM_PORT}`, '--agents', `http://127.0.0.1:${AGENTS_PORT}`], kbDir, demoEnv);
+      // The advisor's hardship skill (services/agents-service/seed/skills.json, pinnedBy ag_advisor) is not attached by
+      // the seed on this stack: it opened a review the seed never retries. Attached here as the builder and decided by the approver.
+      await attachSkillAndPublish('ag_advisor', 'sk_hardship_triage', await asRole('builder'), await asRole('approver'));
     }
     if (options.sampleTeam) {
       // The installer exits with its FAIL count, so a partial install stops the run before its first step.

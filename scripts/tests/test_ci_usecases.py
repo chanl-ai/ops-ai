@@ -94,9 +94,8 @@ def _diff_of_lists_and_rows(monkeypatch, tmp_path: Path, was: dict, now: dict, *
     (tmp_path / "README.md").write_text(now_rows, encoding="utf-8")
     monkeypatch.setattr(ci_usecases, "REGISTRY", tmp_path / "README.md")
     monkeypatch.setattr(ci_usecases, "git_changed", lambda base, head: ["config/quarantine.json"])
-    monkeypatch.setattr(ci_usecases, "fork_point", lambda base, head: "base")
     monkeypatch.setattr(ci_usecases, "quarantine_data", lambda ref: lists.get(ref, was))
-    monkeypatch.setattr(ci_usecases, "registry_text", lambda ref: rows[ref])
+    monkeypatch.setattr(ci_usecases.affected_usecases, "registry_text", lambda ref: rows[ref])
 
 
 def test_taking_a_use_case_off_the_quarantine_list_runs_it_without_the_hold(

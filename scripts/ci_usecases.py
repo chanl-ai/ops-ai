@@ -2,6 +2,8 @@
 """Which use cases CI runs, and a run that honours the quarantine.
 
     ci_usecases.py pick [--base REF] [--head REF]        use case ids the changed files affect, one per line
+                                                         (REF: the commit the change starts from, which
+                                                         scripts/ci-own-base.sh prints in CI; `git merge-base` locally)
     ci_usecases.py all [--shard I/N]                     every runnable use case, or the Ith of N slices of them
     ci_usecases.py run [--shard I/N] [--slots N] [--out FILE] [--no-gate] [--quarantine-ref REF] [--base SHA] ID...
     ci_usecases.py needs-stack ID...                     exit 0 when one of them has a scratch() script, else 1
@@ -365,29 +367,15 @@ def merge_own(a: dict[str, set[str] | None], b: dict[str, set[str] | None]) -> d
 
 
 def reopened_between(base: str, head: str, known: list[str]) -> tuple[dict[str, set[str] | None], list[str]]:
-    """What the lists and registries at where `head` left `base` and at `head` change: the use cases unparked, with
-    the layers freed, and the ones whose row changed."""
-    fork = fork_point(base, head)
-    was, now, today = quarantine_data(fork), quarantine_data(head), dt.date.today()
-    was_registry, now_registry = registry_text(fork), registry_text(head)
+    """What the lists and registries at `base` and at `head` change: the use cases unparked, with the layers freed, and
+    the ones whose row changed. `base` is the commit the change's own diff starts from (scripts/ci-own-base.sh), so an
+    entry or row develop gained since the branch forked is not the branch's change."""
+    was, now, today = quarantine_data(base), quarantine_data(head), dt.date.today()
+    was_registry, now_registry = affected_usecases.registry_text(base), affected_usecases.registry_text(head)
     return (
         unparked(was, now, now_registry, known=known, today=today),
         re_rowed(was_registry, now_registry, now, known=known, today=today),
     )
-
-
-def fork_point(base: str, head: str) -> str:
-    """Where `head` left `base`: a list entry or registry row `base` gained since is not the branch's own change."""
-    out = subprocess.run(["git", "merge-base", base, head], cwd=ROOT, capture_output=True, text=True, check=False)
-    return out.stdout.strip() or base
-
-
-def registry_text(ref: str) -> str:
-    """The registry as `ref` holds it, empty when that ref has none."""
-    shown = subprocess.run(
-        ["git", "show", f"{ref}:docs/usecases/README.md"], cwd=ROOT, capture_output=True, text=True, check=False
-    )
-    return shown.stdout if shown.returncode == 0 else ""
 
 
 def _quarantine_cases() -> list[bool]:
