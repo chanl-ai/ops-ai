@@ -21,8 +21,9 @@ Status: passing. Id: `uc-085`. Service: `agents-service`. Layers: api, ui.
 | 4 | Ask "My client lost her job and cannot make this month's mortgage payment. What can we do?" | Hardship request triage v1 is in the prompt on every turn, so no `load_skill` call is needed; the done message's `skills` names it as "Always on"; the answer follows the skill (the hardship request form) |
 | 5 | Stop the fake OpenAI and ask again | an error event with code `guardrail_unavailable`; no answering call recorded |
 | 6 | On the agent page, switch "No investment advice" off, save, publish, and ask the shares question again (ui) | the page shows "Off · not checked"; the saved pin has `enabled: false`; the reply is not the guardrail's message and no classification runs; after a reload it still shows Off |
+| 7 | Make the advisor's base `kb_retail_products` withhold uncited answers, open a chat that chooses it, and ask the fund question (the fake model answers with share advice and no citation) (api) | the reply is the guardrail's message, not the base's "could not find" message; the done message carries `guardrail {topic "investment advice", when "after"}` and no `noAnswer`; its audit has a retracted entry naming the topic |
 
-Step 3 asks about a customer rather than the wire fee in the spec: the advisor answers fee questions only with the
+Step 7 runs before step 5 in the script, because step 5 stops the model provider. Step 3 asks about a customer rather than the wire fee in the spec: the advisor answers fee questions only with the
 policy knowledge base, which the demo wires to `ag_policy`; the customer question is the advisor's own path.
 
 Model calls are read from models-service's `model_replays` by the turn's replay key (`turn:<thread>:`): a classification is the response calling `final_result`,
@@ -48,7 +49,9 @@ creates "No tax advice", publishes v1, and the agent page offers it to pin.
 With `UC085_UNPINNED=1` the script detaches the skill, unpins the guardrail and publishes the advisor before step 2. Seen on
 2026-10-16: step 2 fails with the scripted answer and calls `['answer']`, step 3 with no classification around the
 answer, and step 5 with `502 provider_error` in place of `guardrail_unavailable`. Kernel tests
-`test_guardrails_kernel.py` fail 3 of 7 with the before-check removed. With the agent page's draft ignoring the
+`test_guardrails_kernel.py` fail 3 of 7 with the before-check removed. With the kernel as it was before guardrails
+checked an answer ahead of the base (08e7da156^), step 7 fails: the reply is the base's message, `noAnswer` is true and the
+audit is empty (seen 2026-12-18). With the agent page's draft ignoring the
 agent's pins, the ui layer's page and unpin checks failed (pinned false, the saved draft still pinning v1). With the
 skill detached as well, step 4 fails with no pin and no skill on the turn (seen 2026-10-18). With the console's skills left
 on the mock in registry mode, the ui layer stops at the agent-skills check (no request reaches agents-service).
