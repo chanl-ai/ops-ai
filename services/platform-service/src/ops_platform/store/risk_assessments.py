@@ -71,6 +71,7 @@ class RiskAssessments(TenantDb):
             )
             if moved.rowcount != 1:
                 return False
+            name = (await c.execute(sa.select(_P.name).where(*_key(tenant_id, team_id, a.project_id)))).scalar()
             await c.execute(risk_assessments.insert().values(tenant_id=tenant_id, team_id=team_id, **a.__dict__))
             await record(
                 c,
@@ -81,7 +82,7 @@ class RiskAssessments(TenantDb):
                 target_kind="risk_project",
                 target_id=a.project_id,
                 request_id=request_id,
-                detail={"assessmentId": a.id, "points": a.points, "level": a.level},
+                detail={"name": name, "assessmentId": a.id, "points": a.points, "level": a.level},
             )
         return True
 
@@ -135,7 +136,7 @@ class RiskAssessments(TenantDb):
         and the reason; None when the team holds no such project."""
         key = _key(tenant_id, team_id, project_id)
         async with self.team_tx(tenant_id, team_id) as c:
-            before = (await c.execute(sa.select(_P.residual).where(*key))).first()
+            before = (await c.execute(sa.select(_P.residual, _P.name).where(*key))).first()
             if before is None:
                 return None
             await c.execute(
@@ -158,6 +159,6 @@ class RiskAssessments(TenantDb):
                 target_kind="risk_project",
                 target_id=project_id,
                 request_id=request_id,
-                detail={"from": before[0], "to": level, "reason": reason},
+                detail={"name": before[1], "from": before[0], "to": level, "reason": reason},
             )
         return LevelSet(before=before[0])

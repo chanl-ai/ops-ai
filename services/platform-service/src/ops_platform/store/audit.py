@@ -73,6 +73,8 @@ KIND = {
     "risk_project.created": "created",
     "risk_project.deleted": "deleted",
     "risk_project.evidence_exported": "checked",
+    "risk_project.assessed": "edited",
+    "risk_project.risk_level_set": "edited",
     # A question asked of AI Risk, counted for the per-person limit; the entry names the base asked, not the question.
     "risk.ask": "checked",
 }

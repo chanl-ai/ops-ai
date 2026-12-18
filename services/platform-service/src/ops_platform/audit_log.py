@@ -84,6 +84,20 @@ def summary(row: AuditEntryRow) -> str:
             f"Downloaded the evidence of {d.get('name') or target}: {d.get('rows')} audit entries, "
             + (f"{d.get('documents')} documents" if d.get("documents") is not None else "no documents list")
         ),
+        "risk_project.created": lambda: f"Added the risk project {d.get('name') or target}",
+        "risk_project.deleted": lambda: f"Deleted the risk project {d.get('name') or target}",
+        "risk_project.assessed": lambda: (
+            f"Assessed {d.get('name') or target}: {d.get('level')} risk from {d.get('points')} points"
+        ),
+        "risk_project.risk_level_set": lambda: (
+            f"Set the risk level of {d.get('name') or target} from {d.get('from') or 'not rated'} to {d.get('to')}"
+            f" by hand: {d.get('reason')}"
+        ),
+        "risk.ask": lambda: (
+            "Asked AI Risk a question about a risk project"
+            if row.target_kind == "risk_project"
+            else "Asked AI Risk a question of the policy library"
+        ),
         "access.check": lambda: (
             f"Checked {target}'s access to {words(d.get('action'))} on {words(d.get('area'))}: "
             + ("allowed" if d.get("allowed") else "refused")
