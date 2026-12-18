@@ -435,6 +435,101 @@
         "title": "ApiKeySummary",
         "type": "object"
       },
+      "AssessmentAnswers": {
+        "additionalProperties": false,
+        "properties": {
+          "actsOnOutput": {
+            "enum": [
+              "advice",
+              "checked_first",
+              "unchecked"
+            ],
+            "title": "Actsonoutput",
+            "type": "string"
+          },
+          "decides": {
+            "enum": [
+              "internal",
+              "customers",
+              "person"
+            ],
+            "title": "Decides",
+            "type": "string"
+          },
+          "personalData": {
+            "enum": [
+              "no",
+              "not_sure",
+              "yes"
+            ],
+            "title": "Personaldata",
+            "type": "string"
+          },
+          "reach": {
+            "enum": [
+              "under_100",
+              "up_to_10000",
+              "over_10000"
+            ],
+            "title": "Reach",
+            "type": "string"
+          },
+          "vendorModel": {
+            "enum": [
+              "no",
+              "yes"
+            ],
+            "title": "Vendormodel",
+            "type": "string"
+          }
+        },
+        "required": [
+          "decides",
+          "personalData",
+          "actsOnOutput",
+          "vendorModel",
+          "reach"
+        ],
+        "title": "AssessmentAnswers",
+        "type": "object"
+      },
+      "AssessmentIn": {
+        "additionalProperties": false,
+        "properties": {
+          "answers": {
+            "$ref": "#/components/schemas/AssessmentAnswers"
+          }
+        },
+        "required": [
+          "answers"
+        ],
+        "title": "AssessmentIn",
+        "type": "object"
+      },
+      "AssessmentReview": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "privacy",
+              "vendor"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "status": {
+            "const": "waiting",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "status"
+        ],
+        "title": "AssessmentReview",
+        "type": "object"
+      },
       "AssessmentRow": {
         "additionalProperties": false,
         "properties": {
@@ -2199,6 +2294,25 @@
         "title": "Envelope[RiskAssessmentDraft]",
         "type": "object"
       },
+      "Envelope_RiskAssessment_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/RiskAssessment"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ],
+        "title": "Envelope[RiskAssessment]",
+        "type": "object"
+      },
       "Envelope_RiskCorpus_": {
         "additionalProperties": false,
         "properties": {
@@ -2216,6 +2330,25 @@
           "data"
         ],
         "title": "Envelope[RiskCorpus]",
+        "type": "object"
+      },
+      "Envelope_RiskLevelOut_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/RiskLevelOut"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ],
+        "title": "Envelope[RiskLevelOut]",
         "type": "object"
       },
       "Envelope_RiskPortfolio_": {
@@ -2539,6 +2672,32 @@
           "data"
         ],
         "title": "Envelope[TeamDeleteCheckOut]",
+        "type": "object"
+      },
+      "Envelope_Union_RiskAssessment__NoneType__": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RiskAssessment"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ],
+        "title": "Envelope[Union[RiskAssessment, NoneType]]",
         "type": "object"
       },
       "Envelope_WhyOut_": {
@@ -3452,6 +3611,7 @@
             "anyOf": [
               {
                 "enum": [
+                  "critical",
                   "high",
                   "medium",
                   "low"
@@ -3914,6 +4074,11 @@
       "LevelMix": {
         "additionalProperties": false,
         "properties": {
+          "critical": {
+            "default": 0,
+            "title": "Critical",
+            "type": "integer"
+          },
           "high": {
             "title": "High",
             "type": "integer"
@@ -5251,6 +5416,7 @@
           },
           "residual": {
             "enum": [
+              "critical",
               "high",
               "medium",
               "low"
@@ -5332,6 +5498,7 @@
             "anyOf": [
               {
                 "enum": [
+                  "critical",
                   "high",
                   "medium",
                   "low"
@@ -5419,6 +5586,7 @@
             "anyOf": [
               {
                 "enum": [
+                  "critical",
                   "high",
                   "medium",
                   "low"
@@ -5824,6 +5992,113 @@
         "title": "RiskAskIn",
         "type": "object"
       },
+      "RiskAssessment": {
+        "additionalProperties": false,
+        "properties": {
+          "answers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Answers",
+            "type": "object"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "createdBy": {
+            "title": "Createdby",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "levelReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Levelreason"
+          },
+          "levelSource": {
+            "anyOf": [
+              {
+                "enum": [
+                  "assessment",
+                  "manual"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Levelsource"
+          },
+          "points": {
+            "title": "Points",
+            "type": "integer"
+          },
+          "projectId": {
+            "title": "Projectid",
+            "type": "string"
+          },
+          "projectLevel": {
+            "anyOf": [
+              {
+                "enum": [
+                  "critical",
+                  "high",
+                  "medium",
+                  "low"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Projectlevel"
+          },
+          "reviews": {
+            "items": {
+              "$ref": "#/components/schemas/AssessmentReview"
+            },
+            "title": "Reviews",
+            "type": "array"
+          },
+          "riskLevel": {
+            "enum": [
+              "critical",
+              "high",
+              "medium",
+              "low"
+            ],
+            "title": "Risklevel",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "projectId",
+          "answers",
+          "points",
+          "riskLevel",
+          "reviews",
+          "createdBy",
+          "createdAt",
+          "projectLevel",
+          "levelSource",
+          "levelReason"
+        ],
+        "title": "RiskAssessment",
+        "type": "object"
+      },
       "RiskAssessmentDraft": {
         "additionalProperties": false,
         "properties": {
@@ -6072,6 +6347,87 @@
         "title": "RiskCorpusIn",
         "type": "object"
       },
+      "RiskLevelIn": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          },
+          "riskLevel": {
+            "enum": [
+              "critical",
+              "high",
+              "medium",
+              "low"
+            ],
+            "title": "Risklevel",
+            "type": "string"
+          }
+        },
+        "required": [
+          "riskLevel",
+          "reason"
+        ],
+        "title": "RiskLevelIn",
+        "type": "object"
+      },
+      "RiskLevelOut": {
+        "additionalProperties": false,
+        "properties": {
+          "levelSource": {
+            "const": "manual",
+            "title": "Levelsource",
+            "type": "string"
+          },
+          "previousLevel": {
+            "anyOf": [
+              {
+                "enum": [
+                  "critical",
+                  "high",
+                  "medium",
+                  "low"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previouslevel"
+          },
+          "projectId": {
+            "title": "Projectid",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "riskLevel": {
+            "enum": [
+              "critical",
+              "high",
+              "medium",
+              "low"
+            ],
+            "title": "Risklevel",
+            "type": "string"
+          }
+        },
+        "required": [
+          "projectId",
+          "riskLevel",
+          "previousLevel",
+          "levelSource",
+          "reason"
+        ],
+        "title": "RiskLevelOut",
+        "type": "object"
+      },
       "RiskPortfolio": {
         "additionalProperties": false,
         "properties": {
@@ -6220,6 +6576,7 @@
             "anyOf": [
               {
                 "enum": [
+                  "critical",
                   "high",
                   "medium",
                   "low"
@@ -17186,6 +17543,7 @@
                 {
                   "items": {
                     "enum": [
+                      "critical",
                       "high",
                       "medium",
                       "low",
@@ -18578,6 +18936,366 @@
         "x-ops-public": "sdk"
       }
     },
+    "/v1/risk/projects/{project_id}/assessment": {
+      "get": {
+        "description": "The project's newest assessment, with the level the project holds now and whether a team admin set it by\nhand; null before its first. 404 when the team holds no such project.",
+        "operationId": "risk_latest_assessment",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "maxLength": 80,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_-]+$",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-team-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Team-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_Union_RiskAssessment__NoneType__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not allowed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflicts with the current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Refused by a rule"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Over a budget or rate limit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Latest Assessment",
+        "tags": [
+          "risk"
+        ],
+        "x-ops-public": "sdk"
+      }
+    },
+    "/v1/risk/projects/{project_id}/assessments": {
+      "post": {
+        "description": "Saves the five answers of a project's assessment intake and sets the project's risk level from their points\n(low 0-3, medium 4-6, high 7-10, critical 11 and over), so the Portfolio and the AI inventory read it. Personal\ndata answered yes adds a privacy review, a vendor model answered yes a vendor review, each waiting. 400\n`validation_failed` naming a missing or unknown answer; 404 for a project the team does not hold; 409\n`sample_source` on an install that shows sample data.",
+        "operationId": "risk_submit_assessment",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "maxLength": 80,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_-]+$",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-team-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Team-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssessmentIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_RiskAssessment_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not allowed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflicts with the current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Refused by a rule"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Over a budget or rate limit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Submit Assessment",
+        "tags": [
+          "risk"
+        ],
+        "x-ops-public": "sdk"
+      }
+    },
     "/v1/risk/projects/{project_id}/hub": {
       "get": {
         "description": "One project's hub: its numbers, risk by category, documents by what triggers them, the latest activity, its\nassessments and the knowledge its drafts answer from. A saved project also names its knowledge base and the\nagent or workflow it stands for, by that one's current name (null when it could not be read in time;\n`removed` when it no longer exists). 404 when the team has no such project.",
@@ -18747,6 +19465,191 @@
           }
         },
         "summary": "Project Hub",
+        "tags": [
+          "risk"
+        ],
+        "x-ops-public": "sdk"
+      }
+    },
+    "/v1/risk/projects/{project_id}/risk-level": {
+      "put": {
+        "description": "Sets the project's risk level by hand, with the reason the audit entry keeps beside the level before and\nafter. A team admin (`team.manage`) only, 403 `admin_required` otherwise; 400 `validation_failed` with no\nreason; 404 for a project the team does not hold; 409 `sample_source` on an install that shows sample data.",
+        "operationId": "risk_set_level",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "maxLength": 80,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_-]+$",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-team-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Team-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RiskLevelIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_RiskLevelOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not allowed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflicts with the current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Refused by a rule"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Over a budget or rate limit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Set Level",
         "tags": [
           "risk"
         ],

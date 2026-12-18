@@ -647,6 +647,15 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "risk_latest_assessment": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/risk/projects/{project_id}/assessment",
+        "pathParams": ["project_id"],
+        "query": [],
+        "stream": False,
+    },
     "risk_owner_options": {
         "body": None,
         "headers": [],
@@ -683,6 +692,15 @@ OPERATIONS: dict[str, Operation] = {
         "query": ["search", "cursor", "limit", "ids"],
         "stream": False,
     },
+    "risk_set_level": {
+        "body": "json",
+        "headers": [],
+        "method": "PUT",
+        "path": "/v1/risk/projects/{project_id}/risk-level",
+        "pathParams": ["project_id"],
+        "query": [],
+        "stream": False,
+    },
     "risk_subject_options": {
         "body": None,
         "headers": [],
@@ -690,6 +708,15 @@ OPERATIONS: dict[str, Operation] = {
         "path": "/v1/risk/subject-options",
         "pathParams": [],
         "query": ["search", "cursor", "limit", "ids"],
+        "stream": False,
+    },
+    "risk_submit_assessment": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/risk/projects/{project_id}/assessments",
+        "pathParams": ["project_id"],
+        "query": [],
         "stream": False,
     },
     "roles_create": {
@@ -1504,9 +1531,21 @@ class Operations:
         "Ask Project"
         return self._t.call(SERVICE, OPERATIONS["risk_ask_project"], {"project_id": project_id}, {}, {}, body)  # type: ignore[no-any-return]
 
+    def risk_latest_assessment(self, project_id: str) -> RiskAssessment:
+        "Latest Assessment"
+        return self._t.call(SERVICE, OPERATIONS["risk_latest_assessment"], {"project_id": project_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    def risk_submit_assessment(self, project_id: str, body: AssessmentIn) -> RiskAssessment:
+        "Submit Assessment"
+        return self._t.call(SERVICE, OPERATIONS["risk_submit_assessment"], {"project_id": project_id}, {}, {}, body)  # type: ignore[no-any-return]
+
     def risk_project_hub(self, project_id: str) -> RiskProjectHub:
         "Project Hub"
         return self._t.call(SERVICE, OPERATIONS["risk_project_hub"], {"project_id": project_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    def risk_set_level(self, project_id: str, body: RiskLevelIn) -> RiskLevelOut:
+        "Set Level"
+        return self._t.call(SERVICE, OPERATIONS["risk_set_level"], {"project_id": project_id}, {}, {}, body)  # type: ignore[no-any-return]
 
     def risk_provider_options(
         self,
@@ -2336,9 +2375,25 @@ class AsyncOperations:
         "Ask Project"
         return await self._t.call(SERVICE, OPERATIONS["risk_ask_project"], {"project_id": project_id}, {}, {}, body)  # type: ignore[no-any-return]
 
+    async def risk_latest_assessment(self, project_id: str) -> RiskAssessment:
+        "Latest Assessment"
+        return await self._t.call(
+            SERVICE, OPERATIONS["risk_latest_assessment"], {"project_id": project_id}, {}, {}, None
+        )  # type: ignore[no-any-return]
+
+    async def risk_submit_assessment(self, project_id: str, body: AssessmentIn) -> RiskAssessment:
+        "Submit Assessment"
+        return await self._t.call(
+            SERVICE, OPERATIONS["risk_submit_assessment"], {"project_id": project_id}, {}, {}, body
+        )  # type: ignore[no-any-return]
+
     async def risk_project_hub(self, project_id: str) -> RiskProjectHub:
         "Project Hub"
         return await self._t.call(SERVICE, OPERATIONS["risk_project_hub"], {"project_id": project_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    async def risk_set_level(self, project_id: str, body: RiskLevelIn) -> RiskLevelOut:
+        "Set Level"
+        return await self._t.call(SERVICE, OPERATIONS["risk_set_level"], {"project_id": project_id}, {}, {}, body)  # type: ignore[no-any-return]
 
     async def risk_provider_options(
         self,

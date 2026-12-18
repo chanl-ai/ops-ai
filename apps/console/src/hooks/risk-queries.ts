@@ -178,6 +178,42 @@ export const useRiskInventoryEntry = (projectId: string) => {
 /** Reads one inventory entry once, for showing a system the person just added at the top of the list. */
 export const readRiskInventoryEntry = (projectId: string) => sdk((ops) => ops.raw.platform.risk_inventory_entry({ path: { project_id: projectId } }));
 
+export type RiskAssessment = NonNullable<Data<'risk_latest_assessment'>>;
+export type RiskAssessmentAnswers = NonNullable<NonNullable<Parameters<Platform['risk_submit_assessment']>[0]>['body']>['answers'];
+
+/** The project's latest intake answers; null for a project never assessed, which the tab shows as the questions. */
+export const useRiskAssessment = (projectId: string) => {
+  const on = useFlag('risk_area');
+  return useTeamQuery({
+    queryKey: [...RISK, 'project', projectId, 'assessment'],
+    queryFn: () => sdk((ops) => ops.raw.platform.risk_latest_assessment({ path: { project_id: projectId } })),
+    enabled: on && Boolean(projectId),
+  });
+};
+
+/** Saves a project's five answers; the level they give replaces the project's level wherever risk is shown. */
+export function useSubmitRiskAssessment(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (answers: RiskAssessmentAnswers) =>
+      sdk((ops) => ops.raw.platform.risk_submit_assessment({ path: { project_id: projectId }, body: { answers } })),
+    onSuccess: (saved) => {
+      qc.setQueryData([...RISK, 'project', projectId, 'assessment'], saved);
+      return qc.invalidateQueries({ queryKey: RISK });
+    },
+  });
+}
+
+/** Sets a project's level by hand (team.manage); the reason goes to the audit log. */
+export function useSetRiskLevel(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { riskLevel: RiskLevel; reason: string }) =>
+      sdk((ops) => ops.raw.platform.risk_set_level({ path: { project_id: projectId }, body })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: RISK }),
+  });
+}
+
 /** Asks the team corpus from the Risk home, with no project. Nothing is saved. */
 export function useAskRiskCorpus() {
   return useMutation({

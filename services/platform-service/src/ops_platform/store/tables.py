@@ -655,6 +655,10 @@ risk_projects = sa.Table(
     sa.Column("provider", sa.String(80), info=LISTED),
     sa.Column("model", sa.String(120)),
     sa.Column("version", sa.String(40)),
+    # Where `residual` came from: `assessment` (the latest intake's level) or `manual` (set by a team admin, with the
+    # reason). None on a project rated at create or not rated.
+    sa.Column("level_source", sa.String(16)),
+    sa.Column("level_reason", sa.String(500)),
     sa.Column("kb_id", sa.String(64), nullable=False),
     sa.Column("revision", sa.Integer, nullable=False),
     sa.Column("created_by", sa.String(64), nullable=False),
@@ -683,6 +687,33 @@ sa.Index(
     postgresql_where=_SUBJECT_SET,
     mssql_where=_SUBJECT_SET,
     sqlite_where=_SUBJECT_SET,
+)
+
+# Each intake submitted for a risk project (migration 20261215_0300), newest last; a submit also sets the project's
+# `residual`. Owned by the project's team like the project. It leaves with its project (cascade) and carries no foreign
+# key to teams, since SQL Server refuses a second cascade path from teams. `reviews` holds the reviews the answers
+# added, each waiting until the review queue takes them.
+risk_assessments = sa.Table(
+    "risk_assessments",
+    metadata,
+    sa.Column("tenant_id", sa.String(64), sa.ForeignKey("tenants.id"), primary_key=True),
+    sa.Column("id", sa.String(64), primary_key=True),
+    sa.Column("team_id", sa.String(64), nullable=False),
+    sa.Column("project_id", sa.String(64), nullable=False),
+    sa.Column("answers", sa.JSON(none_as_null=False), nullable=False),
+    sa.Column("points", sa.Integer, nullable=False),
+    sa.Column("level", sa.String(8), nullable=False),
+    sa.Column("reviews", sa.JSON(none_as_null=False), nullable=False),
+    sa.Column("created_by", sa.String(64), nullable=False),
+    sa.Column("created_at", sa.String(40), nullable=False),
+    sa.ForeignKeyConstraint(
+        ["tenant_id", "project_id"],
+        ["risk_projects.tenant_id", "risk_projects.id"],
+        name="fk_risk_assessments_project",
+        ondelete="CASCADE",
+    ),
+    sa.Index("ix_risk_assessments_project", "tenant_id", "project_id", "created_at"),
+    info={**TENANT_SCOPED, **TEAM_OWNED},
 )
 
 SIGNIN_TABLES = (

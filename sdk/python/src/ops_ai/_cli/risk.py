@@ -2,7 +2,8 @@
 lines and adds one (adding needs team.manage), the same list New project picks from and Settings, AI Risk keeps.
 `owners` lists the team's people who can own a project, with the user id a create's `owner` takes. `inventory` lists
 the team's AI systems (--not-assessed for those with no risk level yet), shows one, and adds one built elsewhere with
-its provider, model and version. `projects delete`
+its provider, model and version. `assess` answers a project's five intake questions, which set its risk level, or
+shows the latest answers with --show; `level` sets the level by hand with a reason (team.manage). `projects delete`
 deletes a project and its documents (team.manage), only with --confirm. `ask` asks the Policy library, or a project's
 documents and the library with --project; each Ask is audited and counted toward the person's hourly limit."""
 
@@ -18,6 +19,15 @@ from .common import client, emit, parser, refuse, verb_options
 
 # The kinds a system added by hand takes; an agent or workflow built here is a project that names it.
 KINDS = ["model", "vendor_feature", "outside_system"]
+LEVELS = ["critical", "high", "medium", "low"]
+# The intake's questions, each with the flag that answers it and its options as the API names them.
+QUESTIONS = {
+    "decides": ("--decides", ["internal", "customers", "person"]),
+    "personalData": ("--personal-data", ["no", "not_sure", "yes"]),
+    "actsOnOutput": ("--acts-on-output", ["advice", "checked_first", "unchecked"]),
+    "vendorModel": ("--vendor-model", ["no", "yes"]),
+    "reach": ("--reach", ["under_100", "up_to_10000", "over_10000"]),
+}
 
 
 def _system_line(e: dict[str, Any]) -> str:
@@ -40,6 +50,21 @@ def _inventory(ns: argparse.Namespace, platform: Any) -> int:
     provider = [ns.provider] if ns.provider else None
     found = platform.risk_inventory(search=ns.search, kind=kind, provider=provider, risk_level=level)
     return emit(ns, found, text="\n".join(_system_line(e) for e in found["data"]) or "No AI systems match.")
+
+
+def _assess(ns: argparse.Namespace, platform: Any) -> int:
+    if ns.show:
+        a = platform.risk_latest_assessment(ns.project_id)
+        if a is None:
+            return emit(ns, None, text=f"{ns.project_id}: not assessed yet")
+    else:
+        missing = [flag for q, (flag, _) in QUESTIONS.items() if getattr(ns, q) is None]
+        if missing:
+            sys.stderr.write(f"Not sent: every question needs an answer; missing {', '.join(missing)}\n")
+            return 2
+        a = platform.risk_submit_assessment(ns.project_id, {"answers": {q: getattr(ns, q) for q in QUESTIONS}})
+    reviews = ", ".join(f"{r['kind']} review {r['status']}" for r in a["reviews"]) or "no reviews"
+    return emit(ns, a, text=f"{ns.project_id}: {a['points']} points, {a['riskLevel']}; {reviews}")
 
 
 def main(argv: list[str]) -> int:
@@ -69,7 +94,18 @@ def main(argv: list[str]) -> int:
     add.add_argument("--model", help="which of their models or products")
     add.add_argument("--version", help="the version in use")
     add.add_argument("--owner", help="the user id of who answers for it (opsai risk owners); default you")
-    add.add_argument("--risk-level", choices=["high", "medium", "low"], help="set by hand; an assessment sets it")
+    add.add_argument(
+        "--risk-level", choices=LEVELS[1:], help="high, medium or low; critical comes from an assessment or `level`"
+    )
+    assess = areas.add_parser("assess", parents=common, help="answer a project's intake, which sets its level")
+    assess.add_argument("project_id")
+    assess.add_argument("--show", action="store_true", help="show the latest answers instead of sending new ones")
+    for q, (flag, options) in QUESTIONS.items():
+        assess.add_argument(flag, dest=q, choices=options)
+    level = areas.add_parser("level", parents=common, help="set a project's level by hand (team.manage)")
+    level.add_argument("project_id")
+    level.add_argument("risk_level", choices=LEVELS)
+    level.add_argument("--reason", required=True, help="why; the audit log keeps it")
     ask = areas.add_parser("ask", parents=common, help="ask the Policy library, or a project with --project")
     ask.add_argument("question")
     ask.add_argument("--project", help="a project id: its documents first, then the Policy library")
@@ -87,6 +123,12 @@ def _dispatch(ns: argparse.Namespace, ops: OpsAI) -> int:
     platform = ops.raw.platform
     if ns.area == "inventory":
         return _inventory(ns, platform)
+    if ns.area == "assess":
+        return _assess(ns, platform)
+    if ns.area == "level":
+        done = platform.risk_set_level(ns.project_id, {"riskLevel": ns.risk_level, "reason": ns.reason})
+        before = done["previousLevel"] or "not rated"
+        return emit(ns, done, text=f"{ns.project_id}: {before} -> {done['riskLevel']}")
     if ns.area == "ask":
         body = {"question": ns.question}
         answered = platform.risk_ask_project(ns.project, body) if ns.project else platform.risk_ask_portfolio(body)

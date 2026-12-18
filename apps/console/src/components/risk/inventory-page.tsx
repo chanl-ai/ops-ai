@@ -35,7 +35,7 @@ export const INVENTORY_KIND_LABEL: Record<Kind, string> = {
 export const INVENTORY_SOURCE_LABEL: Record<RiskInventoryEntry['source'], string> = { built_here: 'Built here', added: 'Added' };
 // Only the name is ordered on the server.
 const SORT_COLUMNS = { name: 'name' };
-const RISK_LABEL: Record<string, string> = { high: 'High', medium: 'Medium', low: 'Low', not_rated: 'Not assessed' };
+const RISK_LABEL: Record<string, string> = { critical: 'Critical', high: 'High', medium: 'Medium', low: 'Low', not_rated: 'Not assessed' };
 
 /** The risk level, or Not assessed until the project is rated. */
 export function InventoryRisk({ level }: { level: RiskInventoryEntry['riskLevel'] }) {

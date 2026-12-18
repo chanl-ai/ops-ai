@@ -1194,6 +1194,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/risk/projects/{project_id}/assessment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Latest Assessment
+         * @description The project's newest assessment, with the level the project holds now and whether a team admin set it by
+         *     hand; null before its first. 404 when the team holds no such project.
+         */
+        get: operations["risk_latest_assessment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risk/projects/{project_id}/assessments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Submit Assessment
+         * @description Saves the five answers of a project's assessment intake and sets the project's risk level from their points
+         *     (low 0-3, medium 4-6, high 7-10, critical 11 and over), so the Portfolio and the AI inventory read it. Personal
+         *     data answered yes adds a privacy review, a vendor model answered yes a vendor review, each waiting. 400
+         *     `validation_failed` naming a missing or unknown answer; 404 for a project the team does not hold; 409
+         *     `sample_source` on an install that shows sample data.
+         */
+        post: operations["risk_submit_assessment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/risk/projects/{project_id}/hub": {
         parameters: {
             query?: never;
@@ -1210,6 +1255,28 @@ export interface paths {
          */
         get: operations["risk_project_hub"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risk/projects/{project_id}/risk-level": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Level
+         * @description Sets the project's risk level by hand, with the reason the audit entry keeps beside the level before and
+         *     after. A team admin (`team.manage`) only, 403 `admin_required` otherwise; 400 `validation_failed` with no
+         *     reason; 404 for a project the team does not hold; 409 `sample_source` on an install that shows sample data.
+         */
+        put: operations["risk_set_level"];
         post?: never;
         delete?: never;
         options?: never;
@@ -2282,6 +2349,51 @@ export interface components {
             /** Teamid */
             teamId: string;
         };
+        /** AssessmentAnswers */
+        AssessmentAnswers: {
+            /**
+             * Actsonoutput
+             * @enum {string}
+             */
+            actsOnOutput: "advice" | "checked_first" | "unchecked";
+            /**
+             * Decides
+             * @enum {string}
+             */
+            decides: "internal" | "customers" | "person";
+            /**
+             * Personaldata
+             * @enum {string}
+             */
+            personalData: "no" | "not_sure" | "yes";
+            /**
+             * Reach
+             * @enum {string}
+             */
+            reach: "under_100" | "up_to_10000" | "over_10000";
+            /**
+             * Vendormodel
+             * @enum {string}
+             */
+            vendorModel: "no" | "yes";
+        };
+        /** AssessmentIn */
+        AssessmentIn: {
+            answers: components["schemas"]["AssessmentAnswers"];
+        };
+        /** AssessmentReview */
+        AssessmentReview: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "privacy" | "vendor";
+            /**
+             * Status
+             * @constant
+             */
+            status: "waiting";
+        };
         /** AssessmentRow */
         AssessmentRow: {
             /** Answered */
@@ -2988,9 +3100,27 @@ export interface components {
              */
             success: true;
         };
+        /** Envelope[RiskAssessment] */
+        Envelope_RiskAssessment_: {
+            data: components["schemas"]["RiskAssessment"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
         /** Envelope[RiskCorpus] */
         Envelope_RiskCorpus_: {
             data: components["schemas"]["RiskCorpus"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
+        /** Envelope[RiskLevelOut] */
+        Envelope_RiskLevelOut_: {
+            data: components["schemas"]["RiskLevelOut"];
             /**
              * Success
              * @constant
@@ -3144,6 +3274,15 @@ export interface components {
         /** Envelope[TeamDeleteCheckOut] */
         Envelope_TeamDeleteCheckOut_: {
             data: components["schemas"]["TeamDeleteCheckOut"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
+        /** Envelope[Union[RiskAssessment, NoneType]] */
+        Envelope_Union_RiskAssessment__NoneType__: {
+            data: components["schemas"]["RiskAssessment"] | null;
             /**
              * Success
              * @constant
@@ -3499,7 +3638,7 @@ export interface components {
             /** Provider */
             provider: string | null;
             /** Risklevel */
-            riskLevel: ("high" | "medium" | "low") | null;
+            riskLevel: ("critical" | "high" | "medium" | "low") | null;
             /**
              * Source
              * @enum {string}
@@ -3655,6 +3794,11 @@ export interface components {
         };
         /** LevelMix */
         LevelMix: {
+            /**
+             * Critical
+             * @default 0
+             */
+            critical: number;
             /** High */
             high: number;
             /** Low */
@@ -4098,7 +4242,7 @@ export interface components {
              * Residual
              * @enum {string}
              */
-            residual: "high" | "medium" | "low";
+            residual: "critical" | "high" | "medium" | "low";
             /** Risks */
             risks: number;
         };
@@ -4124,7 +4268,7 @@ export interface components {
             /** Owner */
             owner?: string | null;
             /** Residual */
-            residual: ("high" | "medium" | "low") | null;
+            residual: ("critical" | "high" | "medium" | "low") | null;
             /**
              * Status
              * @enum {string}
@@ -4154,7 +4298,7 @@ export interface components {
             /** Questionswaitingonproject */
             questionsWaitingOnProject: number;
             /** Residual */
-            residual: ("high" | "medium" | "low") | null;
+            residual: ("critical" | "high" | "medium" | "low") | null;
             /** Risks */
             risks: number;
             /** Thirdpartyrisks */
@@ -4258,6 +4402,36 @@ export interface components {
             /** Question */
             question: string;
         };
+        /** RiskAssessment */
+        RiskAssessment: {
+            /** Answers */
+            answers: {
+                [key: string]: string;
+            };
+            /** Createdat */
+            createdAt: string;
+            /** Createdby */
+            createdBy: string;
+            /** Id */
+            id: string;
+            /** Levelreason */
+            levelReason: string | null;
+            /** Levelsource */
+            levelSource: ("assessment" | "manual") | null;
+            /** Points */
+            points: number;
+            /** Projectid */
+            projectId: string;
+            /** Projectlevel */
+            projectLevel: ("critical" | "high" | "medium" | "low") | null;
+            /** Reviews */
+            reviews: components["schemas"]["AssessmentReview"][];
+            /**
+             * Risklevel
+             * @enum {string}
+             */
+            riskLevel: "critical" | "high" | "medium" | "low";
+        };
         /** RiskAssessmentDraft */
         RiskAssessmentDraft: {
             /** Answered */
@@ -4348,6 +4522,35 @@ export interface components {
             /** Requestid */
             requestId: string;
         };
+        /** RiskLevelIn */
+        RiskLevelIn: {
+            /** Reason */
+            reason: string;
+            /**
+             * Risklevel
+             * @enum {string}
+             */
+            riskLevel: "critical" | "high" | "medium" | "low";
+        };
+        /** RiskLevelOut */
+        RiskLevelOut: {
+            /**
+             * Levelsource
+             * @constant
+             */
+            levelSource: "manual";
+            /** Previouslevel */
+            previousLevel: ("critical" | "high" | "medium" | "low") | null;
+            /** Projectid */
+            projectId: string;
+            /** Reason */
+            reason: string;
+            /**
+             * Risklevel
+             * @enum {string}
+             */
+            riskLevel: "critical" | "high" | "medium" | "low";
+        };
         /** RiskPortfolio */
         RiskPortfolio: {
             /** Attention */
@@ -4390,7 +4593,7 @@ export interface components {
             /** Provider */
             provider?: string | null;
             /** Residual */
-            residual: ("high" | "medium" | "low") | null;
+            residual: ("critical" | "high" | "medium" | "low") | null;
             /** Revision */
             revision: number;
             /**
@@ -10640,7 +10843,7 @@ export interface operations {
             query?: {
                 kind?: ("agent" | "workflow" | "outside_system" | "vendor_feature" | "model")[] | null;
                 provider?: string[] | null;
-                riskLevel?: ("high" | "medium" | "low" | "not_rated")[] | null;
+                riskLevel?: ("critical" | "high" | "medium" | "low" | "not_rated")[] | null;
                 source?: ("built_here" | "added")[] | null;
                 page?: number;
                 pageSize?: number | null;
@@ -11379,6 +11582,216 @@ export interface operations {
             };
         };
     };
+    risk_latest_assessment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_Union_RiskAssessment__NoneType__"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    risk_submit_assessment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssessmentIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_RiskAssessment_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     risk_project_hub: {
         parameters: {
             query?: never;
@@ -11397,6 +11810,113 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_RiskProjectHub_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    risk_set_level: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RiskLevelIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_RiskLevelOut_"];
                 };
             };
             /** @description Invalid request */

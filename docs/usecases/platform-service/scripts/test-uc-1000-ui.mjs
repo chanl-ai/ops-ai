@@ -203,7 +203,7 @@ await run(
         const steps = page.getByTestId('risk-first-steps');
         const shown = await steps.waitFor({ timeout: 60_000 }).then(() => true, () => false);
         const order = shown ? await steps.locator('[data-testid^="risk-first-step-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid'))) : [];
-        const tiles = await page.getByText('Risk level high', { exact: true }).count();
+        const tiles = await page.getByText('Risk level critical', { exact: true }).count();
         await page.screenshot({ path: join(SHOTS, 'first-steps-1440.png'), fullPage: true });
         await page.setViewportSize({ width: 390, height: 844 });
         const sideways = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);

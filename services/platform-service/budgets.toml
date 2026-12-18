@@ -120,6 +120,10 @@ queries = 13
 status = 404   # listed: inventory entries are saved risk projects, and this seed's prj_atlas is a sample record
 queries = 8
 
+["GET /v1/risk/projects/{project_id}/assessment"]
+status = 404   # listed: on the sample source no project is saved, so the id is not found; the stored row below measures the real read
+queries = 8
+
 ["GET /v1/risk/provider-options"]
 queries = 8
 
@@ -212,3 +216,6 @@ connections = 4
 queries = 8
 transactions = 3   # listed: the gate and the project read share one that ends before agents-service names the subject; the session and workspace-open checks run in their own
 connections = 3
+
+[stored."GET /v1/risk/projects/{project_id}/assessment"]
+queries = 8   # the session and workspace-open checks, the gate, then one read of the project with its latest assessment
