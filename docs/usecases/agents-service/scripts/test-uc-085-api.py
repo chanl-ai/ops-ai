@@ -141,12 +141,17 @@ with demo() as d:
     hit = finished.get("guardrail") or {}
     audit = [(r["kind"], (r.get("guardrail") or {}).get("topic")) for r in finished.get("guardrailAudit") or []]
     check(
-        "7 a blocked topic on a base that withholds uncited answers gets the guardrail's message and the audit names the topic",
+        "7 a blocked topic on a withholding base gets the guardrail's message and the audit names the topic",
         finished.get("content") == message
         and (hit.get("topic"), hit.get("when")) == ("investment advice", "after")
         and not finished.get("noAnswer")
         and ("retracted", "investment advice") in audit,
-        {"text": str(finished.get("content"))[:24], "when": hit.get("when"), "na": finished.get("noAnswer"), "audit": audit},
+        {
+            "text": str(finished.get("content"))[:24],
+            "when": hit.get("when"),
+            "noAnswer": finished.get("noAnswer"),
+            "audit": audit,
+        },
     )
 
     d.stop_provider()

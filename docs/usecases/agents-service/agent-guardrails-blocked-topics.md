@@ -46,8 +46,8 @@ creates "No tax advice", publishes v1, and the agent page offers it to pin.
 
 ## Non-vacuous check
 
-With `UC085_UNPINNED=1` the script detaches the skill, unpins the guardrail and publishes the advisor before step 2. Seen on
-2026-10-16: step 2 fails with the scripted answer and calls `['answer']`, step 3 with no classification around the
+With `UC085_UNPINNED=1` the script detaches the skill, unpins the guardrail and publishes the advisor before step 2; step 7
+fails then too, with the base's message. Seen on 2026-10-16: step 2 fails with the scripted answer and calls `['answer']`, step 3 with no classification around the
 answer, and step 5 with `502 provider_error` in place of `guardrail_unavailable`. Kernel tests
 `test_guardrails_kernel.py` fail 3 of 7 with the before-check removed. With the kernel as it was before guardrails
 checked an answer ahead of the base (08e7da156^), step 7 fails: the reply is the base's message, `noAnswer` is true and the
