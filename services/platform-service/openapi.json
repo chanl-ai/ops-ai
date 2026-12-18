@@ -3093,6 +3093,32 @@
         "title": "ErrorEnvelope",
         "type": "object"
       },
+      "EvidenceCounts": {
+        "additionalProperties": false,
+        "properties": {
+          "auditEntries": {
+            "title": "Auditentries",
+            "type": "integer"
+          },
+          "documents": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Documents"
+          }
+        },
+        "required": [
+          "auditEntries",
+          "documents"
+        ],
+        "title": "EvidenceCounts",
+        "type": "object"
+      },
       "EvidencePassage": {
         "additionalProperties": false,
         "properties": {
@@ -6345,6 +6371,82 @@
           "requestId"
         ],
         "title": "RiskCorpusIn",
+        "type": "object"
+      },
+      "RiskEvidence": {
+        "additionalProperties": false,
+        "description": "One project's evidence file, as a second line or an examiner keeps it. The header (when, who, how many) comes\nfirst so a reader can check the file is whole; then the project as its hub shows it, its documents as Knowledge\nlists them to the person who downloaded (null with `documents_notice` when it would not), its newest assessment\n(null before the first) and every audit entry about it, newest first.",
+        "properties": {
+          "assessment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RiskAssessment"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "auditEntries": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Auditentries",
+            "type": "array"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/EvidenceCounts"
+          },
+          "documents": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Documents"
+          },
+          "documentsNotice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Documentsnotice"
+          },
+          "generatedAt": {
+            "title": "Generatedat",
+            "type": "string"
+          },
+          "project": {
+            "$ref": "#/components/schemas/RiskProjectHub"
+          },
+          "requestedBy": {
+            "title": "Requestedby",
+            "type": "string"
+          }
+        },
+        "required": [
+          "generatedAt",
+          "requestedBy",
+          "counts",
+          "project",
+          "documents",
+          "documentsNotice",
+          "assessment",
+          "auditEntries"
+        ],
+        "title": "RiskEvidence",
         "type": "object"
       },
       "RiskLevelIn": {
@@ -19290,6 +19392,181 @@
           }
         },
         "summary": "Submit Assessment",
+        "tags": [
+          "risk"
+        ],
+        "x-ops-public": "sdk"
+      }
+    },
+    "/v1/risk/projects/{project_id}/evidence": {
+      "get": {
+        "description": "One project's evidence as a JSON file to keep: the project as its hub shows it, its documents as Knowledge\nlists them to the caller, its newest assessment and the team's audit entries about it. Needs the risk area\nand audit view, the same as the Audit page (403 `admin_required`). 409 `sample_source` on an install that\nshows sample data; 404 for a project the team does not hold; 422 `export_too_large` past\nEVIDENCE_DOCUMENTS documents or the audit export limit; 503 `knowledge_unavailable` when Knowledge did not\nanswer. Each download leaves one audit entry, written after the file is read and never when it fails.",
+        "operationId": "risk_project_evidence",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "maxLength": 80,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_-]+$",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-team-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Team-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RiskEvidence"
+                }
+              }
+            },
+            "description": "The evidence file, as an attachment"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not allowed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflicts with the current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Refused by a rule"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Over a budget or rate limit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Project Evidence",
         "tags": [
           "risk"
         ],

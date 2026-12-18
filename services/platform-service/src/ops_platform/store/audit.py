@@ -72,6 +72,7 @@ KIND = {
     "signin_secret.delete": "deleted",
     "risk_project.created": "created",
     "risk_project.deleted": "deleted",
+    "risk_project.evidence_exported": "checked",
     # A question asked of AI Risk, counted for the per-person limit; the entry names the base asked, not the question.
     "risk.ask": "checked",
 }
@@ -349,18 +350,28 @@ class AuditLog(TenantDb):
         return None if len(rows) > limit else rows
 
     async def record_export(
-        self, tenant_id: str, team_id: str, *, actor: str, request_id: str, detail: Mapping[str, JsonValue]
+        self,
+        tenant_id: str,
+        team_id: str,
+        *,
+        actor: str,
+        request_id: str,
+        detail: Mapping[str, JsonValue],
+        action: str = "audit.export",
+        target: tuple[str, str] | None = None,
     ) -> None:
-        """The entry an export leaves, written after the file is read so the file never holds its own entry."""
+        """The entry an export leaves, written after the file is read so the file never holds its own entry. `target`
+        (kind, id) names the record a one-record export was about; the whole log's export names the team's log."""
+        kind, target_id = target or ("audit_log", team_id)
         async with self.tenant_tx(tenant_id) as c:
             await record(
                 c,
                 tenant_id=tenant_id,
                 team_id=team_id,
                 actor=actor,
-                action="audit.export",
-                target_kind="audit_log",
-                target_id=team_id,
+                action=action,
+                target_kind=kind,
+                target_id=target_id,
                 request_id=request_id,
                 detail=detail,
             )
@@ -370,7 +381,7 @@ def _entries(team_id: str, account: bool, filters: dict[str, str | None]) -> tup
     """The entries a reader sees with `filters` applied, with the names each shows, and the actor alias a search
     reads. The page and the export use it, so a file holds what the page lists."""
     where: list[Any] = [_seen(team_id, account)]
-    for column in ("action", "actor", "target_kind"):
+    for column in ("action", "actor", "target_kind", "target_id"):
         if filters.get(column):
             where.append(audit_entries.c[column] == filters[column])
     if filters.get("view") in VIEWS:

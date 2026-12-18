@@ -4,13 +4,16 @@ lines and adds one (adding needs team.manage), the same list New project picks f
 the team's AI systems (--not-assessed for those with no risk level yet), shows one, and adds one built elsewhere with
 its provider, model and version. `assess` answers a project's five intake questions, which set its risk level, or
 shows the latest answers with --show; `level` sets the level by hand with a reason (team.manage). `projects delete`
-deletes a project and its documents (team.manage), only with --confirm. `ask` asks the Policy library, or a project's
+deletes a project and its documents (team.manage), only with --confirm. `evidence` saves a project's evidence file
+(audit view too), with each download audited. `ask` asks the Policy library, or a project's
 documents and the library with --project; each Ask is audited and counted toward the person's hourly limit."""
 
 from __future__ import annotations
 
 import argparse
+import json
 import sys
+from pathlib import Path
 from typing import Any
 
 from ops_ai import OpsAI
@@ -106,6 +109,11 @@ def main(argv: list[str]) -> int:
     level.add_argument("project_id")
     level.add_argument("risk_level", choices=LEVELS)
     level.add_argument("--reason", required=True, help="why; the audit log keeps it")
+    evidence = areas.add_parser(
+        "evidence", parents=common, help="save a project's evidence file: the project, documents, assessment, audit"
+    )
+    evidence.add_argument("project_id")
+    evidence.add_argument("--out", help="the file to write; default <project>-evidence-<date>.json")
     ask = areas.add_parser("ask", parents=common, help="ask the Policy library, or a project with --project")
     ask.add_argument("question")
     ask.add_argument("--project", help="a project id: its documents first, then the Policy library")
@@ -129,6 +137,15 @@ def _dispatch(ns: argparse.Namespace, ops: OpsAI) -> int:
         done = platform.risk_set_level(ns.project_id, {"riskLevel": ns.risk_level, "reason": ns.reason})
         before = done["previousLevel"] or "not rated"
         return emit(ns, done, text=f"{ns.project_id}: {before} -> {done['riskLevel']}")
+    if ns.area == "evidence":
+        made = platform.risk_project_evidence(ns.project_id)
+        out = Path(ns.out or f"{ns.project_id}-evidence-{made['generatedAt'][:10]}.json")
+        out.write_text(json.dumps(made, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        counts = made["counts"]
+        docs = "no documents list" if counts["documents"] is None else f"{counts['documents']} documents"
+        return emit(
+            ns, {"saved": str(out), **counts}, text=f"Saved {out}: {counts['auditEntries']} audit entries, {docs}"
+        )
     if ns.area == "ask":
         body = {"question": ns.question}
         answered = platform.risk_ask_project(ns.project, body) if ns.project else platform.risk_ask_portfolio(body)

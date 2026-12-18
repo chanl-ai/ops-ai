@@ -26,7 +26,7 @@ from ops_service_kit.errors import Conflict, NotFound
 from ops_service_kit.http import In, Out
 from ops_service_kit.ids import new_id, now_iso
 
-from .risk import Level
+from .risk import Level, RiskProjectHub
 from .store.members import Actor
 from .store.risk_assessments import AssessmentRecord, LatestAssessment, RiskAssessments
 from .teams import Members
@@ -88,6 +88,28 @@ Reason = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, m
 class RiskLevelIn(In):
     risk_level: Level
     reason: Reason
+
+
+class EvidenceCounts(Out):
+    audit_entries: int
+    # Null when Knowledge would not list them.
+    documents: int | None
+
+
+class RiskEvidence(Out):
+    """One project's evidence file, as a second line or an examiner keeps it. The header (when, who, how many) comes
+    first so a reader can check the file is whole; then the project as its hub shows it, its documents as Knowledge
+    lists them to the person who downloaded (null with `documents_notice` when it would not), its newest assessment
+    (null before the first) and every audit entry about it, newest first."""
+
+    generated_at: str
+    requested_by: str
+    counts: EvidenceCounts
+    project: RiskProjectHub
+    documents: list[dict[str, object]] | None
+    documents_notice: str | None
+    assessment: RiskAssessment | None
+    audit_entries: list[dict[str, object]]
 
 
 class RiskLevelOut(Out):

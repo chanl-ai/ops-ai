@@ -269,6 +269,11 @@ class ErrorEnvelope(TypedDict, closed=True):
     success: Literal[False]
 
 
+class EvidenceCounts(TypedDict, closed=True):
+    auditEntries: int
+    documents: int | None
+
+
 class EvidencePassage(TypedDict, closed=True):
     citation: str
     origin: str
@@ -1730,6 +1735,17 @@ class PermissionsOut(TypedDict, closed=True):
     personId: str
     teams: list[TeamPermissions]
     workspace: list[EffectivePermission]
+
+
+class RiskEvidence(TypedDict, closed=True):
+    assessment: RiskAssessment | None
+    auditEntries: list[dict[str, Any]]
+    counts: EvidenceCounts
+    documents: list[dict[str, Any]] | None
+    documentsNotice: str | None
+    generatedAt: str
+    project: RiskProjectHub
+    requestedBy: str
 
 
 class EnvelopePermissionsOut(TypedDict, closed=True):

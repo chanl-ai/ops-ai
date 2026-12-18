@@ -118,6 +118,24 @@ export function useDeleteRiskProject() {
   });
 }
 
+export type RiskEvidence = Data<'risk_project_evidence'>;
+
+/**
+ * One project's evidence file (risk area and audit view): the answer is handed to the page as a blob link, named as
+ * the route names it. Each download writes an audit entry, so the Audit page's reads refresh after.
+ */
+export function useDownloadRiskEvidence() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (projectId: string) => {
+      const file = await sdk((ops) => ops.raw.platform.risk_project_evidence({ path: { project_id: projectId } }));
+      const blob = new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' });
+      return { file, url: URL.createObjectURL(blob), name: `${projectId}-evidence-${file.generatedAt.slice(0, 10)}.json` };
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['logs', 'audit'] }),
+  });
+}
+
 /**
  * The team's corpus: none yet, ready (with its base and document count), or missing (deleted, or not readable by this
  * person). `wanted` false holds the read until a page needs it (the Portfolio reads it once its Ask opens).

@@ -209,6 +209,8 @@ audit_entries = sa.Table(
     sa.ForeignKeyConstraint(["tenant_id", "team_id"], ["teams.tenant_id", "teams.id"], name="fk_audit_entries_team"),
     # The audit list is newest first and sorts by time.
     sa.Index("ix_audit_entries_at", "tenant_id", "at"),
+    # A record's evidence file reads every entry about it without scanning the tenant's log.
+    sa.Index("ix_audit_entries_target", "tenant_id", "target_kind", "target_id", "at"),
     info=TENANT_SCOPED,
 )
 

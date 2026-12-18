@@ -32,6 +32,7 @@ import { projectLine, subjectWords } from '@/lib/risk-project-words';
 
 import { AssessmentTab } from './assessment-tab';
 import { DeleteProjectButton } from './delete-project-button';
+import { DownloadEvidenceButton } from './download-evidence-button';
 import { type AskClosed, RiskAskSheet, useReopenAsk } from './risk-ask-sheet';
 import { outOf, SampleSourceBadge } from './risk-parts';
 
@@ -124,6 +125,7 @@ export function RiskProjectHubPage({ projectId }: { projectId: string }) {
         actions={
           <div className="flex items-center gap-2">
             <DeleteProjectButton projectId={projectId} name={h.project.name} />
+            {h.source === 'stored' && <DownloadEvidenceButton projectId={projectId} />}
             <Button onClick={() => setAsking(true)} title="Ask about this project" data-testid="risk-ask-project">
               <MessageCircleQuestion className="size-4" aria-hidden /> Ask project
             </Button>

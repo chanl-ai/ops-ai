@@ -1239,6 +1239,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/risk/projects/{project_id}/evidence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Project Evidence
+         * @description One project's evidence as a JSON file to keep: the project as its hub shows it, its documents as Knowledge
+         *     lists them to the caller, its newest assessment and the team's audit entries about it. Needs the risk area
+         *     and audit view, the same as the Audit page (403 `admin_required`). 409 `sample_source` on an install that
+         *     shows sample data; 404 for a project the team does not hold; 422 `export_too_large` past
+         *     EVIDENCE_DOCUMENTS documents or the audit export limit; 503 `knowledge_unavailable` when Knowledge did not
+         *     answer. Each download leaves one audit entry, written after the file is read and never when it fails.
+         */
+        get: operations["risk_project_evidence"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/risk/projects/{project_id}/hub": {
         parameters: {
             query?: never;
@@ -3463,6 +3488,13 @@ export interface components {
              */
             success: false;
         };
+        /** EvidenceCounts */
+        EvidenceCounts: {
+            /** Auditentries */
+            auditEntries: number;
+            /** Documents */
+            documents: number | null;
+        };
         /** EvidencePassage */
         EvidencePassage: {
             /** Citation */
@@ -4521,6 +4553,32 @@ export interface components {
         RiskCorpusIn: {
             /** Requestid */
             requestId: string;
+        };
+        /**
+         * RiskEvidence
+         * @description One project's evidence file, as a second line or an examiner keeps it. The header (when, who, how many) comes
+         *     first so a reader can check the file is whole; then the project as its hub shows it, its documents as Knowledge
+         *     lists them to the person who downloaded (null with `documents_notice` when it would not), its newest assessment
+         *     (null before the first) and every audit entry about it, newest first.
+         */
+        RiskEvidence: {
+            assessment: components["schemas"]["RiskAssessment"] | null;
+            /** Auditentries */
+            auditEntries: {
+                [key: string]: unknown;
+            }[];
+            counts: components["schemas"]["EvidenceCounts"];
+            /** Documents */
+            documents: {
+                [key: string]: unknown;
+            }[] | null;
+            /** Documentsnotice */
+            documentsNotice: string | null;
+            /** Generatedat */
+            generatedAt: string;
+            project: components["schemas"]["RiskProjectHub"];
+            /** Requestedby */
+            requestedBy: string;
         };
         /** RiskLevelIn */
         RiskLevelIn: {
@@ -11707,6 +11765,109 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_RiskAssessment_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    risk_project_evidence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The evidence file, as an attachment */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiskEvidence"];
                 };
             };
             /** @description Invalid request */

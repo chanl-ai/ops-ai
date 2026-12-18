@@ -15,20 +15,24 @@ transaction is open. Creating the corpus also needs `team.manage` in the acting 
 """
 
 from collections.abc import Awaitable, Callable
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, cast
 
 from fastapi import Depends, FastAPI, Header, Path, Query, Request
 from fastapi.responses import JSONResponse, Response
+from pydantic import JsonValue
 
+from ops_identity.client import ServiceUnreachable
 from ops_identity.fastapi import Tx
 from ops_identity.resolve import is_api_key
-from ops_service_kit.errors import NotFound, Unauthorized
+from ops_service_kit.errors import Conflict, NotFound, ServiceUnavailable, Unauthorized, Unprocessable
 from ops_service_kit.http import Envelope, ListResult, OptionsPage, error_responses, ok, options_page, options_window
+from ops_service_kit.ids import now_iso
 from ops_service_kit.listing import ListQuery
 from ops_service_kit.settings import Settings
 from ops_store import isolation
 
 from ..as_person import Person, PersonCalls
+from ..audit_log import AuditReader
 from ..risk import (
     ProjectKind,
     RiskAssessmentDraft,
@@ -39,8 +43,16 @@ from ..risk import (
     risk_source,
 )
 from ..risk_ask import Asking, RiskAnswer, RiskAskIn
-from ..risk_corpus import RiskCorpus, RiskCorpusIn, TeamCorpus
-from ..risk_intake import AssessmentIn, Intake, RiskAssessment, RiskLevelIn, RiskLevelOut
+from ..risk_corpus import KNOWLEDGE_UNREACHABLE, RiskCorpus, RiskCorpusIn, TeamCorpus
+from ..risk_intake import (
+    AssessmentIn,
+    EvidenceCounts,
+    Intake,
+    RiskAssessment,
+    RiskEvidence,
+    RiskLevelIn,
+    RiskLevelOut,
+)
 from ..risk_lines import BusinessLineIn, BusinessLines, BusinessLinesOut
 from ..risk_projects import (
     InventoryEntry,
@@ -64,6 +76,15 @@ Source = Annotated[RiskSource, Depends(risk_source)]
 
 ERRORS = error_responses()
 
+# The most documents one evidence file lists; past it the download is refused rather than cut short.
+EVIDENCE_DOCUMENTS = 5_000
+# Why an evidence file has no documents list, by what Knowledge answered.
+EVIDENCE_NOTICES = {
+    "refused": "Knowledge did not let you list this project's documents, so the file has none. Ask a team admin "
+    "for knowledge view.",
+    "deleted": "This project's knowledge base was deleted in Knowledge, so the file has no documents.",
+}
+
 
 def person_only(
     authorization: Annotated[str | None, Header()] = None, x_api_key: Annotated[str | None, Header()] = None
@@ -84,6 +105,7 @@ def install_risk_routes(
     *,
     projects: RiskProjects,
     policy_store: PolicyStore,
+    audit: AuditReader,
 ) -> None:
     # Signed in first, so a caller with no credentials gets 401 as on every other route, never a 404 that
     # tells them whether the area is on. Tx comes first so `acting` reads inside the request's one transaction;
@@ -461,6 +483,64 @@ def install_risk_routes(
             subject = RiskSubject(kind=hub.subject.kind, id=hub.subject.id, name=read.name, removed=read.removed)
             hub = hub.model_copy(update={"subject": subject})
         return ok(hub.model_dump(by_alias=True, mode="json"))
+
+    @app.get(
+        "/v1/risk/projects/{project_id}/evidence",
+        name="project_evidence",
+        tags=["risk"],
+        response_model=RiskEvidence,
+        responses={**ERRORS, 200: {"description": "The evidence file, as an attachment"}},
+        dependencies=[key, Depends(area_flag)],
+    )
+    async def project_evidence(  # pyright: ignore[reportUnusedFunction]
+        request: Request, actor: Annotated[Actor, Depends(acting)], source: Source, project_id: RecordId
+    ) -> JSONResponse:
+        """One project's evidence as a JSON file to keep: the project as its hub shows it, its documents as Knowledge
+        lists them to the caller, its newest assessment and the team's audit entries about it. Needs the risk area
+        and audit view, the same as the Audit page (403 `admin_required`). 409 `sample_source` on an install that
+        shows sample data; 404 for a project the team does not hold; 422 `export_too_large` past
+        EVIDENCE_DOCUMENTS documents or the audit export limit; 503 `knowledge_unavailable` when Knowledge did not
+        answer. Each download leaves one audit entry, written after the file is read and never when it fails."""
+        async with isolation.request_transaction():
+            await gate(actor)
+            await audit.require_view(actor)
+            if not stored:
+                raise Conflict("Sample data has no evidence to download.", code="sample_source")
+            hub = await source.project_hub(actor.tenant_id, actor.team_id, project_id)
+            if hub is None:
+                raise NotFound("No risk project with that id in this team.")
+            latest = await intake.latest(actor, project_id)
+            entries = await audit.about(actor, "risk_project", project_id)
+        # Knowledge is asked as the person, with no transaction open, so it decides which documents they may see.
+        documents, notice = None, EVIDENCE_NOTICES["deleted"]
+        if hub.kb_id is not None:
+            try:
+                read = await calls().documents(person_of(request, actor), hub.kb_id, EVIDENCE_DOCUMENTS)
+            except ServiceUnreachable as e:
+                raise ServiceUnavailable(KNOWLEDGE_UNREACHABLE, code="knowledge_unavailable") from e
+            if read.outcome == "too_many":
+                raise Unprocessable(
+                    f"This project's knowledge base has more than {EVIDENCE_DOCUMENTS:,} documents, too many for one "
+                    "evidence file.",
+                    code="export_too_large",
+                    details={"limit": EVIDENCE_DOCUMENTS},
+                )
+            documents, notice = read.rows, EVIDENCE_NOTICES.get(read.outcome)
+        at = now_iso()
+        counts = EvidenceCounts(audit_entries=len(entries), documents=None if documents is None else len(documents))
+        # The file passes Knowledge's and the audit log's rows on as they are; the model types them as plain objects.
+        made = RiskEvidence(
+            generated_at=at, requested_by=actor.user_id, counts=counts, project=hub,
+            documents=None if documents is None else cast("list[dict[str, object]]", documents),
+            documents_notice=notice, assessment=latest, audit_entries=cast("list[dict[str, object]]", entries),
+        )  # fmt: skip
+        detail: dict[str, JsonValue] = {
+            "name": hub.project.name, "rows": len(entries), "documents": counts.documents, "format": "json",
+        }  # fmt: skip
+        async with isolation.request_transaction():
+            await audit.record_about(actor, "risk_project.evidence_exported", "risk_project", project_id, detail)
+        disposition = f'attachment; filename="{project_id}-evidence-{at[:10]}.json"'
+        return JSONResponse(made.model_dump(by_alias=True, mode="json"), headers={"Content-Disposition": disposition})
 
     @app.get(
         "/v1/risk/assessments/{assessment_id}/draft",

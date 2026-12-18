@@ -1,6 +1,6 @@
 -- Ops AI schema for SQL Server, compiled from the store models by deploy/database/mssql.py; do not edit.
 -- For review; apply bundle.sql, not these.
--- platform-service, stamped at 20261215_0300_risk_assessments
+-- platform-service, stamped at 20261218_0100_audit_target_index
 CREATE TABLE tenants (
 	id VARCHAR(64) NOT NULL, 
 	name VARCHAR(200) NOT NULL, 
@@ -264,6 +264,8 @@ CREATE TABLE audit_entries (
 );
 GO
 CREATE INDEX ix_audit_entries_at ON audit_entries (tenant_id, at);
+GO
+CREATE INDEX ix_audit_entries_target ON audit_entries (tenant_id, target_kind, target_id, at);
 GO
 CREATE INDEX ix_audit_entries_team_id ON audit_entries (team_id);
 GO
@@ -843,5 +845,5 @@ CREATE TABLE alembic_version_platform (
     CONSTRAINT alembic_version_platform_pkc PRIMARY KEY (version_num)
 );
 GO
-INSERT INTO alembic_version_platform (version_num) VALUES ('20261215_0300_risk_assessments');
+INSERT INTO alembic_version_platform (version_num) VALUES ('20261218_0100_audit_target_index');
 GO

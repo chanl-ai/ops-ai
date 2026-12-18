@@ -631,7 +631,15 @@ def create_public_app(
 
     risk_projects = RiskProjects(store.db)
     app.state.risk_source = risk_source_for(settings, risk_projects)
-    install_risk_routes(app, acting, settings, people, projects=risk_projects, policy_store=PolicyStore(store.db))
+    install_risk_routes(
+        app,
+        acting,
+        settings,
+        people,
+        projects=risk_projects,
+        policy_store=PolicyStore(store.db),
+        audit=AuditReader(AuditLog(store.db), team_store, people),
+    )
 
     readers = services or ServiceAuth(
         audience="platform", verifiers=service_verifiers(settings, "platform"), scopes=settings.service_scopes

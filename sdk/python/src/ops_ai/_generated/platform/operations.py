@@ -674,6 +674,15 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "risk_project_evidence": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/risk/projects/{project_id}/evidence",
+        "pathParams": ["project_id"],
+        "query": [],
+        "stream": False,
+    },
     "risk_project_hub": {
         "body": None,
         "headers": [],
@@ -1539,6 +1548,10 @@ class Operations:
         "Submit Assessment"
         return self._t.call(SERVICE, OPERATIONS["risk_submit_assessment"], {"project_id": project_id}, {}, {}, body)  # type: ignore[no-any-return]
 
+    def risk_project_evidence(self, project_id: str) -> RiskEvidence:
+        "Project Evidence"
+        return self._t.call(SERVICE, OPERATIONS["risk_project_evidence"], {"project_id": project_id}, {}, {}, None)  # type: ignore[no-any-return]
+
     def risk_project_hub(self, project_id: str) -> RiskProjectHub:
         "Project Hub"
         return self._t.call(SERVICE, OPERATIONS["risk_project_hub"], {"project_id": project_id}, {}, {}, None)  # type: ignore[no-any-return]
@@ -2385,6 +2398,12 @@ class AsyncOperations:
         "Submit Assessment"
         return await self._t.call(
             SERVICE, OPERATIONS["risk_submit_assessment"], {"project_id": project_id}, {}, {}, body
+        )  # type: ignore[no-any-return]
+
+    async def risk_project_evidence(self, project_id: str) -> RiskEvidence:
+        "Project Evidence"
+        return await self._t.call(
+            SERVICE, OPERATIONS["risk_project_evidence"], {"project_id": project_id}, {}, {}, None
         )  # type: ignore[no-any-return]
 
     async def risk_project_hub(self, project_id: str) -> RiskProjectHub:

@@ -766,6 +766,17 @@ export const platformOperations = {
     "query": [],
     "stream": false
   },
+  "risk_project_evidence": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/risk/projects/{project_id}/evidence",
+    "pathParams": [
+      "project_id"
+    ],
+    "query": [],
+    "stream": false
+  },
   "risk_project_hub": {
     "body": null,
     "headers": [],

@@ -80,6 +80,10 @@ def summary(row: AuditEntryRow) -> str:
         "audit.export": lambda: (
             f"Exported {d.get('rows')} audit entries as " + ("JSON lines" if d.get("format") == "jsonl" else "CSV")
         ),
+        "risk_project.evidence_exported": lambda: (
+            f"Downloaded the evidence of {d.get('name') or target}: {d.get('rows')} audit entries, "
+            + (f"{d.get('documents')} documents" if d.get("documents") is not None else "no documents list")
+        ),
         "access.check": lambda: (
             f"Checked {target}'s access to {words(d.get('action'))} on {words(d.get('area'))}: "
             + ("allowed" if d.get("allowed") else "refused")
@@ -144,6 +148,15 @@ def shown(row: AuditEntryRow) -> Json:
     }
 
 
+def _too_many() -> Unprocessable:
+    return Unprocessable(
+        f"That is too many entries to export at once. The limit is {EXPORT_LIMIT:,}. Narrow the date range and try "
+        "again.",
+        code="export_too_large",
+        details={"limit": EXPORT_LIMIT},
+    )
+
+
 @dataclass
 class AuditReader:
     log: AuditLog
@@ -187,12 +200,7 @@ class AuditReader:
             actor.tenant_id, actor.team_id, account=account, filters=filters, limit=EXPORT_LIMIT
         )
         if rows is None:
-            raise Unprocessable(
-                f"That is too many entries to export at once. The limit is {EXPORT_LIMIT:,}. Narrow the date range "
-                "and try again.",
-                code="export_too_large",
-                details={"limit": EXPORT_LIMIT},
-            )
+            raise _too_many()
         # Every export is itself audited, as rivals do: who took the log out, which part and how much of it.
         chosen: dict[str, JsonValue] = {k: v for k, v in filters.items() if v and not (k == "view" and v == "all")}
         detail: dict[str, JsonValue] = {"format": fmt, "rows": len(rows), "filters": chosen}
@@ -209,3 +217,37 @@ class AuditReader:
         writer.writerow(EXPORT_COLUMNS)
         writer.writerows([_cell(e[k]) for k in EXPORT_COLUMNS] for e in entries)
         return AuditExport(name, "text/csv", out.getvalue())
+
+    async def require_view(self, actor: Actor) -> None:
+        """403 `admin_required` without audit view in the acting team, as the Audit page refuses."""
+        await self.members.require_admin(actor, "audit", "view")
+
+    async def about(self, actor: Actor, kind: str, target_id: str) -> list[Json]:
+        """Every entry of the acting team about one record, newest first, as the Audit page shows them. Only the
+        team's own, even for an account admin: entries no team holds include ones kept from a deleted team. Audit
+        view, as for the page; 422 `export_too_large` past EXPORT_LIMIT. Writes no entry: `record_about` does,
+        after the caller's file is read."""
+        await self.require_view(actor)
+        filters: dict[str, str | None] = {"target_kind": kind, "target_id": target_id}
+        rows = await self.log.export(actor.tenant_id, actor.team_id, account=False, filters=filters, limit=EXPORT_LIMIT)
+        if rows is None:
+            raise Unprocessable(
+                f"This record has more than {EXPORT_LIMIT:,} audit entries, too many for one evidence file. Export "
+                "them from Audit log with a date range.",
+                code="export_too_large",
+                details={"limit": EXPORT_LIMIT},
+            )
+        return [shown(r) for r in rows]
+
+    async def record_about(
+        self, actor: Actor, action: str, kind: str, target_id: str, detail: dict[str, JsonValue]
+    ) -> None:
+        await self.log.record_export(
+            actor.tenant_id,
+            actor.team_id,
+            actor=actor.user_id,
+            request_id=actor.request_id,
+            detail=detail,
+            action=action,
+            target=(kind, target_id),
+        )
