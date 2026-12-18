@@ -4,14 +4,15 @@
     python3 scripts/quarantine.py list
     python3 scripts/quarantine.py add <id> --owner NAME --until YYYY-MM-DD --why TEXT
     python3 scripts/quarantine.py remove <id>
-    python3 scripts/quarantine.py check          # exit 1 on an entry without owner or date
-    python3 scripts/quarantine.py check --dates  # also exit 1 past a date, and warn 3 days before one (nightly)
+    python3 scripts/quarantine.py check          # exit 1 on a bad entry or one past its date; warn 3 days before
+    python3 scripts/quarantine.py check --shape  # only the entries' shape, never a date (make checks)
     python3 scripts/quarantine.py --self-test
 
 An id is a use case (`uc-123`), or one of its layers (`uc-123:ui`). A quarantined use case still runs, but its
 failure does not fail the run (scripts/ci_usecases.py). An entry covers its test until it is removed. The expiry date
-is enforced only by the nightly run (`check --dates`, which files an issue): a date checked on every pull request and
-queue run turned red at midnight for all of them, including the change that renews it. Stdlib only.
+is enforced by the nightly run (plain `check`, which files an issue); make checks, which every pull request and queue
+run runs, passes --shape, since a date checked there turned red at midnight for all of them, including the change that
+renews it. Stdlib only.
 """
 
 from __future__ import annotations
@@ -169,7 +170,9 @@ def main(argv: list[str]) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("list")
     c = sub.add_parser("check")
-    c.add_argument("--dates", action="store_true", help="also fail past a date and warn before one (nightly)")
+    c.add_argument("--shape", action="store_true", help="check only the entries' shape, never a date (make checks)")
+    # Dated is the default, so a caller that names nothing (main's nightly) keeps enforcing dates.
+    c.add_argument("--dates", action="store_true", help=argparse.SUPPRESS)
     a = sub.add_parser("add")
     a.add_argument("id")
     a.add_argument("--owner", required=True)
@@ -186,10 +189,11 @@ def main(argv: list[str]) -> int:
         print(f"{len(data['entries'])} quarantined")
         return 0
     if args.cmd == "check":
-        found = problems(data, today, dates=args.dates)
+        dated = not args.shape
+        found = problems(data, today, dates=dated)
         for p in found:
             print(f"quarantine: {p}")
-        for w in due_soon(data, today) if args.dates else []:
+        for w in due_soon(data, today) if dated else []:
             print(f"quarantine: warning: {w}")
         print(f"quarantine: {len(data['entries'])} entries, {len(found)} problems")
         return 1 if found else 0
