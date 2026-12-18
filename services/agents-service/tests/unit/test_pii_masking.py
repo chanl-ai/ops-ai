@@ -9,6 +9,7 @@ own cards) is masked by mistake."""
 from __future__ import annotations
 
 import json
+import re
 import time
 from dataclasses import replace
 from typing import Any
@@ -402,11 +403,19 @@ def test_a_crm_custom_field_split_across_streamed_chunks_is_masked() -> None:
     assert "[tax ID]" in out
 
 
-# A Salesforce Account's own id (key prefix 001) under a lookup to the Account object: the next call needs it as it is.
-_ACCOUNT_RECORD = "001300000000ACMEAA"
+# A Salesforce record id (key prefix 001, 18 characters with a valid checksum) under a CRM lookup: the next call needs
+# it as it is. The same id with a wrong checksum is not one.
+_ACCOUNT_RECORD = "001300000000ACMAA2"
+_BAD_CHECKSUM = "001300000000ACMEAA"
 
 
-@pytest.mark.parametrize("key", ["Account__c", "Parent_Account__c", "Account__r.Id", "Account_Id__c", "ACCOUNT__C"])
+@pytest.mark.parametrize(
+    "key",
+    [
+        "Account__c", "Parent_Account__c", "Account__r.Id", "Account_Id__c", "ACCOUNT__C", "Customer_Account__c",
+        "Billing_Account__c",
+    ],
+)  # fmt: skip
 def test_a_crm_account_lookup_keeps_the_account_record_id(key: str) -> None:
     assert masked({key: _ACCOUNT_RECORD}) == {key: _ACCOUNT_RECORD}
     assert mask(json.dumps({key: _ACCOUNT_RECORD})) == json.dumps({key: _ACCOUNT_RECORD})
@@ -421,7 +430,8 @@ def test_a_crm_account_relation_keeps_its_record_id() -> None:
 @pytest.mark.parametrize(
     ("key", "value"),
     [
-        ("Bank_Account__c", _ACCOUNT_RECORD),
+        ("Bank_Account__c", _BAD_CHECKSUM),
+        ("Account__c", _BAD_CHECKSUM),
         ("Account__c", "4401235567"),
         ("Parent_Account__c", "GB33BUKB20201555555555"),
         ("Account__c", "CHQ-2219"),
@@ -430,6 +440,61 @@ def test_a_crm_account_relation_keeps_its_record_id() -> None:
 def test_a_bank_number_in_a_crm_account_field_stays_masked(key: str, value: str) -> None:
     assert masked({key: value}) == {key: "[account]"}
     assert mask(f"{key}: {value}") == f"{key}: [account]"
+
+
+# Decided 2026-12-18: an IBAN is masked whole under any name, a member id included, and in prose.
+@pytest.mark.parametrize(
+    "text",
+    [
+        "member_id: DE89370400440532013000",
+        "memberId DE89 3704 0044 0532 0130 00",
+        "Member_ID__c: GB82WEST12345698765432",
+        "IBAN DE89370400440532013000",
+        "the IBAN is GB82 WEST 1234 5698 7654 32 for payroll",
+        "Bank account DE89370400440532013000",
+    ],
+)
+def test_an_iban_is_masked_whole_under_any_name_and_in_prose(text: str) -> None:
+    out = mask(text)
+    assert "[account]" in out
+    assert "DE89" not in out and "GB82" not in out
+    assert not re.search(r"\d{4}", out)
+
+
+@pytest.mark.parametrize("key", ["member_id", "Member_ID__c", "memberId"])
+def test_an_iban_under_a_member_id_key_is_masked(key: str) -> None:
+    assert masked({key: "DE89370400440532013000"}) == {key: "[account]"}
+
+
+def test_a_code_shaped_as_an_iban_that_fails_its_check_is_kept() -> None:
+    assert mask("ref DE00370400440532013000") == "ref DE00370400440532013000"
+
+
+@pytest.mark.parametrize(
+    ("given", "shown"),
+    [
+        ("EIN: 12-3456789", "EIN: [tax ID]"),
+        ("EIN 12-3456789", "EIN [tax ID]"),
+        ("TIN__c: 12-3456789", "TIN__c: [tax ID]"),
+        (json.dumps({"EIN__c": "12-3456789"}), json.dumps({"EIN__c": "[tax ID]"})),
+    ],
+)
+def test_an_ein_or_tin_is_masked_as_a_tax_id(given: str, shown: str) -> None:
+    assert mask(given) == shown
+
+
+@pytest.mark.parametrize("key", ["EIN__c", "TIN__c"])
+def test_an_ein_or_tin_key_is_masked_as_a_tax_id(key: str) -> None:
+    assert masked({key: "12-3456789"}) == {key: "[tax ID]"}
+
+
+# Decided 2026-12-18: case, ticket, order and invoice numbers stay readable, in every form a record is written.
+@pytest.mark.parametrize("key", ["Case_Number__c", "Order_Number__c", "CASE_NUMBER__C"])
+def test_a_crm_record_number_is_kept_in_every_form(key: str) -> None:
+    assert masked({key: "00045120"}) == {key: "00045120"}
+    assert mask(json.dumps({key: "00045120"})) == json.dumps({key: "00045120"})
+    assert mask(f"{key}: 00045120") == f"{key}: 00045120"
+    assert mask(f"{key} 00045120") == f"{key} 00045120"
 
 
 @pytest.mark.parametrize("name", ["label", "name", "key", "field"])

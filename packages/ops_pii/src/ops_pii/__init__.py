@@ -19,11 +19,12 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Mapping
+from functools import lru_cache
 from itertools import pairwise
 from typing import Any, cast
 
-# Longer than the longest pattern that may contain a space (a spaced card number, a spaced phone number).
-HOLD = 32
+# Longer than the longest pattern that may contain a space: a spaced IBAN, up to 34 characters in groups of four.
+HOLD = 48
 
 # Every part is bounded so the search stays linear in long text with no address in it: the name before the @ reads up to
 # 64 characters (the longest a mailbox name may be), each domain label up to 63, at most 8 labels and a top level of 24
@@ -37,6 +38,9 @@ _PHONE = re.compile(r"(?<![\d+])(?:\+\d{1,3}[ .-]?)?(?:\(\d{3}\)|\d{3})[ .-]\d{3
 # A digit run long enough to be an account number and too long to be an amount, a year or a date. A run glued to letters
 # or an underscore is part of an id (fil_13cf059e9367473281ca9d...), never a number on its own: ids are not masked.
 _ACCOUNT = re.compile(r"(?<![\w,.])\d{8,17}(?![\w,.])")
+# An IBAN (ISO 13616): a country, two check digits and 11 to 30 letters or digits, written whole or in groups of four.
+# Masked whole under any name, a member id included, when its mod-97 check holds, so a code of the same shape is kept.
+_IBAN = re.compile(r"(?<![\w-])[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?(?![\w-])")
 # The digits after an SSN, card or account word ("SSN ending 6789", "account no. 4410", "card ****4410").
 _WORDS = r"(?i)\b(ssn|social security(?: number)?|account|acct|card)\b"
 _BETWEEN = r"((?:\s+(?:number|no\.?|#|ending|ends|in|with))*\s*[:#]?\s*\**)"
@@ -45,7 +49,8 @@ _TAIL = re.compile(_WORDS + _BETWEEN + r"(\d{4,17})\b")
 # ("case_number 00045120", "CaseNumber": "00045120", <CaseNumber>00045120</CaseNumber>): eight digits is a Salesforce
 # case number, not an account, so the digits after these words are left as they are.
 _RECORD_WORDS = (
-    r"(?i)\b(?:case|ticket|order|invoice)(?:[\s_-]{0,3}(?:number|num|no\.?|id))?[\"']?\s*(?:[:=#>]|->|=>)?\s*[\"']?"
+    r"(?i)\b(?:case|ticket|order|invoice)(?:[\s_-]{0,3}(?:number|num|no\.?|id))?(?:__p?c)?[\"']?\s*(?:[:=#>]|->|=>)?\s*"
+    r"[\"']?"
 )
 _RECORD = re.compile(_RECORD_WORDS + r"(?=\d)")
 _OPEN_RECORD = re.compile(_RECORD_WORDS + r"$")
@@ -62,9 +67,20 @@ _OPEN_KEYED = re.compile(
 )
 # A field's name written in words or as a field before its value ("Account id", "Tax_ID__c", "Account__r.Tax_ID__c",
 # "SSN__Last4__c"): up to seven runs of letters and digits split by spaces, underscores or dots. What it names is read
-# by `_words`, the reader every other route uses. Each run is bounded and must end at a split, so a start costs at most
-# seven runs of 64 characters.
-_LABEL_NAME = r"[A-Za-z][A-Za-z0-9]{0,63}(?:[\s_.]{1,4}[A-Za-z0-9]{1,64}){0,6}?(?![A-Za-z0-9])"
+# by `_words`, the reader every other route uses. The name holds a kind word (account, tax, ssn...), with only
+# underscores or dots before it, so a word of prose with none is refused within its own letters: logging masks long
+# texts. Each run is bounded and must end at a split.
+# The kind word starts its run or a capital after a small letter or digit (TaxId, bankAccount), as `_name_words` splits.
+_KIND_RUN = (
+    r"(?=[A-Za-z])(?:[A-Za-z0-9]{1,63}?(?<=[a-z0-9])(?=[A-Z]))?(?i:ssn|social|account|acct|iban|card|tax|ein|tin)"
+    r"[A-Za-z0-9]{0,64}+"
+)
+# Runs are possessive: a run of letters ends only at a split, so giving letters back never finds a match.
+_LABEL_NAME = (
+    r"(?:[A-Za-z][A-Za-z0-9]{0,63}+[_.]{1,4}){0,6}"
+    + _KIND_RUN
+    + r"(?:[\s_.]{1,4}[A-Za-z0-9]{1,64}+){0,6}?(?![A-Za-z0-9])"
+)
 _LABEL_SEP = r"(\.?\s*(?:[:#|]|->|=>|→)?\s*)"
 _OPEN_LABELLED = re.compile(r"\b(" + _LABEL_NAME.replace("{0,6}?", "{0,6}") + r")" + _LABEL_SEP + r"$")
 
@@ -106,10 +122,10 @@ def _name_words(name: str) -> list[str]:
 # The word a name starts its identifier with, and what is shown in place of the value.
 _KINDS = {
     "account": "[account]", "acct": "[account]", "iban": "[account]", "card": "[card]", "tax": "[tax ID]",
-    "taxpayer": "[tax ID]",
+    "taxpayer": "[tax ID]", "ein": "[tax ID]", "tin": "[tax ID]",
 }  # fmt: skip
-# Kinds that name the identifier on their own (account, bankAccount, debitCard, iban); a bare "tax" is an amount.
-_ALONE = frozenset({"account", "acct", "iban", "card"})
+# Kinds that name the identifier on their own (account, bankAccount, debitCard, iban, EIN); a bare "tax" is an amount.
+_ALONE = frozenset({"account", "acct", "iban", "card", "ein", "tin"})
 # The words that may follow it: the name says the value identifies the account, card or taxpayer.
 _ID_WORDS = frozenset(
     {
@@ -160,6 +176,12 @@ _CRM_SUFFIX = re.compile(r"(?i)__(?:c|pc|r)(?=$|[._])")
 
 def _words(name: str) -> list[str]:
     """The words of a field name, a lower case word with no break read by the words it is made of ("accountid")."""
+    return list(_word_tuple(name))
+
+
+# Cached: logging masks long texts in which the same few field names come back thousands of times.
+@lru_cache(maxsize=4096)
+def _word_tuple(name: str) -> tuple[str, ...]:
     name = _CRM_SUFFIX.sub("_", name)
     words: list[str] = []
     for word in (w.lower() for w in _name_words(name)):
@@ -172,7 +194,7 @@ def _words(name: str) -> list[str]:
             parts.append(part)
             rest = rest[len(part) :]
         words.extend(parts if not rest and len(parts) > 1 else [word])
-    return words
+    return tuple(words)
 
 
 def field_kind(name: str) -> str | None:
@@ -209,33 +231,31 @@ _ID_SHAPED = re.compile(r"[A-Za-z0-9][\w.-]{0,127}")
 _RECORD_NAMES = frozenset({"case", "ticket", "order", "invoice"})
 
 
-# The words before `account` in a custom lookup to the Account object (Parent_Account__c). A fixed list: any other word
-# (Bank_Account__c, Savings_Account__c) names a bank account, which stays masked.
-_ACCOUNT_RELATIONS = frozenset({"parent", "ultimate", "master", "related"})
+# A Salesforce record id of any object: 15 characters with a 0 reserved in the sixth place, or 18 with the checksum
+# Salesforce adds (each five characters give one letter of A-Z0-5, a bit per capital).
+_SALESFORCE_ID = re.compile(r"[A-Za-z0-9]{5}0[A-Za-z0-9]{9}")
+_CHECKSUM_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ012345"
 
 
-def _names_an_account_record(name: str) -> bool:
-    """Whether the field `name` holds a CRM Account's own id: AccountId, account_id, Account.Id, or a custom lookup to
-    the Account object (Account__c, Parent_Account__c, Account__r.Id, Account_Id__c)."""
-    words = _words(name)
-    if words in (["account", "id"], ["acct", "id"]):
-        return True
-    if _CRM_SUFFIX.search(name) is None:
+def _is_salesforce_id(value: str) -> bool:
+    if len(value) not in (15, 18) or value.isdecimal() or _SALESFORCE_ID.fullmatch(value[:15]) is None:
         return False
-    core = words[:-1] if words[-1:] == ["id"] else words
-    return core == ["account"] or (len(core) == 2 and core[0] in _ACCOUNT_RELATIONS and core[1] == "account")
+    check = "".join(
+        _CHECKSUM_LETTERS[sum(1 << i for i, c in enumerate(value[k : k + 5]) if "A" <= c <= "Z")] for k in (0, 5, 10)
+    )
+    return len(value) == 15 or value[15:] == check
 
 
 def _is_account_record_id(name: str, value: object) -> bool:
-    """Whether `value` is a CRM Account's own id: held under a field named as one (`_names_an_account_record`) and
-    shaped as one. The same shape under accountNumber, acct_no or Bank_Account__c is a number a bank account may
-    hold."""
-    return (
-        isinstance(value, str)
-        and _ACCOUNT_RECORD_ID.fullmatch(value) is not None
-        and not value.isdecimal()
-        and _names_an_account_record(name)
-    )
+    """Whether `value` is a CRM record's own id, which the next call needs as it is: a Salesforce record id under a
+    custom field or relation (Account__c, Customer_Account__c, Account__r.Id), or an Account's id under AccountId. Any
+    other value under those names (a bank number, an IBAN, an id with a wrong checksum) is masked; under
+    accountNumber or acct_no the same shape is a number a bank account may hold."""
+    if not isinstance(value, str) or value.isdecimal():
+        return False
+    if _CRM_SUFFIX.search(name) is not None:
+        return _is_salesforce_id(value)
+    return _ACCOUNT_RECORD_ID.fullmatch(value) is not None and _words(name) in (["account", "id"], ["acct", "id"])
 
 
 def _names_a_record_number(name: str) -> bool:
@@ -344,12 +364,21 @@ def _may_label(name: str) -> bool:
     return last is not None and all(w in _ID_WORDS for w in words[last + 1 :])
 
 
+def _iban(m: re.Match[str]) -> str:
+    code = m.group(0).replace(" ", "")
+    if not 15 <= len(code) <= 34:
+        return m.group(0)
+    digits = "".join(str(int(c, 36)) for c in code[4:] + code[:4])
+    return "[account]" if int(digits) % 97 == 1 else m.group(0)
+
+
 def mask(text: str) -> str:
     """`text` with each pattern replaced by what it is: [email], [SSN], [card], [phone], [account], or the digits after
     an SSN, account or card word as ••••; a value written after a field name that names personal data is replaced
     whole ([tax ID] for a taxpayer's)."""
     text = _keyed_values(text)
     text = _XML.sub(_xml, text)
+    text = _IBAN.sub(_iban, text)
     text = _EMAIL.sub("[email]", text)
     text = _SSN.sub("[SSN]", text)
     text = _CARD.sub("[card]", text)
