@@ -315,6 +315,17 @@ def test_the_bank_step_runs_on_a_local_tools_service_and_writes_nothing_to_anoth
     assert "skipped" in f"{said.out} {said.err}".lower(), said
 
 
+def test_without_tools_the_seed_leaves_the_bank_module_to_its_caller(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The use-case stack sets the bank module up in its own step and calls the seed with no --tools; the seed then
+    sends nothing to a tools-service (a default address would be another stack's) and wires the agents."""
+    wire = Wire(refuse="127.0.0.1")
+    run_seed(monkeypatch, wire)
+    assert [s for s in wire.sent if s[1] == "127.0.0.1"] == [], wire.sent
+    assert ADVISOR_SPEC in wire.sent, wire.sent
+
+
 def test_a_tools_service_that_refuses_stops_the_seed_before_any_agent_is_saved(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

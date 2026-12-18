@@ -323,6 +323,10 @@ async def bank_module(args: argparse.Namespace, builder: dict[str, str]) -> None
     in the builder's team, the module and its Security review approved as `--bank-decide-as`. A deployed stack is set
     up by its own deploy, and a harness token names one person, so both are skipped with the reason. A refused or
     unreachable step stops the seed before any agent is saved."""
+    if not args.tools:
+        # The use-case stack sets the module up in its own step (reimport_bank_module.py); one owner per run.
+        print("bank module: skipped, no --tools given; the caller sets the module up")
+        return
     if args.token:
         print("bank module: skipped, --token names one person and the step needs a Security approver and admin")
         return
@@ -440,8 +444,8 @@ def main() -> None:
     ap.add_argument("--as", dest="email", default=JAMES, help="who wires the agents (platform sign-in); default James")
     ap.add_argument(
         "--tools",
-        default=f"http://127.0.0.1:{os.environ.get('OPS_TOOLS_PORT', '8720')}",
-        help="tools-service base URL; with --agents the bank module is set up there first (on this machine only)",
+        help="tools-service base URL; with --agents the bank module is set up there first (on this machine only); "
+        "left out, the step is skipped",
     )
     ap.add_argument(
         "--bank-decide-as", default=NADIA, help="the Security approver who approves the bank module's review"
