@@ -173,9 +173,12 @@ export async function approvePublishRequest(answered: { id: string; status?: str
  * Attaches a published skill to an agent as `builder` and publishes that version, as the agent page does; `approver`
  * decides it when the team's rule asks for a second person. A seed pin that waited for review is never retried (the
  * guardrail and skill seeds skip what already exists), so a demo stack attaches the skill the way a customer would.
+ * Does nothing when the agent already holds the skill, as it will once the seed applies the pin itself.
  */
 async function attachSkillAndPublish(agentId: string, skillId: string, builder: Record<string, string>, approver: Record<string, string>): Promise<void> {
   const base = `http://127.0.0.1:${AGENTS_PORT}/v1/agents/${agentId}`;
+  const held = (await (await fetch(`${base}/skills`, { headers: builder })).json()) as { data?: { pins?: { skillId: string }[] } };
+  if (held.data?.pins?.some((p) => p.skillId === skillId)) return;
   const attached = await fetch(`${base}/skills/${skillId}`, { method: 'PUT', headers: builder, body: '{}' });
   if (!attached.ok) throw new Error(`attaching ${skillId} to ${agentId}: ${attached.status} ${await attached.text()}`);
   const spec = ((await (await fetch(`${base}/spec`, { headers: builder })).json()) as { data: { version: number } }).data;
