@@ -1,6 +1,6 @@
 # A Salesforce write waiting for approval is masked for a viewer and real for its approver
 
-Status: passing. Id: `uc-agents-7`. Service: `agents-service`. Layers: api.
+Status: draft. Id: `uc-agents-7`. Service: `agents-service`. Layers: api.
 
 Short title: A Salesforce write waiting for approval is masked for a viewer and real for its approver
 
