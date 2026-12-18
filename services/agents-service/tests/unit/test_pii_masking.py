@@ -442,6 +442,24 @@ def test_a_bank_number_in_a_crm_account_field_stays_masked(key: str, value: str)
     assert mask(f"{key}: {value}") == f"{key}: [account]"
 
 
+# Decided 2026-12-18: a field named for an account number, IBAN, tax id or SSN is masked whatever its value looks like;
+# the record-id shape keeps a value only under other CRM fields.
+@pytest.mark.parametrize(
+    ("key", "shown"),
+    [
+        ("Account_Number__c", "[account]"),
+        ("AccountNumber__c", "[account]"),
+        ("IBAN__c", "[account]"),
+        ("Tax_ID__c", "[tax ID]"),
+        ("SSN__c", "[SSN]"),
+    ],
+)
+@pytest.mark.parametrize("value", ["001300000000ACM", _ACCOUNT_RECORD])
+def test_a_crm_field_named_for_a_number_masks_a_record_shaped_value(key: str, shown: str, value: str) -> None:
+    assert masked({key: value}) == {key: shown}
+    assert mask(f"{key}: {value}") == f"{key}: {shown}"
+
+
 # Decided 2026-12-18: an IBAN is masked whole under any name, a member id included, and in prose.
 @pytest.mark.parametrize(
     "text",

@@ -246,6 +246,13 @@ def _is_salesforce_id(value: str) -> bool:
     return len(value) == 15 or value[15:] == check
 
 
+# A CRM field named for a number (Account_Number__c, IBAN__c, Tax_ID__c) holds that number even when it has the shape
+# of a record id, so only other CRM fields keep a record id.
+_NAMES_A_NUMBER = frozenset(
+    {"number", "num", "no", "nr", "iban", "tax", "taxpayer", "ein", "tin", "ssn", "social", "routing", "card"}
+)
+
+
 def _is_account_record_id(name: str, value: object) -> bool:
     """Whether `value` is a CRM record's own id, which the next call needs as it is: a Salesforce record id under a
     custom field or relation (Account__c, Customer_Account__c, Account__r.Id), or an Account's id under AccountId. Any
@@ -254,7 +261,7 @@ def _is_account_record_id(name: str, value: object) -> bool:
     if not isinstance(value, str) or value.isdecimal():
         return False
     if _CRM_SUFFIX.search(name) is not None:
-        return _is_salesforce_id(value)
+        return _is_salesforce_id(value) and not _NAMES_A_NUMBER.intersection(_words(name))
     return _ACCOUNT_RECORD_ID.fullmatch(value) is not None and _words(name) in (["account", "id"], ["acct", "id"])
 
 
