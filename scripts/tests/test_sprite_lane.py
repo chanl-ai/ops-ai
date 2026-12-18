@@ -441,6 +441,13 @@ def test_a_run_refused_because_another_owner_holds_the_box_does_not_use_up_a_cou
     assert spent == 0, f"{spent} counted run(s) were spent on a run the lock refused"
 
 
+def test_the_refusal_past_the_run_limit_names_whose_note_raises_it(tmp_path: Path) -> None:
+    """The third run of a pull request is refused by the box's counter, and its message names the gate's one list."""
+    last, _ = start_usecases_on_a_counting_box(tmp_path, "feat/x-thing", 3, green=True)
+    assert last.returncode != 0 and "used 2 of 2 box runs" in last.stderr, last.stderr
+    assert "cl-orch" in last.stderr and "housekeeper" in last.stderr, last.stderr
+
+
 def test_run_asks_for_the_branch_it_is_for(tmp_path: Path) -> None:
     """`run` puts any command on the box under the lock, so it names the branch it runs for and is gated and counted
     like `usecases`: with no branch, nothing reaches the box."""

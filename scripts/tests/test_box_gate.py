@@ -222,3 +222,38 @@ def test_a_gh_that_never_answers_ends_in_a_refusal_not_a_wait_for_ever(
     assert waits and None not in waits, (head, waits)
     err = capsys.readouterr().err
     assert err.startswith(f"box_gate: no green for {BRANCH}@{head[:9]}") and "Traceback" not in err, err
+
+
+def a_card_with_box_runs_note_from(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, writer: str) -> None:
+    """A lane with a green commit whose card holds `box-runs: 4`, written by an agent named `writer`; the board lists
+    that agent and the owner. cl answers `board` and `story read` from two files."""
+    repo, head = lane(tmp_path, monkeypatch)
+    stand_ins(tmp_path, monkeypatch)
+    logged(repo, f"ci-local {head[:9]} pass\n")
+    note = {"action": "comment", "actor": "agent-w", "note": "box-runs: 4. A fair second try."}
+    board = {"agents": [{"id": "agent-w", "name": f"{writer} (abc123)"}], "members": [{"id": "p-1", "role": "owner"}]}
+    (tmp_path / "board.json").write_text(json.dumps({"data": board}))
+    (tmp_path / "story.json").write_text(json.dumps({"data": {"events": [note]}}))
+    (tmp_path / "cl").write_text(
+        f'#!/bin/sh\ncase "$*" in *board*) cat "{tmp_path}/board.json" ;; *) cat "{tmp_path}/story.json" ;; esac\n'
+    )
+
+
+def test_a_box_runs_note_from_housekeeper_raises_the_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The orchestrator's seat is worked under the name housekeeper as well as cl-orch (decided 2026-12-18)."""
+    a_card_with_box_runs_note_from(tmp_path, monkeypatch, "housekeeper")
+    assert gate() == 0
+    assert capsys.readouterr().out.strip() == "4"
+
+
+def test_a_box_runs_note_from_any_other_name_is_ignored_and_the_refusal_names_who_counts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A builder's own note counts for nothing; stderr says whose notes do, so the next run's refusal can."""
+    a_card_with_box_runs_note_from(tmp_path, monkeypatch, "builder-videos")
+    assert gate() == 0
+    shown = capsys.readouterr()
+    assert shown.out.strip() == "2", shown
+    assert "cl-orch" in shown.err and "housekeeper" in shown.err and "owner" in shown.err, shown.err
