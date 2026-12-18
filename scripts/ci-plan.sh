@@ -114,8 +114,8 @@ fi
 # deploy/images (test_stg_prototype.py takes staging/apps.py and the chain list), so a change there runs them too: one
 # of deploy/fly/staging/apps.py alone merged with the script tests skipped and broke develop.
 echo "scripts=$(flag '^(scripts/|\.github/workflows/|docs/usecases/lib/|deploy/(fly|images)/)')"
-# code=false for a change of documents only (markdown or docs/): the checks job then has nothing to check, and the
-# leak scan and docs job still run. A use-case script or the harness under docs/usecases is code: the checks job lints
+# code=false for a change of documents only (markdown or docs/): the code jobs skip, while the checks job (checklist
+# below), the leak scan and the docs job still run. A use-case script or the harness under docs/usecases is code: the checks job lints
 # it and runs make checks' usecase-outputs rule, which the docs job does not.
 if [ "$full" = true ] || grep -vqE '(\.md$|^docs/)' <<<"$changed" \
   || grep -qE '^docs/usecases/.*\.(py|mjs|js|ts|sh)$' <<<"$changed"; then echo "code=true"; else echo "code=false"; fi
