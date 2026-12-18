@@ -251,6 +251,11 @@ def compare(before: dict[str, Any], after: dict[str, Any]) -> tuple[int, list[st
     low, high = _hits(before), _hits(after)
     if low == 0 and high == 0:
         return 2, [*lines, "NOT MEASURABLE: neither run found a table row, so the compare cannot show a drop"]
+    if before.get("embedder") == "none":
+        # The decision to turn Table rows on is about a stack with meaning search; this pass says nothing about it.
+        lines.append(
+            "keyword search only: no embedding model ran, so this does not clear the switch for a stack with one"
+        )
     if high < low:
         return 1, [*lines, f"FAILED: table hits fell from {low:g} to {high:g} of {before['table_total']}"]
     return 0, [*lines, f"passed: table hits {low:g} before and {high:g} after, of {before['table_total']}"]
