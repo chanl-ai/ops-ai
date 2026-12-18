@@ -48,7 +48,7 @@ in its detail. With a real model the run costs two short replies.
 | 11 | Loop tab, pick Single, Save | Save is enabled and the save returns no error |
 | 12 | Ask "What can you help me with?" | A finished, settled reply with some text and no notice; a failed check shows the reply's text |
 | 13 | Read the page errors seen at sign-in | None |
-| 14 | Publish the agent and add a chat embed named Help site through the API, open Settings, then More actions | More actions shows Delete agent off with the reason "Answers a chat embed". The Danger zone says "The chat embed Help site answers from it. Retire it on Channels first." and its Delete is off. At 390 the same Danger zone text shows inside the page with Delete still off. The agent's own workflow, `agent:<id>`, exists |
+| 14 | Leave the agent's page for the Agents list, publish the agent and add a chat embed named Help site through the API, open Settings, then More actions | More actions shows Delete agent off with the reason "Answers a chat embed". The Danger zone says "The chat embed Help site answers from it. Retire it on Channels first." and its Delete is off. At 390 the same Danger zone text shows inside the page with Delete still off. The agent's own workflow, `agent:<id>`, exists |
 | 15 | Retire the embed through the API, then More actions, Delete agent, type the agent's name, Delete | The page returns to the Agents list, which has no row for the agent; the service's list does not hold it and its `agent:<id>` workflow is gone |
 
 ## What proves it fails when it should

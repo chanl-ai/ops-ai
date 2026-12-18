@@ -155,6 +155,12 @@ async function walk(consoleUrl, email, password) {
     // through the services: the embed is made on the Channels tab by a person, and this step is about what the agent's
     // page then says. The service refuses to delete an agent such an embed still serves (409 in_use), so the page must
     // not offer the delete either, and must name the embed.
+    // The agent's page is left first. Open while the service publishes the agent, its publish check and preview (asked
+    // for the draft) are read again for a version that is no longer a draft and answer 422, which says nothing about
+    // the page a person opens onto an agent that is already published.
+    await page.goto(`${consoleUrl}/build/agents`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+    await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => undefined);
+    clean();
     let setup = { signedIn: false, published: false, embed: false, ownWorkflow: false };
     try {
       api = await signInServices(consoleUrl, email, password);
