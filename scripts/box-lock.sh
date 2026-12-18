@@ -10,7 +10,8 @@
 # prints "kept" and stays a hold; any fresh run lock, this owner's included, is refused. renew: only the owner's, its kind kept. put: written whatever is there (after a checkpoint restore,
 # which brings back the lock the checkpoint was saved with). release: only by the owner.
 # runs: a pull request's counted box runs, BRANCH= SHA= [LIMIT=2] [RUNS_DIR=~/box/runs]: one line per run in
-# <RUNS_DIR>/<branch>; the run past LIMIT is refused (exit 1) until the caller passes a higher LIMIT (the card's `box-runs: N`).
+# <RUNS_DIR>/<branch>; the run past LIMIT is refused (exit 1) until the caller passes a higher LIMIT (the card's `box-runs: N`),
+# and the refusal names RAISERS= (box_gate.py raisers), the agent names whose note counts.
 set -uo pipefail
 file=${LOCK_FILE:-$HOME/box/lock}
 now=${NOW:-$(date +%s)}
@@ -101,7 +102,7 @@ case "$VERB" in
     used=${used//[[:space:]]/}
     limit=${LIMIT:-2}
     if ((used >= limit)); then
-      echo "box-lock: $BRANCH has used $used of $limit box runs; a further run needs the orchestrator's note on the card (box-runs: $((used + 1)))" >&2
+      echo "box-lock: $BRANCH has used $used of $limit box runs; a further run needs a note on the card from ${RAISERS:-the orchestrator} or the owner (box-runs: $((used + 1)))" >&2
       exit 1
     fi
     printf '%s %s %s\n' "$SHA" "$now" "$owner" >>"$log"
