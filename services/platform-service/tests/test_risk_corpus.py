@@ -403,6 +403,10 @@ async def test_each_ask_writes_an_audit_entry_that_names_the_base_but_not_the_qu
         [("risk_project", project["id"]), ("risk_library", signin.security_team)]
     ), entries
     assert all(QUESTION["question"] not in json.dumps(e) for e in entries), entries
+    assert sorted(e["summary"] for e in entries) == [
+        "Asked AI Risk a question about a risk project",
+        "Asked AI Risk a question of the policy library",
+    ], entries
 
 
 async def test_a_person_past_the_hourly_ask_limit_is_refused_with_429_and_knowledge_is_not_asked(

@@ -180,6 +180,31 @@ async def test_a_level_set_by_hand_needs_a_reason_and_records_it_in_the_audit_lo
     assert reason in entry and "high" in entry and "critical" in entry, entry
 
 
+async def test_an_assessment_and_a_hand_set_level_read_as_edits_with_a_line_that_keeps_the_reason(
+    edge: Edge, signin: SignInRig
+) -> None:
+    project = await _project(signin, "Claims triage model")
+    submitted = await _submit(signin, project["id"], _answers(decides="person"))
+    assert submitted.status_code == 201, submitted.text
+    computed = submitted.json()["data"]["riskLevel"]
+    reason = "Claims over the limit are paid without a second look."
+    level = f"{PROJECTS}/{project['id']}/risk-level"
+    assert (
+        await signin.public.put(level, json={"riskLevel": "critical", "reason": reason}, headers=signin.admin)
+    ).status_code == 200
+    # The Audit page's Edited filter and the CSV export both hold the two entries, each with a line a person reads.
+    edited = await signin.public.get("/v1/audit", params={"kind": "edited"}, headers=signin.admin)
+    lines = {e["action"]: e["summary"] for e in edited.json()["data"]["data"]}
+    assert lines.get("risk_project.assessed", "").startswith("Assessed Claims triage model:"), lines
+    assert lines.get("risk_project.risk_level_set") == (
+        f"Set the risk level of Claims triage model from {computed} to critical by hand: {reason}"
+    ), lines
+    exported = await signin.public.get(
+        "/v1/audit/export", params={"format": "csv", "action": "risk_project.risk_level_set"}, headers=signin.admin
+    )
+    assert exported.status_code == 200 and lines["risk_project.risk_level_set"] in exported.text, exported.text
+
+
 async def test_only_the_projects_team_with_access_manage_submits_and_only_its_admin_sets_a_level(
     edge: Edge, signin: SignInRig
 ) -> None:
