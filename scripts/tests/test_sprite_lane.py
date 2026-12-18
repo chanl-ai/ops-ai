@@ -448,23 +448,23 @@ def test_the_refusal_past_the_run_limit_names_whose_note_raises_it(tmp_path: Pat
     assert "cl-orch" in last.stderr and "housekeeper" in last.stderr, last.stderr
 
 
-def test_run_asks_for_the_branch_it_is_for(tmp_path: Path) -> None:
-    """`run` puts any command on the box under the lock, so it names the branch it runs for and is gated and counted
-    like `usecases`: with no branch, nothing reaches the box."""
-    last, calls = start_usecases_on_a_counting_box(
-        tmp_path, "feat/x-thing", 1, command=["run", "ops-ai-b-x", "--", "true"]
-    )
-    assert last.returncode != 0 and "--branch" in last.stderr, (last.returncode, last.stderr)
-    assert "exec" not in calls, calls
-
-
-def test_run_is_stopped_by_the_gate_when_the_branch_has_no_green(tmp_path: Path) -> None:
-    """A test writer who runs use cases through `run` after `usecases` refused them reaches the same refusal."""
-    last, calls = start_usecases_on_a_counting_box(
-        tmp_path, "feat/x-thing", 1, command=["run", "ops-ai-b-x", "--branch", "feat/x-thing", "--", "true"]
-    )
-    assert last.returncode == 1 and "no green for" in last.stderr, (last.returncode, last.stderr)
-    assert "exec" not in calls, calls
+@pytest.mark.parametrize(
+    ("command", "says"),
+    [
+        (["run", "ops-ai-b-x", "--", "true"], "--branch"),
+        (["run", "ops-ai-b-x", "--branch", "feat/x-thing", "--", "true"], "no green for"),
+        (["exec", "ops-ai-b-x", "--", "true"], "retired"),
+        (["up", "ops-ai-b-x", "feat/x-thing"], "no green for"),
+        (["reset", "ops-ai-b-x", "feat/x-thing"], "no green for"),
+    ],
+    ids=["run-no-branch", "run-no-green", "exec", "up-no-green", "reset-no-green"],
+)
+def test_no_way_onto_the_box_skips_the_gate(tmp_path: Path, command: list[str], says: str) -> None:
+    """A test writer who runs use cases through `run`, `exec`, `up` or `reset` after `usecases` refused them meets the
+    same refusal: a branch that is not develop or main needs a green before anything reaches the box."""
+    last, calls = start_usecases_on_a_counting_box(tmp_path, "feat/x-thing", 1, command=command)
+    assert last.returncode != 0 and says in last.stderr, (command, last.returncode, last.stderr)
+    assert "exec" not in calls, (command, calls)
 
 
 @pytest.mark.parametrize("branch", ["hotfix/x", "dependabot/x"])
