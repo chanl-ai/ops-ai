@@ -33,12 +33,13 @@ def _check(tmp_path: Path, expires: dt.date, *flags: str) -> subprocess.Complete
     )
 
 
-def test_a_passed_date_fails_only_the_dated_check_the_nightly_runs(tmp_path: Path) -> None:
+def test_a_passed_date_fails_the_plain_check_and_only_the_check_list_opts_out(tmp_path: Path) -> None:
+    # Plain `check` is dated: main's nightly workflow calls it without a flag, and must not stop enforcing dates.
     yesterday = TODAY - dt.timedelta(days=1)
     plain = _check(tmp_path, yesterday)
-    assert plain.returncode == 0, plain.stdout + plain.stderr
-    dated = _check(tmp_path, yesterday, "--dates")
-    assert dated.returncode == 1 and "uc-12: expired" in dated.stdout, dated.stdout + dated.stderr
+    assert plain.returncode == 1 and "uc-12: expired" in plain.stdout, plain.stdout + plain.stderr
+    shape = _check(tmp_path, yesterday, "--shape")
+    assert shape.returncode == 0, shape.stdout + shape.stderr
 
 
 def test_the_dated_check_warns_three_days_ahead_without_failing(tmp_path: Path) -> None:
@@ -59,4 +60,4 @@ def test_the_nightly_enforces_the_dates_and_the_check_list_does_not() -> None:
     assert "scripts/quarantine.py check --dates" in runs, runs
     checks = (ROOT / "make/checks.mk").read_text(encoding="utf-8")
     line = next(x for x in checks.splitlines() if x.startswith("check-run.quarantine ="))
-    assert "--dates" not in line, line
+    assert line.rstrip().endswith("check --shape"), line
