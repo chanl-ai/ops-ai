@@ -364,3 +364,143 @@ Decided here, for the reviewer to cut or change:
 | Q3 | Which call sites read `aiStepsMaskPersonalData` today, and does every one pass a team? | The service builder, first step of item 4 |
 | Q4 | Does the policy write record the old and new list in the audit entry? | The access builder |
 | Q5 | Does the document read's edit mode ever receive a masked value (a decider sees real values; a run read follows the setting for deciders too)? | The console builder, with T8 |
+
+## Review (fresh context)
+
+Third design review, of this page at 539329fa2, against origin/develop at 72243ab0e and the CRM field fix (pull
+request 711, head d0edb87ec, still open). Verdict: **changes**. The page now builds on pull request 711 and the two
+earlier reviews' blockers are cleared. What is left: one personal-data gap in text that breaks the first 2026-12-18
+decision and the page's own promise, and a meeting section that contradicts the decided own-message design. The
+`sign-in-token-renewal.md` page on the same branch is a different change and is not reviewed here.
+
+Method: the masker on pull request 711's branch was loaded and each row below is its output. Console claims were read
+from develop's code. No browser walk was made.
+
+### Checked against the 2026-12-18 decisions
+
+| Decision | Page | Verdict |
+|---|---|---|
+| Bank-account fields always mask | B3, D17; the Domain model row | Met for keys, rows, XML and text with a separator: `bankAccountId`, `bank_account_id`, `Bank_Account__c`, `Bank_Account__pc`, `ns__Bank_Account__c` and `Bank_Account_Number__c` holding `001300000000ACMAA2`, an IBAN or `AB12CD34` all give `[account]` (run). **Not met in prose with no separator**: `bank account ACCT00123456789` and `bank account 001300000000ACMAA2` are shown in full (run). See blocking 1 |
+| A member id masks only when it passes the IBAN or card check | B10, O2, T6 | Met for lettered values (run: `GB82WEST12345698765432` gives `[account]`, `GB00…` readable, `4111111111111111` gives `[card]`, `ACCT00123456789` and `003300000000ABCAA2` readable). The page keeps B9 for digit-only values (`memberId: 123456789012` gives `[account]`), but the decision as written would make that value readable. See owner question 1 |
+| Typed chat values are a team setting, off by default, changed through `settings.manage`, audited, no memory backfill | Only in "Where this meets the own-message page" | The setting belongs to the own-message page (`chatMaskTypedValuesForAi`), which records it correctly. This page's meeting section contradicts it. See blocking 2 |
+
+### Blocking
+
+1. **Text after "bank account" or a bare "account" leaks a lettered or Account-shaped number.** Rule: the first
+   2026-12-18 decision, and the Pitch sentence "No account number appears on any screen". Code:
+   `packages/ops_pii/src/ops_pii/__init__.py:146-147` (`_LABEL` needs `id`, `number`, `no` or `#` after `account`) and
+   `:41-43` (`_TAIL` needs `\d{4,17}` then a word break, so `001300000000ACMAA2` and `ACCT…` never match). Run on pull
+   request 711: `Account number ACCT00123456789` gives `[account]`; `bank account ACCT00123456789` is shown in full;
+   `Bank account: 001300000000ACMAA2` gives `[account]`; `bank account 001300000000ACMAA2` is shown in full. A model
+   reply such as "Your bank account ACCT00123456789 is on file" reaches every reader under the masking. Fix: add a
+   phase 1 rule B14: in text, an id-shaped value holding a digit right after "bank account" or "account" is masked,
+   with or without a separator, the same as `_LABELLED` does after "account number". It goes in the one text reader,
+   item 1. Add the rows to T1 (see T10 below). If
+   the owner accepts the residual instead, the Pitch must name it.
+2. **The meeting section contradicts the decided own-message design.** Rule: one owner per job, and the third
+   2026-12-18 decision as recorded in `docs/design/cases/own-message-shown-as-typed.md` (branch
+   `docs/design-own-message-as-typed`, 7b31aae8d, "Decisions" and rule 2). Three lines are wrong:
+   - "Applied where the other reader's `content` is masked at write" (meeting table, "Team record words"). The
+     own-message page masks at read (`as_read` in `chat_frames.py`, its rule 1: nothing is stored differently). Write
+     "at read".
+   - "The sender's note ... is a fixed sentence". There are two, one per setting state ("Hidden from other people and
+     logs"; "Hidden from other people, logs and the AI"). Neither takes the B13 wording; say that.
+   - Scope "Out: what a model sees (it reads real values within a turn, E34)" and Pitch "Out of scope ... what a model
+     reads". With `chatMaskTypedValuesForAi` on, the kernel and memory extraction read `ops_pii.mask` output, so this
+     page's B2 to B5 and the phase 2 words decide which typed numbers the AI can still act on (a case number stays
+     usable, an account number does not). State that, and that a word added later does not unmask memories saved
+     before it (the same no-backfill rule). Both pages edit E34 (`docs/architecture/roles-and-permissions.md:541`);
+     name which clause each adds.
+
+### Should
+
+3. **G11 names no file.** Found: the task detail draws `review.proposal` raw at
+   `apps/console/src/components/reviews/review-detail.tsx:114` and `:238`, and `ReplySection` at
+   `apps/console/src/components/reviews/document-read.tsx:391`; neither file imports `@/lib/masked-values` (grep on
+   develop finds it only in chat, `json-block.tsx` and `readable-value.tsx`). Put these in item 2's file list and in
+   the UI mapping table, and drop "found by walk". Rule: `~/.claude/CLAUDE.md` UI rules (name the component per
+   region); the earlier review's should item.
+4. **Phase 2 does not say how the masker gets the install-wide list.** `Policy.live`
+   (`packages/ops_access/src/ops_access/policies.py:44-46`) means a read of platform-service on each decision. Masking
+   runs on every read and stream, so state `live` and how the call sites read the list (once per request, or a cache
+   with a stated time to live), and add the cost to "Non-functional". Rule: Settings first (R-PM-21) asks when a change
+   takes effect.
+5. **T6 repeats pull request 711's tests.** `test_an_iban_under_a_member_id_key_is_masked` and
+   `test_a_code_shaped_as_an_iban_that_fails_its_check_is_kept` (pull request 711,
+   `services/agents-service/tests/unit/test_pii_masking.py`) already prove the IBAN rows. Keep in T6 only the rows
+   that pull request does not hold: `ACCT00123456789` and `003300000000ABCAA2` readable, `4111111111111111` as
+   `[card]`, digit-only `memberId` masked. Rule: `~/.claude/CLAUDE.md` Tests, "the same branch asserted twice".
+6. **The end-to-end path for phase 1 is not named.** The page says `uc-agents-6` gains a field "only if T1 passes".
+   Make it a required step: the fake case record in `uc-agents-6` gains a `{label: "Case #"}` row and a bare `case`
+   key, read through the real chat seam (T11 below).
+
+### Nice
+
+7. A lower-case IBAN under `memberId` (`de89370400440532013000`) is readable on pull request 711 while the upper-case
+   form is masked (run). Raise it on that pull request; this page needs no change.
+8. Security row "or `canDecide` allows now" names no cell. Reword to the `reviews.decide` cell alone, as E34 does.
+
+### Agreed decisions
+
+O1 (a), O3 (a), D4 to D17 and the Settings table: agree. `recordNumberWords` held by `settings.manage` in the Security
+team with `per_team` off fits the policy model (`policies.py:36-41`); the own-message setting is per team in the
+acting team, which is right for a per-team switch, so the two loosening settings differ for a stated reason. Every
+"who may" sentence names a cell.
+
+### Findings no written rule covers
+
+- Two masking pages edit E34 and `message-view.tsx` in parallel with no merge order beyond "whichever merges second".
+  A rule for shared contract rows edited by two open designs would help.
+
+### pm-design-check output
+
+```
+record-numbers-and-masking.md: 0 finding(s); no mock folder, (b) skipped
+design-page-check: ok, 0 finding(s) on 1 page(s)
+```
+
+## Plan review
+
+Verdict: **changes** (blocking 1 and 2 above). Every file:line named for develop was checked and holds:
+`ops_pii/__init__.py:150` (`_words`), `:166` (`field_kind`), `:197` (`_RECORD_NAMES`), `:211-221`
+(`_names_a_record_number`), `:297`, `:340`, `:474`, `:497` (`StreamMasker`); `run-story.tsx:66-73`;
+`policies.py:28`, `:36-41`. The owners reused are right: one masker (`ops_pii`), one wording helper
+(`apps/console/src/lib/masked-values.ts`), the generic policy route.
+
+| PR | Contents | Ships alone with a visible result | Size |
+|---|---|---|---|
+| A | Phase 1 masker: items 1, 1b, B14; T1, T2, T3, T6, T10, T11 | Yes: "Case #" rows readable in chat; "bank account ACCT…" hidden | S |
+| B | Phase 1 console: items 2, 3 with the files from should 3; T7, T8, T9 | Yes: no raw bracket token on run story, document read or task | M |
+| C | Phase 2 record words: item 4, docs item 7 | Yes: a claim number readable after a Security admin adds "claim" | L |
+
+| Item | Verdict | User impact against cost |
+|---|---|---|
+| 1 name reader (`#`, bare word, hyphen) | Keep | Wrong-side record numbers break the next call; small change in one file |
+| 1b member id pin | Keep, trimmed (should 5) | Locks a decided rule for an hour's work |
+| 2 console helper on every screen | Keep | A raw `[account]` on a task confuses a Viewer; medium, and closes E34's promise |
+| 3 "(number hidden)" | Keep, with PR B | One string |
+| 4 record words setting | Keep, phase 2 | Lenders and insurers need claim and loan numbers; large, so it goes after A and B prove the rules |
+| 5 hover line on "Hidden" | Defer | Helpful but no one is blocked; one string per cause and a new tooltip on several screens |
+| 6 fields that always mask | Cut until a customer asks | Blocking 1 and pull request 711 close the known leaks; a second list setting costs as much as item 4 |
+| 7 docs | Keep, per PR | Required |
+
+## Acceptance criteria and tests
+
+Failure modes first, then one test each. Budget: medium, at most 10 new tests; this plan holds 10 (T1 to T3 and T6
+are rows in existing tests, T7 a case in an existing test, T8, T9 and T11 steps in existing use cases).
+
+| # | Failure mode | Layer | Use case | Given / When / Then | Revert to watch it fail |
+|---|---|---|---|---|---|
+| F1 | A "Case #" row is masked while the same text is kept | api | uc-agents-6 | T1. Given `{label: "Case #", value: "00044817"}` and key `case`, when `masked` runs, then both keep `00044817`, and the text `Case #00045120` still does | The `#` rule in `_words`: the row shows `[account]` |
+| F2 | The new `#` rule lets a record name beat personal data | api | uc-265 | T2. Given a "Case #" row with an SSN key, when masked, then `[SSN]` | Let a record name win: `123-45-6789` shows |
+| F3 | "case-00045120" is masked | api | uc-agents-6 | T3. Given the text, when `mask` runs, then it is kept | The hyphen separator: `case-[account]` |
+| F4 | A later change silently loosens a member id or a record-number residual | api | uc-265 | T6. Pins: `memberId` `ACCT00123456789` and `003300000000ABCAA2` readable, `4111111111111111` `[card]`, `123456789012` `[account]`; `ticketNumber: "4155550134"` kept; plural second number masked; 16-digit `order_id` `[card]`; `{"id": 4417}` readable | Mutation per row, as the page lists |
+| F5 | The sentence word still says "account number" | ui | uc-265 | T7. `[account]` in a sentence reads "(number hidden)"; the PLACEHOLDERS test still passes | `masked-values.ts:11` |
+| F6 | A document read draws a token or sends it back | ui | uc-224 | T8. Given a seeded masked field, when a member opens the task at 1440 and 390, then the cell reads "Hidden", the input is empty with placeholder "Hidden", and saving untouched sends no value | Remove the helper import in `document-read.tsx` |
+| F7 | Run story or task detail draws a raw token | ui | the run-story use case and uc-265 | T9. Given a run with a masked case fact and a task whose proposal holds `[account]`, when a member without `reviews.decide` opens each, then "Hidden" or "(number hidden)" shows and no `[` token | Remove the helper in `run-story.tsx` or `review-detail.tsx:238` |
+| F8 | Prose after "bank account" leaks a lettered or Account-shaped number | api | uc-265 | T10 (new). Given `bank account ACCT00123456789`, `bank account 001300000000ACMAA2` and `account ACCT00123456789`, when `mask` and `StreamMasker` (cut inside "account") run, then each value is `[account]`, while `AccountId: 001300000000ACMAA2` and "the team account" stay as written | B14: the values show in full |
+| F9 | Phase 2 word misapplied: unmasks a party id, reaches logs or a task view | api | new, phase 2 | T4 and T5 as the page states, plus: a task view read by a member without `reviews.decide` ignores the words | Pass words to the task view or to logs |
+| F10 | Phase 1 rules hold in unit tests but not through the real chat seam | api (end to end) | uc-agents-6 | T11. Given the real agents-service with the scripted model and the fake case record holding a "Case #" row, a bare `case` key and a `Bank_Account__c` value, when a member reads the chat turn, then the case numbers are readable and the bank value is `[account]` | Revert item 1: the "Case #" value shows `[account]` |
+
+End to end through the real services: T11 for phase 1 (with pull request 711's `uc-agents-7` for the CRM fields), and
+T8 and T9 in the browser as an admin and a member at 1440 and 390.
