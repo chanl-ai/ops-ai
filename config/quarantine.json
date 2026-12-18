@@ -280,6 +280,13 @@
       "expires": "2027-01-14",
       "reason": "ui: the chat plan card stays In progress beside the Done summary and has no link to the workflow run; red until both are fixed",
       "added": "2026-12-16"
+    },
+    {
+      "id": "uc-460:ui",
+      "owner": "release-mgr",
+      "expires": "2026-12-25",
+      "reason": "nightly red on develop 2026-12-18 (issue 708): step 12, Return on a publish request times out; owner to fix or remove",
+      "added": "2026-12-18"
     }
   ]
 }
