@@ -522,6 +522,11 @@ async def test_a_team_admin_deletes_a_project_with_its_base_and_an_audit_entry(e
     assert made["kbId"] not in edge.kb.bases and "Delete me" not in await _names(signin)
     audit = (await signin.public.get("/v1/audit?action=risk_project.deleted", headers=signin.admin)).json()["data"]
     assert audit["pagination"]["total"] == 1, audit
+    added = (await signin.public.get("/v1/audit?action=risk_project.created", headers=signin.admin)).json()["data"]
+    assert [e["summary"] for e in added["data"] + audit["data"]] == [
+        "Added the risk project Delete me",
+        "Deleted the risk project Delete me",
+    ], (added, audit)
     again = await signin.public.delete(f"{PROJECTS}/{made['id']}", headers=signin.admin)
     assert again.status_code == 404, again.text
 

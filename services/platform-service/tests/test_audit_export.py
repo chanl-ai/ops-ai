@@ -77,7 +77,7 @@ async def test_an_export_past_the_limit_is_refused_and_says_the_limit(
 
 
 async def test_a_typed_name_never_runs_as_a_formula_in_the_csv(platform: Platform) -> None:
-    # Another service's entry carries its own line, made from names people typed (a project name here).
+    # Another service's entry carries its own line, made from names people typed (an agent name here).
     admin, h = await as_admin(platform)
     async with platform.engine.begin() as c:
         await record(
@@ -85,15 +85,13 @@ async def test_a_typed_name_never_runs_as_a_formula_in_the_csv(platform: Platfor
             tenant_id=admin.tenant_id,
             team_id=h["X-Team-Id"],
             actor=admin.user_id,
-            action="risk_project.created",
-            target_kind="risk_project",
-            target_id="rp_formula",
+            action="agent.renamed",
+            target_kind="agent",
+            target_id="agt_formula",
             request_id="req_formula",
             detail={"summary": '=HYPERLINK("http://x.test","open")'},
         )
-    r = await platform.public.get(
-        "/v1/audit/export", headers=h, params={"format": "csv", "action": "risk_project.created"}
-    )
+    r = await platform.public.get("/v1/audit/export", headers=h, params={"format": "csv", "action": "agent.renamed"})
     assert r.status_code == 200, r.text
     [row] = list(csv.DictReader(io.StringIO(r.text)))
     assert row["summary"] == '\'=HYPERLINK("http://x.test","open")', row
