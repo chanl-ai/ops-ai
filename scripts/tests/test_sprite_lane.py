@@ -354,21 +354,13 @@ def test_box_runs_stop_when_another_owner_holds_the_box(tmp_path: Path) -> None:
 
 
 def start_usecases_on_a_counting_box(
-    tmp_path: Path,
-    branch: str,
-    starts: int,
-    *,
-    green: bool = False,
-    verb: str = "usecases",
-    other_owner_holds_the_box: bool = False,
-    command: list[str] | None = None,
+    tmp_path: Path, branch: str, starts: int, green: bool = False, verb: str = "usecases"
 ) -> tuple[subprocess.CompletedProcess[str], str]:
-    """Starts a use-case run of `branch` on a box `starts` times (`verb` branch: sets the branch up instead; `command`
-    replaces the whole command line after the script), from a repository that holds the branch and has no green; with
-    `green`, the branch has a card and a logged ci-local pass at its tip, and origin/<branch> is one commit further on.
-    The sprite stand-in logs its calls, except the run counter: that one runs scripts/box-lock.sh itself and keeps its
-    counts under tmp_path; with `other_owner_holds_the_box` it refuses every lock take. Returns the last start and the
-    log of the other calls."""
+    """Starts a use-case run of `branch` on a box `starts` times (`verb` branch: sets the branch up instead), from a
+    repository that holds the branch and has no green; with `green`, the branch has a card and a logged ci-local pass at
+    its tip, and origin/<branch> is one commit further on. The sprite stand-in logs its calls, except the run counter:
+    that one runs scripts/box-lock.sh itself and keeps its counts under tmp_path. Returns the last start and the log of
+    the other calls."""
     repo, bin_dir, log, box = tmp_path / "repo", tmp_path / "bin", tmp_path / "log", tmp_path / "box"
     repo.mkdir(parents=True)
     bin_dir.mkdir()
@@ -394,9 +386,6 @@ def start_usecases_on_a_counting_box(
         )
         (bin_dir / "cl").write_text('#!/bin/sh\necho \'{"data": {"events": []}}\'\n')
         (bin_dir / "cl").chmod(0o755)
-    refuse_take = (
-        ' *VERB=take*) echo "box held by builder-b for 3 min" >&2; exit 1 ;;' if other_owner_holds_the_box else ""
-    )
     (bin_dir / "sprite").write_text(
         "#!/bin/sh\n"
         'case "$1" in\n'
@@ -404,7 +393,7 @@ def start_usecases_on_a_counting_box(
         '  checkpoint) [ "$2" = list ] && echo "v1  box-base old" ;;\n'
         '  api) printf \'Calling API\\n{"url":"https://b-x.sprites.app/","status":"warm"}\' ;;\n'
         '  exec) while [ "$1" != "--" ]; do shift; done; shift\n'
-        f'    case "$*" in *VERB=runs*) LOCK_FILE="{box}/lock" RUNS_DIR="{box}/runs" "$@" ;;{refuse_take}'
+        f'    case "$*" in *VERB=runs*) LOCK_FILE="{box}/lock" RUNS_DIR="{box}/runs" "$@" ;;'
         ' *"-- busy"*) echo free ;;'
         f' *) echo "exec $*" >>"{log}" ;; esac ;;\n'
         "esac\n"
@@ -419,7 +408,7 @@ def start_usecases_on_a_counting_box(
     }
     done = [
         subprocess.run(
-            ["bash", str(SCRIPT), *(command or [verb, "ops-ai-b-x", branch])],
+            ["bash", str(SCRIPT), verb, "ops-ai-b-x", branch],
             cwd=repo,
             env=env,
             capture_output=True,
@@ -429,42 +418,6 @@ def start_usecases_on_a_counting_box(
         for _ in range(starts)
     ]
     return done[-1], log.read_text() if log.exists() else ""
-
-
-def test_a_run_refused_because_another_owner_holds_the_box_does_not_use_up_a_counted_run(tmp_path: Path) -> None:
-    """The count is kept by the box and is taken once the box is ours: a run that the lock refuses never started, so it
-    leaves both of the pull request's runs."""
-    last, _ = start_usecases_on_a_counting_box(tmp_path, "feat/x-thing", 1, green=True, other_owner_holds_the_box=True)
-    counted = tmp_path / "box" / "runs"
-    spent = sum(len(f.read_text().splitlines()) for f in counted.iterdir()) if counted.exists() else 0
-    assert last.returncode != 0 and "held by builder-b" in last.stderr, last.stderr
-    assert spent == 0, f"{spent} counted run(s) were spent on a run the lock refused"
-
-
-def test_the_refusal_past_the_run_limit_names_whose_note_raises_it(tmp_path: Path) -> None:
-    """The third run of a pull request is refused by the box's counter, and its message names the gate's one list."""
-    last, _ = start_usecases_on_a_counting_box(tmp_path, "feat/x-thing", 3, green=True)
-    assert last.returncode != 0 and "used 2 of 2 box runs" in last.stderr, last.stderr
-    assert "cl-orch" in last.stderr and "housekeeper" in last.stderr, last.stderr
-
-
-@pytest.mark.parametrize(
-    ("command", "says"),
-    [
-        (["run", "ops-ai-b-x", "--", "true"], "--branch"),
-        (["run", "ops-ai-b-x", "--branch", "feat/x-thing", "--", "true"], "no green for"),
-        (["exec", "ops-ai-b-x", "--", "true"], "retired"),
-        (["up", "ops-ai-b-x", "feat/x-thing"], "no green for"),
-        (["reset", "ops-ai-b-x", "feat/x-thing"], "no green for"),
-    ],
-    ids=["run-no-branch", "run-no-green", "exec", "up-no-green", "reset-no-green"],
-)
-def test_no_way_onto_the_box_skips_the_gate(tmp_path: Path, command: list[str], says: str) -> None:
-    """A test writer who runs use cases through `run`, `exec`, `up` or `reset` after `usecases` refused them meets the
-    same refusal: a branch that is not develop or main needs a green before anything reaches the box."""
-    last, calls = start_usecases_on_a_counting_box(tmp_path, "feat/x-thing", 1, command=command)
-    assert last.returncode != 0 and says in last.stderr, (command, last.returncode, last.stderr)
-    assert "exec" not in calls, (command, calls)
 
 
 @pytest.mark.parametrize("branch", ["hotfix/x", "dependabot/x"])

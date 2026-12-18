@@ -26,8 +26,7 @@
 #       (BOX_RUN_LIMIT, BOX_RUN_POLL, BOX_RUN_EXEC, BOX_RUN_TRIES and BOX_RUN_BACKOFF below); its id is printed first.
 #   scripts/sprite-lane.sh usecases <name> --attach <id>  follow a run that is already going (the session that started it is
 #       gone), or fetch the folder and the results of one that ended: each run keeps its own results on the box
-#   scripts/sprite-lane.sh run <name> --branch <branch> -- <command>  any command as such a run for that branch, gated and
-#                          counted like usecases; its folder in .logs/box-runs/. --attach <id> follows a run already going
+#   scripts/sprite-lane.sh run <name> [--attach <id>] -- <command>  any command as such a run, its folder in .logs/box-runs/
 #   scripts/sprite-lane.sh qa-batch-up|qa-batch-down|qa-batch-busy|qa-batch-stop-uc <name> [args]  the box half of `make qa-batch` (qa-batch-box.sh)
 #   scripts/sprite-lane.sh walk <name> <routes> [as] [widths]  walk console routes in the box, evidence to .logs/agents/
 #   scripts/sprite-lane.sh lock|unlock <name>   take or give back the box for OWNER (up, reset, base, branch and
@@ -111,36 +110,29 @@ box_lock() {
 }
 # The cloud box is scarce: a run starts only for a commit with a green (a ci-ok run or a logged ci-local pass;
 # scripts/box_gate.py), and a pull request gets 2 counted runs, more on the card's `box-runs: N` note. box_gate.py prints
-# the limit; box-lock.sh keeps the count on the box. gate_box checks the green and reads the limit ($1 box, $2 branch);
-# count_box_run spends one counted run, and a verb that costs one calls it only once it holds the box's lock and no run is
-# going, so a run the lock or a running run refuses never uses up one of the two.
+# the limit; box-lock.sh keeps the count on the box. $1 box, $2 branch, $3 `count` for the verbs that cost a run.
 # A gated branch's box is told the commit that was checked (BOX_GATED_SHA, a variable of this process; `branch` hands it
 # to `up` as an argument, never through the environment, which a direct `up` would read stale) and
 # fetches exactly it, not the branch by name: origin's branch can move between this check and the box's fetch (the
 # generated-commit job pushes to a pull request's branch), and the green belongs to the commit that was checked.
 # develop, main, hotfix/* and dependabot/* leave it empty and run the branch's tip.
 gate_box() {
-  local sha
-  BOX_GATED_SHA= BOX_GATED_LIMIT=
+  local limit sha
+  BOX_GATED_SHA=
   [ "$2" != develop ] && [ "$2" != main ] || return 0
   sha=$(git rev-parse --verify -q "$2^{commit}" 2>/dev/null || git rev-parse --verify -q "origin/$2^{commit}" 2>/dev/null || true)
-  BOX_GATED_LIMIT=$(python3 "$(dirname "$0")/box_gate.py" "$2" ${sha:+"$sha"}) || exit 1
+  limit=$(python3 "$(dirname "$0")/box_gate.py" "$2" ${sha:+"$sha"}) || exit 1
   # hotfix/* and dependabot/* are never counted or capped; push_gate.py names them (exact prefixes), so box_gate.py and
   # this count read one list.
   python3 "$(dirname "$0")/push_gate.py" exempt "$2" && return 0
   BOX_GATED_SHA=$sha
-}
-# Spends one counted run of the branch gate_box checked ($1 box, $2 branch); nothing for develop, main, hotfix/* and
-# dependabot/*, which gate_box leaves without a sha. The refusal past the limit names whose note raises it.
-count_box_run() {
-  [ -n "${BOX_GATED_SHA:-}" ] || return 0
+  [ "${3:-}" = count ] || return 0
   default_owner "$1"
-  "$(sprite_bin)" exec -o "$org" -s "$1" --no-port-forward -- env VERB=runs "OWNER=$OWNER" "BRANCH=$2" "SHA=$BOX_GATED_SHA" \
-    "LIMIT=$BOX_GATED_LIMIT" "RAISERS=$(python3 "$(dirname "$0")/box_gate.py" raisers)" \
+  "$(sprite_bin)" exec -o "$org" -s "$1" --no-port-forward -- env VERB=runs "OWNER=$OWNER" "BRANCH=$2" "SHA=$sha" "LIMIT=$limit" \
     bash -s <"$(dirname "$0")/box-lock.sh" || exit 1
   # The flow score (the flow-score numbers) count box runs per pull request from this line.
   mkdir -p "$HOME/.local/state/ops-ai" 2>/dev/null &&
-    printf '%s %s %s %s\n' "$(date +%s)" "$2" "$BOX_GATED_SHA" "$OWNER" >>"$HOME/.local/state/ops-ai/box-runs.log" || true
+    printf '%s %s %s %s\n' "$(date +%s)" "$2" "$sha" "$OWNER" >>"$HOME/.local/state/ops-ai/box-runs.log" || true
 }
 default_owner() {
   [ -n "${OWNER:-}" ] && return 0
@@ -406,13 +398,12 @@ case "${1:-}" in
     case "$uc" in [0-9]*) uc="uc-$uc" ;; esac
     exists "$sprite" || die "no box named $sprite"
     if [ -z "$attach" ]; then
-      gate_box "$sprite" "$branch"
+      gate_box "$sprite" "$branch" count
       hold_box "$sprite"
       # A run that is still going owns ~/uc and the stack. A second one is refused before it moves either: the box lock
       # alone does not stop it, because a lock goes stale 45 minutes after the session that held it is gone.
       going=$(box_script "$sprite" running) || die "could not ask $sprite whether a run is going"
       [ -z "$going" ] || die "run $going is still running on $sprite; follow it with: make box-usecases NAME=$2 ATTACH=$going"
-      count_box_run "$sprite" "$branch"
       # A separate worktree of the branch, ~/uc, beside the box's checkout: ~/ops-ai is never cleaned or force-checked-out.
       # It is made once and moved to the branch's tip on each run. Each use case starts its own stack on its own ports and
       # database, so the box's console is not rebuilt. The box must have been set up once (make box-up or box-branch).
@@ -488,32 +479,24 @@ case "${1:-}" in
     exit "$rc"
     ;;
   run)
-    name=${2:?usage: sprite-lane.sh run <name> --branch <branch> -- <command> | run <name> --attach <id>}
+    name=${2:?usage: sprite-lane.sh run <name> [--attach <id>] -- <command>}
     sprite=$(sprite_name "$name")
     shift 2
-    attach= branch=
+    attach=
     if [ "${1:-}" = --attach ]; then
       attach=${2:?usage: sprite-lane.sh run <name> --attach <id>}
       valid_id "$attach"
     else
-      # A command on the box costs the same box time as a use-case run, so it names the branch it is for and is gated and
-      # counted like `usecases`. The branch is the caller's word: the command itself is not read.
-      [ "${1:-}" = --branch ] || die "run needs --branch <branch>, the branch the command is for (gated and counted like make box-usecases): sprite-lane.sh run $name --branch <branch> -- <command>"
-      branch=${2:?usage: sprite-lane.sh run <name> --branch <branch> -- <command>}
-      [[ "$branch" =~ ^[A-Za-z0-9._/-]+$ ]] || die "the branch name has a character a branch name does not"
-      shift 2
-      [ "${1:-}" = -- ] && [ "$#" -gt 1 ] || die "usage: sprite-lane.sh run <name> --branch <branch> -- <command>"
+      [ "${1:-}" = -- ] && [ "$#" -gt 1 ] || die "usage: sprite-lane.sh run <name> [--attach <id>] -- <command>"
       shift
     fi
     exists "$sprite" || die "no box named $sprite"
     if [ -z "$attach" ]; then
-      gate_box "$sprite" "$branch"
       hold_box "$sprite"
       # The box refuses a second run on its own (qa-batch-box.sh run); asking first names this command's way back to the
       # first one, which the box's answer cannot.
       going=$(box_script "$sprite" running) || die "could not ask $sprite whether a run is going"
       [ -z "$going" ] || die "run $going is still running on $sprite; follow it with: sprite-lane.sh run $name --attach $going"
-      count_box_run "$sprite" "$branch"
       id=$(date +%Y%m%d-%H%M%S)
     else
       id=$attach

@@ -2,7 +2,6 @@
 """Whether a box run for a branch may start, and how many counted runs its pull request gets.
 
   box_gate.py <branch> [<sha>]   prints the run limit and exits 0, or prints why not and exits 1
-  box_gate.py raisers            prints the agent names whose `box-runs: N` note counts (the owner counts too)
 
 Called by scripts/sprite-lane.sh before it takes the box, with the sha it has just resolved from the branch (without
 one, the branch's tip is read here). Two rules, all from data; none of them runs uv, so a lane never re-points the
@@ -13,8 +12,9 @@ shared .venv at its own sources to get through the gate:
   ready pull request runs it). A red or unfinished run, a run for another sha or a missing run is no green. Neither a
   `make local-verify` run nor a box run's `qa #N PASS` comment is read;
 - a pull request gets 2 counted runs; the limit rises to N when the branch's card has a comment `box-runs: N` written
-  by an agent named in RAISERS (cl-orch, housekeeper) or the owner (a builder's own note counts for nothing, and the
-  gate says on stderr that it ignored one). A branch with no card is refused.
+  by the orchestrator seat's agent id (ORCHESTRATOR_SEATS) or the owner; a builder's own note counts for nothing, even
+  from an agent that carries the seat's name, and the gate says on stderr that it ignored one. A branch with no card
+  is refused.
   The count itself is kept on the box by scripts/box-lock.sh, which sprite-lane.sh calls next.
 The gate does not ask where origin/<branch> is: sprite-lane.sh gives the box this sha and the box fetches exactly it, so
 the green belongs to what runs even when the branch on origin has moved on (the generated-commit job pushes to a pull
@@ -50,16 +50,15 @@ def sha_of(branch: str) -> str:
     return ""
 
 
-# The agent names whose `box-runs: N` note counts (decided 2026-12-18), besides the owner. The orchestrator's session is
-# named cl-orch or housekeeper depending on which seat it was started as; a name is only as stable as cl's rule that
-# another session may take it after a day of quiet. This list goes once cl lists the orchestrator seat's holder on the
-# board, which is the identity to trust.
-RAISERS = ("cl-orch", "housekeeper")
+# The orchestrator seat's agent id, with the name its session is shown under (decided 2026-12-18). Ids are matched,
+# never names: cl lets any session carry any name, so a builder called housekeeper would otherwise raise its own
+# limit. This list goes once cl lists the seat's holder on the board.
+ORCHESTRATOR_SEATS = {"agent-fece22b7-ffba-4bfb-ac34-e5980692c009": "housekeeper"}
 
 
 def orchestrators() -> set[str]:
-    """Ids of the identities allowed to raise the limit: the agents named in RAISERS and the owner, as cl's board
-    lists them."""
+    """Ids of the identities allowed to raise the limit: the orchestrator seat's id and the owner, as cl's board lists
+    members."""
     cl = os.environ.get("OPS_CL", "cl")
     done = subprocess.run(
         [cl, "--project", push_gate.PROJECT, "board", "--json"], capture_output=True, text=True, check=False
@@ -70,9 +69,8 @@ def orchestrators() -> set[str]:
         data = json.loads(done.stdout)["data"]
     except (ValueError, KeyError, TypeError) as e:
         raise RuntimeError("cl answered something unreadable") from e
-    named = [a["id"] for a in data.get("agents") or [] if str(a.get("name", "")).split(" (")[0] in RAISERS]
     owners = [m["id"] for m in data.get("members") or [] if m.get("role") == "owner"]
-    return {*named, *owners}
+    return {*ORCHESTRATOR_SEATS, *owners}
 
 
 def limit_from(story: dict, allowed: set[str]) -> int:
@@ -119,9 +117,6 @@ def on_a_remote_branch(sha: str) -> bool:
 
 
 def main(argv: list[str]) -> int:
-    if argv[1:] == ["raisers"]:
-        print(", ".join(RAISERS))
-        return 0
     if len(argv) not in (2, 3) or (len(argv) == 3 and not re.fullmatch(r"[0-9a-f]{40}", argv[2])):
         print(__doc__, file=sys.stderr)
         return 2
@@ -157,7 +152,8 @@ def main(argv: list[str]) -> int:
         print(limit_from(story, allowed))
         if ignored_notes(story, allowed):
             print(
-                f"box_gate: a box-runs note was ignored; only a note from {', '.join(RAISERS)} or the owner raises "
+                "box_gate: a box-runs note was ignored; only a note from the orchestrator seat "
+                f"({', '.join(f'{name} {seat}' for seat, name in ORCHESTRATOR_SEATS.items())}) or the owner raises "
                 "the run limit",
                 file=sys.stderr,
             )
