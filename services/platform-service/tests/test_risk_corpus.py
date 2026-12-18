@@ -29,6 +29,7 @@ from .test_risk_projects import (  # pyright: ignore[reportPrivateUsage]
     _cancel_once_made,  # pyright: ignore[reportPrivateUsage]
     _json,  # pyright: ignore[reportPrivateUsage]
     _wire,  # pyright: ignore[reportPrivateUsage]
+    risk_reader,
 )
 
 CORPUS = "/v1/risk/corpus"
@@ -377,3 +378,46 @@ async def test_a_sample_install_with_no_knowledge_endpoint_answers_every_risk_wr
     ]
     assert [a.status_code for a in answers] == [200, 409, 409, 409], [a.text for a in answers]
     assert answers[0].json()["data"] == {"source": "sample", "kbId": None, "state": "none", "documents": None}
+
+
+@pytest.fixture
+def two_asks(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPS_RISK_ASKS_PER_HOUR", "2")
+
+
+async def _asked(signin: SignInRig) -> list[dict[str, Any]]:
+    found = await signin.public.get("/v1/audit?action=risk.ask", headers=signin.admin)
+    assert found.status_code == 200, found.text
+    return found.json()["data"]["data"]
+
+
+async def test_each_ask_writes_an_audit_entry_that_names_the_base_but_not_the_question(
+    rig: Rig, signin: SignInRig
+) -> None:
+    project = await _project(signin)
+    await _corpus(signin, 1)
+    assert (await _ask(signin, project)).status_code == 200
+    assert (await _ask(signin)).status_code == 200
+    entries = await _asked(signin)
+    assert sorted((e["targetKind"], e["targetId"]) for e in entries) == sorted(
+        [("risk_project", project["id"]), ("risk_library", signin.security_team)]
+    ), entries
+    assert all(QUESTION["question"] not in json.dumps(e) for e in entries), entries
+
+
+async def test_a_person_past_the_hourly_ask_limit_is_refused_with_429_and_knowledge_is_not_asked(
+    two_asks: None, rig: Rig, signin: SignInRig
+) -> None:
+    project = await _project(signin)
+    assert [(await _ask(signin, project)).status_code for _ in range(2)] == [200, 200]
+    sent = len(rig.kb.asked)
+    refused = await _ask(signin, project)
+    assert (refused.status_code, refused.json()["error"]["code"]) == (429, "ask_limit"), refused.text
+    assert int(refused.headers["retry-after"]) > 0, refused.headers
+    assert "2 questions" in refused.json()["error"]["message"], refused.text
+    assert len(rig.kb.asked) == sent
+    assert len(await _asked(signin)) == 2
+    # Another person in the team keeps their own count.
+    other = await risk_reader(signin, f"asker@{signin.zone}")
+    asked = await signin.public.post(f"{PROJECTS}/{project['id']}/answers", json=QUESTION, headers=other)
+    assert asked.status_code != 429, asked.text

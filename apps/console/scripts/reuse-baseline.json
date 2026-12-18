@@ -3,7 +3,6 @@
     "src/app/build/skills/[id]/_parts/activity-tab.tsx",
     "src/app/build/skills/[id]/_parts/tests-tab.tsx",
     "src/app/data/document-types/[id]/page.tsx",
-    "src/app/govern/models/[id]/page.tsx",
     "src/app/settings/team/notifications/page.tsx",
     "src/app/settings/workspace/storage/page.tsx",
     "src/components/agents/agent-publish-review-body.tsx",

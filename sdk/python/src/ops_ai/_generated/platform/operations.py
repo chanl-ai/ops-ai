@@ -73,6 +73,15 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "audit_export": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/audit/export",
+        "pathParams": [],
+        "query": ["format", "action", "kind", "view", "actor", "targetKind", "from", "to"],
+        "stream": False,
+    },
     "audit_read": {
         "body": None,
         "headers": [],
@@ -600,6 +609,53 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "risk_delete_project": {
+        "body": None,
+        "headers": [],
+        "method": "DELETE",
+        "path": "/v1/risk/projects/{project_id}",
+        "pathParams": ["project_id"],
+        "query": [],
+        "stream": False,
+    },
+    "risk_inventory": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/risk/inventory",
+        "pathParams": [],
+        "query": [
+            "kind",
+            "provider",
+            "riskLevel",
+            "source",
+            "page",
+            "pageSize",
+            "search",
+            "sortBy",
+            "sortOrder",
+            "ids",
+        ],
+        "stream": False,
+    },
+    "risk_inventory_entry": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/risk/inventory/{project_id}",
+        "pathParams": ["project_id"],
+        "query": [],
+        "stream": False,
+    },
+    "risk_latest_assessment": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/risk/projects/{project_id}/assessment",
+        "pathParams": ["project_id"],
+        "query": [],
+        "stream": False,
+    },
     "risk_owner_options": {
         "body": None,
         "headers": [],
@@ -627,6 +683,24 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "risk_provider_options": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/risk/provider-options",
+        "pathParams": [],
+        "query": ["search", "cursor", "limit", "ids"],
+        "stream": False,
+    },
+    "risk_set_level": {
+        "body": "json",
+        "headers": [],
+        "method": "PUT",
+        "path": "/v1/risk/projects/{project_id}/risk-level",
+        "pathParams": ["project_id"],
+        "query": [],
+        "stream": False,
+    },
     "risk_subject_options": {
         "body": None,
         "headers": [],
@@ -634,6 +708,15 @@ OPERATIONS: dict[str, Operation] = {
         "path": "/v1/risk/subject-options",
         "pathParams": [],
         "query": ["search", "cursor", "limit", "ids"],
+        "stream": False,
+    },
+    "risk_submit_assessment": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/risk/projects/{project_id}/assessments",
+        "pathParams": ["project_id"],
+        "query": [],
         "stream": False,
     },
     "roles_create": {
@@ -1136,6 +1219,37 @@ class Operations:
             None,
         )  # type: ignore[no-any-return]
 
+    def audit_export(
+        self,
+        *,
+        format: str | None = None,
+        action: str | None = None,
+        kind: str | None = None,
+        view: str | None = None,
+        actor: str | None = None,
+        target_kind: str | None = None,
+        from_: str | None = None,
+        to: str | None = None,
+    ) -> Any:
+        "Export"
+        return self._t.call(
+            SERVICE,
+            OPERATIONS["audit_export"],
+            {},
+            {
+                "format": format,
+                "action": action,
+                "kind": kind,
+                "view": view,
+                "actor": actor,
+                "targetKind": target_kind,
+                "from": from_,
+                "to": to,
+            },
+            {},
+            None,
+        )  # type: ignore[no-any-return]
+
     def auth_oidc_callback(self, *, state: str | None = None, code: str | None = None) -> Any:
         "Oidc Callback"
         return self._t.call(SERVICE, OPERATIONS["auth_oidc_callback"], {}, {"state": state, "code": code}, {}, None)  # type: ignore[no-any-return]
@@ -1344,6 +1458,45 @@ class Operations:
         "Create Corpus"
         return self._t.call(SERVICE, OPERATIONS["risk_create_corpus"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
+    def risk_inventory(
+        self,
+        *,
+        kind: list[str] | None = None,
+        provider: list[str] | None = None,
+        risk_level: list[str] | None = None,
+        source: list[str] | None = None,
+        page: int | None = None,
+        page_size: int | None = None,
+        search: str | None = None,
+        sort_by: str | None = None,
+        sort_order: str | None = None,
+        ids: list[str] | None = None,
+    ) -> ListResultInventoryEntry:
+        "Inventory"
+        return self._t.call(
+            SERVICE,
+            OPERATIONS["risk_inventory"],
+            {},
+            {
+                "kind": kind,
+                "provider": provider,
+                "riskLevel": risk_level,
+                "source": source,
+                "page": page,
+                "pageSize": page_size,
+                "search": search,
+                "sortBy": sort_by,
+                "sortOrder": sort_order,
+                "ids": ids,
+            },
+            {},
+            None,
+        )  # type: ignore[no-any-return]
+
+    def risk_inventory_entry(self, project_id: str) -> InventoryEntry:
+        "Inventory Entry"
+        return self._t.call(SERVICE, OPERATIONS["risk_inventory_entry"], {"project_id": project_id}, {}, {}, None)  # type: ignore[no-any-return]
+
     def risk_owner_options(
         self,
         *,
@@ -1370,13 +1523,47 @@ class Operations:
         "Create Project"
         return self._t.call(SERVICE, OPERATIONS["risk_create_project"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
+    def risk_delete_project(self, project_id: str) -> Any:
+        "Delete Project"
+        return self._t.call(SERVICE, OPERATIONS["risk_delete_project"], {"project_id": project_id}, {}, {}, None)  # type: ignore[no-any-return]
+
     def risk_ask_project(self, project_id: str, body: RiskAskIn) -> RiskAnswer:
         "Ask Project"
         return self._t.call(SERVICE, OPERATIONS["risk_ask_project"], {"project_id": project_id}, {}, {}, body)  # type: ignore[no-any-return]
 
+    def risk_latest_assessment(self, project_id: str) -> RiskAssessment:
+        "Latest Assessment"
+        return self._t.call(SERVICE, OPERATIONS["risk_latest_assessment"], {"project_id": project_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    def risk_submit_assessment(self, project_id: str, body: AssessmentIn) -> RiskAssessment:
+        "Submit Assessment"
+        return self._t.call(SERVICE, OPERATIONS["risk_submit_assessment"], {"project_id": project_id}, {}, {}, body)  # type: ignore[no-any-return]
+
     def risk_project_hub(self, project_id: str) -> RiskProjectHub:
         "Project Hub"
         return self._t.call(SERVICE, OPERATIONS["risk_project_hub"], {"project_id": project_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    def risk_set_level(self, project_id: str, body: RiskLevelIn) -> RiskLevelOut:
+        "Set Level"
+        return self._t.call(SERVICE, OPERATIONS["risk_set_level"], {"project_id": project_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    def risk_provider_options(
+        self,
+        *,
+        search: str | None = None,
+        cursor: str | None = None,
+        limit: int | None = None,
+        ids: list[str] | None = None,
+    ) -> OptionsPage:
+        "Provider Options"
+        return self._t.call(
+            SERVICE,
+            OPERATIONS["risk_provider_options"],
+            {},
+            {"search": search, "cursor": cursor, "limit": limit, "ids": ids},
+            {},
+            None,
+        )  # type: ignore[no-any-return]
 
     def risk_subject_options(
         self,
@@ -1872,6 +2059,37 @@ class AsyncOperations:
             None,
         )  # type: ignore[no-any-return]
 
+    async def audit_export(
+        self,
+        *,
+        format: str | None = None,
+        action: str | None = None,
+        kind: str | None = None,
+        view: str | None = None,
+        actor: str | None = None,
+        target_kind: str | None = None,
+        from_: str | None = None,
+        to: str | None = None,
+    ) -> Any:
+        "Export"
+        return await self._t.call(
+            SERVICE,
+            OPERATIONS["audit_export"],
+            {},
+            {
+                "format": format,
+                "action": action,
+                "kind": kind,
+                "view": view,
+                "actor": actor,
+                "targetKind": target_kind,
+                "from": from_,
+                "to": to,
+            },
+            {},
+            None,
+        )  # type: ignore[no-any-return]
+
     async def auth_oidc_callback(self, *, state: str | None = None, code: str | None = None) -> Any:
         "Oidc Callback"
         return await self._t.call(
@@ -2084,6 +2302,45 @@ class AsyncOperations:
         "Create Corpus"
         return await self._t.call(SERVICE, OPERATIONS["risk_create_corpus"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
+    async def risk_inventory(
+        self,
+        *,
+        kind: list[str] | None = None,
+        provider: list[str] | None = None,
+        risk_level: list[str] | None = None,
+        source: list[str] | None = None,
+        page: int | None = None,
+        page_size: int | None = None,
+        search: str | None = None,
+        sort_by: str | None = None,
+        sort_order: str | None = None,
+        ids: list[str] | None = None,
+    ) -> ListResultInventoryEntry:
+        "Inventory"
+        return await self._t.call(
+            SERVICE,
+            OPERATIONS["risk_inventory"],
+            {},
+            {
+                "kind": kind,
+                "provider": provider,
+                "riskLevel": risk_level,
+                "source": source,
+                "page": page,
+                "pageSize": page_size,
+                "search": search,
+                "sortBy": sort_by,
+                "sortOrder": sort_order,
+                "ids": ids,
+            },
+            {},
+            None,
+        )  # type: ignore[no-any-return]
+
+    async def risk_inventory_entry(self, project_id: str) -> InventoryEntry:
+        "Inventory Entry"
+        return await self._t.call(SERVICE, OPERATIONS["risk_inventory_entry"], {"project_id": project_id}, {}, {}, None)  # type: ignore[no-any-return]
+
     async def risk_owner_options(
         self,
         *,
@@ -2110,13 +2367,51 @@ class AsyncOperations:
         "Create Project"
         return await self._t.call(SERVICE, OPERATIONS["risk_create_project"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
+    async def risk_delete_project(self, project_id: str) -> Any:
+        "Delete Project"
+        return await self._t.call(SERVICE, OPERATIONS["risk_delete_project"], {"project_id": project_id}, {}, {}, None)  # type: ignore[no-any-return]
+
     async def risk_ask_project(self, project_id: str, body: RiskAskIn) -> RiskAnswer:
         "Ask Project"
         return await self._t.call(SERVICE, OPERATIONS["risk_ask_project"], {"project_id": project_id}, {}, {}, body)  # type: ignore[no-any-return]
 
+    async def risk_latest_assessment(self, project_id: str) -> RiskAssessment:
+        "Latest Assessment"
+        return await self._t.call(
+            SERVICE, OPERATIONS["risk_latest_assessment"], {"project_id": project_id}, {}, {}, None
+        )  # type: ignore[no-any-return]
+
+    async def risk_submit_assessment(self, project_id: str, body: AssessmentIn) -> RiskAssessment:
+        "Submit Assessment"
+        return await self._t.call(
+            SERVICE, OPERATIONS["risk_submit_assessment"], {"project_id": project_id}, {}, {}, body
+        )  # type: ignore[no-any-return]
+
     async def risk_project_hub(self, project_id: str) -> RiskProjectHub:
         "Project Hub"
         return await self._t.call(SERVICE, OPERATIONS["risk_project_hub"], {"project_id": project_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    async def risk_set_level(self, project_id: str, body: RiskLevelIn) -> RiskLevelOut:
+        "Set Level"
+        return await self._t.call(SERVICE, OPERATIONS["risk_set_level"], {"project_id": project_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    async def risk_provider_options(
+        self,
+        *,
+        search: str | None = None,
+        cursor: str | None = None,
+        limit: int | None = None,
+        ids: list[str] | None = None,
+    ) -> OptionsPage:
+        "Provider Options"
+        return await self._t.call(
+            SERVICE,
+            OPERATIONS["risk_provider_options"],
+            {},
+            {"search": search, "cursor": cursor, "limit": limit, "ids": ids},
+            {},
+            None,
+        )  # type: ignore[no-any-return]
 
     async def risk_subject_options(
         self,

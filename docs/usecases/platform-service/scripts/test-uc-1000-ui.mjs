@@ -203,7 +203,7 @@ await run(
         const steps = page.getByTestId('risk-first-steps');
         const shown = await steps.waitFor({ timeout: 60_000 }).then(() => true, () => false);
         const order = shown ? await steps.locator('[data-testid^="risk-first-step-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid'))) : [];
-        const tiles = await page.getByText('Risk level high', { exact: true }).count();
+        const tiles = await page.getByText('Risk level critical', { exact: true }).count();
         await page.screenshot({ path: join(SHOTS, 'first-steps-1440.png'), fullPage: true });
         await page.setViewportSize({ width: 390, height: 844 });
         const sideways = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
@@ -608,7 +608,114 @@ await run(
         check('16 New project is given to a teammate picked by name, and its hub names that owner', ok, seen);
       }, page);
 
-      check('17 no page error', errors.length === 0, errors.slice(0, 3));
+      await step('18 only a team admin deletes a project, after confirming, and its page is gone', async () => {
+        const seen = {};
+        // A route an earlier failed step left behind would catch this create too.
+        await page.unrouteAll({ behavior: 'ignoreErrors' });
+        // A project made for this step through the dialog, so each run deletes its own.
+        await page.goto(`${consoleUrl}/risk`, { waitUntil: 'domcontentloaded' });
+        await page.getByTestId('risk-new-project-button').click({ timeout: 60_000 });
+        const NAME = `Delete check ${Math.random().toString(36).slice(2, 6)}`;
+        await page.locator('#risk-project-name').fill(NAME);
+        await page.getByRole('radio', { name: /Something else/ }).click();
+        await page.getByTestId('risk-project-create').click();
+        await page.waitForURL(/\/risk\/hub\/rp_/, { timeout: 60_000 });
+        const hub = page.url();
+        seen.adminSees = await page.getByTestId('risk-project-delete').waitFor({ timeout: 30_000 }).then(() => true, () => false);
+
+        // Without team.manage, in this browser only: no Delete.
+        const ME = '**/v1/me';
+        const drop = (v) =>
+          Array.isArray(v) ? v.filter((x) => !(x && x.area === 'team' && x.action === 'manage')).map(drop) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, drop(x)])) : v;
+        await page.route(ME, async (route) => {
+          const real = await route.fetch();
+          await route.fulfill({ response: real, body: JSON.stringify(drop(await real.json())) });
+        });
+        await page.goto(hub, { waitUntil: 'domcontentloaded' });
+        await page.getByTestId('risk-hub-owner').waitFor({ timeout: 60_000 }).catch(() => {});
+        seen.nonAdminDelete = await page.getByTestId('risk-project-delete').count();
+        await page.unroute(ME);
+
+        await page.goto(hub, { waitUntil: 'domcontentloaded' });
+        await page.getByTestId('risk-project-delete').click({ timeout: 60_000 });
+        const confirm = page.getByTestId('delete-risk-project-dialog');
+        seen.asks = (await confirm.innerText()).includes(NAME);
+        await page.screenshot({ path: join(SHOTS, 'project-delete-confirm-1440.png') });
+        await confirm.getByTestId('delete-risk-project-confirm-btn').click();
+        await page.waitForURL((u) => u.pathname === '/risk', { timeout: 60_000 }).catch(() => {});
+        seen.back = new URL(page.url()).pathname;
+        await page.goto(hub, { waitUntil: 'domcontentloaded' });
+        seen.gone = await page.getByText(/No risk project|not found/i).first().waitFor({ timeout: 30_000 }).then(() => true, () => false);
+        const ok = seen.adminSees && seen.nonAdminDelete === 0 && seen.asks && seen.back === '/risk' && seen.gone;
+        check('18 only a team admin deletes a project, after confirming, and its page is gone', ok, seen);
+      }, page);
+
+      await step('19 an Ask past the hourly limit says so plainly, with no permission code', async () => {
+        const MESSAGE = 'You have asked 60 questions in the last hour, the most one person may ask. Try again in 12 minutes.';
+        await page.route(ANSWERS, (route) =>
+          route.fulfill({ status: 429, headers: { 'retry-after': '700' }, contentType: 'application/json', body: JSON.stringify({ success: false, error: { code: 'ask_limit', status: 429, message: MESSAGE } }) }),
+        );
+        await page.goto(`${consoleUrl}/risk`, { waitUntil: 'domcontentloaded' });
+        await open();
+        await ask(QUESTION);
+        const turn = sheet.getByTestId('risk-ask-turn').last();
+        await turn.getByTestId('risk-ask-failed').waitFor({ timeout: 30_000 }).catch(() => {});
+        const text = (await turn.innerText()).trim();
+        await page.screenshot({ path: join(SHOTS, 'ask-limit-1440.png') });
+        await close();
+        await page.unroute(ANSWERS);
+        check('19 an Ask past the hourly limit says so plainly, with no permission code', text.includes(MESSAGE) && !text.includes('ask_limit') && !text.includes('429'), { text: text.slice(0, 300) });
+      }, page);
+
+      await step('20 the AI inventory adds an outside system, lists it Not assessed with its provider and version, and opens it', async () => {
+        const seen = {};
+        await page.unrouteAll({ behavior: 'ignoreErrors' });
+        const NAME = `Inventory check ${Math.random().toString(36).slice(2, 6)}`;
+        await page.goto(`${consoleUrl}/govern/models`, { waitUntil: 'domcontentloaded' });
+        await page.getByTestId('inventory-add-button').click({ timeout: 60_000 });
+        await page.locator('#inventory-name').fill(NAME);
+        await page.getByRole('radio', { name: /Outside system/ }).click();
+        await page.locator('#inventory-provider').fill('Orbit Telematics');
+        await page.locator('#inventory-model').fill('scoring-api');
+        await page.locator('#inventory-version').fill('v5');
+        await page.getByTestId('inventory-add-submit').click();
+        await page.getByTestId('inventory-add-dialog').waitFor({ state: 'detached', timeout: 60_000 });
+        await page.getByPlaceholder('Search systems…').fill(NAME);
+        const row = page.locator('[data-testid^="inventory-row-"]').filter({ hasText: NAME }).first();
+        seen.listed = await row.waitFor({ timeout: 30_000 }).then(() => true, () => false);
+        const text = seen.listed ? (await row.innerText()).replace(/\s+/g, ' ') : '';
+        seen.row = text;
+        seen.fields = ['Orbit Telematics', 'v5', 'Outside system', 'Not assessed'].every((w) => text.includes(w));
+        // The columns no server counts are gone, not shown empty.
+        const table = page.getByTestId('inventory-table');
+        seen.dropped = 0;
+        for (const label of ['Validation', 'Next review', 'Open findings', 'Last eval']) seen.dropped += await table.getByText(label, { exact: true }).count();
+        await page.screenshot({ path: join(SHOTS, 'inventory-1440.png') });
+        await page.setViewportSize({ width: 390, height: 900 });
+        seen.scrolls = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+        await page.screenshot({ path: join(SHOTS, 'inventory-390.png') });
+        await page.setViewportSize({ width: 1440, height: 1000 });
+        // A row opens through a link stretched under its cells, so a person clicks the system's name.
+        if (seen.listed) await row.getByText(NAME, { exact: true }).click();
+        await page.waitForURL(/\/govern\/models\/rp_/, { timeout: 60_000 }).catch(() => {});
+        const entry = page.getByTestId('inventory-entry');
+        seen.opened = await entry.waitFor({ timeout: 30_000 }).then(() => true, () => false);
+        const entryText = seen.opened ? (await entry.innerText()).replace(/\s+/g, ' ') : '';
+        seen.entryFields = ['Orbit Telematics', 'scoring-api', 'v5'].every((w) => entryText.includes(w));
+        seen.projectLink = seen.opened ? await page.getByTestId('inventory-entry-project').getAttribute('href') : null;
+        await page.screenshot({ path: join(SHOTS, 'inventory-entry-1440.png') });
+        // Each run removes the system it added, through its project page.
+        if (seen.projectLink) {
+          await page.goto(`${consoleUrl}${seen.projectLink}`, { waitUntil: 'domcontentloaded' });
+          await page.getByTestId('risk-project-delete').click({ timeout: 60_000 });
+          await page.getByTestId('delete-risk-project-confirm-btn').click();
+          await page.waitForURL((u) => u.pathname === '/risk', { timeout: 60_000 }).catch(() => {});
+        }
+        const ok = seen.listed && seen.fields && seen.dropped === 0 && !seen.scrolls && seen.opened && seen.entryFields && /^\/risk\/hub\/rp_/.test(seen.projectLink ?? '');
+        check('20 the AI inventory adds an outside system, lists it Not assessed with its provider and version, and opens it', ok, seen);
+      }, page);
+
+      check('21 no page error', errors.length === 0, errors.slice(0, 3));
     } finally {
       await browser.close();
     }

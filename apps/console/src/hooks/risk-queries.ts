@@ -12,6 +12,7 @@ import { sdk } from '@/lib/api/ops-sdk';
 import type { OpsAI } from '@chanl-ai/ops-ai';
 
 import { useFlag } from './flag-queries';
+import { usePagedQuery } from './paged-query';
 import { useSetWorkspacePolicy } from './policy-queries';
 import { useTeamQuery } from './team-query';
 import { useTeam } from './use-team';
@@ -108,6 +109,15 @@ export function useCreateRiskProject() {
   });
 }
 
+/** Deletes a project and its documents (team.manage); the Portfolio and every risk read refresh after. */
+export function useDeleteRiskProject() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (projectId: string) => sdk((ops) => ops.raw.platform.risk_delete_project({ path: { project_id: projectId } })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: RISK }),
+  });
+}
+
 /**
  * The team's corpus: none yet, ready (with its base and document count), or missing (deleted, or not readable by this
  * person). `wanted` false holds the read until a page needs it (the Portfolio reads it once its Ask opens).
@@ -137,6 +147,70 @@ export function useCreateRiskCorpus() {
 export function useAskRiskProject(projectId: string) {
   return useMutation({
     mutationFn: (question: string) => sdk((ops) => ops.raw.platform.risk_ask_project({ path: { project_id: projectId }, body: { question } })),
+  });
+}
+
+export type RiskInventory = Data<'risk_inventory'>;
+export type RiskInventoryEntry = Data<'risk_inventory_entry'>;
+type InventoryQuery = NonNullable<NonNullable<Parameters<Platform['risk_inventory']>[0]>['query']>;
+export type RiskInventoryParams = Pick<InventoryQuery, 'kind' | 'provider' | 'riskLevel' | 'source' | 'page' | 'pageSize' | 'search' | 'sortBy' | 'sortOrder'>;
+
+/** One page of the AI inventory: the team's saved risk projects. The server filters, searches, orders and counts. */
+export const useRiskInventory = (params: RiskInventoryParams) => {
+  const on = useFlag('risk_area');
+  return usePagedQuery({
+    queryKey: [...RISK, 'inventory', params],
+    queryFn: () => sdk((ops) => ops.raw.platform.risk_inventory({ query: params })),
+    enabled: on,
+  });
+};
+
+/** One inventory entry; another team's project, or a deleted one, answers 404. */
+export const useRiskInventoryEntry = (projectId: string) => {
+  const on = useFlag('risk_area');
+  return useTeamQuery({
+    queryKey: [...RISK, 'inventory', 'entry', projectId],
+    queryFn: () => sdk((ops) => ops.raw.platform.risk_inventory_entry({ path: { project_id: projectId } })),
+    enabled: on && Boolean(projectId),
+  });
+};
+
+/** Reads one inventory entry once, for showing a system the person just added at the top of the list. */
+export const readRiskInventoryEntry = (projectId: string) => sdk((ops) => ops.raw.platform.risk_inventory_entry({ path: { project_id: projectId } }));
+
+export type RiskAssessment = NonNullable<Data<'risk_latest_assessment'>>;
+export type RiskAssessmentAnswers = NonNullable<NonNullable<Parameters<Platform['risk_submit_assessment']>[0]>['body']>['answers'];
+
+/** The project's latest intake answers; null for a project never assessed, which the tab shows as the questions. */
+export const useRiskAssessment = (projectId: string) => {
+  const on = useFlag('risk_area');
+  return useTeamQuery({
+    queryKey: [...RISK, 'project', projectId, 'assessment'],
+    queryFn: () => sdk((ops) => ops.raw.platform.risk_latest_assessment({ path: { project_id: projectId } })),
+    enabled: on && Boolean(projectId),
+  });
+};
+
+/** Saves a project's five answers; the level they give replaces the project's level wherever risk is shown. */
+export function useSubmitRiskAssessment(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (answers: RiskAssessmentAnswers) =>
+      sdk((ops) => ops.raw.platform.risk_submit_assessment({ path: { project_id: projectId }, body: { answers } })),
+    onSuccess: (saved) => {
+      qc.setQueryData([...RISK, 'project', projectId, 'assessment'], saved);
+      return qc.invalidateQueries({ queryKey: RISK });
+    },
+  });
+}
+
+/** Sets a project's level by hand (team.manage); the reason goes to the audit log. */
+export function useSetRiskLevel(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { riskLevel: RiskLevel; reason: string }) =>
+      sdk((ops) => ops.raw.platform.risk_set_level({ path: { project_id: projectId }, body })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: RISK }),
   });
 }
 

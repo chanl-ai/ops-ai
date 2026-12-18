@@ -342,6 +342,72 @@ def test_risk_lines_lists_and_adds_the_acting_teams_business_lines(
     assert json.loads(seen[-1].content) == {"name": "Wealth advisory"}
 
 
+def test_risk_owners_lists_the_teams_people_who_can_own_a_project(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    seen: list[httpx.Request] = []
+    rows = {"data": [{"id": "usr_1", "label": "Rosa Okafor", "hint": "r.okafor@bank.example"}], "nextCursor": None}
+    _use(monkeypatch, "risk", _client(seen, lambda _r: _ok(rows)))
+    assert main(["risk", "owners", "--search", "rosa"]) == 0
+    assert (seen[-1].method, seen[-1].url.path) == ("GET", "/api/platform/v1/risk/owner-options")
+    assert seen[-1].url.params["search"] == "rosa"
+    assert "Rosa Okafor" in capsys.readouterr().out
+
+
+def test_risk_delete_sends_nothing_without_confirm_and_deletes_with_it(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    seen: list[httpx.Request] = []
+    _use(monkeypatch, "risk", _client(seen, lambda _r: httpx.Response(204)))
+    assert main(["risk", "projects", "delete", "rp_card"]) != 0
+    assert seen == []
+    assert main(["risk", "projects", "delete", "rp_card", "--confirm"]) == 0
+    assert (seen[-1].method, seen[-1].url.path) == ("DELETE", "/api/platform/v1/risk/projects/rp_card")
+    assert "rp_card" in capsys.readouterr().out
+
+
+def test_risk_ask_asks_the_library_or_a_project_and_prints_the_answer(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    seen: list[httpx.Request] = []
+    answer = {"answer": "Six years [1].", "citations": [], "read": [], "shape": "answer_with_citations"}
+    _use(monkeypatch, "risk", _client(seen, lambda _r: _ok(answer)))
+    assert main(["risk", "ask", "How long do we keep complaints?"]) == 0
+    assert (seen[-1].method, seen[-1].url.path) == ("POST", "/api/platform/v1/risk/answers")
+    assert main(["risk", "ask", "Same?", "--project", "rp_card"]) == 0
+    assert seen[-1].url.path == "/api/platform/v1/risk/projects/rp_card/answers"
+    assert "Six years [1]." in capsys.readouterr().out
+
+
+def test_risk_inventory_lists_shows_and_adds_an_ai_system_built_elsewhere(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    seen: list[httpx.Request] = []
+    entry = {"id": "rp_fraud", "name": "Fraud score model", "kind": "model", "source": "added", "riskLevel": None}
+    page = {"data": [entry], "pagination": {"page": 1, "total": 1}, "facets": {}}
+    _use(monkeypatch, "risk", _client(seen, lambda r: _ok(page if r.url.path.endswith("inventory") else entry)))
+    assert main(["risk", "inventory", "list", "--provider", "Northwind Scoring", "--not-assessed"]) == 0
+    assert (seen[-1].method, seen[-1].url.path) == ("GET", "/api/platform/v1/risk/inventory")
+    assert seen[-1].url.params["provider"] == "Northwind Scoring"
+    assert seen[-1].url.params["riskLevel"] == "not_rated"
+    assert "Fraud score model" in capsys.readouterr().out
+    assert main(["risk", "inventory", "show", "rp_fraud"]) == 0
+    assert seen[-1].url.path == "/api/platform/v1/risk/inventory/rp_fraud"
+    added = ["risk", "inventory", "add", "Fraud score model", "--kind", "model", "--provider", "Northwind Scoring"]
+    assert main([*added, "--model", "fraud-v12", "--version", "v12", "--owner", "usr_1"]) == 0
+    assert (seen[-1].method, seen[-1].url.path) == ("POST", "/api/platform/v1/risk/projects")
+    body = json.loads(seen[-1].content)
+    assert body == {
+        "name": "Fraud score model",
+        "kind": "model",
+        "provider": "Northwind Scoring",
+        "model": "fraud-v12",
+        "version": "v12",
+        "owner": "usr_1",
+        "usesAi": True,
+    }, body
+
+
 def test_models_test_spends_nothing_without_confirm(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -955,3 +1021,16 @@ def test_split_starts_shows_and_moves_pages_on_the_split_routes(
         ("PUT", f"{route}/spl_1/segments", {"revision": 2, "segments": json.loads(moved)}),
     ]
     assert "uncategorized  pages 3  low  review" in capsys.readouterr().out
+
+
+def test_audit_export_saves_the_file_the_server_sends(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    # One entry of JSON lines is itself valid JSON; the file is still written as sent, not as a parsed object.
+    seen: list[httpx.Request] = []
+    line = '{"at": "2026-12-14T09:42:00Z", "action": "risk_project.created"}\n'
+    sent = httpx.Response(200, text=line, headers={"Content-Type": "application/x-ndjson"})
+    _use(monkeypatch, "audit", _client(seen, lambda _r: sent))
+    out = tmp_path / "audit.jsonl"
+    assert main(["audit", "export", "--format", "jsonl", "--view", "changes", "--out", str(out)]) == 0
+    assert (seen[-1].method, seen[-1].url.path) == ("GET", "/api/platform/v1/audit/export")
+    assert (seen[-1].url.params["format"], seen[-1].url.params["view"]) == ("jsonl", "changes")
+    assert out.read_text() == line

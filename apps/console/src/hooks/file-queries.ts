@@ -8,7 +8,6 @@ import { api, filesOnService } from '@/lib/api';
 import { sdk } from '@/lib/api/ops-sdk';
 import type { OpsAI } from '@chanl-ai/ops-ai';
 import type { EvidenceExportInput, FileFilters, FilePurpose, FileView, ScanStatus, StorageCredentialInput, StorageSettingsInput, StorageTarget } from '@/lib/types/files';
-import type { AuditFilters, AuditView } from '@/lib/types/governance';
 import type { ListParams } from '@/lib/types/query';
 import { teamKey, useTeamQuery } from './team-query';
 
@@ -58,7 +57,6 @@ export function useRemoveFiles() {
   });
 }
 export const useExportEvidence = () => useFileWrite((i: EvidenceExportInput) => api.files.exportEvidence(i));
-export const useExportAudit = () => useFileWrite((p: ListParams<AuditFilters> & { view: AuditView }) => api.files.exportAudit(p));
 export const useSaveStorage = () => useFileWrite((i: StorageSettingsInput) => api.files.storage.update(i));
 export const useTestStorage = () => useMutation({ mutationFn: (target: StorageTarget) => api.files.storage.test(target) });
 export const useStorageCredentials = (enabled = true) => useTeamQuery({ queryKey: [...fk.storage, 'credentials'], queryFn: api.files.storage.credentials.list, enabled });

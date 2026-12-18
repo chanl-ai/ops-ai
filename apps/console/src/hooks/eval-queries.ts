@@ -32,7 +32,7 @@ export function useRunEvals(agentId: string) {
   return useMutation({
     mutationFn: () => api.evals.run(agentId),
     // A finished run changes the agent's version history and model risk's eval lines too.
-    onSuccess: () => Promise.all([qc.invalidateQueries({ queryKey: ek.root(agentId) }), qc.invalidateQueries({ queryKey: ['agent', agentId] }), qc.invalidateQueries({ queryKey: ['model-risk'] })]),
+    onSuccess: () => Promise.all([qc.invalidateQueries({ queryKey: ek.root(agentId) }), qc.invalidateQueries({ queryKey: ['agent', agentId] })]),
   });
 }
 

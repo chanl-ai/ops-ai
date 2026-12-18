@@ -28,6 +28,23 @@ class ActivityItem(TypedDict, closed=True):
     text: str
 
 
+class AssessmentAnswers(TypedDict, closed=True):
+    actsOnOutput: Literal["advice", "checked_first", "unchecked"]
+    decides: Literal["internal", "customers", "person"]
+    personalData: Literal["no", "not_sure", "yes"]
+    reach: Literal["under_100", "up_to_10000", "over_10000"]
+    vendorModel: Literal["no", "yes"]
+
+
+class AssessmentIn(TypedDict, closed=True):
+    answers: AssessmentAnswers
+
+
+class AssessmentReview(TypedDict, closed=True):
+    kind: Literal["privacy", "vendor"]
+    status: Literal["waiting"]
+
+
 class AssessmentRow(TypedDict, closed=True):
     answered: int
     id: str
@@ -408,6 +425,7 @@ class KnowledgeSource(TypedDict, closed=True):
 
 
 class LevelMix(TypedDict, closed=True):
+    critical: NotRequired[int]
     high: int
     low: int
     medium: int
@@ -574,7 +592,7 @@ class PolicyOut(TypedDict, closed=True):
 
 class ProjectCategory(TypedDict, closed=True):
     name: str
-    residual: Literal["high", "medium", "low"]
+    residual: Literal["critical", "high", "medium", "low"]
     risks: int
 
 
@@ -587,7 +605,7 @@ class ProjectRow(TypedDict, closed=True):
     kind: NotRequired[Literal["agent", "workflow", "outside_system", "vendor_feature", "model"] | None]
     name: str
     owner: NotRequired[str | None]
-    residual: Literal["high", "medium", "low"] | None
+    residual: Literal["critical", "high", "medium", "low"] | None
     status: Literal[
         "scoping",
         "drafting",
@@ -609,7 +627,7 @@ class ProjectStats(TypedDict, closed=True):
     internalRisks: int
     openQuestions: int
     questionsWaitingOnProject: int
-    residual: Literal["high", "medium", "low"] | None
+    residual: Literal["critical", "high", "medium", "low"] | None
     risks: int
     thirdPartyRisks: int
 
@@ -632,6 +650,20 @@ class ResetIn(TypedDict, closed=True):
 
 class RiskAskIn(TypedDict, closed=True):
     question: str
+
+
+class RiskAssessment(TypedDict, closed=True):
+    answers: dict[str, str]
+    createdAt: str
+    createdBy: str
+    id: str
+    levelReason: str | None
+    levelSource: Literal["assessment", "manual"] | None
+    points: int
+    projectId: str
+    projectLevel: Literal["critical", "high", "medium", "low"] | None
+    reviews: list[AssessmentReview]
+    riskLevel: Literal["critical", "high", "medium", "low"]
 
 
 class RiskAssessmentDraft(TypedDict, closed=True):
@@ -674,6 +706,19 @@ class RiskCorpus(TypedDict, closed=True):
 
 class RiskCorpusIn(TypedDict, closed=True):
     requestId: str
+
+
+class RiskLevelIn(TypedDict, closed=True):
+    reason: str
+    riskLevel: Literal["critical", "high", "medium", "low"]
+
+
+class RiskLevelOut(TypedDict, closed=True):
+    levelSource: Literal["manual"]
+    previousLevel: Literal["critical", "high", "medium", "low"] | None
+    projectId: str
+    reason: str
+    riskLevel: Literal["critical", "high", "medium", "low"]
 
 
 class RiskSubject(TypedDict, closed=True):
@@ -1197,8 +1242,18 @@ class EnvelopeRiskAssessmentDraft(TypedDict, closed=True):
     success: Literal[True]
 
 
+class EnvelopeRiskAssessment(TypedDict, closed=True):
+    data: RiskAssessment
+    success: Literal[True]
+
+
 class EnvelopeRiskCorpus(TypedDict, closed=True):
     data: RiskCorpus
+    success: Literal[True]
+
+
+class EnvelopeRiskLevelOut(TypedDict, closed=True):
+    data: RiskLevelOut
     success: Literal[True]
 
 
@@ -1264,6 +1319,11 @@ class EnvelopeSubjectOptions(TypedDict, closed=True):
 
 class EnvelopeTeamDeleteCheckOut(TypedDict, closed=True):
     data: TeamDeleteCheckOut
+    success: Literal[True]
+
+
+class EnvelopeUnionRiskAssessmentNoneType(TypedDict, closed=True):
+    data: RiskAssessment | None
     success: Literal[True]
 
 
@@ -1333,6 +1393,22 @@ class HoldersOut(TypedDict, closed=True):
     teamId: str
 
 
+class InventoryEntry(TypedDict, closed=True):
+    businessLine: str | None
+    createdAt: str
+    id: str
+    kind: Literal["agent", "workflow", "outside_system", "vendor_feature", "model"] | None
+    model: str | None
+    name: str
+    owner: str | None
+    ownerUserId: str
+    provider: str | None
+    riskLevel: Literal["critical", "high", "medium", "low"] | None
+    source: Literal["built_here", "added"]
+    subject: RiskSubjectRef | None
+    version: str | None
+
+
 class InviteBulkOut(TypedDict, closed=True):
     invites: list[InviteLink]
     skipped: list[Skip]
@@ -1346,6 +1422,12 @@ class KeyRef(TypedDict, closed=True):
 
 class ListResultApiKeyOut(TypedDict, closed=True):
     data: list[ApiKeyOut]
+    facets: dict[str, dict[str, int]]
+    pagination: Pagination
+
+
+class ListResultInventoryEntry(TypedDict, closed=True):
+    data: list[InventoryEntry]
     facets: dict[str, dict[str, int]]
     pagination: Pagination
 
@@ -1466,9 +1548,11 @@ class RiskProject(TypedDict, closed=True):
     id: str
     kbId: str
     kind: Literal["agent", "workflow", "outside_system", "vendor_feature", "model"] | None
+    model: NotRequired[str | None]
     name: str
     ownerUserId: str
-    residual: Literal["high", "medium", "low"] | None
+    provider: NotRequired[str | None]
+    residual: Literal["critical", "high", "medium", "low"] | None
     revision: int
     status: Literal[
         "scoping",
@@ -1480,6 +1564,7 @@ class RiskProject(TypedDict, closed=True):
     ]
     subject: RiskSubjectRef | None
     usesAi: bool
+    version: NotRequired[str | None]
 
 
 class RiskProjectHub(TypedDict, closed=True):
@@ -1499,11 +1584,14 @@ class RiskProjectIn(TypedDict, closed=True):
     businessLine: NotRequired[str | None]
     id: NotRequired[str | None]
     kind: NotRequired[Literal["agent", "workflow", "outside_system", "vendor_feature", "model"] | None]
+    model: NotRequired[str | None]
     name: str
     ownerUserId: NotRequired[str | None]
+    provider: NotRequired[str | None]
     residual: NotRequired[Literal["high", "medium", "low"] | None]
     subject: NotRequired[SubjectIn | None]
     usesAi: bool
+    version: NotRequired[str | None]
 
 
 class SessionOut(TypedDict, closed=True):
@@ -1535,6 +1623,11 @@ class EnvelopeHoldersOut(TypedDict, closed=True):
     success: Literal[True]
 
 
+class EnvelopeInventoryEntry(TypedDict, closed=True):
+    data: InventoryEntry
+    success: Literal[True]
+
+
 class EnvelopeInviteBulkOut(TypedDict, closed=True):
     data: InviteBulkOut
     success: Literal[True]
@@ -1542,6 +1635,11 @@ class EnvelopeInviteBulkOut(TypedDict, closed=True):
 
 class EnvelopeListResultApiKeyOut(TypedDict, closed=True):
     data: ListResultApiKeyOut
+    success: Literal[True]
+
+
+class EnvelopeListResultInventoryEntry(TypedDict, closed=True):
+    data: ListResultInventoryEntry
     success: Literal[True]
 
 

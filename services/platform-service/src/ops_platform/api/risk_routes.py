@@ -15,27 +15,46 @@ transaction is open. Creating the corpus also needs `team.manage` in the acting 
 """
 
 from collections.abc import Awaitable, Callable
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import Depends, FastAPI, Header, Path, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 
 from ops_identity.fastapi import Tx
 from ops_identity.resolve import is_api_key
 from ops_service_kit.errors import NotFound, Unauthorized
-from ops_service_kit.http import Envelope, OptionsPage, error_responses, ok, options_page, options_window
+from ops_service_kit.http import Envelope, ListResult, OptionsPage, error_responses, ok, options_page, options_window
+from ops_service_kit.listing import ListQuery
 from ops_service_kit.settings import Settings
 from ops_store import isolation
 
 from ..as_person import Person, PersonCalls
-from ..risk import RiskAssessmentDraft, RiskPortfolio, RiskProjectHub, RiskSource, RiskSubject, risk_source
+from ..risk import (
+    ProjectKind,
+    RiskAssessmentDraft,
+    RiskPortfolio,
+    RiskProjectHub,
+    RiskSource,
+    RiskSubject,
+    risk_source,
+)
 from ..risk_ask import Asking, RiskAnswer, RiskAskIn
 from ..risk_corpus import RiskCorpus, RiskCorpusIn, TeamCorpus
+from ..risk_intake import AssessmentIn, Intake, RiskAssessment, RiskLevelIn, RiskLevelOut
 from ..risk_lines import BusinessLineIn, BusinessLines, BusinessLinesOut
-from ..risk_projects import ProjectCreate, RiskProject, RiskProjectIn
+from ..risk_projects import (
+    InventoryEntry,
+    InventorySource,
+    ProjectCreate,
+    ProjectDelete,
+    RiskProject,
+    RiskProjectIn,
+    entry_out,
+)
 from ..risk_subjects import SubjectOptions, SubjectPicker
 from ..store.members import Actor
 from ..store.policies import PolicyStore
+from ..store.risk_assessments import RiskAssessments
 from ..store.risk_projects import RiskProjects
 from ..teams import Members
 
@@ -103,9 +122,11 @@ def install_risk_routes(
     stored = settings.risk_source == "stored"
     lines = BusinessLines(policy_store, people)
     creating = ProjectCreate(projects, policy_store, lines, people, stored=stored)
+    deleting = ProjectDelete(projects, people, stored=stored)
     corpus = TeamCorpus(policy_store, people, stored=stored)
-    asking = Asking(projects, corpus)
+    asking = Asking(projects, corpus, settings.risk_asks_per_hour)
     picker = SubjectPicker(projects, stored=stored)
+    intake = Intake(RiskAssessments(projects), people, stored=stored)
     key = Depends(person_only)
     on = Depends(area_on)
     on_no_tx = Depends(area_on_no_tx)
@@ -151,6 +172,26 @@ def install_risk_routes(
         behind."""
         status, made = await creating.create(actor, person_of(request, actor), calls, body)
         return ok(made.model_dump(by_alias=True, mode="json"), status)
+
+    @app.delete(
+        "/v1/risk/projects/{project_id}",
+        name="delete_project",
+        tags=["risk"],
+        status_code=204,
+        responses=ERRORS,
+        dependencies=[key, on_no_tx],
+    )
+    async def delete_project(  # pyright: ignore[reportUnusedFunction]
+        request: Request,
+        actor: Annotated[Actor, Depends(acting)],
+        project_id: Annotated[str, Path(pattern=r"^rp_[a-z0-9_]{1,40}$")],
+    ) -> Response:
+        """Deletes the project and its knowledge base in Knowledge, as the caller, with an audit entry. A team admin
+        (`team.manage`) only, 403 `admin_required` otherwise; 404 for a project the team does not hold; 409
+        `sample_source` on an install that shows sample data; 503 `knowledge_unavailable` when Knowledge did not
+        answer, with the project kept so the same delete can be sent again."""
+        await deleting.delete(actor, person_of(request, actor), calls, project_id)
+        return Response(status_code=204)
 
     @app.get(
         "/v1/risk/subject-options",
@@ -205,6 +246,77 @@ def install_risk_routes(
             actor.tenant_id, actor.team_id, search=search, ids=ids or [], offset=offset, limit=window, by_user=True
         )
         return ok(options_page([r.model_dump(by_alias=True) for r in rows], offset, limit))
+
+    @app.get(
+        "/v1/risk/inventory",
+        name="inventory",
+        tags=["risk"],
+        response_model=Envelope[ListResult[InventoryEntry]],
+        responses=ERRORS,
+        dependencies=[key, on],
+    )
+    async def inventory(  # pyright: ignore[reportUnusedFunction]
+        _: Tx,
+        q: ListQuery,
+        actor: Annotated[Actor, Depends(acting)],
+        *,
+        kind: Annotated[list[ProjectKind] | None, Query()] = None,
+        provider: Annotated[list[str] | None, Query()] = None,
+        risk_level: Annotated[
+            list[Literal["critical", "high", "medium", "low", "not_rated"]] | None, Query(alias="riskLevel")
+        ] = None,
+        source: Annotated[list[InventorySource] | None, Query()] = None,
+    ) -> Any:
+        """The acting team's AI systems: each saved risk project with its provider, model, version, owner and risk
+        level, on the shared list contract, by name unless sorted. Filters and facets: `kind`, `provider`, `riskLevel`
+        (`not_rated` is the Not assessed view) and `source` (`built_here` for an agent or workflow of this install,
+        else `added`), each given once per value with any value matching. The filters are declared here so a bad value
+        is refused; ListQuery reads the same keys."""
+        del kind, provider, risk_level, source
+        page = await projects.inventory(actor.tenant_id, actor.team_id, q)
+        return ok({**page, "data": [entry_out(r).model_dump(by_alias=True, mode="json") for r in page["data"]]})
+
+    @app.get(
+        "/v1/risk/inventory/{project_id}",
+        name="inventory_entry",
+        tags=["risk"],
+        response_model=Envelope[InventoryEntry],
+        responses=ERRORS,
+        dependencies=[key, on],
+    )
+    async def inventory_entry(  # pyright: ignore[reportUnusedFunction]
+        _: Tx, actor: Annotated[Actor, Depends(acting)], project_id: RecordId
+    ) -> Any:
+        """One AI system of the acting team's inventory; 404 for a project the team does not hold."""
+        row = await projects.inventory_entry(actor.tenant_id, actor.team_id, project_id)
+        if row is None:
+            raise NotFound("No AI system with that id in this team's inventory.")
+        return ok(entry_out(row).model_dump(by_alias=True, mode="json"))
+
+    @app.get(
+        "/v1/risk/provider-options",
+        name="provider_options",
+        tags=["risk"],
+        response_model=Envelope[OptionsPage],
+        responses=ERRORS,
+        dependencies=[key, on],
+    )
+    async def provider_options(  # pyright: ignore[reportUnusedFunction]
+        _: Tx,
+        actor: Annotated[Actor, Depends(acting)],
+        *,
+        search: Annotated[str | None, Query(max_length=80)] = None,
+        cursor: Annotated[str | None, Query(max_length=10)] = None,
+        limit: Annotated[int, Query(ge=1, le=50)] = 25,
+        ids: Annotated[list[str] | None, Query(max_length=50)] = None,
+    ) -> Any:
+        """Each provider the acting team's AI systems name, once, searched in any case: the id and the label are the
+        provider as saved. A provider not listed is added by naming it on the create."""
+        offset, window = options_window(cursor, limit)
+        found = await projects.providers(
+            actor.tenant_id, actor.team_id, search=search, ids=ids or [], offset=offset, limit=window
+        )
+        return ok(options_page([{"id": p, "label": p} for p in found], offset, limit))
 
     @app.get(
         "/v1/risk/business-lines",
@@ -299,8 +411,9 @@ def install_risk_routes(
         the two each came from. Asked as the caller, who needs `knowledge.view` (403 otherwise). With no library, or
         one that cannot be read, it answers from the project's documents and says so in `notice`. 409
         `project_base_deleted` when the project's documents were deleted, `sample_source` on an install that shows
-        sample data; 404 when the team has no such project; 503 `knowledge_unavailable` when Knowledge did not answer
-        in time."""
+        sample data; 404 when the team has no such project; 429 `ask_limit` (with Retry-After) past the hourly limit
+        per person, counted from the `risk.ask` audit entry each Ask writes; 503 `knowledge_unavailable` when
+        Knowledge did not answer in time."""
         answered = await asking.project(actor, person_of(request, actor), calls, project_id, body.question)
         return ok(answered.model_dump(by_alias=True, mode="json"))
 
@@ -317,8 +430,8 @@ def install_risk_routes(
     ) -> Any:
         """One written answer from the Policy library alone, never from a project's documents. Asked as the caller, who
         needs `knowledge.view`. 409 `corpus_not_set` when the team has no corpus, `corpus_missing` when it cannot be
-        read, `sample_source` on an install that shows sample data; 503 `knowledge_unavailable` when Knowledge did
-        not answer in time."""
+        read, `sample_source` on an install that shows sample data; 429 `ask_limit` past the hourly limit per person;
+        503 `knowledge_unavailable` when Knowledge did not answer in time."""
         answered = await asking.portfolio(actor, person_of(request, actor), calls, body.question)
         return ok(answered.model_dump(by_alias=True, mode="json"))
 
@@ -366,3 +479,55 @@ def install_risk_routes(
         if draft is None:
             raise NotFound("No risk assessment with that id in this team.")
         return ok(draft.model_dump(by_alias=True, mode="json"))
+
+    @app.post(
+        "/v1/risk/projects/{project_id}/assessments",
+        name="submit_assessment",
+        tags=["risk"],
+        status_code=201,
+        response_model=Envelope[RiskAssessment],
+        responses=ERRORS,
+        dependencies=[key, on],
+    )
+    async def submit_assessment(  # pyright: ignore[reportUnusedFunction]
+        _: Tx, actor: Annotated[Actor, Depends(acting)], project_id: RecordId, body: AssessmentIn
+    ) -> JSONResponse:
+        """Saves the five answers of a project's assessment intake and sets the project's risk level from their points
+        (low 0-3, medium 4-6, high 7-10, critical 11 and over), so the Portfolio and the AI inventory read it. Personal
+        data answered yes adds a privacy review, a vendor model answered yes a vendor review, each waiting. 400
+        `validation_failed` naming a missing or unknown answer; 404 for a project the team does not hold; 409
+        `sample_source` on an install that shows sample data."""
+        made = await intake.submit(actor, project_id, body)
+        return ok(made.model_dump(by_alias=True, mode="json"), 201)
+
+    @app.get(
+        "/v1/risk/projects/{project_id}/assessment",
+        name="latest_assessment",
+        tags=["risk"],
+        response_model=Envelope[RiskAssessment | None],
+        responses=ERRORS,
+        dependencies=[key, on],
+    )
+    async def latest_assessment(  # pyright: ignore[reportUnusedFunction]
+        _: Tx, actor: Annotated[Actor, Depends(acting)], project_id: RecordId
+    ) -> Any:
+        """The project's newest assessment, with the level the project holds now and whether a team admin set it by
+        hand; null before its first. 404 when the team holds no such project."""
+        found = await intake.latest(actor, project_id)
+        return ok(found.model_dump(by_alias=True, mode="json") if found else None)
+
+    @app.put(
+        "/v1/risk/projects/{project_id}/risk-level",
+        name="set_level",
+        tags=["risk"],
+        response_model=Envelope[RiskLevelOut],
+        responses=ERRORS,
+        dependencies=[key, on],
+    )
+    async def set_level(  # pyright: ignore[reportUnusedFunction]
+        _: Tx, actor: Annotated[Actor, Depends(acting)], project_id: RecordId, body: RiskLevelIn
+    ) -> Any:
+        """Sets the project's risk level by hand, with the reason the audit entry keeps beside the level before and
+        after. A team admin (`team.manage`) only, 403 `admin_required` otherwise; 400 `validation_failed` with no
+        reason; 404 for a project the team does not hold; 409 `sample_source` on an install that shows sample data."""
+        return ok((await intake.set_level(actor, project_id, body)).model_dump(by_alias=True, mode="json"))
