@@ -45,6 +45,6 @@ only finds nothing. Removing the question clause from `matching_ids` (chat_threa
 `tests/api/test_chat_list_and_overrides.py`.
 
 Step 9: both heights are read in the same browser at the same viewport, the frame while the teams read is held and the
-chat layout after it is released, and the step prints each case's two heights. Held, the frame stays up; a console that
+chat layout once its height has held for half a second after the release, and the step prints each case's two heights. Held, the frame stays up; a console that
 gives a chat route the table page skeleton draws a frame of another height, and the step fails naming both. A hold that
 matches no request, or no frame on screen, also fails: a cell is never skipped.

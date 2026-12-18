@@ -177,8 +177,23 @@ await withUiStack(
           const drawn = await frame.waitFor({ timeout: 30_000 }).then(() => true, () => false);
           const waiting = drawn ? await frame.evaluate((el) => ({ kind: el.dataset.testid, height: (el.dataset.testid === 'page-skeleton' ? el.parentElement : el).getBoundingClientRect().height })) : null;
           release();
-          const layout = page.locator('[data-middle-column]').first();
-          const loaded = await layout.waitFor({ timeout: 60_000 }).then(() => layout.evaluate((el) => el.parentElement.getBoundingClientRect().height), () => null);
+          // The chat layout is read once its height has held for half a second. The page re-draws as its flags and lists arrive,
+          // and an element read in between was already replaced: a detached element reports 0, which the first run saw.
+          const loaded = await page
+            .waitForFunction(
+              () => {
+                const h = document.querySelector('[data-middle-column]')?.parentElement?.getBoundingClientRect().height ?? 0;
+                const seen = window.__layoutSeen;
+                if (!h || !seen || seen.h !== h) {
+                  window.__layoutSeen = { h, at: performance.now() };
+                  return false;
+                }
+                return performance.now() - seen.at >= 500 ? h : false;
+              },
+              undefined,
+              { timeout: 60_000, polling: 'raf' },
+            )
+            .then((handle) => handle.jsonValue(), () => null);
           await page.unroute(TEAMS, hold);
           const cell = { route: route === '/chat' ? '/chat' : '/chat/<thread>', width, holds, frame: waiting?.kind ?? 'none', loading: waiting?.height ?? null, loaded };
           console.log(`  loading frame ${cell.route} at ${width}: ${cell.frame} ${cell.loading === null ? 'not drawn' : `${Math.round(cell.loading)}px`}, loaded chat layout ${loaded === null ? 'not drawn' : `${Math.round(loaded)}px`}, teams reads held ${holds}`);
