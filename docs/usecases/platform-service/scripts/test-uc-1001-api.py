@@ -26,7 +26,8 @@ def new_id() -> str:
 
 with scratch() as run, client("platform", "admin") as admin, client("platform", "builder") as member:
     pid = new_id()
-    made = admin.post("/v1/risk/projects", json={"id": pid, "name": run.name("claims-triage-model"), "kind": "model", "usesAi": True})
+    project_name = run.name("claims-triage-model")
+    made = admin.post("/v1/risk/projects", json={"id": pid, "name": project_name, "kind": "model", "usesAi": True})
     check("1 the admin adds the claims triage model, not yet rated (201)", made.status_code == 201 and data(made).get("residual") is None, made.text[:300])
     path = f"/v1/risk/projects/{pid}"
     try:
@@ -76,8 +77,8 @@ with scratch() as run, client("platform", "admin") as admin, client("platform", 
         entries = data(admin.get("/v1/audit", params={"action": "risk_project.risk_level_set", "pageSize": 50})).get("data", [])
         mine = [e.get("detail") for e in entries if e.get("targetId") == pid]
         check(
-            "9 the audit log keeps one level-set entry with critical, high and the reason",
-            mine == [{"from": "critical", "to": "high", "reason": REASON}],
+            "9 the audit log keeps one level-set entry with the project's name, critical, high and the reason",
+            mine == [{"name": project_name, "from": "critical", "to": "high", "reason": REASON}],
             mine or entries[:3],
         )
 

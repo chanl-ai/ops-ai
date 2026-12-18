@@ -1,5 +1,7 @@
 // uc-1000 a risk admin creates a project, ui layer: docs/usecases/platform-service/a-risk-admin-creates-a-project.md.
-// A stack on saved risk data (OPS_RISK_SOURCE=stored) with the Policy library made, as `make demo-risk` leaves it. Priya,
+// A stack on saved risk data (OPS_RISK_SOURCE=stored) with the Policy library made and one project saved. On a lane
+// (OPS_LANE_CONSOLE_URL) `make demo-risk` left both; on the stack this script starts it makes them itself as Priya through
+// the public routes, since demo-risk refuses a stack with no real model. Priya,
 // an admin, reads the Portfolio: counted numbers only, with the rest under Not tracked yet. She then asks the Policy
 // library from the Portfolio. The Ask route is slowed, failed or altered in the browser only, so each case is certain:
 // she closes the sheet while an answer is written and finds it there on reopening; a failed answer is asked again on
@@ -8,10 +10,18 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { check, chromium, consoleSignIn, evidenceDir, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
+import { KB_PORT, check, chromium, consoleSignIn, evidenceDir, finish, uiTarget, withUiStack } from '@ops-ai/usecase-runner/harness';
 
 const ADMIN = 'p.shah@harborpine.example';
 const PASSWORD = 'northfield-demo';
+// The project steps 9 and 12 open by id, as `make demo-risk` names it.
+const CARD_PROJECT = { id: 'rp_demo_card_limits', name: 'Card credit limit model', kind: 'model', usesAi: true };
+const POLICY_PAGE = {
+  title: 'Vendor model change policy',
+  text:
+    '## Vendor model changes\nWhen a vendor changes the model behind a feature we use, the business owner must notify Model Risk within 10 business days. ' +
+    'Model Risk re-runs the validation tests before the change goes live.',
+};
 // A viewer in the same team: no access.manage, so no AI Risk.
 const MEMBER = 'r.menon@harborpine.example';
 const SHOTS = evidenceDir('1000', 'uc');
@@ -27,10 +37,37 @@ async function step(name, body, page) {
   }
 }
 
+// The state the steps read, made before the browser signs in. Each call signs in again (uiTarget.headers), because
+// making a knowledge base moves the permission version and the token before it is refused as permissions_changed.
+async function seedRiskState() {
+  const priya = uiTarget('admin', { email: ADMIN, password: PASSWORD });
+  const send = async (base, path, body) => {
+    const res = await fetch(`${base}${path}`, { method: 'POST', headers: await priya.headers(), body: JSON.stringify(body) });
+    const text = await res.text();
+    // 201 when made, 200 when a repeated create finds what is already saved.
+    if (res.status !== 200 && res.status !== 201) throw new Error(`setup: POST ${path} answered ${res.status}: ${text.slice(0, 300)}`);
+    return JSON.parse(text).data;
+  };
+  const kb = `http://127.0.0.1:${KB_PORT}`;
+  const requestId = Array.from({ length: 20 }, () => 'abcdefghijklmnopqrstuvwxyz0123456789'[Math.floor(Math.random() * 36)]).join('');
+  const library = await send(priya.platform, '/v1/risk/corpus', { requestId });
+  await send(kb, `/v1/knowledge-bases/${library.kbId}/pages`, POLICY_PAGE);
+  await send(priya.platform, '/v1/risk/projects', CARD_PROJECT);
+}
+
 // OPS_LANE_CONSOLE_URL: a lane's own running stack that `make demo-risk` seeded, used as it is; else the harness starts
-// one (or, with OPS_USECASE_BASE_URL, uses a deployed one).
+// one and seeds it (with OPS_USECASE_BASE_URL, a deployed one is used as it is).
 const lane = process.env.OPS_LANE_CONSOLE_URL?.replace(/\/+$/, '');
-const run = lane ? (body) => body(lane) : (body) => withUiStack(body, { platform: true, platformEnv: { OPS_FLAGS: JSON.stringify(['risk_area']), OPS_RISK_SOURCE: 'stored' } });
+const run = lane
+  ? (body) => body(lane)
+  : (body) =>
+      withUiStack(
+        async (consoleUrl, stack) => {
+          if (!process.env.OPS_USECASE_BASE_URL) await seedRiskState();
+          return body(consoleUrl, stack);
+        },
+        { platform: true, platformEnv: { OPS_FLAGS: JSON.stringify(['risk_area']), OPS_RISK_SOURCE: 'stored' } },
+      );
 
 await run(
   async (consoleUrl) => {
