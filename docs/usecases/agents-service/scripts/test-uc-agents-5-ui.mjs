@@ -50,6 +50,10 @@ async function signInServices(consoleUrl, email, password) {
   };
 }
 
+// The agents list answers a page inside the envelope ({ data: { data: [...], pagination } }); the graphs list answers
+// the bare array. Read as a bare array, the agents list reads as no list at all.
+const rowsOf = (answer) => (Array.isArray(answer) ? answer : Array.isArray(answer?.data) ? answer.data : null);
+
 /** Deletes the walk's agent from its page, as a person does: More actions, Delete agent, type the name, Delete. */
 async function removeAgent(page, consoleUrl, agentId) {
   // A failed check can leave the page at 390; the menu below is the desktop one.
@@ -165,7 +169,7 @@ async function walk(consoleUrl, email, password) {
         signedIn: true,
         published: requested.status === 201 && Boolean(live.data?.publishedVersion),
         embed: Boolean(embedId),
-        ownWorkflow: (graphs.data ?? []).some((g) => g.name === `agent:${agentId}`),
+        ownWorkflow: (rowsOf(graphs.data) ?? []).some((g) => g.name === `agent:${agentId}`),
         ...(requested.status === 201 && live.data?.publishedVersion ? {} : { publish: `${requested.status} ${requested.text}` }),
         ...(embedId ? {} : { embedCall: `${made.status} ${made.text}` }),
       };
@@ -219,10 +223,10 @@ async function walk(consoleUrl, email, password) {
       await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => undefined);
       // Read inside main: the "Deleted <name>" toast outside it carries the name too.
       const onList = gone === true ? await page.locator('main').getByText(NAME).count().catch(() => -1) : null;
-      const listed = api ? ((await api('GET', `/v1/agents?search=${encodeURIComponent(NAME)}`).catch(() => undefined))?.data ?? null) : null;
-      const graphs = api ? ((await api('GET', '/v1/graphs').catch(() => undefined))?.data ?? null) : null;
-      const inList = Array.isArray(listed) ? listed.some((a) => a.id === agentId) : null;
-      const ownWorkflow = Array.isArray(graphs) ? graphs.some((g) => g.name === `agent:${agentId}`) : null;
+      const listed = api ? rowsOf((await api('GET', `/v1/agents?search=${encodeURIComponent(NAME)}`).catch(() => undefined))?.data) : null;
+      const graphs = api ? rowsOf((await api('GET', '/v1/graphs').catch(() => undefined))?.data) : null;
+      const inList = listed ? listed.some((a) => a.id === agentId) : null;
+      const ownWorkflow = graphs ? graphs.some((g) => g.name === `agent:${agentId}`) : null;
       // A fixed number: an early failure leaves `n` short of the page's step 15.
       check(
         '15 with the embed retired the agent is deleted from its page, leaves the Agents list and its agent:<id> workflow is gone',
