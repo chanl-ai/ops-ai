@@ -7,7 +7,7 @@ import importlib.util
 import json
 import sys
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import pytest
@@ -182,6 +182,88 @@ def test_compare_exits_non_zero_when_the_after_run_finds_fewer_table_rows(tmp_pa
     assert proof.main(["proof.py", "--compare", files["before"], files["answers"]]) == 2
     # Two runs on the same side of the switch (kb-service was not restarted between them) compare nothing.
     assert proof.main(["proof.py", "--compare", files["lower"], files["same"]]) == 2
+
+
+def test_compare_refuses_two_runs_that_prove_nothing(tmp_path: Path) -> None:
+    """Two runs that found no table row at all cannot show the after run found fewer, and runs made with different
+    embedding models differ for a reason other than the switch; each compare exits 2, not 0."""
+    runs = {
+        "none-before": _result("retrieval", "before", 0),
+        "none-after": _result("retrieval", "after", 0),
+        "some-before": {**_result("retrieval", "before", 22), "embedder": "text-embedding-3-small"},
+        "same-embedder": {**_result("retrieval", "after", 22), "embedder": "text-embedding-3-small"},
+        "other-embedder": {**_result("retrieval", "after", 22), "embedder": "none"},
+    }
+    files: dict[str, str] = {}
+    for name, result in runs.items():
+        files[name] = str(tmp_path / f"{name}.json")
+        Path(files[name]).write_text(json.dumps(result))
+    assert proof.main(["proof.py", "--compare", files["none-before"], files["none-after"]]) == 2
+    assert proof.main(["proof.py", "--compare", files["some-before"], files["other-embedder"]]) == 2
+    assert proof.main(["proof.py", "--compare", files["some-before"], files["same-embedder"]]) == 0
+
+
+class _TwinKb:
+    """The knowledge routes a twin probe calls: every search gives back `first`, whatever was asked."""
+
+    def __init__(self, first: str) -> None:
+        self.first = first
+
+    def knowledge_bases_get(self, _kb: str) -> dict[str, Any]:
+        return {
+            "attached": [{"source": {"ingest": {"strategies": ["structure", "table_rows"]}}}],
+            "embedding": {"embedded": True, "model": "text-embedding-3-small"},
+        }
+
+    def knowledge_bases_search(self, _body: dict[str, Any]) -> dict[str, Any]:
+        return {"passages": [{"text": self.first}]}
+
+    def knowledge_bases_remove(self, _kb: str) -> None:
+        return None
+
+
+class _TwinKnowledge:
+    def add_base(self, *_a: Any, **_k: Any) -> dict[str, Any]:
+        return {"id": "kb_twins"}
+
+    def add_page(self, *_a: Any, **_k: Any) -> dict[str, Any]:
+        return {}
+
+
+class _TwinOps:
+    """The client a twin probe signs in with."""
+
+    def __init__(self, first: str) -> None:
+        self.knowledge = _TwinKnowledge()
+        self.raw = SimpleNamespace(kb=_TwinKb(first))
+
+    def __enter__(self) -> _TwinOps:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        return None
+
+
+def test_the_twin_probe_exits_non_zero_when_a_row_is_missed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """A probe whose first passage is never the asked row prints its misses and must fail the run."""
+
+    def no_wait(_ops: Any, _kb: str, _expected: int) -> dict[str, str]:
+        return {}
+
+    def signed_in() -> _TwinOps:
+        return _TwinOps("a passage that is no row")
+
+    def reader() -> dict[str, str]:
+        return {}
+
+    def counts() -> dict[str, int]:
+        return {"answer": 0, "embedding": 0, "total": 0}
+
+    monkeypatch.setattr(proof, "RESULTS", tmp_path)
+    monkeypatch.setattr(proof, "_wait_indexed", no_wait)
+    stack = proof.Stack({}, {"email": "maya@example.test"}, signed_in, reader, counts)
+    args = SimpleNamespace(label=None, alias="default")
+    assert proof._twins(args, "twins-retrieval", stack) == 1
 
 
 def test_the_table_subset_is_the_24_and_the_full_set_stays_the_54() -> None:
