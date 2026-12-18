@@ -3,8 +3,9 @@ the client wrote before it.
 
 Its own small API with its own OpenAPI document at /workplace/openapi.json, mounted on the fake bank, so importing it
 makes a separate tool module. It checks the bank's X-Api-Key, so the secret a team already holds for the bank works.
-Meeting days are counted from today, so "my meeting tomorrow" finds the same meeting whenever the demo runs. CRM facts
-stay in Salesforce and holdings in the wealth system; this system holds only what an advisor's mailbox would.
+Meeting and mail days are counted in working days from today, so "my next meeting" finds the same meeting whenever
+the demo runs and none lands on a weekend. CRM facts stay in Salesforce and holdings in the wealth system; this system
+holds only what an advisor's mailbox would.
 """
 
 from __future__ import annotations
@@ -54,7 +55,7 @@ class Message(BaseModel):
     body: str
 
 
-# (id, days from today, start hour, minutes, subject, location, attendees, client, notes)
+# (id, working days from today, start hour, minutes, subject, location, attendees, client, notes)
 _MEETINGS = [
     (
         "MTG-501",
@@ -92,16 +93,16 @@ _MEETINGS = [
     ("MTG-490", -2, 11, 30, "Team stand-up", "Harbor & Pine, Desk area", ["Advisory team"], None, "Weekly."),
 ]
 
-# (id, days ago, sender, subject, body)
+# (id, working days ago, sender, subject, body)
 _MAIL = [
     (
         "MSG-7731",
         2,
         "Grace Okafor",
         "Before our review",
-        "Hi James, before Thursday could we talk about saving for the children's education? Lena starts university in "
-        "three years and Sam in six. Also, the beneficiary update on the trust account is still pending on our side. "
-        "Thanks, Grace",
+        "Hi James, before our review could we talk about saving for the children's education? Lena starts university "
+        "in three years and Sam in six. Also, the beneficiary update on the trust account is still pending on our "
+        "side. Thanks, Grace",
     ),
     (
         "MSG-7702",
@@ -120,9 +121,20 @@ _MAIL = [
 ]
 
 
-def _at(days: int, hour: int, minutes: int = 0) -> dt.datetime:
+def _today() -> dt.date:
     # UTC, the date agents are told it is: a local date puts "tomorrow" a day early after midnight UTC.
-    day = dt.datetime.now(dt.UTC).date() + dt.timedelta(days=days)
+    return dt.datetime.now(dt.UTC).date()
+
+
+def _at(workdays: int, hour: int, minutes: int = 0) -> dt.datetime:
+    """The time `workdays` working days from today (negative for past days), skipping Saturdays and Sundays."""
+    day = _today()
+    step = 1 if workdays >= 0 else -1
+    left = abs(workdays)
+    while left:
+        day += dt.timedelta(days=step)
+        if day.weekday() < 5:
+            left -= 1
     return dt.datetime(day.year, day.month, day.day, hour, minutes)
 
 

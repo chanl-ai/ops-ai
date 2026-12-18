@@ -100,9 +100,12 @@ def test_a_wealth_portfolio_is_found_by_name_and_read_with_its_drift() -> None:
     assert not any(p.startswith("/wealth") for p in bank.get("/openapi.json").json()["paths"])
 
 
-def test_tomorrows_meeting_and_the_clients_email_are_found_whatever_day_it_runs() -> None:
+def test_the_next_workdays_meeting_and_the_clients_email_are_found_whatever_day_it_runs() -> None:
     bank = client()
-    tomorrow = (datetime.now(UTC).date() + timedelta(days=1)).isoformat()
+    day = datetime.now(UTC).date() + timedelta(days=1)
+    while day.weekday() >= 5:
+        day += timedelta(days=1)
+    tomorrow = day.isoformat()
     found = bank.get("/workplace/meetings", params={"start": tomorrow}, headers=KEY)
     assert found.status_code == 200, found.text
     assert [m["client"] for m in found.json()] == ["Okafor Family Trust", "Rajendran, Arun"]
@@ -114,6 +117,19 @@ def test_tomorrows_meeting_and_the_clients_email_are_found_whatever_day_it_runs(
     ops = {o["operationId"] for p in bank.get("/workplace/openapi.json").json()["paths"].values() for o in p.values()}
     assert ops == {"list_meetings", "get_meeting", "search_mail"}
     assert not any(p.startswith("/workplace") for p in bank.get("/openapi.json").json()["paths"])
+
+
+def test_on_a_friday_the_next_meeting_is_on_monday_and_the_email_names_no_weekday(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bank = client()
+    friday = datetime(2026, 12, 18, tzinfo=UTC).date()
+    monkeypatch.setattr(sys.modules["workplace"], "_today", lambda: friday, raising=False)
+    review = bank.get("/workplace/meetings/MTG-501", headers=KEY).json()
+    assert review["start"] == "2026-12-21T10:00", review["start"]
+    found = bank.get("/workplace/messages", params={"query": "okafor"}, headers=KEY).json()
+    days = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+    assert not [d for d in days if d in found[0]["body"]], found[0]["body"]
 
 
 def test_the_document_declares_the_shapes_chat_draws() -> None:
