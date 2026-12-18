@@ -6,8 +6,9 @@ Case numbers, ticket numbers, order numbers, invoice numbers and a customer reco
 chat, run views and tasks, while personal values show as "Hidden" and a digit-only account number stays hidden under any
 field whose name ends in id. An earlier build of the same outcome was not merged, and the shipped version is stricter than
 it was. What still falls short is narrower: some ways of writing a record's label or field name are not recognised
-("Case #", a custom CRM field), the words that count as a record are fixed in code, a few screens draw a masked value
-as a raw bracket token, and an account number that starts with letters stays readable under a member or customer id.
+("Case #", a bare "case" key, "case-00045120"), the words that count as a record are fixed in code, and a few screens
+draw a masked value as a raw bracket token. Custom CRM fields (`Case_Number__c`, `Tax_ID__c`, `Bank_Account__c`) and
+an IBAN under a member id are handled by pull request 711, which lands first; this page builds on it.
 This page lists each gap with the output that shows it, the rule that closes it, the one setting a team needs, and the
 tests that must fail first.
 
@@ -15,13 +16,13 @@ tests that must fail first.
 
 | | |
 |---|---|
-| Problem | A claims lead, a loan officer or a travel agent reading a chat or a run needs the case, claim or booking number to act, and must not see an account number. Develop gets most of this right; some label spellings, custom CRM fields, a few screens and lettered account numbers still land on the wrong side |
+| Problem | A claims lead, a loan officer or a travel agent reading a chat or a run needs the case, claim or booking number to act, and must not see an account number. Develop gets most of this right; some label spellings and a few screens still land on the wrong side |
 | Journey | A claims lead opens a run and reads "Case #00044817 is waiting on the beneficiary change for account (number hidden)". She copies the case number into the helpdesk. No account number appears on any screen, whether the field is `AccountId`, `Account_Number__c` or a "Case #" label |
-| Thinnest solution (phase 1) | Read a name the same way in a row as in text (the `#`, the custom-field marker, a bare record word), keep the CRM Account lookup id readable, and word every hidden value through the one console helper. No new setting and no new route |
+| Thinnest solution (phase 1) | Read a name the same way in a row as in text (the `#`, a bare record word, a hyphen after a record word), pin the member id rule with a test, and word every hidden value through the one console helper. No new setting and no new route |
 | Phase 2 | A team adds its own record words (claim, booking) in one setting, so nothing about a customer's records is fixed in code |
 | Phase 3 | A team names fields that always mask; a hover line on "Hidden" that says why |
 | Out of scope | Masking names; what a model reads; who sees real values on a task; logs |
-| Owner decisions | Three: the default record words, lettered account numbers under an id, the in-sentence word (see Decisions) |
+| Owner decisions | Three: the default record words, lettered account numbers under an id (decided), the in-sentence word (see Decisions) |
 
 ## Scope
 
@@ -52,7 +53,7 @@ claims are read from code and marked **read**; no browser walk was made as an ad
 |---|---|
 | `{"CaseNumber": "00044817"}`; `case_id`, `ticket_id`, `orderId`, `invoiceId`, `orderNo` (a number), `workOrderNumber` | As written |
 | A row `{label: "Case number"}`, `"Case no."`, `"Case ID"` | As written |
-| `AccountId: "001300000000ACMEAA"` and `Account.Id` (a CRM Account's own id, 15 or 18 characters, with a letter in it) | As written |
+| `AccountId: "001300000000ACMAA2"` and `Account.Id` (a CRM Account's own id, 15 or 18 characters, with a letter in it) | As written |
 | Text: "Case 00045120: Update the beneficiary", "case_number 00045120", "Case #00045120", `{"CaseNumber": "00045120"}` | As written |
 | An id glued to letters: `ContactId: "0033000000F3aBcAAJ"`, `fil_13cf…`, `wfrun_2738…` | As written |
 | `customer_id: "CUST-0042"`, `memberId: "CHQ-2219"` (no digit run) | As written |
@@ -73,13 +74,13 @@ claims are read from code and marked **read**; no browser walk was made as an ad
 | # | Input | Shown today | Why |
 |---|---|---|---|
 | G1 | A row labelled "Case #", "Ticket #" or "Order #" holding `00044817` | `[account]`, while the text "Case #00045120" is kept: the two readers disagree | `_words` drops the `#`, leaving one word with no identifier word after it (`packages/ops_pii/src/ops_pii/__init__.py:150`, `:211-221`) |
-| G2 | `Case_Number__c: "00044817"` (a custom CRM field) | `[account]` | The marker `__c` reads as a word that is not an identifier word |
-| G3 | The same marker on personal data: `Tax_ID__c: "98-7654321"`, `Account_Number__c: "ACCT00123456789"` or an IBAN | **Shown in full**: no name rule fires and no value pattern matches a dashed tax id, a lettered account number or an IBAN (a digit-only value is still masked by the text reader; `SSN__c` is masked because `ssn` needs no identifier word) | `field_kind` reads `__c` as a stray word (`:166`); a personal-data leak, not an over-mask |
+| G2 | `Case_Number__c: "00044817"` (a custom CRM field) | `[account]` on develop; kept on pull request 711 | The marker `__c` reads as a word that is not an identifier word |
+| G3 | The same marker on personal data: `Tax_ID__c: "98-7654321"`, `Account_Number__c: "ACCT00123456789"` or an IBAN | **Shown in full** on develop; masked on pull request 711: no name rule fires and no value pattern matches a dashed tax id, a lettered account number or an IBAN (a digit-only value is still masked by the text reader; `SSN__c` is masked because `ssn` needs no identifier word) | `field_kind` reads `__c` as a stray word (`:166`); a personal-data leak, not an over-mask |
 | G4 | A bare key or label `case`, `ticket`, `order` holding `00045120` | `[account]`, while the text "case 00045120" is kept | A record word needs at least one identifier word after it (`:219`) |
 | G5 | `claimNumber`, `policyNumber`, `loanNumber`, `reservationNumber`, `bookingRef`, `requestNumber`, `incident_number: "00012345"` | `[account]` | Four record words, fixed in code (`:197`) |
 | G6 | Text "case-00045120"; "Cases 00045120 and 00045121"; "case numbers 00045120, 00045121" | `case-[account]`; both masked; the second masked | The text reader accepts a space or one of `: = # >` after the record word, not a hyphen, and keeps only the number that follows it (`:44-51`) |
 | G7 | `order_id: "1234567890123"` (13 digits), a 16 digit tracking number | `[card]` | A record number never overrides the card shape (`:230`) |
-| G8 | `memberId: "ACCT00123456789"`, `beneficiaryId` likewise; text "member id ACCT00123456789" | Shown in full | A digit run glued to letters is never an account number (`:39`); the same value under `accountNumber` is masked |
+| G8 | An IBAN under `memberId` or `beneficiaryId` | Shown in full on develop; masked on pull request 711 (`ACCT00123456789` stays readable by decision, B10) | A digit run glued to letters is never an account number (`:39`); the same value under `accountNumber` is masked |
 | G9 | In a sentence, a phone typed with no separators, a loan id or a member id | Drawn "(account number hidden)" | One word for every 8 to 17 digit run (`apps/console/src/lib/masked-values.ts:11`) **read** |
 | G10 | The run story's case facts, a document read's value cells, and the document read's edit inputs | A raw token such as `[account]` | These screens draw the service's string and do not import the wording helper (`apps/console/src/components/workflows/run-story.tsx:66-73`, `apps/console/src/components/reviews/document-read.tsx:59,136-138,182,185`) **read** |
 | G11 | The task page and the case page | **Unverified**: neither imports the helper (`grep` over the console finds it in chat, widgets, `ReadableValue` and `JsonBlock` only), and the masked values of a task read by a person without `reviews.decide` reach them as tokens | Row E34 says the console words a token "wherever it shows a value"; the code does not yet keep that promise |
@@ -131,8 +132,8 @@ id) is read from its diff. It is superseded; none of it merges.
 | Name kind | Decided by | Value shown |
 |---|---|---|
 | Personal data name (`ssn`, `account`, `acct`, `iban`, `card`, `tax` with identifier words) | `field_kind` | Always masked, unless empty or `team` or `own` under a bare account name |
-| Record number name (a record word, then only identifier words, `#` or a custom-field marker) | `_names_a_record_number` | Kept when one id-shaped run that no pattern reads as SSN, card, phone or email |
-| Account record id name (`AccountId`, `Account.Id`; with B3, a custom lookup to the Account object such as `Account__c`, `Parent_Account__c`, `Account_Id__c`) | `_is_account_record_id` | Kept when it has the CRM Account id's shape (`001` key prefix, 15 or 18 characters, `_ACCOUNT_RECORD_ID` at `__init__.py:193`) and a letter; the same shape under `Account` with no marker, `accountNumber`, `bankAccount` or `Bank_Account__c` is masked. The lookup rule in B3 says which marked names count |
+| Record number name (a record word, then only identifier words or `#`; the custom-field marker is dropped first, by pull request 711) | `_names_a_record_number` | Kept when one id-shaped run that no pattern reads as SSN, card, phone or email |
+| Account record id name (`AccountId`, `Account.Id`; a custom lookup such as `Account__c`) | `_is_account_record_id`, `_is_salesforce_id` (pull request 711) | Kept when it has the CRM Account id's shape and, under a marked name, a valid Salesforce checksum; a field named for a number (`_NAMES_A_NUMBER`: `Account_Number__c`, `Bank_Account__c`) is masked whatever the value's shape |
 | Plain id name (ends in an identifier word) | `_names_an_id` | Read as text: 8 to 17 digits masked, a JSON number included |
 | Any other name | The text reader | Patterns only |
 
@@ -154,14 +155,14 @@ Each statement is a test (see Acceptance tests). "Changed" marks what develop do
 |---|---|---|
 | B1 | A value under a record number name is shown as written when it is one id-shaped run that no pattern reads as SSN, card, phone or email | Unchanged |
 | B2 | A `#` in a name or label reads as the word number ("Case #" is a record number name) | Changed (G1) |
-| B3 | A trailing custom-field marker (`__c`) is not a word of the name, for record names and for personal data names alike. A custom lookup to the Account object stays readable, as `AccountId` does, only when all three hold: the name carried the marker; its words after the marker is dropped are `account`, `account id`, or one CRM relationship word and then `account` (the words are `parent`, `ultimate`, `master`, `related`, a fixed list); and the value has the CRM Account id's shape with a letter. So `Parent_Account__c: "001300000000ACMEAA"` is kept, while `Bank_Account__c` holding the same value is masked: `bank` is not a relationship word, and `field_kind` reads `bankAccount` as personal data. The same value under `Account` with no marker stays masked | Changed (G2, G3); the lookup keeps today's output, which dropping the marker alone would hide (probe: `Account__c` is shown today and `Account` is `[account]`) |
+| B3 | A trailing custom-field marker (`__c`) is not a word of the name. A field named for a number always masks, even when its value has the shape of a CRM record id. Under any other marked name, a value is kept only when it is a valid checksummed Salesforce id | Shipped by pull request 711, not rebuilt here. A field named for a number (`Account_Number__c`, `Bank_Account__c`, `IBAN__c`, `Tax_ID__c`, `SSN__c`) always masks, even a value shaped as a CRM id; a lookup keeps only a valid checksummed Salesforce id (probe on that branch: `Account__c: "001300000000ACMAA2"` kept, `Bank_Account__c` with the same value `[account]`) |
 | B4 | A bare record word as a key or label (`case`, `ticket`, `order`, `invoice`) is a record number name, as the text reader already treats it | Changed (G4) |
 | B5 | In text, a hyphen after a record word counts as the space ("case-00045120") | Changed (G6, first form only) |
 | B6 | A personal data name anywhere in a key or row wins over a record name, and a value's SSN, card, phone or email shape wins over both | Unchanged, pinned for the new names |
 | B7 | A team's record words add to the built-in four; they never remove one; a word the personal data rule owns, or a word that names a person or party, is refused (the list under Settings) | Changed, phase 2 (G5) |
 | B8 | Logs and any reader that knows no team use the built-in four | Unchanged, pinned in phase 2 |
 | B9 | A value under a plain id name with 8 to 17 digits is masked, a JSON number included; a short number (under 8 digits) is readable | Unchanged |
-| B10 | A lettered or IBAN-shaped account number under a person or party id name (`memberId`, `customer_id`, `beneficiaryId`) is masked `[account]`; a record's own id (`CaseId`, an Account lookup under B3) is not a party name and keeps its rules | Changed (G8). Decided 2026-12-18: O2 is rejected |
+| B10 | A value under a person or party id name (`memberId`, `customer_id`, `beneficiaryId`) that has letters in it is masked only when it passes the IBAN shape and its mod-97 check (`[account]`), or the card-number check (`[card]`). Any other lettered value stays readable: a Salesforce-id-shaped value (`003300000000ABCAA2`), because the next step needs Contact ids, and a lettered number such as `ACCT00123456789`. A digit-only value keeps B9 | Shipped by pull request 711 (probe: `GB82WEST12345698765432` `[account]`, the same IBAN with a wrong check `GB00…` readable, `ACCT00123456789` and `003300000000ABCAA2` readable); phase 1 pins it with T6 |
 | B11 | A second number in a list, a plural ("Cases 00045120 and 00045121") and a 13 to 19 digit record number stay masked | Decided (G6, G7) |
 | B12 | The console draws every service value that can hold a token through the one wording helper, puts no token in an input, and sends tokens back to the service unchanged | Changed (G10, G11) |
 | B13 | A sentence token for `[account]` reads "(number hidden)" | Changed (G9, owner decision 3) |
@@ -171,15 +172,16 @@ Each statement is a test (see Acceptance tests). "Changed" marks what develop do
 | Failure mode | Behaviour | Seen today |
 |---|---|---|
 | An id that is really an account number: `memberId: 123456789012` | Masked `[account]` | Yes, run |
-| The same with letters first: `memberId: ACCT00123456789`, or an IBAN under `memberId` | Masked `[account]` (B10) | **Shown**, run (G8) |
+| An IBAN under `memberId` | Masked `[account]` when its mod-97 check passes (B10) | **Shown** on develop (G8); masked on pull request 711, run |
+| The same with letters first and no IBAN check: `memberId: ACCT00123456789` | Readable (B10); a lettered party id is as likely a CRM or member id the next step needs | Readable, run; accepted |
 | An account number written under the Account id's name and shape: `AccountId: "001…"` | Kept (it is the CRM record's id) | Kept, run; a bank account number with a letter and a `001` start under `account_id` is the residual |
 | A case number that looks like a phone number, dashed: `ticketNumber: "415-555-0134"` | `[phone]` | Yes, run |
 | The same as a plain run: `ticketNumber: "4155550134"` | Readable: the field names the record, and the text reader keeps "Case 4155550134" the same way | Readable, run; accepted (decision D8) |
 | A case number shaped as an SSN: `caseNumber: "123456789"` | Readable; dashed `123-45-6789` is `[SSN]` | Same; accepted |
-| A custom CRM field for a tax id or account number: `Tax_ID__c`, `Account_Number__c` holding a lettered value or an IBAN | Masked | **Shown**, run (G3) |
-| A custom lookup to the Account object holding a CRM Account id: `Account__c: "001300000000ACMEAA"` | Kept (the CRM record's id, which the next call needs) | Kept, run; stays kept with B3's lookup rule, and would turn `[account]` without it |
+| A custom CRM field for a tax id or account number: `Tax_ID__c`, `Account_Number__c` holding a lettered value or an IBAN | Masked: a field named for a number always masks | **Shown** on develop (G3); masked on pull request 711, run |
+| A custom lookup to the Account object holding a CRM Account id: `Account__c: "001300000000ACMAA2"` | Kept (the CRM record's id, which the next call needs) | Kept, run on pull request 711 (valid checksum) |
 | The same lookup holding a digit-only number: `Account__c: "4401235567"` | Masked | Masked, run |
-| A custom bank account field holding the Account id's shape: `Bank_Account__c: "001300000000ACMEAA"` | Masked: `bank` is not a relationship word, so the lookup rule does not apply (B3) | Not probed; T2 adds it |
+| A custom bank account field holding the Account id's shape: `Bank_Account__c: "001300000000ACMAA2"` | Masked: a field named for a number always masks, even a value shaped as a CRM id (B3) | Masked on pull request 711, run; its test row failed first |
 | A bank account number that happens to have the Account id's shape under a custom Account lookup | Kept | Kept, run; the same residual as under `AccountId`, accepted (decision D15) |
 | A record word inside another word: `caseworkerId`, `showcaseId` | Masked | Yes, run |
 | A person's id beside a record word: `caseOwnerId`, `ticketRequesterId` | Masked | Yes, run |
@@ -225,7 +227,8 @@ Sizes: XS under an hour, S a day, M two to three days, L a week. Impact is what 
 
 | # | Change | Files | Size | Impact |
 |---|---|---|---|---|
-| 1 | Phase 1. Name reader: `#` reads as number; the custom-field marker is dropped; a custom lookup to the Account object keeps its CRM id readable; a bare record word is a record name; a hyphen after a record word in text | `packages/ops_pii/src/ops_pii/__init__.py` (`_words`, `_names_a_record_number`, `_is_account_record_id`, `_RECORD_WORDS`) | S | High: Salesforce and Zendesk labels, and closes the `Tax_ID__c` and `Account_Number__c` leaks |
+| 1 | Phase 1. Name reader: `#` reads as number; a bare record word is a record name; a hyphen after a record word in text. The custom-field marker, the Account lookup and the number-named fields are pull request 711's and are not touched | `packages/ops_pii/src/ops_pii/__init__.py` (`_words`, `_names_a_record_number`, the text reader's separator) | S | High: "Case #" labels and bare `case` keys stay readable |
+| 1b | Phase 1. Member id rule (B10): no code change, pull request 711 already behaves this way; T6 pins it so a later change is a decision | `services/agents-service/tests/unit/test_pii_masking.py` | XS | Medium: Contact ids stay usable, IBANs and cards stay hidden |
 | 2 | Phase 1. Console: every screen that draws a service value uses the one helper; a token never fills an input (`inputShown`); the case facts, document read cells and inputs, task and case values | `apps/console/src/components/workflows/run-story.tsx`, `apps/console/src/components/reviews/document-read.tsx`, the task and case components (**unverified**: found by walk), `apps/console/src/lib/masked-values.ts` | M | High: no raw `[account]` on a screen |
 | 3 | Phase 1. `[account]` reads "(number hidden)" in a sentence | `apps/console/src/lib/masked-values.ts:11`, `masked-values.test.ts` | XS | Low to medium |
 | 4 | Phase 2. Record words as a team setting, passed into the one masker | `packages/ops_access/src/ops_access/policies.py` (catalogue, validation); `packages/ops_pii/src/ops_pii/__init__.py` (`mask`, `masked`, `StreamMasker` take `record_words`, default the built-in four); the agents-service call sites that read `aiStepsMaskPersonalData` (`api/hitl_facade.py`, `api/run_story.py`, `api/run_trace.py`, `api/routers/tasks.py`, `batches.py`, `activity.py`, `engine.py` **unverified list**); the kernel's `pii.py` for chat; `apps/console/src/lib/policy-default-label.ts` | L | Medium: lenders, insurers and travel teams get their own numbers readable |
@@ -286,7 +289,7 @@ sender. It calls the same `ops_pii.mask` and edits nothing in it.
 | Meeting point | Rule |
 |---|---|
 | `message-view.tsx` | This page changes the hidden-value wording in `AssistantMessage` (`:169`); the own-message page changes `UserMessage` (`:45-111`). Same file, different components; whichever merges second takes the other's lines |
-| Which numbers another reader sees in a sender's message | This page decides: the masked `content` is whatever `mask` returns, so a case number stays readable and a lettered `memberId` value is hidden (B10) for the other reader. The sender reads what they typed, so nothing here applies to their own bubble |
+| Which numbers another reader sees in a sender's message | This page decides: the masked `content` is whatever `mask` returns, so a case number stays readable and an IBAN or card under `memberId` is hidden (B10) for the other reader. The sender reads what they typed, so nothing here applies to their own bubble |
 | Team record words (phase 2) | Applied where the other reader's `content` is masked at write; the sender's typed text is never re-masked by them |
 | Wording | The sender's note ("Hidden from other people and logs") is a fixed sentence; it calls no token word and does not take the B13 wording |
 | Order | Pull request 711 (the CRM field fix) lands first; the own-message build inherits its rules and adds none |
@@ -310,12 +313,12 @@ before it is kept.
 
 | # | Proves | Test | Fails today with |
 |---|---|---|---|
-| T1 | B2, B3, B4 | Rows added to `test_a_record_number_and_an_account_id_are_kept_in_every_shape_a_record_is_written` (`:180`): labels "Case #", "Ticket #"; keys `Case_Number__c`, `case`; and, as a pin that the row reader and the text reader now agree, the text form `Case #00045120` (it passes today) | `[account]` where `00044817` is expected (the text row passes) |
-| T2 | B3, B6, G3 | Rows added to `test_a_personal_data_name_anywhere_in_a_row_wins_over_a_record_number_name` (`:233`): `Tax_ID__c: "98-7654321"` is `[tax ID]`; `Account_Number__c: "ACCT00123456789"` is `[account]`; `Case #` row with an SSN key is `[SSN]`; `Case_Number__c: "415-555-0134"` is `[phone]`. And in the record id test (`:180`): `Account__c` and `Parent_Account__c` holding `001300000000ACMEAA` are kept, `Account__c: "4401235567"` is `[account]`, and a bare `Account: "001300000000ACMEAA"` and `Bank_Account__c: "001300000000ACMEAA"` are `[account]` | `98-7654321` and `ACCT00123456789` shown in full. The `Account__c` rows pass today and turn red if the marker is dropped without the lookup rule, which is the order to try them in |
+| T1 | B2, B4 | Rows added to `test_a_record_number_and_an_account_id_are_kept_in_every_shape_a_record_is_written` (`:180`): labels "Case #", "Ticket #"; key `case`; and, as a pin that the row reader and the text reader now agree, the text form `Case #00045120` (it passes today) | `[account]` where `00044817` is expected (the text row passes) |
+| T2 | B6 | One row added to `test_a_personal_data_name_anywhere_in_a_row_wins_over_a_record_number_name` (`:233`): a `Case #` row with an SSN key is `[SSN]`. The custom-field rows (`Tax_ID__c`, `Account_Number__c`, `Bank_Account__c`, `Account__c`) are pull request 711's tests and are not repeated | Passes once B2 lands; proved by mutation (letting a record name win turns it red) |
 | T3 | B5 | A row in the text-reader cases at `:74-103`: "case-00045120" kept | `case-[account]` |
 | T4 | B7, B8 (phase 2) | New: with `record_words={"claim", "loan"}`, `claimNumber: "2026123456"` kept; `loanAccountNumber` masked; `claimNumber: "123-45-6789"` is `[SSN]`; `policyNumber` masked; a call with no words keeps `claimNumber` masked; a stream cut after "claim" still keeps the number | `TypeError` on the keyword, then `[account]` |
 | T5 | B7 (phase 2) | New, in the access package: saving `recordNumberWords` with `account`, `member` or `customer` is refused 400 `policy_value`; a 25th word and a 25 letter word are refused; a caller without `settings.manage` is refused | Setting absent |
-| T6 | B9, B10, B11, D8 | New, pins the accepted residuals so a later change is a decision: `ticketNumber: "4155550134"` kept; `memberId: "ACCT00123456789"` and an IBAN under `memberId` are `[account]` (B10; this row fails today and is fixed in phase 1); "Cases 00045120 and 00045121" has the second masked; `order_id` of 16 digits is `[card]`; `{"id": 4417}` readable, `{"memberId": 123456789}` masked | Passes today, so it is proved by mutation: keeping digits under a plain id name turns the `memberId` row red; masking a plain 10 digit run under a record name turns the `ticketNumber` row red; keeping a second number after "and" turns the plural row red; letting a record name override the card shape turns the `order_id` row red |
+| T6 | B9, B10, B11, D8 | New, pins the accepted residuals so a later change is a decision: `ticketNumber: "4155550134"` kept; under `memberId`, `GB82WEST12345698765432` is `[account]`, `4111111111111111` is `[card]`, and `GB00WEST12345698765432` (wrong check), `ACCT00123456789` and `003300000000ABCAA2` are readable (B10); "Cases 00045120 and 00045121" has the second masked; `order_id` of 16 digits is `[card]`; `{"id": 4417}` readable, `{"memberId": 123456789}` masked | Passes today, so it is proved by mutation: keeping digits under a plain id name turns the `memberId` row red; masking a plain 10 digit run under a record name turns the `ticketNumber` row red; keeping a second number after "and" turns the plural row red; letting a record name override the card shape turns the `order_id` row red |
 | T7 | B13 | `masked-values.test.ts`: `[account]` in a sentence reads "(number hidden)"; the existing test that reads `PLACEHOLDERS` from the masker still passes | "(account number hidden)" |
 | T8 | B12 | A step in the document read use case (`uc-224`, UI layer): a masked field draws "Hidden", its input is empty with the placeholder "Hidden", and saving without typing sends no value for it. Needs a seeded masked field (**unverified** that the seed has one) | Raw `[account]` in the cell and the input |
 | T9 | B12 | A step in an existing run-story use case: the case facts draw "Hidden" for a token | Raw token |
@@ -330,7 +333,7 @@ Owner decisions (3):
 | # | Question, in plain words | Options | Recommendation |
 |---|---|---|---|
 | O1 | Which record words are readable before a team adds any? | (a) the four now: case, ticket, order, invoice; (b) add claim, incident, request, booking, reservation; (c) also policy and loan | (a). A policy or loan number is the customer's own contract number and reads as an account number; a team adds the words it uses through the setting, and nothing readable by default can be taken back |
-| O2 | Should an account number that starts with letters (ACCT00123456789) stay readable in a member or customer id field? | (a) readable, pinned by a test; (b) masked under id names | Decided 2026-12-18: (b). A lettered or IBAN-shaped value under a member or customer id is masked. An id such as `CUST00123456` under a party name is masked too; a tool that needs it reads it within the turn (E34) |
+| O2 | Should an account number that starts with letters (ACCT00123456789) stay readable in a member or customer id field? | (a) readable, pinned by a test; (b) masked under id names | Decided 2026-12-18: a lettered value under a member or customer id is masked only when it passes the IBAN shape and mod-97 check, or the card-number check. A Salesforce-id-shaped value and a lettered number such as `ACCT00123456789` stay readable, because the next step needs Contact ids (B10) |
 | O3 | What should a hidden 8 to 17 digit number say inside a sentence? | (a) "(number hidden)"; (b) keep "(account number hidden)"; (c) "(hidden)" | (a). The token also covers a phone typed without separators, a loan id and a member id, and the text already says which kind where the masker knows it |
 
 Decided here, for the reviewer to cut or change:
@@ -344,11 +347,12 @@ Decided here, for the reviewer to cut or change:
 | D8 | A plain 10 digit run under a record name stays readable | The field names the record, the text reader does the same, and a phone typed into a case number field is rare; pinned by T6 |
 | D9 | Lists and plurals stay masked | Keeping the second number after "and" would also keep a phone number written after a case number |
 | D10 | 13 to 19 digit record numbers stay `[card]` | Fail-closed; a Luhn check is later |
-| D11 | The custom-field marker is dropped once in the name reader, for both record and personal data names | One owner of the name's words |
+| D11 | The custom-field marker, the Account lookup and the number-named fields are pull request 711's; this page does not rebuild them | One owner per rule; that branch lands first |
+| D17 | A value under `Bank_Account__c` always masks, even when shaped as a CRM id | It is a field named for a number; decided 2026-12-18 and shipped in pull request 711 |
 | D12 | No mock | Nothing about the layout changes; the wording table above is the design |
 | D13 | The console keeps one word map and one helper; no screen builds its own | One owner per fact |
 | D14 | The earlier build is superseded and nothing is taken from it | See the judgement table |
-| D15 | A custom lookup to the Account object keeps a value shaped as a CRM Account id, as `AccountId` does, only under a marked name whose words are `account`, `account id` or a relationship word (`parent`, `ultimate`, `master`, `related`) and then `account`; a bare `Account` with no marker, and any other word before `account` (`Bank_Account__c`), stays masked | Dropping the marker alone would turn `Account__c` into a bare account name and hide the id the next call needs. A fixed list of relationship words keeps a bank account field masked; the residual (a bank number with the Account id's shape under `Parent_Account__c`) is the same one `AccountId` already has |
+| D15 | Superseded by pull request 711: a lookup keeps only a valid checksummed Salesforce id, and a field named for a number always masks | The relationship-word list is no longer needed; the checksum and the number-name rule replace it |
 | D16 | The setting is designed with phase 1 and built in phase 2 | A word list that differs between customers cannot be hard-coded (R-PM-21); phase 1 ships the fixed four as the default the setting later extends |
 
 ## Open questions
