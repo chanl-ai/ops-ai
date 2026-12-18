@@ -354,6 +354,34 @@ def test_an_object_under_a_personal_data_field_has_its_identifiers_masked() -> N
     }
 
 
+# A CRM custom field: Salesforce ends its name in __c (a person account's in __pc, a relation's in __r) and may start it
+# with a package's namespace. The suffix is not a word of the name, so "Tax_ID__c" names a tax id.
+_CUSTOM_FIELDS = [
+    ("Tax_ID__c", "98-7654321", "[tax ID]"),
+    ("Account_Number__c", "CHQ-2219", "[account]"),
+    ("IBAN__c", "GB33BUKB20201555555555", "[account]"),
+    ("Tax_ID__pc", "98-7654321", "[tax ID]"),
+    ("acme__Tax_ID__c", "98-7654321", "[tax ID]"),
+    ("Bank_Account__c", "SAVINGS-2219", "[account]"),
+]
+
+
+@pytest.mark.parametrize(("key", "value", "shown"), _CUSTOM_FIELDS)
+def test_a_crm_custom_field_is_masked_by_its_name_as_a_key(key: str, value: str, shown: str) -> None:
+    assert masked({"record": {key: value}}) == {"record": {key: shown}}
+
+
+@pytest.mark.parametrize(("key", "value", "shown"), _CUSTOM_FIELDS)
+def test_a_crm_custom_field_is_masked_by_its_name_as_a_labelled_row(key: str, value: str, shown: str) -> None:
+    assert masked([{"label": key, "value": value}]) == [{"label": key, "value": shown}]
+
+
+@pytest.mark.parametrize(("key", "value", "shown"), _CUSTOM_FIELDS)
+def test_a_crm_custom_field_is_masked_by_its_name_in_text(key: str, value: str, shown: str) -> None:
+    assert mask(f"{key}: {value}") == f"{key}: {shown}"
+    assert mask(json.dumps({key: value})) == json.dumps({key: shown})
+
+
 @pytest.mark.parametrize("name", ["label", "name", "key", "field"])
 def test_a_row_is_named_by_its_name_key_or_field(name: str) -> None:
     rows = [{name: "accountId", "value": "BUS-7781"}, {name: "Customer", "value": "Ann Lee"}]

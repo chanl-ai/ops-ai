@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-18",
+  "title": "CRM custom fields holding an id are now masked",
+  "description": "A Salesforce custom field such as Tax_ID__c or Account_Number__c is masked like its standard field, in records, rows and replies.",
+  "tag": "fix"
+}

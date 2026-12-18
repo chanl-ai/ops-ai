@@ -147,8 +147,17 @@ _LABEL = r"(?:ssn|account|acct|card|tax(?:payer)?)(?:[\s_]+(?:id|number|no\.?|#)
 _LABELLED = re.compile(r"(?i)\b(" + _LABEL + r")(\s*(?:[:#|]|->|=>|→)?\s*)([A-Za-z]{0,12}-?\d[\w-]*)")
 
 
+# A CRM custom field's name: Salesforce ends it in __c (a person account's field in __pc, a relation in __r) and starts
+# a package's field with its namespace (up to 15 letters and digits). Neither part is a word of the name: read as words,
+# the suffix "c" follows the identifier word and the name no longer says it holds one, so Tax_ID__c showed in full.
+_CRM_NAME = re.compile(r"(?:[A-Za-z][A-Za-z0-9]{0,14}__)?([A-Za-z]\w*?)__(?:c|pc|r)")
+
+
 def _words(name: str) -> list[str]:
     """The words of a field name, a lower case word with no break read by the words it is made of ("accountid")."""
+    crm = _CRM_NAME.fullmatch(name)
+    if crm is not None:
+        name = crm.group(1)
     words: list[str] = []
     for word in (w.lower() for w in _name_words(name)):
         parts: list[str] = []
