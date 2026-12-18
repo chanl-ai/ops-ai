@@ -23,7 +23,7 @@ from typing import Annotated, Literal
 from pydantic import StringConstraints
 
 from ops_service_kit.errors import Conflict, NotFound
-from ops_service_kit.http import In, Out
+from ops_service_kit.http import In, Json, Out
 from ops_service_kit.ids import new_id, now_iso
 
 from .risk import Level, RiskProjectHub
@@ -106,10 +106,10 @@ class RiskEvidence(Out):
     requested_by: str
     counts: EvidenceCounts
     project: RiskProjectHub
-    documents: list[dict[str, object]] | None
+    documents: list[Json] | None
     documents_notice: str | None
     assessment: RiskAssessment | None
-    audit_entries: list[dict[str, object]]
+    audit_entries: list[Json]
 
 
 class RiskLevelOut(Out):

@@ -3755,6 +3755,7 @@ export interface components {
             /** Team */
             team?: string | null;
         };
+        JsonValue: unknown;
         /**
          * Jwk
          * @description A public key as RFC 7517 names its fields, so they stay snake-free and unaliased.
@@ -4565,12 +4566,12 @@ export interface components {
             assessment: components["schemas"]["RiskAssessment"] | null;
             /** Auditentries */
             auditEntries: {
-                [key: string]: unknown;
+                [key: string]: components["schemas"]["JsonValue"];
             }[];
             counts: components["schemas"]["EvidenceCounts"];
             /** Documents */
             documents: {
-                [key: string]: unknown;
+                [key: string]: components["schemas"]["JsonValue"];
             }[] | null;
             /** Documentsnotice */
             documentsNotice: string | null;

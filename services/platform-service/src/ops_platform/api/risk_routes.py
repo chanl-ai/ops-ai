@@ -15,7 +15,7 @@ transaction is open. Creating the corpus also needs `team.manage` in the acting 
 """
 
 from collections.abc import Awaitable, Callable
-from typing import Annotated, Any, Literal, cast
+from typing import Annotated, Any, Literal
 
 from fastapi import Depends, FastAPI, Header, Path, Query, Request
 from fastapi.responses import JSONResponse, Response
@@ -493,8 +493,12 @@ def install_risk_routes(
         dependencies=[key, Depends(area_flag)],
     )
     async def project_evidence(  # pyright: ignore[reportUnusedFunction]
-        request: Request, actor: Annotated[Actor, Depends(acting)], source: Source, project_id: RecordId
-    ) -> JSONResponse:
+        request: Request,
+        response: Response,
+        actor: Annotated[Actor, Depends(acting)],
+        source: Source,
+        project_id: RecordId,
+    ) -> RiskEvidence:
         """One project's evidence as a JSON file to keep: the project as its hub shows it, its documents as Knowledge
         lists them to the caller, its newest assessment and the team's audit entries about it. Needs the risk area
         and audit view, the same as the Audit page (403 `admin_required`). 409 `sample_source` on an install that
@@ -528,19 +532,17 @@ def install_risk_routes(
             documents, notice = read.rows, EVIDENCE_NOTICES.get(read.outcome)
         at = now_iso()
         counts = EvidenceCounts(audit_entries=len(entries), documents=None if documents is None else len(documents))
-        # The file passes Knowledge's and the audit log's rows on as they are; the model types them as plain objects.
         made = RiskEvidence(
-            generated_at=at, requested_by=actor.user_id, counts=counts, project=hub,
-            documents=None if documents is None else cast("list[dict[str, object]]", documents),
-            documents_notice=notice, assessment=latest, audit_entries=cast("list[dict[str, object]]", entries),
+            generated_at=at, requested_by=actor.user_id, counts=counts, project=hub, documents=documents,
+            documents_notice=notice, assessment=latest, audit_entries=entries,
         )  # fmt: skip
         detail: dict[str, JsonValue] = {
             "name": hub.project.name, "rows": len(entries), "documents": counts.documents, "format": "json",
         }  # fmt: skip
         async with isolation.request_transaction():
             await audit.record_about(actor, "risk_project.evidence_exported", "risk_project", project_id, detail)
-        disposition = f'attachment; filename="{project_id}-evidence-{at[:10]}.json"'
-        return JSONResponse(made.model_dump(by_alias=True, mode="json"), headers={"Content-Disposition": disposition})
+        response.headers["Content-Disposition"] = f'attachment; filename="{project_id}-evidence-{at[:10]}.json"'
+        return made
 
     @app.get(
         "/v1/risk/assessments/{assessment_id}/draft",

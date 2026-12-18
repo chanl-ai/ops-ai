@@ -3909,6 +3909,7 @@
         "title": "JitSettings",
         "type": "object"
       },
+      "JsonValue": {},
       "Jwk": {
         "additionalProperties": false,
         "description": "A public key as RFC 7517 names its fields, so they stay snake-free and unaliased.",
@@ -6389,7 +6390,9 @@
           },
           "auditEntries": {
             "items": {
-              "additionalProperties": true,
+              "additionalProperties": {
+                "$ref": "#/components/schemas/JsonValue"
+              },
               "type": "object"
             },
             "title": "Auditentries",
@@ -6402,7 +6405,9 @@
             "anyOf": [
               {
                 "items": {
-                  "additionalProperties": true,
+                  "additionalProperties": {
+                    "$ref": "#/components/schemas/JsonValue"
+                  },
                   "type": "object"
                 },
                 "type": "array"

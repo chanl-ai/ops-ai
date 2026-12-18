@@ -398,6 +398,9 @@ class JitSettings(TypedDict, closed=True):
     team: NotRequired[str | None]
 
 
+JsonValue: TypeAlias = Any
+
+
 class Jwk(TypedDict, closed=True):
     alg: str
     crv: str
@@ -1739,9 +1742,9 @@ class PermissionsOut(TypedDict, closed=True):
 
 class RiskEvidence(TypedDict, closed=True):
     assessment: RiskAssessment | None
-    auditEntries: list[dict[str, Any]]
+    auditEntries: list[dict[str, JsonValue]]
     counts: EvidenceCounts
-    documents: list[dict[str, Any]] | None
+    documents: list[dict[str, JsonValue]] | None
     documentsNotice: str | None
     generatedAt: str
     project: RiskProjectHub
