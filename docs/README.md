@@ -41,9 +41,11 @@ Each page opens with the problem it solves and says what is built. Images sit be
 | `design/tools/mcp-server.md` | Serving governed tools over MCP per team and environment through the gateway: OAuth, held writes, masking, rate limits, console wireframes |
 | `design/human-tasks/task-page.md` | The Human Task page: one question per task, the full page with a footer row, task types as versioned records, wireframes |
 | `design/cases/case-page.md` | One generic case layout configured per workflow, shown for a tax order, a complaint and a KYC review, and the case read it needs |
+| `design/cases/record-numbers-and-masking.md` | Keeping a record's own number readable and personal numbers hidden: what develop does today, the gaps, a team's record words, the console wording of a hidden value, and the failing-first tests |
 | `design/chat/embedded-chat-screens.md` | The embedded chat on an intranet page, state by state: closed, open, phone, approval, answer widget, streaming, signed out, session ended |
 | `design/data/sql-server.md` | Running on SQL Server and Azure SQL beside PostgreSQL: the coupling inventory, the mapping, tenant isolation, migrations, proof and phases |
 | `design/data/database-packages.md` | Database code only in each service's store package: the layout, the import contracts, and what not to do |
+| `design/identity/sign-in-token-renewal.md` | Renewing a sign-in token that is about to lapse before a request leaves, one renewal shared by every request and tab, and telling a refused session from an unreachable service |
 | `design/research/agent-run-api.md` | Prior art: how agent platforms build chat over a run API and run agents without chat |
 | `design/research/node-sdk-and-forms.md` | Prior art: how workflow tools define nodes, settings forms, credentials, triggers and versions; a recommended Node SDK contract |
 | `design/research/forge-workflow-study.md` | A study of an open-source workflow engine on LangGraph, concern by concern |
