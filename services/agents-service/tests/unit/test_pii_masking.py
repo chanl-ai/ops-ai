@@ -450,6 +450,7 @@ def test_a_bank_number_in_a_crm_account_field_stays_masked(key: str, value: str)
         ("Account_Number__c", "[account]"),
         ("AccountNumber__c", "[account]"),
         ("IBAN__c", "[account]"),
+        ("Bank_Account__c", "[account]"),
         ("Tax_ID__c", "[tax ID]"),
         ("SSN__c", "[SSN]"),
     ],

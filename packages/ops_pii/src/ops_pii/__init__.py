@@ -249,10 +249,10 @@ def _is_salesforce_id(value: str) -> bool:
     return len(value) == 15 or value[15:] == check
 
 
-# A CRM field named for a number (Account_Number__c, IBAN__c, Tax_ID__c) holds that number even when it has the shape
-# of a record id, so only other CRM fields keep a record id.
+# A CRM field named for a number (Account_Number__c, Bank_Account__c, IBAN__c, Tax_ID__c) holds that number even when
+# it has the shape of a record id, so only other CRM fields keep a record id.
 _NAMES_A_NUMBER = frozenset(
-    {"number", "num", "no", "nr", "iban", "tax", "taxpayer", "ein", "tin", "ssn", "social", "routing", "card"}
+    {"number", "num", "no", "nr", "iban", "bank", "tax", "taxpayer", "ein", "tin", "ssn", "social", "routing", "card"}
 )
 
 
