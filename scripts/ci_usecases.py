@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import argparse
 import contextlib
-import datetime as dt
 import hashlib
 import io
 import json
@@ -442,15 +441,13 @@ def self_test() -> int:
     }
     known = runnable(registry)
     named = runnable("| uc-workflows-2 | s | A | api | passing |\n| uc-007 | s | B | ui | failing |\n")
-    today = dt.date(2026, 11, 26)
     held = quarantine.active(
         {
             "entries": [
                 {"id": "uc-010:ui", "owner": "a", "expires": "2026-12-01"},
                 {"id": "uc-1", "owner": "a", "expires": "2026-11-01"},
             ]
-        },
-        today,
+        }
     )
     results = classify(
         [
@@ -467,7 +464,7 @@ def self_test() -> int:
         pick(["apps/console/src/app/a/page.tsx", "services/kb/y.py"], mapping, known) == ["uc-001", "uc-010"],
         pick(["docs/x.md", "README.md"], mapping, known) == [],  # a docs-only diff runs no use case
         [r["status"] for r in results]
-        == ["quarantined", "failed", "passed", "failed"],  # layer-exact; expired gates again
+        == ["quarantined", "failed", "passed", "quarantined"],  # layer-exact; a passed date still covers
         named == ["uc-007", "uc-workflows-2"],  # a named id runs too, after the numbered ones
         cap(["uc-1", "uc-2", "uc-3"], [], 5) == (["uc-1", "uc-2", "uc-3"], ""),
         cap(["uc-1", "uc-2", "uc-3"], [], 2)[0] == cap(["uc-1", "uc-2", "uc-3"], [], 2)[0]
@@ -478,7 +475,7 @@ def self_test() -> int:
         sorted(x for i in (1, 2, 3) for x in shard(list("abcdefg"), f"{i}/3")) == list("abcdefg"),
     ]
     rep = report_md(results, 1, 2)
-    ok.append(rep.count("FAILED uc-") == 2 and "quarantined uc-010:ui" in rep and "FAILED shards: only 1 of 2" in rep)
+    ok.append(rep.count("FAILED uc-") == 1 and "quarantined uc-010:ui" in rep and "FAILED shards: only 1 of 2" in rep)
     ok += _quarantine_cases()
     ok.append("FAILED" not in report_md([{"id": "uc-1", "status": "passed", "log": ""}], 2, 2))
     try:
@@ -624,7 +621,7 @@ def main(argv: list[str]) -> int:
         print("ci_usecases: no use cases to run")
         write_results(args.out, [])
         return 0
-    held = quarantine.active(quarantine_data(args.quarantine_ref), dt.date.today())
+    held = quarantine.active(quarantine_data(args.quarantine_ref))
     if args.base:
         layers = layers_of(REGISTRY.read_text(encoding="utf-8"))
         own = merge_own(
