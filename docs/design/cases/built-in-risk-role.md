@@ -4,7 +4,7 @@ Status: proposed design, second version (2026-12-18). It replaces the first draf
 
 ## The problem
 
-A bank's second line (the risk function that checks what the business builds) needs to read every team's AI projects, record its own assessment of each, accept or reject what its review queue holds, and take the evidence away. Today only an Admin holds `access.manage`, the cell every risk route asks for. An Admin can also change the agents, workflows, members and roles being assessed, and a risk officer who can change what they assess is not independent.
+A bank's second line (the risk function that checks what the business builds) needs to read every team's AI projects, record its own assessment of each, read the audit log and take the evidence away. Today only an Admin holds `access.manage`, the cell every risk route asks for. An Admin can also change the agents, workflows, members and roles being assessed, and a risk officer who can change what they assess is not independent.
 
 ## Today
 
@@ -29,19 +29,23 @@ A bank's second line (the risk function that checks what the business builds) ne
 | 2026-12-18 | A risk officer acts in other teams through the team switcher; isolation per request holds. Company sign-in groups may grant Risk across every team |
 | 2026-12-18 | The Risk user holds no `reviews.decide`: with it a risk officer could approve paused workflow runs and Security reviews, which changes what it assesses. A risk review is decided with `risk.decide` |
 | 2026-12-18 | Whether a person may pick any team is decided by holding `risk.view` in every team, not by the role's name |
+| 2026-12-18 | Someone given Risk keeps it even when another rule in the same team gives a Viewer membership; the risk cells add to what the person already holds |
+| 2026-12-18 | `risk.decide` ships in the role with no route behind it. Accepting a risk review (a risk kind in the Reviews queue and the console Reviews page) is its own piece of work |
 
 ## The role
 
-Risk user (`risk_user`): reads every project in the team and its evidence, asks questions, records assessments and accepts or rejects the risk reviews its queue holds. It holds no member reads: it sees the AI Risk section and what that section needs.
+Risk user (`risk_user`): reads every project in the team and its evidence, asks questions and records assessments. It holds no member reads: it sees the AI Risk section and what that section needs.
 
 | Area | Cells | Why |
 |---|---|---|
 | risk | view, run, edit, decide | The four decided cells |
-| reviews | view | The queue the risk reviews arrive in. A risk review is accepted with `risk.decide`; the role holds no `reviews.decide`, so it cannot approve a paused workflow run or a Security review, which would change what it assesses (decided 2026-12-18) |
+| reviews | view | The queue. The role holds no `reviews.decide`, so it cannot approve a paused workflow run or a Security review, which would change what it assesses (decided 2026-12-18). `risk.decide` is held for the risk review kind, which has no route yet |
 | knowledge | view, create, edit | A project's knowledge base is made and read as the person; an Ask needs `knowledge.view` |
 | audit | view | Evidence is gated on the area plus `audit.view` |
 
-Admin holds every cell, as for every area. The role holds no create, edit, publish, delete, run, decide or manage cell on agents, workflows, skills, tools, members, access or settings, and no cell from `_MEMBER` (files, documents, chat, cases). The role is fixed: editing its cells in place is refused, and a team copies it to change them. A person gets the role as their membership role in a team (stored value `risk_user`, added to `MEMBER_ROLE_TO_BUILTIN`, the invite roles and the rank list, lowest), so that membership carries no member reads. A sign-in group may give it in one team or in every team; it holds no privileged cell, so a group assignment is accepted.
+Admin holds every cell, as for every area. The role holds no create, edit, publish, delete, run, decide or manage cell on agents, workflows, skills, tools, members, access or settings, and no cell from `_MEMBER` (files, documents, chat, cases). The role is fixed: editing its cells in place is refused, and a team copies it to change them. A person gets the role in one of two ways. As a membership role in a team (stored value `risk_user`, added to `MEMBER_ROLE_TO_BUILTIN` and the invite roles), that membership carries no member reads. As an assignment, to the person or to a group, in one team or in every team; it holds no privileged cell, so a group assignment is accepted.
+
+Sign-in group rules pick the highest membership role any matching rule gives in a team (`store/signin.py:1095`, `SIGNIN_ROLES`). `risk_user` stays out of that ranking: a rule that gives it applies the Risk user as an assignment in that team, beside the membership the other rules give, and the membership is `risk_user` only when no other rule matches. So a person whose groups give both Viewer and Risk holds Viewer and keeps Risk.
 
 ## Acting in other teams
 
@@ -65,7 +69,6 @@ The twelve routes on `develop` and the eight pull request #650 adds (delete, inv
 | `GET /v1/risk/projects/{id}/evidence` | `risk.view` and `audit.view` (the area plus `audit.require_view` today) |
 | `POST /v1/risk/projects/{id}/answers`, `POST /v1/risk/answers` | `risk.run`, plus `knowledge.view` as today |
 | `POST /v1/risk/projects` (needs `knowledge.create` too), `POST /v1/risk/projects/{id}/assessments` | `risk.edit` |
-| Accepting a risk review | `risk.decide`; any other kind keeps `reviews.decide`, which the Risk user does not hold |
 | `DELETE /v1/risk/projects/{id}`, `POST /v1/risk/business-lines`, `POST /v1/risk/corpus`, `PUT /v1/risk/projects/{id}/risk-level` | `team.manage`, unchanged |
 
 A project is addressed in the acting team: a project of another team answers 404, as today.
@@ -80,7 +83,7 @@ One migration, on PostgreSQL and SQL Server (`deploy/database/golden/mssql` is r
 
 ## Console
 
-The AI Risk row and the area's pages show for a person holding `risk.view` (`apps/console/src/lib/nav.ts:132-133`, `RiskAreaGate`), and so do the inventory pages from pull request #650. A person without `risk.edit`, `risk.decide` or `team.manage` sees no create, assess, accept, delete or set-level button. A Risk-only person sees the Risk-only shell drawn in the reviewed mock and no Build or Data rows.
+The AI Risk row and the area's pages show for a person holding `risk.view` (`apps/console/src/lib/nav.ts:132-133`, `RiskAreaGate`), and so do the inventory pages from pull request #650. A person without `risk.edit` or `team.manage` sees no create, assess, delete or set-level button. A Risk-only person sees the Risk-only shell drawn in the reviewed mock and no Build or Data rows.
 
 ## Proposed behaviour
 
@@ -93,8 +96,9 @@ The AI Risk row and the area's pages show for a person holding `risk.view` (`app
 7. Editing the Risk user's cells in place is refused; a copy saves.
 8. A custom role that held `access.manage` still opens the area after the migration; Admin holds every risk cell.
 9. A copy of the Risk user with another name, given in every team, picks any team; a copy without `risk.view` does not.
-10. The Risk user cannot approve a paused workflow run or a Security review (403); it accepts a risk review.
+10. The Risk user cannot approve a paused workflow run or a Security review (403).
 11. Across every built-in role, the migration changes nothing except Admin gaining the risk cells and the Risk user being added.
+12. A person whose sign-in groups give both a Viewer rule and a Risk rule in one team holds Viewer and keeps Risk.
 
 ## Tests, by failure mode
 
@@ -113,12 +117,15 @@ Each is seen red once before the build, and committed alone first.
 | F9 | The whole path through real services | A Risk-only person signs in, switches to B, opens the portfolio and a hub, submits an assessment, downloads evidence, sees no create, delete or set-level button, at 1440 and 390 (ui, a new use case beside uc-1001 and uc-1003) | Nav back to `access.manage` |
 | F10 | The migration changes a role it should not | For each built-in role (Admin, Builder, Reviewer, Viewer, Chat user, Security admin, Owner), compare its grid and `GET /v1/me/permissions` for a person holding it before and after the migration: only Admin gains the risk cells; the Risk user is new, holds exactly the cells in the table above and no `reviews.decide` (api, on PostgreSQL and SQL Server) | Give Builder `risk.view` in the migration |
 
-Ten tests, inside the budget of ten for a medium change that touches the catalogue, a migration on two databases, twenty routes, the token and the console.
+| F11 | A Viewer sign-in rule hides Risk | Two group rules in one team, Viewer and Risk, for one person: membership `viewer` and a Risk assignment in that team; the risk cells answer 200 (api) | Put `risk_user` into the sign-in rank list |
+
+Eleven tests, one over the budget of ten for a medium change. F11 is a separate failure from F1 to F10: it is about which rule wins when two apply, which no other test reaches. The change touches the catalogue, a migration on two databases, twenty routes, the token and the console.
 
 ## Not in this card
 
 | What | Why not |
 |---|---|
+| Accepting a risk review: a risk kind in the Reviews queue and the console Reviews page, decided with `risk.decide` | The cell ships in the role now with no route behind it, so a copy of the role can hold it; the kind, its route and the page are their own piece of work |
 | One list of every team's projects | Needs a named `isolation.tenant_wide` reason (`ops_store` `isolation.py:222`), an exceptions register row, SQL Server, and a choice between every-team only and a union of teams. A risk officer works team by team meanwhile |
 | An every-team grant of a role that does not hold `risk.view` letting a person pick any team | A separate decision; only a role holding `risk.view` in every team changes here |
 | A hand-set level by the Risk user | Stays with `team.manage` |
