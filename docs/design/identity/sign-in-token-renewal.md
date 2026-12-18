@@ -1,6 +1,7 @@
 # Renewing the sign-in token before a request leaves
 
-Status: proposed design for review. Nothing on this page is built until its change merges. An earlier unmerged attempt
+Status: proposed design for review, revised 2026-12-18 after the first review (decisions 8, 9 and 15, and the
+`receivedAt` rule). Nothing on this page is built until its change merges. An earlier unmerged attempt
 exists; the section "The earlier attempt" judges it.
 
 The console keeps a person signed in with a short-lived token that it renews in the background. When a tab sleeps, the
@@ -17,7 +18,7 @@ session is over" apart from "the sign-in service cannot be reached", and never s
 |---|---|
 | Problem | Renewal is a timer set 60 seconds before expiry. Background tabs and a sleeping laptop run it late, so a call can leave with a lapsed token. Renewal has two outcomes, signed in or signed out, so a service that cannot answer is read as "signed out" (see "Today's behaviour") |
 | Journey | A person leaves a review open, returns after a meeting and clicks Approve. Today the click usually works after a hidden refusal and one resend. When the sign-in service is restarting, the resend fails too, and the person lands on the sign-in page or sees "Your session has ended" while still signed in. After this change the click waits for one renewal and goes out once. When the service cannot be reached the person sees the existing "can't reach its services" notice with Try again, and keeps their place |
-| Thinnest solution | The one request function asks the renewal owner before sending. The owner renews once for everyone waiting and answers fresh, over or unavailable. A lapsed token with no renewal available is not sent. A refusal clears stored tokens only when the store still holds the token that was refused |
+| Thinnest solution | The one request function asks the renewal owner before sending. The owner renews once for everyone waiting and answers fresh, over or unavailable. A lapsed token with no renewal available is not sent. A refusal ends the session in every tab, since the service has already revoked it. A renewal that hits its time limit is aborted and writes nothing |
 | Out of scope | Pre-send renewal in the Python and TypeScript SDKs and the command line, a server field that gives the token's lifetime and the grace, the embedded widget's session, a screen setting for renewal timing. The wishlist sizes each |
 | Owner decisions | Three, below. Every other choice is decided in "Decisions" |
 
@@ -52,7 +53,7 @@ other files, or the only file of that name in the repository:
 | R6 | That second 401 reaches the caller as an `ApiError` with status 401, which the shell reads as `signed_out`. A 401 on the teams read sends a signed-in person to the sign-in page. The sign-in layout sends a signed-in person straight back, so the page flickers between the two until a renewal succeeds | `apps/console/src/lib/api/http.ts:72-76`; `apps/console/src/lib/session-gate.ts:19-26`; `apps/console/src/app/_shell/app-shell.tsx:84-86,110`; `apps/console/src/app/(auth)/layout.tsx:18-21` | read |
 | R7 | A page load with the token lapsed and the sign-in service unreachable: `getSession` refreshes, gets the stale session back, and `isExpired` (compares the token's expiry with now) maps it to status `expired`. The shell shows the full-page "Your session has ended", whose button ends the valid session. The saved query cache is wiped on the same status | `platform.ts:232-251` (`:235`); `apps/console/src/lib/auth/provider.ts:137`; `apps/console/src/hooks/auth-queries.ts:24`; `app-shell.tsx:115`, `:258-282`; `apps/console/src/app/providers.tsx:29` | read |
 | R8 | The same page load, when the refresh failed with a non-401 and the once-per-load session check then reaches the service: the check sends the lapsed token, the service answers 401, and the console reads "signed out elsewhere" and clears shared storage, so every tab is signed out and the refresh token was never refused | `platform.ts:237-249` (`:243-245`) | read |
-| R9 | A refusal clears shared storage unconditionally, which signs out every tab, including a tab that already holds newer tokens from a renewal that succeeded | `platform.ts:175-179` (`write(null)`), `:125-133` | read |
+| R9 | A refusal clears shared storage unconditionally, which signs out every tab, including a tab that holds newer tokens from a renewal that succeeded. On the service's rule this is correct: a refused token revokes the whole session, so those newer tokens are already dead | `platform.ts:175-179` (`write(null)`), `:125-133`; `identity.py:359-373` | read |
 | R10 | Direct uploads read the token once and never renew or retry | `apps/console/src/lib/api/files-service-http.ts:25` (`identityHeaders()`) | read |
 | R11 | The adopt check that lets a second tab take the first tab's new tokens requires more than 60 seconds left. A token lifetime of 60 seconds or less (allowed, and used by the use cases) never passes it, so every tab renews | `platform.ts:168`; `settings.py:627`; `docs/usecases/platform-service/scripts/test-uc-021-api.py:17` | read |
 | R12 | The refresh request has no time limit. A request that never answers holds the shared renewal, and the cross-tab lock, open for every caller | `platform.ts:145-156` (`call`), `:187-199` | read |
@@ -109,10 +110,10 @@ Sizes: S under a day, M one to three days, L more. Impact is the effect on the p
 | W1 | Ask the owner before sending; wait for one shared renewal when the token is in its lead window or lapsed | console | S | High | Yes |
 | W2 | Three outcomes (fresh, over, unavailable) instead of two; a lapsed token with no renewal is not sent | console | M | High | Yes |
 | W3 | Page load with the service unreachable keeps the session and shows the "can't reach" state; the once-per-load check never sends a lapsed token | console | S | High | Yes |
-| W4 | A refusal clears storage only if it still holds the refused token; otherwise adopt what is there | console | S | High | Yes |
+| W4 | A refusal ends the session in every tab with no adoption; a reply is written to storage only while it still holds the refresh token the request carried | console | S | High | Yes |
 | W5 | Lead derived from the token lifetime so lifetimes of 10 s and more work, and the adopt check uses it | console | S | Medium | Yes |
 | W6 | One retry clock with doubling gaps replaces the 15-second timer | console | S | Medium | Yes |
-| W7 | A wait limit for callers and a request limit for the refresh, so a stuck request cannot hang every call or hold the lock | console | S | High | Yes |
+| W7 | A wait limit for callers and a request limit for the refresh, so a stuck request cannot hang every call or hold the lock. At the request limit the request is aborted and never writes storage | console | S | High | Yes |
 | W8 | Lease with jitter where the Web Locks API is missing | console | S | Medium | Yes |
 | W9 | Uploads send a fresh token | console | S | Medium | Yes |
 | W10 | Skew guard: a lifetime that reads under 10 s is not trusted (no timer, no pre-send renewal, the 401 backstop only), which bounds renewals at one per 8 s when the browser clock runs ahead | console | S | Low | Yes |
@@ -133,16 +134,17 @@ Owner decisions are 1 to 3 in the pitch. The rest are decided here.
 | 2 | Where pre-send renewal sits | The one request function; each client file; a service worker | The one request function: every browser call to a service passes it, bar the upload header read, which moves onto it |
 | 3 | How many outcomes | Two (today); three; a status code per cause | Three: fresh, over, unavailable. Two outcomes cause R5 to R8 |
 | 4 | A lapsed token with no renewal | Send and let the 401 decide (today); hold the call until renewed; fail unsent | Fail unsent as unreachable. Holding every call open piles them up with the same result; sending produces the bounce |
-| 5 | Retry clock | A fixed 15 s timer plus a hold; doubling gaps from 1 s; none | Doubling gaps, 1 s to 15 s, one clock. The first gap is short so a lost reply is retried inside the service's grace |
+| 5 | Retry clock | A fixed 15 s timer plus a hold; doubling gaps from 1 s; none | Doubling gaps, 1 s to 15 s, one clock. A lost reply is not recovered (decision 15) |
 | 6 | After a 401 on a token judged fresh | Drop the backstop; keep renew once and resend once | Keep. It covers a slow browser clock and `permissions_changed`, and it is today's behaviour |
 | 7 | Cross-tab without Web Locks | Do nothing; a lease with jitter; BroadcastChannel leader election | Lease with jitter. Election needs a liveness protocol, more code than the benefit |
-| 8 | Refusal handling | Clear always (today); clear only if storage still holds the refused token | Compare before clear |
-| 9 | Refresh request limits | No limit; abort at once; a wait cap for callers and a longer request cap | The two caps. Aborting early risks a second request while the first can still arrive and rotate |
+| 8 | Refusal handling | Clear always, in every tab (today); clear only if storage still holds the refused token, else adopt | Decided 2026-12-18: clear always, in every tab, with no adoption. The service revokes the whole session on a refused token (`identity.py:359-373`), so another tab's newer token is already dead and adopting it only draws a second 401 |
+| 9 | Refresh request limits | No limit; abort at once; a wait cap for callers and a longer request cap | Decided 2026-12-18: the two caps. At the request limit the request is aborted, and a reply that arrives after that is never written to storage |
 | 10 | Page load with the service unreachable | Treat as expired (today); sign out; a new status; a flag on the session | A flag on the session (`renewal: unavailable`) and no new status. The session stays `signed_in`, the first read fails as unreachable, and `ServicesUnavailable` already handles that |
 | 11 | Lead | A fixed 60 s; a fraction of the lifetime; a setting | The lesser of 60 s and a fifth of the lifetime, for lifetimes of 10 s and more; below that no pre-send renewal; no setting (owner decision 2) |
 | 12 | Clock skew | Ignore; measure from a response header; add `expiresIn` to the reply; distrust a lifetime that reads implausibly short | Distrust a lifetime under 10 s (B14), so a browser clock ahead by most of a token's life cannot make renewals frequent: the shortest trusted lifetime renews at most once per 8 s, and a larger skew drops to the 401 backstop. A clock behind the server's lets a token look fresh after it lapsed, and the backstop renews and resends once. Add `expiresIn` later (W12), which removes the guess. A response `Date` header is not readable across origins without server configuration |
 | 13 | Streams that outlive the token | Renew mid-stream; check at connect only | Connect only, until a test shows a service cutting a stream (**unverified**) |
 | 14 | Ended-session copy | Name the cause; one cause-free sentence | Cause-free |
+| 15 | A renewal whose reply is lost after the service rotated | Size the retry to land inside the grace; accept that the session may end | Decided 2026-12-18: accept. If the reply is lost, including inside the 16 s the request limit and first gap take, the session may end and the person signs in again. W12 (the grace in the sign-in reply) stays for later |
 
 ## The earlier attempt
 
@@ -158,7 +160,7 @@ tests. Judged, not copied.
 | A 15-second hold after a non-refusal failure, next to the existing 15-second retry timer | Change | Two clocks for one fact, and a lapsed token during the hold still goes out. One retry clock replaces both |
 | A 60-second lead and a 15-second hold hard-coded | Change | The lead follows the token lifetime so lifetimes of 10 seconds and more work (R11) |
 | No time limit on the refresh request, now awaited by every call | Change | The earlier build adds a wait to every call without bounding it; W7 bounds it |
-| No adopt-on-stale and no compare-before-clear | Change | R9 stays; W4 |
+| No guard on writing a renewal reply | Change | W4, W7 |
 | No fallback without Web Locks | Change | R13; W8 |
 | Page load with the service down | Change | R7 and R8 stay; W3 |
 | Four tests through the real provider and request layer, with timers stopped and a fake network | Keep the approach | The right seam. They cover a lapsed token, concurrent calls, a role-change 401 with no loop and an unreachable service. They omit a second tab, a refusal with newer tokens in storage, page load, uploads, short lifetimes and a hung request |
@@ -181,7 +183,7 @@ and the grace, which are the settings, and a second knob would let an install se
 | Renewal lead | The lesser of 60 s and a fifth of the token lifetime, for lifetimes of 10 s and more | Not a setting: it follows the token lifetime row | This page; no screen line |
 | Shortest lifetime pre-send renewal trusts | 10 s. A token whose lifetime reads shorter than this is sent as is, with no timer, and the 401 backstop renews it | Not a setting: a fixed part of the console | This page; no screen line |
 | Wait limit for a call | 8 s | Not a setting: fixed in the console | This page; no screen line |
-| Request limit for a refresh | 15 s. The request limit plus the first retry gap (1 s) stays inside the default grace (30 s), so a lost reply is retried in time. An install that sets the grace below 16 s loses that recovery until W12 lets the console read the grace | Not a setting: fixed in the console | This page; no screen line |
+| Request limit for a refresh | 15 s. A request still open at the limit is aborted and its reply is never stored. A lost reply is not recovered (decision 15) | Not a setting: fixed in the console | This page; no screen line |
 | Retry gaps | 1 s, doubling to 15 s | Not a setting: fixed in the console | This page; no screen line |
 | Lease length (no Web Locks) | 15 s, the request limit | Not a setting: fixed in the console | This page; no screen line |
 
@@ -196,7 +198,7 @@ under `settings.manage`; recommended no.
 | Service | none | The rotation rule, grace and routes are unchanged |
 | OpenAPI and SDKs | none now; W12 later touches `services/platform-service/openapi.json`, `sdk/typescript/src/transport.ts`, `sdk/python/src/ops_ai/_transport.py` | None in this change |
 | Console, request layer | `apps/console/src/lib/api/request-identity.ts`, `apps/console/src/lib/api/index.ts:240`, `apps/console/src/lib/api/files-service-http.ts:25`, `apps/console/src/lib/api/unreachable.ts` | Ask the owner first; three outcomes; async header reader; the unreachable test accepts `RenewalUnavailableError` by name |
-| Console, sign-in | `apps/console/src/lib/auth/providers/platform.ts`, `apps/console/src/lib/auth/provider.ts` (`Session`, `isExpired`) | Lead, retry clock, compare-before-clear, limits, lease, `receivedAt`, the load-time check, the `renewal` flag |
+| Console, sign-in | `apps/console/src/lib/auth/providers/platform.ts`, `apps/console/src/lib/auth/provider.ts` (`Session`, `isExpired`) | Lead, retry clock, the guarded reply write, limits with abort, lease, `receivedAt`, the load-time check, the `renewal` flag |
 | Console, shell | `apps/console/src/app/_shell/app-shell.tsx:227-282` | Copy of the two ended-session states only; the unreachable state is reused as is |
 | Console tests | `apps/console/src/lib/auth/providers/platform.test.ts` (one changed, six added), `apps/console/src/lib/api/request-identity.test.ts` (new, three) | See "Acceptance tests" |
 | Use case | The sign-in and sessions job (`docs/usecases/platform-service/sign-in-and-sessions.md`), UI layer | T10 |
@@ -230,7 +232,7 @@ added to the same record, so no second store appears.
 | Field | New | Meaning |
 |---|---|---|
 | `token`, `refreshToken`, `expiresAt`, `principal`, `issuedAt` | No | As today. `issuedAt` is when the session began and is kept across renewals (`platform.ts:174`) |
-| `receivedAt` | Yes | The browser's clock when this token pair arrived. With `expiresAt` (the service's clock) it gives the token's lifetime, so the lead can follow it; the two clocks make the figure approximate (decision 12). A record saved by an older console lacks it; it is then taken as received when the page loaded, and the next renewal stores the field |
+| `receivedAt` | Yes | The browser's clock when this token pair arrived. With `expiresAt` (the service's clock) it gives the token's lifetime, so the lead can follow it; the two clocks make the figure approximate (decision 12). A record saved before this ships lacks it. Decided 2026-12-18: such a record is treated as due, so the first call or the timer renews at once and the renewal stores the field (the load path at `platform.ts:237-246`) |
 In memory only: the shared renewal promise, the retry clock (next attempt time and gap), and the fallback lease
 (`ops-platform-refresh-lease` in shared storage: a tab id and a deadline, no secret).
 
@@ -243,10 +245,9 @@ stateDiagram-v2
   Due --> Renewing: a call or the timer asks
   Lapsed --> Renewing: a call or the timer asks
   Renewing --> Fresh: new tokens stored
-  Renewing --> Fresh: refused, but storage holds newer tokens, adopted
-  Renewing --> Held: no answer, timeout or 5xx
+  Renewing --> Held: no answer, 5xx, or aborted at the request limit (nothing stored)
   Held --> Renewing: gap over and a call or the timer asks
-  Renewing --> Over: 401 and storage holds the token that was sent
+  Renewing --> Over: 401
   Over --> [*]: tokens cleared, every tab signed out
 ```
 
@@ -274,10 +275,10 @@ Each statement is testable. "Lead" is defined in B13.
 | B4 | A request in the lead window starts or joins a renewal; if none is available it goes out with the current token |
 | B5 | A lapsed token with no renewal available fails the request as unreachable, sends nothing and keeps the session. The person is not sent to the sign-in page |
 | B6 | While the retry clock holds, no refresh request is made and callers are told unavailable at once. After the gap, one caller's attempt is shared by the rest |
-| B7 | A refused renewal ends the session once: every waiting call receives the refusal, and stored tokens are cleared only if storage still holds the refresh token that was refused. If storage holds a different one, it is adopted and the call goes on |
+| B7 | A refused renewal ends the session once, in every tab: every waiting call receives the refusal, stored tokens are cleared whatever they hold, and no tab adopts another tab's tokens, because the service has revoked the whole session (`identity.py:359-373`) |
 | B8 | A 401 on a token judged fresh renews once and sends once more, with no loop. If another call renewed meanwhile, the request sends with the newer token and does not renew. This covers a slow clock and a role change (`permissions_changed`) |
 | B9 | Tabs of one browser make one refresh request per rotation. A tab that finds newer tokens in storage with more than its lead left adopts them and spends nothing |
-| B10 | A caller waits at most the wait limit for a renewal and is then told unavailable; the refresh request itself is abandoned at the request limit, and the same refresh token is tried again after the first gap |
+| B10 | A caller waits at most the wait limit for a renewal and is then told unavailable. The refresh request is aborted at the request limit, a reply that arrives after that is never written to storage, and the same refresh token is tried again after the first gap. If the service rotated before the reply was lost, that retry may end the session (decision 15) |
 | B11 | A page load with a lapsed token and no renewal available keeps the session and the saved query cache and shows the "can't reach" state with Try again. The once-per-load session check runs only with a token that passed B1, so it can never clear storage on a lapsed token's 401 |
 | B12 | A direct upload sends a token that passed B1. A stream or reattach (`chat-http.ts:51,105`) is checked at connect only; whether a service cuts a stream when its token lapses mid-stream is **unverified** |
 | B13 | The lead is the lesser of 60 seconds and one fifth of the token's lifetime, where the lifetime is `expiresAt` (the service's clock) minus `receivedAt` (the browser's). Fifteen minutes gives 60 s, 60 seconds gives 12 s, 10 seconds gives 2 s |
@@ -295,7 +296,7 @@ sequence in one browser, on the current rule:
 | 2 | Tab A's request is first: the service stores R1 and keeps P as previous |
 | 3 | Tab B's request arrives within the grace window: the service stores R2 and leaves P as previous. R1 now matches nothing |
 | 4 | Each tab writes the reply it got into shared storage. The one written last wins. If that is R1, the next renewal presents R1 |
-| 5 | On the current rule the service revokes the session. On the pending rule R1 is refused alone, and today's console (R9) would then clear shared storage anyway, signing out every tab |
+| 5 | On the current rule the service revokes the session. On the pending rule R1 is refused alone; the console still ends the session in every tab (B7) |
 
 How the design closes each step:
 
@@ -304,17 +305,14 @@ How the design closes each step:
 | 1 | The cross-tab lock (exists) serialises the tabs. Without the Web Locks API the lease with jitter (W8) does: write the lease, wait 50 ms, read it back, proceed only if it is still this tab's, so the later tab sees the earlier tab's tokens at its re-read |
 | 2 and 3 | Inside the lock or lease, the owner re-reads storage first and adopts newer tokens when more than the lead remains (exists at `platform.ts:166-171`; W5 fixes it for short lifetimes) |
 | 4 | A reply is written only while storage still holds the refresh token the request carried; otherwise storage's tokens stay (W4). With the lock this cannot differ. The lease narrows the window and cannot close it, because browser storage has no atomic compare-and-set. Pages on plain http carry that residual risk, and the service's grace window is the last cover |
-| 5 | A refusal clears storage only if it still holds the refresh token that was refused (B7, W4) |
+| 5 | Not closed by the console. Steps 1 to 4 keep a stale token from being presented; if one is, the session ends in every tab (B7) and the person signs in again |
 
 A reply lost after the service rotated is a different case: the token the page still holds is now the previous one.
-Retrying it within the grace window gets a new pair; retrying it later ends the session. So the first retry after an
-unanswered request comes after one second (the request limit of 15 s plus 1 s is inside the 30 s default; B10, B6). A
-failure that never reached the service leaves the token current, and any later retry is safe. The console cannot tell the
-two apart. An abort cannot recall a request the service already read: a request delayed more than 16 seconds on the
-network and then delivered after the retry has rotated is the remaining case, and the pending rule makes it a refused
-token instead of a revoked session. A service outage longer than the window, after a request that reached the service
-and lost its reply, can still end the session on return. W12 lets the console read the grace and stop retrying a token
-it could no longer spend.
+Decided 2026-12-18: the console does not try to recover it. Its next retry may land inside the grace and renew, or land
+later and end the session, including when the reply is lost inside the 16 s that the request limit and first gap take.
+An aborted request writes nothing (B10), so a late reply cannot overwrite newer tokens. A failure that never reached the
+service leaves the token current, and any later retry is safe. W12 lets the console read the grace and is left for
+later.
 
 If the pending rule lands first, step 3 leaves R1 as the previous token, so R1 still renews within the window, and steps
 4 and 5 are the same for the console. The console's behaviour does not depend on which rule runs.
@@ -403,7 +401,7 @@ serialises renewal across tabs with the Web Locks API. A research pass would set
 | Refresh token storage | Browser local storage, shared by tabs (`platform.ts:47-57`), unchanged. A script that runs in the page can read it; renewal changes none of that |
 | A lapsed token is no longer sent | Fewer 401s in service logs and in the browser console, and none from a renewable session |
 | Stolen refresh token | Rotation with reuse detection stays the control. The console's duty is to make no reuse of its own |
-| Failure the design must not create | A hung or aborted renewal that makes a second request while the first can still arrive (B10) |
+| Failure the design must not create | A renewal aborted at its limit that writes storage when its reply arrives late (B10) |
 
 ## Non-functional
 
@@ -421,8 +419,8 @@ serialises renewal across tabs with the Web Locks API. A research pass would set
 Budget: a medium change, at most 10 new tests. This plan has 10 (nine console, one use case) and changes one existing
 test. Console tests run the real provider and the real request function with a fake network, a fake clock and a fake
 storage, the way the earlier attempt's did; nothing of our own is mocked. T1 to T8 and T10 are written red on the current
-code first and shown failing for the reason in the last column. T9 and the skew half of T3 pass today and guard the
-change; each is proven by removing the part it names.
+code first and shown failing for the reason in the last column. T5, T9 and the skew half of T3 pass today and guard
+the change; each is proven by removing the part it names.
 
 | # | Failure mode | Test | Fails today because |
 |---|---|---|---|
@@ -430,10 +428,10 @@ change; each is proven by removing the part it names.
 | T2 | The sign-in service cannot be reached and the token has lapsed (R5, R6) | A call fails as unreachable, nothing is sent to the service, the session is kept, a second call inside the gap makes no refresh request, and after the gap one attempt succeeds and calls go out | `renew()` returns the stale identity and the lapsed token is sent twice |
 | T3 | A short lifetime renews on every call or never adopts (R11), and a fast browser clock renews in a storm | A 20 s lifetime: no renewal at 15 s left, renewal at 3 s left (the lead is 4 s), and a second tab adopts the first tab's tokens and spends nothing. A token whose lifetime reads 3 s (the browser clock set 17 s ahead): no timer and no refresh request before the real expiry (calls go out with the token as is), then one renewal and one resend when the service answers 401 | The fixed 60 s lead renews at once and the adopt check never passes. The skew half passes today, and is proven by removing the 10 s floor |
 | T4 | Two tabs without Web Locks spend one refresh token twice (R13) | Two providers, no locks, timers fired together: one refresh request, both end on the same tokens | Both send the request, and the fake service, which applies the current rule, ends the session |
-| T5 | A refusal wipes newer tokens (R9) | Storage holds tokens a second tab wrote after this refresh began: the refusal adopts them and signs nobody out. With the refused token still in storage, the refusal clears it | `write(null)` runs unconditionally |
-| T6 | Page load with the service down shows "ended" or wipes the session (R7, R8) | A lapsed token and the refresh failing: `getSession` returns a session that stays `signed_in` with `renewal` unavailable, the saved query cache is kept, and when the service answers the once-per-load check with 401 storage is not cleared | It maps to `expired`, wipes the cache, and clears storage on the check's 401 |
+| T5 | A refusal leaves a tab signed in on a revoked session (B7) | Storage holds tokens a second tab wrote after this refresh began, and the refresh is refused: storage is cleared, both tabs are signed out, and neither sends a further refresh request | Passes today; kept to guard the change, and proven by adding adoption of the newer tokens |
+| T6 | Page load with the service down shows "ended" or wipes the session (R7, R8), or a session saved before this ships keeps a lapsed token | A lapsed token and the refresh failing: `getSession` returns a session that stays `signed_in` with `renewal` unavailable, the saved query cache is kept, and when the service answers the once-per-load check with 401 storage is not cleared. A stored session with no `receivedAt` and time left renews before its first call is sent | It maps to `expired`, wipes the cache, and clears storage on the check's 401; no renewal happens before the first call |
 | T7 | An upload goes out with a lapsed token (R10) | Direct-upload headers carry the new token after a lapse | The sync reader returns the lapsed token |
-| T8 | A refresh that never answers hangs every call (R12) | Callers get unavailable at the wait limit; the request is abandoned at the request limit; the next attempt presents the same refresh token once | No limit exists |
+| T8 | A refresh that never answers hangs every call (R12) | Callers get unavailable at the wait limit; the request is aborted at the request limit; a reply delivered after the abort leaves storage as it was; the next attempt presents the same refresh token once | No limit exists, and a late reply is written |
 | T9 | The 401 backstop loops or double-renews | A token judged fresh answered 401 `permissions_changed`: renew once, send once, no loop. A call that went out before another renewed resends without renewing | Passes today; kept to guard the change, and proven by removing the backstop |
 | T10 | The whole path, in a browser | One use case, UI layer, on the sign-in and sessions job, with the token lifetime set to 20 s through the harness (`docs/usecases/lib/usecase_harness.py:743-757`). Step 1: sign in, move the page clock past expiry, click an action; no 401 appears in the network log, the action succeeds once and the person stays on the page. Step 2: stop the sign-in service, move the clock past expiry, click; the "can't reach" notice shows and the page stays, and after the service returns Try again works with no sign-in. Step 3: a second page on the same session, both past expiry, send one refresh request between them. Run as an admin and as a member, at 1440 and 390 wide | Step 1 shows a 401 and a resend; step 2 sends the person to the sign-in page or shows the ended card. Step 3 passes today and guards the lock and the adopt path |
 
@@ -441,8 +439,8 @@ Existing tests: `platform.test.ts:59` asserts that `renew()` stays truthy after 
 it asserts `unavailable` with the session kept. `platform.test.ts:75` (a second tab adopts) stays as it is.
 
 Proof each test can fail: with the change in place, undo the named part (the pre-send ask for T1, T2 and T7; the retry
-clock for T2; the lead derivation and the 10 s floor for T3; the lease for T4; compare-before-clear for T5; the flag and the check's guard
-for T6; the two limits for T8; the backstop for T9) and watch the test fail for the reason in the last column, then
+clock for T2; the lead derivation and the 10 s floor for T3; the lease for T4; the unconditional clear for T5; the flag, the check's guard
+and the missing-`receivedAt` rule for T6; the two limits and the no-write-after-abort guard for T8; the backstop for T9) and watch the test fail for the reason in the last column, then
 restore. Service tests stay as they are: the rotation rule is unchanged and the sign-in use case (uc-021) keeps proving it.
 
 End-to-end checks that prove phase 1 works:
@@ -460,7 +458,7 @@ End-to-end checks that prove phase 1 works:
 | `IdentitySource` interface | `apps/console/src/lib/api/index.ts:240` is the only caller of `setIdentitySource`; `fetchWithIdentity` is the only user of `renew` | Changed together in one change |
 | `identityHeaders` export | `files-service-http.ts:25` only | Replaced in the same change |
 | `Session` gains `renewal` | `useSession`, `isExpired` and the mock adapter (`apps/console/src/lib/api/mock/auth/index.ts`) | Optional field; missing means `ok` |
-| Stored session gains `receivedAt` | Sessions saved by an older console in local storage | Missing means received when the page loaded; a token with under 10 s left then follows B14 until the next renewal stores the field |
+| Stored session gains `receivedAt` | Sessions saved by an older console in local storage | Missing means due: the page renews on its first call or timer, and that renewal stores the field |
 | `isUnreachable` accepts one more error | Every read retry and the services notice | Intended: the unreachable state is one thing |
 
 ## Open questions
