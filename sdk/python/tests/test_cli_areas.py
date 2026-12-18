@@ -403,7 +403,7 @@ def test_risk_inventory_lists_shows_and_adds_an_ai_system_built_elsewhere(
         "provider": "Northwind Scoring",
         "model": "fraud-v12",
         "version": "v12",
-        "owner": "usr_1",
+        "ownerUserId": "usr_1",
         "usesAi": True,
     }, body
 
