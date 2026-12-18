@@ -487,6 +487,11 @@ await withUiStack(
       await maya.goto(`${consoleUrl}/build/agents/${sectioned.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       await maya.getByTestId('agent-brief').waitFor({ timeout: 120_000 });
       await maya.getByTestId('read-only-notice').waitFor({ timeout: 60_000 }).catch(() => undefined);
+      // A section's group is drawn before its text: read the text only once it is there, or the read races the render.
+      await Promise.all([
+        sectionOf(maya, 'Tone').getByText('Calm and plain.').waitFor({ timeout: 30_000 }).catch(() => undefined),
+        sectionOf(maya, 'Refund wording').getByText('Say refund').waitFor({ timeout: 30_000 }).catch(() => undefined),
+      ]);
       const read = { tone: await sectionOf(maya, 'Tone').innerText({ timeout: 10_000 }).catch(() => ''), own: await sectionOf(maya, 'Refund wording').innerText({ timeout: 10_000 }).catch(() => ''), add: await addSection(maya).count(), remove: await removes(maya).count() };
       check('28 a person who cannot edit reads the sections with no control to add or remove one', /Calm and plain\./.test(read.tone) && /Say refund/.test(read.own) && read.add === 0 && read.remove === 0, read);
       await shootBothWidths(maya, AREA, 'uc-757-agent-sections-member', async () => {
