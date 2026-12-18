@@ -27,7 +27,7 @@ from ops_ai import OpsAI
 from ops_ai.errors import OpsError
 import pytest
 
-ops = OpsAI(profile="builder")
+ops = OpsAI.from_login("builder")
 SHAREPOINT = {"plugin": "opsai.sharepoint", "source": "files"}
 CONFLUENCE = {"plugin": "opsai.confluence", "source": "spaces"}
 ```
@@ -36,7 +36,7 @@ CONFLUENCE = {"plugin": "opsai.confluence", "source": "spaces"}
 import assert from 'node:assert/strict';
 import { OpsAI } from '@chanl-ai/ops-ai';
 
-const ops = new OpsAI({ profile: 'builder' });
+const ops = OpsAI.fromLogin('builder');
 const SHAREPOINT = { plugin: 'opsai.sharepoint', source: 'files' };
 const CONFLUENCE = { plugin: 'opsai.confluence', source: 'spaces' };
 ```

@@ -8,6 +8,26 @@ The Python SDK, the TypeScript SDK and `opsai` carry the product's version numbe
 
 ## Releases
 
+### Version 2.0.0
+
+Not released yet. Upgrade from 1.0.0 or later.
+
+**Highlights**
+
+- Both SDKs use only the credential and address you pass, so a script acts as the key or person you chose and never as one the environment or a saved login happened to hold.
+- `OpsAI.from_login()` in Python and `OpsAI.fromLogin()` in TypeScript read the sign-in `opsai login` saved, by profile name or the current one.
+
+**Breaking changes and required actions**
+
+- SDK callers: `OpsAI()` and `new OpsAI()` raise `MissingCredential`. Pass `api_key=` (`apiKey`) and `base_url=` (`baseUrl`), or use `from_login` (`fromLogin`).
+- SDK callers: no SDK reads `OPS_BASE_URL`, `OPS_API_KEY`, `OPS_TOKEN`, `OPS_TEAM` or `OPS_PROFILE`. Read them in your script and pass them. The `opsai` command line still reads them.
+- SDK callers: the `profile` argument is removed from `OpsAI(...)` and `new OpsAI({...})`. Use `OpsAI.from_login("name")` or `OpsAI.fromLogin('name')`.
+- TypeScript callers: a client that holds a person's token and an API key sends the token and not the key, as the Python client does.
+
+**Upgrade steps**: [Upgrade to 2.0.0](upgrading.md#upgrade-to-200).
+
+**Deprecations**: none. The old forms are removed.
+
 ### Version 1.3.0
 
 2026-12-01. Upgrade from 1.0.0 or later.

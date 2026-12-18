@@ -153,6 +153,15 @@ export class RunFailed extends Error {
   }
 }
 
+/** A client was made with no credential. Nothing is read from OPS_* variables or the saved login unless the caller
+ * asks: pass `apiKey` or `accessToken`, bring a `fetch` that carries the credential, or use `OpsAI.fromLogin()`. */
+export class MissingCredential extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'MissingCredential';
+  }
+}
+
 /** More than one agent has the name, so none is picked. `matches` holds each one (its id and name); pass the id. */
 export class AmbiguousName extends Error {
   constructor(

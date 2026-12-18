@@ -16,6 +16,16 @@ from ops_ai._cli.common import payload
 from ops_ai.cli import main, main_ops
 
 
+def _answering(handler: Any) -> type[OpsAI]:
+    """`OpsAI` as the CLI builds it (constructor, `from_login`, `anonymous`), every call answered by `handler`."""
+
+    class Answering(OpsAI):
+        def _setup(self, config: Any, http: Any) -> None:
+            super()._setup(config, http or httpx.Client(transport=httpx.MockTransport(handler)))
+
+    return Answering
+
+
 def test_an_unknown_area_is_a_usage_error(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as stop:
         main(["nothing"])
@@ -107,10 +117,7 @@ def test_ops_login_keeps_the_session_in_the_profile_and_prints_no_token(
             200, json={"success": True, "data": {"token": "t1", "refreshToken": "r1", "principal": principal}}
         )
 
-    real = OpsAI
-    monkeypatch.setattr(
-        "ops_ai._cli.common.OpsAI", lambda **kw: real(http=httpx.Client(transport=httpx.MockTransport(handler)), **kw)
-    )
+    monkeypatch.setattr("ops_ai._cli.common.OpsAI", _answering(handler))
     config = tmp_path / "ops" / "config.json"
     monkeypatch.setenv("OPS_CONFIG", str(config))
     monkeypatch.setattr("sys.stdin", types.SimpleNamespace(readline=lambda: "pw-123\n"))
@@ -144,10 +151,7 @@ def test_tasks_approve_asks_for_the_password_each_time_and_ignores_ops_password(
             return httpx.Response(200, json={"success": True, "data": {"decided": "approve"}})
         return httpx.Response(400, json={"success": False, "error": {"code": "step_up_required", "message": "confirm"}})
 
-    real = OpsAI
-    monkeypatch.setattr(
-        "ops_ai._cli.common.OpsAI", lambda **kw: real(http=httpx.Client(transport=httpx.MockTransport(handler)), **kw)
-    )
+    monkeypatch.setattr("ops_ai._cli.common.OpsAI", _answering(handler))
     monkeypatch.setenv("OPS_PASSWORD", "standing-secret")
     monkeypatch.setenv("OPS_API_KEY", "ok_test")
     monkeypatch.setenv("OPS_BASE_URL", "https://ops.test")

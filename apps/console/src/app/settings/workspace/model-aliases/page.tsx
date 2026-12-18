@@ -22,7 +22,7 @@ import { useModelAliasList } from '@/hooks/model-queries';
 import { useProviderConnections } from '@/hooks/provider-connection-queries';
 import { useListParams } from '@/hooks/use-list-params';
 import { useIsMobile } from '@/hooks/use-mobile';
-import { modelSetupOnly, usedByLabel } from '@/lib/model-forms';
+import { modelSetupOnly, setupAccess, usedByLabel } from '@/lib/model-forms';
 import type { ModelAliasRow } from '@/lib/types/models';
 
 const SORT = { name: 'name' };
@@ -92,7 +92,8 @@ function columns(onEdit: ((a: ModelAliasRow) => void) | null): ColumnDef<ModelAl
  * matrix, reads and changes them; anyone else is told who does.
  */
 export default function ModelAliasesPage() {
-  const admin = useCan('settings', 'manage') === true;
+  const access = setupAccess(useCan('settings', 'manage'));
+  const admin = access === 'allowed';
   const list = useListParams('name', undefined, undefined, SORT);
   const aliases = useModelAliasList(list.params, admin);
   // Whether any connection exists at all: an alias points at one, so without one the page says to connect first.
@@ -117,12 +118,12 @@ export default function ModelAliasesPage() {
         )
       }
     >
-      {!admin ? (
+      {access === 'refused' ? (
         <Alert>
           <Info />
           <AlertDescription>{modelSetupOnly('model aliases')}</AlertDescription>
         </Alert>
-      ) : aliases.isPending || connections.isPending ? (
+      ) : access === 'loading' || aliases.isPending || connections.isPending ? (
         <PageSkeleton statCards={0} tableRows={4} />
       ) : noConnections ? (
         <EmptyState

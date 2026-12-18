@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-13",
+  "tag": "fix",
+  "title": "PDFs keep their prose in a knowledge base",
+  "description": "PDFs with short wrapped lines and small footnotes no longer read their body text as headings, so every section is kept and searchable."
+}

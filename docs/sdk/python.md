@@ -55,17 +55,26 @@ finished. The sections below show how to avoid both.
 
 ## Connect to your install
 
-| Setting | Argument | Environment |
-|---|---|---|
-| Address of the deployment | `base_url` | `OPS_BASE_URL` |
-| API key | `api_key` | `OPS_API_KEY` |
-| Team the calls act in | `team` | `OPS_TEAM` |
+| Setting | Argument |
+|---|---|
+| Address of the deployment | `base_url` |
+| API key (or a person's token, `access_token`) | `api_key` |
+| Team the calls act in | `team` |
 
-Arguments win over the environment, which wins over the profile that `opsai login` saves (`OpsAI(profile="builder")`
-names another). The exception is the credential. When a profile holds a saved sign-in, Python sends that token ahead of an
-API key, so a script that must act as its key runs without a saved profile (point `OPS_CONFIG` at a file that holds `{}`).
-The TypeScript SDK sends the key first. On an install with no proxy in front, pass `services={"agents": "<address>", ...}` with each area's own
-address. Calls time out after 30 seconds, and `timeout=` and `max_retries=` change that.
+`OpsAI(api_key=..., base_url=...)` uses only what you pass. It reads no `OPS_*` variables, and with no credential it
+raises `MissingCredential`. A script that keeps its key in the environment reads it itself:
+`OpsAI(api_key=os.environ["OPS_API_KEY"], base_url=os.environ["OPS_BASE_URL"])`.
+
+`OpsAI.from_login()` uses the sign-in that `opsai login` saved (`OpsAI.from_login("builder")` names another profile),
+and `base_url=` or `team=` passed beside it win over the saved ones. When a saved login holds both a person's token and
+an API key, the token is sent and the key is not, as in the TypeScript SDK. On an install with no proxy in front,
+pass `services={"agents": "<address>", ...}` with each area's own address. Calls time out after 30 seconds, and
+`timeout=` and `max_retries=` change that.
+
+`OpsAI.anonymous(base_url)` sends no credential and no team, for the routes that need none, such as sign-in. On a local
+dev stack, a saved profile marked `"anonymous": true` holds no key or token and sends only its team. `from_login`
+refuses it when any address it reaches is not `127.0.0.1`, `localhost` or `::1`. A profile with no key, no token and
+no mark raises `MissingCredential`, which names both fixes.
 
 To act as a person instead of a key, `OpsAI.sign_in(email, password, team=...)` returns a client that renews its session
 on its own, and `ops.with_team("team_lending")` returns a client for the same credential in another team.
@@ -237,7 +246,7 @@ has the fields of a row, the `split.finished` event and the limits.
 
 ## The command line
 
-`opsai` ships with this package and uses the same saved sign-in as `OpsAI(profile=...)`. Every area and verb is on
+`opsai` ships with this package and uses the same saved sign-in as `OpsAI.from_login(...)`. Every area and verb is on
 [the opsai command line](../reference/cli.md) page.
 
 Moving from 0.1.0: see [Upgrading to 1.0.0](upgrading.md#upgrade-to-100).

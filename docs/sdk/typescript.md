@@ -55,13 +55,20 @@ on `wait`, a failed run comes back as an ordinary object, and code that only che
 
 ## Connect to your install
 
-The options `baseUrl`, `apiKey` and `team` fall back to `OPS_BASE_URL`, `OPS_API_KEY` and `OPS_TEAM`. On an install with
-no proxy in front, pass `services: { agents: '<address>', ... }` with each area's own address. Calls time out after 30
-seconds, and `timeoutMs` and `maxRetries` change that.
+`new OpsAI({ apiKey, baseUrl, team })` uses only the options you pass. It reads no `OPS_*` variables, and with no
+credential it throws `MissingCredential`. Code that keeps its key in the environment reads it itself:
+`new OpsAI({ apiKey: process.env.OPS_API_KEY, baseUrl: process.env.OPS_BASE_URL })`. On an install with no proxy in
+front, pass `services: { agents: '<address>', ... }` with each area's own address. Calls time out after 30 seconds, and
+`timeoutMs` and `maxRetries` change that.
 
-`new OpsAI({ profile: 'builder' })` reads the sign-in `opsai login` saved under that name, and without `profile` it reads
-the current one. Options you pass win over `OPS_BASE_URL`, `OPS_API_KEY` and `OPS_TEAM`, which win over the saved
-profile. When you pass an `apiKey`, it is sent ahead of a saved sign-in's token. The Python SDK does the opposite.
+`OpsAI.fromLogin('builder')` reads the sign-in `opsai login` saved under that name, and `OpsAI.fromLogin()` reads the
+current one (Node only). A `baseUrl` or `team` passed as its second argument wins over the saved one. When a saved
+login holds both an API key and a person's token, the token is sent and the key is not, as in the Python SDK.
+
+`OpsAI.anonymous(baseUrl)` sends no credential and no team, for the routes that need none, such as sign-in. On a local
+dev stack, a saved profile marked `"anonymous": true` holds no key or token and sends only its team. `fromLogin`
+refuses it when any address it reaches is not `127.0.0.1`, `localhost` or `::1`. A profile with no key, no token and
+no mark throws `MissingCredential`, which names both fixes.
 
 To act as a person instead of a key, `await OpsAI.signIn(email, password, { team })` returns a client that renews its
 session, and `ops.withTeam('team_lending')` returns a client for the same credential in another team.

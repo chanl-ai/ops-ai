@@ -75,7 +75,7 @@ and the CLI call them tasks.
 ```python tab="Python"
 from ops_ai import OpsAI
 
-ops = OpsAI(profile="reviewer")  # a signed-in person; an API key cannot list or decide tasks
+ops = OpsAI.from_login("reviewer")  # a signed-in person; an API key cannot list or decide tasks
 for task in ops.tasks.list(view="open"):
     print(task["id"], task["status"], task.get("question"))
 ops.tasks.decide("wfrun_...", "approved", reason="Checked against the handbook.")
@@ -84,7 +84,7 @@ ops.tasks.decide("wfrun_...", "approved", reason="Checked against the handbook."
 ```ts tab="TypeScript"
 import { OpsAI } from '@chanl-ai/ops-ai';
 
-const ops = new OpsAI({ profile: 'reviewer' });  // a signed-in person; an API key cannot list or decide tasks
+const ops = OpsAI.fromLogin('reviewer');  // a signed-in person; an API key cannot list or decide tasks
 for await (const task of ops.tasks.list({ view: 'open' })) console.log(task.id, task.status, task.question);
 await ops.tasks.decide('wfrun_...', 'approved', { reason: 'Checked against the handbook.' });
 ```
