@@ -88,6 +88,7 @@ def summary(row: AuditEntryRow) -> str:
         "risk_project.deleted": lambda: f"Deleted the risk project {d.get('name') or target}",
         "risk_project.assessed": lambda: (
             f"Assessed {d.get('name') or target}: {d.get('level')} risk from {d.get('points')} points"
+            + (f"; the level set by hand stays {d['keptLevel']}" if d.get("keptLevel") else "")
         ),
         "risk_project.risk_level_set": lambda: (
             f"Set the risk level of {d.get('name') or target} from {d.get('from') or 'not rated'} to {d.get('to')}"

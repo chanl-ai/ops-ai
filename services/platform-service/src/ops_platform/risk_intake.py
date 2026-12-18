@@ -189,9 +189,9 @@ class Intake:
         saved = await self.store.submit(
             actor.tenant_id, actor.team_id, made, actor=actor.user_id, request_id=actor.request_id
         )
-        if not saved:
+        if saved is None:
             raise NotFound(_NO_PROJECT)
-        return _out(LatestAssessment(made, level, "assessment", None))
+        return _out(saved)
 
     async def latest(self, actor: Actor, project_id: str) -> RiskAssessment | None:
         """None for a project never assessed, which is the usual state of a new one; 404 only when the team holds no

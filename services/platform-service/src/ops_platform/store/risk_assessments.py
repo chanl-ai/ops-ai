@@ -2,7 +2,8 @@
 
 A submit saves the intake, writes its level to the project's `residual` and records its audit entry in one
 transaction, so the Portfolio and the AI inventory never read a level whose intake was not saved. A level set by hand
-writes the project and an audit entry naming the old level, the new one and the reason, also together.
+writes the project and an audit entry naming the old level, the new one and the reason, also together; later intakes
+keep their own level and leave the hand-set one in place until an admin sets another.
 """
 
 from __future__ import annotations
@@ -54,25 +55,36 @@ def _key(tenant_id: str, team_id: str, project_id: str) -> tuple[Any, ...]:
 
 
 class RiskAssessments(TenantDb):
-    async def submit(self, tenant_id: str, team_id: str, a: AssessmentRecord, *, actor: str, request_id: str) -> bool:
-        """Saves the intake and sets the project's level from it, with the audit entry; False when the team holds no
-        such project, with nothing saved."""
+    async def submit(
+        self, tenant_id: str, team_id: str, a: AssessmentRecord, *, actor: str, request_id: str
+    ) -> LatestAssessment | None:
+        """Saves the intake and its audit entry, and sets the project's level from it unless a team admin set the level
+        by hand: that level and its reason stand until an admin changes them, and the intake keeps its own level beside
+        them. None when the team holds no such project, with nothing saved."""
+        key = _key(tenant_id, team_id, a.project_id)
         async with self.team_tx(tenant_id, team_id) as c:
-            moved = await c.execute(
+            row = (
+                await c.execute(sa.select(_P.name, _P.residual, _P.level_source, _P.level_reason).where(*key))
+            ).first()
+            if row is None:
+                return None
+            name, level, source, reason = row
+            kept = source == "manual"
+            if not kept:
+                level, source, reason = a.level, "assessment", None
+            await c.execute(
                 risk_projects.update()
-                .where(*_key(tenant_id, team_id, a.project_id))
+                .where(*key)
                 .values(
-                    residual=a.level,
-                    level_source="assessment",
-                    level_reason=None,
+                    residual=level,
+                    level_source=source,
+                    level_reason=reason,
                     revision=_P.revision + 1,
                     updated_at=a.created_at,
                 )
             )
-            if moved.rowcount != 1:
-                return False
-            name = (await c.execute(sa.select(_P.name).where(*_key(tenant_id, team_id, a.project_id)))).scalar()
             await c.execute(risk_assessments.insert().values(tenant_id=tenant_id, team_id=team_id, **a.__dict__))
+            detail = {"name": name, "assessmentId": a.id, "points": a.points, "level": a.level}
             await record(
                 c,
                 tenant_id=tenant_id,
@@ -82,9 +94,9 @@ class RiskAssessments(TenantDb):
                 target_kind="risk_project",
                 target_id=a.project_id,
                 request_id=request_id,
-                detail={"name": name, "assessmentId": a.id, "points": a.points, "level": a.level},
+                detail=detail | ({"keptLevel": level} if kept else {}),
             )
-        return True
+        return LatestAssessment(a, level, source, reason)
 
     async def latest(self, tenant_id: str, team_id: str, project_id: str) -> LatestAssessment | None:
         """The project's newest intake, or None when the team holds no such project. The join starts from the project,
