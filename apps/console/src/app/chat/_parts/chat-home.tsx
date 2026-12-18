@@ -53,9 +53,13 @@ export function ChatHome({
   onStart: (agentId: string | undefined, kbIds: string[], text: string, attachments: ChatAttachment[], connectorsOff: string[], skill?: SkillPick) => void;
 }) {
   const list = agents.data ?? [];
-  const defaultId = useDefaultAgent().data?.agentId;
+  const defaultAgent = useDefaultAgent();
+  const defaultId = defaultAgent.data?.agentId;
   const [picked, setPicked] = React.useState<string | undefined>(initialAgentId);
   const agent = list.find((a) => a.id === (picked ?? defaultId));
+  // The name is the agent's once the list (and, with no ?agent=, the team's default) is read; until then it is drawn as
+  // a placeholder, not the Ops Assistant fallback, which named the wrong agent for the first second.
+  const naming = agents.isPending || (!picked && defaultAgent.isPending);
   const overview = useOverview();
   const hints = hintsFrom(overview.data);
   const canRun = useCan('workflows', 'run') === true;
@@ -103,7 +107,9 @@ export function ChatHome({
           <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col justify-center gap-6 px-4 py-8">
             <div className="flex flex-col gap-1 text-center">
               <h1 className="text-2xl font-semibold tracking-tight">{me ? `${greeting()}, ${me.split(' ')[0]}` : greeting()}</h1>
-              <p className="text-sm text-muted-foreground">Ask {agent?.name ?? 'Ops Assistant'} anything, start a workflow, or pick up a task.</p>
+              <div className="text-sm text-muted-foreground" data-testid="home-lede">
+                Ask {naming ? <Skeleton className="inline-block h-4 w-28 align-middle" /> : (agent?.name ?? 'Ops Assistant')} anything, start a workflow, or pick up a task.
+              </div>
             </div>
             <Composer
               autoFocus
