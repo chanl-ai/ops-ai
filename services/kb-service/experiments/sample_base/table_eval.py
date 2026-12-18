@@ -227,9 +227,10 @@ def _hits(r: dict[str, Any]) -> float:
 
 def compare(before: dict[str, Any], after: dict[str, Any]) -> tuple[int, list[str]]:
     """The exit code and the lines for two runs: 2 when they are not the same kind of run (a table hit means a different
-    thing on the search route and the query route), are the wrong way round, or were taken on the same side of the
-    stack's table rows switch; 1 when the after run is lower in table hits, else 0. Points and calls are printed,
-    never judged: they move between two real runs."""
+    thing on the search route and the query route), are the wrong way round, were taken on the same side of the
+    stack's table rows switch, were indexed with different embedding models (the hits then move for a reason other
+    than the switch), or both found no table row (a drop from zero cannot show); 1 when the after run is lower in
+    table hits, else 0. Points and calls are printed, never judged: they move between two real runs."""
     if before["mode"] != after["mode"] or before["table_total"] != after["table_total"]:
         return 2, [
             f"not comparable: {before['mode']} over {before['table_total']} questions against "
@@ -241,8 +242,20 @@ def compare(before: dict[str, Any], after: dict[str, Any]) -> tuple[int, list[st
         return 2, [
             "not comparable: both runs report the stack's table rows switch the same way; was kb-service restarted?"
         ]
+    if before.get("embedder") != after.get("embedder"):
+        return 2, [
+            f"not comparable: the runs were indexed with different embedding models "
+            f"({before.get('embedder') or 'unknown'} and {after.get('embedder') or 'unknown'})"
+        ]
     lines = [_describe("before", before), _describe("after", after)]
     low, high = _hits(before), _hits(after)
+    if low == 0 and high == 0:
+        return 2, [*lines, "NOT MEASURABLE: neither run found a table row, so the compare cannot show a drop"]
+    if before.get("embedder") == "none":
+        # The decision to turn Table rows on is about a stack with meaning search; this pass says nothing about it.
+        lines.append(
+            "keyword search only: no embedding model ran, so this does not clear the switch for a stack with one"
+        )
     if high < low:
         return 1, [*lines, f"FAILED: table hits fell from {low:g} to {high:g} of {before['table_total']}"]
     return 0, [*lines, f"passed: table hits {low:g} before and {high:g} after, of {before['table_total']}"]

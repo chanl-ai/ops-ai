@@ -202,6 +202,17 @@ def test_cli_eval_exits_by_the_runs_gate_so_ci_stops_on_a_blocked_check(
         assert "Does not name the fee." in out.out and "BLOCKED" in out.out and "cost: $0.0123" in out.out
 
 
+def test_cli_eval_of_an_agent_with_no_cases_says_so_and_still_exits_2(monkeypatch: Any, capsys: Any) -> None:
+    def handler(r: httpx.Request) -> httpx.Response:
+        body = {"success": False, "error": {"code": "empty_cases", "message": "cases must not be empty."}}
+        return httpx.Response(422, json=body)
+
+    monkeypatch.setattr("ops_ai._cli.agents.client", lambda ns: client(handler))
+    assert main(["agents", "eval", "ag_1"]) == 2
+    err = capsys.readouterr().err
+    assert "no eval cases yet" in err and "--cases" in err and "must not be empty" not in err
+
+
 @pytest.mark.parametrize(
     ("args", "patched"),
     [(["--name", "Desk"], True), (["--instructions", "Cite the handbook.", "--set", 'collections=["kb_1"]'], False)],
