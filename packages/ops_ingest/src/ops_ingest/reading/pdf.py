@@ -65,7 +65,11 @@ MIXED_IMAGE_SHARE = 0.2
 HEADING_RATIO = 1.15
 TITLE_RATIO = 1.5
 HEADING_MAX_CHARS = 150
+#: The most space between two lines of one heading, as a share of its line height: set lines sit about 0.2 apart, and a
+#: heading under another sits half a line or more below it.
+WRAP_GAP = 0.4
 _CAPTION = re.compile(r"^table\b", re.IGNORECASE)
+_NUMBERED = re.compile(r"^(\d+(\.\d+)*|[IVXLC]+|[A-Z])[.)]?\s")
 
 Rect = tuple[float, float, float, float]
 
@@ -171,6 +175,16 @@ def _segments(words: list[_Word]) -> list[_Segment]:
             )
         )
     return out
+
+
+def _wraps(above: _Segment, line: _Segment) -> bool:
+    """Whether heading line `line` continues `above`: the same size, on the next line at line spacing, and not numbered.
+    A heading under a title sits a paragraph gap below it (half a line or more) or starts with its number; two
+    segments on one line (columns, a contents entry and its page number) never join."""
+    height = max(above.bottom - above.top, 1.0)
+    gap = line.top - above.bottom
+    next_line = line.top >= above.top + 0.5 * height and gap <= WRAP_GAP * height
+    return round(line.size, 1) == round(above.size, 1) and next_line and not _NUMBERED.match(line.text)
 
 
 def _tables(page: Any, number: int) -> list[_Table]:
@@ -345,7 +359,11 @@ class PdfFile:
                 if page.chars:
                     found = _layer(page, number).segments
                     segments.extend(found)
-                    counts.update({round(s.size, 1): len(s.text) for s in found})
+                    # Summed line by line: a mapping keyed by size keeps one line per size, so a page's last short
+                    # body line weighs less than its footnote, the footnote's size reads as the body and every body
+                    # line becomes a heading with no text under it.
+                    for s in found:
+                        counts[round(s.size, 1)] += len(s.text)
             body = counts.most_common(1)[0][0] if counts else 0.0
             sizes = sorted(
                 {round(s.size, 1) for s in segments if body and s.size >= body * HEADING_RATIO}, reverse=True
@@ -456,6 +474,8 @@ class PdfFile:
         blocks: list[Block] = []
         paragraph: list[_Segment] = []
         previous: _Segment | None = None
+        # The last line of the heading just added, while nothing else has followed it.
+        heading: _Segment | None = None
 
         def add(**values: Any) -> None:
             blocks.append(Block(id=f"p{number}.b{len(blocks)}", **values))
@@ -483,16 +503,29 @@ class PdfFile:
                 flush()
                 text = "\n".join(c.text for c in item.cells if c.text)
                 add(kind="table", text=text, box=_frac(item.box, width, height), cells=item.cells, caption=caption)
-                previous = None
+                previous = heading = None
                 continue
             size = round(item.size, 1)
             if size in sizes.levels and len(item.text) <= HEADING_MAX_CHARS:
                 flush()
-                kind = "title" if number == 1 and item.size >= sizes.body * TITLE_RATIO else "heading"
                 rect = (item.x0, item.top, item.x1, item.bottom)
+                if heading is not None and _wraps(heading, item) and blocks[-1].level == sizes.levels[size]:
+                    # A heading set over two lines is one heading: read as two, the first holds nothing and the
+                    # second names every section after it, as "Advisory Guide" did for "House View and Advisory Guide".
+                    joined = f"{blocks[-1].text} {item.text}"
+                    if len(joined) <= HEADING_MAX_CHARS:
+                        first = blocks[-1].box or [0.0, 0.0, 0.0, 0.0]
+                        top = (min(first[0] * width, item.x0), first[1] * height)
+                        whole = (*top, max(first[2] * width, item.x1), item.bottom)
+                        blocks[-1] = blocks[-1].model_copy(update={"text": joined, "box": _frac(whole, width, height)})
+                        heading = item
+                        continue
+                kind = "title" if number == 1 and item.size >= sizes.body * TITLE_RATIO else "heading"
                 add(kind=kind, text=item.text, box=_frac(rect, width, height), level=sizes.levels[size])
+                heading = item
                 previous = None
                 continue
+            heading = None
             line_height = max(item.bottom - item.top, 1.0)
             if previous is not None and item.top - previous.bottom > 0.8 * line_height:
                 flush()

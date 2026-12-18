@@ -1,0 +1,1 @@
+{"date": "2026-12-15", "title": "Model setup pages wait for your permissions", "description": "While a person's permissions load, Model aliases and Connections now show their loading state. Only someone without the right sees the admin-only notice.", "tag": "fix"}
