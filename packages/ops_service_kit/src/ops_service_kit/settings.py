@@ -526,6 +526,13 @@ class Settings(BaseSettings):
     # How long one LiteLLM attempt waits on the provider (to connect, and between the parts of its answer) before it is
     # refused as provider_timeout; a stream that keeps sending runs past it.
     models_provider_wait_s: float = Field(default=PROVIDER_WAIT_S, gt=0)
+    # How long one attempt waits for a provider to accept the connection, on every adapter, before it is refused as
+    # provider_unreachable. Short, so a host that never answers is told from one that is slow: a connected provider
+    # keeps models_provider_wait_s to answer.
+    models_provider_connect_s: float = Field(default=5.0, gt=0)
+    # Seconds a caller keeps back from the time it has left when it tells models-service (X-Call-Deadline-S), so the
+    # answer reaches it before its own wait ends.
+    models_deadline_margin_s: float = Field(default=0.5, ge=0)
     # platform-service: the identity issuer. The public port serves sign-in and the key set; the internal port serves
     # API-key introspection and is never exposed by the public host.
     platform_url: str | None = None

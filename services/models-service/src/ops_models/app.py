@@ -92,6 +92,7 @@ from .providers import (
     OpenAICompatibleProvider,
     ProviderError,
     StreamUsage,
+    caller_retry_by,
     completion_chunks,
     litellm_module,
     provider_for,
@@ -151,6 +152,12 @@ class _Wire(In):
 # The wire name of each field connection_problem names.
 _FIELD = {"endpoint": "baseUrl", "api_version": "apiVersion"}
 log = get_logger("ops_models.app")
+CALL_DEADLINE_HEADER = (
+    "Seconds the caller will still wait for the answer. A provider that cannot be connected to is answered "
+    "`provider_unreachable` inside it, and no retry or connect wait runs past it; a request the provider already has "
+    "is not cut off by it. Only shortens a call: a value above the service's own deadline, zero, negative or not a "
+    "number is ignored."
+)
 
 
 def connection_problem(
@@ -659,7 +666,12 @@ def create_models_app(
     default); `provider_secrets` are the dev stack's keys from settings, behind them. `background` are the processes
     the lifespan runs beside the server, by default the sweep of idle key spend. `alias_users` says how many agents
     name each alias; by default agents-service on `OPS_AGENTS_URL`, and no counts when that is unset."""
-    http = upstream or httpx.AsyncClient(timeout=PROVIDER_WAIT_S)
+    settings = Settings()
+    # The one client every adapter but LiteLLM's sends on: a provider that does not take the connection within its
+    # connect wait is unreachable, not slow (LiteLLM's attempts carry their own wait, `providers._Router.make_call`).
+    http = upstream or httpx.AsyncClient(
+        timeout=httpx.Timeout(PROVIDER_WAIT_S, connect=settings.models_provider_connect_s)
+    )
 
     stop = asyncio.Event()
     providers, aliases, key_store, call_log = Providers(db), Aliases(db), ModelKeys(db), CallLog(db)
@@ -713,7 +725,6 @@ def create_models_app(
         generate_unique_id_function=operation_id,
     )
     install_error_handlers(app)
-    settings = Settings()
     # Testing a key sends it out: only to a public address, never following a redirect with it. In dev the fake OpenAI
     # the stack runs beside is the one address reached as it is (settings refuse the URL outside dev).
     fake = urlsplit(settings.models_fake_openai_url or "").netloc.lower()
@@ -1741,6 +1752,15 @@ def create_models_app(
         await replays.delete_prefix(p.tenant_id, prefix)
         return Response(status_code=204)
 
+    def caller_deadline(said: str | None) -> float | None:
+        """The time on the event loop's clock the caller wants its answer by, from its `X-Call-Deadline-S` (the seconds
+        it has left), counted from now. A value that is not a time left within the service's own deadline is logged and
+        read as no header: the header only shortens a call."""
+        by = caller_retry_by(said, now=asyncio.get_running_loop().time(), ceiling=settings.models_call_deadline_s)
+        if said is not None and by is None:
+            log.warning("models.call_deadline_ignored", value=said[:40])
+        return by
+
     class Gate:
         """One authenticated call on its way to a provider: the key, the alias version it is served by, its price, and
         the one call-log row it writes, whether it is refused here, fails at the provider or settles."""
@@ -1974,6 +1994,7 @@ def create_models_app(
         hashed: str | None = None,
         ceiling: tuple[int, int] = (0, 0),
         tools: bool = False,
+        retry_by: float | None = None,
         **row: str | None,
     ) -> Gate | JSONResponse | Completion:
         """Every check a model call passes before it reaches a provider, in one order for chat and embeddings: the
@@ -1981,7 +2002,8 @@ def create_models_app(
         sensitivity, images, the account's provider key, and last the reservation on each budget the call names
         (`ceiling` is the prompt's and the output's tokens it holds). A recorded answer under the call's replay key
         and `hashed` skips the spend checks and is returned as it is, with its call-log row written, once the rate
-        limit, the alias's kind and the data's sensitivity and images admit the call."""
+        limit, the alias's kind and the data's sensitivity and images admit the call. `retry_by` is the time the caller
+        wants its answer by (`caller_deadline`), which the provider's retries and connect wait keep within."""
         now = datetime.now(UTC)
         run_limit: Decimal | None = None
         key = await key_store.by_secret(secret_hash(presented), now)
@@ -2113,6 +2135,8 @@ def create_models_app(
                     retries=settings.models_litellm_retries,
                     timeout=settings.models_provider_wait_s,
                     deadline=settings.models_call_deadline_s,
+                    connect_wait=settings.models_provider_connect_s,
+                    retry_by=retry_by,
                 )
         except ProviderError as e:
             await gate.log("error", e.code)
@@ -2157,7 +2181,11 @@ def create_models_app(
         x_budget_id: Annotated[str | None, Header()] = None,
         x_replay_key: Annotated[str | None, Header()] = None,
         x_call_purpose: Annotated[str | None, Header()] = None,
+        x_call_deadline_s: Annotated[str | None, Header(description=CALL_DEADLINE_HEADER)] = None,
     ) -> ChatCompletion | Response:
+        # Read on arrival, before the gate's transaction takes its time, so the seconds the caller has left are counted
+        # from the moment it sent them.
+        retry_by = caller_deadline(x_call_deadline_s)
         body = request.model_dump(exclude_unset=True)
         alias_name = request.model
         call = call_headers(x_budget_id, x_replay_key, x_call_purpose)
@@ -2182,6 +2210,7 @@ def create_models_app(
                 hashed=hashed,
                 ceiling=(prompt_tokens(request.messages), output),
                 tools=bool(request.tools),
+                retry_by=retry_by,
                 run_id=x_run_id,
                 step_id=x_step_id,
                 thread_id=x_thread_id,
@@ -2297,10 +2326,12 @@ def create_models_app(
         x_tenant_id: Annotated[str | None, Header()] = None,
         x_run_spend_cap: Annotated[str | None, Header()] = None,
         x_budget_id: Annotated[str | None, Header()] = None,
+        x_call_deadline_s: Annotated[str | None, Header(description=CALL_DEADLINE_HEADER)] = None,
     ) -> Embeddings | Response:
         """Vectors for one text or a batch, from an alias of kind embedding, through the same key, budget and clearance
         checks as a completion, and one call-log row per request. An embedding is never replayed, so a budget needs no
         replay key here."""
+        retry_by = caller_deadline(x_call_deadline_s)
         inputs = [request.input] if isinstance(request.input, str) else list(request.input)
         call = call_headers(x_budget_id, None, None, replayable=False)
         # The gate is one transaction, committed (a refusal's row with it) before the provider is called.
@@ -2314,6 +2345,7 @@ def create_models_app(
                 run_cap=x_run_spend_cap,
                 call=call,
                 ceiling=(sum(len(text) for text in inputs) // 4 + 1, 0),
+                retry_by=retry_by,
                 run_id=x_run_id,
                 step_id=x_step_id,
             )
