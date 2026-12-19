@@ -192,12 +192,6 @@ assert.equal(read.status, 'done');
 
 Expected: the packet is cut as sent, the statement of pages 11 and 12 holds a new finished read, and the other twelve documents keep the reads they had.
 
-## Gaps
-
-| Product fix | Step | Tab | What is missing | Where |
-|---|---|---|---|---|
-| A page strip on the file page that moves a page between the documents of a split | 4 | Console | No console screen calls the split routes, so no console step can show a member without edit rights the segments and no move control | card: bugs-documents |
-
 ## What proves it
 
 > [!IMPORTANT]
