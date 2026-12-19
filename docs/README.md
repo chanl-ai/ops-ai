@@ -768,3 +768,4 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/documents-service/a-read-the-model-could-not.md` | uc-999: A read the model could not finish goes to a person who must fill the required fields |
 | `usecases/platform-service/a-risk-admin-creates-a-project.md` | uc-1000: A risk admin creates a project, makes the Policy library and asks both |
 | `usecases/kb-service/the-demo-knowledge-seed-wires-the.md` | uc-1003: The demo knowledge seed wires the advisor to the bank tools on a fresh stack |
+| `usecases/agents-service/a-document-read-lists-every-field.md` | uc-1006: A document read lists every field in its order with a mark for how it was read, and shows lists and groups in place |

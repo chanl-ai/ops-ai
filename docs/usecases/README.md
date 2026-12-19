@@ -462,3 +462,4 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-1000 | platform-service | A risk admin creates a project, makes the Policy library and asks both | api | draft |
 | uc-1002 | documents-service | A filled-in form is read without asking the model | api, sdk, ui | draft |
 | uc-1003 | kb-service | The demo knowledge seed wires the advisor to the bank tools on a fresh stack | cli | passing |
+| uc-1006 | agents-service | A document read lists every field in its order with a mark for how it was read, and shows lists and groups in place | ui | draft |
