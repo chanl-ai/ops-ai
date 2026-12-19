@@ -26,7 +26,6 @@ The packet is the closing file for Renata Vasquez and Owen Achebe's loan (HCB-20
 
 ```python tab="Python" tab-group="language"
 import time
-import uuid
 from pathlib import Path
 
 from ops_ai import OpsAI
@@ -73,19 +72,15 @@ Expected: eight document types exist, each holding a single text field.
 ### 2. Upload the packet and start the split
 
 ```python tab="Python" tab-group="language"
-# Files keeps one copy of the same bytes and a split belongs to its file, so a note after the PDF's end marker, which
-# readers ignore, makes this upload its own and not the file whose split an earlier run moved pages in.
-own = packet + f"\n% {uuid.uuid4().hex}\n".encode()
-uploaded = ops.upload("harborline-loan-packet.pdf", own, mime="application/pdf", purpose="case_attachment")
+# A split belongs to a file, so the packet goes into Files first and the split is asked for with the file's id.
+uploaded = ops.upload("harborline-loan-packet.pdf", packet, mime="application/pdf", purpose="case_attachment")
 split = docs.documents_start_split({"fileId": uploaded["id"]})
 ```
 
 ```ts tab="TypeScript" tab-group="language"
-// Files keeps one copy of the same bytes and a split belongs to its file, so a note after the PDF's end marker, which
-// readers ignore, makes this upload its own and not the file whose split an earlier run moved pages in.
-const own = new Uint8Array([...packet, ...new TextEncoder().encode(`\n% ${crypto.randomUUID()}\n`)]);
-const uploaded: any = await ops.files.upload('harborline-loan-packet.pdf', own, { mime: 'application/pdf', purpose: 'case_attachment' });
-let split: any = await docs.documents_start_split({ body: { fileId: uploaded.id ?? uploaded.fileId } });
+// A split belongs to a file, so the packet goes into Files first and the split is asked for with the file's id.
+const uploaded = await ops.files.upload('harborline-loan-packet.pdf', packet, { mime: 'application/pdf', purpose: 'case_attachment' });
+let split: any = await docs.documents_start_split({ body: { fileId: uploaded.id as string } });
 ```
 
 Expected: the call answers at once with a split that is not finished.
@@ -201,6 +196,7 @@ Expected: the packet is cut as sent, the statement of pages 11 and 12 holds a ne
 
 | Product fix | Step | Tab | What is missing | Where |
 |---|---|---|---|---|
+| A page strip on the file page that moves a page between the documents of a split | 4 | Console | No console screen calls the split routes, so no console step can show a member without edit rights the segments and no move control | card: bugs-documents |
 
 ## What proves it
 

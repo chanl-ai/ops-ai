@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import uuid
 from collections.abc import Generator
 from contextlib import ExitStack, contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -372,7 +373,10 @@ def _loan_packet(work: Path) -> None:
     sys.path.insert(0, str(ROOT / "services" / "documents-service" / "scripts"))
     from make_loan_packet import build  # pyright: ignore[reportMissingImports]
 
-    (work / "loan-packet.pdf").write_bytes(build(small=True).pdf)
+    # Files keeps one copy of the same bytes and a split belongs to its file, so identical bytes would hand a run on a
+    # reused database the split an earlier run moved pages in. A note after the PDF's end marker, which readers
+    # ignore, gives each run its own file.
+    (work / "loan-packet.pdf").write_bytes(build(small=True).pdf + f"\n% {uuid.uuid4().hex}\n".encode())
 
 
 def _platform_stack(
