@@ -70,12 +70,48 @@ export function loadBrand(file) {
     // Embedded, so the page needs no server for it.
     logoUrl = `data:${type};base64,${readFileSync(logo).toString('base64')}`;
   }
-  return { file, productName: raw.productName.trim(), companyName: raw.companyName.trim(), primary: raw.primary, accent: raw.accent, logoUrl };
+  if (raw.appName != null && (typeof raw.appName !== 'string' || !raw.appName.trim())) refuse('appName must be a non-empty string');
+  return { file, productName: raw.productName.trim(), companyName: raw.companyName.trim(), appName: raw.appName?.trim() ?? null, primary: raw.primary, accent: raw.accent, logoUrl };
 }
 
 /** The brand every caption, outline and corner logo after this call is drawn in; null draws as before. */
 export function useBrand(next) {
   brand = next;
+}
+
+// A plain take draws nothing over the console: no caption, outline or corner logo. Steps still scroll and wait.
+let plain = false;
+export function usePlain(next) {
+  plain = Boolean(next);
+}
+
+/**
+ * CSS that puts `appName` just before the header search. CSS only, so React never finds a node it did not render.
+ * The team avatar's logo comes from the console's own NEXT_PUBLIC_BRAND_LOGO setting, not from here.
+ */
+export function appBrandCss(b) {
+  if (!b?.appName) return '';
+  const rules = [];
+  if (b.appName) {
+    rules.push(
+      `[data-testid="header-search"]{position:relative;overflow:visible}`,
+      `[data-testid="header-search"]::before{content:${JSON.stringify(b.appName)};position:absolute;right:calc(100% + 16px);top:50%;transform:translateY(-50%);white-space:nowrap;font-size:14px;font-weight:600;color:var(--foreground);pointer-events:none}`,
+    );
+  }
+  return rules.join('\n');
+}
+
+/** Runs in the page before any script: adds the console brand CSS once the head exists. */
+export function installAppBrand(css) {
+  const add = () => {
+    if (document.getElementById('__app-brand')) return;
+    const s = document.createElement('style');
+    s.id = '__app-brand';
+    s.textContent = css;
+    (document.head ?? document.documentElement).appendChild(s);
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', add);
+  else add();
 }
 
 const channels = (hex) => {
@@ -112,12 +148,12 @@ async function addStyle(page) {
       img.src = logo;
       document.body.appendChild(img);
     }
-  }, { css: styles(), logo: brand?.logoUrl ?? null });
+  }, { css: styles(), logo: plain ? null : brand?.logoUrl ?? null });
 }
 
 /** Puts the brand's logo back after a page load; a page that was just opened has none of the overlay until the next caption. */
 export async function brandPage(page) {
-  if (brand) await addStyle(page);
+  if (brand && !plain) await addStyle(page);
 }
 
 /**
@@ -136,6 +172,7 @@ export async function frameOf(page, locator) {
   const viewport = page.viewportSize();
   const plan = planFrame(box, viewport);
   if (!plan.ok) throw new Error(`FAIL frame ${String(locator)}: ${plan.reason}`);
+  if (plain) return plan.rect;
   await addStyle(page);
   await page.evaluate((rect) => {
     document.getElementById('__story-hl')?.remove();
@@ -152,6 +189,7 @@ export async function unframe(page) {
 }
 
 export async function showCaption(page, text, kicker) {
+  if (plain) return;
   await addStyle(page);
   const tag = brand ? `${brand.productName} · ${brand.companyName}` : null;
   await page.evaluate(({ text, kicker, tag }) => {

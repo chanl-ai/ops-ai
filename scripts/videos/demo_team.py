@@ -79,18 +79,23 @@ def plan_clean(
 
 
 def manifest(team: str) -> dict[str, Any]:
-    """A team file under teams/, named without its extension (wealth-desk, claims-ops)."""
-    path = TEAMS / f"{team}.json"
-    if not path.exists():
-        names = ", ".join(sorted(p.stem for p in TEAMS.glob("*.json")))
-        raise SystemExit(f"demo_team: no team file {path.name}; the team files are {names}")
-    return json.loads(path.read_text())
+    """A team file named without its extension (wealth-desk, claims-ops), from VIDEO_TEAMS_DIR first, then teams/."""
+    for folder in stories.team_dirs():
+        if (folder / f"{team}.json").exists():
+            return json.loads((folder / f"{team}.json").read_text())
+    names = ", ".join(sorted(p.stem for folder in stories.team_dirs() for p in folder.glob("*.json")))
+    raise SystemExit(f"demo_team: no team file {team}.json; the team files are {names}")
 
 
-def read_seed(run_dir: Path) -> dict[str, Any]:
-    path = run_dir / "seed.json"
+def seed_path(run_dir: Path, team: str) -> Path:
+    """One seed file per team file, so seeding one team leaves another team's seed, and its baseline, alone."""
+    return run_dir / "seeds" / f"{team}.json"
+
+
+def read_seed(run_dir: Path, team: str) -> dict[str, Any]:
+    path = seed_path(run_dir, team)
     if not path.exists():
-        raise SystemExit(f"demo_team: no {path}; run `make video-seed` first")
+        raise SystemExit(f"demo_team: no {path}; run `make video-seed TEAM={team}` first")
     return json.loads(path.read_text())
 
 
@@ -474,7 +479,8 @@ def seed(args: argparse.Namespace) -> int:
         for r in live_rows(admin_session(seeded, args.admin_env))
         if not r["name"].startswith(TEST_PREFIX)
     ]
-    (args.run_dir / "seed.json").write_text(json.dumps(state, indent=2) + "\n")
+    seed_path(args.run_dir, args.team).parent.mkdir(parents=True, exist_ok=True)
+    seed_path(args.run_dir, args.team).write_text(json.dumps(state, indent=2) + "\n")
     for who in spec.get("salesforceSignIn", []):
         sign_in_salesforce(state, who, args.salesforce)
     print(f"\n{len(FAILED)} failed", flush=True)
@@ -484,16 +490,16 @@ def seed(args: argparse.Namespace) -> int:
 # ── clean and scrub ──────────────────────────────────────────────────────────────────────────────────────────────────
 
 
-def read_seed_for(args: argparse.Namespace) -> dict[str, Any]:
-    """The seed file, with its origin replaced by --origin when one was passed: the file records the console the seed
-    ran against, which a later run on another port or host must be able to override."""
-    state = read_seed(args.run_dir)
+def read_seed_for(args: argparse.Namespace, story: dict[str, Any]) -> dict[str, Any]:
+    """The seed of the team the story films, with its origin replaced by --origin when one was passed: the file records
+    the console the seed ran against, which a later run on another port or host must be able to override."""
+    state = read_seed(args.run_dir, stories.team_file(story))
     return {**state, "origin": args.origin} if args.origin else state
 
 
 def clean(args: argparse.Namespace) -> int:
-    seed_state = read_seed_for(args)
     story = stories.load(args.story)
+    seed_state = read_seed_for(args, story)
     who = admin_session(seed_state, args.admin_env)
     team = seed_state["team"]["id"]
     creates = story.get("creates") or []
@@ -541,8 +547,8 @@ def clean(args: argparse.Namespace) -> int:
 
 
 def scrub(args: argparse.Namespace) -> int:
-    seed_state = read_seed_for(args)
     story = stories.load(args.story)
+    seed_state = read_seed_for(args, story)
     allowed = {(r["kind"], r["name"]) for r in seed_state["baseline"]} | {
         (c["kind"], c["name"]) for c in story.get("creates") or []
     }

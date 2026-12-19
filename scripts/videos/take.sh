@@ -4,7 +4,8 @@
 # be filmed), record, delete again whatever the outcome, then check the files and print the video's findings count
 # (check_video.py, which also fails on a bug or privacy finding the story does not list as known). `make video` runs
 # this after its rehearsal gate. VIDEO_PY is the python command, VIDEO_HEADED=1 shows the browser, VIDEO_ORIGIN picks another console,
-# VIDEO_BRAND=<file> draws the captions, outline, logo and names in that brand (scripts/videos/brands/ops-ai.json is the example).
+# VIDEO_BRAND=<file> draws the captions, outline, logo and names in that brand (scripts/videos/brands/ops-ai.json is the example);
+# its appName and logo also go in the console header and team avatar. VIDEO_PLAIN=1 draws no caption, outline or corner logo.
 set -uo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -15,7 +16,7 @@ shift
 
 team() { $PY "$HERE/demo_team.py" --run-dir "$RUN" ${VIDEO_ORIGIN:+--origin "$VIDEO_ORIGIN"} "$@"; }
 record() {
-  node "$HERE/record.mjs" "$STORY" --video "$1" --out "$OUT" ${VIDEO_HEADED:+--headed} ${VIDEO_ORIGIN:+--origin "$VIDEO_ORIGIN"} ${VIDEO_BRAND:+--brand "$VIDEO_BRAND"}
+  node "$HERE/record.mjs" "$STORY" --video "$1" --out "$OUT" ${VIDEO_HEADED:+--headed} ${VIDEO_ORIGIN:+--origin "$VIDEO_ORIGIN"} ${VIDEO_BRAND:+--brand "$VIDEO_BRAND"} ${VIDEO_PLAIN:+--plain}
 }
 
 # A brand file that is missing or wrong stops the run here, before anything on the team is cleaned or recorded.

@@ -145,7 +145,7 @@ def run(story_arg: str, times: int, run_dir: Path) -> int:
     if sorted(picked) != sorted(agent["tools"]):
         say(f"FAIL the film picks {picked} but the agent section lists {agent['tools']}")
         return 1
-    seed = team.read_seed(run_dir)
+    seed = team.read_seed(run_dir, stories.team_file(story))
     advisor = team.person(seed, story["as"])
     publisher = team.person(seed, "publisher")
     knowledge = [seed["knowledge"][name] for name in agent["knowledge"]]

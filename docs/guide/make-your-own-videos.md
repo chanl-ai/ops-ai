@@ -1,7 +1,7 @@
 # Make your own videos
 
 Status: current for the commands, written from the code and not yet run on a fresh clone. `make video-story` and the
-draft files it writes were run on the storylines page for series 2 (claim intake); recording, the real model and
+draft files it writes were run on the example storylines page (`scripts/videos/examples/storylines.md`), series 2 (claim intake); recording, the real model and
 `SF=fake` have not been run from this page.
 
 This page takes someone with a fresh clone and one model key to a recorded, checked mp4 of their own story. How the
@@ -30,11 +30,11 @@ A team file under `scripts/videos/teams/` names the team, its people, knowledge 
 two that exist are `wealth-desk.json` and `claims-ops.json`; copy one and change it. A person's `key` is what a story's
 `as:` refers to, and `builder` names the person who builds.
 
-`make video-seed` seeds the Wealth Advisory Desk. To seed another team file, run the script the target runs, with the
-file name (without `.json`) after `--team`:
+`make video-seed` seeds the Wealth Advisory Desk. To seed another team file, give its name (without `.json`) as
+`TEAM`:
 
 ```
-uv run python scripts/videos/demo_team.py --run-dir .run/videos --team claims-ops seed
+make video-seed TEAM=claims-ops
 ```
 
 Running it again finds what exists and makes the rest.
@@ -47,7 +47,7 @@ A story is `scripts/videos/stories/<series>.yaml` with a `<series>.chat.yaml` be
 To start from a storylines page, name one series in it:
 
 ```
-make video-story FROM=docs/plans/ops-ai/videos/storylines.md SERIES=2
+make video-story FROM=scripts/videos/examples/storylines.md SERIES=2
 ```
 
 The page holds numbered steps that each name a screen in bold, such as Agent Builder, Channels, and a whole-job line.

@@ -48,6 +48,8 @@ const flag = (name, fallback) => {
   return value;
 };
 const headed = args.includes('--headed') && (args.splice(args.indexOf('--headed'), 1), true);
+// --plain films the console alone: no caption, outline or corner logo over it.
+const plainTake = args.includes('--plain') && (args.splice(args.indexOf('--plain'), 1), true);
 const videoNo = Number(flag('--video'));
 const seedFlag = flag('--seed');
 const outFlag = flag('--out');
@@ -62,7 +64,7 @@ if (!storyArg || !Number.isInteger(videoNo)) {
 const runDir = process.env.VIDEO_RUN_DIR ?? join(ROOT, '.run', 'videos');
 // VIDEO_PY is a command (`uv run --quiet python` under make), so the shell splits it.
 const plan = JSON.parse(execFileSync('sh', ['-c', '${VIDEO_PY:-python3} "$@"', 'sh', join(HERE, 'story.py'), 'plan', storyArg, String(videoNo)], { encoding: 'utf8' }));
-const seedFile = seedFlag ?? join(runDir, 'seed.json');
+const seedFile = seedFlag ?? join(runDir, 'seeds', `${plan.teamFile}.json`);
 if (!existsSync(seedFile)) {
   console.log(`FAIL setup: no ${seedFile}; run make video-seed first`);
   process.exit(1);
@@ -84,7 +86,8 @@ const slowMo = Number(process.env.VIDEO_SLOWMO ?? 60);
 process.env.OPS_USECASE_AGENTS_PORT ??= process.env.OPS_AGENTS_PORT ?? '8700';
 process.env.OPS_USECASE_PLATFORM_PORT ??= process.env.OPS_PLATFORM_PORT ?? '8710';
 const { chromium, approvePublishRequest } = await import('@ops-ai/usecase-runner/harness');
-const { frameOf, unframe, showCaption, hideCaption, loadBrand, useBrand, brandPage } = await import('./overlay.mjs');
+const { frameOf, unframe, showCaption, hideCaption, loadBrand, useBrand, brandPage, usePlain, appBrandCss, installAppBrand } = await import('./overlay.mjs');
+usePlain(plainTake);
 const { pageFindings, feedbackVisible, SLOW_MS } = await import('./probes.mjs');
 // With no --brand the overlay draws as it always has.
 let brand = null;
@@ -325,6 +328,8 @@ try {
 
   context = await browser.newContext({ viewport: SIZE, storageState: state, recordVideo: { dir: videoDir, size: SIZE } });
   await context.addInitScript((t) => sessionStorage.setItem('ops-team', t), team);
+  const brandCss = appBrandCss(brand);
+  if (brandCss) await context.addInitScript(installAppBrand, brandCss);
   recordedAt = Date.now();
   const page = await context.newPage();
   const problem = (severity, line) => {
