@@ -767,6 +767,6 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/documents-service/one-notice-of-a-packet-is.md` | uc-998: One notice of a packet is read apart from its neighbours |
 | `usecases/documents-service/a-read-the-model-could-not.md` | uc-999: A read the model could not finish goes to a person who must fill the required fields |
 | `usecases/platform-service/a-risk-admin-creates-a-project.md` | uc-1000: A risk admin creates a project, makes the Policy library and asks both |
-| `usecases/kb-service/the-demo-knowledge-seed-wires-the.md` | uc-1003: The demo knowledge seed wires the advisor to the bank tools on a fresh stack |
 | `usecases/platform-service/a-risk-admin-assesses-a-project.md` | uc-1001: A risk admin assesses a project and sets its level by hand |
+| `usecases/kb-service/the-demo-knowledge-seed-wires-the.md` | uc-1003: The demo knowledge seed wires the advisor to the bank tools on a fresh stack |
 | `usecases/platform-service/a-risk-admin-downloads-evidence.md` | uc-1005: A risk admin downloads a project's evidence file |

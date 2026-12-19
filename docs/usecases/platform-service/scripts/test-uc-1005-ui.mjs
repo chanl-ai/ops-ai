@@ -2,7 +2,7 @@
 // docs/usecases/platform-service/a-risk-admin-downloads-evidence.md. A stack on saved risk data (OPS_RISK_SOURCE=stored).
 // Priya, an admin, adds a project, presses Download evidence on its page, gets a JSON file named for the project and
 // a toast with its counts, and the button fits at 390 wide. The run deletes the project it made. Screenshots go to
-// evidenceDir('1003', 'uc').
+// evidenceDir('1005', 'uc').
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -10,7 +10,7 @@ import { check, chromium, consoleSignIn, evidenceDir, finish, withUiStack } from
 
 const ADMIN = 'p.shah@harborpine.example';
 const PASSWORD = 'northfield-demo';
-const SHOTS = evidenceDir('1003', 'uc');
+const SHOTS = evidenceDir('1005', 'uc');
 
 async function step(name, body, page) {
   try {
