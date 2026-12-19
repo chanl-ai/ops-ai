@@ -8,8 +8,10 @@ the policy page stay; their names carry the run's prefix."""
 from __future__ import annotations
 
 import secrets
+from collections.abc import Generator
 
-from usecase_harness import check, client, data, finish, scratch
+import httpx
+from usecase_harness import as_role, check, client, data, finish, scratch, service_url, sign_in_again
 
 POLICY = (
     "## Vendor model changes\n"
@@ -23,9 +25,45 @@ def new_id(prefix: str, n: int) -> str:
     return prefix + "".join(secrets.choice("abcdefghijklmnopqrstuvwxyz0123456789") for _ in range(n))
 
 
+class StaleTokenRetry(httpx.Auth):
+    """Another use case on the shared stack can change the team's roles while this one runs, which moves the permission
+    version and makes the token this client signed in with stale: 401 `permissions_changed`, marked retryable. The call
+    is sent once more on a new sign-in as the same role; every other 401 is returned as it came."""
+
+    requires_response_body = True
+
+    def __init__(self, role: str) -> None:
+        self.role = role
+        self.authorization: str | None = None
+
+    @staticmethod
+    def stale(res: httpx.Response) -> bool:
+        if res.status_code != 401:
+            return False
+        try:
+            error = res.json().get("error") or {}
+        except ValueError:
+            return False
+        return error.get("code") == "permissions_changed" and error.get("retryable") is not False
+
+    def auth_flow(self, request: httpx.Request) -> Generator[httpx.Request, httpx.Response]:
+        if self.authorization:
+            request.headers["Authorization"] = self.authorization
+        response = yield request
+        if self.stale(response):
+            sign_in_again(self.role)
+            with httpx.Client(base_url=service_url("platform"), timeout=30) as platform:
+                self.authorization = as_role(platform, self.role)["Authorization"]
+            request.headers["Authorization"] = self.authorization
+            yield request
+
+
 with scratch() as run, client("platform", "admin") as admin, client("kb", "admin") as kb, client(
     "platform", "builder"
 ) as member:
+    admin.auth = StaleTokenRetry("admin")
+    kb.auth = StaleTokenRetry("admin")
+    member.auth = StaleTokenRetry("builder")
     name = run.name("credit-limit-model")
     body = {"id": new_id("rp_", 12), "name": name, "kind": "model", "usesAi": True}
     made = admin.post("/v1/risk/projects", json=body)
