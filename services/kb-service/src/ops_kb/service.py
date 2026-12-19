@@ -268,6 +268,17 @@ DEFAULT_RETRIEVAL: Retrieval = {
 NO_ANSWER = "I could not find that in the knowledge base."
 ANSWER_SLOW = "The answer is taking longer than expected. The passages that matched are listed below."
 ANSWER_NOT_WRITTEN = "An answer could not be written just now. The passages that matched are listed below."
+ANSWER_UNREACHABLE = (
+    "The model provider could not be reached, so no answer was written. The passages that matched are listed below."
+)
+# What a skipped answer says for the reasons that are about time or reach; any other reason says ANSWER_NOT_WRITTEN. A
+# provider that was reached and was slow reads as slow, one that never took the connection reads as unreachable.
+ANSWER_WORDS = {
+    "timeout": ANSWER_SLOW,
+    "model_unavailable: provider_timeout": ANSWER_SLOW,
+    "model_unavailable: models_timeout": ANSWER_SLOW,
+    "model_unavailable: provider_unreachable": ANSWER_UNREACHABLE,
+}
 # The base's other settings sections, kept in its `settings` column; `access.mcp.toolName` defaults to search_<slug>.
 DEFAULT_SETTINGS: BaseSettings = {
     "answer": {
@@ -2738,7 +2749,7 @@ class KnowledgeService:
                     raise QueryStepFailed("no_query_model")
                 async with asyncio.timeout_at(deadline):
                     searched = await self.query_model.rewrite(
-                        question, steps.instruction, alias=steps.rewrite_alias, tenant=tenant
+                        question, steps.instruction, alias=steps.rewrite_alias, tenant=tenant, deadline=deadline
                     )
                 rewrite["rewritten"] = searched
             except QueryStepFailed as e:
@@ -2754,9 +2765,12 @@ class KnowledgeService:
             return found
         return await self._reranked(tenant, found, searched, steps.rerank_alias, how.limit)
 
-    async def _scores(self, tenant: str, question: str, texts: list[str], alias: str) -> list[float]:
+    async def _scores(
+        self, tenant: str, question: str, texts: list[str], alias: str, *, deadline: float | None = None
+    ) -> list[float]:
         """The rerank score of each text, asking the model only for texts this question and model have not scored: the
-        same question over the same piece keeps its score, so the order cannot move between asks."""
+        same question over the same piece keeps its score, so the order cannot move between asks. `deadline` is the
+        time on the event loop's clock the rerank stops waiting."""
         if self.query_model is None:
             raise QueryStepFailed("no_query_model")
         q = hashlib.sha256(question.encode()).hexdigest()
@@ -2769,7 +2783,9 @@ class KnowledgeService:
         missing = list(dict.fromkeys(d for d in digests if d not in have))
         if missing:
             first = dict(zip(digests, texts, strict=True))
-            asked = await self.query_model.scores(question, [first[d] for d in missing], alias=alias, tenant=tenant)
+            asked = await self.query_model.scores(
+                question, [first[d] for d in missing], alias=alias, tenant=tenant, deadline=deadline
+            )
             fresh = {d: v for d, v in zip(missing, asked, strict=True) if v is not None}
             # A piece the reply left out is stored with no score, so a later ask scores it; this ask ranks it last.
             await self.store.save_scores(tenant, q, scorer, fresh)
@@ -2787,8 +2803,11 @@ class KnowledgeService:
             try:
                 if self.query_model is None:
                     raise QueryStepFailed("no_query_model")
-                async with asyncio.timeout(self.rerank_wait_s):
-                    scores = await self._scores(tenant, question, [_judged_text(p) for p in pool], alias)
+                deadline = asyncio.get_running_loop().time() + self.rerank_wait_s
+                async with asyncio.timeout_at(deadline):
+                    scores = await self._scores(
+                        tenant, question, [_judged_text(p) for p in pool], alias, deadline=deadline
+                    )
                 # Scores within one point are a tie (the model's decimals differ run to run for the same fit); a tie is
                 # ordered by the fused score, then the piece id, so the same question returns the same first piece.
                 ranked = order_by_band(list(zip(pool, scores, strict=True)), tie=self.rerank_tie)
@@ -2884,8 +2903,7 @@ class KnowledgeService:
             written = await self._written(tenant, question, passages, alias)
         except QueryStepFailed as e:
             # The passages are listed below; they are not the answer, so the answer says none was written.
-            said = ANSWER_SLOW if e.reason == "timeout" else ANSWER_NOT_WRITTEN
-            return Written(said, "chunks", 0, e.reason, False)
+            return Written(ANSWER_WORDS.get(e.reason, ANSWER_NOT_WRITTEN), "chunks", 0, e.reason, False)
         cited = [f"{p.title} {p.section} {p.text}" for n, p in enumerate(passages, 1) if n in cited_numbers(written)]
         absent = names_absent(question, cited) if cited and rule["declineOtherSubjects"] else []
         # A subject no cited passage mentions is declined whatever the base's withhold setting or message.
@@ -2998,8 +3016,9 @@ class KnowledgeService:
         if self.query_model is None:
             raise QueryStepFailed("no_query_model")
         try:
-            async with asyncio.timeout(self.answer_wait_s):
-                return await self.query_model.answer(question, passages, alias=alias, tenant=tenant)
+            deadline = asyncio.get_running_loop().time() + self.answer_wait_s
+            async with asyncio.timeout_at(deadline):
+                return await self.query_model.answer(question, passages, alias=alias, tenant=tenant, deadline=deadline)
         except TimeoutError as e:
             raise QueryStepFailed("timeout") from e
 
