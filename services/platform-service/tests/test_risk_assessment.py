@@ -18,9 +18,10 @@ import sqlalchemy as sa
 
 from ops_identity import ServiceClient, dev_service_signer
 from ops_platform.as_person import PersonCalls
+from ops_platform.store.tenancy import TenantDb
 from ops_service_kit.settings import Settings
 
-from .conftest import DEMO_PASSWORD, SignInRig, seed_tx
+from .conftest import DEMO_PASSWORD, SignInRig
 from .test_risk_projects import (
     PROJECTS,
     Edge,
@@ -300,15 +301,21 @@ async def test_a_new_project_cannot_start_at_critical_without_an_assessment(edge
     assert edge.kb.calls == []
 
 
+async def _assessments_of(signin: SignInRig, project_id: str) -> int:
+    # risk_assessments is team-owned: on SQL Server its team policy hides every row from a transaction with no team,
+    # so a count taken without one reads 0 whether or not the cascade ran.
+    async with TenantDb(signin.engine).team_tx(signin.tenant, signin.security_team) as c:
+        found = await c.execute(
+            sa.text("SELECT count(*) FROM risk_assessments WHERE project_id = :p"), {"p": project_id}
+        )
+        return found.scalar_one()
+
+
 async def test_an_assessed_project_is_deleted_with_its_assessments(edge: Edge, signin: SignInRig) -> None:
     project = await _project(signin, "Assessed then deleted")
     assert (await _submit(signin, project["id"], LOWEST)).status_code == 201
+    # The same read sees the row first, so the 0 after the delete is the cascade and not a read that cannot see it.
+    assert await _assessments_of(signin, project["id"]) == 1
     gone = await signin.public.delete(f"{PROJECTS}/{project['id']}", headers=signin.admin)
     assert gone.status_code == 204, gone.text
-    async with seed_tx(signin.engine, signin.tenant) as c:
-        left = (
-            await c.execute(
-                sa.text("SELECT count(*) FROM risk_assessments WHERE project_id = :p"), {"p": project["id"]}
-            )
-        ).scalar_one()
-    assert left == 0, left
+    assert await _assessments_of(signin, project["id"]) == 0
