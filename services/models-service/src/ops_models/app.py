@@ -2137,6 +2137,7 @@ def create_models_app(
                     deadline=settings.models_call_deadline_s,
                     connect_wait=settings.models_provider_connect_s,
                     retry_by=retry_by,
+                    retry_floor=settings.models_retry_floor_s,
                 )
             elif isinstance(gate.provider, OpenAICompatibleProvider):
                 # Azure OpenAI and Bedrock post directly; their connect is bounded by the caller's time the same way.

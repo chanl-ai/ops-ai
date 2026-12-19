@@ -182,7 +182,9 @@ than the time left is not waited: the call ends with that attempt's code, a 429 
 
 A caller that stops waiting sooner says so in the `X-Call-Deadline-S` header, the seconds it has left. The header only
 shortens a call: backoff does not wait past it and an attempt waits for its connection no longer than it, so a provider
-that never connects is answered `provider_unreachable` inside the caller's wait. A value above `OPS_MODELS_CALL_DEADLINE_S`,
+that never connects is answered `provider_unreachable` inside the caller's wait. A retry starts only when at least
+`OPS_MODELS_RETRY_FLOOR_S` seconds (default 1) of the caller's time remain after the backoff, and its connect is cut to
+what remains; with less, the call ends with the failed attempt's own code. A value above `OPS_MODELS_CALL_DEADLINE_S`,
 zero, negative, not finite or not a number is ignored and logged as `models.call_deadline_ignored`. An attempt the
 provider already has is never cut off by it (it may be billed, and its row and replay answer are still written), and a
 stream is bounded by it only until its first chunk. `ModelCalls` and `IngestModel` send it from the `deadline` a call

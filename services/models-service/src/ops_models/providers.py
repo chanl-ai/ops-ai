@@ -689,6 +689,7 @@ def _router_class() -> Any:
         deadline: float = float("inf")
         retry_by: float = float("inf")
         connect_wait: float = float("inf")
+        retry_floor: float = 0.0
 
         def should_retry_this_error(self, error: Exception, *args: Any, **kwargs: Any) -> Any:
             if not _resendable(error):
@@ -703,9 +704,9 @@ def _router_class() -> Any:
             left = min(self.deadline, self.retry_by) - now
             if max(wait, _retry_after_s(e) or 0) >= left:
                 raise e
-            # A retry whose connect would be cut short by the caller's time can time out on a healthy provider and
-            # name it unreachable in place of this attempt's real failure (a 429), so it is not started.
-            if self.retry_by - now - wait < self.connect_wait:
+            # The retry's connect is cut to the caller's time left (make_call). Below the floor that connect is too
+            # short to tell a healthy provider from an unreachable one, so this attempt's own failure is kept.
+            if self.retry_by - now - wait < self.retry_floor:
                 raise e
             return wait
 
@@ -786,10 +787,11 @@ class LiteLLMProvider(OpenAICompatibleProvider):
         deadline: float,
         connect_wait: float,
         retry_by: float | None = None,
+        retry_floor: float = 0.0,
     ) -> None:
         super().__init__(base_url, api_key, client)
         self.call, self.retries, self.timeout, self.deadline = call, retries, timeout, deadline
-        self.connect_wait, self.retry_by = connect_wait, retry_by
+        self.connect_wait, self.retry_by, self.retry_floor = connect_wait, retry_by, retry_floor
         self.attempts: list[Attempt] = []
 
     def _router(self, model_id: str) -> Any:
@@ -801,7 +803,7 @@ class LiteLLMProvider(OpenAICompatibleProvider):
             model_list=[deployment], num_retries=self.retries, timeout=self.timeout, disable_cooldowns=True
         )
         router.deadline = asyncio.get_running_loop().time() + self.deadline
-        router.connect_wait = self.connect_wait
+        router.connect_wait, router.retry_floor = self.connect_wait, self.retry_floor
         if self.retry_by is not None:
             router.retry_by = self.retry_by
         return router

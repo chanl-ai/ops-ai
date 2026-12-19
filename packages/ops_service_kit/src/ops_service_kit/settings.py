@@ -530,6 +530,10 @@ class Settings(BaseSettings):
     # provider_unreachable. Short, so a host that never answers is told from one that is slow: a connected provider
     # keeps models_provider_wait_s to answer.
     models_provider_connect_s: float = Field(default=5.0, gt=0)
+    # Fewest seconds a caller must have left after the backoff for models-service to retry a failed attempt; that
+    # retry's connect is cut to the time left. Below it the attempt's own failure is returned, since a connect much
+    # shorter than this can time out on a healthy provider and name it unreachable.
+    models_retry_floor_s: float = Field(default=1.0, gt=0)
     # Seconds a caller keeps back from the time it has left when it tells models-service (X-Call-Deadline-S), so the
     # answer reaches it before its own wait ends.
     models_deadline_margin_s: float = Field(default=0.5, ge=0)
