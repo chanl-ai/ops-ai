@@ -126,7 +126,6 @@ filmed agent is told) and, when a take shows a known problem, `<series>.known.ya
 |---|---|
 | `team`, `as` | The team and the person (a key in `scripts/videos/teams/wealth-desk.json`) the recording signs in as |
 | `agent` | The agent the rehearsal builds: name, role, instructions file, tools, knowledge |
-| `workflow` | Instead of `agent`, for a story about a workflow: `file` (under `scripts/videos/workflows/`), `approver` (the person who decides its review), `mailbox`, and `runs`, each with a `name`, an `attachment` (a claim form under `scripts/videos/assets/`), a `body` and `waits` (true when the run must stop for the approver). The rehearsal saves and publishes the workflow, runs it on each form on the real model and checks which runs wait |
 | `creates` | The rows the take makes, by kind and name; `clean` deletes these and conversations with them, nothing else |
 | `blocks` | Named lists of steps, reused with `use:`; arguments fill `{{slots}}`, and `@agent.name` reads the agent section |
 | `videos` | Each video's `film` steps and the `leaves` it hands to the next video |

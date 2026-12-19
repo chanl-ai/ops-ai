@@ -70,9 +70,8 @@ Step kinds, with test ids to copy, are in `scripts/videos/record.mjs` and the ex
 area table in [console areas](../architecture/console-areas.md). When no TODO is left, copy the story and chat script
 into `scripts/videos/stories/` and the seed stub into `scripts/videos/teams/`.
 
-The rehearsal reads an `agent` section, or for a story about a workflow a `workflow` section
-([Write a story](demo-videos.md#write-a-story)); `scripts/videos/rehearse.py` stops a story with neither. The draft
-leaves the section as a comment for you to fill in.
+The rehearsal reads an `agent` section in every story (`scripts/videos/rehearse.py`). A story about a workflow has no
+agent to rehearse yet, so the draft leaves that section as a comment.
 
 ## Record
 

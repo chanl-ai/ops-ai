@@ -26,9 +26,6 @@ SLOT = re.compile(r"\{\{(\w+)\}\}")
 REF = re.compile(r"^@agent\.(name|role|instructions)$")
 STORIES = Path(__file__).resolve().parent / "stories"
 TEAMS = Path(__file__).resolve().parent / "teams"
-WORKFLOWS = Path(__file__).resolve().parent / "workflows"
-ASSETS = Path(__file__).resolve().parent / "assets"
-KB_NAME = re.compile(r"\{kb:([^}]+)\}")
 REQUIRED = ("series", "team", "as")  # what `plan` hands the recorder besides the steps
 
 
@@ -61,36 +58,15 @@ def siblings(path: Path) -> list[Path]:
     return [path.with_name(f"{stem}.chat.yaml"), path.with_name(f"{stem}.instructions.txt")]
 
 
-def workflow_files(spec: dict[str, Any]) -> list[Path]:
-    """The files a workflow story's behaviour depends on: the workflow definition and each claim form it runs on."""
-    return [WORKFLOWS / spec["file"], *(ASSETS / run["attachment"] for run in spec.get("runs") or [])]
-
-
 def fingerprint(story: str | Path) -> str:
-    """One hash of the story and of every file it depends on: beside it (its chat script and agent instructions) and,
-    for a workflow story, the workflow definition and the forms the rehearsal runs it on."""
-    import yaml  # noqa: PLC0415
-
+    """One hash of the story and of every file beside it that changes what the agent does."""
     path = path_of(story)
     digest = hashlib.sha256(path.read_bytes())
-    held = (yaml.safe_load(path.read_text()) or {}).get("workflow")
-    for other in [*siblings(path), *(workflow_files(held) if held else [])]:
+    for other in siblings(path):
         if other.exists():
             digest.update(other.name.encode())
             digest.update(other.read_bytes())
     return digest.hexdigest()
-
-
-def workflow_definition(spec: dict[str, Any], knowledge: dict[str, str], mailbox: str) -> dict[str, Any]:
-    """The workflow the story rehearses, from its file: `{kb:Name}` becomes that seeded knowledge base's id and
-    `{mailbox}` the mailbox address. A name the seed does not hold stops the rehearsal, because an empty id would let
-    the workflow run on no knowledge and still look right."""
-    text = (WORKFLOWS / spec["file"]).read_text()
-    for name in KB_NAME.findall(text):
-        if name not in knowledge:
-            raise SystemExit(f"{spec['file']}: knowledge base {name!r} is not in the seed ({sorted(knowledge)})")
-    text = KB_NAME.sub(lambda found: knowledge[found.group(1)], text).replace("{mailbox}", mailbox)
-    return json.loads(text)
 
 
 def load(story: str | Path) -> dict[str, Any]:
