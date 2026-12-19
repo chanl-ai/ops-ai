@@ -32,7 +32,7 @@ CHECKS = \
   isolation-markings isolation-sites \
   store-inventory roles-matrix sbom k8s-base caddyfile \
   ratchet-history lint-imports sdk-drift api-changelog api-changes-gap changelog-entries console-standards known-traps \
-  downgrades owner-fills migration-heads token-lifetime cross-service standards service-standards service-standards-self-test list-routes gateway-routes \
+  downgrades owner-fills migration-heads migration-parents token-lifetime cross-service standards service-standards service-standards-self-test list-routes gateway-routes \
   release-doctor ci-trivial-self-test ci-ok-self-test ci-steps ci-steps-self-test ci-local-self-test new-migration-self-test builder-watch-self-test usecase-outputs usecase-lint usecase-lint-self-test usecase-deployed \
   staging-hold-tests staging-order-tests staging-batch-tests ci-run-cap-tests quarantine quarantine-self-test ci-usecases-self-test pr-flow-self-test pr-flow-tests lane-self-test md-images md-images-self-test usecase-runner risk-lab \
   network-retries gateway-route
@@ -154,6 +154,10 @@ check-paths.owner-fills = /migrations/versions/.*\.py$$|^scripts/(check_owner_fi
 # A migration chain with two heads (two revisions after the same one), which Alembic refuses at the deploy.
 check-run.migration-heads = $(PY) scripts/check_migration_heads.py
 check-paths.migration-heads = /migrations/versions/.*\.py$$|^scripts/check_migration_heads\.py$$
+# A migration already on the base that follows another revision: a database migrated before the change has it recorded
+# and skips every revision now placed before it. Compared with the change's own base ($BASE_SHA in CI, else origin/develop).
+check-run.migration-parents = $(PY) scripts/check_migration_parents.py
+check-paths.migration-parents = /migrations/versions/.*\.py$$|^scripts/(check_migration_parents|check_migration_heads|ci-own-base)\.(py|sh)$$
 # A use-case script that writes outside the one output root (evidenceDir / evidence_dir, or a temp dir).
 check-run.usecase-outputs = $(PY) scripts/check_usecase_outputs.py
 check-paths.usecase-outputs = ^docs/usecases/.*\.(mjs|js|ts|py|sh)$$|^scripts/check_usecase_outputs\.py$$
