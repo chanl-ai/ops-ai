@@ -10,18 +10,41 @@ at the end and nothing is left waiting."""
 from __future__ import annotations
 
 import json
+import re
+from collections.abc import Iterator
 from typing import Any
 
 import httpx
 from usecase_harness import check, client, data, finish, scratch, until
 
 TAX_ID = "98-7654321"
+# Record-shaped on purpose: the 15-character form of ACCOUNT_RECORD, which the masker must still mask under this name.
 ACCOUNT_NUMBER = "001300000000ACM"
 CASE_NUMBER = "00045120"
 # A real Account record id (18 characters, valid checksum): the next call needs it as it is.
 ACCOUNT_RECORD = "001300000000ACMAA2"
 SECRET = (TAX_ID, ACCOUNT_NUMBER)
 KEPT = (CASE_NUMBER, ACCOUNT_RECORD, "Levy notice")
+
+
+def words(node: Any) -> Iterator[str]:
+    """Every key and string value of a decoded JSON document."""
+    if isinstance(node, dict):
+        for key, item in node.items():
+            yield str(key)
+            yield from words(item)
+    elif isinstance(node, list):
+        for item in node:
+            yield from words(item)
+    elif isinstance(node, str):
+        yield node
+
+
+def shows(read: Any, value: str) -> bool:
+    """Whether `value` stands as a whole word in some key or string of the read, not as the start or end of a longer
+    one. A plain substring test finds ACCOUNT_NUMBER inside ACCOUNT_RECORD, so it fails step 2 whenever step 3 passes."""
+    whole = re.compile(rf"(?<![0-9A-Za-z]){re.escape(value)}(?![0-9A-Za-z])")
+    return any(whole.search(text) for text in words(read))
 
 
 def call(run: Any) -> dict[str, Any]:
@@ -46,24 +69,27 @@ with (
     check("0 James opens a write approval through the tasks API (201)", opened.status_code == 201, opened.text[:300])
     task_id = str(data(opened).get("id") if opened.status_code == 201 else "")
     try:
-        real = json.dumps(until(lambda: pending(maya, task_id)) or {})
+        real = until(lambda: pending(maya, task_id)) or {}
         check(
             "1 Maya, who may approve it, reads the tax id and account number as written",
-            all(v in real for v in SECRET + KEPT),
-            real[:900],
+            all(shows(real, v) for v in SECRET + KEPT),
+            json.dumps(real),
         )
 
         # Non-vacuous: step 1 shows the stored call holds both values, so a masked read here is the masking at work.
-        seen = json.dumps(pending(rohan, task_id) or {})
+        seen = pending(rohan, task_id) or {}
         check(
             "2 Rohan, a viewer, reads the tax id and account number masked",
-            seen != "{}" and not any(v in seen for v in SECRET) and "[tax ID]" in seen and "[account]" in seen,
-            seen[:900],
+            bool(seen)
+            and not any(shows(seen, v) for v in SECRET)
+            and shows(seen, "[tax ID]")
+            and shows(seen, "[account]"),
+            json.dumps(seen),
         )
         check(
             "3 Rohan still reads the case number, the Account record id and the subject",
-            all(v in seen for v in KEPT),
-            seen[:900],
+            all(shows(seen, v) for v in KEPT),
+            json.dumps(seen),
         )
     finally:
         if task_id:
