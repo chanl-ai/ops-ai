@@ -338,9 +338,13 @@ def test_a_pull_request_with_a_full_plan_runs_the_check_list_once_and_ci_ok_wait
     # The one plan with two: a push to rc/* or hotfix/* runs `checks` through its release term and `repo` as well.
     release = plan(tmp_path, "make/python.mk", renditions, event="push", ref="refs/heads/rc/1.2.3")
     assert (release["release"], _check_list_runs(release)) == ("true", ["checks", "repo checks"]), release
-    # A narrow plan keeps its one `checks` job, and a documents-only change still has nothing for it.
+    # A narrow plan keeps its one `checks` job.
     assert _check_list_runs(plan(tmp_path, renditions, event="pull_request")) == ["checks"]
-    assert _check_list_runs(plan(tmp_path, "docs/guide/plugins.md", event="pull_request")) == []
+    # A change of documents only runs the list too: entries read Markdown (a guide's line limit, image links), and a
+    # pull request that skipped them met their first failure in the merge queue.
+    for docs in ("docs/guide/plugins.md", "services/kb-service/CLAUDE.md"):
+        for event in ("pull_request", "merge_group"):
+            assert _check_list_runs(plan(tmp_path, docs, event=event)) == ["checks"], (docs, event)
     # ci-ok and ready wait for the job, so a red `checks` blocks the merge.
     assert "checks" in _ci_ok()[0]["needs"]
     assert "checks" in _ci_job("ready")["needs"]

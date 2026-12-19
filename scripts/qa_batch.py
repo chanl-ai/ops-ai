@@ -261,7 +261,7 @@ def run_batch(env: Env, only: list[int] | None, dry: bool, tag: str) -> dict[str
     if not prs:
         return {"tag": tag, "base": "", "verdicts": [], "items": [], "posted": [], "known": [], "skipped": []}
     env.wait_for_box()
-    held = quarantine.active(quarantine.load(ROOT / ci_usecases.QUARANTINE_FILE), dt.date.today()) | env.known_reds()
+    held = quarantine.active(quarantine.load(ROOT / ci_usecases.QUARANTINE_FILE)) | env.known_reds()
     prep = env.prepare(tag, prs)
     posted: list[str] = []
     known: list[str] = []
