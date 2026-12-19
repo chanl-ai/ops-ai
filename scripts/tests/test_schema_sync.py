@@ -131,12 +131,15 @@ def test_the_applied_revisions_are_recorded_after_a_migrate_and_a_missing_one_st
     sync = load()
     chains: tuple[tuple[str, str, str], ...] = sync.CHAINS
     heads: dict[str, str] = {table: sync.code_head(directory) for _, directory, table in chains}
-    asyncio.run(build(heads))
-    noted = subprocess.run(
-        [sys.executable, str(SCRIPT), database, "--note"], capture_output=True, text=True, cwd=ROOT, check=False
-    )
-    assert noted.returncode == 0, noted.stdout + noted.stderr
-    assert check(database).returncode == 0, "a database that ran every revision of its chain is in sync"
+    asyncio.run(build({}))
+    for flag in ("--begin", "--note"):
+        if flag == "--note":
+            fill(heads)
+        done = subprocess.run(
+            [sys.executable, str(SCRIPT), database, flag], capture_output=True, text=True, cwd=ROOT, check=False
+        )
+        assert done.returncode == 0, done.stdout + done.stderr
+    assert check(database).stdout == "", "a database that ran every revision of its chain is in sync"
     applied = sync.ancestry("services/models-service", heads["alembic_version_models"])
     lost = sorted(applied - {heads["alembic_version_models"]})[0]
     asyncio.run(sync.write_record(database, {"alembic_version_models": applied - {lost}}))
@@ -156,14 +159,36 @@ def test_a_first_record_is_written_only_for_a_chain_this_migrate_built_from_empt
     new = chain_dir(tmp_path, "new", {"r1": None, "r2": "r1", "r4": "r2", "r3": "r4"})
     chains = (("models", new, table),)
     db: dict[str, str | None] = {table: "r3"}
-    assert sync.noted(db, {table: None}, {table}, chains) == (0, [], {table: sync.ancestry(new, "r3")})
-    code, lines, write = sync.noted(db, {table: None}, set(), chains)
-    assert (code, lines, write) == (0, [], {table: sync.UNVERIFIED}), "not built from empty: marked, not recorded"
-    assert sync.noted(db, {table: sync.UNVERIFIED}, {table}, chains) == (0, [], {}), "the mark is never overwritten"
+    assert sync.noted(db, {table: None}, {table: None}, chains) == (0, [], {table: sync.ancestry(new, "r3")})
+    code, lines, write = sync.noted(db, {table: None}, {table: "r2"}, chains)
+    assert (code, lines, write) == (0, [], {table: sync.UNVERIFIED}), "had a head before the record: marked"
+    assert sync.noted(db, {table: None}, {}, chains)[2] == {table: sync.UNVERIFIED}, "no note of where it began"
+    assert sync.noted(db, {table: sync.UNVERIFIED}, {table: None}, chains) == (0, [], {}), "a mark is never replaced"
     code, lines = sync.judge(db, {table: sync.UNVERIFIED}, chains)
     assert code == 0 and "make reset-db" in "\n".join(lines), "and make up warns every time"
-    code, lines, write = sync.noted(db, {table: sync.ancestry(old, "r3")}, set(), chains)
+    code, lines, write = sync.noted(db, {table: sync.ancestry(old, "r3")}, {table: "r3"}, chains)
     assert code == 5 and write == {} and "r4" in "\n".join(lines), "a skip is named and the record kept"
+
+
+def test_a_record_gains_only_the_revisions_a_migrate_ran_and_a_gap_marks_the_chain_unverified(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The record may only gain what alembic ran between the head the migrate began at and the head it left. A record
+    that did not cover the head it began at was left behind by a start that does not note (a service's own upgrade, a
+    checkout without the record): a revision moved in front meanwhile never ran, and recording it hides it for good."""
+    sync = load()
+    monkeypatch.setenv("OPS_PORT_OFFSET", "0")
+    table = "alembic_version_models"
+    plain = (("models", chain_dir(tmp_path, "plain", {"r1": None, "r2": "r1", "r3": "r2"}), table),)
+    moved = (("models", chain_dir(tmp_path, "moved", {"r1": None, "r2": "r1", "r4": "r2", "r3": "r4"}), table),)
+    record = {"r1", "r2"}
+    assert sync.noted({table: "r3"}, {table: record}, {table: "r2"}, plain) == (0, [], {table: {"r1", "r2", "r3"}})
+    ran = sync.noted({table: "r3"}, {table: record}, {table: "r2"}, moved)
+    assert ran == (0, [], {table: {"r1", "r2", "r3", "r4"}}), "r4 is between where it began and where it left: it ran"
+    code, lines, write = sync.noted({table: "r3"}, {table: record}, {table: "r3"}, moved)
+    assert (code, lines, write) == (0, [], {table: sync.UNVERIFIED}), "began at a head the record lacks: no gain"
+    judged = sync.judge({table: "r3"}, {table: sync.UNVERIFIED}, moved)
+    assert judged[0] == 0 and "make reset-db" in "\n".join(judged[1]), "and make up keeps warning"
 
 
 def fill(rows: dict[str, str]) -> None:
