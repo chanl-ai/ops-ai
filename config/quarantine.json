@@ -23,24 +23,10 @@
       "added": "2026-11-27"
     },
     {
-      "id": "uc-084:ui",
-      "owner": "release-mgr",
-      "expires": "2026-12-20",
-      "reason": "red in the nightlies of 12-10 to 12-13 (ui layer); card: bugs-workflows; owner to fix or remove",
-      "added": "2026-11-30"
-    },
-    {
-      "id": "uc-078",
-      "owner": "release-mgr",
-      "expires": "2026-12-20",
-      "reason": "red in the nightlies of 12-10 to 12-13: api and ui, the customer record does not draw as a record part with its fields and accounts; card: bugs-console; owner to fix or remove",
-      "added": "2026-11-30"
-    },
-    {
-      "id": "uc-085:ui",
+      "id": "uc-078:ui",
       "owner": "release-mgr",
       "expires": "2026-12-27",
-      "reason": "console chat shows no guardrail refusal and the advisor no attached skill on the demo stack, while the api layer sees both (bug card filed 12-17); the script's tab addresses follow with that fix; owner to fix or remove",
+      "reason": "the advisor answers with an echo in the console because the demo seed leaves its tools unapproved; passes once the seed approves them (fix/seed-advisor-tools-live); the api layer passes and is no longer parked; owner to fix or remove",
       "added": "2026-11-30"
     },
     {
@@ -79,32 +65,11 @@
       "added": "2026-11-30"
     },
     {
-      "id": "uc-229:ui",
-      "owner": "release-mgr",
-      "expires": "2026-12-20",
-      "reason": "nightly-usecases runs 46416982521 and 46731512731 on develop: ui step 1, the answer streams before the after-answer check; card: bugs-agents; red in the nightlies of 12-10 to 12-13; owner to fix or remove",
-      "added": "2026-11-30"
-    },
-    {
       "id": "uc-568:ui",
       "owner": "ops-release",
       "expires": "2026-12-24",
       "reason": "the cli layer fix landed; the ui batch-page check (step 40, settled null) is still flaky on CI; bug lane to fix or remove",
       "added": "2026-12-02"
-    },
-    {
-      "id": "uc-013",
-      "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03",
-      "added": "2026-12-03"
-    },
-    {
-      "id": "uc-023",
-      "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03",
-      "added": "2026-12-03"
     },
     {
       "id": "uc-040",
@@ -129,27 +94,6 @@
     },
     {
       "id": "uc-112",
-      "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03",
-      "added": "2026-12-03"
-    },
-    {
-      "id": "uc-134",
-      "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03",
-      "added": "2026-12-03"
-    },
-    {
-      "id": "uc-135",
-      "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03",
-      "added": "2026-12-03"
-    },
-    {
-      "id": "uc-137",
       "owner": "ops-release",
       "expires": "2026-12-24",
       "reason": "nightly red on develop, 2026-12-03",
@@ -185,13 +129,6 @@
     },
     {
       "id": "uc-209",
-      "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03",
-      "added": "2026-12-03"
-    },
-    {
-      "id": "uc-245",
       "owner": "ops-release",
       "expires": "2026-12-24",
       "reason": "nightly red on develop, 2026-12-03",
@@ -268,13 +205,6 @@
       "added": "2026-12-03"
     },
     {
-      "id": "uc-561",
-      "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03",
-      "added": "2026-12-03"
-    },
-    {
       "id": "uc-612",
       "owner": "ops-release",
       "expires": "2026-12-24",
@@ -329,6 +259,20 @@
       "expires": "2026-12-24",
       "reason": "needs the converter worker, which CI does not start; passes locally with make converter-up",
       "added": "2026-12-06"
+    },
+    {
+      "id": "uc-084:ui",
+      "owner": "release-mgr",
+      "expires": "2027-01-14",
+      "reason": "ui: the chat plan card stays In progress beside the Done summary and has no link to the workflow run; red until both are fixed",
+      "added": "2026-12-16"
+    },
+    {
+      "id": "uc-460:ui",
+      "owner": "release-mgr",
+      "expires": "2026-12-25",
+      "reason": "nightly red on develop 2026-12-18 (issue 708): step 12, Return on a publish request times out; owner to fix or remove",
+      "added": "2026-12-18"
     }
   ]
 }

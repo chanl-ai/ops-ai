@@ -98,7 +98,8 @@ import {
 } from '@/hooks/queries';
 import { useCanSetDefaultAgent, useDefaultAgent } from '@/hooks/chat-queries';
 import { useCanBuild } from '@/hooks/me-queries';
-import { useWidgetScriptUrl } from '@/hooks/widget-deployment-queries';
+import { useWidgetDeployments, useWidgetScriptUrl } from '@/hooks/widget-deployment-queries';
+import { deleteBlockers, workflowsRunning } from '@/lib/agent-use';
 import { relativeTime } from '@/lib/format';
 import { useTeamsNamed } from '@/hooks/use-team';
 import { teamLabel } from '@/components/shared/team-name';
@@ -187,6 +188,7 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
   const [publishOpen, setPublishOpen] = React.useState(false);
   const [deployOpen, setDeployOpen] = React.useState(false);
   const widgetScriptUrl = useWidgetScriptUrl();
+  const embeds = useWidgetDeployments(agent.id);
   // The newest version's state decides the header: a draft offers Request publish, one in review links to it.
   const newest = versions.data?.find((v) => v.version === agent.version);
   const remove = useDeleteAgent();
@@ -295,7 +297,9 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
   const isAdmin = useCanSetDefaultAgent();
   const defaultId = useDefaultAgent().data?.agentId;
   const [makeDefaultOpen, setMakeDefaultOpen] = React.useState(false);
-  const liveUse = agent.usedIn.filter((u) => u.status === 'live');
+  // The agent's own one-step workflow goes with it on delete (agents-service agent_users), so it never blocks one.
+  const liveUse = workflowsRunning(agent).filter((u) => u.status === 'live');
+  const blockers = deleteBlockers(liveUse, embeds.data ?? []);
   const { saveNow, saveError, stale, reload, reading } = useAgentAutosave({
     agent,
     update,
@@ -487,11 +491,11 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
                     )}
                     {assist.menuItem}
                     <DropdownMenuSeparator />
-                    <DropdownMenuItem className="flex-col items-start text-destructive-text" disabled={liveUse.length > 0 || agent.canDelete === false} onClick={() => setDeleteOpen(true)}>
+                    <DropdownMenuItem className="flex-col items-start text-destructive-text" disabled={blockers.blocked || agent.canDelete === false} onClick={() => setDeleteOpen(true)}>
                       <span className="flex items-center gap-2">
                         <Trash2 className="size-4" /> Delete agent
                       </span>
-                      {liveUse.length > 0 && <span className="pl-6 text-xs text-muted-foreground">Used by a live workflow</span>}
+                      {blockers.blocked && <span className="pl-6 text-xs text-muted-foreground">{liveUse.length > 0 ? 'Used by a live workflow' : 'Answers a chat embed'}</span>}
                     </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
@@ -655,10 +659,10 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
                     : []),
                   {
                     title: 'Delete this agent',
-                    description: liveUse.length ? `Used by ${liveUse.map((u) => u.workflowName).join(', ')}, which is live. Remove it from the workflow first.` : 'Nothing live uses it.',
+                    description: blockers.description,
                     action: 'Delete',
                     destructive: true,
-                    disabled: liveUse.length > 0,
+                    disabled: blockers.blocked,
                     onClick: () => setDeleteOpen(true),
                   },
                 ]}

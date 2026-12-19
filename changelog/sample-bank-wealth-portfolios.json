@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-13",
+  "tag": "new",
+  "title": "Sample bank has a wealth portfolio API",
+  "description": "The sample bank serves client portfolios with holdings, target mix and drift at /wealth, as its own API to import as a tool module."
+}

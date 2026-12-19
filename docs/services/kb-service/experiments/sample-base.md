@@ -32,6 +32,13 @@ The set runs twice on the same base. Two runs more than 2 points apart are a fai
 A stack whose answer model is scripted, or whose base has no embedder, records no score (exit 2); so does a run on which
 the answer step was skipped on any query ("NOT MEASURABLE").
 
+`--compare BEFORE.json AFTER.json` exits 1 when the after run finds fewer table rows. It exits 2, and says why, when the
+two runs are not the same kind of run, are the wrong way round, were taken on the same side of the table rows switch,
+were indexed with different embedding models, or both found no table row. Two runs with no embedding model still compare
+and the output says "keyword search only": that pass does not clear the switch for a stack that has one. `--twins` exits
+1 when any of Swiss franc 1 to 4 does not come back as the first passage on a stack that splits tables into rows; on the
+before leg, where tables stay one piece, it prints the misses and exits 0, and `--compare` judges the two legs.
+
 `python experiments/sample_base/proof.py --check [BASE_DIR]` needs no stack. It finds each question's passage in the text
 of the document it names, the expected words in that passage and each unanswerable question's `absent` term in no
 document of its project, so a wrong expected answer cannot enter the set.

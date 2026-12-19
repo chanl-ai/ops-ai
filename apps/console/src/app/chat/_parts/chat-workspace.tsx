@@ -8,6 +8,7 @@ import { Archive, ArchiveRestore, Bot, Brain, Link2, MessageSquareDashed, MoreHo
 import { toast } from 'sonner';
 
 import { ChatLayout } from '@/components/chat/chat-layout';
+import { MessagesSkeleton } from '@/components/chat/chat-loading';
 import type { OpenDocument } from '@/components/chat/citation-popover';
 import { ChatHome } from './chat-home';
 import { Composer, KbChips, type KbOption } from '@/components/chat/composer';
@@ -371,12 +372,7 @@ function ThreadView({
       </header>
 
       {query.isPending && !live ? (
-        <div className="mx-auto w-full max-w-3xl flex-1 space-y-4 p-4">
-          <Skeleton className="ml-auto h-10 w-2/3 max-w-md" />
-          <Skeleton className="h-24 w-full" />
-          <Skeleton className="h-40 w-full" />
-          <Skeleton className="ml-auto h-10 w-1/2 max-w-sm" />
-        </div>
+        <MessagesSkeleton />
       ) : query.isError && (!t || teamOfError(query.error)) ? (
         <div className="p-6">
           <QueryError what="this chat" onRetry={() => query.refetch()} retrying={query.isFetching} error={query.error} />

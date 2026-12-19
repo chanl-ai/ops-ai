@@ -48,6 +48,14 @@ def registry_layers(text: str) -> dict[str, list[str]]:
     return layers
 
 
+def registry_text(ref: str) -> str:
+    """The registry as <ref> holds it, empty when that ref has none."""
+    try:
+        return git("show", f"{ref}:{REGISTRY}")
+    except subprocess.CalledProcessError:
+        return ""
+
+
 def registry_at(head: str) -> dict[str, list[str]]:
     """The registry as of <head>, filled in from origin/develop for use cases added after <head>.
 
@@ -56,10 +64,7 @@ def registry_at(head: str) -> dict[str, list[str]]:
     """
     layers: dict[str, list[str]] = {}
     for rev in ("origin/develop", head):
-        try:
-            layers.update(registry_layers(git("show", f"{rev}:{REGISTRY}")))
-        except subprocess.CalledProcessError:
-            continue
+        layers.update(registry_layers(registry_text(rev)))
     return layers
 
 

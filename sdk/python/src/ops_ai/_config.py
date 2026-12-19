@@ -1,6 +1,8 @@
-"""Where the client connects and as whom: arguments first, then OPS_* environment variables, then a saved profile. The
-profile file is `~/.config/ops-ai/config.json`, or $OPS_CONFIG. A profile holding a person's `accessToken` and
-`refreshToken` renews them on a 401, and the renewed pair is written back, since a refresh token works once."""
+"""Where the client connects and as whom, from arguments only: `Config.explicit` for a key or token the caller passes,
+`login_config` for the profile `opsai login` saved, `Config.public` for the routes that need no credential. Nothing is
+read from OPS_* variables. The profile file is `~/.config/ops-ai/config.json`, or $OPS_CONFIG (which only says where the
+file is). A profile holding a person's `accessToken` and `refreshToken` renews them on a 401, and the renewed pair is
+written back, since a refresh token works once."""
 
 from __future__ import annotations
 
@@ -12,6 +14,9 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, cast
+from urllib.parse import urlparse
+
+from .errors import MissingCredential
 
 
 def config_path() -> Path:
@@ -79,8 +84,8 @@ class Session:
 class Config:
     base_url: str
     api_key: str | None = None
-    # A person's session token (`OpsAI.sign_in`, OPS_TOKEN, or the profile's accessToken), sent as a Bearer token. When
-    # one is given it is who the call acts as, ahead of an API key: some changes (editing a workflow) are a person's.
+    # A person's session token (`OpsAI.sign_in`, or the login's accessToken), sent as a Bearer token. When one is given
+    # it is who the call acts as, ahead of an API key: some changes (editing a workflow) are a person's.
     access_token: str | None = None
     team: str | None = None
     # A session from `sign_in`: its token is sent instead of `access_token`, and a 401 renews it once and retries,
@@ -92,36 +97,137 @@ class Config:
     max_retries: int = 2
 
     @classmethod
-    def resolve(
+    def explicit(
         cls,
         *,
         api_key: str | None = None,
         access_token: str | None = None,
         base_url: str | None = None,
         team: str | None = None,
-        profile: str | None = None,
         services: dict[str, str] | None = None,
         timeout: float | None = None,
         max_retries: int | None = None,
         session: Session | None = None,
     ) -> Config:
-        saved = profile_values(profile or os.environ.get("OPS_PROFILE"))
-        url = base_url or os.environ.get("OPS_BASE_URL") or saved.get("baseUrl")
-        if not url:
-            raise ValueError("No Ops AI address: pass base_url, set OPS_BASE_URL, or save one in the profile file")
-        token = access_token if access_token is not None else (os.environ.get("OPS_TOKEN") or saved.get("accessToken"))
-        chosen_team = team if team is not None else (os.environ.get("OPS_TEAM") or saved.get("team"))
-        from_profile = access_token is None and not os.environ.get("OPS_TOKEN") and bool(saved.get("accessToken"))
-        if session is None and from_profile and saved.get("refreshToken"):
-            name = _profile_name(profile or os.environ.get("OPS_PROFILE"))
-            session = Session(str(token), str(saved["refreshToken"]), on_renew=_keep_tokens(name))
+        """A client's settings from its arguments alone. A credential (`api_key`, `access_token` or `session`) and the
+        address are both required: nothing is filled in from OPS_* variables or a saved login."""
+        if not (api_key or access_token or session):
+            raise MissingCredential(
+                "No credential: pass api_key= (or access_token=), or use OpsAI.from_login() for the login that "
+                "`opsai login` saved. OPS_* variables are not read."
+            )
+        return cls._build(
+            base_url=base_url,
+            api_key=api_key,
+            access_token=access_token,
+            team=team,
+            services=services,
+            timeout=timeout,
+            max_retries=max_retries,
+            session=session,
+        )
+
+    @classmethod
+    def public(
+        cls,
+        base_url: str | None,
+        *,
+        services: dict[str, str] | None = None,
+        timeout: float | None = None,
+        max_retries: int | None = None,
+    ) -> Config:
+        """Settings that send no credential and no team, for the routes that need none (sign-in)."""
+        return cls._build(
+            base_url=base_url,
+            api_key=None,
+            access_token=None,
+            team=None,
+            services=services,
+            timeout=timeout,
+            max_retries=max_retries,
+            session=None,
+        )
+
+    @classmethod
+    def _build(
+        cls,
+        *,
+        base_url: str | None,
+        api_key: str | None,
+        access_token: str | None,
+        team: str | None,
+        services: dict[str, str] | None,
+        timeout: float | None,
+        max_retries: int | None,
+        session: Session | None,
+    ) -> Config:
+        if not base_url:
+            raise ValueError("No Ops AI address: pass base_url, as in base_url='https://ops.example.com'")
         return cls(
-            base_url=url,
-            api_key=api_key or os.environ.get("OPS_API_KEY") or saved.get("apiKey"),
-            access_token=token or None,
-            team=chosen_team or None,
-            services={**(saved.get("services") or {}), **(services or {})},
+            base_url=base_url,
+            api_key=api_key or None,
+            access_token=access_token or None,
+            team=team or None,
+            services=dict(services or {}),
             timeout=timeout if timeout is not None else 30.0,
             max_retries=max_retries if max_retries is not None else 2,
             session=session,
         )
+
+
+LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+
+
+def _require_local(name: str, addresses: list[str]) -> None:
+    """A profile marked `anonymous` carries no credential: a dev-auth stack names the person by the team header alone.
+    Any other server would take the header at its word, so every address the profile reaches must be this machine's."""
+    for address in addresses:
+        if address and urlparse(address).hostname not in LOCAL_HOSTS:
+            raise MissingCredential(
+                f"Profile {name} is anonymous, which only a local dev stack accepts, and {address} is not local: "
+                "run `opsai login` for a deployed install."
+            )
+
+
+def login_config(
+    profile: str | None = None,
+    *,
+    base_url: str | None = None,
+    team: str | None = None,
+    services: dict[str, str] | None = None,
+    timeout: float | None = None,
+    max_retries: int | None = None,
+) -> Config:
+    """The settings `opsai login` saved in a profile (the file's current one when `profile` is left out), with the
+    arguments given here winning. A profile holding a person's tokens renews them on a 401 and writes the new pair
+    back. Only the login file is read, never OPS_* variables."""
+    name = _profile_name(profile)
+    saved = profile_values(name)
+    token, key = saved.get("accessToken"), saved.get("apiKey")
+    anonymous = saved.get("anonymous") is True and not (token or key)
+    if not (token or key or anonymous):
+        # A profile holding only an address and team needs a different fix from a missing one.
+        found = (
+            f"Profile {name} in {config_path()} holds no API key or token. Run `opsai login`, or on a local dev stack "
+            'add "anonymous": true to it'
+            if name in (_saved().get("profiles") or {})
+            else f"No saved login for profile {name} in {config_path()}: run `opsai login`"
+        )
+        raise MissingCredential(f"{found}, or pass api_key= to OpsAI().")
+    services = {**(saved.get("services") or {}), **(services or {})}
+    base_url = base_url or saved.get("baseUrl")
+    if anonymous:
+        _require_local(name, [base_url or "", *services.values()])
+    session = None
+    if token and saved.get("refreshToken"):
+        session = Session(str(token), str(saved["refreshToken"]), on_renew=_keep_tokens(name))
+    return Config._build(
+        base_url=base_url,
+        api_key=key,
+        access_token=token,
+        team=team if team is not None else saved.get("team"),
+        services=services,
+        timeout=timeout,
+        max_retries=max_retries,
+        session=session,
+    )

@@ -325,7 +325,18 @@ def _eval(ns: argparse.Namespace, agents) -> int:
     """Exit codes are the CI contract: 0 gate open, 1 gate blocked (read from the reply's `gate.blocked`, never
     decided here), 2 the run could not happen (raised, so `refuse` answers it)."""
     scored = ns.cases is not None
-    run = agents.eval(ns.id, load_data(ns.cases)) if scored else agents.eval(ns.id, trigger="cli")
+    try:
+        run = agents.eval(ns.id, load_data(ns.cases)) if scored else agents.eval(ns.id, trigger="cli")
+    except BadRequest as exc:
+        # An empty --cases file is a bad input and keeps the service's words; no saved cases is a state of the agent,
+        # and still exits 2 so a CI step that expects cases fails.
+        if exc.code != "empty_cases" or scored:
+            raise
+        sys.stderr.write(
+            f"no_eval_cases: {ns.id} has no eval cases yet. Add them under `evals` in its agent file and run "
+            f"`opsai agents apply`, or score a file without saving it: `opsai agents eval {ns.id} --cases FILE`.\n"
+        )
+        return 2
     results = run.get("results", [])
     passed = [_outcome(r)[0] for r in results]
     gate = run.get("gate") or {"blocked": False, "steps": []}

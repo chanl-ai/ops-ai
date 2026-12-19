@@ -618,6 +618,9 @@ jobs:
         name: Run them on the scripted model
         env:
           IDS: ${{ steps.pick.outputs.ids }}
+          # Logs go outside the checkout: on a red pull request run .logs/usecases was gone by the upload, leaving the
+          # failing use cases with no log to read.
+          OPS_EVIDENCE_DIR: ${{ runner.temp }}/uc-logs
         run: |
           scripts/ensure-sdk-ts-built.sh
           # A pull request honours its base branch's quarantine list (develop's, or a hotfix branch's) and never its own
@@ -631,7 +634,7 @@ jobs:
         with:
           name: usecase-logs-${{ matrix.shard }}
           path: |
-            .logs/usecases
+            ${{ runner.temp }}/uc-logs
             .logs/*.log
             ${{ runner.temp }}/usecases.json
           if-no-files-found: ignore

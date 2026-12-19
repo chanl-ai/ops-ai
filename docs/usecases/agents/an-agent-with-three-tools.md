@@ -38,10 +38,10 @@ uc-055's last step belongs to the agent page.
 ```python tab="Python" tab-group="language"
 from ops_ai import OpsAI
 
-security = OpsAI(profile="security")
-builder = OpsAI(profile="builder")
-approver = OpsAI(profile="approver")
-admin = OpsAI(profile="priya")
+security = OpsAI.from_login("security")
+builder = OpsAI.from_login("builder")
+approver = OpsAI.from_login("approver")
+admin = OpsAI.from_login("priya")
 ```
 
 ```ts tab="TypeScript"
@@ -49,10 +49,10 @@ import assert from 'node:assert/strict';
 
 import { OpsAI } from '@chanl-ai/ops-ai';
 
-const security = new OpsAI({ profile: 'security' });
-const builder = new OpsAI({ profile: 'builder' });
-const approver = new OpsAI({ profile: 'approver' });
-const admin = new OpsAI({ profile: 'priya' });
+const security = OpsAI.fromLogin('security');
+const builder = OpsAI.fromLogin('builder');
+const approver = OpsAI.fromLogin('approver');
+const admin = OpsAI.fromLogin('priya');
 ```
 
 ```bash tab="CLI"

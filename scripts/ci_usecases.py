@@ -2,6 +2,8 @@
 """Which use cases CI runs, and a run that honours the quarantine.
 
     ci_usecases.py pick [--base REF] [--head REF]        use case ids the changed files affect, one per line
+                                                         (REF: the commit the change starts from, which
+                                                         scripts/ci-own-base.sh prints in CI; `git merge-base` locally)
     ci_usecases.py all [--shard I/N]                     every runnable use case, or the Ith of N slices of them
     ci_usecases.py run [--shard I/N] [--slots N] [--out FILE] [--no-gate] [--quarantine-ref REF] [--base SHA] ID...
     ci_usecases.py needs-stack ID...                     exit 0 when one of them has a scratch() script, else 1
@@ -170,9 +172,12 @@ def pick(paths: list[str], mapping: dict[str, Any], known: list[str]) -> list[st
     return [uc for uc in known if uc in chosen]
 
 
-# A script that reaches the shared stack: through scratch(), or by the default port of a service
-# (`os.environ.get('OPS_AGENTS_PORT', '8700')`), which only `make up` binds.
-SHARED_STACK = re.compile(r"\bscratch\(|OPS_[A-Z_]+_PORT['\"],\s*['\"]87\d{2}['\"]")
+# A script that reaches the shared stack: through scratch(), by the default port of a service
+# (`os.environ.get('OPS_AGENTS_PORT', '8700')`), by a literal address on those ports, or through the harness's local
+# address book (`addresses("local")`, which `service_url` reads); only `make up` binds them.
+SHARED_STACK = re.compile(
+    r"\bscratch\(|OPS_[A-Z_]+_PORT['\"],\s*['\"]87\d{2}['\"]|127\.0\.0\.1:87\d{2}|\baddresses\(['\"]local['\"]\)|\bservice_url\("
+)
 
 
 def needs_stack(ids: list[str], root: Path = ROOT) -> bool:
@@ -309,6 +314,69 @@ def quarantine_data(ref: str) -> dict[str, Any]:
     return json.loads(shown.stdout)
 
 
+def unparked(
+    was: dict[str, Any], now: dict[str, Any], registry: str, *, known: list[str], today: dt.date
+) -> dict[str, set[str] | None]:
+    """The use cases whose parking a diff removes or narrows, each with the layers it frees. A pull request that
+    unparks a use case has to show it passing, so these run like the diff's own use cases. An entry the diff adds,
+    extends or widens parks, and runs nothing: a layer another entry of the new list still holds stays held."""
+    held_was, held_now = quarantine.active(was, today), quarantine.active(now, today)
+    layers = layers_of(registry)
+    still: dict[str, set[str]] = {}
+    for held in held_now:
+        uc, _, layer = quarantine.norm(held).partition(":")
+        still.setdefault(uc, set()).add(layer)  # "" is the whole use case
+    freed: dict[str, set[str] | None] = {}
+    for entry in held_was - held_now:
+        uc, _, layer = quarantine.norm(entry).partition(":")
+        row = set(layers.get(uc, []))
+        got = ({layer} if layer else row) & row
+        got = set() if "" in still.get(uc, set()) else got - still.get(uc, set())
+        if got:
+            freed[uc] = (freed.get(uc) or set()) | got
+    return {uc: freed[quarantine.norm(uc)] for uc in known if quarantine.norm(uc) in freed}
+
+
+def re_rowed(
+    was_registry: str, now_registry: str, now: dict[str, Any], *, known: list[str], today: dt.date
+) -> list[str]:
+    """The use cases whose registry row (layers or status) a diff changes while no entry of the new list parks them.
+    They are picked like any affected use case, so the cap may leave some for the nightly. A ref that cannot supply
+    the registry says nothing about its rows."""
+    if not was_registry or not now_registry:
+        return []
+    parked = {quarantine.norm(h).partition(":")[0] for h in quarantine.active(now, today)}
+    was_rows = {uc: (lay, status) for uc, lay, status in _rows(was_registry)}
+    changed = {uc for uc, lay, status in _rows(now_registry) if was_rows.get(uc) != (lay, status)} - parked
+    return [uc for uc in known if quarantine.norm(uc) in changed]
+
+
+def _rows(registry: str) -> list[tuple[str, str, str]]:
+    """Each registry row as (normalised id, layers, status)."""
+    return [(quarantine.norm(m.group(1)), m.group(2), m.group(3)) for m in map(ROW.match, registry.splitlines()) if m]
+
+
+def merge_own(a: dict[str, set[str] | None], b: dict[str, set[str] | None]) -> dict[str, set[str] | None]:
+    """Two sets of touched layers joined: a use case touched as a whole (None) stays whole."""
+    out = dict(a)
+    for uc, layers in b.items():
+        whole = layers is None or (uc in out and out[uc] is None)
+        out[uc] = None if whole else (out.get(uc) or set()) | (layers or set())
+    return out
+
+
+def reopened_between(base: str, head: str, known: list[str]) -> tuple[dict[str, set[str] | None], list[str]]:
+    """What the lists and registries at `base` and at `head` change: the use cases unparked, with the layers freed, and
+    the ones whose row changed. `base` is the commit the change's own diff starts from (scripts/ci-own-base.sh), so an
+    entry or row develop gained since the branch forked is not the branch's change."""
+    was, now, today = quarantine_data(base), quarantine_data(head), dt.date.today()
+    was_registry, now_registry = affected_usecases.registry_text(base), affected_usecases.registry_text(head)
+    return (
+        unparked(was, now, now_registry, known=known, today=today),
+        re_rowed(was_registry, now_registry, now, known=known, today=today),
+    )
+
+
 def _quarantine_cases() -> list[bool]:
     """develop gains a quarantine after the branch forked, and the branch adds one of its own."""
 
@@ -443,8 +511,9 @@ def self_test() -> int:
         ok.append(code == 0 and seen == [1] and len(json.loads(out.read_text())["results"]) == 2)
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / "none.json"
-        real_changed = globals()["git_changed"]
+        real_changed, real_reopened = globals()["git_changed"], globals()["reopened_between"]
         globals()["git_changed"] = lambda base, head: ["docs/x.md"]  # a diff that affects no use case
+        globals()["reopened_between"] = lambda base, head, known: ({}, [])  # nor unparks or re-rows one
         buf, err = io.StringIO(), io.StringIO()
         try:
             with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(err):
@@ -454,7 +523,7 @@ def self_test() -> int:
         except SystemExit as e:  # argparse refusing the empty list
             pick_code = run_code = int(e.code or 0)
         finally:
-            globals()["git_changed"] = real_changed
+            globals()["git_changed"], globals()["reopened_between"] = real_changed, real_reopened
         # An empty pick prints nothing: a blank line becomes the output " ", which is not empty to the workflow's `if`.
         ok.append(picked == "" and pick_code == 0 and run_code == 0)
         ok.append(out.exists() and json.loads(out.read_text())["results"] == [])
@@ -469,7 +538,13 @@ def self_test() -> int:
             "AGENTS = f\"http://127.0.0.1:{os.environ.get('OPS_AGENTS_PORT', '8700')}\"\n"
         )
         (scripts / "test-uc-12-api.py").write_text("MAIL = os.environ.get('OPS_MAILPIT_PORT', '8025')\n")
+        (scripts / "test-uc-13-sdk.py").write_text('urls = api_as.addresses("local")\n')
+        (scripts / "test-uc-14-api.py").write_text("r = httpx.get(f\"{service_url('platform')}/v1/me\")\n")
+        (scripts / "test-uc-15-ui.mjs").write_text("const agents = SHARED ? 'http://127.0.0.1:8700' : T.agents;\n")
         ok += [
+            needs_stack(["uc-13"], Path(tmp)),  # the local address book is the shared stack's ports
+            needs_stack(["uc-14"], Path(tmp)),  # so is a service url, which reads it
+            needs_stack(["uc-15"], Path(tmp)),  # and a literal address on the stack's ports
             not needs_stack(["uc-12"], Path(tmp)),  # Mailpit's port is not one of the stack's service ports
             needs_stack(["uc-11"], Path(tmp)),  # a service reached by its default port is the shared stack too
             needs_stack(["uc-7"], Path(tmp)),  # one layer holds scratch(): the stack is needed
@@ -519,7 +594,9 @@ def main(argv: list[str]) -> int:
     if args.cmd == "pick":
         paths = git_changed(args.base, args.head)
         chosen = pick(paths, affected_usecases.load_map(), known)
-        own = own_cases(paths, known)
+        freed, re_rowed_ids = reopened_between(args.base, args.head, known)
+        own = list(merge_own(own_layers(paths, known), freed))
+        chosen = sorted(set(chosen) | set(own) | set(re_rowed_ids), key=_order)
         print(
             f"ci_usecases: {len(paths)} files changed, {len(chosen)} use cases, {len(own)} of them the diff's own",
             file=sys.stderr,
@@ -547,7 +624,9 @@ def main(argv: list[str]) -> int:
     held = quarantine.active(quarantine_data(args.quarantine_ref))
     if args.base:
         layers = layers_of(REGISTRY.read_text(encoding="utf-8"))
-        own = own_layers(git_changed(args.base, "HEAD"), known)
+        own = merge_own(
+            own_layers(git_changed(args.base, "HEAD"), known), reopened_between(args.base, "HEAD", known)[0]
+        )
         held = without_own(held, own, layers)
         ids = by_layer(ids, held, own, layers)
     results = run_ids(ids, args.slots, args.timeout, held=held, out=args.out)

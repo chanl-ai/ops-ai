@@ -75,8 +75,9 @@ export class Transport {
 
   headers(extra: Record<string, unknown> = {}): Record<string, string> {
     const h: Record<string, string> = { Accept: 'application/json', 'User-Agent': 'ops-ai-typescript' };
-    if (this.config.apiKey) h['X-Api-Key'] = this.config.apiKey;
-    else if (this.bearer()) h.Authorization = this.bearer()!;
+    // A person's token wins over a key held beside it, so a call acts as the person; the Python client does the same.
+    if (this.bearer()) h.Authorization = this.bearer()!;
+    else if (this.config.apiKey) h['X-Api-Key'] = this.config.apiKey;
     if (this.config.team) h['X-Team-Id'] = this.config.team;
     for (const [k, v] of Object.entries(extra)) if (v !== undefined && v !== null) h[k] = String(v);
     return h;

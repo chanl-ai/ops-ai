@@ -62,7 +62,7 @@ decide a task.
 ```python tab="Python"
 from ops_ai import OpsAI
 
-reviewer = OpsAI(profile="reviewer")
+reviewer = OpsAI.from_login("reviewer")
 for task in reviewer.tasks.list(view="open"):
     print(task["id"], task.get("question"))
 reviewer.tasks.decide("wfrun_...", "approved", reason="Freeze confirmed with the branch.")

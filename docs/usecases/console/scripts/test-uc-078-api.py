@@ -14,10 +14,14 @@ with demo() as stack:
     parts = turn_parts(events)
     records = [p for p in parts if p["shape"] == "record"]
     rows = [p for p in parts if p["shape"] == "rows"]
+    # A field named as an account number is masked in every message part; the table's row id below is not such a field.
     check(
-        "her customer record draws as a record part with the bank's id and her account",
-        len(records) == 1 and records[0]["data"].get("id") == "CUS-1002" and "BUS-7781" in str(records[0]["data"]),
-        records,
+        "her customer record draws as a record part with the bank's id and her account masked",
+        len(records) == 1
+        and records[0]["data"].get("id") == "CUS-1002"
+        and records[0]["data"].get("accountIds") == "[account]"  # the shaper joins the list into one cell
+        and "BUS-7781" not in str(records[0]["data"]),
+        records[0]["data"] if records else records,
     )
     check(
         "her accounts draw as a rows part with the bank's balance",

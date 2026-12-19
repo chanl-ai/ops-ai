@@ -16,10 +16,11 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+import httpx
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.platypus import Flowable, PageBreak, Paragraph, SimpleDocTemplate
-from usecase_harness import ROOT, check, data, fake_openai, finish, kb, models, put_in_files, until
+from usecase_harness import ROOT, check, data, fake_openai, finish, in_team, kb, models, put_in_files, until
 
 sys.path.insert(0, str(ROOT / "sdk" / "python" / "src"))
 from ops_ai import OpsAI
@@ -35,7 +36,8 @@ RULES = {
 }
 TS_CHECK = """
 import { OpsAI } from '%(sdk)s';
-const ops = new OpsAI({ baseUrl: 'http://127.0.0.1', services: { kb: '%(kb)s' }, team: 'team_ops' });
+// The stack under test names the person by the team header alone, so the client brings its own fetch and no key.
+const ops = new OpsAI({ baseUrl: 'http://127.0.0.1', services: { kb: '%(kb)s' }, team: 'team_ops', fetch: (...args) => fetch(...args) });
 const kinds = await ops.raw.kb.sources_kinds({});
 const found = await ops.raw.kb.knowledge_bases_query({ path: { kb_id: '%(base)s' }, body: { question: 'payment holiday' } });
 const drafts = await ops.raw.kb.changes_list({ query: { view: 'resolved' } });
@@ -76,7 +78,9 @@ def main() -> None:
             models({"OPS_MODELS_FAKE_OPENAI_URL": fake}) as models_url,
             kb(Path(tmp) / "files", env={"OPS_MODELS_URL": models_url, "OPS_MODELS_KEY": "mk_dev_kb"}) as k,
         ):
-            ops = OpsAI(base_url="http://127.0.0.1", services={"kb": str(k.base_url).rstrip("/")}, team="team_ops")
+            # The stack under test names the person by the team header alone, so the client carries it in its own http client.
+            team_http = httpx.Client(headers=in_team("team_ops"), timeout=60)
+            ops = OpsAI.anonymous("http://127.0.0.1", services={"kb": str(k.base_url).rstrip("/")}, http=team_http)
             kb_api: Any = ops.raw.kb
             kinds = kb_api.sources_kinds()
             check(

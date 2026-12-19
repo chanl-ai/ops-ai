@@ -68,7 +68,7 @@ usecase-runner-test: ## Type-check and test packages/usecase-runner
 	pnpm --filter @ops-ai/usecase-runner verify
 
 usecase-pick: ## The use cases CI runs for a change, from the file-to-use-case map: make usecase-pick [BASE=origin/develop] [HEAD=HEAD]
-	@python3 scripts/ci_usecases.py pick --base "$${BASE:-origin/develop}" --head $(or $(HEAD),HEAD)
+	@python3 scripts/ci_usecases.py pick --base "$$(git merge-base "$${BASE:-origin/develop}" $(or $(HEAD),HEAD))" --head $(or $(HEAD),HEAD)
 
 quarantine: ## Flaky use cases CI runs but does not gate on: make quarantine | quarantine ADD=uc-12[:layer] OWNER=<name> UNTIL=YYYY-MM-DD WHY=<reason> | quarantine REMOVE=uc-12 | quarantine CHECK=1
 	@if [ -n "$(ADD)" ]; then python3 scripts/quarantine.py add "$(ADD)" --owner "$(OWNER)" --until "$(UNTIL)" --why "$(WHY)"; \

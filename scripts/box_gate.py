@@ -12,7 +12,9 @@ shared .venv at its own sources to get through the gate:
   ready pull request runs it). A red or unfinished run, a run for another sha or a missing run is no green. Neither a
   `make local-verify` run nor a box run's `qa #N PASS` comment is read;
 - a pull request gets 2 counted runs; the limit rises to N when the branch's card has a comment `box-runs: N` written
-  by the agent named cl-orch or the owner (a builder's own note counts for nothing). A branch with no card is refused.
+  by the orchestrator seat's agent id (ORCHESTRATOR_SEATS) or the owner; a builder's own note counts for nothing, even
+  from an agent that carries the seat's name, and the gate says on stderr that it ignored one. A branch with no card
+  is refused.
   The count itself is kept on the box by scripts/box-lock.sh, which sprite-lane.sh calls next.
 The gate does not ask where origin/<branch> is: sprite-lane.sh gives the box this sha and the box fetches exactly it, so
 the green belongs to what runs even when the branch on origin has moved on (the generated-commit job pushes to a pull
@@ -48,12 +50,15 @@ def sha_of(branch: str) -> str:
     return ""
 
 
-ORCHESTRATOR = "cl-orch"
+# The orchestrator seat's agent id, with the name its session is shown under (decided 2026-12-18). Ids are matched,
+# never names: cl lets any session carry any name, so a builder called housekeeper would otherwise raise its own
+# limit. This list goes once cl lists the seat's holder on the board.
+ORCHESTRATOR_SEATS = {"agent-fece22b7-ffba-4bfb-ac34-e5980692c009": "housekeeper"}
 
 
 def orchestrators() -> set[str]:
-    """Ids of the identities allowed to raise the limit: the agent named cl-orch (`cl name cl-orch`) and the owner, as
-    cl's board lists them."""
+    """Ids of the identities allowed to raise the limit: the orchestrator seat's id and the owner, as cl's board lists
+    members."""
     cl = os.environ.get("OPS_CL", "cl")
     done = subprocess.run(
         [cl, "--project", push_gate.PROJECT, "board", "--json"], capture_output=True, text=True, check=False
@@ -64,9 +69,8 @@ def orchestrators() -> set[str]:
         data = json.loads(done.stdout)["data"]
     except (ValueError, KeyError, TypeError) as e:
         raise RuntimeError("cl answered something unreadable") from e
-    named = [a["id"] for a in data.get("agents") or [] if str(a.get("name", "")).split(" (")[0] == ORCHESTRATOR]
     owners = [m["id"] for m in data.get("members") or [] if m.get("role") == "owner"]
-    return {*named, *owners}
+    return {*ORCHESTRATOR_SEATS, *owners}
 
 
 def limit_from(story: dict, allowed: set[str]) -> int:
@@ -75,6 +79,18 @@ def limit_from(story: dict, allowed: set[str]) -> int:
     notes = [e.get("note") or "" for e in events if e.get("action") == "comment" and e.get("actor") in allowed]
     asked = [int(m.group(1)) for n in notes if (m := re.match(r"\s*box-runs:\s*(\d+)", n))]
     return max([DEFAULT_LIMIT, *asked])
+
+
+def ignored_notes(story: dict, allowed: set[str]) -> int:
+    """How many `box-runs: N` comments were written by someone who may not raise the limit."""
+    events = story.get("events") or []
+    return sum(
+        1
+        for e in events
+        if e.get("action") == "comment"
+        and e.get("actor") not in allowed
+        and re.match(r"\s*box-runs:\s*\d+", e.get("note") or "")
+    )
 
 
 def ci_local_green(sha: str) -> bool:
@@ -132,7 +148,15 @@ def main(argv: list[str]) -> int:
         story = push_gate.cl_story(card)
         # The board (large) is read only when a `box-runs:` comment exists to check the author of.
         asked = any(re.match(r"\s*box-runs:", e.get("note") or "") for e in story.get("events") or [])
-        print(limit_from(story, orchestrators() if asked else set()))
+        allowed = orchestrators() if asked else set()
+        print(limit_from(story, allowed))
+        if ignored_notes(story, allowed):
+            print(
+                "box_gate: a box-runs note was ignored; only a note from the orchestrator seat "
+                f"({', '.join(f'{name} {seat}' for seat, name in ORCHESTRATOR_SEATS.items())}) or the owner raises "
+                "the run limit",
+                file=sys.stderr,
+            )
     except RuntimeError as e:
         print(f"box_gate: refused, {e}; the run limit comes from the card", file=sys.stderr)
         return 1
