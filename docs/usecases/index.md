@@ -370,3 +370,4 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-998 | documents-service | One notice of a packet is read apart from its neighbours | api, sdk, ui | `documents-service/one-notice-of-a-packet-is.md` |
 | uc-999 | documents-service | An unfinished read waits for a person to type its required fields | api, sdk, ui | `documents-service/a-read-the-model-could-not.md` |
 | uc-1000 | platform-service | A risk admin creates a project, makes the Policy library and asks both | api | `platform-service/a-risk-admin-creates-a-project.md` |
+| uc-1003 | kb-service | The demo knowledge seed wires the advisor to the bank tools on a fresh stack | cli | `kb-service/the-demo-knowledge-seed-wires-the.md` |
