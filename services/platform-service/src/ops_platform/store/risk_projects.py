@@ -317,6 +317,7 @@ class RiskProjects(TenantDb):
             risk_projects.c.tenant_id == tenant_id,
             risk_projects.c.team_id == team_id,
             risk_projects.c.id == project_id,
+            team_visible(risk_projects),
         )
         async with self.team_tx(tenant_id, team_id) as c:
             # Read, then deleted only while it is still there: two deletes at once write one entry.

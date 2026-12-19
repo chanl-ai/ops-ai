@@ -242,7 +242,8 @@ RUNTIME_GRANTS: dict[str, Grants] = {
         "models_outbox": (("INSERT",), ()),
     },
     # risk_projects takes the full grant: a team admin deletes a project (platform 20261215_0100 grants DELETE).
-    "platform": {"audit_entries": (_SI, ()), "policies": (_SIU, ())},
+    # risk_assessments is append-only, as platform 20261215_0300 grants it on PostgreSQL.
+    "platform": {"audit_entries": (_SI, ()), "policies": (_SIU, ()), "risk_assessments": (_SI, ())},
     "tools": {"connection_audit": (_SI, ()), "secret_audit": (_SI, ()), "service_outbox": (_SI, ())},
 }
 
