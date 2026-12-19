@@ -929,7 +929,8 @@
    ],
    "usecases": [
     "uc-265",
-    "uc-agents-6"
+    "uc-agents-6",
+    "uc-agents-7"
    ]
   },
   {
