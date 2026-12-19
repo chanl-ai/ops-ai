@@ -178,8 +178,8 @@ PostgreSQL stack gets the second check: it keeps a record of the revisions that 
 (`COMMENT ON TABLE` is PostgreSQL-only, and `schema_sync.py` is an asyncpg script). Staging, customer installs
 (`deploy/images/migrate.sh`, the Kubernetes migrate job, compose) and SQL Server get only the CI check, so an old
 re-parent there is found by hand (`docs/deploy/fly-staging.md`, "Check a database for a skipped revision"). A local
-database migrated before the record existed is marked unverified, not recorded as complete: `make up` warns on every
-run until `make reset-db`. A restore that drops comments (`pg_dump --no-comments`, a data-only copy) loses the record
+database migrated before the record existed, by a service's own start, or by a checkout without the record is marked
+unverified, not recorded as complete: `make up` warns on every run until `make reset-db`. A restore that drops comments (`pg_dump --no-comments`, a data-only copy) loses the record
 and leaves the database in that state.
 
 Pattern (`services/agents-service/migrations/versions/0103_eval_cases_runs.py:1`): a docstring saying what the revision

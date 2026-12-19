@@ -104,11 +104,15 @@ down: ## Stop what `make up` started, then compose (KEEP_DB=1 leaves compose run
 	@$(STACK) down
 	@if [ "$(KEEP_DB)" != "1" ]; then $(MAKE) -s db-down; fi
 
-# What ran is kept with the database around every migrate (scripts/schema_sync.py): --begin before it notes which
-# chains are empty, --note after it records them. make migrate, make restart and make up are the callers, so the record
-# never trails the version tables and only a chain built from empty gets a first record.
+# What ran is kept with the database around every migrate (scripts/schema_sync.py): --begin before it notes each
+# chain's head, --note after it records the revisions that ran between that head and the one left. make migrate and
+# make restart are the callers, so the record never trails the version tables.
 BEGIN_REVISIONS = uv run --quiet --project $(ROOT) python $(ROOT)/scripts/schema_sync.py "$(OPS_DATABASE_URL)" --begin
 NOTE_REVISIONS = uv run --quiet --project $(ROOT) python $(ROOT)/scripts/schema_sync.py "$(OPS_DATABASE_URL)" --note
+# $(call MIGRATE_NOTING,<make flags>,<service folders in order>): migrate each, stopping at the first that fails, then
+# note what ran whether or not one failed: the chains before a failure did migrate, and a later run cannot tell what
+# they ran. The stale-process note is only for a migrate that worked. Fails when any step did.
+MIGRATE_NOTING = failed=0; for d in $(2); do $(MAKE) $(1) -C $$d migrate || { failed=1; break; }; done; [ $$failed != 0 ] || $(STACK) note-migrations || failed=1; $(NOTE_REVISIONS) || failed=1; [ $$failed = 0 ]
 
 restart: ## Restart the services `make up` started (SVC=agents|worker|tools|kb|files|platform|console for one), migrating each first
 	@# Each service's chain is applied between stop and start, as make up does, so a restart of newer code never
@@ -116,12 +120,12 @@ restart: ## Restart the services `make up` started (SVC=agents|worker|tools|kb|f
 	@# have no database; the worker uses agents-service's.
 	@if [ -n "$(SVC)" ]; then \
 		$(STACK) stop $(SVC) && \
-		{ case "$(SVC)" in console|worker|embed|apidocs|runner|fakeai|fakebank) ;; *) $(BEGIN_REVISIONS) && $(MAKE) -s -C $(SVC_DIR_$(SVC)) migrate && $(STACK) note-migrations && $(NOTE_REVISIONS);; esac; } && \
+		{ case "$(SVC)" in console|worker|embed|apidocs|runner|fakeai|fakebank) ;; *) $(BEGIN_REVISIONS) && { $(call MIGRATE_NOTING,-s,$(SVC_DIR_$(SVC))); };; esac; } && \
 		$(STACK) start $(SVC); \
 	else \
 		$(STACK) down && $(BEGIN_REVISIONS) && \
-		for d in $(SVC_DIR_agents) $(SVC_DIR_tools) $(SVC_DIR_models) $(SVC_DIR_kb) $(SVC_DIR_platform) $(SVC_DIR_files) $(SVC_DIR_documents); do $(MAKE) -s -C $$d migrate || exit 1; done && \
-		$(STACK) note-migrations && $(NOTE_REVISIONS) && $(STACK) up; \
+		{ $(call MIGRATE_NOTING,-s,$(SVC_DIR_agents) $(SVC_DIR_tools) $(SVC_DIR_models) $(SVC_DIR_kb) $(SVC_DIR_platform) $(SVC_DIR_files) $(SVC_DIR_documents)); } && \
+		$(STACK) up; \
 	fi
 	@$(MAKE) -s plugins-check
 	@$(STACK) health $(SVC)

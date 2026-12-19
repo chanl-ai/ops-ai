@@ -40,20 +40,12 @@ db-reset: ## The same as make reset-db (kept so old commands work)
 migrate: ## Apply every service's own migration chain to head (agents, tools, models, kb, platform, files, documents)
 	@# A service still running older code breaks when newer migrations change its tables under it.
 	@$(STACK) check-fresh || { echo "migrate refused: a running service is older than its code or the last migration; run make up"; exit 1; }
-	@$(BEGIN_REVISIONS)
-	$(MAKE) -C $(SVC_DIR_agents) migrate
-	$(MAKE) -C $(SVC_DIR_tools) migrate
-	$(MAKE) -C $(SVC_DIR_models) migrate
-	$(MAKE) -C $(SVC_DIR_kb) migrate
-	$(MAKE) -C services/platform-service migrate
-	$(MAKE) -C services/files-service migrate
-	$(MAKE) -C services/documents-service migrate
-	@# Every process started before a migration landed is stale from here (stack.sh note-migrations, fb-16aa519c).
-	@$(STACK) note-migrations
 	@# What ran is kept with the database, because a version table holds only the head: make up stops later on a database
-	@# that never ran a revision its chain now puts before its head (scripts/schema_sync.py). Last, so a skipped revision
-	@# it finds (exit 5) fails the target after the stale processes are noted.
-	@$(NOTE_REVISIONS)
+	@# that never ran a revision its chain now puts before its head (scripts/schema_sync.py). It is noted after a chain
+	@# fails too (the chains before it did migrate), and a skipped revision the note finds (exit 5) fails the target.
+	@$(BEGIN_REVISIONS)
+	@# Every process started before a migration landed is stale from here (stack.sh note-migrations, fb-16aa519c).
+	+@$(call MIGRATE_NOTING,,$(SVC_DIR_agents) $(SVC_DIR_tools) $(SVC_DIR_models) $(SVC_DIR_kb) $(SVC_DIR_platform) $(SVC_DIR_files) $(SVC_DIR_documents))
 
 migration: ## New Alembic revision with a UTC-timestamp id, so two branches never take the same number: make migration NAME="add case table" [SVC=agents|tools|models|kb|platform|files|documents]
 	@uv run --quiet --project $(ROOT) python $(ROOT)/scripts/new_migration.py "$(NAME)" $(or $(SVC),agents)

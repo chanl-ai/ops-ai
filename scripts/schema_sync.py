@@ -10,15 +10,17 @@ built after the move, record the same row. What tells them apart is a record of 
 `make migrate` the script keeps it in a comment on the chain's version table (`ops-applied-revisions: a,b,c`; the
 database's own, so every checkout sees it and `make reset-db` drops it with the rest). `make up` stops when this
 checkout's chain puts a revision before one the record lists and the record lacks it: the database never ran it.
-A first record is written only for a chain the migrate built from empty (`--begin` notes which chains were empty).
-A database migrated before the record existed is marked `unverified` instead: it cannot be judged, `make up` warns on
-every run, and only `make reset-db` ends the warning. The record lives in PostgreSQL comments, so staging, customer
-installs and SQL Server do not have it, and a restore that drops comments (`pg_dump --no-comments`, a data-only copy)
-loses it and leaves the database in the unverified state.
+`--begin` notes each chain's head before a migrate and `--note` records what that migrate ran: the revisions this
+checkout's chain puts between the head it began at and the head it left, and only when the record covered the head it
+began at. A first record is written only for a chain the migrate built from empty. Any other chain without a record
+it can trust (migrated before the record existed, by a service's own start, or by a checkout without the record) is
+marked `unverified`: it cannot be judged, `make up` warns on every run, and only `make reset-db` ends the warning.
+The record lives in PostgreSQL comments, so staging, customer installs and SQL Server do not have it, and a restore
+that drops comments (`pg_dump --no-comments`, a data-only copy) loses it and leaves the database unverified.
 
   uv run python scripts/schema_sync.py <database url>           # 0: every chain at or behind its head; 4: one ahead
                                                                 # 5: one never ran a revision its chain now precedes
-  uv run python scripts/schema_sync.py <database url> --begin   # before a migrate: note the chains that are empty
+  uv run python scripts/schema_sync.py <database url> --begin   # before a migrate: note each chain's head
   uv run python scripts/schema_sync.py <database url> --note    # after a migrate: record what ran (make migrate)
   uv run python scripts/schema_sync.py <database url> --reset --confirmed-by-reset-db  # empty it (make reset-db only)
   uv run python scripts/schema_sync.py <database url> --create  # make the database when missing (OPS_INFRA=shared)
@@ -100,8 +102,8 @@ def ancestry(directory: str, revision: str) -> set[str]:
 
 
 class _Unverified(frozenset[str]):
-    """The mark on a chain whose database was migrated before there was a record, or by a migrate that did not begin
-    with `--begin`: nothing says which of the chain's revisions ran, and nothing may write down that they all did."""
+    """The mark on a chain whose record cannot be trusted (migrated before there was one, or by a start that does not
+    note): nothing says which of the chain's revisions ran, and nothing may write down that they all did."""
 
 
 UNVERIFIED = _Unverified()
@@ -182,22 +184,31 @@ def judge(
     if unrecorded:
         lines.append(
             f"schema_sync: the record of the revisions {', '.join(unrecorded)} ran is missing or behind the database "
-            "(make migrate brings it up to date), so a revision moved after this database ran it cannot be found."
+            "(it was migrated by a start that does not note it, or by a checkout without the record), so a revision "
+            "moved after this database ran it cannot be found. make migrate marks such a chain unverified; "
+            f"make reset-db{_offset_args()} ends the warning."
         )
     return code, lines
+
+
+def _covers(record: Set[str], head: str) -> bool:
+    return all(h in record for h in head.split(","))
 
 
 def noted(
     db: dict[str, str | None],
     records: dict[str, Record],
-    empty_before: Set[str],
+    before: dict[str, str | None],
     chains: tuple[tuple[str, str, str], ...] = CHAINS,
 ) -> tuple[int, list[str], dict[str, Set[str]]]:
-    """(exit code, lines, the records to write) after a migrate. A chain with a record gains the revisions up to its
-    recorded head, unless the record shows the database skipped one: that is reported and never written over. A chain
-    with no record gets its first one only when it was in `empty_before` (this migrate built it from nothing, so every
-    ancestor ran); otherwise it is marked UNVERIFIED, because the revisions it ran before the record existed are
-    unknown and writing them all down would hide a skipped one for good. A mark is never replaced."""
+    """(exit code, lines, the records to write) after a migrate that began with each chain at `before` (None: empty;
+    a chain missing from it: not known). Only revisions alembic ran are recorded, and alembic runs the revisions this
+    checkout's chain puts between the head it began at and the head it left. So a chain with a record that covers the
+    head it began at gains exactly those; a record that does not cover it was left behind by a start that does not
+    note (a service's own upgrade, a checkout without the record), and a revision moved in front meanwhile never ran,
+    so that chain is marked UNVERIFIED. A chain with no record gets a first one only when it began empty (every
+    ancestor ran); otherwise it is marked UNVERIFIED. A skip the record shows is reported and never written over, and
+    a mark is never replaced."""
     code, lines, write = 0, [], {}
     for service, directory, table in chains:
         have = db.get(table)
@@ -207,11 +218,21 @@ def noted(
         if isinstance(record, _Unverified):
             continue
         if record is None:
-            write[table] = ancestry(directory, have) if table in empty_before else UNVERIFIED
-        elif lost := holes(directory, record):
+            write[table] = ancestry(directory, have) if table in before and before[table] is None else UNVERIFIED
+            continue
+        if lost := holes(directory, record):
             lines += _skipped(service, have, lost)
             code = 5
-        elif (now := record | ancestry(directory, have)) != record:
+            continue
+        start = before.get(table)
+        now: Set[str]
+        if start is not None and known(directory, start) and _covers(record, start):
+            now = record | (ancestry(directory, have) - ancestry(directory, start))
+        elif _covers(record, have):
+            now = record
+        else:
+            now = UNVERIFIED
+        if isinstance(now, _Unverified) or now != record:
             write[table] = now
     return code, lines, write
 
@@ -240,8 +261,9 @@ async def recorded(url: str) -> dict[str, str | None]:
 
 
 RECORD = "ops-applied-revisions: "
-# The database's own comment between `--begin` and `--note`: the chains that held no revision when the migrate began.
-BEGAN = "ops-migrating-from-empty: "
+# The database's own comment between `--begin` and `--note`: each chain's head when the migrate began ("-": empty),
+# as `table=head;table=head`.
+BEGAN = "ops-migrating-from: "
 MARK = "unverified"
 
 
@@ -298,34 +320,39 @@ async def _write_began(c: asyncpg.Connection, text: str | None) -> None:
     await c.execute(f"COMMENT ON DATABASE {ident} IS {literal}")
 
 
-async def begin(url: str, db: dict[str, str | None], records: dict[str, Record]) -> None:
-    """Before a migrate: note which chains are empty, so `--note` can tell a chain this migrate built from nothing
-    from one that was migrated before. Written on the database, so it survives from one make recipe line to the next."""
+async def begin(url: str, db: dict[str, str | None]) -> None:
+    """Before a migrate: note each chain's head, so `--note` can tell which revisions this migrate ran and whether a
+    chain was empty. Written on the database, so it survives from one make recipe line to the next."""
     dsn, _ = _dsn(url)
     try:
         c = await asyncpg.connect(dsn)
     except asyncpg.InvalidCatalogNameError:
         return
     try:
-        empty = [table for _, _, table in CHAINS if db.get(table) is None and records.get(table) is None]
-        await _write_began(c, ",".join(empty))
+        await _write_began(c, ";".join(f"{table}={db.get(table) or '-'}" for _, _, table in CHAINS))
     finally:
         await c.close()
 
 
-async def end_of_migrate(url: str) -> set[str]:
-    """The chains `--begin` found empty; the note is cleared, so one migrate's answer is never used by the next."""
+async def end_of_migrate(url: str) -> dict[str, str | None]:
+    """Each chain's head when `--begin` ran (None: empty; a chain absent: not known). The note is cleared, so one
+    migrate's answer is never used by the next."""
     dsn, _ = _dsn(url)
     try:
         c = await asyncpg.connect(dsn)
     except asyncpg.InvalidCatalogNameError:
-        return set()
+        return {}
     try:
         text = await _began(c)
         await _write_began(c, None)
     finally:
         await c.close()
-    return {t for t in (text or "").split(",") if t}
+    before: dict[str, str | None] = {}
+    for part in (text or "").split(";"):
+        table, _, head = part.partition("=")
+        if table:
+            before[table] = None if head in ("", "-") else head
+    return before
 
 
 async def reset(url: str, confirmed: bool = False) -> None:
@@ -380,14 +407,14 @@ def main() -> int:
         # What `stack.sh note-migrations` compares from one migrate to the next.
         print("\n".join(f"{table}={db[table] or '-'}" for _, _, table in CHAINS))
         return 0
-    records = asyncio.run(read_records(url))
     if "--begin" in sys.argv[2:]:
         try:
-            asyncio.run(begin(url, db, records))
+            asyncio.run(begin(url, db))
         except (OSError, asyncpg.PostgresError) as e:
-            # Without the note, `--note` marks every chain without a record unverified: a warning, never a false pass.
-            print(f"schema_sync: could not note which chains are empty: {e}")
+            # Without the note, `--note` marks every chain it cannot place unverified: a warning, never a false pass.
+            print(f"schema_sync: could not note where the migrate began: {e}")
         return 0
+    records = asyncio.run(read_records(url))
     if "--note" in sys.argv[2:]:
         try:
             code, lines, write = noted(db, records, asyncio.run(end_of_migrate(url)))

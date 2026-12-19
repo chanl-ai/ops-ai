@@ -51,6 +51,8 @@ def base_parents(root: Path, base: str) -> Parents:
     out: Parents = {}
     data, at = shown.stdout, 0
     for path in paths:
+        # A "<object> missing" header has no size and no content, which would put `at` one byte past the next header;
+        # every path comes from `ls-tree` of the same ref, so each one is a blob and none is missing.
         end = data.index(b"\n", at)
         header = data[at:end].split()
         size = int(header[2]) if len(header) == 3 and header[1] == b"blob" else 0
