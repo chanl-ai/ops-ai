@@ -52,8 +52,8 @@ _TAIL = re.compile(_WORDS + _BETWEEN + r"(\d{4,17})\b")
 # ("case_number 00045120", "CaseNumber": "00045120", <CaseNumber>00045120</CaseNumber>): eight digits is a Salesforce
 # case number, not an account, so the digits after these words are left as they are.
 _RECORD_WORDS = (
-    r"(?i)\b(?:case|ticket|order|invoice)(?:[\s_-]{0,3}(?:number|num|no\.?|id))?(?:__p?c)?[\"']?\s*(?:[:=#>]|->|=>)?\s*"
-    r"[\"']?"
+    r"(?i)\b(?:case|ticket|order|invoice)(?:[\s_-]{0,3}(?:number|num|no\.?|id))?(?:__p?c| p?c\b)?"
+    r"[\"']?\s*(?:[:=#>]|->|=>)?\s*[\"']?"
 )
 _RECORD = re.compile(_RECORD_WORDS + r"(?=\d)")
 _OPEN_RECORD = re.compile(_RECORD_WORDS + r"$")
@@ -175,6 +175,13 @@ _LABELLED = re.compile(r"\b(" + _LABEL_NAME + r")" + _LABEL_SEP + r"([A-Za-z]{0,
 # namespace (acme__Tax_ID__c, SSN__Last4__c) stays a word: the kind is found at any word, and dropping the part before
 # "__" would drop SSN from SSN__Last4__c.
 _CRM_SUFFIX = re.compile(r"(?i)__(?:c|pc|r)(?=$|[._])")
+# The same suffix as a task's review words the field ("Tax id c", "tax id c 98-7654321"): a last word of its own after
+# the name. It still marks a custom field, so "Account c" keeps an Account's record id as Account__c does.
+_SPOKEN_CRM_SUFFIX = re.compile(r"(?i)(?<=[a-z0-9]) (?:c|pc|r)$")
+
+
+def _crm_field(name: str) -> bool:
+    return _CRM_SUFFIX.search(name) is not None or _SPOKEN_CRM_SUFFIX.search(name) is not None
 
 
 def _words(name: str) -> list[str]:
@@ -185,7 +192,7 @@ def _words(name: str) -> list[str]:
 # Cached: logging masks long texts in which the same few field names come back thousands of times.
 @lru_cache(maxsize=4096)
 def _word_tuple(name: str) -> tuple[str, ...]:
-    name = _CRM_SUFFIX.sub("_", name)
+    name = _SPOKEN_CRM_SUFFIX.sub("", _CRM_SUFFIX.sub("_", name))
     words: list[str] = []
     for word in (w.lower() for w in _name_words(name)):
         parts: list[str] = []
@@ -263,7 +270,7 @@ def _is_account_record_id(name: str, value: object) -> bool:
     accountNumber or acct_no the same shape is a number a bank account may hold."""
     if not isinstance(value, str) or value.isdecimal():
         return False
-    if _CRM_SUFFIX.search(name) is not None:
+    if _crm_field(name):
         return _is_salesforce_id(value) and not _NAMES_A_NUMBER.intersection(_words(name))
     return _ACCOUNT_RECORD_ID.fullmatch(value) is not None and _words(name) in (["account", "id"], ["acct", "id"])
 
@@ -352,7 +359,7 @@ def _labels(name: str, sep: str) -> bool:
     (`field_kind`) and ends in an identifier word ("account id"), is a CRM custom field (Bank_Account__c), or is
     followed by "#". A kind word alone in a sentence ("the card 2 days ago") does not."""
     words = _words(name)
-    return bool(words) and (words[-1] in _ID_WORDS or _CRM_SUFFIX.search(name) is not None or "#" in sep)
+    return bool(words) and (words[-1] in _ID_WORDS or _crm_field(name) or "#" in sep)
 
 
 def _labelled(m: re.Match[str]) -> str:
