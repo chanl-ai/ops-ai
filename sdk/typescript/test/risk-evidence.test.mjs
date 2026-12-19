@@ -1,6 +1,6 @@
 // A risk project's evidence file through the generated operation, against a fake fetch: the file must come back as
 // the object the server sent, with its four parts and counts, and a refusal as its typed error. The use-case runner
-// runs no TypeScript SDK script, so this is the TypeScript half of uc-1003's SDK layer.
+// runs no TypeScript SDK script, so this is the TypeScript half of uc-1005's SDK layer.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 

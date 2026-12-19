@@ -1,6 +1,6 @@
 # A risk admin downloads a project's evidence file
 
-Status: draft. Id: `uc-1003`. Service: `platform-service`. Layers: api, sdk, cli, ui.
+Status: draft. Id: `uc-1005`. Service: `platform-service`. Layers: api, sdk, cli, ui.
 
 Short title: A risk admin downloads a project's evidence file
 
@@ -59,10 +59,10 @@ Each layer deletes the project it added at the end.
 
 | Layer | Script | State |
 |---|---|---|
-| api | `platform-service/scripts/test-uc-1003-api.py` | draft |
-| sdk | `platform-service/scripts/test-uc-1003-sdk.py` | draft |
-| cli | `platform-service/scripts/test-uc-1003-cli.py` | draft |
-| ui | `platform-service/scripts/test-uc-1003-ui.mjs` | draft |
+| api | `platform-service/scripts/test-uc-1005-api.py` | draft |
+| sdk | `platform-service/scripts/test-uc-1005-sdk.py` | draft |
+| cli | `platform-service/scripts/test-uc-1005-cli.py` | draft |
+| ui | `platform-service/scripts/test-uc-1005-ui.mjs` | draft |
 
 ## Non-vacuous check
 

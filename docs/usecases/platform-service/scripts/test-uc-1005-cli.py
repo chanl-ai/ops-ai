@@ -1,4 +1,4 @@
-"""uc-1003, cli layer: `opsai risk evidence` run in this process as a person runs it, signed in as the dev seed's admin
+"""uc-1005, cli layer: `opsai risk evidence` run in this process as a person runs it, signed in as the dev seed's admin
 (`--as admin`). It saves the project's evidence file to `--out` and prints its counts. On a running stack with
 risk_area on and saved projects (`OPS_PORT_OFFSET` for a lane). The run deletes the project and the file it made."""
 
@@ -64,7 +64,7 @@ def main() -> int:
             check("3 the printed counts are the file's counts", isinstance(n, int) and n > 0 and f"{n} audit entries" in out, out)
         finally:
             ops.raw.platform.risk_delete_project(pid)
-    print(f"uc-1003 cli: {'PASS' if not failures else 'FAIL ' + ', '.join(failures)}")
+    print(f"uc-1005 cli: {'PASS' if not failures else 'FAIL ' + ', '.join(failures)}")
     return 0 if not failures else 1
 
 

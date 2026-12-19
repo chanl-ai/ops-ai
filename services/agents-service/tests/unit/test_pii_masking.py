@@ -9,6 +9,7 @@ own cards) is masked by mistake."""
 from __future__ import annotations
 
 import json
+import re
 import time
 from dataclasses import replace
 from typing import Any
@@ -352,6 +353,178 @@ def test_an_object_under_a_personal_data_field_has_its_identifiers_masked() -> N
         "ssn": {"last4": "[SSN]"},
         "accountIds": {"checking": "[account]", "savings": "[account]"},
     }
+
+
+# A CRM custom field: Salesforce ends its name in __c (a person account's in __pc, a relation's in __r) and may start it
+# with a package's namespace. The suffix is not a word of the name, so "Tax_ID__c" names a tax id.
+_CUSTOM_FIELDS = [
+    ("Tax_ID__c", "98-7654321", "[tax ID]"),
+    ("Account_Number__c", "CHQ-2219", "[account]"),
+    ("IBAN__c", "GB33BUKB20201555555555", "[account]"),
+    ("Tax_ID__pc", "98-7654321", "[tax ID]"),
+    ("acme__Tax_ID__c", "98-7654321", "[tax ID]"),
+    ("Bank_Account__c", "SAVINGS-2219", "[account]"),
+    ("TAX_ID__C", "98-7654321", "[tax ID]"),
+    ("Tax_ID__C", "98-7654321", "[tax ID]"),
+    ("SSN__Last4__c", "6789", "[SSN]"),
+    ("Account__r.Tax_ID__c", "98-7654321", "[tax ID]"),
+    # A reviewer reads the key worded by review_text.humanize: the suffix is left as a word of its own ("Tax id c" as a
+    # row's label, "tax id c" in the sentence), which no longer says the name holds an identifier.
+    ("Tax id c", "98-7654321", "[tax ID]"),
+    ("tax id c", "98-7654321", "[tax ID]"),
+    ("Tax id pc", "98-7654321", "[tax ID]"),
+    ("Tax id r", "98-7654321", "[tax ID]"),
+]
+
+
+@pytest.mark.parametrize(("key", "value", "shown"), _CUSTOM_FIELDS)
+def test_a_crm_custom_field_is_masked_by_its_name_as_a_key(key: str, value: str, shown: str) -> None:
+    assert masked({"record": {key: value}}) == {"record": {key: shown}}
+
+
+@pytest.mark.parametrize(("key", "value", "shown"), _CUSTOM_FIELDS)
+def test_a_crm_custom_field_is_masked_by_its_name_as_a_labelled_row(key: str, value: str, shown: str) -> None:
+    assert masked([{"label": key, "value": value}]) == [{"label": key, "value": shown}]
+
+
+@pytest.mark.parametrize(("key", "value", "shown"), _CUSTOM_FIELDS)
+def test_a_crm_custom_field_is_masked_by_its_name_in_text(key: str, value: str, shown: str) -> None:
+    assert mask(f"{key}: {value}") == f"{key}: {shown}"
+    assert mask(json.dumps({key: value})) == json.dumps({key: shown})
+
+
+@pytest.mark.parametrize(("key", "value", "shown"), _CUSTOM_FIELDS)
+def test_a_crm_custom_field_is_masked_when_its_value_follows_with_no_separator(
+    key: str, value: str, shown: str
+) -> None:
+    assert mask(f"{key} {value}") == f"{key} {shown}"
+
+
+def test_a_crm_custom_field_split_across_streamed_chunks_is_masked() -> None:
+    masker = StreamMasker()
+    text = "The record reads as follows for the customer " + "Account__r.Tax_ID__c 98-7654321 and nothing more here."
+    cut = text.index("98-")
+    out = masker.push(text[:cut]) + masker.push(text[cut:]) + masker.flush()
+    assert "98-7654321" not in out
+    assert "[tax ID]" in out
+
+
+# A Salesforce record id (key prefix 001, 18 characters with a valid checksum) under a CRM lookup: the next call needs
+# it as it is. The same id with a wrong checksum is not one.
+_ACCOUNT_RECORD = "001300000000ACMAA2"
+_BAD_CHECKSUM = "001300000000ACMEAA"
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "Account__c", "Parent_Account__c", "Account__r.Id", "Account_Id__c", "ACCOUNT__C", "Customer_Account__c",
+        "Billing_Account__c",
+    ],
+)  # fmt: skip
+def test_a_crm_account_lookup_keeps_the_account_record_id(key: str) -> None:
+    assert masked({key: _ACCOUNT_RECORD}) == {key: _ACCOUNT_RECORD}
+    assert mask(json.dumps({key: _ACCOUNT_RECORD})) == json.dumps({key: _ACCOUNT_RECORD})
+    assert mask(f"{key}: {_ACCOUNT_RECORD}") == f"{key}: {_ACCOUNT_RECORD}"
+
+
+def test_a_crm_account_relation_keeps_its_record_id() -> None:
+    record = {"Account__r": {"Id": _ACCOUNT_RECORD, "Name": "Acme"}}
+    assert masked(record) == record
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("Bank_Account__c", _BAD_CHECKSUM),
+        ("Account__c", _BAD_CHECKSUM),
+        ("Account__c", "4401235567"),
+        ("Parent_Account__c", "GB33BUKB20201555555555"),
+        ("Account__c", "CHQ-2219"),
+    ],
+)
+def test_a_bank_number_in_a_crm_account_field_stays_masked(key: str, value: str) -> None:
+    assert masked({key: value}) == {key: "[account]"}
+    assert mask(f"{key}: {value}") == f"{key}: [account]"
+
+
+# Decided 2026-12-18: a field named for an account number, IBAN, tax id or SSN is masked whatever its value looks like;
+# the record-id shape keeps a value only under other CRM fields.
+@pytest.mark.parametrize(
+    ("key", "shown"),
+    [
+        ("Account_Number__c", "[account]"),
+        ("AccountNumber__c", "[account]"),
+        ("IBAN__c", "[account]"),
+        ("Bank_Account__c", "[account]"),
+        ("Tax_ID__c", "[tax ID]"),
+        ("SSN__c", "[SSN]"),
+    ],
+)
+@pytest.mark.parametrize("value", ["001300000000ACM", _ACCOUNT_RECORD])
+def test_a_crm_field_named_for_a_number_masks_a_record_shaped_value(key: str, shown: str, value: str) -> None:
+    assert masked({key: value}) == {key: shown}
+    assert mask(f"{key}: {value}") == f"{key}: {shown}"
+
+
+# Decided 2026-12-18: an IBAN is masked whole under any name, a member id included, and in prose.
+@pytest.mark.parametrize(
+    "text",
+    [
+        "member_id: DE89370400440532013000",
+        "memberId DE89 3704 0044 0532 0130 00",
+        "Member_ID__c: GB82WEST12345698765432",
+        "IBAN DE89370400440532013000",
+        "the IBAN is GB82 WEST 1234 5698 7654 32 for payroll",
+        "Bank account DE89370400440532013000",
+    ],
+)
+def test_an_iban_is_masked_whole_under_any_name_and_in_prose(text: str) -> None:
+    out = mask(text)
+    assert "[account]" in out
+    assert "DE89" not in out and "GB82" not in out
+    assert not re.search(r"\d{4}", out)
+    # Streamed, a spaced IBAN is cut at its own spaces; none of its groups may be released before the rest arrives.
+    said = f"The bank returned this for the customer: {text} and nothing else was on file today."
+    for cut in range(1, len(said)):
+        stream = StreamMasker()
+        assert stream.push(said[:cut]) + stream.push(said[cut:]) + stream.flush() == mask(said), cut
+
+
+@pytest.mark.parametrize("key", ["member_id", "Member_ID__c", "memberId"])
+def test_an_iban_under_a_member_id_key_is_masked(key: str) -> None:
+    assert masked({key: "DE89370400440532013000"}) == {key: "[account]"}
+
+
+def test_a_code_shaped_as_an_iban_that_fails_its_check_is_kept() -> None:
+    assert mask("ref DE00370400440532013000") == "ref DE00370400440532013000"
+
+
+@pytest.mark.parametrize(
+    ("given", "shown"),
+    [
+        ("EIN: 12-3456789", "EIN: [tax ID]"),
+        ("EIN 12-3456789", "EIN [tax ID]"),
+        ("TIN__c: 12-3456789", "TIN__c: [tax ID]"),
+        (json.dumps({"EIN__c": "12-3456789"}), json.dumps({"EIN__c": "[tax ID]"})),
+    ],
+)
+def test_an_ein_or_tin_is_masked_as_a_tax_id(given: str, shown: str) -> None:
+    assert mask(given) == shown
+
+
+@pytest.mark.parametrize("key", ["EIN__c", "TIN__c"])
+def test_an_ein_or_tin_key_is_masked_as_a_tax_id(key: str) -> None:
+    assert masked({key: "12-3456789"}) == {key: "[tax ID]"}
+
+
+# Decided 2026-12-18: case, ticket, order and invoice numbers stay readable, in every form a record is written.
+@pytest.mark.parametrize("key", ["Case_Number__c", "Order_Number__c", "CASE_NUMBER__C", "Case number c"])
+def test_a_crm_record_number_is_kept_in_every_form(key: str) -> None:
+    assert masked({key: "00045120"}) == {key: "00045120"}
+    assert mask(json.dumps({key: "00045120"})) == json.dumps({key: "00045120"})
+    assert mask(f"{key}: 00045120") == f"{key}: 00045120"
+    assert mask(f"{key} 00045120") == f"{key} 00045120"
 
 
 @pytest.mark.parametrize("name", ["label", "name", "key", "field"])

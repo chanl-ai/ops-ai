@@ -126,7 +126,7 @@ shell or secrets manager to `OPS_*`.
 | `OPS_OPA_PORT`, `OPS_PG_PORT` | 8181, 5477 | `env.mk` | `stack.sh`, `deploy/compose/compose.yaml` |
 | `OPS_LOG_DIR`, `OPS_RUN_DIR`, `OPS_DATA_DIR` | `.logs`, `.run`, `.data` in the main checkout (`/offset-<n>` appended) | `env.mk` | `stack.sh`, which also points the services' `OPS_FILES_DIR`, `OPS_KB_FILES_DIR`, `OPS_RUNNER_CACHE_DIR`, `OPS_MAIL_FAKE_OUT_DIR` and `OPS_PLUGINS_DIR` (the main checkout's `plugins/`) there, unless `.env` sets them |
 | `OPS_READY_TIMEOUT` | 90 | you | `stack.sh up` wait |
-| `OPS_CONSOLE_DIST_DIR` | `.next` | the use-case runner, for its own build | `apps/console/next.config.ts` |
+| `OPS_CONSOLE_DIST_DIR`, `OPS_EMBED_DIST_DIR` | `.next` | the use-case runner, for its own build; a use case that starts its own stack (uc-111: `.next-own-stack`), because Next's dev server locks its build folder and a second one in the same folder exits. Each folder's type globs go in the app's `tsconfig.json` (`scripts/tests/test_usecase_own_stack.py`) | `apps/console/next.config.ts`, `apps/embed/next.config.ts` |
 | `OPS_GATEWAY_URL` | tools-service on `OPS_TOOLS_PORT` | `stack.sh` (agents and worker) | agents: tools come from and run through tools-service; agents are seeded from `services/agents-service/seed/` |
 | `OPS_PORT`, `OPS_GATEWAY_PORT` | 8700, 8720 | settings default; `env.mk` from the ports | agents, tools |
 | `OPS_DATABASE_URL` | `postgresql+asyncpg://ops:ops@localhost:5477/ops_runtime` | settings default; `env.mk` from `OPS_PG_PORT` | agents, tools, Alembic |
@@ -287,5 +287,5 @@ SQL Server: `deploy/database/mssql_local.sh` already starts one long-lived conta
 | Where | What runs |
 |---|---|
 | Pull request and merge queue (`ci.yml` job `usecases`) | Only the use cases the changed files affect, picked by `scripts/agents/affected_usecases.py` through `scripts/ci_usecases.py pick`; `make usecase-pick BASE=` prints the same set. A docs-only diff picks none |
-| Nightly (`nightly-usecases.yml`) | Every runnable use case on develop in 8 shards. It records failures in the run summary, an artifact and one issue, and checks `config/quarantine.json` for expired entries |
-| `config/quarantine.json` | A use case (or one layer, `uc-12:ui`) listed with an owner and an expiry date within 30 days runs but does not fail the job. `make quarantine ADD=uc-12 OWNER= UNTIL= WHY=` and `make quarantine REMOVE=uc-12` edit it; an expired entry gates again and fails `make quarantine CHECK=1`. It covers use cases only, not pytest tests |
+| Nightly (`nightly-usecases.yml`) | Every runnable use case on develop in 8 shards. It records failures in the run summary, an artifact and one issue, and checks `config/quarantine.json` for expired entries, the only run that does, warning 3 days before a date |
+| `config/quarantine.json` | A use case (or one layer, `uc-12:ui`) listed with an owner and an expiry date within 30 days runs but does not fail the job. `make quarantine ADD=uc-12 OWNER= UNTIL= WHY=` and `make quarantine REMOVE=uc-12` edit it; an entry past its date still covers its use case until it is removed, and fails the nightly and `make quarantine CHECK=1`; `make checks` checks only the entries' shape. It covers use cases only, not pytest tests |

@@ -41,6 +41,7 @@ Each page opens with the problem it solves and says what is built. Images sit be
 | `design/tools/mcp-server.md` | Serving governed tools over MCP per team and environment through the gateway: OAuth, held writes, masking, rate limits, console wireframes |
 | `design/human-tasks/task-page.md` | The Human Task page: one question per task, the full page with a footer row, task types as versioned records, wireframes |
 | `design/cases/case-page.md` | One generic case layout configured per workflow, shown for a tax order, a complaint and a KYC review, and the case read it needs |
+| `design/cases/own-message-shown-as-typed.md` | A person's own chat message shown as typed with a note, and read hidden by everyone else: what develop stores and serves today, the conflict with the rule that the model sees real values, two options, and the failing-first tests |
 | `design/chat/embedded-chat-screens.md` | The embedded chat on an intranet page, state by state: closed, open, phone, approval, answer widget, streaming, signed out, session ended |
 | `design/data/sql-server.md` | Running on SQL Server and Azure SQL beside PostgreSQL: the coupling inventory, the mapping, tenant isolation, migrations, proof and phases |
 | `design/data/database-packages.md` | Database code only in each service's store package: the layout, the import contracts, and what not to do |
@@ -660,6 +661,7 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/agents-service/an-agent-is-applied-from-a-spec-file.md` | uc-agents-2: An agent is applied from a spec file and read back the same, at the API |
 | `usecases/agents-service/an-agent-answers-only-from-its-own-knowledge.md` | uc-agents-3: An agent answers only from the knowledge bases it was given, at the API |
 | `usecases/agents-service/a-case-record-keeps-its-ids-readable.md` | uc-agents-6: A case record keeps its case number and account id readable and masks a person's own numbers |
+| `usecases/agents-service/a-crm-write-is-masked-for-a-viewer.md` | uc-agents-7: A Salesforce write waiting for approval is masked for a viewer and real for its approver |
 | `usecases/agents-service/a-builder-runs-the-two-composition.md` | uc-624: A builder runs the two composition Examples |
 | `usecases/tools-service/sign-in-return-any-window.md` | uc-625: Connect comes back Connected in any window, for every sign-in app |
 | `usecases/tools-service/apps-screens-for-each-role.md` | uc-626: Apps screens offer only what you may do, in plain words |
@@ -767,4 +769,6 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/documents-service/a-read-the-model-could-not.md` | uc-999: A read the model could not finish goes to a person who must fill the required fields |
 | `usecases/platform-service/a-risk-admin-creates-a-project.md` | uc-1000: A risk admin creates a project, makes the Policy library and asks both |
 | `usecases/platform-service/a-risk-admin-assesses-a-project.md` | uc-1001: A risk admin assesses a project and sets its level by hand |
-| `usecases/platform-service/a-risk-admin-downloads-evidence.md` | uc-1003: A risk admin downloads a project's evidence file |
+| `usecases/kb-service/the-demo-knowledge-seed-wires-the.md` | uc-1003: The demo knowledge seed wires the advisor to the bank tools on a fresh stack |
+| `usecases/files-and-documents/correct-a-split-loan-packet-through.md` | uc-1004: Correct a split loan packet through the SDK |
+| `usecases/platform-service/a-risk-admin-downloads-evidence.md` | uc-1005: A risk admin downloads a project's evidence file |

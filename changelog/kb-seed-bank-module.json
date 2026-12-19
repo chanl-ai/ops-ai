@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-17",
+  "title": "Demo agents get their bank tools on a fresh stack",
+  "description": "Seeding the banker demo now sets up the bank module first, so the advisor saves with customer search instead of being refused.",
+  "tag": "fix"
+}

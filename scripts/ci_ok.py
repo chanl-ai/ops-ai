@@ -18,7 +18,6 @@ jobs list once, then falls back to the check runs of this run's check suite. Bot
 
 from __future__ import annotations
 
-import datetime as dt
 import json
 import os
 import subprocess
@@ -334,7 +333,7 @@ def self_test() -> int:
     # conclusion follows that list: uc-040 and uc-390 are covered, a new red uc-999 is not. The list is a fixture, not
     # config/quarantine.json: unparking a use case there must not change what this self-test proves.
     fixture = {"entries": [{"id": uid, "expires": "2026-12-26"} for uid in ("uc-040", "uc-390", "uc-723")]}
-    held = quarantine.active(fixture, dt.date(2026, 12, 4))
+    held = quarantine.active(fixture)
     own = {"uc-723"}  # a pull request's own use case, held by the quarantine list too
     own_red = any(
         r["status"] == "failed"

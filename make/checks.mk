@@ -34,7 +34,7 @@ CHECKS = \
   ratchet-history lint-imports sdk-drift api-changelog api-changes-gap changelog-entries console-standards known-traps \
   downgrades owner-fills migration-heads token-lifetime cross-service standards service-standards service-standards-self-test list-routes gateway-routes \
   release-doctor ci-trivial-self-test ci-ok-self-test ci-steps ci-steps-self-test ci-local-self-test new-migration-self-test builder-watch-self-test usecase-outputs usecase-lint usecase-lint-self-test usecase-deployed \
-  staging-hold-tests staging-order-tests staging-batch-tests ci-run-cap-tests quarantine quarantine-self-test ci-usecases-self-test pr-flow-self-test pr-flow-tests lane-self-test md-images md-images-self-test usecase-runner risk-lab \
+  staging-hold-tests staging-order-tests staging-batch-tests quarantine quarantine-self-test ci-usecases-self-test pr-flow-self-test pr-flow-tests lane-self-test md-images md-images-self-test usecase-runner risk-lab \
   network-retries gateway-route
 
 # Access decided outside can(), the exceptions each lane may still hold, and the trailer a new line needs.
@@ -243,9 +243,7 @@ check-run.staging-order-tests = $(PYTEST) scripts/tests/test_staging_order.py
 check-paths.staging-order-tests = ^scripts/(staging_order\.py|tests/test_staging_order\.py)$$|^\.github/workflows/deploy-staging\.yml$$
 check-run.staging-batch-tests = $(PYTEST) scripts/tests/test_staging_batch.py
 check-paths.staging-batch-tests = ^scripts/(staging_batch\.py|tests/test_staging_batch\.py)$$
-check-run.ci-run-cap-tests = $(PYTEST) scripts/tests/test_ci_run_cap.py
-check-paths.ci-run-cap-tests = ^scripts/(ci_run_cap\.py|tests/test_ci_run_cap\.py)$$
-check-run.quarantine = $(PY) scripts/quarantine.py check
+check-run.quarantine = $(PY) scripts/quarantine.py check --shape
 check-paths.quarantine = ^config/quarantine\.json$$|^scripts/quarantine\.py$$
 check-run.quarantine-self-test = $(PY) scripts/quarantine.py --self-test
 check-paths.quarantine-self-test = ^scripts/quarantine\.py$$

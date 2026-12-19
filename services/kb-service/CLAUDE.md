@@ -26,7 +26,7 @@ It does not own agents or their grants: "used by" asks agents-service (`agents.p
 | `src/ops_kb/tool_sources.py`, `schedule.py` | Knowledge read through a connection's tools (the loop is `packages/ops_sources`; this file is its knowledge state and what a fetched item becomes), and the beat that syncs them on schedule and starts the rebuild of sources built under other settings (`rebuild_stale`) |
 | `src/ops_kb/seed.py`, `seed/` | The banker demo's two knowledge bases (markdown rendered to PDFs), seeded when a dev kb-service starts |
 | `src/ops_kb/store/` | All database code; `store/knowledge.py:34` names the tenant role `ops_kb_tenant` |
-| `scripts/seed_demo_knowledge.py` | Seeds the demo through the API against a running stack (`--agents` also wires the agents) |
+| `scripts/seed_demo_knowledge.py` | Seeds the demo through the API against a running stack. `--agents` also wires the agents, after setting the bank module up on `--tools` (loopback only; needs the fake bank and its egress allow-list entries) |
 | `migrations/` | Its own chain, version table `alembic_version_kb` |
 | `tests/` | Bases and sources, sync, retrieval, ownership and write roles, team isolation, a fake files-service (`files_fake.py`) |
 

@@ -1,4 +1,4 @@
-"""uc-1003, sdk layer (test-uc-1003-api.py is the api layer, test-uc-1003-ui.mjs the screen): a script downloads a risk
+"""uc-1005, sdk layer (test-uc-1005-api.py is the api layer, test-uc-1005-ui.mjs the screen): a script downloads a risk
 project's evidence file with the Python SDK as the team's admin and checks it is whole. On a running stack with
 risk_area on and saved projects (`make up OPS_FLAGS=risk_area OPS_RISK_SOURCE=stored`, `OPS_PORT_OFFSET` for a lane).
 The run deletes the project it made."""
@@ -47,7 +47,7 @@ def main() -> int:
                 and all(e["targetId"] == pid for e in entries)), f["counts"])
         finally:
             risk.risk_delete_project(pid)
-    print(f"uc-1003 sdk: {'PASS' if not failures else 'FAIL ' + ', '.join(failures)}")
+    print(f"uc-1005 sdk: {'PASS' if not failures else 'FAIL ' + ', '.join(failures)}")
     return 0 if not failures else 1
 
 
