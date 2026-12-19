@@ -315,12 +315,12 @@ def quarantine_data(ref: str) -> dict[str, Any]:
 
 
 def unparked(
-    was: dict[str, Any], now: dict[str, Any], registry: str, *, known: list[str], today: dt.date
+    was: dict[str, Any], now: dict[str, Any], registry: str, *, known: list[str]
 ) -> dict[str, set[str] | None]:
     """The use cases whose parking a diff removes or narrows, each with the layers it frees. A pull request that
     unparks a use case has to show it passing, so these run like the diff's own use cases. An entry the diff adds,
     extends or widens parks, and runs nothing: a layer another entry of the new list still holds stays held."""
-    held_was, held_now = quarantine.active(was, today), quarantine.active(now, today)
+    held_was, held_now = quarantine.active(was), quarantine.active(now)
     layers = layers_of(registry)
     still: dict[str, set[str]] = {}
     for held in held_now:
@@ -337,15 +337,13 @@ def unparked(
     return {uc: freed[quarantine.norm(uc)] for uc in known if quarantine.norm(uc) in freed}
 
 
-def re_rowed(
-    was_registry: str, now_registry: str, now: dict[str, Any], *, known: list[str], today: dt.date
-) -> list[str]:
+def re_rowed(was_registry: str, now_registry: str, now: dict[str, Any], *, known: list[str]) -> list[str]:
     """The use cases whose registry row (layers or status) a diff changes while no entry of the new list parks them.
     They are picked like any affected use case, so the cap may leave some for the nightly. A ref that cannot supply
     the registry says nothing about its rows."""
     if not was_registry or not now_registry:
         return []
-    parked = {quarantine.norm(h).partition(":")[0] for h in quarantine.active(now, today)}
+    parked = {quarantine.norm(h).partition(":")[0] for h in quarantine.active(now)}
     was_rows = {uc: (lay, status) for uc, lay, status in _rows(was_registry)}
     changed = {uc for uc, lay, status in _rows(now_registry) if was_rows.get(uc) != (lay, status)} - parked
     return [uc for uc in known if quarantine.norm(uc) in changed]
@@ -369,11 +367,11 @@ def reopened_between(base: str, head: str, known: list[str]) -> tuple[dict[str, 
     """What the lists and registries at `base` and at `head` change: the use cases unparked, with the layers freed, and
     the ones whose row changed. `base` is the commit the change's own diff starts from (scripts/ci-own-base.sh), so an
     entry or row develop gained since the branch forked is not the branch's change."""
-    was, now, today = quarantine_data(base), quarantine_data(head), dt.date.today()
+    was, now = quarantine_data(base), quarantine_data(head)
     was_registry, now_registry = affected_usecases.registry_text(base), affected_usecases.registry_text(head)
     return (
-        unparked(was, now, now_registry, known=known, today=today),
-        re_rowed(was_registry, now_registry, now, known=known, today=today),
+        unparked(was, now, now_registry, known=known),
+        re_rowed(was_registry, now_registry, now, known=known),
     )
 
 
