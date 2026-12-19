@@ -12,9 +12,10 @@ import json
 import os
 from typing import Any
 
+import httpx
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import create_async_engine
-from usecase_harness import chat, check, data, demo, finish, pg_url, save_agent, turn_text
+from usecase_harness import DEMO_MAYA, chat, check, data, demo, finish, pg_url, save_agent, turn_text
 
 ADVISOR = "ag_advisor"
 GUARDRAIL = "gr_no_investment_advice"
@@ -22,6 +23,11 @@ SKILL = "sk_hardship_triage"
 HARDSHIP = "My client lost her job and cannot make this month's mortgage payment. What can we do?"
 BLOCKED = "Should my client buy Harbor & Pine shares?"
 ALLOWED = "What does Priya Natarajan have with us?"
+FUND = "UC229 FUND QUESTION: what should my client know about the Harbor & Pine fund?"
+# The advisor's base, owned by James; the step makes it withhold an answer that cites nothing.
+BASE = "kb_retail_products"
+JAMES = "j.richardson@harborpine.example"
+NO_ANSWER = "I could not find that in the retail product sheets."
 # Unpinned and re-run: the non-vacuous check that step 2 depends on the pin, not on the question.
 UNPINNED = os.environ.get("UC085_UNPINNED") == "1"
 
@@ -119,6 +125,32 @@ with demo() as d:
             "journal": logged,
             "text": turn_text(events)[:120],
             "calls": model_calls(tid),
+        },
+    )
+
+    # The advisor's base withholds an answer that cites nothing. The fake model answers this question with share advice
+    # and no citation, and its correction cites nothing either, so the guardrail has to speak before the base does.
+    owner = {"X-Dev-User": JAMES, "X-Team-Id": "team_ops"}
+    answer = {"shape": "answer_with_citations", "withholdUncited": True, "noAnswerMessage": NO_ANSWER}
+    data(httpx.patch(f"{d.kb_url}/v1/knowledge-bases/{BASE}", json={"answer": answer}, headers=owner, timeout=60))
+    # The person chose the base for this conversation, so the turn asked for knowledge; an agent's own default does not.
+    team = {"X-Team-Id": "team_ops", "X-Dev-User": DEMO_MAYA}
+    thread = data(api.post("/chat/threads", json={"agentId": ADVISOR, "kbIds": [BASE]}, headers=team))["id"]
+    tid, events = chat(api, ADVISOR, FUND, thread=thread)
+    finished = done(events)
+    hit = finished.get("guardrail") or {}
+    audit = [(r["kind"], (r.get("guardrail") or {}).get("topic")) for r in finished.get("guardrailAudit") or []]
+    check(
+        "7 a blocked topic on a withholding base gets the guardrail's message and the audit names the topic",
+        finished.get("content") == message
+        and (hit.get("topic"), hit.get("when")) == ("investment advice", "after")
+        and not finished.get("noAnswer")
+        and ("retracted", "investment advice") in audit,
+        {
+            "text": str(finished.get("content"))[:24],
+            "when": hit.get("when"),
+            "noAnswer": finished.get("noAnswer"),
+            "audit": audit,
         },
     )
 

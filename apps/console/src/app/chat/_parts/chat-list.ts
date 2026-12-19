@@ -15,9 +15,16 @@ export type FlagState = 'on' | 'off' | 'loading';
 export function chatListPlace(areaTabs: FlagState, pathname: string): 'sidebar' | 'column' | 'none' {
   if (areaTabs === 'loading') return 'none';
   if (areaTabs === 'on') return 'sidebar';
-  // All chats and a turn's run trace are full pages, not a conversation beside its list.
+  return inChatWorkspace(pathname) ? 'column' : 'none';
+}
+
+/**
+ * The full-height chat pages (the new chat and an open conversation). All chats and a turn's run trace are ordinary
+ * pages, not a conversation beside its list.
+ */
+export function inChatWorkspace(pathname: string): boolean {
   const fullPage = pathname === '/chat/conversations' || /^\/chat\/[^/]+\/runs\//.test(pathname);
-  return pathname === '/chat' || (pathname.startsWith('/chat/') && !fullPage) ? 'column' : 'none';
+  return pathname === '/chat' || (pathname.startsWith('/chat/') && !fullPage);
 }
 
 /**

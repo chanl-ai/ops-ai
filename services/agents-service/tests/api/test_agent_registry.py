@@ -187,6 +187,24 @@ async def test_restore_copies_into_a_new_draft_and_delete_waits_for_its_workflow
     assert "agent:ag_fraud" not in {g["name"] for g in (await client.get("/v1/graphs")).json()["data"]}
 
 
+async def test_delete_waits_for_the_chat_embeds_that_serve_the_agent(client: AsyncClient) -> None:
+    """An embed on a customer's page answers from the agent; deleting the agent under it would break that page."""
+    a = await _create(client)
+    assert (await _publish(client, a["id"], 1)).status_code == 201
+    embed = _ok(
+        await client.post(
+            "/v1/widget-deployments",
+            json={"name": "Help site", "agentId": a["id"], "origins": ["https://help.example"]},
+        ),
+        201,
+    )
+    refused = await client.delete(f"/v1/agents/{a['id']}")
+    assert refused.status_code == 409 and refused.json()["error"]["code"] == "in_use", refused.text
+    assert refused.json()["error"]["details"]["usedBy"] == [{"kind": "embed", "id": embed["id"], "name": "Help site"}]
+    assert (await client.post(f"/v1/channels/{embed['id']}/retire")).status_code == 200
+    assert (await client.delete(f"/v1/agents/{a['id']}")).status_code == 204
+
+
 async def test_a_delete_that_fails_part_way_keeps_the_agent(
     client: AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

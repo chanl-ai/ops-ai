@@ -126,7 +126,7 @@ shell or secrets manager to `OPS_*`.
 | `OPS_OPA_PORT`, `OPS_PG_PORT` | 8181, 5477 | `env.mk` | `stack.sh`, `deploy/compose/compose.yaml` |
 | `OPS_LOG_DIR`, `OPS_RUN_DIR`, `OPS_DATA_DIR` | `.logs`, `.run`, `.data` in the main checkout (`/offset-<n>` appended) | `env.mk` | `stack.sh`, which also points the services' `OPS_FILES_DIR`, `OPS_KB_FILES_DIR`, `OPS_RUNNER_CACHE_DIR`, `OPS_MAIL_FAKE_OUT_DIR` and `OPS_PLUGINS_DIR` (the main checkout's `plugins/`) there, unless `.env` sets them |
 | `OPS_READY_TIMEOUT` | 90 | you | `stack.sh up` wait |
-| `OPS_CONSOLE_DIST_DIR` | `.next` | the use-case runner, for its own build | `apps/console/next.config.ts` |
+| `OPS_CONSOLE_DIST_DIR`, `OPS_EMBED_DIST_DIR` | `.next` | the use-case runner, for its own build; a use case that starts its own stack (uc-111: `.next-own-stack`), because Next's dev server locks its build folder and a second one in the same folder exits. Each folder's type globs go in the app's `tsconfig.json` (`scripts/tests/test_usecase_own_stack.py`) | `apps/console/next.config.ts`, `apps/embed/next.config.ts` |
 | `OPS_GATEWAY_URL` | tools-service on `OPS_TOOLS_PORT` | `stack.sh` (agents and worker) | agents: tools come from and run through tools-service; agents are seeded from `services/agents-service/seed/` |
 | `OPS_PORT`, `OPS_GATEWAY_PORT` | 8700, 8720 | settings default; `env.mk` from the ports | agents, tools |
 | `OPS_DATABASE_URL` | `postgresql+asyncpg://ops:ops@localhost:5477/ops_runtime` | settings default; `env.mk` from `OPS_PG_PORT` | agents, tools, Alembic |

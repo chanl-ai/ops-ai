@@ -35,7 +35,7 @@ and agents and the scripted model, so no real model is called.
 | S6 | James opens the agent's Evals tab, adds a judge case, runs it and sees the result and its cost; Ravi sees the tab without Add case or Run evals | ui | 16, 17, 18, 19, 20, 21 | 20 |
 | S7 | A failing judged case run the way CI runs it stops the publish: the run names the failed step and costs above 0, the request is refused naming it, and a team that requires evals refuses an agent with no saved cases | api | 27, 28, 29 | 28 |
 | S8 | The same gate through the Python SDK: the run carries its gate and cost, and the publish is refused | sdk | 30, 31, 32 | 31 |
-| S9 | `opsai agents eval` exits 1 on a blocked gate, 0 when open, 2 when it cannot run, and `--cases` keeps no run | cli | 33, 34, 35, 36, 37 | 33 |
+| S9 | `opsai agents eval` exits 1 on a blocked gate, 0 when open, 2 when it cannot run (an agent with no saved cases says "no eval cases yet"), and `--cases` keeps no run | cli | 33, 34, 35, 36, 37, 38 | 33 |
 | S10 | Request publish names the failing step and Publish is disabled; after the case is fixed and run again, Publish is enabled | ui | 22, 23, 24, 25, 26 | 23 |
 
 ## Preconditions
@@ -60,7 +60,7 @@ and agents and the scripted model, so no real model is called.
 | 11 to 15 | The same through the Python SDK | As steps 1 to 6 |
 | 27 to 29 | James runs a failing judged case as the CLI does (trigger `cli`; another trigger is 422), then asks to publish; Priya turns on Require passing evals to publish and James asks to publish an agent with no cases | The run is blocked at Pass rate, costs above 0 and is stored with trigger `cli`; both publish requests are 422 (`eval_failed`, `eval_no_cases`) |
 | 30 to 32 | The same through the Python SDK (`eval`, `eval_cases`, `add_eval_cases`, `eval_runs`, `eval_run`) | As steps 27 to 29 |
-| 33 to 37 | James runs `opsai agents eval` on the failing case, then the passing case, then a failing `--cases` file, then an unknown agent | Exit 1 with the Pass rate step named; exit 0; exit 1 with no run kept; exit 2 |
+| 33 to 38 | James runs `opsai agents eval` on the failing case, then the passing case, then a failing `--cases` file, then an unknown agent, then a new agent with no saved cases | Exit 1 with the Pass rate step named; exit 0; exit 1 with no run kept; exit 2; exit 2 saying "no eval cases yet" |
 
 ## Acceptance layers
 
