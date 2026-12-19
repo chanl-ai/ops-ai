@@ -86,6 +86,16 @@ export function refusalReader(can: boolean | undefined, permissionsFailed: boole
   return can ?? (permissionsFailed ? false : undefined);
 }
 
+/**
+ * What `code` says, to sit inside a sentence of the caller's own: no capital and no full stop. Undefined for a code not
+ * listed, so the caller words it its own way. The same words as `modelRefusal`, so a step that was skipped for a
+ * refusal and a reply refused for it read alike.
+ */
+export function refusalClause(code: string): string | undefined {
+  const said = REFUSALS[code]?.said;
+  return said ? said.charAt(0).toLowerCase() + said.slice(1).replace(/\.$/, '') : undefined;
+}
+
 export function modelRefusal(
   code: string | undefined,
   admin: boolean | undefined,
