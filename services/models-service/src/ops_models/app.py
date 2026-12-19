@@ -2138,6 +2138,9 @@ def create_models_app(
                     connect_wait=settings.models_provider_connect_s,
                     retry_by=retry_by,
                 )
+            elif isinstance(gate.provider, OpenAICompatibleProvider):
+                # Azure OpenAI and Bedrock post directly; their connect is bounded by the caller's time the same way.
+                gate.provider.retry_by = retry_by
         except ProviderError as e:
             await gate.log("error", e.code)
             return provider_refused(e)

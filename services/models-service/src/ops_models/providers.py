@@ -409,13 +409,25 @@ def _completion(answer: JsonValue) -> Completion:
 
 
 class OpenAICompatibleProvider:
-    """OpenAI's chat completions at `{base_url}/chat/completions`, the key as a bearer token."""
+    """OpenAI's chat completions at `{base_url}/chat/completions`, the key as a bearer token. `retry_by`, when set, is
+    the caller's deadline on the event loop's clock: each request's connect waits no longer than the time left before
+    it, as the LiteLLM router bounds its attempts, so an unreachable provider is named before the caller gives up."""
 
     def __init__(self, base_url: str, api_key: str | None, client: httpx.AsyncClient) -> None:
         # The app's one provider client (`create_models_app`), opened and closed with the app.
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
         self.client = client
+        self.retry_by: float | None = None
+
+    def _timeout(self) -> httpx.Timeout:
+        """The client's own waits, with the connect shortened to the time the caller has left."""
+        held = self.client.timeout
+        if self.retry_by is None:
+            return held
+        left = max(self.retry_by - asyncio.get_running_loop().time(), 0.0)
+        connect = left if held.connect is None else min(held.connect, left)
+        return httpx.Timeout(read=held.read, write=held.write, pool=held.pool, connect=connect)
 
     @property
     def _headers(self) -> dict[str, str]:
@@ -450,7 +462,8 @@ class OpenAICompatibleProvider:
     async def complete(self, model_id: str, body: Json) -> Completion:
         url, payload = self._url(model_id), json.dumps({**body, "model": model_id, "stream": False}).encode()
         try:
-            r = await self.client.post(url, content=payload, headers=self._signed("POST", url, payload))
+            headers = self._signed("POST", url, payload)
+            r = await self.client.post(url, content=payload, headers=headers, timeout=self._timeout())
         except httpx.HTTPError as e:
             # An unreachable endpoint is the provider's failure (502), not this service's (500).
             raise unreached(e) from e
@@ -466,7 +479,8 @@ class OpenAICompatibleProvider:
             body["dimensions"] = dimensions
         url, payload = self._embeddings_url(model_id), json.dumps(body).encode()
         try:
-            r = await self.client.post(url, content=payload, headers=self._signed("POST", url, payload))
+            headers = self._signed("POST", url, payload)
+            r = await self.client.post(url, content=payload, headers=headers, timeout=self._timeout())
         except httpx.HTTPError as e:
             raise unreached(e) from e
         await self._answered(r)
@@ -482,7 +496,7 @@ class OpenAICompatibleProvider:
         url, payload = self._url(model_id), json.dumps(sent).encode()
         try:
             headers = self._signed("POST", url, payload)
-            async with self.client.stream("POST", url, content=payload, headers=headers) as r:
+            async with self.client.stream("POST", url, content=payload, headers=headers, timeout=self._timeout()) as r:
                 await self._answered(r)
                 async for line in r.aiter_lines():
                     if not line.startswith("data:"):
@@ -685,8 +699,13 @@ def _router_class() -> Any:
         def _time_to_sleep_before_retry(self, e: Exception, *args: Any, **kwargs: Any) -> float:
             parent: Any = super()
             wait = float(parent._time_to_sleep_before_retry(e, *args, **kwargs))
-            left = min(self.deadline, self.retry_by) - asyncio.get_running_loop().time()
+            now = asyncio.get_running_loop().time()
+            left = min(self.deadline, self.retry_by) - now
             if max(wait, _retry_after_s(e) or 0) >= left:
+                raise e
+            # A retry whose connect would be cut short by the caller's time can time out on a healthy provider and
+            # name it unreachable in place of this attempt's real failure (a 429), so it is not started.
+            if self.retry_by - now - wait < self.connect_wait:
                 raise e
             return wait
 
