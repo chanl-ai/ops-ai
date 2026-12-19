@@ -144,19 +144,21 @@ def judge(
             code = max(code, 4)
             continue
         record = records.get(table)
-        if record is None:
-            unrecorded.append(service)
-        elif lost := holes(directory, record):
+        if record is not None and (lost := holes(directory, record)):
             lines += _skipped(service, have, lost)
             code = 5
             continue
+        # A record that stops short of the recorded head (another checkout's older code, or a migrate that did not
+        # note it) cannot say whether the revisions after it ran or were skipped.
+        if record is None or not all(h in record for h in have.split(",")):
+            unrecorded.append(service)
         if have != head:
             lines.append(f"schema_sync: {service} database at {have}, code at {head}; make up migrates it forward")
     if unrecorded:
         lines.append(
-            f"schema_sync: no record yet of the revisions {', '.join(unrecorded)} ran (make migrate starts it), so a "
-            "revision moved after this database ran it cannot be found; a service that fails on a missing column "
-            "means make reset-db."
+            f"schema_sync: the record of the revisions {', '.join(unrecorded)} ran is missing or behind the database "
+            "(make migrate brings it up to date), so a revision moved after this database ran it cannot be found; a "
+            "service that fails on a missing column means make reset-db."
         )
     return code, lines
 

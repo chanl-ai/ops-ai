@@ -49,7 +49,7 @@ migrate: ## Apply every service's own migration chain to head (agents, tools, mo
 	$(MAKE) -C services/documents-service migrate
 	@# What ran is kept with the database, because a version table holds only the head: make up stops later on a database
 	@# that never ran a revision its chain now puts before its head (scripts/schema_sync.py).
-	@uv run --quiet --project $(ROOT) python $(ROOT)/scripts/schema_sync.py "$(OPS_DATABASE_URL)" --note
+	@$(NOTE_REVISIONS)
 	@# Every process started before a migration landed is stale from here (stack.sh note-migrations, fb-16aa519c).
 	@$(STACK) note-migrations
 
