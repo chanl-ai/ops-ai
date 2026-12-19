@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import uuid
 from collections.abc import Generator
 from contextlib import ExitStack, contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -22,6 +23,8 @@ import httpx
 from usecase_harness import local_url, in_team, dev_user, ROOT, fake_openai, kb, models
 
 RERANK_RULES = ROOT / "services/kb-service/tests/fixtures/rerank-and-rewrite-fake-openai"
+# The demo fake OpenAI's rules, which hold the ones generated for the loan packet (loan_packet_rules.py).
+DEMO_RULES = ROOT / "services/models-service/seed/demo-fake-openai"
 
 
 PEOPLE = {
@@ -363,8 +366,25 @@ def _extract_alias(api: Any, models_url: str, signed_in: Any, admin: str) -> Non
         raise SystemExit(f"page_stack: the extract alias was refused: {made.status_code} {made.text[:300]}")
 
 
+def _loan_packet(work: Path) -> None:
+    """The generated loan packet (one page per document at its smallest) as `loan-packet.pdf` in the work folder, where
+    a page's code reads it as a person reads a file from their own folder. The demo rules answer this packet's pages
+    only, so a page that names no loan packet never reaches them."""
+    sys.path.insert(0, str(ROOT / "services" / "documents-service" / "scripts"))
+    from make_loan_packet import build  # pyright: ignore[reportMissingImports]
+
+    # Files keeps one copy of the same bytes and a split belongs to its file, so identical bytes would hand a run on a
+    # reused database the split an earlier run moved pages in. A note after the PDF's end marker, which readers
+    # ignore, gives each run its own file.
+    (work / "loan-packet.pdf").write_bytes(build(small=True).pdf + f"\n% {uuid.uuid4().hex}\n".encode())
+
+
 def _platform_stack(
-    stack: ExitStack, names: list[str], worker: bool = False, files_dir: Path | None = None
+    stack: ExitStack,
+    names: list[str],
+    worker: bool = False,
+    files_dir: Path | None = None,
+    loan_packet: bool = False,
 ) -> dict[str, dict[str, Any]]:
     """The services the real stack runs, for a page whose row names no stack of its own: platform-service signing the
     page's people in, models-service, tools-service and agents-service (on the scripted model, gateway to that
@@ -402,7 +422,11 @@ def _platform_stack(
     }
     gateway = local_url(TOOLS_PORT)
     api, _inner = stack.enter_context(platform())
-    models_url = stack.enter_context(models(auth))
+    # The loan packet's split and reads are answered by the demo rules on the shared `default` alias. With them the
+    # install has no `extract` alias of its own, so extraction asks `default`; the scripted `extract` alias below would
+    # answer the packet from no rule.
+    demo = stack.enter_context(fake_openai(DEMO_RULES)) if loan_packet else None
+    models_url = stack.enter_context(models(auth | ({"OPS_MODELS_FAKE_OPENAI_URL": demo} if demo else {})))
     stack.enter_context(tools({**auth, "OPS_AGENTS_URL": local_url(AGENTS_PORT)}))
     services = {
         "platform": local_url(PLATFORM_PORT),
@@ -412,7 +436,8 @@ def _platform_stack(
     }
     stored: dict[str, str] = {}
     if files_dir is not None:
-        _extract_alias(api, models_url, signed_in, email_for("platform"))
+        if not demo:
+            _extract_alias(api, models_url, signed_in, email_for("platform"))
         # Ports of their own: agents() starts kb() with a files-service and documents-service on the run's ports.
         kept = stack.enter_context(
             files(files_dir, scanning="eicar", agents_url=local_url(AGENTS_PORT), port=free_port())
@@ -510,7 +535,10 @@ def main() -> None:
                 ns.profiles.split(","),
                 "workflow worker" in ns.services,
                 Path(tmp) / "files" if "files" in ns.services else None,
+                "loan packet" in ns.services,
             )
+            if "loan packet" in ns.services:
+                _loan_packet(Path(ns.config).parent / "work")
             Path(ns.config).write_text(json.dumps({"profiles": profiles, "current": next(iter(profiles))}))
             print("READY", flush=True)
             sys.stdin.read()
