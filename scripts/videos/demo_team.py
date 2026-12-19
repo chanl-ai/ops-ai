@@ -440,10 +440,11 @@ def seed(args: argparse.Namespace) -> int:
     urls = service_urls(args.origin)
     email, secret = admin_login(args.admin_env)
     admin = sign_in(urls, email, secret)
-    team = ensure_team(admin, spec["team"])
-    admin = sign_in(urls, email, secret, team)
+    # Before the team is made: a refused seed must leave nothing behind on a stack that is not local.
     if not local(admin):
         raise SystemExit("seed: the demo videos run against a local stack only")
+    team = ensure_team(admin, spec["team"])
+    admin = sign_in(urls, email, secret, team)
     with team_write(args.run_dir, "members and invitations"):
         made = ensure_people(admin, team, spec["people"], password())
     with team_write(args.run_dir, "publish review policy"):

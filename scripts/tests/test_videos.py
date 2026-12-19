@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import http.server
 import json
+import os
 import re
 import subprocess
 import sys
@@ -30,6 +31,7 @@ import rehearse
 import sample_team
 import story as stories
 
+VIDEOS = Path(__file__).resolve().parents[1] / "videos"
 HOST, USER = "halcyon-mbp", "quillmoor"
 # Built from parts so this file holds no real path.
 HOME_PATH = "/".join(["", "Users", "jdoe", "Projects", "ops"])
@@ -117,7 +119,10 @@ class Stack:
             "knowledge-bases": [],
             "tool-modules": [],
             "app-credentials": [],
+            "document-types": [],
         }
+        # Per-team switches as the policies route holds them: {key: {team id: on}}.
+        self.policies: dict[str, dict[str, bool]] = {}
         self.threads: dict[str, list[dict[str, Any]]] = {}
         self.calls: list[tuple[str, str, Any]] = []
         self.origin = ""
@@ -152,6 +157,16 @@ def handler_for(stack: Stack) -> type[http.server.BaseHTTPRequestHandler]:
                 return self.answer(200, {})
             if path == "/api/platform/v1/auth/sign-in":
                 return self.answer(200, {"data": {"token": body["email"]}})
+            policy = re.fullmatch(r"/api/platform/v1/policies/(\w+)", path)
+            if policy:
+                switches = stack.policies.setdefault(policy[1], {})
+                if self.command == "PUT":
+                    switches[self.headers.get("X-Team-Id", "")] = bool((body or {}).get("value"))
+                return self.answer(200, {"data": {"value": dict(switches)}})
+            if path == "/api/files/v1/files/uploads":
+                return self.answer(200, {"data": {"fileId": "file_1"}})
+            if path == "/api/files/v1/files/uploads/file_1/complete":
+                return self.answer(200, {"data": {"file": {"id": "file_1"}}})
             thread = re.fullmatch(r"/api/agents/v1/threads(?:/(\w+))?", path)
             if thread:
                 if self.command == "DELETE":
@@ -533,3 +548,86 @@ def test_the_seed_writes_the_salesforce_secret_only_to_its_own_teams_credential(
     )
     team_setting = writes[("PUT", f"/api/tools/v1/apps/{demo_team.SALESFORCE_APP}/team")]
     assert team_setting["credentialId"] == mine, team_setting
+
+
+def test_a_wrong_brand_file_stops_a_take_before_anything_on_the_team_is_cleaned(tmp_path: Path) -> None:
+    """The brand is checked first: a take with a bad brand file calls the seed tool for nothing, not even a clean."""
+    log = tmp_path / "calls.log"
+    stub = tmp_path / "python-stub"
+    stub.write_text(
+        f"#!{sys.executable}\n"
+        "import json, os, sys\n"
+        "open(os.environ['VIDEO_STUB_LOG'], 'a').write(' '.join(sys.argv[1:]) + '\\n')\n"
+        "print('1' if 'numbers' in sys.argv else json.dumps({'series': 'demo'}) if 'plan' in sys.argv else '')\n"
+    )
+    stub.chmod(0o755)
+    brand = tmp_path / "brand.json"
+    brand.write_text(
+        json.dumps({"productName": "Acme", "companyName": "Acme Corp", "primary": "#0b5d3b", "accent": "orange"})
+    )
+    env = {**os.environ, "VIDEO_PY": str(stub), "VIDEO_RUN_DIR": str(tmp_path / "run"), "VIDEO_BRAND": str(brand)}
+    env["VIDEO_STUB_LOG"] = str(log)
+    done = subprocess.run(
+        ["bash", str(VIDEOS / "take.sh"), "demo"], capture_output=True, check=False, env=env, text=True, timeout=120
+    )
+    assert done.returncode == 1 and "FAIL brand" in done.stdout + done.stderr, (
+        done.returncode,
+        done.stdout,
+        done.stderr,
+    )
+    assert not log.exists() or log.read_text() == "", (
+        f"the take called the tools before the brand check: {log.read_text()}"
+    )
+
+
+def test_no_committed_video_asset_carries_the_machine_that_made_it() -> None:
+    """A PDF printed on a laptop records its operating system in /Creator; a published asset must not."""
+    leaks = [
+        f"{path.name}: {needle}"
+        for path in sorted((VIDEOS / "assets").iterdir())
+        for needle in ("/Users/", "/home/", "Mac OS X", "Macintosh")
+        if needle.encode() in path.read_bytes()
+    ]
+    assert not leaks, f"video assets that name the machine that made them: {leaks}"
+
+
+def test_seeding_the_claims_team_twice_changes_nothing_the_second_time(
+    stack: Stack, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The document type and the AI-steps switch are found, not made again: a second seed after a broken take adds no
+    second type and writes no switch."""
+    monkeypatch.setattr(demo_team, "render_pdf", lambda _html, _out: b"%PDF-sample")
+    spec = demo_team.manifest("claims-ops")
+    admin = sample_team.sign_in(sample_team.service_urls(stack.origin), "admin@desk.example", "x", TEAM)
+    builder = sample_team.sign_in(sample_team.service_urls(stack.origin), ADVISOR, "x", TEAM)
+
+    def seed_once() -> None:
+        for kind in spec["documentTypes"]:
+            demo_team.ensure_document_type(builder, kind, tmp_path)
+        demo_team.ensure_team_switches(admin, TEAM, spec["teamSwitches"])
+
+    seed_once()
+    first = len(stack.written())
+    seed_once()
+    assert len(stack.written()) == first, f"the second seed wrote again: {stack.written()[first:]}"
+    assert [r["name"] for r in stack.rows["document-types"]] == ["Claim form"], stack.rows["document-types"]
+    assert stack.policies["aiSteps"] == {TEAM: True}
+
+
+def test_a_seed_aimed_at_a_stack_that_is_not_local_makes_no_team(
+    stack: Stack, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The refusal comes before the team is made: 0.0.0.0 reaches the stand-in but is not a local host to the seed."""
+    port = stack.origin.rsplit(":", 1)[1]
+    monkeypatch.setattr(
+        sample_team, "service_urls", lambda _origin: {s: f"http://0.0.0.0:{port}/api/{s}" for s in sample_team.SERVICES}
+    )
+    env = tmp_path / "admin.env"
+    env.write_text("OPS_DEMO_ADMIN_EMAIL=admin@desk.example\nOPS_DEMO_ADMIN_PASSWORD=x\n")
+    args = demo_team.argparse.Namespace(
+        run_dir=tmp_path / "run", admin_env=env, origin=stack.origin, team="claims-ops", salesforce="fake"
+    )
+    with pytest.raises(SystemExit, match="local stack only"):
+        demo_team.seed(args)
+    wrote = [call for call in stack.written() if not call[1].endswith("/auth/sign-in")]
+    assert wrote == [], f"the seed wrote before refusing: {wrote}"
