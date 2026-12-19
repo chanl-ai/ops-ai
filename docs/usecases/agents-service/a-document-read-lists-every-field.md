@@ -20,8 +20,9 @@ for it.
 ## In this example
 
 In this example we will read a harbour dock invoice whose type has a list of line items, and open the read in the Files
-panel at 1440 and 390 wide. It assumes the demo stack with its fake model answering the dock invoice
-(`docs/usecases/lib/dock_invoice.py`, `rules_folder`) and the dock invoice type, which the script creates when it is missing.
+panel at 1440 and 390 wide. It assumes the demo stack. The script adds the dock invoice's answer to the documents
+fixtures' fake-model rules (the same text and answer as `docs/usecases/lib/dock_invoice.py`) and creates the dock invoice
+type when it is missing.
 
 ## Stories
 
@@ -35,7 +36,7 @@ panel at 1440 and 390 wide. It assumes the demo stack with its fake model answer
 
 | Needs | How |
 |---|---|
-| The demo stack with a fake model that answers the dock invoice | `make usecase-test UC=uc-1006 LAYER=ui` starts it with `dock_invoice.rules_folder` |
+| The demo stack with a fake model that answers the dock invoice | `make usecase-test UC=uc-1006 LAYER=ui` starts it; the script writes the rules folder |
 | Sign-in as a builder | James Richardson, `j.richardson@harborpine.example` |
 
 ## Steps and expected results

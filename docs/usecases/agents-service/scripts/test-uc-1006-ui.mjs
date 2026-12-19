@@ -88,7 +88,7 @@ await withUiStack(
       const sideAt = (id) => side.findIndex((t) => t === id);
       check(
         '2 the Fields and Preview tabs list the invoice, then the line items with their four rows, then the total',
-        at('read-field-0-invoice') >= 0 && at('read-field-0-invoice') < heading && heading >= 0 && lastRow > heading && total > lastRow && /4 rows/.test(headingText) && /4\.50/.test(cell) && sideAt('side-field-invoice') < sideAt('side-list-line_items') && sideAt('side-list-line_items') < sideAt('side-field-total'),
+        at('read-field-0-invoice') >= 0 && at('read-field-0-invoice') < heading && heading >= 0 && lastRow > heading && total > lastRow && /4 rows/.test(headingText) && /4\.50/.test(cell) && sideAt('side-field-invoice') >= 0 && sideAt('side-field-invoice') < sideAt('side-list-line_items') && sideAt('side-list-line_items') < sideAt('side-field-total'),
         { order, side, headingText, cell },
       );
 
