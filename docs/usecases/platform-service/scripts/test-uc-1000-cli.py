@@ -45,7 +45,9 @@ def main() -> int:
         os.environ.setdefault(f"OPS_{svc.upper()}_PORT", url.rsplit(":", 1)[1])
     session = api_as.token("local", "admin", urls)
     line = f"Use case line {secrets.token_hex(2)}"
-    with OpsAI(base_url=urls["platform"], services=urls, access_token=session["token"], team=session.get("team")) as ops:
+    # Signed in through the SDK, so a token a policy write makes stale is renewed as a real client renews it.
+    email, password = api_as.credentials("local", "admin")
+    with OpsAI.sign_in(email, password, base_url=urls["platform"], services=urls, team=session.get("team")) as ops:
         before = ops.raw.platform.risk_business_lines()["data"]
         try:
             code, out = run("risk", "lines", "add", line, "--json")
@@ -54,6 +56,23 @@ def main() -> int:
             check("2 opsai risk lines list shows it, one line each", code == 0 and line in out.splitlines(), out)
         finally:
             ops.raw.platform.policies_set_policy("riskBusinessLines", {"value": before})
+        me = ops.raw.platform.me_get()["user"]
+        code, out = run("risk", "owners", "--search", me["email"])
+        check("3 opsai risk owners lists the admin with the user id a create takes", code == 0 and me["id"] in out, out)
+        name = f"Use case scoring model {secrets.token_hex(2)}"
+        code, out = run(
+            "risk", "inventory", "add", name, "--kind", "model", "--provider", "Orbit Telematics", "--version", "v5",
+            "--json",
+        )  # fmt: skip
+        added = json.loads(out) if code == 0 else {}
+        try:
+            saved = added.get("provider") == "Orbit Telematics"
+            check("4 opsai risk inventory add saves an AI system built elsewhere", saved, out)
+            code, out = run("risk", "inventory", "list", "--search", name, "--not-assessed")
+            check("5 opsai risk inventory list shows it in the Not assessed view", code == 0 and name in out, out)
+        finally:
+            if added.get("id"):
+                ops.raw.platform.risk_delete_project(added["id"])
     print(f"uc-1000 cli: {'PASS' if not failures else 'FAIL ' + ', '.join(failures)}")
     return 0 if not failures else 1
 

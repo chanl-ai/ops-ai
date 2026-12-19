@@ -246,7 +246,7 @@ export const useBulkUpdateWorkflows = () =>
 export const workflowsBulkSupported = !!api.workflows.bulkUpdate;
 
 export const useDecideReview = () =>
-  useWrite(({ id, ...i }: ReviewDecisionInput & { id: string }) => api.reviews.decide(id, i), ['reviews', 'cases', 'overview', 'model-risk', 'logs', 'skills', 'templates', 'notifications', 'assurance', 'agent', 'agents']);
+  useWrite(({ id, ...i }: ReviewDecisionInput & { id: string }) => api.reviews.decide(id, i), ['reviews', 'cases', 'overview', 'logs', 'skills', 'templates', 'notifications', 'assurance', 'agent', 'agents']);
 /** Takes back the person's own waiting publish request; the version reads as a draft again. */
 export const useWithdrawReview = () => useWrite((id: string) => api.reviews.withdraw(id), ['reviews', 'agent', 'agents', 'skill', 'skills', 'workflow', 'workflows', 'engine', 'overview', 'notifications']);
 export const useAssignReviews = () => useWrite(({ ids, assignee }: { ids: string[]; assignee?: string }) => api.reviews.assign(ids, assignee), ['reviews']);

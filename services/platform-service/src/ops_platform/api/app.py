@@ -54,7 +54,7 @@ from ops_store.background import report as background_report
 from ..access_check import AccessCheck
 from ..acting_for import ActingFor
 from ..api_keys import ApiKeys
-from ..audit_log import AuditReader
+from ..audit_log import AuditReader, ExportFormat
 from ..auth import Auth, Claims, Issued, Keys, PrincipalView, principal_from_claims, utc_now
 from ..break_glass import REQUIRED, BreakGlass
 from ..oauth import OAuthError, iso
@@ -365,6 +365,8 @@ def create_public_app(
             allow_origins=cors_origins,
             allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
             allow_headers=["Authorization", "Content-Type", "X-Team-Id"],
+            # The audit export's file name; a browser hides every other response header from another origin.
+            expose_headers=["Content-Disposition"],
             max_age=600,
         )
     jwks = Jwks.model_validate({"keys": [signer.public_jwk()]})
@@ -629,7 +631,15 @@ def create_public_app(
 
     risk_projects = RiskProjects(store.db)
     app.state.risk_source = risk_source_for(settings, risk_projects)
-    install_risk_routes(app, acting, settings, people, projects=risk_projects, policy_store=PolicyStore(store.db))
+    install_risk_routes(
+        app,
+        acting,
+        settings,
+        people,
+        projects=risk_projects,
+        policy_store=PolicyStore(store.db),
+        audit=AuditReader(AuditLog(store.db), team_store, people),
+    )
 
     readers = services or ServiceAuth(
         audience="platform", verifiers=service_verifiers(settings, "platform"), scopes=settings.service_scopes
@@ -1936,6 +1946,40 @@ def create_public_app(
         filters = {"action": action, "kind": kind, "view": view, "actor": actor_id, "target_kind": target_kind}
         filters |= {"from": since, "to": until}
         return ok(await reader.page(actor, filters, q))
+
+    @app.get(
+        "/v1/audit/export",
+        name="export",
+        tags=["audit"],
+        response_class=Response,
+        responses={
+            **ERRORS,
+            200: {
+                "content": {"text/csv": {"schema": {"type": "string"}}, "application/x-ndjson": {}},
+                "description": "Every matching entry, one a line",
+            },
+        },
+    )
+    async def export_audit(  # pyright: ignore[reportUnusedFunction]
+        _: Tx,
+        *,
+        actor: Annotated[Actor, Depends(acting)],
+        fmt: Annotated[ExportFormat, Query(alias="format")] = "csv",
+        action: Annotated[str | None, Query(max_length=80)] = None,
+        kind: Annotated[AuditKind | None, Query()] = None,
+        view: Annotated[Literal["all", "changes", "publishes", "access", "deletions", "sign_ins"], Query()] = "all",
+        actor_id: Annotated[str | None, Query(alias="actor", max_length=320)] = None,
+        target_kind: Annotated[str | None, Query(alias="targetKind", max_length=40)] = None,
+        since: Annotated[str | None, Query(alias="from", pattern=ISO_TIME)] = None,
+        until: Annotated[str | None, Query(alias="to", pattern=ISO_TIME)] = None,
+    ) -> Response:
+        """The entries the Audit page's filters show, every page of them, as a CSV or JSON lines file, newest first.
+        The reader needs audit view, as for the page; 422 `export_too_large` names the limit past which it refuses."""
+        filters = {"action": action, "kind": kind, "view": view, "actor": actor_id, "target_kind": target_kind}
+        filters |= {"from": since, "to": until}
+        made = await reader.export(actor, filters, fmt)
+        disposition = f'attachment; filename="{made.filename}"'
+        return Response(made.body, media_type=made.media_type, headers={"Content-Disposition": disposition})
 
     @app.get(
         "/v1/invites/{token}", name="read", tags=["invites"], response_model=Envelope[InvitePreview], responses=ERRORS

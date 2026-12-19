@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import csv
+import io
 import json
 import secrets
 
@@ -60,6 +62,23 @@ with platform() as (api, _):
     entries = data(api.get("/v1/audit", headers=priya, params={"action": "member.remove"}))["data"]
     check("the removal has its entry", bool(entry(entries, "member.remove", invite["memberId"])), entries[:3])
 
+    r = api.get("/v1/audit/export", headers=priya, params={"format": "csv", "targetKind": "member"})
+    rows = list(csv.DictReader(io.StringIO(r.text))) if r.status_code == 200 else []
+    check(
+        "the export is a CSV file of the filtered entries, the invite among them",
+        r.headers.get("content-type", "").startswith("text/csv")
+        and r.headers.get("content-disposition", "").startswith('attachment; filename="audit-log-')
+        and any(x["action"] == "member.invite" for x in rows)
+        and all(x["targetKind"] == "member" for x in rows),
+        (r.status_code, r.text[:300]),
+    )
+    exported = data(api.get("/v1/audit", headers=priya, params={"action": "audit.export"}))["data"]
+    check(
+        "the export is itself recorded with its row count",
+        bool(exported) and exported[0]["detail"].get("rows") == len(rows),
+        exported[:1],
+    )
+
     # Non-vacuous: the same read as a viewer (Maya demoted for the purpose) is refused.
     maya_id = next(
         m["id"]
@@ -67,8 +86,11 @@ with platform() as (api, _):
         if m["email"] == "m.okafor@harborpine.example"
     )
     api.post("/v1/settings/members/role", headers=priya, json={"ids": [maya_id], "role": "viewer"})
-    r = api.get("/v1/audit", headers=sign_in(api, "m.okafor@harborpine.example"))
+    maya = sign_in(api, "m.okafor@harborpine.example")
+    r = api.get("/v1/audit", headers=maya)
     check("a viewer reading the audit is 403", r.status_code == 403, r.status_code)
+    r = api.get("/v1/audit/export", headers=maya)
+    check("a viewer exporting the audit is 403", r.status_code == 403, r.status_code)
 
 
 def parsed(line: str) -> dict | None:  # type: ignore[type-arg]

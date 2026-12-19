@@ -25,7 +25,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-020 | agents-service | Chat starts a workflow | api | `agents-service/chat-starts-a-workflow.md` |
 | uc-021 | platform-service | Sign in, session, refresh, sign out | api, ui | `platform-service/sign-in-and-sessions.md` |
 | uc-023 | platform-service | Invite people and change their roles | api, ui | `platform-service/members-and-roles.md` |
-| uc-025 | platform-service | Audit | api, ui | `platform-service/audit-log.md` |
+| uc-025 | platform-service | Audit | api, sdk, cli, ui | `platform-service/audit-log.md` |
 | uc-026 | platform-service | Anonymous and dev boundary | api | `platform-service/anonymous-and-dev-boundary.md` |
 | uc-027 | agents-service | An approval outlives its token | api | `agents-service/approval-outlives-its-token.md` |
 | uc-028 | agents-service | An agent runs on the model its publisher chose | api | `agents-service/agent-runs-on-its-model.md` |
@@ -369,4 +369,6 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-997 | documents-service | Split a loan packet and move a page | api | `documents-service/split-a-loan-packet-and-move.md` |
 | uc-998 | documents-service | One notice of a packet is read apart from its neighbours | api, sdk, ui | `documents-service/one-notice-of-a-packet-is.md` |
 | uc-999 | documents-service | An unfinished read waits for a person to type its required fields | api, sdk, ui | `documents-service/a-read-the-model-could-not.md` |
-| uc-1000 | platform-service | A risk admin creates a project, makes the Policy library and asks both | api | `platform-service/a-risk-admin-creates-a-project.md` |
+| uc-1000 | platform-service | A risk admin creates a project, makes the Policy library and asks both | api, sdk, cli, ui | `platform-service/a-risk-admin-creates-a-project.md` |
+| uc-1001 | platform-service | A risk admin assesses a project and sets its level by hand | api, sdk, cli, ui | `platform-service/a-risk-admin-assesses-a-project.md` |
+| uc-1003 | platform-service | A risk admin downloads a project's evidence file | api, sdk, cli, ui | `platform-service/a-risk-admin-downloads-evidence.md` |

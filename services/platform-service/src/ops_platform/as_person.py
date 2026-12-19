@@ -111,6 +111,18 @@ class KbAnswer(_Reply):
     answer_skipped: str | None = None
 
 
+@dataclass(frozen=True)
+class DocumentsRead:
+    """A base's documents as kb-service lists them to the person. `rows` is None when it would not list them:
+    `refused` (no knowledge view in the team), `deleted` (no such base) or `too_many` (more than the cap)."""
+
+    rows: list[Json] | None
+    outcome: Literal["listed", "refused", "deleted", "too_many"]
+
+
+DOCUMENTS_PAGE = 100
+
+
 class SubjectQuery(TypedDict, total=False):
     """The query agents-service's agent and workflow lists take, as `subjects` sends it."""
 
@@ -165,6 +177,34 @@ class PersonCalls:
                 return None
             raise
         return BaseRead.model_validate(found)
+
+    async def documents(self, person: Person, kb_id: str, cap: int) -> DocumentsRead:
+        """Every document of one base, page by page, as the person lists them, so kb-service decides what they may
+        see. Stops at `cap` without loading more. ServiceUnreachable when kb-service did not answer."""
+        rows: list[Json] = []
+        page = 1
+        while True:
+            try:
+                found = json_object(
+                    await self.kb.get(
+                        f"/v1/knowledge-bases/{segment(kb_id)}/documents",
+                        params={"page": page, "pageSize": DOCUMENTS_PAGE},
+                        **self._as(person),
+                    )
+                )
+            except ServiceCallError as e:
+                if e.status in (401, 403):
+                    return DocumentsRead(None, "refused")
+                if e.status == 404:
+                    return DocumentsRead(None, "deleted")
+                raise
+            items = found.get("data")
+            rows += [row for item in (items if isinstance(items, list) else []) if (row := json_object(item))]
+            if len(rows) > cap:
+                return DocumentsRead(None, "too_many")
+            if json_object(found.get("pagination")).get("hasNext") is not True:
+                return DocumentsRead(rows, "listed")
+            page += 1
 
     async def drop_base(self, person: Person, kb_id: str) -> None:
         await self.kb.delete(f"/v1/knowledge-bases/{segment(kb_id)}", **self._as(person))

@@ -3,13 +3,19 @@ is `all` (the platform team). Entries are written by each store in the transacti
 
 from __future__ import annotations
 
+import csv
+import io
+import json
 from dataclasses import dataclass, replace
-from typing import TypedDict
+from typing import Literal, TypedDict
+
+from pydantic import JsonValue
 
 from ops_access import ANY_TEAM
 from ops_access.catalogue import BUILTIN_ROLES, MEMBER_ROLE_TO_BUILTIN
-from ops_service_kit.errors import Forbidden
+from ops_service_kit.errors import Forbidden, Unprocessable
 from ops_service_kit.http import Json, PageJSON
+from ops_service_kit.ids import now_iso
 from ops_service_kit.listing import ListParams
 
 from .store.audit import EVERYTHING_BUT, KIND, VIEWS, AuditEntryRow, AuditLog
@@ -71,6 +77,28 @@ def summary(row: AuditEntryRow) -> str:
         "workspace.close": lambda: "Deleted the workspace; it can be restored until its records are removed",
         "workspace.restore": lambda: "Restored the workspace",
         "workspace.purge": lambda: "Removed the closed workspace's records",
+        "audit.export": lambda: (
+            f"Exported {d.get('rows')} audit entries as " + ("JSON lines" if d.get("format") == "jsonl" else "CSV")
+        ),
+        "risk_project.evidence_exported": lambda: (
+            f"Downloaded the evidence of {d.get('name') or target}: {d.get('rows')} audit entries, "
+            + (f"{d.get('documents')} documents" if d.get("documents") is not None else "no documents list")
+        ),
+        "risk_project.created": lambda: f"Added the risk project {d.get('name') or target}",
+        "risk_project.deleted": lambda: f"Deleted the risk project {d.get('name') or target}",
+        "risk_project.assessed": lambda: (
+            f"Assessed {d.get('name') or target}: {d.get('level')} risk from {d.get('points')} points"
+            + (f"; the level set by hand stays {d['keptLevel']}" if d.get("keptLevel") else "")
+        ),
+        "risk_project.risk_level_set": lambda: (
+            f"Set the risk level of {d.get('name') or target} from {d.get('from') or 'not rated'} to {d.get('to')}"
+            f" by hand: {d.get('reason')}"
+        ),
+        "risk.ask": lambda: (
+            "Asked AI Risk a question about a risk project"
+            if row.target_kind == "risk_project"
+            else "Asked AI Risk a question of the policy library"
+        ),
         "access.check": lambda: (
             f"Checked {target}'s access to {words(d.get('action'))} on {words(d.get('area'))}: "
             + ("allowed" if d.get("allowed") else "refused")
@@ -79,6 +107,31 @@ def summary(row: AuditEntryRow) -> str:
     line = lines.get(row.action)
     # Another service's entry carries its own line (ops_store.audit), since only that service can word its action.
     return line() if line else str(d.get("summary") or row.action)
+
+
+# The most entries one export holds; past it the export is refused and the reader narrows the dates.
+EXPORT_LIMIT = 50_000
+# The columns of every export, in this order: when, who, what they did and to what, and the request to trace it by.
+EXPORT_COLUMNS = (
+    "at", "actorName", "actorEmail", "summary", "action", "targetKind", "targetName", "team", "requestId", "id",
+)  # fmt: skip
+ExportFormat = Literal["csv", "jsonl"]
+
+
+def _cell(value: object) -> str:
+    """A CSV cell that a spreadsheet shows as text: one opening with =, +, -, @, a tab or a return would run as a
+    formula, so it gains a leading quote. Names and summaries hold what people typed."""
+    text = "" if value is None else str(value)
+    return f"'{text}" if text.startswith(("=", "+", "-", "@", "\t", "\r")) else text
+
+
+@dataclass(frozen=True)
+class AuditExport:
+    """One export: the file's name, its media type and its text."""
+
+    filename: str
+    media_type: str
+    body: str
 
 
 class AuditPage(TypedDict):
@@ -108,6 +161,15 @@ def shown(row: AuditEntryRow) -> Json:
         "at": row.at,
         "detail": row.detail,
     }
+
+
+def _too_many() -> Unprocessable:
+    return Unprocessable(
+        f"That is too many entries to export at once. The limit is {EXPORT_LIMIT:,}. Narrow the date range and try "
+        "again.",
+        code="export_too_large",
+        details={"limit": EXPORT_LIMIT},
+    )
 
 
 @dataclass
@@ -144,3 +206,63 @@ class AuditReader:
             "facets": {"action": kinds, "targetType": targets},
             "viewCounts": {"all": sum(counts.values()), **views},
         }
+
+    async def export(self, actor: Actor, filters: dict[str, str | None], fmt: ExportFormat) -> AuditExport:
+        """Every entry the page's filters let through, as one file; 422 `export_too_large` past EXPORT_LIMIT."""
+        await self.members.require_admin(actor, "audit", "view")
+        account = await self._account_admin(actor)
+        rows = await self.log.export(
+            actor.tenant_id, actor.team_id, account=account, filters=filters, limit=EXPORT_LIMIT
+        )
+        if rows is None:
+            raise _too_many()
+        # Every export is itself audited, as rivals do: who took the log out, which part and how much of it.
+        chosen: dict[str, JsonValue] = {k: v for k, v in filters.items() if v and not (k == "view" and v == "all")}
+        detail: dict[str, JsonValue] = {"format": fmt, "rows": len(rows), "filters": chosen}
+        await self.log.record_export(
+            actor.tenant_id, actor.team_id, actor=actor.user_id, request_id=actor.request_id, detail=detail
+        )
+        entries = [shown(r) for r in rows]
+        name = f"audit-log-{now_iso()[:10]}.{fmt}"
+        if fmt == "jsonl":
+            body = "".join(json.dumps({k: e[k] for k in EXPORT_COLUMNS}, ensure_ascii=False) + "\n" for e in entries)
+            return AuditExport(name, "application/x-ndjson", body)
+        out = io.StringIO()
+        writer = csv.writer(out)
+        writer.writerow(EXPORT_COLUMNS)
+        writer.writerows([_cell(e[k]) for k in EXPORT_COLUMNS] for e in entries)
+        return AuditExport(name, "text/csv", out.getvalue())
+
+    async def require_view(self, actor: Actor) -> None:
+        """403 `admin_required` without audit view in the acting team, as the Audit page refuses."""
+        await self.members.require_admin(actor, "audit", "view")
+
+    async def about(self, actor: Actor, kind: str, target_id: str) -> list[Json]:
+        """Every entry of the acting team about one record, newest first, as the Audit page shows them. Only the
+        team's own, even for an account admin: entries no team holds include ones kept from a deleted team. Audit
+        view, as for the page; 422 `export_too_large` past EXPORT_LIMIT. Writes no entry: `record_about` does,
+        after the caller's file is read."""
+        await self.require_view(actor)
+        filters: dict[str, str | None] = {"target_kind": kind, "target_id": target_id}
+        rows = await self.log.export(actor.tenant_id, actor.team_id, account=False, filters=filters, limit=EXPORT_LIMIT)
+        if rows is None:
+            raise Unprocessable(
+                f"This record has more than {EXPORT_LIMIT:,} audit entries, too many for one evidence file. Export "
+                "them from Audit log with a date range.",
+                code="export_too_large",
+                details={"limit": EXPORT_LIMIT},
+            )
+        return [shown(r) for r in rows]
+
+    async def record_about(
+        self, actor: Actor, action: str, kind: str, target_id: str, detail: dict[str, JsonValue]
+    ) -> None:
+        await self.log.record_export(
+            actor.tenant_id,
+            actor.team_id,
+            actor=actor.user_id,
+            request_id=actor.request_id,
+            detail=detail,
+            action=action,
+            target=(kind, target_id),
+        )

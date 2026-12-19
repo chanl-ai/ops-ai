@@ -17,7 +17,8 @@ runs:
         # shellcheck disable=SC2086
         if python3 scripts/ci_usecases.py needs-stack $IDS; then
           # DEMO_MODEL=fake keeps the stack off a real provider; SAMPLE=0 skips the sample team, which scratch() makes its own data without; no bank sidecar runs here.
-          OPS_FAKEBANK=off make up DEMO_MODEL=fake SAMPLE=0
+          # AI Risk on saved projects, as staging runs it: the risk scripts on client() create and read stored projects.
+          OPS_FAKEBANK=off make up DEMO_MODEL=fake SAMPLE=0 OPS_FLAGS=risk_area OPS_RISK_SOURCE=stored
         else
           echo "no use case here has a scratch() script: no stack started"
         fi

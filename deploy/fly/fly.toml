@@ -73,7 +73,10 @@ kill_timeout = 30
   OPS_ATTACHMENTS_OCR = "auto"
   OPS_MAIL_PROVIDER = "none"
   # The features this install turns on, separated by commas (docs/deploy/install.md, Feature flags); unset turns none on.
-  # OPS_FLAGS = "mcp_gateway"
+  # risk_area shows the Risk area; OPS_RISK_SOURCE=stored serves the team's own saved projects instead of the sample
+  # data, so staging never shows sample risk records as real ones.
+  OPS_FLAGS = "risk_area"
+  OPS_RISK_SOURCE = "stored"
   # tools-service keeps its records under tenant "local" until it resolves tenants from tokens.
   OPS_BOOTSTRAP_TENANT_ID = "local"
   # The model gateway (deploy/fly/model-gateway.caddy): the account that calls made with a model key on
