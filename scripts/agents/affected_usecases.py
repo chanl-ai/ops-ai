@@ -39,6 +39,32 @@ def git(*args: str) -> str:
     return subprocess.run(["git", *args], check=True, capture_output=True, text=True).stdout
 
 
+def resolve(ref: str) -> str | None:
+    """The commit <ref> names, fetching it from origin when this checkout has never fetched that branch; None when
+    origin has no such branch either. A shared checkout is not fetched for every pushed branch."""
+
+    def commit(name: str) -> str | None:
+        done = subprocess.run(
+            ["git", "rev-parse", "--verify", "--quiet", f"{name}^{{commit}}"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        return done.stdout.strip() if done.returncode == 0 else None
+
+    found = commit(ref)
+    if found:
+        return found
+    branch = ref.removeprefix("origin/")
+    fetched = subprocess.run(
+        ["git", "fetch", "--quiet", "origin", f"+refs/heads/{branch}:refs/remotes/origin/{branch}"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return commit(f"origin/{branch}") if fetched.returncode == 0 else None
+
+
 def registry_layers(text: str) -> dict[str, list[str]]:
     layers: dict[str, list[str]] = {}
     for line in text.splitlines():
@@ -239,9 +265,15 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if self_test() else 1
     if not args.base:
         parser.error("name the base commit")
-    paths = [p for p in git("diff", "--name-only", f"{args.base}..{args.head}").splitlines() if p]
+    shas = {}
+    for ref in (args.base, args.head):
+        shas[ref] = resolve(ref)
+        if not shas[ref]:
+            print(f"affected_usecases: {ref} is neither in this checkout nor a branch on origin", file=sys.stderr)
+            return 2
+    paths = [p for p in git("diff", "--name-only", f"{shas[args.base]}..{shas[args.head]}").splitlines() if p]
     result = select(load_map(), paths)
-    layers = registry_at(args.head)
+    layers = registry_at(shas[args.head])
     if args.json:
         out = {
             "usecases": {uc: layers.get(uc, []) for uc in sorted(result["chosen"])},
