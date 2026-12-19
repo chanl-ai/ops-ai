@@ -3,8 +3,9 @@
 """`make up` migrates the stack's database in place and stops only when a chain is ahead of this checkout
 (scripts/schema_sync.py), by failure mode: a service's chain missing from the check, so a database another session
 migrated ahead keeps serving code that does not match it; and a chain merely behind the code treated as a reason to
-stop or wipe, when migrating forward keeps everyone's data and sessions. Real PostgreSQL and the real chains'
-heads; a throwaway database, dropped at the end."""
+stop or wipe, when migrating forward keeps everyone's data and sessions; and a database that skipped a revision the
+chain was later re-ordered to put before its head, which the one recorded head cannot show. Real PostgreSQL and the
+real chains' heads; a throwaway database, dropped at the end."""
 
 from __future__ import annotations
 
@@ -96,6 +97,51 @@ def test_a_chain_behind_the_code_is_migrated_not_wiped(database: str) -> None:
     behind = check(database)
     assert behind.returncode == 0, behind.stdout + behind.stderr
     assert f"platform database at {first}" in behind.stdout and "migrates it forward" in behind.stdout, behind.stdout
+
+
+def chain_dir(tmp_path: Path, name: str, revisions: dict[str, str | None]) -> str:
+    """An alembic folder holding `revisions` (id -> its down_revision), as the code's chain for one service."""
+    folder = tmp_path / name
+    (folder / "migrations" / "versions").mkdir(parents=True)
+    (folder / "alembic.ini").write_text("[alembic]\nscript_location = %(here)s/migrations\n")
+    for rev, down in revisions.items():
+        (folder / "migrations" / "versions" / f"{rev}.py").write_text(f'revision = "{rev}"\ndown_revision = {down!r}\n')
+    return str(folder)
+
+
+def test_a_database_that_skipped_a_revision_the_chain_now_puts_before_its_head_stops_make_up(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The version table holds only the head, so a database migrated before a revision was re-parented and one built
+    after it hold the same row; the record of what ran is what tells them apart."""
+    sync = load()
+    monkeypatch.setenv("OPS_PORT_OFFSET", "400")
+    table = "alembic_version_models"
+    old = chain_dir(tmp_path, "old", {"r1": None, "r2": "r1", "r3": "r2"})
+    new = chain_dir(tmp_path, "new", {"r1": None, "r2": "r1", "r4": "r2", "r3": "r4"})
+    chains = (("models", new, table),)
+    code, lines = sync.judge({table: "r3"}, {table: sync.ancestry(old, "r3")}, chains)
+    text = "\n".join(lines)
+    assert code == 5 and "r4" in text, text
+    assert "make reset-db OPS_PORT_OFFSET=400" in text and "by hand" in text, text
+    assert sync.judge({table: "r3"}, {table: sync.ancestry(new, "r3")}, chains) == (0, []), "built after the move"
+
+
+def test_the_applied_revisions_are_recorded_after_a_migrate_and_a_missing_one_stops_make_up(database: str) -> None:
+    sync = load()
+    chains: tuple[tuple[str, str, str], ...] = sync.CHAINS
+    heads: dict[str, str] = {table: sync.code_head(directory) for _, directory, table in chains}
+    asyncio.run(build(heads))
+    noted = subprocess.run(
+        [sys.executable, str(SCRIPT), database, "--note"], capture_output=True, text=True, cwd=ROOT, check=False
+    )
+    assert noted.returncode == 0, noted.stdout + noted.stderr
+    assert check(database).returncode == 0, "a database that ran every revision of its chain is in sync"
+    applied = sync.ancestry("services/models-service", heads["alembic_version_models"])
+    lost = sorted(applied - {heads["alembic_version_models"]})[0]
+    asyncio.run(sync.write_record(database, {"alembic_version_models": applied - {lost}}))
+    stopped = check(database)
+    assert stopped.returncode == 5 and lost in stopped.stdout and "make reset-db" in stopped.stdout, stopped.stdout
 
 
 def refused(url: str, *flags: str, **env: str) -> str:
