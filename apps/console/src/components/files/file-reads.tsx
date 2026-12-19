@@ -5,7 +5,7 @@ import { FileSearch, Pencil } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { ProposedRead } from '@/components/files/proposed-read';
-import { DocumentReadSection, hasCorrections, markOf, ROW_INDENT, type ReadEdits } from '@/components/reviews/document-read';
+import { DocumentReadSection, hasCorrections, markOf, ReadsLine, ROW_INDENT, type ReadEdits } from '@/components/reviews/document-read';
 import { EmptyState } from '@/components/shared/empty-state';
 import { FieldRow } from '@/components/shared/field-row';
 import { LoadingButton } from '@/components/shared/loading-button';
@@ -166,11 +166,20 @@ export function FileFieldList({ latest, onExtract, canExtract, selected, onSelec
                     )
                   }
                   note={
-                    source && (
-                      <p className={cn('truncate pb-1 text-xs text-muted-foreground', !fromForm && 'italic')} title={source}>
-                        {scored?.citation?.page != null ? `p. ${scored.citation.page} · ` : ''}
-                        {fromForm ? source : `“${source}”`}
-                      </p>
+                    (source || scored?.reads) && (
+                      <>
+                        {source && (
+                          <p className={cn('truncate pb-1 text-xs text-muted-foreground', !fromForm && 'italic')} title={source}>
+                            {scored?.citation?.page != null ? `p. ${scored.citation.page} · ` : ''}
+                            {fromForm ? source : `“${source}”`}
+                          </p>
+                        )}
+                        {scored?.reads && (
+                          <p className="pb-1">
+                            <ReadsLine reads={scored.reads} testId={`side-sides-${row.path}`} />
+                          </p>
+                        )}
+                      </>
                     )
                   }
                 />

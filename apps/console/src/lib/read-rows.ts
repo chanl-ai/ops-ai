@@ -1,4 +1,4 @@
-import type { DocumentRead, FieldRead, ReadField } from './types/domain';
+import type { DocumentRead, FieldRead, FieldReads, ReadField } from './types/domain';
 import type { Extraction } from './types/extractions';
 
 /** What a row of the read is: a single value, a group's heading, a list's heading, or one row of a list. */
@@ -81,13 +81,38 @@ export function fieldsToCheck(read: DocumentRead, record: number): number {
   return readRows(read, record).filter((r) => r.kind === 'field' && r.check).length;
 }
 
+/** A field's readers entry when they had something to settle: a doubt or the judge's choice. One they agreed on carries nothing a person needs (the service's `_sides`). */
+function sidesOf(held: unknown): FieldReads | null {
+  if (!held || typeof held !== 'object') return null;
+  const { first, second, judge, doubts } = held as FieldReads;
+  const listed = Array.isArray(doubts) ? doubts.map(String) : [];
+  return listed.length || (judge !== undefined && judge !== null) ? { first, second, judge, doubts: listed } : null;
+}
+
+/** `fields` with the readers' entries of each one's path, and of every group field and list cell under it, put on the field they belong to. */
+function withReads(fields: Record<string, FieldRead>, parent: string, reads: Record<string, unknown>): Record<string, FieldRead> {
+  return Object.fromEntries(
+    Object.entries(fields).map(([key, field]) => {
+      const path = join(parent, key);
+      const sides = sidesOf(reads[path]);
+      const out: FieldRead = sides ? { ...field, reads: sides } : { ...field };
+      if (field.rows) out.rows = field.rows.map((r, i) => ({ ...r, cells: withReads(r.cells, `${path}[${i}]`, reads) }));
+      else if (field.fields) out.fields = withReads(field.fields, path, reads);
+      return [key, out];
+    }),
+  );
+}
+
 /**
  * An extraction as the read check draws it, so a file's fields look the same here and in Human Tasks. Read-only, a
  * corrected field shows the person's value with what was read beside it; while editing, the inputs start from the
- * current values.
+ * current values. documents-service keeps what each reader read and what the judge chose beside the result, by path,
+ * for a one-record read; they are put on their fields here, as the agents-service read view puts them for a task.
  */
 export function asDocumentRead(row: Extraction, fileName: string, editing = false): DocumentRead {
-  const rows = row.records ?? (row.fields ? [{ values: Object.fromEntries(Object.entries(row.fields).map(([k, f]) => [k, f.value])), fields: row.fields }] : []);
+  const held = row.records ? null : row.reads;
+  const fields = row.fields && held ? withReads(row.fields, '', held) : row.fields;
+  const rows = row.records ?? (fields ? [{ values: Object.fromEntries(Object.entries(fields).map(([k, f]) => [k, f.value])), fields }] : []);
   const anyCorrected = rows.some((r) => Object.values(r.fields).some((f) => f.corrected));
   const asRead = (r: (typeof rows)[number]) => ({ ...r, values: Object.fromEntries(Object.entries(r.values).map(([k, v]) => [k, r.fields[k]?.corrected ? r.fields[k].extractedValue : v])) });
   return {

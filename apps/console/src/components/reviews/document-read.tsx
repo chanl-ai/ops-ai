@@ -122,7 +122,7 @@ export function markOf(row: ReadRow): { label: string; check: boolean } | null {
 const sideText = (v: unknown) => (v === null || v === undefined ? '—' : typeof v === 'object' ? JSON.stringify(v) : String(v));
 
 /** What each reader read of a value the readers disagreed on, and what the judge chose. */
-function ReadsLine({ reads, testId }: { reads: FieldReads | null | undefined; testId: string }) {
+export function ReadsLine({ reads, testId }: { reads: FieldReads | null | undefined; testId: string }) {
   if (!reads) return null;
   const sides = [
     ['First reader', reads.first],
@@ -273,12 +273,12 @@ function RecordTable({
     return (
       <TableRow key={row.path} data-testid={`read-${row.kind}-${index}-${row.path}`} className="bg-muted/30">
         <TableCell colSpan={columns} className={cn('text-sm', ROW_INDENT[row.depth], row.kind !== 'row' && 'font-medium')}>
-          <span className="flex min-w-0 items-baseline gap-2">
+          <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
             <span className="shrink-0">{row.label}</span>
             {rowCount !== null && <span className="shrink-0 text-xs font-normal text-muted-foreground">{rowCount === 0 ? 'No rows' : rowCount === 1 ? '1 row' : `${rowCount} rows`}</span>}
             {row.kind === 'row' && row.page != null && <span className="shrink-0 text-xs font-normal tabular-nums text-muted-foreground">p. {row.page}</span>}
-            {/* A long quote is cut to the row's width and opens whole in a popover. */}
-            {row.kind === 'row' && row.quote && <TextCell className="text-xs font-normal text-muted-foreground italic">{`“${row.quote}”`}</TextCell>}
+            {/* A long quote takes the rest of the line, drops to its own line on a phone, is cut at the row's width and opens whole in a popover. */}
+            {row.kind === 'row' && row.quote && <TextCell className="min-w-40 max-w-full flex-1 text-xs font-normal text-muted-foreground italic">{`“${row.quote}”`}</TextCell>}
           </span>
         </TableCell>
       </TableRow>
