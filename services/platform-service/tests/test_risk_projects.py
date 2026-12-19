@@ -28,7 +28,7 @@ from ops_platform.store.tenancy import TenantDb
 from ops_service_kit.ids import new_id, now_iso
 from ops_service_kit.settings import Settings
 
-from .conftest import DEMO_PASSWORD, SignInRig, seed_tx
+from .conftest import DEMO_PASSWORD, RUNTIME, SignInRig, seed_tx
 
 PROJECTS = "/v1/risk/projects"
 OWNERS = "/v1/risk/owner-options"
@@ -532,6 +532,42 @@ async def test_a_team_admin_deletes_a_project_with_its_base_and_an_audit_entry(e
     ], (added, audit)
     again = await signin.public.delete(f"{PROJECTS}/{made['id']}", headers=signin.admin)
     assert again.status_code == 404, again.text
+
+
+async def test_a_project_deleted_as_the_runtime_user_takes_its_assessments_with_it(
+    edge: Edge, signin: SignInRig
+) -> None:
+    made = (await signin.public.post(PROJECTS, json=_body("Runtime delete"), headers=signin.admin)).json()["data"]
+    answers = {
+        "decides": "internal",
+        "personalData": "no",
+        "actsOnOutput": "advice",
+        "vendorModel": "no",
+        "reach": "under_100",
+    }
+    submitted = await signin.public.post(
+        f"{PROJECTS}/{made['id']}/assessments", json={"answers": answers}, headers=signin.admin
+    )
+    assert submitted.status_code == 201, submitted.text
+    count = sa.text("SELECT count(*) FROM risk_assessments WHERE project_id = :p")
+    db = TenantDb(signin.engine)
+    async with db.team_tx(signin.tenant, signin.security_team) as c:
+        assert (await c.execute(count, {"p": made["id"]})).scalar_one() == 1
+    # The runtime user holds no DELETE on risk_assessments, so only the cascade can remove them. The rig's app connects
+    # as the SQL Server administrator, which would pass either way; here the delete runs as the runtime user itself
+    # (PostgreSQL's tenant role is what a store transaction already is).
+    async with db.team_tx(signin.tenant, signin.security_team) as c:
+        mssql = c.dialect.name == "mssql"
+        if mssql:
+            await c.execute(sa.text(f"EXECUTE AS USER = N'{RUNTIME}'"))
+        try:
+            deleted = await c.execute(sa.text("DELETE FROM risk_projects WHERE id = :p"), {"p": made["id"]})
+        finally:
+            if mssql:
+                await c.execute(sa.text("REVERT"))
+    assert deleted.rowcount == 1
+    async with db.team_tx(signin.tenant, signin.security_team) as c:
+        assert (await c.execute(count, {"p": made["id"]})).scalar_one() == 0
 
 
 async def test_a_person_who_is_not_a_team_admin_cannot_delete_a_project(edge: Edge, signin: SignInRig) -> None:
