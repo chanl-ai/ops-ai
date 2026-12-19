@@ -102,7 +102,7 @@ def settled(split_id, page=None, old=None):
         if ready and (page is None or reads.get(page) not in (None, old)):
             return found
         time.sleep(1)
-    raise TimeoutError(split_id)
+    raise TimeoutError(f"split {split_id} did not settle")
 
 
 def cut(found):
