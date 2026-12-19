@@ -368,6 +368,12 @@ _CUSTOM_FIELDS = [
     ("Tax_ID__C", "98-7654321", "[tax ID]"),
     ("SSN__Last4__c", "6789", "[SSN]"),
     ("Account__r.Tax_ID__c", "98-7654321", "[tax ID]"),
+    # A reviewer reads the key worded by review_text.humanize: the suffix is left as a word of its own ("Tax id c" as a
+    # row's label, "tax id c" in the sentence), which no longer says the name holds an identifier.
+    ("Tax id c", "98-7654321", "[tax ID]"),
+    ("tax id c", "98-7654321", "[tax ID]"),
+    ("Tax id pc", "98-7654321", "[tax ID]"),
+    ("Tax id r", "98-7654321", "[tax ID]"),
 ]
 
 
@@ -513,7 +519,7 @@ def test_an_ein_or_tin_key_is_masked_as_a_tax_id(key: str) -> None:
 
 
 # Decided 2026-12-18: case, ticket, order and invoice numbers stay readable, in every form a record is written.
-@pytest.mark.parametrize("key", ["Case_Number__c", "Order_Number__c", "CASE_NUMBER__C"])
+@pytest.mark.parametrize("key", ["Case_Number__c", "Order_Number__c", "CASE_NUMBER__C", "Case number c"])
 def test_a_crm_record_number_is_kept_in_every_form(key: str) -> None:
     assert masked({key: "00045120"}) == {key: "00045120"}
     assert mask(json.dumps({key: "00045120"})) == json.dumps({key: "00045120"})
