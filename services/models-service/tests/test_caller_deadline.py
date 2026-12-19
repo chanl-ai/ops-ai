@@ -1,8 +1,9 @@
 """The time a caller says it has left (`X-Call-Deadline-S`), by failure mode: a provider that cannot be connected to
 (refused, or a connect that never completes) answered `provider_unreachable` after the caller's wait has ended, on a
-chat, a stream and an embedding; a call without the header that reads a connect timeout as the provider being slow, or
-is no longer retried; and a header that is not a time left shortening a call, or one that is cutting off a request the
-provider already has. Every test counts the provider's hits against the rows written."""
+chat, a stream and an embedding; a refused connect not sent again though the caller had time to wait for the retry; a
+call without the header that reads a connect timeout as the provider being slow, or is no longer retried; and a header
+that is not a time left shortening a call, or one that is cutting off a request the provider already has. Every test
+counts the provider's hits against the rows written."""
 
 from __future__ import annotations
 
@@ -77,6 +78,20 @@ async def test_a_provider_that_cannot_be_connected_to_is_unreachable_before_the_
         found = await rows(rig.models, rig.key_id)
         assert len(found) == len(hits), found
         assert [c["reason"] for c in found if c["attempt_of"] is None] == ["provider_unreachable"], found
+
+
+async def test_a_refused_connect_is_sent_again_when_the_caller_has_time_for_the_retry(models: Models) -> None:
+    # kb's search wait: about 3.5 s in the header, shorter than the 5 s connect wait, so one refused connect must not
+    # end the step when the retry fits in the time left.
+    litellm_module()
+    async with rigged(models) as rig:
+        rig.upstream.steps["gpt-up"] = ["connect"]
+        r, took = await send(rig, rig.alias, "chat", 3.5)
+        hits = rig.upstream.hits
+        seen = [(h[1], round(h[2] - hits[0][2], 1)) for h in hits]
+        assert (r.status_code, len(hits)) == (200, 2), f"{r.text} after {took:.1f}s, hits (step, at) {seen}"
+        found = await rows(rig.models, rig.key_id)
+        assert len(found) == len(hits), found
 
 
 async def test_without_the_header_a_connect_that_times_out_is_unreachable_and_sent_again_as_before(
