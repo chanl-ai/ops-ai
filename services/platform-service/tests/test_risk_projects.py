@@ -23,7 +23,8 @@ from ops_identity import ServiceClient, dev_service_signer
 from ops_platform.as_person import PersonCalls
 from ops_platform.store.risk_projects import RiskProjects
 from ops_platform.store.roles import mirror_membership
-from ops_platform.store.tables import members, role_assignments
+from ops_platform.store.tables import members, risk_projects, role_assignments
+from ops_platform.store.tenancy import TenantDb
 from ops_service_kit.ids import new_id, now_iso
 from ops_service_kit.settings import Settings
 
@@ -222,7 +223,9 @@ async def test_another_team_cannot_reach_a_project_and_two_without_subject_are_s
     # The owner shows by name, and once their account is gone from the workspace as a former member, never an id.
     owner = hub["data"]["project"]["owner"]
     assert owner and not owner.startswith("usr_"), hub
-    async with seed_tx(signin.engine, signin.tenant) as c:
+    # risk_projects is team-owned: on SQL Server the team policy hides the row from a transaction with no team, so the
+    # update would change nothing there.
+    async with TenantDb(signin.engine).team_tx(signin.tenant, signin.security_team) as c:
         await c.execute(
             sa.text("UPDATE risk_projects SET owner_user_id = 'usr_gone' WHERE id = :id"),
             {"id": second.json()["data"]["id"]},
@@ -590,15 +593,15 @@ async def test_a_saved_create_repeats_after_its_line_is_removed_and_an_id_clash_
     assert (repeat.status_code, repeat.json()["data"]["id"]) == (200, "rp_branch"), repeat.text
     # Another team's row already holds the id: the database refuses the row on its key, and the answer says the id
     # is in use, not that the name is.
-    async with seed_tx(signin.engine, signin.tenant) as c:
+    at = now_iso()
+    async with TenantDb(signin.engine).team_tx(signin.tenant, signin.ops_team) as c:
         await c.execute(
-            sa.text(
-                "INSERT INTO risk_projects (tenant_id, id, team_id, name, name_key, owner_user_id, uses_ai, status, "
-                "kb_id, revision, created_by, created_at, updated_at) VALUES (:t, 'rp_twin', :team, 'Twin', 'twin', "
-                "'usr_x', true, 'scoping', 'kb_elsewhere', 0, 'usr_x', 'now', 'now')"
-            ),
-            {"t": signin.tenant, "team": signin.ops_team},
-        )
+            risk_projects.insert().values(
+                tenant_id=signin.tenant, id="rp_twin", team_id=signin.ops_team, name="Twin", name_key="twin",
+                owner_user_id="usr_x", uses_ai=True, status="scoping", kb_id="kb_elsewhere", revision=0,
+                created_by="usr_x", created_at=at, updated_at=at,
+            )
+        )  # fmt: skip
     twin = await signin.public.post(PROJECTS, json=_body("Twin", id="rp_twin"), headers=admin)
     assert (twin.status_code, twin.json()["error"]["code"]) == (409, "id_taken"), twin.text
     assert "kb_rp_twin" not in edge.kb.bases, "the base made for the refused row is removed"
