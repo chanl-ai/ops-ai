@@ -68,7 +68,7 @@ for (const kind of kinds) {
 }
 ```
 
-Expected: eight document types exist, one holding a single text field.
+Expected: eight document types exist, each holding a single text field.
 
 ### 2. Upload the packet and start the split
 
