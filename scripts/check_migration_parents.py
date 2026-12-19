@@ -3,14 +3,15 @@
 A database migrated before the change has the revision recorded. Alembic starts from that revision, so it never runs
 the revisions the new parent puts before it, and `make up` still reports that migrations landed (a service then fails
 on a column that was never added). The revision ids stay valid, so no other check sees it. A revision is compared by
-its id, not its file name: renaming the file does not hide the change.
+its id, not its file name: renaming the file does not hide the change. A revision on the base that the chain no longer
+has (deleted, or given another id) fails the same way: a database that ran it records the id.
 
   python3 scripts/check_migration_parents.py [--base REF] [--root DIR]
 
 --base is the commit the change starts from. Without it the base is what scripts/ci-own-base.sh prints for
 $BASE_SHA (origin/develop when unset), which is what the other steps of the `checks` job use. A run with no base
 that can be found (a clone without origin/develop) says so and passes, except on GitHub Actions, where it fails.
-Exit 1 when a revision on the base has another down_revision.
+Exit 1 when a revision on the base has another down_revision or is gone.
 """
 
 from __future__ import annotations
@@ -79,6 +80,12 @@ def moved(was: Parents, now: Parents) -> list[tuple[str, frozenset[str], frozens
     ]
 
 
+def gone(was: Parents, now: Parents) -> list[tuple[str, str]]:
+    """(revision, file on the base) for each revision on the base that the chain no longer has: deleted, or given
+    another id. A database that ran it records the id, so alembic cannot find where that database stands."""
+    return [(key[1], was[key][1]) for key in sorted(set(was) - set(now))]
+
+
 def resolve_base(root: Path, given: str | None) -> str | None:
     """The commit the change starts from, or None when this clone has no base to compare against."""
     if given:
@@ -103,8 +110,16 @@ def main(argv: list[str]) -> int:
     if base is None:
         print("check-migration-parents: no base to compare against (git fetch origin develop)")
         return 1 if os.environ.get("GITHUB_ACTIONS") else 0
-    found = moved(base_parents(args.root, base), now_parents(args.root))
+    before, after = base_parents(args.root, base), now_parents(args.root)
+    found, lost = moved(before, after), gone(before, after)
     short = _git(args.root, "rev-parse", "--short=9", base).stdout.decode().strip() or base
+    for rev, path in lost:
+        print(f"check-migration-parents: {path}: {rev} is on {short} and is gone from the chain")
+        print(
+            "  Deleted, or given another revision id. A database that ran it records the id, so alembic cannot find "
+            "where that database stands. Restore the file and its id; to undo what it did, add a new revision after "
+            "the head."
+        )
     for rev, was, now, path in found:
         old, new = ", ".join(sorted(was)) or "none", ", ".join(sorted(now)) or "none"
         print(f"check-migration-parents: {path}: {rev} follows {new}, and followed {old} on {short}")
@@ -116,9 +131,9 @@ def main(argv: list[str]) -> int:
             f"  Put down_revision back to {old}. To join or reorder chains, add a new revision after the head, or a "
             'merge revision (alembic merge -m "<why>" <head> <head>); never edit one that is on the base.'
         )
-    if not found:
-        print(f"check-migration-parents: no migration on {short} follows a different revision")
-    return 1 if found else 0
+    if not found and not lost:
+        print(f"check-migration-parents: no migration on {short} follows a different revision or is gone")
+    return 1 if found or lost else 0
 
 
 if __name__ == "__main__":

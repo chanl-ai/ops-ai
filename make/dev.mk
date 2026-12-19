@@ -51,7 +51,7 @@ up: stack-guard offset-guard db-up ## Compose, migrate every chain in place, the
 	@if [ "$(RESET)" = "1" ]; then $(MAKE) -s reset-db; fi
 	@uv run --quiet --project $(ROOT) python $(ROOT)/scripts/schema_sync.py "$(OPS_DATABASE_URL)" || { \
 		echo "make up stopped: the database does not match this checkout (above). Nothing was changed."; exit 1; }
-	@$(MAKE) -s migrate || { echo "make up stopped: a migration failed (above). The database keeps what applied; fix the migration or run make reset-db."; exit 1; }
+	@$(MAKE) -s migrate || { echo "make up stopped: a migration failed, or the database skipped a revision its chain now puts before its head (above; the lines name which). The database keeps what applied; fix the migration, or run make reset-db."; exit 1; }
 	@# The first admin, through platform-service's bootstrap: its password is kept in .run/dev-admin.env for make sample-team.
 	@uv run --quiet --project $(ROOT) python $(ROOT)/scripts/dev_admin.py
 	@# A migration that just landed makes every process started before it stale: stopped here, started below.
@@ -104,8 +104,10 @@ down: ## Stop what `make up` started, then compose (KEEP_DB=1 leaves compose run
 	@$(STACK) down
 	@if [ "$(KEEP_DB)" != "1" ]; then $(MAKE) -s db-down; fi
 
-# What ran is kept with the database after every migrate (scripts/schema_sync.py --note); make migrate, make restart
-# and make up are the callers, so the record never trails the version tables.
+# What ran is kept with the database around every migrate (scripts/schema_sync.py): --begin before it notes which
+# chains are empty, --note after it records them. make migrate, make restart and make up are the callers, so the record
+# never trails the version tables and only a chain built from empty gets a first record.
+BEGIN_REVISIONS = uv run --quiet --project $(ROOT) python $(ROOT)/scripts/schema_sync.py "$(OPS_DATABASE_URL)" --begin
 NOTE_REVISIONS = uv run --quiet --project $(ROOT) python $(ROOT)/scripts/schema_sync.py "$(OPS_DATABASE_URL)" --note
 
 restart: ## Restart the services `make up` started (SVC=agents|worker|tools|kb|files|platform|console for one), migrating each first
@@ -114,10 +116,10 @@ restart: ## Restart the services `make up` started (SVC=agents|worker|tools|kb|f
 	@# have no database; the worker uses agents-service's.
 	@if [ -n "$(SVC)" ]; then \
 		$(STACK) stop $(SVC) && \
-		{ case "$(SVC)" in console|worker|embed|apidocs|runner|fakeai|fakebank) ;; *) $(MAKE) -s -C $(SVC_DIR_$(SVC)) migrate && $(STACK) note-migrations && $(NOTE_REVISIONS);; esac; } && \
+		{ case "$(SVC)" in console|worker|embed|apidocs|runner|fakeai|fakebank) ;; *) $(BEGIN_REVISIONS) && $(MAKE) -s -C $(SVC_DIR_$(SVC)) migrate && $(STACK) note-migrations && $(NOTE_REVISIONS);; esac; } && \
 		$(STACK) start $(SVC); \
 	else \
-		$(STACK) down && \
+		$(STACK) down && $(BEGIN_REVISIONS) && \
 		for d in $(SVC_DIR_agents) $(SVC_DIR_tools) $(SVC_DIR_models) $(SVC_DIR_kb) $(SVC_DIR_platform) $(SVC_DIR_files) $(SVC_DIR_documents); do $(MAKE) -s -C $$d migrate || exit 1; done && \
 		$(STACK) note-migrations && $(NOTE_REVISIONS) && $(STACK) up; \
 	fi
