@@ -15,6 +15,10 @@ ROUTES = (
     "/v1/risk/portfolio",
     "/v1/risk/projects/prj_atlas/hub",
     "/v1/risk/assessments/asm_atlas_cra/draft",
+    # The New project picker: the gate runs before the sample check, so it refuses as the reads do.
+    "/v1/risk/subject-options",
+    "/v1/risk/owner-options",
+    "/v1/risk/business-lines",
 )
 
 
@@ -64,6 +68,14 @@ async def test_each_risk_route_answers_its_model_marked_sample(risk_on: None, si
     draft = (await signin.public.get(ROUTES[2], headers=signin.admin)).json()["data"]
     assert (draft["source"], draft["projectName"]) == ("sample", "Atlas virtual assistant")
     assert draft["currentQuestionId"] in {q["id"] for q in draft["questions"]}
+
+
+async def test_the_new_project_picker_on_a_sample_install_says_so_without_asking_agents(
+    risk_on: None, signin: SignInRig
+) -> None:
+    # A sample install may name no agents endpoint at all: the refusal comes before one is needed.
+    r = await signin.public.get("/v1/risk/subject-options", headers=signin.admin)
+    assert (r.status_code, r.json()["error"]["code"]) == (409, "sample_source"), r.text
 
 
 async def test_an_unknown_project_or_assessment_is_not_found(risk_on: None, signin: SignInRig) -> None:

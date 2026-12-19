@@ -15,7 +15,7 @@ import unicodedata
 import regex
 
 # The value types and their canonical forms are shared with case types (ops_contracts.field_values).
-from ops_contracts.field_values import DEFAULT_DATE_ORDER, as_date, as_number, normalise
+from ops_contracts.field_values import BOOLEAN_WORDS, DEFAULT_DATE_ORDER, NORMALISED, as_date, as_number, normalise
 from ops_extract.shapes import GROUP, LIST, FieldDefinition, children, kind_of
 from ops_service_kit.http import Json, JsonValue
 from ops_service_kit.narrow import Malformed, entries
@@ -84,12 +84,41 @@ def unstruck(value: str, page: str) -> tuple[str, list[str]]:
     return " ".join(kept), dropped
 
 
+_WORD = re.compile(r"[^\W\d_]+")
+# "No" before a number or "of" abbreviates "number" ("Policy No. 4471", "No. of dependents"); it answers nothing.
+_NUMBER_SIGN = re.compile(r"\.?\s*#?\s*\d|\.\s+of\b")
+# "checked" and "ticked" say true on their own and false after a negation; "unchecked" and "unticked" say false.
+_TICKS = {"checked": True, "ticked": True, "unchecked": False, "unticked": False}
+
+
+def _boolean_meanings(quote: str) -> set[bool]:
+    """The values a quote says for a true-or-false field: yes, true and a tick word (`_TICKS`) say true, no and false
+    say false, and a "not" right before the word turns it round. Whole words only, so "Policy No. 4471" says nothing,
+    "Box not checked" and "Not true" say false. A quote that says both ("Yes, no changes") returns both."""
+    text = re.sub(r"n't\b", " not", fold(quote))
+    words = list(_WORD.finditer(text))
+    said: set[bool] = set()
+    for i, found in enumerate(words):
+        word = found.group()
+        if word == "no" and _NUMBER_SIGN.match(text, found.end()):
+            continue
+        meant = _TICKS.get(word, BOOLEAN_WORDS.get(word))
+        if meant is not None:
+            said.add(meant != (i > 0 and words[i - 1].group() == "not"))
+    return said
+
+
 def in_quote(field: FieldDefinition, value: JsonValue, quote: str | None) -> bool:
     """Whether the value is what the quote says, so a true quote cannot carry an invented value: a number or money
-    amount is one of the quote's numbers, a date is one of its dates, text and enum values appear in it."""
+    amount is one of the quote's numbers, a date is one of its dates, a true or false has a word in the quote that
+    means it (yes, no, checked), text and enum values appear in it."""
     if not quote or value is None:
         return False
     kind = str(field.get("type") or "text")
+    if kind == "boolean":
+        # The value is read in its canonical form, so the word it was printed as ("No" for false) is not in it. A quote
+        # that says both meanings backs neither: whichever the model answered is a guess.
+        return isinstance(value, bool) and _boolean_meanings(quote) == {value}
     if kind in ("number", "money"):
         if not isinstance(value, int | float | str):
             raise Malformed(f"{kind} value {value!r} is not a number")
@@ -183,9 +212,10 @@ def score(
     schema_below: float | None,
     floor: float,
     word_confidence: dict[int, dict[str, float]] | None = None,
+    in_row: bool = False,
 ) -> Json:
     """One field's result: the normalised value, what the model said, the confidence from the signals, whether a person
-    must check it, and where it came from."""
+    must check it, and where it came from. `in_row` is a cell of a list row, which may print a word for an amount."""
     said_value = (answer or {}).get("value")
     raw, tidied = cleaned(field, said_value)
     quote = (answer or {}).get("quote")
@@ -218,8 +248,15 @@ def score(
         }
     value, valid = normalise(field, raw)
     said = str(quote) if quote is not None else None
+    word = zero_amount_word(field, raw) if in_row else None
+    if word is not None:
+        # Free, Included or Waived where a row's amount goes: an amount of 0, and the word the quote must print.
+        value, valid = 0.0, NORMALISED
+        backed = said is not None and re.search(rf"\b{re.escape(word)}\b", fold(said)) is not None
+    else:
+        backed = in_quote(field, value, said)
     # The quote must be on its page and must say the value: either failing means nothing backs the value.
-    confidence = ground(said, page, pages) * valid * (1.0 if in_quote(field, value, said) else 0.0)
+    confidence = ground(said, page, pages) * valid * (1.0 if backed else 0.0)
     if page in ocr_pages:
         confidence *= quote_confidence(said, (word_confidence or {}).get(page))
     confidence = round(confidence, 3)
@@ -253,6 +290,78 @@ _LEAF: Json = {
 _CELL: Json = {"type": ["string", "number", "null"]}
 
 
+class _AmountCell(dict[str, JsonValue]):
+    """The schema of a number or money cell in a list row. It is the same JSON as any other cell, so a model, a second
+    reader and a judge are given no rule about how an amount is written: documents print (1,234.56), 12.5%, 1'234.50 and
+    $1,234.56*, and a rule that refuses one sends back a right row or drops a second opinion. The class alone marks the
+    column for `unread_amounts`, so a schema copied through JSON loses the check and nothing else."""
+
+
+_AMOUNT_CELL: Json = _AmountCell(_CELL)
+_AMOUNT_KINDS = ("number", "money")
+# What a document prints in an amount column when there is none.
+_NO_AMOUNT = frozenset({"", "n/a", "na", "n.a.", "nil", "none", "null"})
+_NO_AMOUNT_EDGES = " \t\r\n-*\N{EN DASH}\N{EM DASH}\N{MINUS SIGN}"
+# What a list row prints in its amount column when the line costs nothing. The row is real, so it is saved with an
+# amount of 0 and the word kept; a new word that means a zero amount goes in this set.
+ZERO_AMOUNT_WORDS = frozenset({"free", "included", "waived"})
+# TBD means the price is not set yet: a printed word, so not a note to send back, but not 0 either, which would read as
+# free. Its cell has no value and goes to a person.
+AMOUNT_WORDS = ZERO_AMOUNT_WORDS | {"tbd"}
+# Where a value sits in an answer: the keys and list indexes from the top.
+Place = tuple[str | int, ...]
+
+
+def amount_word(text: str) -> str | None:
+    """The word in `AMOUNT_WORDS` that a cell prints alone (with a footnote star or stray punctuation), else None."""
+    word = _word(text).strip("* ")
+    return word if word in AMOUNT_WORDS else None
+
+
+def zero_amount_word(field: FieldDefinition, raw: JsonValue) -> str | None:
+    """The word in `ZERO_AMOUNT_WORDS` a number or money cell prints alone, else None. Only a cell of a list row asks:
+    outside a list nothing marks such a word as a priced line, so a lone Free has no value."""
+    if isinstance(raw, str) and str(field.get("type")) in _AMOUNT_KINDS:
+        word = amount_word(raw)
+        return word if word in ZERO_AMOUNT_WORDS else None
+    return None
+
+
+def _is_note(text: str) -> bool:
+    """Text with no digit in it that is neither an empty marker (blank, dashes, n/a, nil, none, null, with a footnote
+    star) nor an amount word (`AMOUNT_WORDS`): a note such as "see attached" that would pass as a value and leave the
+    row read as empty, with nobody asked."""
+    return (
+        not any(c.isdecimal() for c in text)
+        and text.strip(_NO_AMOUNT_EDGES).casefold() not in _NO_AMOUNT
+        and amount_word(text) is None
+    )
+
+
+def unread_amounts(answer: JsonValue, schema: JsonValue, at: Place = ()) -> list[tuple[Place, str]]:
+    """Each number or money cell of a list row (`_AMOUNT_CELL` in the schema) whose answer is a note, with its place."""
+    if isinstance(schema, _AmountCell):
+        return [(at, answer)] if isinstance(answer, str) and _is_note(answer) else []
+    if not isinstance(schema, dict):
+        return []
+    found: list[tuple[Place, str]] = []
+    props = schema.get("properties")
+    if isinstance(answer, dict) and isinstance(props, dict):
+        for key, sub in props.items():
+            if key in answer:
+                found += unread_amounts(answer[key], sub, (*at, key))
+    elif isinstance(answer, list):
+        items = schema.get("items")
+        for i, item in enumerate(answer):
+            found += unread_amounts(item, items, (*at, i))
+    return found
+
+
+# A true-or-false field may answer a JSON true or false as well as the word printed; every other type keeps its schema.
+_FLAG: Json = {"type": ["boolean", "string", "null"]}
+_FLAG_LEAF: Json = {**_LEAF, "properties": {"value": _FLAG, "quote": _QUOTE, "page": _PAGE}}
+
+
 def _strict(properties: Json) -> Json:
     return {"type": "object", "additionalProperties": False, "required": [*properties], "properties": properties}
 
@@ -267,7 +376,11 @@ def _node(field: FieldDefinition, in_row: bool) -> Json:
         cells = _strict({str(c["key"]): _node(c, True) for c in children(field)})
         one = _strict({"quote": _QUOTE, "page": _PAGE, "cells": cells})
         return _strict({"rows": {"type": "array", "items": one}})
-    return _CELL if in_row else _LEAF
+    if kind == "boolean":
+        return _FLAG if in_row else _FLAG_LEAF
+    if in_row:
+        return _AMOUNT_CELL if kind in _AMOUNT_KINDS else _CELL
+    return _LEAF
 
 
 def answer_schema(fields: list[FieldDefinition]) -> Json:

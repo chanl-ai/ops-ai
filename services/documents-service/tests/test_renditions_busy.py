@@ -1,12 +1,17 @@
 """A busy converter, by failure mode: a worker that turns the file away with 503 leaves the file read as text for a day
 instead of being asked again at once; and one that stays busy ends the reading as failed with its reason rather than
 as a reading that looks complete. The wait between asks is the time the worker names, never past a cap, and long enough
-for a conversion to end. The worker is faked at its HTTP edge, behind the real HttpConverter."""
+for a conversion to end. The worker is faked at its HTTP edge, behind the real HttpConverter.
+
+The wait is the reading's job queued to be due again, holding no slot and no lease. No clock reaches a process from
+outside, so a test reads how long the job waits from its row (`documents_jobs.available_at`), passes that time by
+moving the due time back (as test_reading_jobs lapses a lease), and has the process claim the job as its poll does."""
 
 from __future__ import annotations
 
 import asyncio
 import importlib.util
+import math
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -14,10 +19,16 @@ from typing import Any
 
 import httpx
 import pytest
+import sqlalchemy as sa
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_documents.renditions import DOCX, HttpConverter
+from ops_documents.store.jobs import READING, documents_jobs
 from ops_identity import ServiceClient
 from ops_service_kit.settings import Settings
+from ops_store import isolation
+from ops_store.dialect import db_epoch
+from ops_store.jobs import QUEUED
 
 from .conftest import OPS, Make
 from .test_renditions import NOTE_PAGES, drawn, note
@@ -25,6 +36,8 @@ from .test_renditions import NOTE_PAGES, drawn, note
 # The longest three asks can span: two waits at the cap of 30 s the reading never waits past. A conversion runs up to
 # the worker's own timeout (90 s), which three asks cannot cover; this is the part of it they can.
 LONG_CONVERSION_S = 60.0
+# Most times a test asks the worker for one file: the reading's own limit is three.
+MOST_ASKS = 6
 
 
 class Worker:
@@ -47,27 +60,36 @@ class Worker:
 
 @dataclass
 class Waits:
-    """The reading's waits on a clock of its own: `said` holds each wait of a second or more, and `now` the sum of
-    them, which is the time that has passed for the worker."""
+    """The reading's waits on a clock of its own: `said` holds each whole-second wait its job was queued for, and `now`
+    the sum of them, which is the time that has passed for the worker."""
 
     now: float = 0.0
     said: list[float] = field(default_factory=lambda: [])
 
 
-@pytest.fixture
-def waits(monkeypatch: pytest.MonkeyPatch) -> Waits:
-    """Waits of a second or more are counted, not slept; the short polls of the test itself still run."""
-    clock, real_sleep = Waits(), asyncio.sleep
+async def job_wait(engine: AsyncEngine, tenant: str) -> tuple[str, float]:
+    """The tenant's reading job as the database holds it: its status, and the seconds until it is due on the
+    database's own clock (negative once due). A test makes one file, so the tenant has one reading job."""
+    t = documents_jobs
+    q = sa.select(t.c.status, t.c.available_at - db_epoch()).where(t.c.tenant_id == tenant, t.c.kind == READING)
+    with isolation.tenant_wide("test: read the tenant's reading job", tenant_id=tenant):
+        async with isolation.isolated_tx(engine) as conn:
+            status, due_in = (await conn.execute(q)).one()
+    return str(status), float(due_in)
 
-    async def sleep(delay: float, result: Any = None) -> Any:
-        if delay >= 1:
-            clock.said.append(delay)
-            clock.now += delay
-            delay = 0
-        return await real_sleep(delay, result)
 
-    monkeypatch.setattr(asyncio, "sleep", sleep)
-    return clock
+async def pass_the_wait(s: Any, engine: AsyncEngine) -> None:
+    """The waiting job's time comes, and this process claims it and reads on, as its poll does."""
+    t = documents_jobs
+    q = (
+        sa.update(t)
+        .where(t.c.tenant_id == s.tenant, t.c.kind == READING, t.c.status == QUEUED)
+        .values(available_at=0.0)
+    )
+    with isolation.tenant_wide("test: the tenant's waiting reading job comes due", tenant_id=s.tenant):
+        async with isolation.isolated_tx(engine) as conn:
+            await conn.execute(q)
+    await s.extractor.readings.jobs.pump()
 
 
 def converter_says() -> int:
@@ -90,8 +112,8 @@ def converter(worker: Worker) -> HttpConverter:
 
 
 async def settled(s: Any, c: httpx.AsyncClient, fid: str) -> dict[str, Any]:
-    """A knowledge read of the file, asked once and followed until it is done or failed. A retry may wait before it
-    asks the worker again, so the wait is long and ends as soon as the reading does."""
+    """A knowledge read of the file, asked once and followed until it is done or failed. For a worker that names no
+    wait: the job is due again at once, so this process asks again without a pause."""
     asked = {"ocr": "off", "pictureSensitivity": "internal"}
     await c.post("/v1/documents/readings", json={"fileId": fid, **asked}, headers=OPS)
     got: dict[str, Any] = {}
@@ -101,6 +123,31 @@ async def settled(s: Any, c: httpx.AsyncClient, fid: str) -> dict[str, Any]:
         if got["status"] in ("done", "failed"):
             return got
         await asyncio.sleep(0.01)
+    raise AssertionError(f"the reading never ended: {got}")
+
+
+async def waited_out(
+    s: Any, engine: AsyncEngine, c: httpx.AsyncClient, fid: str, *, worker: Worker, waits: Waits
+) -> dict[str, Any]:
+    """`settled` for a worker that names a wait: each time the reading's job is queued to wait, the seconds it waits
+    are recorded (`waits.said`, rounded up to the second since they are read a moment after they were set) and passed
+    on the worker's clock, and the file must not have been asked for again before then."""
+    asked = {"ocr": "off", "pictureSensitivity": "internal"}
+    await c.post("/v1/documents/readings", json={"fileId": fid, **asked}, headers=OPS)
+    got: dict[str, Any] = {}
+    for _ in range(MOST_ASKS):
+        await s.extractor.readings.drain()
+        status, due_in = await job_wait(engine, s.tenant)
+        got = (await c.get(f"/v1/documents/readings/{fid}", params=asked, headers=OPS)).json()["data"]
+        if got["status"] in ("done", "failed"):
+            return got
+        assert status == QUEUED, f"the job of a reading that is waiting is {status!r}, not queued: {got}"
+        assert worker.requests == len(waits.said) + 1, (
+            f"the file was asked for {worker.requests} times with {len(waits.said)} wait(s) passed: asked again early"
+        )
+        waits.said.append(float(math.ceil(due_in)))
+        waits.now += waits.said[-1]
+        await pass_the_wait(s, engine)
     raise AssertionError(f"the reading never ended: {got}")
 
 
@@ -128,28 +175,30 @@ async def test_a_converter_that_is_busy_once_is_asked_again_and_the_reading_fini
 
 @pytest.mark.parametrize(("said", "waited"), [(7, 7.0), (120, 30.0)], ids=["the time named", "capped at 30 s"])
 async def test_a_busy_converter_is_asked_again_after_the_wait_it_names_and_never_after_more_than_30_s(
-    make: Make, waits: Waits, said: int, waited: float
+    make: Make, engine: AsyncEngine, said: int, waited: float
 ) -> None:
-    """The wait holds one of the reading slots, so it is the worker's Retry-After and no longer than the cap."""
-    s = make(converter=converter(Worker(busy=99, retry_after=said)))
+    """The reading's job is due again after the worker's Retry-After and no later than the cap."""
+    waits, worker = Waits(), Worker(busy=99, retry_after=said)
+    s = make(converter=converter(worker))
     fid = await s.stored(note(), name="decision.docx", mime=DOCX)
     async with s.client as c:
-        got = await settled(s, c, fid)
+        got = await waited_out(s, engine, c, fid, worker=worker, waits=waits)
     assert got["error"]["code"] == "converter_busy", got
-    assert waits.said == [waited, waited], f"a Retry-After of {said} s was waited as {waits.said}"
+    assert waits.said == [waited, waited], f"a Retry-After of {said} s was queued as {waits.said}"
 
 
 async def test_three_asks_spaced_by_what_the_converter_says_last_as_long_as_a_conversion_in_front_of_them(
-    make: Make, waits: Waits
+    make: Make, engine: AsyncEngine
 ) -> None:
     """A busy worker has room again when the conversion in front ends. This one is busy for LONG_CONVERSION_S on the
     reading's clock and asks to be tried again after the seconds the converter really says
     (deploy/images/converter/server.py): a reading that gives up sooner fails with the worker about to have room."""
-    said = converter_says()
-    s = make(converter=converter(Worker(retry_after=said, busy_now=lambda: waits.now < LONG_CONVERSION_S)))
+    said, waits = converter_says(), Waits()
+    worker = Worker(retry_after=said, busy_now=lambda: waits.now < LONG_CONVERSION_S)
+    s = make(converter=converter(worker))
     fid = await s.stored(note(), name="decision.docx", mime=DOCX)
     async with s.client as c:
-        got = await settled(s, c, fid)
+        got = await waited_out(s, engine, c, fid, worker=worker, waits=waits)
     assert got["status"] == "done" and got["renditionId"], (
         f"the converter says to wait {said} s; the reading asked 3 times over {waits.now:.0f} s ({waits.said}) and "
         f"gave up with a conversion of {LONG_CONVERSION_S:.0f} s still running: {got.get('error')}"

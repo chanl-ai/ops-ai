@@ -786,7 +786,8 @@
           "path": {
             "enum": [
               "template",
-              "model"
+              "model",
+              "form"
             ],
             "title": "Path",
             "type": "string"
@@ -856,7 +857,7 @@
       },
       "FileDataIn": {
         "additionalProperties": false,
-        "description": "What was read from the file, as the extract workflow records it: the document type and version it was\nread as, whether a template or the model read it, how many fields wait for a person, and the extraction. A file read\nwith Detect whose kind is none of the team's types has no type and no version: it was not recognised.",
+        "description": "What was read from the file, as the extract workflow records it: the document type and version it was\nread as, whether a template, the values typed into a fillable form or the model read it, how many fields wait for a\nperson, and the extraction. A file read with Detect whose kind is none of the team's types has no type and no\nversion: it was not recognised.",
         "properties": {
           "extractionId": {
             "maxLength": 64,
@@ -872,7 +873,8 @@
           "path": {
             "enum": [
               "template",
-              "model"
+              "model",
+              "form"
             ],
             "title": "Path",
             "type": "string"
@@ -3407,7 +3409,7 @@
     },
     "/v1/files": {
       "get": {
-        "description": "Available files of the caller's team on the shared list contract, newest first (`sortBy` name, uploadedAt,\nsize, scan or purpose; equal values stay newest first); `uploadedBy=me` keeps the caller's own. Search, the\nuploaded dates, the view and the purpose, scan, sensitivity, read-as type and read path filters run in the\nquery, which also answers each view's count and the facet counts; `readPath=model` keeps files no template\nmatched. The filters are declared here so a bad value is refused; ListQuery reads the same keys as its\nfilters.",
+        "description": "Available files of the caller's team on the shared list contract, newest first (`sortBy` name, uploadedAt,\nsize, scan or purpose; equal values stay newest first); `uploadedBy=me` keeps the caller's own. Search, the\nuploaded dates, the view and the purpose, scan, sensitivity, read-as type and read path filters run in the\nquery, which also answers each view's count and the facet counts; `readPath=model` keeps files the model read.\nThe filters are declared here so a bad value is refused; ListQuery reads the same keys as its\nfilters.",
         "operationId": "files_list",
         "parameters": [
           {
@@ -3528,7 +3530,8 @@
                   "items": {
                     "enum": [
                       "template",
-                      "model"
+                      "model",
+                      "form"
                     ],
                     "type": "string"
                   },

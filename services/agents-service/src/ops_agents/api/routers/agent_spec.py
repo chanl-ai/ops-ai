@@ -49,6 +49,7 @@ from ops_service_kit.errors import (
 )
 from ops_service_kit.http import Envelope, Json, JsonList, JsonValue
 from ops_service_kit.ids import new_id, now_iso
+from ops_service_kit.narrow import json_list
 
 from ...store.agent_registry import AgentRow, digest_of, refuse_stale
 from ...store.instruction_sections import InstructionSections
@@ -492,10 +493,11 @@ async def save_spec(rt: Rt, me: Cl, agent_id: str, body: SpecSave) -> JSONRespon
     base = (body.base_version, body.base_digest)
     refuse_stale(base, row.version, digest_of(newest.spec), saved_by=newest.saved_by, saved_at=newest.saved_at)
     held = dict(newest.spec)
-    found = await checks.check(body.spec, RouteRecords(rt, held), team_id=row.team_id, agent_id=agent_id)
+    raw = doc.without_removed_pins(body.spec, [str(t) for t in json_list(held.get("toolIds"))])
+    found = await checks.check(raw, RouteRecords(rt, held), team_id=row.team_id, agent_id=agent_id)
     if found.problems or found.spec is None:
-        raise _refuse(await _explained(rt, body.spec, found.problems))
-    stored = await _stored_from(rt, me, found.spec, body.spec, held, team=row.team_id)
+        raise _refuse(await _explained(rt, raw, found.problems))
+    stored = await _stored_from(rt, me, found.spec, raw, held, team=row.team_id)
     # The store compares the base again under its row lock, so a save landing during the lookups is refused too.
     n = await reg.save(agent_id, stored, by=me.email, note=body.note or "", base=base)
     return ok((await _view(rt, me, agent_id, n)).model_dump(by_alias=True))

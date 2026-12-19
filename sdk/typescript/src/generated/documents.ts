@@ -30,7 +30,8 @@ export interface paths {
         };
         /**
          * Background
-         * @description This service's background processes and their state; counts and error types only, no record's data.
+         * @description This service's background processes and their state; counts and error types only, no record's data. The
+         *     job claim loops beat to the database, so this answer covers every server's.
          */
         get: operations["health_background"];
         put?: never;
@@ -1009,7 +1010,7 @@ export interface components {
             description?: string | null;
             /**
              * Fields
-             * @description Each field: key, label, type (text, number, money, date, enum, group, list), required, description, options (enum), reviewBelow, alwaysReview, keyField (a key field: a review shows it first and requires it checked), and its rules: pattern, emptyWhen, clean. A group or list holds its own fields; nested to 3 levels, 150 leaves, 30 columns.
+             * @description Each field: key, label, type (text, number, money, date, boolean, enum, group, list), required, description, options (enum), reviewBelow, alwaysReview, keyField (a key field: a review shows it first and requires it checked), and its rules: pattern, emptyWhen, clean. A group or list holds its own fields; nested to 3 levels, 150 leaves, 30 columns.
              */
             fields?: {
                 [key: string]: unknown;
@@ -1144,7 +1145,7 @@ export interface components {
             dateOrder: "MDY" | "DMY";
             /**
              * Fields
-             * @description Each field: key, label, type (text, number, money, date, enum, group, list), required, description, options (enum), reviewBelow, alwaysReview, keyField (a key field: a review shows it first and requires it checked), and its rules: pattern, emptyWhen, clean. A group or list holds its own fields; nested to 3 levels, 150 leaves, 30 columns.
+             * @description Each field: key, label, type (text, number, money, date, boolean, enum, group, list), required, description, options (enum), reviewBelow, alwaysReview, keyField (a key field: a review shows it first and requires it checked), and its rules: pattern, emptyWhen, clean. A group or list holds its own fields; nested to 3 levels, 150 leaves, 30 columns.
              */
             fields?: {
                 [key: string]: unknown;
@@ -1430,7 +1431,7 @@ export interface components {
             /** Partial */
             partial?: boolean | null;
             /** Path */
-            path?: ("template" | "model") | null;
+            path?: ("template" | "model" | "form") | null;
             /** Proposal */
             proposal?: {
                 [key: string]: components["schemas"]["JsonValue"];
@@ -1471,6 +1472,8 @@ export interface components {
             templateMiss?: components["schemas"]["TemplateMiss"] | null;
             /** Text */
             text?: string | null;
+            /** Warnings */
+            warnings?: string[] | null;
         };
         /**
          * ExtractionCorrection
@@ -2211,7 +2214,7 @@ export interface components {
             /** Name */
             name: string;
             /** Path */
-            path?: ("template" | "model") | null;
+            path?: ("template" | "model" | "form") | null;
             /** Sampleid */
             sampleId: string;
             /** Status */

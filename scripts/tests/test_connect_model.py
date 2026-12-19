@@ -12,6 +12,7 @@ import stat
 import subprocess
 import sys
 from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -358,3 +359,118 @@ def test_write_private_replaces_a_symlink_instead_of_writing_through_it(tmp_path
     assert not path.is_symlink() and stat.S_IMODE(os.lstat(path).st_mode) == 0o600
     assert path.read_text() == "A=1\n"
     assert target.read_text() == "original\n" and stat.S_IMODE(target.stat().st_mode) == 0o644
+
+
+GATEWAY = ["--gateway-key", "acme-agent", "--rate-limit", "60", "--expires-days", "7", "--alias", "default"]
+
+
+def gateway(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    argv: list[str],
+    *,
+    prices: tuple[str, str] | None = ("0.15", "0.60"),
+    exists: bool = False,
+    unknown: bool = False,
+    seen: list[tuple[str, str, dict]] | None = None,
+) -> tuple[list[tuple[str, str, dict]], str, str]:
+    """Runs `--keys-only` for a named gateway key against a faked models-service. `prices` are the alias's per-million
+    prices (None: the alias does not exist); `exists` makes issue answer 409; `unknown` makes a rotation answer 404."""
+    monkeypatch.syspath_prepend(str(SCRIPT.parent))
+    cm = load()
+    calls: list[tuple[str, str, dict]] = seen if seen is not None else []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content) if request.content else {}
+        calls.append((request.method, request.url.path, body))
+        if request.url.path == "/v1/models/aliases":
+            row = {
+                "name": "default",
+                "inputPerMillion": (prices or ("0", "0"))[0],
+                "outputPerMillion": (prices or ("0", "0"))[1],
+            }
+            return httpx.Response(200, json={"data": {"data": [] if prices is None else [row]}})
+        if request.url.path == "/v1/models/keys":
+            if exists:
+                return httpx.Response(409, json={"success": False, "error": {"code": "key_exists"}})
+            return httpx.Response(201, json={"data": {"id": body["id"], "secret": "mk_issued_for_the_client"}})
+        if request.url.path.endswith("/rotate"):
+            if unknown:
+                return httpx.Response(404, json={"success": False, "error": {"code": "key_not_found"}})
+            return httpx.Response(200, json={"data": {"id": "x", "secret": "mk_dropped_replacement"}})
+        return httpx.Response(404)
+
+    transport = httpx.MockTransport(handler)
+    monkeypatch.setattr(cm.httpx, "Client", lambda **kw: REAL_CLIENT(transport=transport, **kw))
+    monkeypatch.setattr(cm.httpx, "post", lambda *a, **kw: pytest.fail("a gateway key signed in as a person"))
+    monkeypatch.setattr(cm, "service_signer", lambda settings: None)
+    monkeypatch.setattr(cm, "mint_service_token", lambda *a, **kw: "svc")
+    monkeypatch.setattr(sys, "argv", ["connect_model.py", "--keys-only", "--models-url", "http://m", *argv])
+    cm.main()
+    shown = capsys.readouterr()
+    return calls, shown.out, shown.err
+
+
+def test_a_gateway_key_is_issued_with_its_cap_rate_and_expiry_into_a_private_file(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    """Fails when an outside client's key is made without an expiry (it would live until someone remembers it), with
+    the default 600 a minute, as a purpose key the internal services share, or when its value reaches a terminal."""
+    secrets = tmp_path / "secrets.env"
+    calls, out, err = gateway(monkeypatch, capsys, [*GATEWAY, "--budget", "5", "--secrets-file", str(secrets)])
+    (issued,) = [body for method, path, body in calls if (method, path) == ("POST", "/v1/models/keys")]
+    assert (issued["id"], issued["kind"], issued["budget"], issued["rateLimitPerMinute"]) == (
+        "outside:acme-agent",
+        "agent",
+        "5",
+        60,
+    )
+    expires = datetime.fromisoformat(issued["expiresAt"])
+    assert timedelta(days=6, hours=23) < expires - datetime.now(UTC) <= timedelta(days=7), issued["expiresAt"]
+    assert secrets.read_text() == "OPS_MODEL_KEY=mk_issued_for_the_client\n"
+    assert stat.S_IMODE(secrets.stat().st_mode) == 0o600
+    assert "mk_" not in out + err and "outside:acme-agent: issued" in err, err
+
+
+@pytest.mark.parametrize("prices", [("0", "0"), None], ids=["zero price", "no such alias"])
+def test_a_gateway_key_for_an_alias_with_no_price_is_refused_before_any_key_is_made(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    prices: tuple[str, str] | None,
+) -> None:
+    """Fails when a key is issued for an alias models-service cannot price: a call on it is charged nothing, so the
+    key's cap never fills (the no_price refusal covers the other spend limits, not a key's own budget)."""
+    seen: list[tuple[str, str, dict]] = []
+    secrets = tmp_path / "secrets.env"
+    argv = [*GATEWAY, "--budget", "5", "--secrets-file", str(secrets)]
+    with pytest.raises(SystemExit) as stopped:
+        gateway(monkeypatch, capsys, argv, prices=prices, seen=seen)
+    assert "price" in str(stopped.value) and "default" in str(stopped.value), stopped.value
+    assert [(m, p) for m, p, _ in seen if m == "POST"] == [] and not secrets.exists()
+
+
+def test_a_gateway_key_that_exists_is_not_rotated_by_a_second_make(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    """Fails when a second run under the same name rotates the key: the client holding it would be cut off without
+    anyone having asked for a revoke."""
+    seen: list[tuple[str, str, dict]] = []
+    argv = [*GATEWAY, "--budget", "5", "--secrets-file", str(tmp_path / "s.env")]
+    with pytest.raises(SystemExit) as stopped:
+        gateway(monkeypatch, capsys, argv, exists=True, seen=seen)
+    assert "exists" in str(stopped.value) and not any(p.endswith("/rotate") for _, p, _ in seen), seen
+
+
+def test_revoking_a_gateway_key_ends_its_secret_at_once_and_keeps_no_replacement(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Fails when the old secret keeps working for the overlap window, the replacement's value is printed or written
+    anywhere, or an unknown name reads as revoked. models-service has no revoke route; a rotation with no overlap is
+    the nearest thing, and its new secret is dropped unseen."""
+    calls, out, err = gateway(monkeypatch, capsys, ["--revoke-gateway-key", "acme-agent"])
+    assert calls == [("POST", "/v1/models/keys/outside:acme-agent/rotate", {"overlapSeconds": 0})]
+    assert "mk_" not in out + err and "outside:acme-agent: revoked" in err, err
+    with pytest.raises(SystemExit) as stopped:
+        gateway(monkeypatch, capsys, ["--revoke-gateway-key", "nobody"], unknown=True)
+    assert "404" in str(stopped.value), stopped.value

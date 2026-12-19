@@ -329,6 +329,19 @@ def test_people_invite_sends_nothing_without_send(monkeypatch: pytest.MonkeyPatc
     assert json.loads(seen[-1].content) == {"emails": ["a@bank.example"], "role": "viewer"}
 
 
+def test_risk_lines_lists_and_adds_the_acting_teams_business_lines(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    seen: list[httpx.Request] = []
+    _use(monkeypatch, "risk", _client(seen, lambda _r: _ok({"data": ["Retail lending", "Wealth advisory"]})))
+    assert main(["risk", "lines", "list"]) == 0
+    assert (seen[-1].method, seen[-1].url.path) == ("GET", "/api/platform/v1/risk/business-lines")
+    assert "Wealth advisory" in capsys.readouterr().out
+    assert main(["risk", "lines", "add", "Wealth advisory", "--json"]) == 0
+    assert (seen[-1].method, seen[-1].url.path) == ("POST", "/api/platform/v1/risk/business-lines")
+    assert json.loads(seen[-1].content) == {"name": "Wealth advisory"}
+
+
 def test_models_test_spends_nothing_without_confirm(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -400,6 +413,49 @@ def test_a_sign_in_nobody_answers_names_the_address_and_how_to_reach_the_stack(
     monkeypatch.setattr(common, "sign_in", sign_in)
     with pytest.raises(ValueError, match=r"http://127\.0\.0\.1:8710.*make"):
         common.dev_sign_in(argparse.Namespace(as_role="james", base_url=None, team=None))
+
+
+@pytest.mark.parametrize(("offset", "platform", "agents"), [(None, 8710, 8700), ("400", 9110, 9100)])
+def test_with_no_port_variables_the_cli_finds_the_stack_at_the_makefile_ports_and_offset(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, offset: str | None, platform: int, agents: int
+) -> None:
+    # Outside make nothing named the ports, so the sign-in went to an empty service map and said no stack answered
+    # while the platform service was healthy at its default port.
+    monkeypatch.chdir(ROOT)
+    monkeypatch.setenv("OPS_API_TOKENS", str(tmp_path))
+    for v in common.SERVICE_PORTS.values():
+        monkeypatch.delenv(v, raising=False)
+    monkeypatch.delenv("OPS_BASE_URL", raising=False)
+    if offset:
+        monkeypatch.setenv("OPS_PORT_OFFSET", offset)
+    else:
+        monkeypatch.delenv("OPS_PORT_OFFSET", raising=False)
+    maps: list[dict[str, str]] = []
+    later = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 3600))
+
+    def sign_in(_base: str, services: dict[str, str], email: str, _password: str) -> dict[str, Any]:
+        maps.append(services)
+        return {"token": "t", "refreshToken": "r", "expiresAt": later, "principal": {"email": email}}
+
+    monkeypatch.setattr(common, "sign_in", sign_in)
+    common.dev_sign_in(argparse.Namespace(as_role="james", base_url=None, team=None))
+    assert maps[0]["platform"] == f"http://127.0.0.1:{platform}"
+    assert maps[0]["agents"] == f"http://127.0.0.1:{agents}"
+
+
+def test_a_named_port_beats_the_default_and_a_base_url_keeps_the_stack_unguessed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(ROOT)
+    monkeypatch.setenv("OPS_API_TOKENS", str(tmp_path))
+    for v in common.SERVICE_PORTS.values():
+        monkeypatch.delenv(v, raising=False)
+    monkeypatch.delenv("OPS_PORT_OFFSET", raising=False)
+    monkeypatch.setenv("OPS_AGENTS_PORT", "8750")
+    assert common.local_services(None)["agents"] == "http://127.0.0.1:8750"
+    assert common.local_services(None)["platform"] == "http://127.0.0.1:8710"
+    # A base URL (the console's address) already reaches every service, so no ports are guessed beside it.
+    assert common.local_services("http://localhost:3016") == {"agents": "http://127.0.0.1:8750"}
 
 
 def test_ops_login_as_signs_in_afresh_so_the_profile_can_renew(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

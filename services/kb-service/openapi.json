@@ -812,6 +812,10 @@
             "title": "Owner",
             "type": "string"
           },
+          "ownerName": {
+            "title": "Ownername",
+            "type": "string"
+          },
           "pageCount": {
             "anyOf": [
               {
@@ -927,6 +931,7 @@
           "metadata",
           "acl",
           "owner",
+          "ownerName",
           "version",
           "effectiveDate",
           "reviewBy",
@@ -2369,6 +2374,10 @@
             "title": "Owner",
             "type": "string"
           },
+          "ownerName": {
+            "title": "Ownername",
+            "type": "string"
+          },
           "pageCount": {
             "anyOf": [
               {
@@ -2480,6 +2489,7 @@
           "metadata",
           "acl",
           "owner",
+          "ownerName",
           "version",
           "effectiveDate",
           "reviewBy",
@@ -3098,6 +3108,10 @@
             "title": "Owner",
             "type": "string"
           },
+          "ownerName": {
+            "title": "Ownername",
+            "type": "string"
+          },
           "pageCount": {
             "anyOf": [
               {
@@ -3237,6 +3251,7 @@
           "metadata",
           "acl",
           "owner",
+          "ownerName",
           "version",
           "effectiveDate",
           "reviewBy",
@@ -3497,6 +3512,10 @@
             "title": "Owner",
             "type": "string"
           },
+          "ownerName": {
+            "title": "Ownername",
+            "type": "string"
+          },
           "precedence": {
             "items": {
               "$ref": "#/components/schemas/PrecedenceRule"
@@ -3561,6 +3580,7 @@
           "description",
           "color",
           "owner",
+          "ownerName",
           "sources",
           "collections",
           "precedence",
@@ -3755,6 +3775,10 @@
             "title": "Owner",
             "type": "string"
           },
+          "ownerName": {
+            "title": "Ownername",
+            "type": "string"
+          },
           "precedence": {
             "items": {
               "$ref": "#/components/schemas/PrecedenceRule"
@@ -3833,6 +3857,7 @@
           "description",
           "color",
           "owner",
+          "ownerName",
           "sources",
           "collections",
           "precedence",
@@ -4341,6 +4366,10 @@
             "title": "Owner",
             "type": "string"
           },
+          "ownerName": {
+            "title": "Ownername",
+            "type": "string"
+          },
           "precedence": {
             "items": {
               "$ref": "#/components/schemas/PrecedenceRule"
@@ -4412,6 +4441,7 @@
           "description",
           "color",
           "owner",
+          "ownerName",
           "sources",
           "collections",
           "precedence",
@@ -10789,6 +10819,7 @@
         "x-ops-public": "sdk"
       },
       "post": {
+        "description": "Makes a knowledge base in the acting team. 409 when the name or the `id` is already held, and 409\n`id_retired` when the `id` belonged to a base that was deleted: a deleted base's id is never issued again, so\nthe caller makes the base under a new id.",
         "operationId": "knowledge_bases_create",
         "parameters": [
           {

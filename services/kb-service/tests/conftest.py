@@ -24,6 +24,7 @@ from ops_kb.ai import AiClients
 from ops_kb.app import create_kb_app, who
 from ops_kb.embedding import Embedder
 from ops_kb.files import FileIntake, KnowledgeFiles
+from ops_kb.people import PeopleDirectory
 from ops_kb.query_steps import QueryModel
 from ops_kb.readings import Readings
 from ops_kb.service import Who
@@ -46,6 +47,7 @@ BOTH_DATABASES = frozenset(
         "test_lookup_indexes.py",
         "test_list_routes.py",
         "test_statement_budget.py",
+        "test_table_rows_default.py",
     }
 )
 
@@ -118,6 +120,7 @@ def kb_client(
     embedder: Embedder | None = None,
     ai_clients: AiClients | None = None,
     query_model: QueryModel | None = None,
+    people: PeopleDirectory | None = None,
 ) -> httpx.AsyncClient:
     """kb-service as the dev user `email` in `tenant`; each test runs on its own tenant's rows and its own files."""
     auth = Auth.for_dev(Settings(), audience="kb", name=email.split("@", maxsplit=1)[0], email=email, tenant_id=tenant)
@@ -127,6 +130,7 @@ def kb_client(
         auth=auth,
         files=intake,
         agents=agents or StaticAgents(),
+        people=people,
         readings=readings or LocalReadings(intake),
         embedder=embedder,
         ai_clients=ai_clients,

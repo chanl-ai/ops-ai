@@ -32,14 +32,14 @@ skill the agent can load.
 ```python tab="Python" tab-group="language"
 from ops_ai import OpsAI
 
-builder = OpsAI(profile="builder")
+builder = OpsAI.from_login("builder")
 ```
 
 ```ts tab="TypeScript"
 import assert from 'node:assert/strict';
 import { OpsAI } from '@chanl-ai/ops-ai';
 
-const builder = new OpsAI({ profile: 'builder' });
+const builder = OpsAI.fromLogin('builder');
 ```
 
 ```bash tab="CLI"

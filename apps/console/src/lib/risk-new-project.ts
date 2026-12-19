@@ -8,6 +8,8 @@ export interface NewProjectValues {
   businessLine: string;
   residual: 'unrated' | 'high' | 'medium' | 'low';
   usesAi: boolean;
+  /** A teammate picked as owner, by user id; null leaves the creator as owner. */
+  owner?: { id: string; label: string } | null;
 }
 
 /**
@@ -25,6 +27,7 @@ export function newProjectBody(id: string, v: NewProjectValues): NewRiskProject 
     businessLine: v.businessLine || null,
     residual: v.residual === 'unrated' ? null : v.residual,
     usesAi: v.usesAi,
+    ...(v.owner ? { ownerUserId: v.owner.id } : {}),
   };
 }
 
@@ -32,18 +35,33 @@ export interface CreateRefusal {
   status?: number;
   code?: string;
   message: string;
-  details?: { field?: string };
+  details?: { field?: string; projectId?: string };
 }
 
-const FIELDS = ['name', 'subject', 'businessLine'] as const;
+const FIELDS = ['name', 'subject', 'businessLine', 'owner'] as const;
+// The form holds the owner as a picked person; the request sends only the user id.
+const FORM_FIELD: Record<string, string> = { ownerUserId: 'owner' };
 
 /**
  * Where a refused create is shown. The server names the field a refusal is about (a 400, and the 409s `name_taken` and
  * `subject_taken`), so the message sits under that field; any other refusal belongs to the dialog, in the server's words.
  */
-export function placeRefusal(e: CreateRefusal): { field: (typeof FIELDS)[number] | 'root'; message: string } {
-  const field = FIELDS.find((f) => f === e.details?.field);
+export function placeRefusal(e: CreateRefusal): { field: (typeof FIELDS)[number] | 'root'; message: string; projectId?: string } {
+  const named = e.details?.field;
+  const field = FIELDS.find((f) => f === (named && (FORM_FIELD[named] ?? named)));
+  // A refusal naming a saved project (already_created, subject_taken) carries its id, so the dialog links to it.
+  const saved = e.details?.projectId ? { projectId: e.details.projectId } : {};
   // The server words a 400 as "field: what to fix"; the field already says which.
-  if (field) return { field, message: e.message.replace(/^\w+: /, '') };
-  return { field: 'root', message: e.message };
+  if (field) return { field, message: e.message.replace(/^\w+: /, ''), ...saved };
+  return { field: 'root', message: e.message, ...saved };
+}
+
+/**
+ * Whether a refused create spent its id: kb-service never makes a base again under the id of a deleted one
+ * (`id_retired`), and an id another team holds stays theirs (`id_taken`), so the next press needs a new id. Any other
+ * refusal keeps the id, so pressing again repairs or returns what the first press made.
+ */
+export function idSpent(e: unknown): boolean {
+  const code = typeof e === 'object' && e !== null ? (e as CreateRefusal).code : undefined;
+  return code === 'id_retired' || code === 'id_taken';
 }

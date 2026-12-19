@@ -33,7 +33,7 @@ TEAM = "team_ops"
 
 async def _keyed_module(engine: AsyncEngine, tenant: str) -> None:
     await EgressStore(engine).add(tenant, "host", HOST, actor="test", note="", at=datetime.now(UTC))
-    m = blank(
+    m: Any = blank(
         module_id=MODULE,
         tenant_id=tenant,
         # Operations, the team the dev caller acts in: the secrets these tests write as that caller are the module's.
@@ -64,7 +64,7 @@ async def _keyed_module(engine: AsyncEngine, tenant: str) -> None:
 
 async def _call(bank: Bank, tool: str) -> Any:
     body = {"tool": tool, "input": {}, "key": "s1", "runContext": {"act": "workflow:dispute_email"}}
-    return await bank.api.client.post("/v1/calls", json=body, headers=service_headers(bank.api.tenant))
+    return await bank.api.client.post("/v1/calls", json=body, headers=service_headers(bank.api.tenant, team=TEAM))
 
 
 @pytest.fixture

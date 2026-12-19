@@ -33,6 +33,7 @@ the fake model describes each picture the same way.
 | S4 | The deck stops at 20 described pages and says the rest were not read, and why | api | 4 | 4 |
 | S5 | Maya reads the review's text from the command line | cli | 6 | 6 |
 | S6 | Maya opens the review in the console, chooses a paragraph and sees its lines lit on the page, then chooses a line and sees its paragraph selected | ui | 7-8 | 8 |
+| S7 | On a phone a PDF, a markdown file, a CSV and a picture open with their viewer on screen and no tab tapped | ui | 11 | 11 |
 
 ## Preconditions
 
@@ -57,6 +58,7 @@ Run: `make usecase-test UC=uc-956 LAYER=api`.
 | 7 | Open `/data/knowledge/documents/{id}` and choose the first paragraph | The paragraph is pressed and its lines are highlighted on page 1 |
 | 8 | Choose a highlighted line on the page | Its paragraph is the one pressed |
 | 10 | Turn to page 2 | `Page 2 of 2`, and the text shows page 2's paragraph only |
+| 11 | At 390 wide open the review, a markdown file, a CSV and a picture | Each one's viewer is on screen, inside the screen's width, with no tab tapped; the text is behind the Text tab |
 
 ## Acceptance layers
 

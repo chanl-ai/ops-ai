@@ -11,6 +11,7 @@ and the client may send the project id, so a repeat of the same create finds wha
 | kb-service refuses | nothing | its status, worded for the project |
 | kb-service does not answer (it may have acted) | nothing, once the one delete lands | 503 knowledge_unavailable |
 | the row is refused after the base was made | nothing, once the one delete lands | 409 |
+| the request is cancelled (client gone, server stopping) | nothing, once the shielded delete lands | none |
 | the process stops between base and row, or a delete fails | the base, logged with its id | a repeat repairs it |
 | the same create after it succeeded | the first project | 200 with it |
 | two creates of one id overlap | the saved project and its base | 200 with it, or 409 for another body |
@@ -22,6 +23,7 @@ No other service is called while a platform transaction is open: each store call
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal
@@ -29,7 +31,7 @@ from typing import Literal
 from pydantic import Field, ValidationError
 
 from ops_identity.client import ServiceCallError, ServiceUnreachable
-from ops_service_kit.errors import Conflict, ServiceUnavailable, ValidationFailed
+from ops_service_kit.errors import Conflict, Forbidden, ServiceUnavailable, ValidationFailed
 from ops_service_kit.http import In, Json, Out
 from ops_service_kit.ids import new_id, now_iso
 from ops_service_kit.logging import get_logger
@@ -37,14 +39,15 @@ from ops_service_kit.names import Name120
 
 from .as_person import NewBase, Person, PersonCalls
 from .risk import Level, ProjectKind, ProjectStatus
+from .risk_lines import BusinessLines, team_lines
 from .store.members import Actor
 from .store.policies import PolicyStore
 from .store.risk_projects import ProjectConflict, RiskProjectRecord, RiskProjects
+from .teams import Members
 
 log = get_logger(__name__)
 
 SubjectKind = Literal["agent", "workflow"]
-BUSINESS_LINES = "riskBusinessLines"
 
 
 class SubjectIn(In):
@@ -65,6 +68,18 @@ class RiskProjectIn(In):
     uses_ai: bool
     # None: not rated until the project is assessed.
     residual: Level | None = None
+    owner_user_id: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=64,
+        description=(
+            "Who answers for the project: a user id from GET /v1/risk/owner-options, an active member of the acting "
+            "team. It gives them no access. Left out, the caller owns it."
+        ),
+    )
+
+    def owner(self, actor: Actor) -> str:
+        return self.owner_user_id or actor.user_id
 
 
 class RiskSubjectRef(Out):
@@ -106,25 +121,28 @@ def project_out(p: RiskProjectRecord) -> RiskProject:
     )
 
 
-def _same(p: RiskProjectRecord, body: RiskProjectIn) -> bool:
+def _line_key(line: str | None) -> str | None:
+    """A business line as compared: spaces tidied and case folded, as the team's own spelling is saved for it."""
+    return " ".join(line.split()).casefold() if line is not None else None
+
+
+def _same(p: RiskProjectRecord, body: RiskProjectIn, owner: str) -> bool:
     subject = (body.subject.kind, body.subject.id) if body.subject else (None, None)
-    return (p.name, p.kind, (p.subject_kind, p.subject_id), p.business_line, p.uses_ai, p.residual) == (
-        body.name,
-        body.kind,
-        subject,
-        body.business_line,
-        body.uses_ai,
-        body.residual,
-    )
+    saved = (p.name, p.kind, (p.subject_kind, p.subject_id), _line_key(p.business_line), p.uses_ai, p.residual)
+    asked = (body.name, body.kind, subject, _line_key(body.business_line), body.uses_ai, body.residual)
+    return (saved, p.owner_user_id) == (asked, owner)
 
 
 UNREACHABLE = "The project was not created because Knowledge could not be reached. Try again in a minute."
+ID_TAKEN = "The project was not created because its id is in use. Press Create again."
 
 
 @dataclass
 class ProjectCreate:
     store: RiskProjects
     policies: PolicyStore
+    lines: BusinessLines
+    people: Members
     stored: bool
 
     async def create(
@@ -139,21 +157,31 @@ class ProjectCreate:
             )
         # Built here, not by the route: an install on sample data has no kb or agents endpoint to build it from.
         calls = calls_of()
-        await self._check_body(actor, body)
         project_id = body.id or new_id("rp")
+        # A repeat of a saved create answers with the project before the body is checked again: a business line
+        # removed since the first reply was lost must not turn it into a refusal.
         if (held := await self._held(actor, body, project_id)) is not None:
             return held
+        line, new_line = await self._check_body(actor, body)
         subject = (body.subject.kind, body.subject.id) if body.subject else None
         await self._names_free(actor, person, calls, body.name, body.subject)
+        if new_line:
+            # Added before anything is made, so a refusal (the team's limit, or the lines changing under it) leaves no
+            # project behind it. A create that fails later keeps the line: it is one the team admin chose.
+            await self.lines.add(actor, new_line)
         kb_id = f"kb_{project_id}"
         try:
-            await self._make_base(person, calls, kb_id, body.name, project_id=project_id, owner=actor.user_id)
+            await self._make_base(person, calls, kb_id, body.name, owner=body.owner(actor))
         except ServiceUnavailable:
             # It may have made the base before the connection broke: one delete, unless a create of this id saved
             # its row meanwhile and so owns the base.
             if (held := await self._held(actor, body, project_id)) is not None:
                 return held
             await self._drop(actor, person, calls, kb_id, project_id)
+            raise
+        except asyncio.CancelledError:
+            # Cancelled while Knowledge was making the base, which it may have finished.
+            await asyncio.shield(self._drop(actor, person, calls, kb_id, project_id))
             raise
         now = now_iso()
         record = RiskProjectRecord(
@@ -163,8 +191,8 @@ class ProjectCreate:
             kind=body.kind,
             subject_kind=subject[0] if subject else None,
             subject_id=subject[1] if subject else None,
-            business_line=body.business_line,
-            owner_user_id=actor.user_id,
+            business_line=line,
+            owner_user_id=body.owner(actor),
             uses_ai=body.uses_ai,
             status="scoping",
             residual=body.residual,
@@ -176,11 +204,14 @@ class ProjectCreate:
         )
         try:
             await self.store.insert(actor.tenant_id, record, actor=actor.user_id, request_id=actor.request_id)
-        except ProjectConflict:
+        except ProjectConflict as e:
             # A create of this id that saved first adopted the same base, so it answers for this one too.
             if (held := await self._held(actor, body, project_id)) is not None:
                 return held
             await self._drop(actor, person, calls, kb_id, project_id)
+            if e.held == "id":
+                # Another team's project holds the id (the key is workspace-wide): the dialog makes a new one.
+                raise Conflict(ID_TAKEN, code="id_taken") from None
             # The project that won the race now holds the name or subject, so the check names which one.
             await self._names_free(actor, person, calls, body.name, body.subject)
             raise Conflict(
@@ -188,8 +219,10 @@ class ProjectCreate:
                 code="name_taken",
                 details={"field": "name"},
             ) from None
-        except Exception:
-            await self._drop(actor, person, calls, kb_id, project_id)
+        except BaseException:
+            # Cancellation too: a client that goes away, or a server that stops the request, must not leave the base.
+            # Shielded, so the delete finishes even though the request itself was cancelled.
+            await asyncio.shield(self._drop(actor, person, calls, kb_id, project_id))
             raise
         return 201, project_out(record)
 
@@ -198,29 +231,47 @@ class ProjectCreate:
         held = await self.store.one(actor.tenant_id, actor.team_id, project_id)
         if held is None:
             return None
-        if _same(held, body):
+        if _same(held, body, body.owner(actor)):
             return 200, project_out(held)
-        raise Conflict(f"A different risk project already has the id {project_id}.", code="conflict")
+        # The first create saved and its reply was lost, then the form changed: the project exists as first sent.
+        raise Conflict(
+            f"{held.name} was already created. Open it to see what was saved.",
+            code="already_created",
+            details={"projectId": project_id},
+        )
 
-    async def _check_body(self, actor: Actor, body: RiskProjectIn) -> None:
+    async def _check_body(self, actor: Actor, body: RiskProjectIn) -> tuple[str | None, str | None]:
+        """The line to save (the team's own spelling when it has the line in any case) and, when the team does not
+        have it, the line to add before the base is made. A new line needs `team.manage`, as adding it elsewhere
+        does; it is checked here, before Knowledge makes the base."""
         wants = body.kind if body.kind in ("agent", "workflow") else None
         if wants != (body.subject.kind if body.subject else None):
             raise ValidationFailed(
                 "subject: name the agent or workflow for a project of that kind, and only for one.",
                 details={"field": "subject"},
             )
-        values = await self.policies.values(actor.tenant_id)
-        held = values.get(BUSINESS_LINES)
-        lines = held.get(actor.team_id) if isinstance(held, dict) else None
-        lines = [str(x) for x in lines] if isinstance(lines, list) else []
-        if body.business_line is not None and body.business_line not in lines:
+        # Checked before a line is added or a base made, so a refused owner leaves nothing behind. Only a picked owner
+        # is checked: with none picked the creator owns it. This is team membership, not access; the owner gets none.
+        picked = body.owner_user_id
+        if picked is not None and not await self.people.is_active_member(actor, picked):
             raise ValidationFailed(
-                "businessLine: choose one of this team's business lines."
-                if lines
-                else "businessLine: this team has no business lines yet. Ask a team admin (team.manage) to add them in "
-                "Settings, AI Risk.",
-                details={"field": "businessLine"},
+                "ownerUserId: choose someone in this team as the owner.", details={"field": "ownerUserId"}
             )
+        if body.business_line is None:
+            return None, None
+        asked = " ".join(body.business_line.split())
+        lines = team_lines(await self.policies.values(actor.tenant_id), actor.team_id)
+        known = next((line for line in lines if line.casefold() == asked.casefold()), None)
+        if known is not None:
+            return known, None
+        try:
+            await self.people.require_admin(actor, "team", "manage", in_team=True)
+        except Forbidden:
+            raise ValidationFailed(
+                "businessLine: choose one of this team's business lines. Only a team admin adds a new one.",
+                details={"field": "businessLine"},
+            ) from None
+        return asked, asked
 
     async def _names_free(
         self, actor: Actor, person: Person, calls: PersonCalls, name: str, subject: SubjectIn | None
@@ -260,31 +311,35 @@ class ProjectCreate:
             )
         return found
 
-    async def _make_base(
-        self, person: Person, calls: PersonCalls, kb_id: str, name: str, *, project_id: str, owner: str
-    ) -> None:
+    async def _make_base(self, person: Person, calls: PersonCalls, kb_id: str, name: str, *, owner: str) -> None:
         body: NewBase = {
             "id": kb_id,
             "name": f"Risk: {name}",
             "owner": owner,
-            "description": f"Documents of AI Risk project {project_id}.",
+            "description": f"Documents of the AI Risk project {name}.",
         }
         try:
             await calls.make_base(person, body)
         except ServiceUnreachable as e:
             raise ServiceUnavailable(UNREACHABLE, code="knowledge_unavailable") from e
         except ServiceCallError as e:
+            if e.code == "id_retired":
+                # The dialog answers this code with a new project id; nothing was made.
+                e.message = "The project was not created because a deleted project used this id. Press Create again."
+                raise
             if e.status == 409 and await self._own_base(person, calls, body):
                 return  # a base an earlier attempt made before it stopped: the row is saved on it
-            if e.status == 409:
+            if e.code == "id_taken":
+                # Held by a base this person cannot see (another team's): the dialog makes a new id; the name is free.
+                e.message = ID_TAKEN
+            elif e.status == 409:
                 e.message = (
                     f"A knowledge base named Risk: {name} already exists in this team. Rename it or choose another "
                     "project name."
                 )
             elif e.status == 403:
                 e.message = (
-                    "The project was not created because your role cannot add knowledge bases (knowledge.create). "
-                    "Ask a team admin."
+                    "The project was not created because your role cannot add knowledge bases. Ask a team admin."
                 )
             raise
 

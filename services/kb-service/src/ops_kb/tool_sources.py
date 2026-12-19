@@ -104,6 +104,11 @@ class SourceConfig(TypedDict, total=False):
     # Items whose fetch failed, by id: the version each failed on and the runs in a row that tried it.
     failedFetches: JsonValue
     repeats: JsonValue
+    # When the table rows default was settled on the source, made under it or moved to it, or moved off it
+    # (service.TABLE_ROWS_MOVED, TABLE_ROWS_REVERTED); a sync saves the config whole from the row it reads under its
+    # lease (`sync_tool`), as the schedule saves them under the same lease, so it keeps them.
+    tableRowsMoved: str | None
+    tableRowsReverted: str | None
 
 
 # Read with the source row's `config`; a key holding another type fails the read (`StoredShapeError`).

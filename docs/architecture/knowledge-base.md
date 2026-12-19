@@ -32,7 +32,7 @@ and this page links to it instead of repeating them. Table layout is in [data](d
 | An agent searches only its own bases, unless its "all team knowledge bases" option is on; an eval case's bases are cut to the agent's too | Built | `packages/ops_agent_kernel/src/ops_agent_kernel/kernel.py` (`_own_knowledge`), `services/agents-service/src/ops_agents/api/agent_test.py` (`_given`) |
 | A base's settings in five sections, each patched alone and checked whole; presets fill them all | Built | `schemas.py` (`RetrievalSettings` to `SourceDefaults`); `service.py` (`settings_of`, `settled`, `PRESETS`); migration `0024_base_settings.py` |
 | A pushed item's `url`, cited by search | Built | `schemas.py` (`WrittenItemIn.url`); `service.py` (`put_item`) |
-| The base's answer settings read by the kernel | Built | every search answer carries each base's `answer` section; the kernel replaces an uncited answer, or a turn that found nothing, with the first withholding base's no-answer message, unless a system call brought a result in the same turn or the person attached a file whose text the turn holds (`packages/ops_agent_kernel/src/ops_agent_kernel/kernel.py` `_base_withholds`); a passages-only base never withholds |
+| The base's answer settings read by the kernel | Built | every search answer carries each base's `answer` section; the kernel replaces an uncited answer, or a turn that found nothing, with the first withholding base's no-answer message, unless a system call brought a result in the same turn or the person attached a file whose text the turn holds (`packages/ops_agent_kernel/src/ops_agent_kernel/kernel.py` `_base_withholds`); a passages-only base never withholds; an agent's guardrails check the answer first, so a blocked topic gets the guardrail's message and the base's message only replaces an answer a guardrail let through |
 | The base's sync settings applied by syncs, the strictest of the bases a source feeds winning | Built: a changed version held for review, removed items kept and flagged, the failing alert turned off | `service.py` (`sync_rules`, `_hold`, `_apply_held`, `settle_run`); `tool_sources.py` (`_flag_removed`) |
 | Stale after a number of days read by freshness | Designed, not built yet | stored and served, but not shown in Settings until freshness reads it; freshness still follows the schedule |
 | A new source copies its base's source defaults | Built | `service.py` (`create_source`, `_base_split`) |
@@ -105,7 +105,7 @@ other four in its `settings` column (kb_0024); null reads as the defaults.
 | `answer` | `shape` (`answer_with_citations` or `chunks`), `withholdUncited`, `declineOtherSubjects`, `noAnswerMessage` | An answer with citations, withheld when uncited; a question naming a subject no cited passage mentions declined (`declineOtherSubjects`, `query_steps.py` `names_absent`; it reads English nouns, so a base in another language turns it off) | The query route: with `answer_with_citations` a chat model (the base's `queryModel`, else the environment's `kb_query_alias`) writes the answer from the passages, held to the kernel's rule (`BaseAnswer.withheld`); when no model can, the passages come back as `chunks` with `answerSkipped` (`no_query_model`, `timeout`, `model_unavailable: <code>`, `unreadable_answer`). The agents kernel, from `answers` in each search answer |
 | `sync` | `changes` (`apply` or `review`), `removedAtSource` (`remove` or `keep`), `staleAfterDays`, `notifyOnFailure` | Apply, remove, 365 days, notify | Syncs of every source the base reads; served as `automation` (`act` or `suggest`). `staleAfterDays` is served, not yet read by freshness, so Settings does not show it |
 | `access` | `mcp.enabled`, `mcp.toolName` | Off, `search_<slug>` | Nothing yet; the MCP search tool is not built, so Settings does not show either field |
-| `sourceDefaults` | How a new source splits: `strategies`, `size`, `overlap`, `childSize`; AI steps are refused here and set per source with their estimate | At headings with context headers, 400 tokens, overlap 40 | A new source created into the base copies the values that differ from the defaults; each source keeps its own copy |
+| `sourceDefaults` | How a new source splits: `strategies`, `size`, `overlap`, `childSize`; AI steps are refused here and set per source with their estimate | At headings with context headers, 400 tokens, overlap 40, plus one piece per row for each lookup table where table rows are on (off in every install until set) | A new source created into the base copies the values that differ from the defaults; each source keeps its own copy. A base that saved the steps from before table rows reads as the current default, unless a person turned Table rows off for it (a save naming exactly those steps, kept in the base's settings and not shown); while `OPS_KB_TABLE_ROWS_DEFAULT` is off every base shows the old steps |
 
 A base is searchable by its whole team; no narrower list of people is kept, and `access.members` is always
 `{"mode": "all"}`. The model, temperature, length and instructions of an answer belong to the agent, so a base does not
@@ -167,7 +167,7 @@ this commit.
 | Clean | Lines repeated across more than half a site's pages | On for web |
 | Clean | Duplicates: flag or skip | Flag: search returns only the newer copy |
 | Clean | Normalise (NFKC, invisible characters, whitespace) | Always |
-| Split | Preset: policy manual, help centre, rate table, email templates, custom | Help centre for web; headings with context headers for files |
+| Split | Preset: policy manual, help centre, rate table, email templates, custom | Help centre for web; documents (headings with context headers, and table rows) for files |
 | Split | Passage size 100 to 2,000 tokens, overlap below the size | 400 and 40 |
 | Split | Parent and child; table rows; context headers; keep as one passage | Per preset |
 | Enrich | Likely questions, 1 to 5 per passage | Off; 3 when on |
@@ -269,14 +269,14 @@ Rerank and rewrite run through models-service on the base's `queryModel` alias o
 (`bank-standard`); a step whose model cannot answer leaves the search as it would have been and says why, so a search
 never fails because a model did.
 
-Embedding settings, one model per environment:
+Embedding settings, one alias per environment (models-service resolves it to a model per account):
 
 | Setting | Default | Rule |
 |---|---|---|
 | `OPS_EMBEDDING_ALIAS` | `bank-embed` | Every unit embedded with it |
 | `OPS_EMBEDDING_WIDTH` | 1536 | Refused at start above 1,998 (`settings.py:39`, `:483-488`), the pgvector HNSW limit |
 
-models-service creates the alias at start-up when it is missing (`write_embedding_alias` in `shared_default.py`), on the shared connection with `OPS_PROVIDER_EMBEDDING_MODEL_ID`'s model, priced from the catalogue's `embeddings` section. Each refusal of the alias is kept per team on the embedder (`refused` in `embedding.py`) until a call answers; while nothing is embedded, search skips the meaning lane with `embedding_unavailable: <code>` rather than `no_vectors`, and the base's `embedding.refusal` carries the code for its Settings tab. A source's AI step and the query steps name `bank-standard`, which only development defines; both fall back to `default` on `alias_not_found` (`model_calls.py`).
+models-service creates the alias at start-up when it is missing (`write_embedding_alias` in `shared_default.py`), on the shared connection with `OPS_PROVIDER_EMBEDDING_MODEL_ID`'s model, priced from the catalogue's `embeddings` section. models-service resolves the alias per account, so the embedder keeps, per account, the model of that account's last reply (`served` in `embedding.py`, read with `model_of_account`) and never one model for the process. Each refusal of the alias is kept per account on the embedder (`refused` in `embedding.py`) until a call answers; while nothing is embedded, search skips the meaning lane with `embedding_unavailable: <code>` rather than `no_vectors`, and the base's `embedding.refusal` carries the code for its Settings tab. A source's AI step and the query steps name `bank-standard`, which only development defines; both fall back to `default` on `alias_not_found` (`model_calls.py`).
 
 Search and card settings, also per environment:
 
@@ -286,7 +286,7 @@ Search and card settings, also per environment:
 | `OPS_KB_SCORES_KEPT_DAYS` | 30 | Cached rerank scores older than this are deleted by the knowledge schedule |
 | `OPS_KB_CARD__PIECES`, `__CHARS`, `__CLAIMS`, `__MAX_TOKENS` | 12, 6000, 8, 4000 | What the card's model reads and how many claims a card keeps (`cards.py`) |
 
-A model or width change embeds every unit again and reads no file again, in the background. Vectors record the model that served them (models-service names it in each embeddings reply), so a new version of the alias on another model (Settings, Model aliases) counts as a change too; the first search or embedding pass after the move gets a reply naming the new model, and the next `kb_embed` beat embeds every unit again. Vectors stored before replies named the model are keyed by the alias name and are embedded again at the first beat (or reseed). Units a sync could not embed are picked up
+A model or width change embeds every unit again and reads no file again, in the background. Vectors record the model that served them (models-service names it in each embeddings reply), so a new version of the alias on another model (Settings, Model aliases) counts as a change too; the first search or embedding pass of an account after the move gets a reply naming the new model for that account (another account's reply changes nothing for it), and the next `kb_embed` beat embeds that account's units again. Vectors stored before replies named the model are keyed by the alias name and are embedded again at the first beat (or reseed). Units a sync could not embed are picked up
 by the `kb_embed` background process (`embed_all` in `embedding.py`).
 
 Answers are written by the kernel. While a search runs, the kernel sends a `retrieving` status

@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-13",
+  "title": "Delete waits for an agent's chat embeds",
+  "description": "An agent a chat embed still answers from cannot be deleted, and its page names those embeds. Retire them on Channels first.",
+  "tag": "fix"
+}

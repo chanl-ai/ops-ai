@@ -258,7 +258,8 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.signin_break_glass TO ops_platform_r
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.password_credentials TO ops_platform_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.password_resets TO ops_platform_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.signin_lockouts TO ops_platform_runtime;
-GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.risk_projects TO ops_platform_runtime;
+REVOKE DELETE ON dbo.risk_projects FROM ops_platform_runtime;
+GRANT SELECT, INSERT, UPDATE ON dbo.risk_projects TO ops_platform_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.signin_domains TO ops_platform_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.signin_certificates TO ops_platform_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.signin_group_rules TO ops_platform_runtime;
@@ -314,6 +315,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.document_type_versions TO ops_docume
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.document_type_samples TO ops_documents_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.document_type_tests TO ops_documents_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.document_type_examples TO ops_documents_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.documents_jobs TO ops_documents_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.extractions TO ops_documents_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.documents_outbox TO ops_documents_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.extraction_corrections TO ops_documents_runtime;
@@ -325,6 +327,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.split_segments TO ops_documents_runt
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.split_corrections TO ops_documents_runtime;
 REVOKE DELETE ON dbo.documents_template_copies FROM ops_documents_runtime;
 GRANT SELECT, INSERT, UPDATE ON dbo.documents_template_copies TO ops_documents_runtime;
+REVOKE SELECT, INSERT, UPDATE, DELETE ON dbo.documents_heartbeats FROM ops_documents_runtime;
 GRANT SELECT ON dbo.alembic_version_documents TO ops_documents_runtime;
 GO
 IF USER_ID(N'ops_documents_system') IS NULL CREATE USER ops_documents_system WITHOUT LOGIN;
@@ -335,5 +338,7 @@ GRANT SELECT ON dbo.document_type_tests TO ops_documents_system;
 GRANT SELECT ON dbo.documents_readings TO ops_documents_system;
 GRANT SELECT ON dbo.file_splits TO ops_documents_system;
 GRANT SELECT ON dbo.split_segments TO ops_documents_system;
+GRANT SELECT, UPDATE ON dbo.documents_jobs TO ops_documents_system;
+GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.documents_heartbeats TO ops_documents_system;
 GRANT IMPERSONATE ON USER::ops_documents_system TO ops_documents_runtime;
 GO

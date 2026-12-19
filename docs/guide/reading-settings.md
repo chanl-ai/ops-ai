@@ -26,16 +26,17 @@ SDKs for all of it. The samples below use the Python SDK. Routes on this page ar
 ## Steps
 
 <!-- site: steps -->
-1. **Describe the fields.** A field is text, a number, money, a date or one of a fixed list of values. A group holds
-   fields that belong together, such as the billing address. A list holds rows with columns, such as the lines of an
-   invoice. Groups and lists nest up to three levels, with at most 150 fields and 30 columns. Add a few lines of
-   instructions when the document needs a hint, such as which total to read. Every field, group and list needs a `key`
-   that you choose, such as `line_items`.
+1. **Describe the fields.** A field is text, a number, money, a date, a true-or-false value (`boolean`, read from
+   yes, no, true, false or checked) or one of a fixed list of values. A group holds fields that belong together, such
+   as the billing address. A list holds rows with columns, such as the lines of an invoice. Groups and lists nest up
+   to three levels, with at most 150 fields and 30 columns. Add a few lines of instructions when the document needs a
+   hint, such as which total to read. Every field, group and list needs a `key` that you choose, such as
+   `line_items`.
 
    ```python tab="Python"
    from ops_ai import OpsAI
 
-   ops = OpsAI()
+   ops = OpsAI.from_login()
    docs = ops.raw.documents
    fields = [
        {"key": "invoice", "type": "text", "required": True},
@@ -66,8 +67,8 @@ SDKs for all of it. The samples below use the Python SDK. Routes on this page ar
    ```
 
    If your systems already describe the document as a JSON Schema, send it as `fieldsFrom` with a `jsonSchema` key in
-   place of `fields`. An object becomes a group, an array of objects becomes a list, and `required`, `title`, `enum`
-   and `format: date` carry over. A keyword a field cannot hold, such as `oneOf` or `patternProperties`, is refused with
+   place of `fields`. An object becomes a group, an array of objects becomes a list, and `required`, `title`, `enum`,
+   `format: date` and `type: boolean` carry over. A keyword a field cannot hold, such as `oneOf` or `patternProperties`, is refused with
    its place in the schema, and nothing is saved.
 2. **Add checks.** A check compares values across the document, for example that the rows add up to the total.
    Send the checks with the type, or save them as a new version of it. Each version is kept as it was saved.
@@ -203,7 +204,7 @@ Checks do not run on a document type that reads many records from one file.
 | `rows_sum` | A column of rows does not add up to `equals` |
 | `running_balance` | A row's `balance` is not the one before it (`opening` for the first row) plus its `amount` (or `credit` less `debit`), or the last is not `closing` |
 | `format` | A value, or any cell of a column, does not match `pattern` |
-| `required_if` | `field` is empty while `when` has a value |
+| `required_if` | `field` is empty while `when` has a value; a true-or-false `when` that reads false has none, and a true-or-false `field` that reads false is filled |
 | `ordered` | A column is not in ascending order |
 
 `onFail` says what a failing check does. Put it on the check next to `kind`, as in

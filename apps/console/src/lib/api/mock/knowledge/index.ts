@@ -25,10 +25,11 @@ import { auditSink } from '../governance';
 import { bulk, id, list, notFound, respond } from '../runtime';
 import { guardTeam, inTeam } from '../teams';
 import { itemDetail } from './detail';
+import { FILE_SOURCE_PRESET, FILE_SOURCE_STEPS } from './file-source-defaults';
 import { aiApproved, aiSteps, applyMapping, chunkCountFor, DEFAULT_INGEST_MODEL, govern, listSamples, previewSplit, settingsDigest, snakeKey, validateIngest } from './ingest';
 
 /** What a new mock source splits with when the request names no ingest settings, as kb-service's file default. */
-const MOCK_INGEST: IngestSettings = { preset: 'email_templates', strategies: ['structure', 'context_headers'], size: 400, overlap: 40, childSize: 120, questionsPerSection: 3, columns: [], model: DEFAULT_INGEST_MODEL, approval: { status: 'not_needed', approvedSteps: [] } };
+const MOCK_INGEST: IngestSettings = { preset: FILE_SOURCE_PRESET, strategies: [...FILE_SOURCE_STEPS], size: 400, overlap: 40, childSize: 120, questionsPerSection: 3, columns: [], model: DEFAULT_INGEST_MODEL, approval: { status: 'not_needed', approvedSteps: [] } };
 import { createRetrieval, type IndexSnapshot } from './retrieve';
 import { defaultAnswer, defaultRetrieval, defaultSourceDefaults, defaultSync, kbs as SEED_KBS, retrievalPresets, suggestedQuestions } from './seed-kbs';
 import { buildItems, runs as SEED_RUNS, sources as SEED_SOURCES } from './seed-sources';
@@ -383,6 +384,7 @@ export function createKnowledgeMock(deps: { agentNames: (kbName: string) => stri
             id: id('kb'),
             name: input.name,
             owner: input.owner,
+            ownerName: input.owner,
             answer: defaultAnswer,
             sync: defaultSync,
             sourceDefaults: defaultSourceDefaults,
@@ -422,6 +424,7 @@ export function createKnowledgeMock(deps: { agentNames: (kbName: string) => stri
           if (rest.name && kbs.some((x) => x.id !== kid && x.name.toLowerCase() === rest.name!.toLowerCase())) throw new ApiError('A knowledge base with this name already exists.', 409);
           if (rest.metadataProfile) rest.metadataProfile = { required: Array.from(new Set(rest.metadataProfile.required.map(snakeKey).filter(Boolean))) };
           Object.assign(k, rest);
+          if (rest.owner) k.ownerName = rest.owner;
           if (retrieval) k.retrieval = { ...k.retrieval, ...retrieval };
           if (rest.metadataProfile) regovern();
           return k;
@@ -843,6 +846,7 @@ export function createKnowledgeMock(deps: { agentNames: (kbName: string) => stri
         run(() => {
           const it = itemOr404(iid);
           it.owner = owner;
+          it.ownerName = owner;
           return it;
         }),
       remove: (iid) =>
@@ -867,8 +871,10 @@ export function createKnowledgeMock(deps: { agentNames: (kbName: string) => stri
             const v = raw.trim();
             if (!v) continue;
             const key = snakeKey(k);
-            if (key === 'owner') it.owner = v;
-            else if (key === 'effective_date') {
+            if (key === 'owner') {
+              it.owner = v;
+              it.ownerName = v;
+            } else if (key === 'effective_date') {
               if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) throw new ApiError('Effective date is a date such as 2026-07-01.', 422);
               it.effectiveDate = v;
             } else it.metadata = { ...it.metadata, [key]: v };

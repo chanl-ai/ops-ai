@@ -54,6 +54,11 @@ kill_timeout = 30
   # Scanned pages are read by OCR (Tesseract is in the image) for knowledge sources, chat attachments and read_file;
   # stg-deploy's health step fails when documents-service reports OCR missing.
   OPS_KB_OCR = "auto"
+  # Off for the whole install: file sources keep the headings-only split and the schedule moves none. There is no
+  # per-team switch. Once the table eval shows row pieces score no lower, turn Table rows on for one source in its own
+  # settings. Set to true and redeploy only to make rows the default for every source and to move, on the next knowledge
+  # schedule pass, the sources still on the old steps (each once). Back to false reverts the sources it moved.
+  OPS_KB_TABLE_ROWS_DEFAULT = "false"
   # The install's shared default model, written by models-service at start-up while public sign-up is off: a small real
   # OpenAI model, so Chat answers in every account with no one's action (docs/deploy/fly-staging.md, The model). The key
   # is the Fly secret OPENAI_API_KEY, which start-up copies into the shared scope as key `openai`; models-service stops
@@ -64,13 +69,18 @@ kill_timeout = 30
   OPS_PROVIDER_MODEL_ID = "gpt-5.4-mini"
   OPS_PROVIDER_KEY_NAME = "openai"
   OPS_PROVIDER_KEY_ENV = "OPENAI_API_KEY"
-  OPS_PRICES = '{"default": {"input": "0.75", "output": "4.5"}, "assistant": {"input": "0.75", "output": "4.5"}}'
+  OPS_PRICES = '{"default": {"input": "0.75", "output": "4.5"}, "assistant": {"input": "0.75", "output": "4.5"}, "judge": {"input": "0.75", "output": "4.5"}}'
   OPS_ATTACHMENTS_OCR = "auto"
   OPS_MAIL_PROVIDER = "none"
   # The features this install turns on, separated by commas (docs/deploy/install.md, Feature flags); unset turns none on.
   # OPS_FLAGS = "mcp_gateway"
   # tools-service keeps its records under tenant "local" until it resolves tenants from tokens.
   OPS_BOOTSTRAP_TENANT_ID = "local"
+  # The model gateway (deploy/fly/model-gateway.caddy): the account that calls made with a model key on
+  # /api/models/v1/models/chat/completions and /embeddings are charged to. The proxy sets it on every call, so a caller
+  # cannot pick another account. Empty or removed, completions stay internal. Staging has one account, so this is "local";
+  # an install with customer accounts needs a key that carries its account before this is set there.
+  OPS_GATEWAY_ACCOUNT = "local"
 
 [[mounts]]
   source = "ops_ai_data"

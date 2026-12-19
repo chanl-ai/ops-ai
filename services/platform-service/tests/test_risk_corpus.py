@@ -8,6 +8,7 @@ database are real."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 from dataclasses import dataclass, field
 from typing import Any
@@ -25,13 +26,14 @@ from .test_risk_projects import (  # pyright: ignore[reportPrivateUsage]
     FakeAgents,
     FakeKnowledge,
     _body,  # pyright: ignore[reportPrivateUsage]
+    _cancel_once_made,  # pyright: ignore[reportPrivateUsage]
     _json,  # pyright: ignore[reportPrivateUsage]
     _wire,  # pyright: ignore[reportPrivateUsage]
 )
 
 CORPUS = "/v1/risk/corpus"
 PORTFOLIO_ASK = "/v1/risk/answers"
-NAME = "Team corpus"
+NAME = "Policy library"
 MARK = "Policies and references AI Risk answers from"
 QUESTION = {"question": "How long do we keep customer complaints?"}
 
@@ -43,9 +45,8 @@ def rid(n: int) -> str:
 
 @dataclass
 class Kb(FakeKnowledge):
-    """The knowledge fake with kb-service's retired ids, its readable check on the answer route and a document count."""
+    """The knowledge fake with kb-service's readable check on the answer route and a document count."""
 
-    retired: set[str] = field(default_factory=set[str])
     asked: list[list[str]] = field(default_factory=list[list[str]])
     no_view: bool = False
 
@@ -54,11 +55,6 @@ class Kb(FakeKnowledge):
         if request.method == "POST" and path.endswith("/answers"):
             self.calls.append((request.method, path))
             return self._answer(json.loads(request.content), team)
-        if request.method == "POST" and self.mode == "up" and json.loads(request.content)["id"] in self.retired:
-            self.calls.append((request.method, path))
-            return _json(409, {"code": "conflict", "message": "That id belonged to a deleted knowledge base."})
-        if request.method == "DELETE" and self.mode == "up":
-            self.retired.add(path.rsplit("/", 1)[-1])
         reply = await super().__call__(request)
         if request.method == "GET" and reply.status_code == 200:
             data = json.loads(reply.content)["data"]
@@ -139,7 +135,7 @@ async def test_each_citation_names_its_base_and_the_role_it_stands_for(rig: Rig,
     data = answered.json()["data"]
     assert [(c["kbId"], c["role"], c["label"]) for c in data["citations"]] == [
         (project["kbId"], "project", "Project documents"),
-        (corpus, "corpus", "Team corpus"),
+        (corpus, "corpus", "Policy library"),
     ]
     assert (data["read"], data["notice"], rig.kb.asked) == (
         [project["kbId"], corpus],
@@ -154,7 +150,8 @@ async def test_a_project_asked_without_a_readable_corpus_answers_from_its_own_ba
     project = await _project(signin)
     unset = (await _ask(signin, project)).json()["data"]
     assert [c["role"] for c in unset["citations"]] == ["project"]
-    assert "No team corpus yet" in unset["notice"] and "team.manage" in unset["notice"]
+    # A person reads the notice, so it names the role in words and no permission code.
+    assert "No Policy library yet" in unset["notice"] and "team.manage" not in unset["notice"]
     corpus = (await _corpus(signin, 1)).json()["data"]["kbId"]
     del rig.kb.bases[corpus]
     gone = (await _ask(signin, project)).json()["data"]
@@ -162,7 +159,11 @@ async def test_a_project_asked_without_a_readable_corpus_answers_from_its_own_ba
     assert gone["read"] == [project["kbId"]] and "could not be read" in gone["notice"]
     rig.kb.no_view = True
     refused = await _ask(signin, project)
-    assert refused.status_code == 403 and "knowledge.view" in refused.text, refused.text
+    assert (
+        refused.status_code == 403
+        and "cannot read knowledge bases" in refused.text
+        and "knowledge.view" not in refused.text
+    ), refused.text
     assert "answer" not in refused.json().get("data", {})
 
 
@@ -179,6 +180,28 @@ async def test_a_bad_question_is_refused_and_a_deleted_project_base_never_falls_
     gone = await _ask(signin, project)
     assert (gone.status_code, gone.json()["error"]["code"]) == (409, "project_base_deleted"), gone.text
     assert len(rig.kb.asked) == 1, "one ask, with the project's base first; never a second with the corpus alone"
+
+
+async def test_a_corpus_create_cancelled_while_or_after_knowledge_makes_the_base_removes_it(
+    rig: Rig, signin: SignInRig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Cancelled while Knowledge is still answering the create, which made the base.
+    rig.kb.mode = "making"
+    await _cancel_once_made(rig.kb, f"kb_{rid(1)}", _corpus(signin, 1))
+    rig.kb.mode = "up"
+    assert ("DELETE", f"/v1/knowledge-bases/kb_{rid(1)}") in rig.kb.calls
+    assert rig.kb.bases == {}
+
+    # Cancelled after the base was made, while the team's setting is written.
+    async def stuck(self: PolicyStore, *args: Any, **kwargs: Any) -> None:
+        await asyncio.Event().wait()
+
+    with monkeypatch.context() as patched:
+        patched.setattr(PolicyStore, "set", stuck)
+        await _cancel_once_made(rig.kb, f"kb_{rid(2)}", _corpus(signin, 2))
+    assert ("DELETE", f"/v1/knowledge-bases/kb_{rid(2)}") in rig.kb.calls
+    assert rig.kb.bases == {}
+    assert (await signin.public.get(CORPUS, headers=signin.admin)).json()["data"]["state"] == "none"
 
 
 async def test_a_corpus_create_that_fails_leaves_no_base(
@@ -203,10 +226,15 @@ async def test_a_corpus_create_that_fails_leaves_no_base(
     assert [p for m, p in rig.kb.calls if m == "DELETE"] == [f"/v1/knowledge-bases/kb_{rid(2)}"]
     assert rig.kb.bases == {}
     assert (await signin.public.get(CORPUS, headers=signin.admin)).json()["data"]["state"] == "none"
-    # The card keeps its request id after a 503, so the retry reuses the id of the base that failed press deleted.
+    # The card keeps its request id after a 503, but Knowledge never issues the id of a base it deleted again: the retry
+    # with that id is told so and makes nothing, and a new request id makes the base.
     retried = await _corpus(signin, 1)
-    assert (retried.status_code, retried.json()["data"]["state"]) == (201, "ready"), retried.text
-    assert list(rig.kb.bases) == [f"kb_{rid(1)}"]
+    assert (retried.status_code, retried.json()["error"]["code"]) == (409, "id_retired"), retried.text
+    assert rig.kb.bases == {}
+    assert (await signin.public.get(CORPUS, headers=signin.admin)).json()["data"]["state"] == "none"
+    fresh = await _corpus(signin, 3)
+    assert (fresh.status_code, fresh.json()["data"]["state"]) == (201, "ready"), fresh.text
+    assert list(rig.kb.bases) == [f"kb_{rid(3)}"]
 
 
 async def test_a_repeated_corpus_create_returns_the_corpus_and_a_deleted_one_is_made_again_under_a_new_id(
@@ -259,10 +287,11 @@ async def test_the_corpus_setting_has_one_writer_and_a_base_found_by_the_id_is_a
     )
     assert (direct.status_code, direct.json()["error"]["code"]) == (400, "policy_value"), direct.text
     assert "created in Settings, AI Risk" in direct.text
-    # A base of the team that sits at the derived id without the corpus marker.
+    # A base of the team that sits at the derived id without the corpus marker: the id clashes, not the name, so the
+    # card is told to press again (with a new request id), not to rename a base that is not named Policy library.
     rig.kb.bases[f"kb_{rid(7)}"] = {**rig.kb.bases["kb_vendor_notes"], "id": f"kb_{rid(7)}"}
     clash = await _corpus(signin, 7)
-    assert (clash.status_code, clash.json()["error"]["code"]) == (409, "corpus_name_taken"), clash.text
+    assert (clash.status_code, clash.json()["error"]["code"]) == (409, "id_taken"), clash.text
     assert rig.kb.bases[f"kb_{rid(7)}"]["name"] == "Vendor notes"
     for bad in ("short", "A" * 20, "0" * 21, "0" * 19 + "-"):
         refused = await signin.public.post(CORPUS, json={"requestId": bad}, headers=signin.admin)
@@ -305,7 +334,7 @@ async def test_the_portfolio_asks_the_corpus_alone_and_refuses_when_there_is_non
     assert (none.status_code, none.json()["error"]["code"]) == (409, "corpus_not_set"), none.text
     corpus = (await _corpus(signin, 1)).json()["data"]["kbId"]
     answered = (await _ask(signin)).json()["data"]
-    assert {(c["kbId"], c["role"], c["label"]) for c in answered["citations"]} == {(corpus, "corpus", "Team corpus")}
+    assert {(c["kbId"], c["role"], c["label"]) for c in answered["citations"]} == {(corpus, "corpus", "Policy library")}
     assert rig.kb.asked == [[corpus]] and project["kbId"] not in json.dumps(answered)
     del rig.kb.bases[corpus]
     gone = await _ask(signin)
@@ -313,7 +342,11 @@ async def test_the_portfolio_asks_the_corpus_alone_and_refuses_when_there_is_non
     await _corpus(signin, 2)
     rig.kb.no_view = True
     refused = await _ask(signin)
-    assert refused.status_code == 403 and "knowledge.view" in refused.text, refused.text
+    assert (
+        refused.status_code == 403
+        and "cannot read knowledge bases" in refused.text
+        and "knowledge.view" not in refused.text
+    ), refused.text
 
 
 async def test_asks_and_the_corpus_create_on_a_sample_install_are_refused_before_knowledge(

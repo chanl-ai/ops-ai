@@ -26,7 +26,7 @@ export function itemDetail(item: Item, snap?: IndexSnapshot): Omit<ItemDetail, "
   const doc = docKey ? docByKey(docKey) : undefined
   let chunks: Chunk[]
   let content: string
-  const header = `Owner: ${item.owner} · Version ${item.version} · Effective ${item.effectiveDate}${item.supersedes ? ` · Supersedes ${item.supersedes}` : ""}`
+  const header = `Owner: ${item.ownerName || item.owner} · Version ${item.version} · Effective ${item.effectiveDate}${item.supersedes ? ` · Supersedes ${item.supersedes}` : ""}`
   if (doc && snap) {
     const res = splitDocument(doc, snap.ingest, snap.parsing, {}, snap.aiAllowed)
     chunks = res.chunks.map((c) => ({
@@ -69,7 +69,7 @@ export function itemDetail(item: Item, snap?: IndexSnapshot): Omit<ItemDetail, "
   const synced = /sharepoint|confluence|github|crawl|notion/.test(item.sourceId)
   const revisions = Array.from({ length: revCount }, (_, i) => ({
     n: revCount - i,
-    author: i === 0 && !synced ? item.owner : "sync",
+    author: i === 0 && !synced ? item.ownerName || item.owner : "sync",
     date: new Date(new Date(item.modifiedAt).getTime() - i * 40 * 86400_000).toISOString(),
     sizeDelta: i === revCount - 1 ? item.sizeBytes : Math.floor((rnd() - 0.4) * 20000),
     note: i === 0 ? "Latest" : undefined,

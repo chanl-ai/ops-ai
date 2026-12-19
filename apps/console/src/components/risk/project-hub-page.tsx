@@ -30,7 +30,7 @@ import { ApiError } from '@/lib/api/contract';
 import { count } from '@/lib/format';
 import { projectLine, subjectWords } from '@/lib/risk-project-words';
 
-import { RiskAskSheet } from './risk-ask-sheet';
+import { type AskClosed, RiskAskSheet, useReopenAsk } from './risk-ask-sheet';
 import { outOf, SampleSourceBadge } from './risk-parts';
 
 const CHANNEL_WORDS = { chat: 'Chat', email: 'Email', ops_ai: 'Assistant' } as const;
@@ -53,6 +53,14 @@ const sourceColumns: ColumnDef<Source>[] = [
   { accessorKey: 'items', header: () => <div className="text-right">Items</div>, cell: ({ row }) => <div className="text-right tabular-nums">{row.original.items.toLocaleString()}</div> },
 ];
 
+/** A project whose base was deleted in Knowledge: no route makes it again yet, so the page says so and sends the
+ * person back to the Portfolio rather than to an admin who cannot help either. */
+const DOCUMENTS_GONE: AskClosed = {
+  message: 'This project’s documents were deleted in Knowledge. They cannot be restored yet, so nothing can be asked here.',
+  action: { label: 'Back to the Portfolio', href: '/risk' },
+  testId: 'risk-ask-documents-gone',
+};
+
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
 /** One project's hub: its numbers, risk by category, documents by what triggers them, activity, its assessments and the
@@ -66,6 +74,7 @@ export function RiskProjectHubPage({ projectId }: { projectId: string }) {
   const [tab, setTab] = useTabParam(TABS, kbId ? 'documents' : 'overview');
   const [asking, setAsking] = React.useState(false);
   const ask = useAskRiskProject(projectId);
+  useReopenAsk(() => setAsking(true), projectId);
   const back = { backHref: '/risk' };
   if (q.isPending) return <PageLayout icon={FolderKanban} title="Project" {...back}><PageSkeleton statCards={4} tableRows={4} showToolbar={false} /></PageLayout>;
   if (q.isError)
@@ -91,22 +100,28 @@ export function RiskProjectHubPage({ projectId }: { projectId: string }) {
   const subject = subjectWords(h.subject);
   // The base's own edit flag decides who can add documents; the team's permission stands in until the base loads.
   const canBuild = kb.data?.canEdit ?? teamCanBuild;
+  // The project's own base answers 404 only once it was deleted: the team's admin made it, and a person who may not
+  // read knowledge bases gets 403.
+  const gone = kb.isError && kb.error instanceof ApiError && kb.error.status === 404;
   return (
     <PageTabs value={tab} onValueChange={(t) => setTab(t as Tab)}>
       <RiskAskSheet
         open={asking}
         onOpenChange={setAsking}
         title={`Ask about ${h.project.name}`}
-        description="Answers from this project’s documents and the Team corpus. Nothing is saved."
+        description="Answers from this project’s documents and the Policy library. Nothing is saved."
         ask={ask}
+        memoryKey={`project:${projectId}`}
         testId="risk-ask-project-sheet"
+        closed={gone ? DOCUMENTS_GONE : undefined}
+        closes={{ project_base_deleted: DOCUMENTS_GONE }}
       />
       <PageLayout
         icon={FolderKanban}
         title={h.project.name}
         actions={
           <Button onClick={() => setAsking(true)} title="Ask about this project" data-testid="risk-ask-project">
-            <MessageCircleQuestion className="size-4" aria-hidden /> Ask
+            <MessageCircleQuestion className="size-4" aria-hidden /> Ask project
           </Button>
         }
         description={
@@ -147,12 +162,22 @@ const TAB_WORDS: Record<Tab, string> = { overview: 'Overview', documents: 'Docum
  * The project's own knowledge base, as the Knowledge page shows it: the same Documents and Sources tabs, reading the base
  * as the person, so someone who cannot read knowledge bases gets that page's refusal here too.
  */
-function ProjectBase({ tab, kb, canBuild }: { tab: Exclude<Tab, 'overview'>; kb: ReturnType<typeof useKnowledgeBase>; canBuild: boolean }) {
+export function ProjectBase({ tab, kb, canBuild }: { tab: Exclude<Tab, 'overview'>; kb: ReturnType<typeof useKnowledgeBase>; canBuild: boolean }) {
   if (kb.isPending) return <PageSkeleton statCards={0} tableRows={4} showToolbar={false} />;
-  if (kb.isError && kb.error instanceof ApiError && (kb.error.status === 403 || kb.error.status === 404))
+  if (kb.isError && kb.error instanceof ApiError && kb.error.status === 404)
+    return (
+      <EmptyState
+        icon={AlertTriangle}
+        title="This project’s documents were deleted"
+        description="They were deleted in Knowledge and cannot be restored yet. The project itself is kept."
+        action={{ label: 'Back to the Portfolio', href: '/risk' }}
+        testId="risk-kb-gone"
+      />
+    );
+  if (kb.isError && kb.error instanceof ApiError && kb.error.status === 403)
     return (
       <p className="rounded-lg border p-6 text-sm" role="alert" data-testid="risk-kb-refused">
-        {documentCore.refusal(kb.error.status, 'knowledge base')}
+        {documentCore.refusal(kb.error.status, 'project documents')}
       </p>
     );
   if (kb.isError) return <QueryError what="this project's documents" error={kb.error} onRetry={() => void kb.refetch()} retrying={kb.isFetching} testId="risk-kb-error" />;
@@ -167,10 +192,29 @@ function ProjectBase({ tab, kb, canBuild }: { tab: Exclude<Tab, 'overview'>; kb:
 
 function HubBody({ h }: { h: RiskProjectHub }) {
   const s = h.stats;
+  // A saved project has its documents and the Ask today; assessments, risks, required documents and activity are not
+  // saved yet, so their counts would read as measured zeros.
+  if (h.source === 'stored')
+    return (
+      <div className="space-y-6" data-testid="risk-hub">
+        <StatCardGrid>
+          <StatCard label="Risk level" value={s.residual ? s.residual[0].toUpperCase() + s.residual.slice(1) : 'Not rated'} icon={AlertTriangle} footer={{ text: 'Rated once an assessment is saved' }} />
+        </StatCardGrid>
+        <Card data-testid="risk-hub-later">
+          <CardHeader>
+            <CardTitle className="text-base font-medium">What works today</CardTitle>
+            <CardDescription>
+              Add the project’s documents on the Documents tab, and use Ask to question them together with the Policy library. Assessments, risks by
+              category, required documents and activity come in a later release; until then they are not tracked.
+            </CardDescription>
+          </CardHeader>
+        </Card>
+      </div>
+    );
   return (
     <div className="space-y-6" data-testid="risk-hub">
       <StatCardGrid>
-        <StatCard label="Residual risk" value={s.residual ? s.residual[0].toUpperCase() + s.residual.slice(1) : 'Not rated'} icon={AlertTriangle} footer={{ text: `${s.aboveAppetite} above appetite` }} />
+        <StatCard label="Risk level" value={s.residual ? s.residual[0].toUpperCase() + s.residual.slice(1) : 'Not rated'} icon={AlertTriangle} footer={{ text: `${s.aboveAppetite} above appetite` }} />
         <StatCard label="Risks" value={s.risks} icon={AlertTriangle} footer={{ text: `${s.internalRisks} internal, ${s.thirdPartyRisks} third-party` }} />
         <StatCard label="Documents approved" value={outOf(s.documentsApproved, s.documentsRequired)} icon={FileText} footer={{ text: `${s.documentsInReview} in review, ${s.documentsDrafting} drafting` }} />
         <StatCard label="Open questions" value={s.openQuestions} icon={MessageCircleQuestion} footer={{ text: `${s.questionsWaitingOnProject} waiting on the project` }} />

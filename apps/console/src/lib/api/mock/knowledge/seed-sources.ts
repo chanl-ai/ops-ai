@@ -1,5 +1,6 @@
 import type { ErrorClass, Item, Source, SyncRun } from "@/lib/types/knowledge"
 import type { IngestSettings, IngestStrategy, TableColumn } from "@/lib/types/knowledge-ingest"
+import { FILE_SOURCE_PRESET, FILE_SOURCE_STEPS } from "./file-source-defaults"
 import { DEFAULT_INGEST_MODEL, digestOf, docText, familyOf } from "./ingest"
 import { docByKey, FEATURED } from "./seed-documents"
 import { ago, daysAgo, inHours, inDays, seeded } from "./time"
@@ -246,7 +247,7 @@ const seedRows: Omit<Source, "kindLabel" | "aiStepsWaiting" | "waitingHosts">[] 
     scopeSummary: "9 files from Files/Lending",
     config: fileConfig(),
     parsing: { ...defaultParsing, tables: true },
-    ingest: ingest("custom", ["structure", "context_headers", "table_rows"], { columns: RATE_COLUMNS }),
+    ingest: ingest(FILE_SOURCE_PRESET, [...FILE_SOURCE_STEPS], { columns: RATE_COLUMNS }),
     rules: [],
     metadataMapping: [
       { key: "policy_area", from: "field:Filename prefix" },
@@ -462,6 +463,7 @@ function mk(
 ): Item {
   const modifiedDays = Math.floor(rnd() * 400)
   const own = owners[src.id]
+  const owner = own[i % own.length]
   const version = `v${1 + Math.floor(rnd() * 6)}.${Math.floor(rnd() * 4)}`
   const stale = modifiedDays > src.staleAfterDays
   return {
@@ -481,7 +483,9 @@ function mk(
     tags: [...src.tags],
     metadata: {},
     acl: src.permissions.mode === "workspace" ? ["workspace:*"] : src.permissions.mode === "selected" ? src.permissions.principals : [`group:${src.collection}`, "group:All staff"],
-    owner: own[i % own.length],
+    owner,
+    // These owners are team names, which the service shows as written.
+    ownerName: owner,
     version,
     effectiveDate: daysAgo(modifiedDays).slice(0, 10),
     supersedes: rnd() > 0.7 ? `${title.replace(/\s*\(20\d\d\)/, "")} (${2024 + Math.floor(rnd() * 2)})` : undefined,
@@ -694,7 +698,8 @@ export function buildItems(): Item[] {
   // Branch FAQ: 1
   {
     const src = bySrc.src_branch_faq
-    const it = mk(rnd, src, 0, "Branch FAQ", "Branch FAQ.md", "text/markdown", { metadata: { audience: "branch-staff" }, chunkCount: 58 })
+    // Typed by a person: the stored owner is the user id kb-service keeps, the name is what the service reads for it.
+    const it = mk(rnd, src, 0, "Branch FAQ", "Branch FAQ.md", "text/markdown", { metadata: { audience: "branch-staff" }, chunkCount: 58, owner: "usr_branch_lead", ownerName: "Priya Nair" })
     it.modifiedAt = daysAgo(6)
     out.push(it)
   }

@@ -27,6 +27,47 @@ const DATED = /(^|\/)\d{4}-\d{2}-\d{2}[-_.]/;
 // Topic names only: a number or sequence prefix (01-, ADR-0001-, E2-) fails; ids live in the title.
 const KEBAB = /^[a-z][a-z0-9]*(-[a-z0-9]+)*\.(md|html|pdf|png|svg|gif|yaml|mp4|webm)$/;
 
+// A sample must hand the client its credential: the SDKs read no OPS_* variable and no saved login unless the sample
+// asks (`OpsAI.from_login()`, `OpsAI.fromLogin()`), so a bare `OpsAI()` raises MissingCredential and `profile` is not an
+// option. The upgrade notes and the changelogs show the old forms on purpose. In TypeScript a custom `fetch` counts as a
+// credential, because the constructor accepts it as one.
+const SAMPLE_FILE = /^(docs\/.+\.(md|mdx|html)|examples\/.+\.(md|py|ts|mjs)|sdk\/(python|typescript)\/(README\.md|examples\/.+))$/;
+const OLD_FORMS_ON_PURPOSE = /^(docs\/sdk\/(upgrading|changelog)\.md|(.+\/)?CHANGELOG\.md)$/;
+const CREDENTIAL = /api_key|access_token|apiKey|accessToken|\bsession\b|\bfetch\b/;
+
+// A use case page quarantined as a whole (config/quarantine.json, an id with no layer) is skipped by the sample check:
+// it does not pass while it sits there, and its owner rewrites its samples when it leaves. $OPS_QUARANTINE_FILE points
+// the check at another list, for its test.
+const QUARANTINE_FILE = process.env.OPS_QUARANTINE_FILE || 'config/quarantine.json';
+const QUARANTINED = new Set(
+  existsSync(QUARANTINE_FILE)
+    ? (JSON.parse(readFileSync(QUARANTINE_FILE, 'utf8')).entries ?? []).map((e) => String(e.id)).filter((id) => !id.includes(':'))
+    : [],
+);
+const pageId = (text) => text.match(/^\|\s*Id\s*\|\s*`(uc-[a-z0-9-]+)`/m)?.[1];
+
+function staleClientSamples(text) {
+  if (QUARANTINED.has(pageId(text))) return [];
+  const found = [];
+  const lineOf = (index) => text.slice(0, index).split('\n').length;
+  for (const m of text.matchAll(/(?<!\w)(?:Async)?OpsAI\(/g)) {
+    let i = m.index + m[0].length;
+    let depth = 1;
+    while (i < text.length && depth > 0 && i - m.index < 2000) depth += { '(': 1, ')': -1 }[text[i++]] ?? 0;
+    if (depth > 0) continue; // prose that opens a parenthesis and never closes it
+    const args = text.slice(m.index + m[0].length, i - 1);
+    if (/\bprofile\b/.test(args)) found.push(`line ${lineOf(m.index)}: OpsAI(profile) no longer exists; use OpsAI.from_login(name) or OpsAI.fromLogin(name)`);
+    else if (!CREDENTIAL.test(args) && !/\.\.\.|\*\*/.test(args)) {
+      found.push(`line ${lineOf(m.index)}: OpsAI(${args.trim().slice(0, 30)}) passes no credential; pass api_key= (apiKey) or use OpsAI.from_login() (OpsAI.fromLogin())`);
+    }
+  }
+  // A comment on the constructor line that names an OPS_* variable says the SDK reads it, which it does not.
+  for (const m of text.matchAll(/OpsAI[^\n]*(?:\s#|\s\/\/)\s[^\n]*\bOPS_[A-Z_]+/g)) {
+    found.push(`line ${lineOf(m.index)}: the comment says the SDK reads an OPS_* variable; the SDKs read none, so read it in the sample and pass it`);
+  }
+  return found;
+}
+
 const named = process.argv.slice(2);
 const files = (named.length ? named : execFileSync('git', ['ls-files', '--cached'], { encoding: 'utf8' }).split('\n'))
   .filter((f) => f && !IGNORED.test(f) && !GENERATED.test(f) && existsSync(f));
@@ -41,6 +82,10 @@ for (const file of files) {
   const isMd = name.endsWith('.md');
 
   if (DATED.test(file)) fail(file, 'date in the name; name the topic and keep history in git');
+
+  if (SAMPLE_FILE.test(file) && !OLD_FORMS_ON_PURPOSE.test(file)) {
+    for (const why of staleClientSamples(readFileSync(file, 'utf8'))) fail(file, why);
+  }
 
   if (file.startsWith('docs/')) {
     const parts = file.split('/');

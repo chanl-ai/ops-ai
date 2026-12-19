@@ -18,14 +18,14 @@ import asyncio
 import hashlib
 import time
 from collections.abc import AsyncIterator, Iterator
-from dataclasses import dataclass
-from typing import Any, cast
+from dataclasses import dataclass, replace
+from typing import Any, Self, cast
 
 import httpx
 
-from ._agents import Agents, AsyncAgents, based
+from ._agents import Agent, Agents, AsyncAgent, AsyncAgents, based
 from ._chat import AsyncChat, Chat
-from ._config import Config, Session
+from ._config import Config, Session, login_config
 from ._generated.agents.operations import AsyncOperations as AsyncAgentsOps
 from ._generated.agents.operations import Operations as AgentsOps
 from ._generated.documents.operations import AsyncOperations as AsyncDocumentsOps
@@ -483,10 +483,38 @@ class AsyncKnowledge(AsyncResource):
 
 
 class OpsAI:
-    """The synchronous client. Arguments win over OPS_* environment variables, which win over the CLI's profile."""
+    """The synchronous client. It acts as the credential it is given and reads nothing else: not OPS_* variables, not
+    the saved login. Make one with `OpsAI(api_key=..., base_url=...)`, `OpsAI.from_login()` (the login `opsai login`
+    saved), `OpsAI.sign_in(email, password, base_url=...)` or, for the routes that need no credential,
+    `OpsAI.anonymous(base_url)`."""
 
-    def __init__(self, *, http: httpx.Client | None = None, **config: Any) -> None:
-        self.config = Config.resolve(**config)
+    def __init__(
+        self,
+        *,
+        api_key: str | None = None,
+        access_token: str | None = None,
+        session: Session | None = None,
+        base_url: str | None = None,
+        team: str | None = None,
+        services: dict[str, str] | None = None,
+        timeout: float | None = None,
+        max_retries: int | None = None,
+        http: httpx.Client | None = None,
+    ) -> None:
+        config = Config.explicit(
+            api_key=api_key,
+            access_token=access_token,
+            session=session,
+            base_url=base_url,
+            team=team,
+            services=services,
+            timeout=timeout,
+            max_retries=max_retries,
+        )
+        self._setup(config, http)
+
+    def _setup(self, config: Config, http: httpx.Client | None) -> None:
+        self.config = config
         self._t = Transport(self.config, http)
         self.raw = Raw(self._t)
         self.teams, self.cases = (Resource(self.raw, NOUNS[n]) for n in ("teams", "cases"))
@@ -518,31 +546,91 @@ class OpsAI:
         self.models = Models(self.raw)
 
     @classmethod
-    def sign_in(cls, email: str, password: str, **config: Any) -> OpsAI:
+    def _from_config(cls, config: Config, http: httpx.Client | None = None) -> Self:
+        client = cls.__new__(cls)
+        client._setup(config, http)
+        return client
+
+    @classmethod
+    def from_login(
+        cls,
+        profile: str | None = None,
+        *,
+        base_url: str | None = None,
+        team: str | None = None,
+        services: dict[str, str] | None = None,
+        timeout: float | None = None,
+        max_retries: int | None = None,
+        http: httpx.Client | None = None,
+    ) -> Self:
+        """A client acting as the login `opsai login` saved (`profile`, else the file's current one). A person's login
+        renews its token when it lapses and keeps the new pair in the file. Raises MissingCredential when none is
+        saved. A profile marked `"anonymous": true` holds no credential and sends only its team, for a local dev-auth
+        stack; every address it reaches must be this machine's, or MissingCredential is raised."""
+        config = login_config(
+            profile, base_url=base_url, team=team, services=services, timeout=timeout, max_retries=max_retries
+        )
+        return cls._from_config(config, http)
+
+    @classmethod
+    def anonymous(
+        cls,
+        base_url: str,
+        *,
+        services: dict[str, str] | None = None,
+        timeout: float | None = None,
+        max_retries: int | None = None,
+        http: httpx.Client | None = None,
+    ) -> Self:
+        """A client that sends no credential and no team, for the routes that need none (sign-in). A caller that
+        brings its own `http` client carries the credential there."""
+        config = Config.public(base_url, services=services, timeout=timeout, max_retries=max_retries)
+        return cls._from_config(config, http)
+
+    @classmethod
+    def sign_in(
+        cls,
+        email: str,
+        password: str,
+        *,
+        base_url: str | None = None,
+        team: str | None = None,
+        services: dict[str, str] | None = None,
+        timeout: float | None = None,
+        max_retries: int | None = None,
+        http: httpx.Client | None = None,
+    ) -> Self:
         """A client acting as a person, from their email and password. A session carries the teams the person was in
         when it was made, so sign in again after joining a team."""
-        anonymous = cls(**{**config, "access_token": "", "team": config.get("team") or ""})
-        session = anonymous.raw.platform.auth_sign_in({"email": email, "password": password})
-        anonymous.close()
-        tokens = Session(session["token"], session["refreshToken"])
-        return cls(**{**config, "access_token": session["token"], "team": config.get("team") or "", "session": tokens})
+        public = cls.anonymous(base_url or "", services=services, timeout=timeout, max_retries=max_retries, http=http)
+        try:
+            answer = public.raw.platform.auth_sign_in({"email": email, "password": password})
+        finally:
+            public.close()
+        tokens = Session(answer["token"], answer["refreshToken"])
+        config = Config.explicit(
+            access_token=answer["token"],
+            session=tokens,
+            base_url=base_url,
+            team=team,
+            services=services,
+            timeout=timeout,
+            max_retries=max_retries,
+        )
+        return cls._from_config(config, http)
 
     def upload(self, name: str, content: bytes, *, mime: str, purpose: str) -> Any:
         return self.files.upload(name, content, mime=mime, purpose=purpose, transport=self._t)
 
-    def with_team(self, team: str) -> OpsAI:
+    def agent(self, id: str) -> Agent:
+        """A handle on one agent: `agent("question")` asks it and keeps the conversation on one thread, and it has
+        `publish`, `update`, `spec` and `apply_spec` for the agent itself."""
+        return Agent(self.agents, id)
+
+    def with_team(self, team: str) -> Self:
         """The same credential and address, acting in another team."""
-        c = self.config
         # The same session and connections: a renewed token reaches both clients, and closing this one keeps them.
-        return OpsAI(
-            http=self._t.http,
-            api_key=c.api_key,
-            access_token=c.access_token,
-            base_url=c.base_url,
-            team=team,
-            services=c.services,
-            session=c.session,
-        )
+        return self._from_config(replace(self.config, team=team), self._t.http)
 
     def close(self) -> None:
         self._t.close()
@@ -557,8 +645,33 @@ class OpsAI:
 class AsyncOpsAI:
     """The asynchronous client, the same surface as `OpsAI` with every call awaited."""
 
-    def __init__(self, *, http: httpx.AsyncClient | None = None, **config: Any) -> None:
-        self.config = Config.resolve(**config)
+    def __init__(
+        self,
+        *,
+        api_key: str | None = None,
+        access_token: str | None = None,
+        session: Session | None = None,
+        base_url: str | None = None,
+        team: str | None = None,
+        services: dict[str, str] | None = None,
+        timeout: float | None = None,
+        max_retries: int | None = None,
+        http: httpx.AsyncClient | None = None,
+    ) -> None:
+        config = Config.explicit(
+            api_key=api_key,
+            access_token=access_token,
+            session=session,
+            base_url=base_url,
+            team=team,
+            services=services,
+            timeout=timeout,
+            max_retries=max_retries,
+        )
+        self._setup(config, http)
+
+    def _setup(self, config: Config, http: httpx.AsyncClient | None) -> None:
+        self.config = config
         self._t = AsyncTransport(self.config, http)
         self.raw = AsyncRaw(self._t)
         self.teams, self.cases = (AsyncResource(self.raw, NOUNS[n]) for n in ("teams", "cases"))
@@ -588,28 +701,84 @@ class AsyncOpsAI:
         self.models = AsyncModels(self.raw)
 
     @classmethod
-    async def sign_in(cls, email: str, password: str, **config: Any) -> AsyncOpsAI:
-        anonymous = cls(**config)
-        session = await anonymous.raw.platform.auth_sign_in({"email": email, "password": password})
-        await anonymous.close()
-        tokens = Session(session["token"], session["refreshToken"])
-        return cls(**{**config, "access_token": session["token"], "session": tokens})
+    def _from_config(cls, config: Config, http: httpx.AsyncClient | None = None) -> Self:
+        client = cls.__new__(cls)
+        client._setup(config, http)
+        return client
+
+    @classmethod
+    def from_login(
+        cls,
+        profile: str | None = None,
+        *,
+        base_url: str | None = None,
+        team: str | None = None,
+        services: dict[str, str] | None = None,
+        timeout: float | None = None,
+        max_retries: int | None = None,
+        http: httpx.AsyncClient | None = None,
+    ) -> Self:
+        """As `OpsAI.from_login`."""
+        config = login_config(
+            profile, base_url=base_url, team=team, services=services, timeout=timeout, max_retries=max_retries
+        )
+        return cls._from_config(config, http)
+
+    @classmethod
+    def anonymous(
+        cls,
+        base_url: str,
+        *,
+        services: dict[str, str] | None = None,
+        timeout: float | None = None,
+        max_retries: int | None = None,
+        http: httpx.AsyncClient | None = None,
+    ) -> Self:
+        """As `OpsAI.anonymous`."""
+        config = Config.public(base_url, services=services, timeout=timeout, max_retries=max_retries)
+        return cls._from_config(config, http)
+
+    @classmethod
+    async def sign_in(
+        cls,
+        email: str,
+        password: str,
+        *,
+        base_url: str | None = None,
+        team: str | None = None,
+        services: dict[str, str] | None = None,
+        timeout: float | None = None,
+        max_retries: int | None = None,
+        http: httpx.AsyncClient | None = None,
+    ) -> Self:
+        """As `OpsAI.sign_in`."""
+        public = cls.anonymous(base_url or "", services=services, timeout=timeout, max_retries=max_retries, http=http)
+        try:
+            answer = await public.raw.platform.auth_sign_in({"email": email, "password": password})
+        finally:
+            await public.close()
+        tokens = Session(answer["token"], answer["refreshToken"])
+        config = Config.explicit(
+            access_token=answer["token"],
+            session=tokens,
+            base_url=base_url,
+            team=team,
+            services=services,
+            timeout=timeout,
+            max_retries=max_retries,
+        )
+        return cls._from_config(config, http)
 
     async def upload(self, name: str, content: bytes, *, mime: str, purpose: str) -> Any:
         return await self.files.upload(name, content, mime=mime, purpose=purpose, transport=self._t)
 
-    def with_team(self, team: str) -> AsyncOpsAI:
-        c = self.config
+    def agent(self, id: str) -> AsyncAgent:
+        """As `OpsAI.agent`: `await agent("question")` keeps the conversation on one thread."""
+        return AsyncAgent(self.agents, id)
+
+    def with_team(self, team: str) -> Self:
         # The same session and connections: a renewed token reaches both clients, and closing this one keeps them.
-        return AsyncOpsAI(
-            http=self._t.http,
-            api_key=c.api_key,
-            access_token=c.access_token,
-            base_url=c.base_url,
-            team=team,
-            services=c.services,
-            session=c.session,
-        )
+        return self._from_config(replace(self.config, team=team), self._t.http)
 
     async def close(self) -> None:
         await self._t.close()

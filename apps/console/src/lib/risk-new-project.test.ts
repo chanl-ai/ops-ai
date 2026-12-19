@@ -1,11 +1,23 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { newProjectBody, placeRefusal, type NewProjectValues } from './risk-new-project.ts';
+import { idSpent, newProjectBody, placeRefusal, type NewProjectValues } from './risk-new-project.ts';
 import { refuseBusinessLine } from './risk-business-lines.ts';
 import { projectLine, subjectWords } from './risk-project-words.ts';
 
-const base: NewProjectValues = { name: '  Returns review ', kind: 'model', subject: null, businessLine: '', residual: 'unrated', usesAi: true };
+const base: NewProjectValues = { name: '  Returns review ', kind: 'model', subject: null, businessLine: '', residual: 'unrated', usesAi: true, owner: null };
+
+// The server makes the creator the owner when none is sent; a picked teammate goes by user id.
+test('a picked owner is sent by user id, and no pick leaves the creator as owner', () => {
+  assert.equal(newProjectBody('rp_a1', { ...base, owner: { id: 'usr_7', label: 'Maya Chen' } }).ownerUserId, 'usr_7');
+  // Left out rather than null, so a server that does not know the field yet still takes the create.
+  assert.equal('ownerUserId' in newProjectBody('rp_a1', base), false);
+});
+
+test('an owner the server refuses is shown at the Owner field', () => {
+  const shown = placeRefusal({ status: 400, message: 'ownerUserId: choose someone in this team as the owner.', details: { field: 'ownerUserId' } });
+  assert.deepEqual(shown, { field: 'owner', message: 'choose someone in this team as the owner.' });
+});
 
 // The route refuses a subject on a kind that is not agent or workflow, and a built-here project without one.
 test('a project built here sends the picked subject and takes its kind; every other kind sends none', () => {
@@ -49,4 +61,14 @@ test('a subject whose name could not be read is not called removed', () => {
   assert.equal(subjectWords({ name: null, removed: true }), 'Subject removed');
   assert.equal(subjectWords({ name: 'Discharge packet', removed: false }), 'Discharge packet');
   assert.equal(subjectWords(null), null);
+});
+
+// A retry under a deleted base's id is refused forever, so only that refusal makes the next press use a new id; a lost
+// reply or a timeout keeps the id so the repeat returns the project the first press saved.
+test('only a refusal for a deleted or another team’s id spends the id', () => {
+  assert.equal(idSpent({ status: 409, code: 'id_retired', message: 'x' }), true);
+  assert.equal(idSpent({ status: 409, code: 'id_taken', message: 'x' }), true);
+  assert.equal(idSpent({ status: 409, code: 'name_taken', message: 'x' }), false);
+  assert.equal(idSpent({ status: 503, code: 'knowledge_unavailable', message: 'x' }), false);
+  assert.equal(idSpent(new Error('network')), false);
 });

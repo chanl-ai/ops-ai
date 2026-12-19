@@ -453,8 +453,9 @@ export interface paths {
         post?: never;
         /**
          * Delete
-         * @description Deletes the agent. 409 `in_use` while a workflow of the team runs it, naming each in `details.usedBy`, so the
-         *     person changes or removes those first.
+         * @description Deletes the agent. 409 `in_use` while a workflow of the team runs it or an unretired chat embed answers from
+         *     it, naming each in `details.usedBy` (kind `workflow` or `embed`), so the person changes, removes or retires those
+         *     first.
          */
         delete: operations["agents_delete"];
         options?: never;
@@ -4864,6 +4865,7 @@ export interface components {
             templateId?: string | null;
             /** Toolids */
             toolIds: string[];
+            tools?: components["schemas"]["ToolUseView"];
             /** Updatedat */
             updatedAt: string;
             /** Usedin */
@@ -5043,6 +5045,7 @@ export interface components {
             /** Templateid */
             templateId?: string | null;
             toolIds?: components["schemas"]["JsonValue"];
+            tools?: components["schemas"]["JsonValue"];
             widgetPins?: components["schemas"]["JsonValue"];
             widgets?: components["schemas"]["JsonValue"];
         };
@@ -5260,6 +5263,7 @@ export interface components {
             skills?: (string | components["schemas"]["SkillRef"])[] | null;
             /** Toolids */
             toolIds?: string[] | null;
+            tools?: components["schemas"]["ToolUse"] | null;
             /**
              * Whenunsure
              * @default handoff
@@ -16631,6 +16635,34 @@ export interface components {
              * @enum {string}
              */
             type: "tool_start";
+        };
+        /**
+         * ToolUse
+         * @description How the agent uses its tools: `pinned` tools are offered on every turn and must be among `toolIds` (else
+         *     `pin_not_granted`); `discoveryCap` is its own per-turn cap on search_tools, present and load_skill, 0 to 20 (else
+         *     `discovery_cap_out_of_range`), unset for the install's; `knowledgeSearch` unset is on when it has bases.
+         */
+        ToolUse: {
+            /** Discoverycap */
+            discoveryCap?: number | null;
+            /** Knowledgesearch */
+            knowledgeSearch?: boolean | null;
+            /** Pinned */
+            pinned?: string[] | null;
+        };
+        /**
+         * ToolUseView
+         * @description How the agent uses its tools, as replied; saved as the spec's `tools`. Unset values are null.
+         */
+        ToolUseView: {
+            /** Discoverycap */
+            discoveryCap?: number | null;
+            /** Discoverycapdefault */
+            discoveryCapDefault?: number | null;
+            /** Knowledgesearch */
+            knowledgeSearch?: boolean | null;
+            /** Pinned */
+            pinned?: string[];
         };
         /** ToolUsedBy */
         ToolUsedBy: {

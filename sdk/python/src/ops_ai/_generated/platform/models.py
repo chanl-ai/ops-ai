@@ -123,6 +123,14 @@ class BusinessLine(TypedDict, closed=True):
     projects: int
 
 
+class BusinessLineIn(TypedDict, closed=True):
+    name: str
+
+
+class BusinessLinesOut(TypedDict, closed=True):
+    data: list[str]
+
+
 class CategoryMix(TypedDict, closed=True):
     high: int
     low: int
@@ -206,6 +214,11 @@ class DraftRisk(TypedDict, closed=True):
 
 class EnvelopeAuditEventOut(TypedDict, closed=True):
     data: AuditEventOut
+    success: Literal[True]
+
+
+class EnvelopeBusinessLinesOut(TypedDict, closed=True):
+    data: BusinessLinesOut
     success: Literal[True]
 
 
@@ -519,6 +532,7 @@ class PermissionVersionOut(TypedDict, closed=True):
 
 class PersonName(TypedDict, closed=True):
     email: str
+    id: str
     name: str
 
 
@@ -924,6 +938,18 @@ class SubjectIn(TypedDict, closed=True):
     kind: Literal["agent", "workflow"]
 
 
+class SubjectOption(TypedDict, closed=True):
+    disabled: NotRequired[str | None]
+    hint: str
+    id: str
+    label: str
+
+
+class SubjectOptions(TypedDict, closed=True):
+    data: list[SubjectOption]
+    nextCursor: str | None
+
+
 class TeamDeleteCheckOut(TypedDict, closed=True):
     canDelete: bool
     daysLeft: int | None
@@ -1231,6 +1257,11 @@ class EnvelopeStepUpOut(TypedDict, closed=True):
     success: Literal[True]
 
 
+class EnvelopeSubjectOptions(TypedDict, closed=True):
+    data: SubjectOptions
+    success: Literal[True]
+
+
 class EnvelopeTeamDeleteCheckOut(TypedDict, closed=True):
     data: TeamDeleteCheckOut
     success: Literal[True]
@@ -1469,6 +1500,7 @@ class RiskProjectIn(TypedDict, closed=True):
     id: NotRequired[str | None]
     kind: NotRequired[Literal["agent", "workflow", "outside_system", "vendor_feature", "model"] | None]
     name: str
+    ownerUserId: NotRequired[str | None]
     residual: NotRequired[Literal["high", "medium", "low"] | None]
     subject: NotRequired[SubjectIn | None]
     usesAi: bool

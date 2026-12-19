@@ -149,6 +149,65 @@ await withUiStack(
       const recovered = await rows.first().waitFor({ timeout: 30_000 }).then(() => true, () => false);
       check('a list that cannot load says so on a button that tries again, and it loads', failed && recovered, { failed, recovered });
 
+      // Loading: until the person's teams are read the shell draws a frame in the page's place. On a chat page that frame is as
+      // tall as the chat page that replaces it, or the screen jumps when the page arrives. The teams read is held in the
+      // browser, as the slow reply above is, so the frame stays up while its height is read; then the hold is released and the
+      // loaded chat layout's height is read at the same viewport. The frame is the chat's own, or the table page skeleton's
+      // wrapper when a chat route is given that one; neither on screen is a failure, never a skipped cell.
+      const TEAMS = (u) => u.pathname.endsWith('/v1/teams');
+      const FRAME = '[data-testid="chat-loading"], [data-testid="page-skeleton"]';
+      const cells = [];
+      for (const [width, height] of [[1440, 1000], [390, 844]]) {
+        await page.setViewportSize({ width, height });
+        for (const route of ['/chat', `/chat/${tid}`]) {
+          let release;
+          const held = new Promise((r) => (release = r));
+          let holds = 0;
+          const hold = async (r) => {
+            holds += 1;
+            await held;
+            await r.continue().catch(() => undefined);
+          };
+          await page.route(TEAMS, hold);
+          // Never rejects: a teams read that does not come leaves `holds` at 0, which fails the check below with the cell named.
+          const asked = page.waitForRequest((r) => TEAMS(new URL(r.url())), { timeout: 60_000 }).then(() => true, () => false);
+          await page.goto(`${consoleUrl}${route}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+          await asked;
+          const frame = page.locator(FRAME).first();
+          const drawn = await frame.waitFor({ timeout: 30_000 }).then(() => true, () => false);
+          const waiting = drawn ? await frame.evaluate((el) => ({ kind: el.dataset.testid, height: (el.dataset.testid === 'page-skeleton' ? el.parentElement : el).getBoundingClientRect().height })) : null;
+          release();
+          // The chat layout is read once its height has held for half a second. The page re-draws as its flags and lists arrive,
+          // and an element read in between was already replaced: a detached element reports 0, which the first run saw.
+          const loaded = await page
+            .waitForFunction(
+              () => {
+                const h = document.querySelector('[data-middle-column]')?.parentElement?.getBoundingClientRect().height ?? 0;
+                const seen = window.__layoutSeen;
+                if (!h || !seen || seen.h !== h) {
+                  window.__layoutSeen = { h, at: performance.now() };
+                  return false;
+                }
+                return performance.now() - seen.at >= 500 ? h : false;
+              },
+              undefined,
+              { timeout: 60_000, polling: 'raf' },
+            )
+            .then((handle) => handle.jsonValue(), () => null);
+          await page.unroute(TEAMS, hold);
+          const cell = { route: route === '/chat' ? '/chat' : '/chat/<thread>', width, holds, frame: waiting?.kind ?? 'none', loading: waiting?.height ?? null, loaded };
+          console.log(`  loading frame ${cell.route} at ${width}: ${cell.frame} ${cell.loading === null ? 'not drawn' : `${Math.round(cell.loading)}px`}, loaded chat layout ${loaded === null ? 'not drawn' : `${Math.round(loaded)}px`}, teams reads held ${holds}`);
+          cells.push(cell);
+        }
+      }
+      await page.setViewportSize({ width: 1440, height: 1000 });
+      const jumps = cells.filter((c) => c.holds < 1 || c.loading === null || c.loaded === null || Math.abs(c.loading - c.loaded) > 2);
+      check(
+        'while a chat page loads, the frame the console draws is as tall as the chat page that replaces it, on a new chat and an open one, at 1440 and 390 wide',
+        cells.length === 4 && jumps.length === 0,
+        cells.map((c) => `${c.route} at ${c.width}: ${c.frame} ${c.loading === null ? 'not drawn' : `${Math.round(c.loading)}px`} against ${c.loaded === null ? 'not drawn' : `${Math.round(c.loaded)}px`} (held ${c.holds})`).join('; '),
+      );
+
       check('no page errors', errors.length === 0, errors);
     } finally {
       await browser.close();

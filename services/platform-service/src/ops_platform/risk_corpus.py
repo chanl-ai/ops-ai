@@ -1,4 +1,4 @@
-"""The team corpus: one knowledge base per team that AI Risk answers from beside each project's own documents.
+"""The Policy library (the corpus in code): one knowledge base per team that AI Risk reads beside each project.
 
 A team admin creates it once in Settings, AI Risk. The base is made as the person (so kb-service applies their cells,
 `knowledge.create`) and the setting `riskCorpusKbId` then points the team at it. Nobody points the setting at a base
@@ -25,6 +25,7 @@ a new one. No other service is called while a platform transaction is open.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -45,16 +46,16 @@ from .teams import Members
 log = get_logger(__name__)
 
 CORPUS_KEY = "riskCorpusKbId"
-CORPUS_NAME = "Team corpus"
+CORPUS_NAME = "Policy library"
 # What the create writes as the base's description; a base is the team's corpus only when it carries both.
 CORPUS_MARKER = "Policies and references AI Risk answers from"
 
 CorpusState = Literal["none", "ready", "missing"]
 
-NO_VIEW = "Your role cannot read knowledge bases (knowledge.view). Ask a team admin."
+NO_VIEW = "Your role cannot read knowledge bases. Ask a team admin."
 KNOWLEDGE_UNREACHABLE = "Knowledge could not be reached. Try again in a minute."
 SAMPLE_CORPUS = (
-    "The team corpus works on saved data only. Ask whoever runs your install to switch AI Risk to saved data."
+    "The Policy library works on saved data only. Ask whoever runs your install to switch AI Risk to saved data."
 )
 
 
@@ -151,18 +152,23 @@ class TeamCorpus:
             ) from e
         except ServiceCallError as e:
             if e.status == 403:
-                e.message = (
-                    "The corpus was not created because your role cannot add knowledge bases (knowledge.create). "
-                    "Ask a team admin."
-                )
+                e.message = "The corpus was not created because your role cannot add knowledge bases. Ask a team admin."
+                raise
+            if e.code == "id_retired":
+                # The card answers this code with a new request id; nothing was made.
+                e.message = "The Policy library was not created because a deleted one used this id. Press Create again."
                 raise
             if e.status != 409:
                 raise
-            return await self._refused(actor, person, calls, derived, expected=held)
+            return await self._refused(actor, person, calls, derived, expected=held, code=e.code)
+        except asyncio.CancelledError:
+            # Cancelled while Knowledge was making the base, which it may have finished.
+            await asyncio.shield(self._drop(actor, person, calls, derived))
+            raise
         return await self._point(actor, person, calls, derived, expected=held)
 
     async def _refused(
-        self, actor: Actor, person: Person, calls: PersonCalls, derived: str, *, expected: str | None
+        self, actor: Actor, person: Person, calls: PersonCalls, derived: str, *, expected: str | None, code: str | None
     ) -> tuple[int, RiskCorpus]:
         """kb-service refused the name or the id: a base of this create left by an interrupted attempt is repaired, a
         corpus another admin set meanwhile is returned, and anything else holding the name stays as it is."""
@@ -173,8 +179,14 @@ class TeamCorpus:
             shown = await self._shown(person, calls, now)
             if shown.state == "ready":
                 return 200, shown
+        if code == "id_taken":
+            # A base this person cannot see holds the id; the name is free, so the card makes a new request id.
+            raise Conflict(
+                "The Policy library was not created because its id is in use. Press Create again.", code="id_taken"
+            )
         raise Conflict(
-            "The corpus was not created because a knowledge base named Team corpus already exists in this team. "
+            "The Policy library was not created because a knowledge base named Policy library already exists in this "
+            "team. "
             "Delete or rename that base in Knowledge, then try again.",
             code="corpus_name_taken",
         )
@@ -199,8 +211,9 @@ class TeamCorpus:
             if winner != kb_id:
                 await self._drop(actor, person, calls, kb_id)
             return 200, (_unset() if winner is None else await self._shown(person, calls, winner))
-        except Exception:
-            await self._drop(actor, person, calls, kb_id)
+        except BaseException:
+            # Cancellation too, shielded so the delete finishes: a stopped request must not leave the base.
+            await asyncio.shield(self._drop(actor, person, calls, kb_id))
             raise
         # A base made a moment ago holds no document.
         return 201, _ready(kb_id, 0)

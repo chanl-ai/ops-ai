@@ -24,7 +24,7 @@ team and Priya, the team's admin, is signed in.
 ```python tab="Python" tab-group="language"
 from ops_ai import OpsAI
 
-priya = OpsAI(profile="priya")
+priya = OpsAI.from_login("priya")
 KINDS = ["agent", "skill", "workflow", "guardrail", "case_type", "task_type"]
 REF = "plugin:opsai.starters:doc-coauthoring"
 ```
@@ -33,7 +33,7 @@ REF = "plugin:opsai.starters:doc-coauthoring"
 import assert from 'node:assert/strict';
 import { OpsAI } from '@chanl-ai/ops-ai';
 
-const priya = new OpsAI({ profile: 'priya' });
+const priya = OpsAI.fromLogin('priya');
 const KINDS = ['agent', 'skill', 'workflow', 'guardrail', 'case_type', 'task_type'];
 const REF = 'plugin:opsai.starters:doc-coauthoring';
 ```

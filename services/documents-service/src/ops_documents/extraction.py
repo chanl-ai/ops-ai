@@ -39,22 +39,24 @@ from ops_documents.errors import (
     StateError,
 )
 from ops_documents.files import Files, Who
+from ops_documents.job_runner import Busy, JobRunner, busy, worker_name
 from ops_documents.models import reading_words
 from ops_documents.pending import Pending
 from ops_documents.readings import (
     MARKDOWN_PAGES,
     PAST_LIMIT,
-    READING_PROCESS,
     SYNC_BYTES,
     SYNC_PAGES,
+    WORKER_LOST,
     Readings,
     ocr_of,
 )
 from ops_documents.store import ExtractionRow, ExtractionsStore
 from ops_documents.store.document_types import SINGLE
 from ops_documents.store.extractions import CorrectedEvent, NewExample, RevisionChangedError, file_read
-from ops_extract import boxes, classify, page_images, prompt, result, rules, shapes, templates
-from ops_extract.checks import CLEAN_RULES, DEFAULT_FLOOR, in_quote, threshold
+from ops_documents.store.jobs import EXTRACTION, Held, holding, jobs_for
+from ops_extract import boxes, classify, forms_map, page_images, prompt, result, rules, shapes, templates
+from ops_extract.checks import CLEAN_RULES, DEFAULT_FLOOR, Place, in_quote, threshold
 from ops_extract.floor import FloorUnreadError, PlatformFloor
 from ops_extract.layout import layout_of, page_text
 from ops_extract.pages import Pages
@@ -71,8 +73,9 @@ from ops_service_kit.model_calls import CUT_OFF, DECLINED, EMPTY, ENDINGS, FILTE
 from ops_service_kit.model_calls import Usage as CallUsage
 from ops_service_kit.narrow import Malformed, a_list, an_object, entries, json_object, required
 from ops_service_kit.settings import Settings
-from ops_store import background, isolation
+from ops_store import isolation
 from ops_store.documents import stored
+from ops_store.jobs import DONE, FAILED, Job, LeaseLost
 from ops_store.listing import ListPage
 
 log = get_logger("ops_documents.extraction")
@@ -201,6 +204,8 @@ IMAGES_REFUSED = "Page images are not allowed in this team, so an accurate read 
 # How a read was made: from a layout template's zones or by the model.
 PATH_TEMPLATE = "template"
 PATH_MODEL = "model"
+# Every field filled from the values typed into a fillable form: no model was asked.
+PATH_FORM = "form"
 
 # Reported when a person corrects a field (documents-service owns extraction.* events).
 CORRECTED_EVENT = "extraction.corrected"
@@ -519,6 +524,10 @@ class CheckRejected(Exception):
 # Settled answers a retry with the same key reads instead of running again: the same read gives the same failure, and a
 # file cannot grow the page a read named.
 FINAL_ERRORS = ("schema_error", "check_rejected", "page_out_of_range", *sorted(ENDINGS))
+# A background read is run at most this often under one Idempotency-Key; asked again after that, its failure stands.
+MAX_TRIES = 5
+TOO_MANY_TRIES_CODE = "too_many_tries"
+TOO_MANY_TRIES = f"stopped after {MAX_TRIES} tries"
 
 
 class UnfitReply(Exception):
@@ -841,11 +850,27 @@ class Extractor:
     second_opinion: bool = True
     clock: Callable[[], datetime] = lambda: datetime.now(UTC)
     _pending: Pending = field(default_factory=Pending)
+    # The process's job loop, the readings' own when there are readings, so one set of slots serves both.
+    runner: JobRunner | None = None
 
     def __post_init__(self) -> None:
         # The readings transcribe pages with this extractor's model client, so one key pays for every model call.
         if self.readings is not None and self.readings.models is None:
             self.readings.models = self.models
+        if self.runner is None:
+            self.runner = (
+                self.readings.jobs
+                if self.readings is not None
+                else JobRunner(jobs_for(self.store.engine, worker_name()))
+            )
+        self.runner.register(EXTRACTION, self._job)
+
+    @property
+    def jobs(self) -> JobRunner:
+        if self.readings is not None:
+            return self.readings.jobs
+        assert self.runner is not None
+        return self.runner
 
     async def ask(
         self,
@@ -954,6 +979,15 @@ class Extractor:
                 and held.status == "failed"
                 and held.error_code not in FINAL_ERRORS
             )
+            # A read run in the background is tried at most MAX_TRIES times however often it is asked for: its job
+            # counts the tries, and once they are used the failure is the answer, with that reason saved.
+            if again and held.error_code != TOO_MANY_TRIES_CODE and await self.store.tries_used(held) >= MAX_TRIES:
+                await self.store.finish(
+                    held.id, status="failed", at=self.clock(), error_code=TOO_MANY_TRIES_CODE, error=TOO_MANY_TRIES
+                )
+                held, again = await self._row(who.tenant_id, held.id), False
+            elif again and held.error_code == TOO_MANY_TRIES_CODE:
+                again = False
             if again:
                 held = await self.store.requeue(held.id)
         if held.id != extraction_id and not again:
@@ -1106,7 +1140,15 @@ class Extractor:
         if row is None or row.team != who.team:
             return None
         await self.files.readable(who, row.file_id)
-        return row
+        return await self._carried(row)
+
+    async def _carried(self, row: ExtractionRow) -> ExtractionRow:
+        """An extraction still waiting whose job failed (its worker was lost too often) ends failed with the job's
+        reason, as a reading does (`Readings._carried`), so the person and the workflow step waiting on it see why."""
+        if row.status not in ("queued", "running") or (why := await self.store.job_failed(row)) is None:
+            return row
+        await self.store.finish(row.id, status="failed", at=self.clock(), error_code=WORKER_LOST, error=why)
+        return await self._row(row.tenant_id, row.id)
 
     async def _shown(self, row: ExtractionRow) -> Json:
         """The extraction's answer with its corrections; the caller has been through `_held`."""
@@ -1380,34 +1422,39 @@ class Extractor:
         }
 
     async def resume(self) -> int:
-        """Starts every queued or running extraction again, after a restart; the number started."""
+        """After a start: every queued or running extraction has a job (one queued by an older build gets one), and
+        this process claims what is due; the number unfinished."""
         pending = await self.store.pending()
         for row in pending:
-            await self._later(row)
+            with isolation.scope(row.tenant_id, row.team):
+                await self.store.queue_job(row)
+        await self.jobs.pump()
         return len(pending)
 
     async def drain(self) -> None:
-        """Waits until no extraction is running in this process (tests and shutdown)."""
-        await self._pending.none()
+        """Waits until no extraction (or reading) runs in this process (tests and shutdown)."""
+        if self.readings is not None:
+            await self.readings.drain()
+        else:
+            await self.jobs.drain()
 
     async def _later(self, row: ExtractionRow) -> None:
-        # Counted before the start, as the task may finish first; uncounted when it never starts, or drain would wait
-        # on it forever.
-        self._pending.add()
-        try:
-            await background.start(self._background(row), key=READING_PROCESS)
-        except BaseException:
-            self._pending.done()
-            raise
+        """Queues the extraction's job, run by whichever process claims it; this one claims now if a slot is free."""
+        await self.store.queue_job(row)
+        await self.jobs.pump()
 
-    async def _background(self, row: ExtractionRow) -> None:
-        """The read as the extraction's own tenant and team: a restart picks reads up with no request behind them. It
-        runs on the supervisor, which counts each finished read and shows a failure on /health/background."""
-        try:
-            with isolation.scope(row.tenant_id, row.team):
-                await self._read(row)
-        finally:
-            self._pending.done()
+    async def _job(self, job: Job) -> None:
+        """One claimed extraction, as its own tenant and team: a restart picks reads up with no request behind them.
+        A failure is the extraction's answer and ends the job failed; an extraction that ended or went ends its job."""
+        with isolation.scope(job.tenant_id, job.team):
+            row = await self.store.get(job.key)
+            if row is not None and row.status in ("queued", "running"):
+                # Every write of the read is fenced on the job: a worker that lost it saves nothing (LeaseLost).
+                with holding(Held(self.jobs.jobs, job)):
+                    await self._read(row)
+                row = await self.store.get(job.key)
+            ended = row is not None and row.status not in ("failed", "queued", "running")
+            await self.jobs.jobs.finish(job, DONE if ended else FAILED, None if ended else "the extraction failed")
 
     async def _read(self, row: ExtractionRow) -> None:
         try:
@@ -1415,9 +1462,11 @@ class Extractor:
             file = await self.files.readable(who, row.file_id)
             pages = await self._pages(who, file, row.request)
             _within_file(row.request, pages)
-            await self._run(row, file, pages)
+            await self._run(row, file, pages, as_job=True)
         except ReadingError as e:
             await self._unreadable(row, e)
+        except (Busy, LeaseLost):
+            raise  # the runner makes the job wait, or drops a job another worker holds
         except Exception as e:
             log.warning("extraction failed", extra={"extraction": row.id, "error": str(e)})
             code, words = _failure_of(e)
@@ -1441,7 +1490,8 @@ class Extractor:
     async def _pages(self, who: Who, file: FileInfo, request: Json) -> Pages:
         """The text the model reads, from the file's reading: titles, headings and each table cell on lines of their
         own, and each OCR'd word's confidence."""
-        return page_text(layout_of(await self._reading(who, file, request)))
+        reading = await self._reading(who, file, request)
+        return replace(page_text(layout_of(reading)), forms=tuple(reading.form_fields))
 
     async def _reading(self, who: Who, file: FileInfo, request: Json) -> Reading:
         settings = ocr_of(request.get("ocr"))
@@ -1450,7 +1500,7 @@ class Extractor:
         data = await self.files.read(who, file)
         return await asyncio.to_thread(read, data, filename=file.name, mime_type=file.mime, settings=settings)
 
-    async def _run(self, row: ExtractionRow, file: FileInfo, pages: Pages) -> ExtractionRow:
+    async def _run(self, row: ExtractionRow, file: FileInfo, pages: Pages, *, as_job: bool = False) -> ExtractionRow:
         tenant, eid = row.tenant_id, row.id
         # Gate: the row marked running and committed before anything is asked, so a read cut off part-way shows it
         # ran. Each settle below saves the answer and reads it back in one transaction, after the last outside call.
@@ -1468,10 +1518,19 @@ class Extractor:
         tier = await self._tier(who, _asked(request))
         tier["pages"] = markdown.readers(pages.texts, pages.ocr, vision=False)
         pictures = self._pictures(row, file, pages.layout, accurate=tier["used"] == ACCURATE)
+        # Values typed into a fillable form are in no page's text, so the fields they fill are never asked of a model.
+        filled: Json = {}
+        if read != "propose" and not many and fields and pages.forms:
+            filled = forms_map.mapped(fields, [*pages.forms], file_id=row.file_id)
+            if len(filled) == len(fields):
+                return await self._by_form(row, fields, filled, pages, pictures, tier=tier, limited=limited)
         layouts = entries(request.get("templates"))
         miss: Json | None = None
+        # A template reads the fields the form left empty from the printed page; the form's typed values stay as read.
         if layouts and not many and pages.layout is not None and pages.texts:
-            read, miss = await self._by_template(row, layouts, pages, pictures, tier=tier, limited=limited)
+            read, miss = await self._by_template(
+                row, layouts, pages, pictures, tier=tier, limited=limited, filled=filled
+            )
             if read is not None:
                 return read
         if self.models is None:
@@ -1508,14 +1567,14 @@ class Extractor:
             try:
                 proposal = await self._propose(row, pages, usage)
             except ModelCallError as e:
-                return await self._refused(row, e, usage)
+                return await self._refused(row, e, usage, as_job=as_job)
             except UnfitReply as e:
                 return await self._fail(row, "schema_error", e.said, {"details": e.errors}, usage=usage)
             fields = [FIELD(f) for f in entries(proposal["fields"])]
             if not fields:
                 out: Json = {
                     "fileId": row.file_id, "proposal": proposal, "fields": {}, "needsReview": [], **limited,
-                    "readingTier": tier,
+                    "readingTier": tier, **_ocr_warnings(tier),
                 }  # fmt: skip
                 _recorded(out, usage)
                 tokens = (usage.input_tokens, usage.output_tokens)
@@ -1524,22 +1583,24 @@ class Extractor:
                         eid, status="done", outcome="ok", result=out, at=self.clock(), tokens=tokens
                     )
                     return await self._row(tenant, eid)
-        schema = prompt.schema_for(fields, many=many)
+        # Only the fields the form left empty are asked, so a value typed into the form is never read again from text.
+        asking = [f for f in fields if f["key"] not in filled]
+        schema = prompt.schema_for(asking, many=many)
         user = prompt.user_prompt(
-            fields, pages.texts, many=many, examples=await self._examples(row, fields), instructions=told(row)
+            asking, pages.texts, many=many, examples=await self._examples(row, asking), instructions=told(row)
         )
         try:
             # The first reader reads the Markdown alone; the pages go to the second reader and the judge.
             shown: list[page_images.PageImage] = []
             system = prompt.SYSTEM + markdown.READER_NOTE
-            answer = await self._asks(row, system, user, schema, many=many, usage=usage, shown=shown)
+            answer = await self._asks(row, system, user, schema, many=many, usage=usage, shown=shown, as_job=as_job)
             # With no platform-service configured the catalogue's default applies; a configured one that cannot be
             # read fails the extraction (FloorUnreadError), so a failed read never lowers the bar.
             reads: dict[str, Json] = {}
             took: set[str] = set()
             if not many and self.second_opinion:
                 answer, reads, took = await self._second_opinion(
-                    row, file, fields, an_object(answer, "the answer"), pages, pictures=pictures, usage=usage
+                    row, file, asking, an_object(answer, "the answer"), pages, pictures=pictures, usage=usage
                 )
             floor = await self.floors.floor(tenant, row.team) if self.floors is not None else DEFAULT_FLOOR
         except FloorUnreadError as e:
@@ -1548,12 +1609,12 @@ class Extractor:
             return await self._fail(row, "schema_error", e.said, {"details": e.errors}, usage=usage)
         except NoAnswer as e:
             return await self._unfinished(
-                row, e, fields, pages, many=many, usage=usage, tier=tier, limited=limited, who=who
+                row, e, fields, pages, many=many, usage=usage, tier=tier, limited=limited, who=who, filled=filled
             )
         except ModelCallError as e:
-            return await self._refused(row, e, usage)
+            return await self._refused(row, e, usage, as_job=as_job)
         outcome, out = result.scored(
-            fields,
+            asking,
             answer,
             pages.texts,
             pages.ocr,
@@ -1563,6 +1624,8 @@ class Extractor:
             floor=floor,
             word_confidence=pages.confidence,
         )
+        if filled:
+            forms_map.merged(fields, out, filled)
         if not many:
             try:
                 outcome, out = await self._ruled(row, out, pages, usage, floor, pictures=pictures, took=took)
@@ -1573,6 +1636,7 @@ class Extractor:
             out = boxes.with_boxes(out, pages.layout)
         out["path"] = PATH_MODEL
         out["readingTier"] = tier
+        out |= _ocr_warnings(tier)
         if reads:
             # A cell keeps its reads only when they disagreed (F7); the type was for the judge's prompt.
             out["reads"] = {
@@ -1594,10 +1658,11 @@ class Extractor:
 
     async def _asks(
         self, row: ExtractionRow, system: str, user: str, schema: Json, *, many: bool, usage: Usage,
-        shown: list[page_images.PageImage],
+        shown: list[page_images.PageImage], as_job: bool = False,
     ) -> JsonValue:  # fmt: skip
         """The first reader's answer, in the shape asked for. One owner of every ask after the first: a reply that did
-        not fit gets one re-ask in all, and a reply that ended early (cut off, empty) is asked again as often as the
+        not fit gets one re-ask in all (when only list rows were wrong it names just those rows, and the rows that were
+        right are kept), and a reply that ended early (cut off, empty) is asked again as often as the
         team's extractRetries allows, with room for a longer reply when it was cut off. A declined or filtered reply is
         not asked again. Once any reply has ended early, a later failure of any kind ends the read (NoAnswer) instead of
         being raised, so the engine never runs the step again on top of these asks: one run makes at most 2 + retries
@@ -1607,6 +1672,8 @@ class Extractor:
         retries, after, spent, asks = 0, DEFAULT_AFTER, 0, 0
         question, step, limit = user, second_read.FIRST, None
         reasked = False
+        held: JsonValue = None  # the first answer that did not fit, and the rows of it the repair ask is about
+        bad: dict[Place, list[int]] | None = None
         while True:
             asks += 1
             # `max_tokens` goes only on the ask after a cut-off reply, so a model client without it still reads.
@@ -1621,6 +1688,10 @@ class Extractor:
                     # again about in it, so it counts as a reply that held no answer.
                     raise ModelCallError("the model's reply held no answer", code=EMPTY)
             except ModelCallError as e:
+                if as_job and busy(e) is not None:
+                    # A busy model fails nothing, even after a reply ended early: raised as it is, _refused makes the
+                    # job wait the time asked and read again, where NoAnswer would end the read for a person to type.
+                    raise
                 if first is None:
                     if e.code not in ENDINGS:
                         raise
@@ -1634,6 +1705,9 @@ class Extractor:
                     limit = None if many else self._retry_limit()
                     continue
                 raise NoAnswer(first, e, asks, after) from e
+            if reasked and bad:
+                # The repair ask held only the bad rows: the first answer's good rows and fields stay.
+                answer = prompt.repaired(held, answer, bad)
             if errors := prompt.schema_errors(answer, schema):
                 if reasked:
                     # The alias and the reply's start, so a reader sees which model sent what instead of the fields;
@@ -1641,8 +1715,10 @@ class Extractor:
                     reply = mask(usage.reply) if usage.reply is not None else None
                     sent = [f"The model alias {usage.alias} replied: {reply}"] if reply is not None else []
                     raise UnfitReply([*errors, *sent], "The answer did not match the fields asked for.")
-                reasked = True
-                question, step = prompt.reask(user, errors), REASK_STEP
+                reasked, held = True, answer
+                # Only a one-record read repairs rows alone; a read of several records asks for the whole list again.
+                bad = None if many else prompt.bad_rows(answer, schema)
+                question, step = prompt.reask(user, errors, held, bad), REASK_STEP
                 continue
             return answer
 
@@ -1663,13 +1739,13 @@ class Extractor:
 
     async def _unfinished(
         self, row: ExtractionRow, e: NoAnswer, fields: list[FieldDefinition], pages: Pages, *, many: bool,
-        usage: Usage, tier: Json, limited: Json, who: Who,
+        usage: Usage, tier: Json, limited: Json, who: Who, filled: Json,
     ) -> ExtractionRow:  # fmt: skip
         """A read no model reply answered. Failed with the first ending's code when the team chose fail, and always for
         a read of several records, which has no record to draw. Otherwise it is done with outcome review: every field
-        empty and each required one flagged, so a person types them in the review that already exists. It saves no
-        tokens (a read that holds nothing would pull the test estimate down) and no `extraction.read` event (the file
-        must not take a read of nulls as its data)."""
+        the form did not fill empty and each required one flagged, so a person types them in the review that already
+        exists. It saves no tokens (a read that holds nothing would pull the test estimate down) and no
+        `extraction.read` event (the file must not take a read of nulls as its data)."""
         if many or e.after == "fail":
             return await self._refused(row, e.first, usage)
         request = row.request
@@ -1681,11 +1757,13 @@ class Extractor:
             fields, {}, pages.texts, pages.ocr, file_id=row.file_id, many=False, review_below=review_below(request),
             floor=floor,
         )  # fmt: skip
+        # What the form filled stays on the read, so a person types only the fields the model could not answer.
+        forms_map.merged(fields, out, filled)
         result.marked(out, set(), {})
         said = e.last.refusal if e.last.code == DECLINED else None
         out["reason"] = {
             "code": INCOMPLETE,
-            "message": _unfinished_words(e),
+            "message": _unfinished_words(e, markdown.ocr_pages(tier.get("pages"))),
             "cause": e.last.code or "model_unavailable",
             "tries": e.tries,
             # The model's own words for a declined reply, masked unless the team turned masking off; the same words
@@ -1693,6 +1771,7 @@ class Extractor:
             "details": [mask(said) if await self.masks(who) else said] if said else None,
         }
         out["readingTier"] = tier
+        out |= _ocr_warnings(tier)
         _recorded(out, usage)
         out |= limited
         async with isolation.request_transaction():
@@ -1769,6 +1848,41 @@ class Extractor:
         answer, took = second_read.settled(fields, first, said, reads)
         return answer, reads, took
 
+    async def _by_form(
+        self, row: ExtractionRow, fields: list[FieldDefinition], filled: Json, pages: Pages, pictures: Pictures | None,
+        *, tier: Json, limited: Json,
+    ) -> ExtractionRow:  # fmt: skip
+        """The read of a fillable form whose typed values fill every field, with no model call. Its checks run as for
+        any read: a field a check fails is asked again alone, which is the only call the read can make."""
+        try:
+            floor = await self.floors.floor(row.tenant_id, row.team) if self.floors is not None else DEFAULT_FLOOR
+        except FloorUnreadError as err:
+            return await self._fail(row, "floor_unread", str(err))
+        _, out = result.scored(
+            [], {}, pages.texts, pages.ocr, file_id=row.file_id, many=False, review_below=review_below(row.request),
+            floor=floor,
+        )  # fmt: skip
+        forms_map.merged(fields, out, filled)
+        usage = Usage()
+        try:
+            _, out = await self._ruled(row, out, pages, usage, floor, pictures=pictures)
+        except CheckRejected as e:
+            return await self._fail(row, "check_rejected", str(e), {"details": [e.check]}, usage=usage)
+        outcome = result.marked(out, set(), {})
+        if pages.layout is not None:
+            out = boxes.with_boxes(out, pages.layout)
+        out["path"] = PATH_FORM
+        out["readingTier"] = tier
+        out |= limited
+        _recorded(out, usage)
+        if usage.input_tokens or usage.output_tokens:
+            # A field a check sent back to the model spent tokens; kept out of the columns the test estimate averages,
+            # which price a whole model read.
+            out["rereadTokens"] = {"input": usage.input_tokens, "output": usage.output_tokens}
+        async with isolation.request_transaction():
+            await self.store.finish(row.id, status="done", outcome=outcome, result=out, at=self.clock())
+            return await self._row(row.tenant_id, row.id)
+
     async def _by_template(
         self,
         row: ExtractionRow,
@@ -1778,12 +1892,15 @@ class Extractor:
         *,
         tier: Json,
         limited: Json,
+        filled: Json,
     ) -> tuple[ExtractionRow | None, Json | None]:
         """The read from the first template the file matches, with no model call, or None and the best miss.
         A matched template whose required zone reads nothing is a miss too (likely the wrong form), so the model reads
-        the file rather than a part being saved; a zone that reads an invalid value is re-read alone."""
+        the file rather than a part being saved; a zone that reads an invalid value is re-read alone. The zones read
+        only the fields the form did not fill; a value typed into the form is kept as it is."""
         assert pages.layout is not None
-        fields = fields_of(row.request)
+        every = fields_of(row.request)
+        fields = [f for f in every if f["key"] not in filled]
         floor = await self.floors.floor(row.tenant_id, row.team) if self.floors is not None else DEFAULT_FLOOR
         best: templates.Miss | None = None
         for held in layouts:
@@ -1813,6 +1930,8 @@ class Extractor:
             if empty:
                 best = templates.Miss(found.template_id, 1.0, [f"zone {k} read nothing" for k in empty])
                 continue
+            if filled:
+                forms_map.merged(every, out, filled)
             usage = Usage()
             try:
                 outcome, out = await self._ruled(row, out, pages, usage, floor, pictures=pictures)
@@ -1820,6 +1939,7 @@ class Extractor:
                 return await self._fail(row, "check_rejected", str(e), {"details": [e.check]}, usage=usage), None
             out = boxes.with_boxes(out, pages.layout) | {"path": PATH_TEMPLATE, "templateId": found.template_id}
             out["readingTier"] = tier
+            out |= _ocr_warnings(tier)
             out |= limited
             _recorded(out, usage)
             if usage.input_tokens or usage.output_tokens:
@@ -2053,7 +2173,14 @@ class Extractor:
             kept.append(named | {"type": kind})
         return {"name": str(raw.get("name") or ""), "fields": [*kept]}
 
-    async def _refused(self, row: ExtractionRow, e: ModelCallError, usage: Usage | None = None) -> ExtractionRow:
+    async def _refused(
+        self, row: ExtractionRow, e: ModelCallError, usage: Usage | None = None, *, as_job: bool = False
+    ) -> ExtractionRow:
+        if as_job and (wait := busy(e)) is not None:
+            # A busy model failed nothing: the extraction is queued again and its job waits as a reading's does. A
+            # read inside its request has no job to wait, so it fails with model_rate_limited as before.
+            await self.store.requeue(row.id)
+            raise wait from e
         # An answer the table has no words for says only that the model failed; its own text names the upstream.
         code, message = REFUSALS.get(e.code or "", ("model_unavailable", "The model could not answer. Try again."))
         log.info("extraction refused", extra={"extraction": row.id, "code": e.code, "detail": str(e)})
@@ -2089,8 +2216,16 @@ def _page_lost(ended: str) -> tuple[str, str]:
     return REFUSALS.get(ended, ("model_unavailable", "The model could not answer. Try again."))
 
 
-def _unfinished_words(e: NoAnswer) -> str:
-    """What a person reads on a read that no reply answered, by how its first ask ended."""
+def _ocr_warnings(tier: Json) -> Json:
+    """The result's `warnings`: one sentence per page OCR read, left out when no page was. Taken from the tier's page
+    list: `_markdown` clears the OCR set of the pages it returns."""
+    said = markdown.ocr_warnings(tier.get("pages"))
+    return {"warnings": [*said]} if said else {}
+
+
+def _unfinished_words(e: NoAnswer, ocr: list[int]) -> str:
+    """What a person reads on a read that no reply answered, by how its first ask ended, and the pages OCR read, whose
+    text may be why the model could not answer."""
     ask = {
         DECLINED: "The model declined to read this file.",
         FILTERED: "The provider's content filter stopped the model's reply.",
@@ -2098,7 +2233,9 @@ def _unfinished_words(e: NoAnswer) -> str:
     if ask is None:
         again = ", even after trying again" if e.tries > 1 else ""
         ask = f"The model did not finish reading this file{again}."
-    return f"{ask} Type the required fields yourself."
+    named = ", ".join(str(n) for n in ocr)
+    where = f" Page {named} was read by OCR." if len(ocr) == 1 else f" Pages {named} were read by OCR." if ocr else ""
+    return f"{ask}{where} Type the required fields yourself."
 
 
 def _failure_of(cause: BaseException) -> tuple[str, str]:
@@ -2136,8 +2273,10 @@ def _limited(pages: Pages, request: Json) -> tuple[Pages, Json]:
     texts = {n: pages.texts[n] for n in keep}
     confidence = {n: c for n, c in pages.confidence.items() if n in texts}
     layout = pages.layout if wanted is None or pages.layout is None else _layout_within(pages.layout, wanted)
+    # A form field on a page the read may not send never fills a field: a segment's read would take its neighbour's.
+    forms = tuple(f for f in pages.forms if f.page in texts)
     limited = replace(
-        pages, texts=texts, ocr={n for n in pages.ocr if n in texts}, confidence=confidence, layout=layout
+        pages, texts=texts, ocr={n for n in pages.ocr if n in texts}, confidence=confidence, layout=layout, forms=forms
     )
     return limited, answer
 

@@ -97,6 +97,37 @@ await withUiStack(
       const reason = (await second.getByText('Reason: The customer confirmed the payee by phone').count()) === 1;
       check('a rejected hold keeps its reason on the card and the agent says the wire continues', told && reason, { told, reason, decisions });
 
+      // Step 7: the agent asks Maya a question. The card opens with nothing named as missing; a required field is named
+      // only once she has left it empty. The button's hint says what is missing until then.
+      const QUESTION = {
+        question: 'Which branch will the cardholder visit to sign?',
+        fields: [
+          { key: 'branch', label: 'Branch', type: 'text', required: true },
+          { key: 'day', label: 'Day', type: 'select', options: ['Thursday', 'Friday'], required: true },
+        ],
+      };
+      await send(`call ask_person ${JSON.stringify(QUESTION)}`);
+      const questionCard = page.locator('section').filter({ hasText: QUESTION.question }).last();
+      const branch = questionCard.getByLabel('Branch', { exact: true });
+      const hint = questionCard.getByText('Fill in the required fields to continue.');
+      const named = () => questionCard.getByText(/ is required\.$/).allInnerTexts();
+      const cardShown = await hint.waitFor({ timeout: 60_000 }).then(() => true, () => false);
+      const atOpen = cardShown ? await named() : ['the question card did not draw'];
+      // The ask_person tool takes no prefilled values, so the field is typed in and cleared. fill() leaves the cursor in
+      // the field, and the hint draws in the same pass as an error would, so waiting for it makes the absence check fair.
+      await branch.fill('Main Street');
+      await branch.fill('');
+      await hint.waitFor({ timeout: 15_000 }).catch(() => undefined);
+      const beforeLeaving = await named();
+      check('the question opens with no field named as missing, and none is named while the cursor is still in a cleared field', cardShown && atOpen.length === 0 && beforeLeaving.length === 0, { cardShown, atOpen, beforeLeaving });
+      await page.keyboard.press('Tab');
+      const textNamed = await questionCard.getByText('Branch is required.').waitFor({ timeout: 10_000 }).then(() => true, () => false);
+      check('leaving a required text field empty names it', textNamed, await named());
+      await questionCard.getByRole('combobox').click();
+      await page.keyboard.press('Escape');
+      const choiceNamed = await questionCard.getByText('Day is required.').waitFor({ timeout: 10_000 }).then(() => true, () => false);
+      check('closing a required choice without picking one names it', choiceNamed, await named());
+
       check('no page errors', errors.length === 0, errors);
     } finally {
       await browser.close();

@@ -519,7 +519,8 @@ export const platformOperations = {
     "path": "/v1/people-names",
     "pathParams": [],
     "query": [
-      "emails"
+      "emails",
+      "ids"
     ],
     "stream": false
   },
@@ -595,6 +596,15 @@ export const platformOperations = {
     "query": [],
     "stream": false
   },
+  "risk_add_business_line": {
+    "body": "json",
+    "headers": [],
+    "method": "POST",
+    "path": "/v1/risk/business-lines",
+    "pathParams": [],
+    "query": [],
+    "stream": false
+  },
   "risk_ask_portfolio": {
     "body": "json",
     "headers": [],
@@ -626,6 +636,15 @@ export const platformOperations = {
     "query": [],
     "stream": false
   },
+  "risk_business_lines": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/risk/business-lines",
+    "pathParams": [],
+    "query": [],
+    "stream": false
+  },
   "risk_corpus": {
     "body": null,
     "headers": [],
@@ -653,6 +672,20 @@ export const platformOperations = {
     "query": [],
     "stream": false
   },
+  "risk_owner_options": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/risk/owner-options",
+    "pathParams": [],
+    "query": [
+      "search",
+      "cursor",
+      "limit",
+      "ids"
+    ],
+    "stream": false
+  },
   "risk_portfolio": {
     "body": null,
     "headers": [],
@@ -671,6 +704,20 @@ export const platformOperations = {
       "project_id"
     ],
     "query": [],
+    "stream": false
+  },
+  "risk_subject_options": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/risk/subject-options",
+    "pathParams": [],
+    "query": [
+      "search",
+      "cursor",
+      "limit",
+      "ids"
+    ],
     "stream": false
   },
   "roles_create": {

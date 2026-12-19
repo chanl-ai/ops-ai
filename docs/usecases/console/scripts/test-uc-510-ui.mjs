@@ -3,7 +3,8 @@
 // 2 Coming next lists the roadmap; 3 after opening, a reload shows no dot; 4 with this browser's storage refusing the
 // seen list, the popover still opens, the dot comes back on reload and nothing throws; 5 What's new is a round button in
 // the bottom-right corner, not in the sidebar, and its popover names the version the console was built from (a release
-// tag, or main and a short commit); 6 at 375 px the popover fits the screen. Step 8 (an entry behind a release switch
+// tag, or the branch and a short commit, or the short commit alone on a detached checkout, which is what a pull request
+// run builds from: lib/version.ts); 6 at 375 px the popover fits the screen. Step 8 (an entry behind a release switch
 // that is off is not listed) went with the console's last switches: a shipped feature has no switch.
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -111,7 +112,7 @@ await withUiStack(
         const corner = !!box && !!bell && box.y + box.height <= 80 && Math.abs(box.y - bell.y) < 4 && box.x < bell.x;
         check(
           '5 a button in the header beside notifications opens What’s new with the version it was built from',
-          corner && inSidebar === 0 && /^(v\d{4}-\d{2}-\d{2}\.\d+|main · [0-9a-f]{7,8})$/.test(version),
+          corner && inSidebar === 0 && /^(v\d[\w.-]*|.+ · [0-9a-f]{7,8}|[0-9a-f]{7,8})$/.test(version),
           { box, bell, inSidebar, version },
         );
       });

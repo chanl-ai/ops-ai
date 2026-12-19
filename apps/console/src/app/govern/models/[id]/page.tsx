@@ -14,6 +14,7 @@ import { OverrideRateChart, PassRateChart } from '@/components/model-risk/monito
 import { PageLayout } from '@/components/page-layout';
 import { toastBulk } from '@/components/shared/bulk';
 import { FieldRow } from '@/components/shared/field-row';
+import { FlagGate } from '@/components/shared/flag-gate';
 import { TextCell } from '@/components/shared/table-cells';
 import { DisabledReason } from '@/components/shared/disabled-reason';
 import { QueryError } from '@/components/shared/query-states';
@@ -31,6 +32,7 @@ import { useCanBuild } from '@/hooks/me-queries';
 import { useLookups } from '@/hooks/queries';
 import { useAddCondition, useChangeTier, useModelEntry, useRequestValidation, useSetConditionStatus, useSetNextReview } from '@/hooks/model-risk-queries';
 import { dateOnly, pct, relativeTime, shortDate, shortId } from '@/lib/format';
+import { SAMPLE_SETTINGS } from '@/lib/settings-tree';
 import type { ModelCondition, ModelEntryDetail } from '@/lib/types/model-risk';
 
 const OUTCOME_LABEL = { approved: 'Approved', approved_with_conditions: 'Approved with conditions', rejected: 'Rejected' } as const;
@@ -50,7 +52,16 @@ function Section({ title, description, icon: Icon, action, children, testId }: {
   );
 }
 
-export default function ModelEntryPage() {
+// A model's page reads the same mock as the inventory, so it exists only while sample data is on.
+export default function ModelEntryPageRoute() {
+  return (
+    <FlagGate flag={SAMPLE_SETTINGS}>
+      <ModelEntryPage />
+    </FlagGate>
+  );
+}
+
+function ModelEntryPage() {
   const { id } = useParams<{ id: string }>();
   const query = useModelEntry(id);
   if (query.isPending) return <RecordSkeleton />;

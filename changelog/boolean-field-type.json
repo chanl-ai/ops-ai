@@ -1,0 +1,1 @@
+{"date": "2026-12-15", "title": "Document types read true-or-false fields", "description": "A field can now be True or false, read from words such as yes, no or checked. A false answer counts as filled in.", "tag": "new"}

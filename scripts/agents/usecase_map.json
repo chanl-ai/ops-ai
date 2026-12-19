@@ -928,7 +928,8 @@
     "packages/ops_pii/**"
    ],
    "usecases": [
-    "uc-265"
+    "uc-265",
+    "uc-agents-6"
    ]
   },
   {

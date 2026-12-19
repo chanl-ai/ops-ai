@@ -10,7 +10,7 @@
  */
 import type { operations as AgentsOps } from './generated/agents.js';
 import { agentsOperations } from './generated/agents-operations.js';
-import { RunFailed } from './errors.js';
+import { MissingCredential, RunFailed } from './errors.js';
 import type { operations as DocumentsOps } from './generated/documents.js';
 import { documentsOperations } from './generated/documents-operations.js';
 import type { operations as FilesOps } from './generated/files.js';
@@ -22,7 +22,7 @@ import { platformOperations } from './generated/platform-operations.js';
 import type { operations as ToolsOps } from './generated/tools.js';
 import { toolsOperations } from './generated/tools-operations.js';
 import { type CallArgs, type Config, eachPage, type Operation, pageItems, result, type Service, Transport } from './transport.js';
-import { Agents, based } from './agents.js';
+import { type AgentHandle, agentHandle, Agents, based } from './agents.js';
 import { Chat } from './chat.js';
 import { savedOptions } from './profile.js';
 import { Templates } from './templates.js';
@@ -354,6 +354,27 @@ export class Knowledge extends Resource {
   }
 }
 
+const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
+
+/** A profile marked `anonymous` carries no credential, which only a dev-auth stack accepts: any other server would take
+ * the team header at its word. Every address the profile reaches must therefore be this machine's. */
+function requireLocal(profile: string, addresses: string[]): void {
+  for (const address of addresses) {
+    if (!address) continue;
+    let host = '';
+    try {
+      host = new URL(address).hostname;
+    } catch {
+      // An address that does not parse is not local.
+    }
+    if (!LOCAL_HOSTS.has(host)) {
+      throw new MissingCredential(
+        `Profile ${profile} is anonymous, which only a local dev stack accepts, and ${address} is not local: run \`opsai login\` for a deployed install.`,
+      );
+    }
+  }
+}
+
 export class OpsAI {
   readonly config: Config;
   readonly raw: Raw;
@@ -385,27 +406,19 @@ export class OpsAI {
   readonly usage: Usage;
   readonly me: Me;
 
-  /** Options win over OPS_BASE_URL, OPS_API_KEY and OPS_TEAM, which win over the saved sign-in `opsai login` keeps (`profile` names another). */
-  constructor(options: Partial<Config> & { profile?: string } = {}) {
-    // Node's environment when there is one; a browser has none.
-    const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
-    const { profile, ...given } = options;
-    const saved = savedOptions(profile);
-    // A caller who names its own credential is not given the saved person's.
-    if (given.accessToken !== undefined || given.session) {
-      delete saved.accessToken;
-      delete saved.session;
+  /**
+   * The client's settings come from `options` alone: a credential (`apiKey`, `accessToken`, `session`, or a `fetch` that
+   * carries one, as the console's does) and the `baseUrl`. Nothing is read from OPS_* variables or the saved login;
+   * `OpsAI.fromLogin()` reads the login `opsai login` saved.
+   */
+  constructor(options: Partial<Config> = {}) {
+    if (!(options.apiKey || options.accessToken || options.session || options.fetch)) {
+      throw new MissingCredential(
+        'No credential: pass apiKey (or accessToken), or use OpsAI.fromLogin() for the login that `opsai login` saved. OPS_* variables are not read.',
+      );
     }
-    const baseUrl = given.baseUrl ?? env.OPS_BASE_URL ?? saved.baseUrl;
-    if (!baseUrl) throw new TypeError('No Ops AI address: pass baseUrl, set OPS_BASE_URL or save a sign-in with opsai');
-    this.config = {
-      ...saved,
-      ...given,
-      baseUrl,
-      apiKey: given.apiKey ?? env.OPS_API_KEY ?? saved.apiKey,
-      team: given.team ?? env.OPS_TEAM ?? saved.team,
-      services: { ...saved.services, ...given.services },
-    };
+    if (!options.baseUrl) throw new TypeError("No Ops AI address: pass baseUrl, as in baseUrl: 'https://ops.example.com'");
+    this.config = { ...options, baseUrl: options.baseUrl, services: { ...options.services } };
     const t = new Transport(this.config);
     this.raw = new Raw(t);
     this.teams = new Resource(t, NOUNS.teams);
@@ -436,10 +449,47 @@ export class OpsAI {
     this.workflows = new Workflows(this.raw, this.runs);
   }
 
+  /** The client for the login `opsai login` saved under `profile` (else the file's current one): its address, team and
+   * credential, renewed and written back when the person's session lapses. `options` adds or overrides the address, team
+   * and the rest; no credential comes from them. A profile marked `anonymous: true` holds no credential and sends only its
+   * team, for a local dev-auth stack; every address it reaches must be this machine's. Node only; a browser has no login file. */
+  static fromLogin(profile?: string, options: Omit<Partial<Config>, 'apiKey' | 'accessToken' | 'session'> = {}): OpsAI {
+    const { anonymous, found: exists, ...saved } = savedOptions(profile);
+    if (!(saved.apiKey || saved.accessToken || anonymous)) {
+      // A profile that exists but holds no key or token (an address and team only) is a different fix from a missing one.
+      const named = profile ? `profile ${profile}` : 'the current profile';
+      const found = exists
+        ? `${named} holds no API key or token. Run \`opsai login\`, or on a local dev stack add "anonymous": true to it`
+        : `No saved login for ${named}: run \`opsai login\``;
+      throw new MissingCredential(`${found}, or pass apiKey to new OpsAI().`);
+    }
+    const given = Object.fromEntries(Object.entries(options).filter(([, value]) => value !== undefined)) as typeof options;
+    const services = { ...saved.services, ...given.services };
+    if (anonymous) {
+      requireLocal(profile ?? 'the current profile', [given.baseUrl ?? saved.baseUrl ?? '', ...Object.values(services)]);
+      // A fetch is what says the caller carries identity itself; here there is none, only the team header.
+      return new OpsAI({ ...saved, ...given, services, fetch: given.fetch ?? ((input, init) => globalThis.fetch(input, init)) });
+    }
+    return new OpsAI({ ...saved, ...given, services });
+  }
+
+  /** A client that sends no credential and no team, for the routes that need none (sign-in). A caller that brings its own
+   * `fetch` carries the credential there. */
+  static anonymous(baseUrl: string, options: Omit<Partial<Config>, 'baseUrl' | 'apiKey' | 'accessToken' | 'session' | 'team'> = {}): OpsAI {
+    // A fetch is what says the caller carries identity itself, so the constructor lets the client be made without a key.
+    return new OpsAI({ ...options, baseUrl, fetch: options.fetch ?? ((input, init) => globalThis.fetch(input, init)) });
+  }
+
+  /** The agent as a handle: `await ops.agent(id)('question')` asks it and every later question goes to the same thread. */
+  agent(id: string): AgentHandle {
+    return agentHandle(this.agents, id);
+  }
+
   /** A client acting as a person. A session carries the teams the person was in when it was made. */
   static async signIn(email: string, password: string, options: Partial<Config> = {}): Promise<OpsAI> {
-    const session = await new OpsAI(options).raw.platform.auth_sign_in({ body: { email, password } });
-    return new OpsAI({ ...options, accessToken: session.token, session: { accessToken: session.token, refreshToken: session.refreshToken } });
+    const { apiKey: _key, accessToken: _token, session: _session, team, ...open } = options;
+    const answer = await OpsAI.anonymous(open.baseUrl ?? '', open).raw.platform.auth_sign_in({ body: { email, password } });
+    return new OpsAI({ ...open, team, accessToken: answer.token, session: { accessToken: answer.token, refreshToken: answer.refreshToken } });
   }
 
   /** The same credential and address, acting in another team; a signed-in session is shared, so a renewal reaches both. */

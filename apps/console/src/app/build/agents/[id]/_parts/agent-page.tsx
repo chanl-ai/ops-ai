@@ -18,6 +18,7 @@ import {
   changedSections,
   draftOf,
   followLimits,
+  followPins,
   GuardrailsSection,
   AgentJobField,
   InstructionsSection,
@@ -44,6 +45,7 @@ import { useSendMessage } from '@/hooks/chat-queries';
 import { useAddReference } from '@/hooks/references-queries';
 import type { BriefBandsHandle } from '@/components/agents/brief-bands';
 import { keptEdits, keptEditsByGroup } from '@/lib/kept-edits';
+import { type ToolUseProblems, toolUseProblems } from '@/lib/tool-use';
 import { LeaveGuard } from '@/components/shared/leave-guard';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import type { AgentBrief, PromptMode } from '@/lib/types/domain';
@@ -96,7 +98,8 @@ import {
 } from '@/hooks/queries';
 import { useCanSetDefaultAgent, useDefaultAgent } from '@/hooks/chat-queries';
 import { useCanBuild } from '@/hooks/me-queries';
-import { useWidgetScriptUrl } from '@/hooks/widget-deployment-queries';
+import { useWidgetDeployments, useWidgetScriptUrl } from '@/hooks/widget-deployment-queries';
+import { deleteBlockers, workflowsRunning } from '@/lib/agent-use';
 import { relativeTime } from '@/lib/format';
 import { useTeamsNamed } from '@/hooks/use-team';
 import { teamLabel } from '@/components/shared/team-name';
@@ -157,6 +160,8 @@ export function AgentPageRoot() {
   return <AgentSettingsPage key={query.data.id} agent={query.data} />;
 }
 
+const NO_TOOL_PROBLEMS: ToolUseProblems = { pins: {} };
+
 const DRAFTABLE: Partial<Record<Tab, { part: PartName; label: string }>> = {
   tools: { part: 'tools', label: 'Tools' },
   knowledge: { part: 'knowledge', label: 'Knowledge' },
@@ -183,6 +188,7 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
   const [publishOpen, setPublishOpen] = React.useState(false);
   const [deployOpen, setDeployOpen] = React.useState(false);
   const widgetScriptUrl = useWidgetScriptUrl();
+  const embeds = useWidgetDeployments(agent.id);
   // The newest version's state decides the header: a draft offers Request publish, one in review links to it.
   const newest = versions.data?.find((v) => v.version === agent.version);
   const remove = useDeleteAgent();
@@ -203,9 +209,10 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
   React.useEffect(() => {
     const before = savedBefore.current;
     savedBefore.current = saved;
-    // Limits, guardrails and the other grouped settings move setting by setting.
-    if (before !== saved) setDraft((d) => keptEditsByGroup(before, d, saved));
-  }, [saved]);
+    // Limits, guardrails and the other grouped settings move setting by setting. A grant removed elsewhere takes its pin
+    // with it, so an edit that still pins it cannot make the next save refused.
+    if (before !== saved) setDraft((d) => followPins(keptEditsByGroup(before, d, saved), agent.toolIds));
+  }, [saved, agent.toolIds]);
   const set =<K extends keyof AgentDraft>(k: K, v: AgentDraft[K]) => setDraft((d) => followLimits({ ...d, [k]: v }, agent.toolIds, agent.collections));
   // The prompt is a brief unless the builder switched to plain text. A legacy agent (no brief) shows its job line as
   // Purpose and its instructions as How to answer, and stays as it is until a brief field is edited.
@@ -290,7 +297,9 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
   const isAdmin = useCanSetDefaultAgent();
   const defaultId = useDefaultAgent().data?.agentId;
   const [makeDefaultOpen, setMakeDefaultOpen] = React.useState(false);
-  const liveUse = agent.usedIn.filter((u) => u.status === 'live');
+  // The agent's own one-step workflow goes with it on delete (agents-service agent_users), so it never blocks one.
+  const liveUse = workflowsRunning(agent).filter((u) => u.status === 'live');
+  const blockers = deleteBlockers(liveUse, embeds.data ?? []);
   const { saveNow, saveError, stale, reload, reading } = useAgentAutosave({
     agent,
     update,
@@ -301,6 +310,9 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
     ready: editable && dirty && valid,
     onBriefSaved: (sent) => setBriefEdit((b) => (b && sameValue(b, sent) ? null : b)),
   });
+  // What the service refused about the tool settings in the last save, shown beside each field. `saveError` clears as
+  // soon as the draft changes, so while it is set the pins are the list that save sent, which a refusal names by place.
+  const toolProblems = saveError ? toolUseProblems(update.error, draft.toolUse.pinned) : NO_TOOL_PROBLEMS;
   // A grant or a removal is its own save on the stored list, never part of the draft the page autosaves.
   const setTools = (change: { add?: string[]; remove?: string[] }) =>
     changeTools.mutate(change, { onError: (e) => toast.error('Couldn’t change the tools', { description: e.message }) });
@@ -359,8 +371,14 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
                   <CircleAlert />
                   <AlertTitle>Your last change didn’t save</AlertTitle>
                   <AlertDescription>
-                    <p>It is kept on this page. Check your connection, then retry.</p>
-                    <p className="text-xs">{saveError}</p>
+                    {toolProblems.summary ? (
+                      <p>{toolProblems.summary} It is kept on this page, and saves once the marked settings are fixed.</p>
+                    ) : (
+                      <>
+                        <p>It is kept on this page. Check your connection, then retry.</p>
+                        <p className="text-xs">{saveError}</p>
+                      </>
+                    )}
                     <Button variant="outline" size="sm" onClick={saveNow} data-testid="agent-save-retry">
                       <RefreshCw className="size-3.5" /> Retry
                     </Button>
@@ -416,7 +434,7 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
           ) : (
             <RecordActions
               // Loop and Helpers save the spec themselves and draw their own Save in this header, so the draft's is left out there.
-              status={specTab ? undefined : <SaveState status={stale ? 'stale' : update.isPending ? 'saving' : saveError ? 'failed' : dirty ? 'unsaved' : 'saved'} detail={stale ?? saveError ?? (dirty && !valid ? 'Fix the highlighted fields to save' : null)} onRetry={saveNow} />}
+              status={specTab ? undefined : <SaveState status={stale ? 'stale' : update.isPending ? 'saving' : saveError ? 'failed' : dirty ? 'unsaved' : 'saved'} detail={stale ?? toolProblems.summary ?? saveError ?? (dirty && !valid ? 'Fix the highlighted fields to save' : null)} onRetry={saveNow} />}
               save={specTab ? undefined : { onSave: saveNow, disabled: !dirty || !valid || !editable || !!stale, saving: update.isPending, testId: 'agent-save' }}
               test={
                 <PhoneIconTip label="Test">
@@ -473,11 +491,11 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
                     )}
                     {assist.menuItem}
                     <DropdownMenuSeparator />
-                    <DropdownMenuItem className="flex-col items-start text-destructive-text" disabled={liveUse.length > 0 || agent.canDelete === false} onClick={() => setDeleteOpen(true)}>
+                    <DropdownMenuItem className="flex-col items-start text-destructive-text" disabled={blockers.blocked || agent.canDelete === false} onClick={() => setDeleteOpen(true)}>
                       <span className="flex items-center gap-2">
                         <Trash2 className="size-4" /> Delete agent
                       </span>
-                      {liveUse.length > 0 && <span className="pl-6 text-xs text-muted-foreground">Used by a live workflow</span>}
+                      {blockers.blocked && <span className="pl-6 text-xs text-muted-foreground">{liveUse.length > 0 ? 'Used by a live workflow' : 'Answers a chat embed'}</span>}
                     </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
@@ -549,8 +567,22 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
               {notices}
               {draftRow}
               {tab === 'tools' ? (
+                <>
+                  {/* Outside the read-only fieldset, so a viewer can open an app to read which tools are always offered. */}
+                  <ToolsSection
+                    agentId={agent.id}
+                    agentName={agent.name}
+                    draft={draft}
+                    set={set}
+                    toolIds={agent.toolIds}
+                    onChange={setTools}
+                    stale={agent.staleToolIds}
+                    canEdit={editable}
+                    knowledge={agent}
+                    defaultCap={agent.tools?.discoveryCapDefault ?? null}
+                    problems={toolProblems}
+                  />
                 <BuilderFieldset canEdit={locked ? false : agent.canEdit}>
-                  <ToolsSection agentId={agent.id} agentName={agent.name} draft={draft} set={set} toolIds={agent.toolIds} onChange={setTools} stale={agent.staleToolIds} />
                   <AgentSkillsSection
                     agentName={agent.name}
                     data={skills.data}
@@ -577,6 +609,7 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
                     }}
                   />
                 </BuilderFieldset>
+                </>
               ) : tab === 'knowledge' ? (
                 <BuilderFieldset canEdit={locked ? false : agent.canEdit}>
                   <KnowledgeSection collections={agent.collections} onChange={setKnowledge} />
@@ -626,10 +659,10 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
                     : []),
                   {
                     title: 'Delete this agent',
-                    description: liveUse.length ? `Used by ${liveUse.map((u) => u.workflowName).join(', ')}, which is live. Remove it from the workflow first.` : 'Nothing live uses it.',
+                    description: blockers.description,
                     action: 'Delete',
                     destructive: true,
-                    disabled: liveUse.length > 0,
+                    disabled: blockers.blocked,
                     onClick: () => setDeleteOpen(true),
                   },
                 ]}

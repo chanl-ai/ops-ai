@@ -8,15 +8,22 @@ import { DocumentViewer, type ViewerBox } from '@/components/shared/document-vie
 import { SplitView } from '@/components/shared/setting/split-view';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useFile } from '@/hooks/file-queries';
+import { citationSource, FORM_FIELD } from '@/lib/read-state';
 import type { DocumentRead } from '@/lib/types/domain';
 
 /** A file's bytes for the viewer when they are not a stored file: the design preview's sample. */
 export type ReadDocument = { url: string; mime: string };
 
-/** Every box of every record's fields, keyed `<record>:<field>`, a field to check marked. */
+/**
+ * Every box of every record's fields, keyed `<record>:<field>`, a field to check marked. A field typed into a fillable
+ * form that has a rectangle is boxed where the form field sits and named for it; one without a rectangle has no box.
+ */
 function boxesOf(read: DocumentRead): ViewerBox[] {
   return read.records.flatMap((r, i) =>
-    Object.entries(r.fields).flatMap(([key, f]) => (f.boxes ?? []).map((b) => ({ key: `${i}:${key}`, ...b, check: f.needsReview && !f.corrected }))),
+    Object.entries(r.fields).flatMap(([key, f]) => {
+      const label = f.citation?.kind === FORM_FIELD ? (citationSource(f.citation) ?? undefined) : undefined;
+      return (f.boxes ?? []).map((b) => ({ key: `${i}:${key}`, ...b, check: f.needsReview && !f.corrected, label }));
+    }),
   );
 }
 

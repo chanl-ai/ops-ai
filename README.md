@@ -157,13 +157,13 @@ cd ../../..
 ```
 
 **3. Call the API from Python.** The profile from step 2 holds the service addresses, the team and a sign-in, so the
-client needs no arguments. If the sign-in has expired, run `setup.py` again. In your own install, you pass
+`OpsAI.from_login()` needs no arguments. If the sign-in has expired, run `setup.py` again. In your own install, you pass
 `base_url`, `api_key` and `team` instead ([Python SDK](docs/sdk/python.md), [TypeScript SDK](docs/sdk/typescript.md)).
 
 ```bash
 OPS_CONFIG=$PWD/examples/workflows/01-normalize-a-request/.ops-profile.json uv run python -c "
 from ops_ai import OpsAI
-ops = OpsAI()
+ops = OpsAI.from_login()
 run = ops.workflows.run('normalize_support_request', mode='test', wait=True,
     input={'customerEmail': 'ada@example.test', 'subject': 'Card', 'message': 'Where is my refund?'})
 print(run['status'], run.get('outcome'))

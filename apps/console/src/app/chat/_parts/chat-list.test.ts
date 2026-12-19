@@ -11,6 +11,11 @@ test('with the single sidebar the list sits in the chat pages column only', () =
   assert.equal(chatListPlace('off', '/cases'), 'none');
 });
 
+// A run trace is a full page like All chats: with the column it started 44px to the right of every other page's header.
+test('a turn\'s run trace page gets no chat column', () => {
+  assert.equal(chatListPlace('off', '/chat/th_1/runs/run_9'), 'none');
+});
+
 test('with area tabs on the list stays in the sidebar on every page', () => {
   assert.equal(chatListPlace('on', '/chat/th_1'), 'sidebar');
   assert.equal(chatListPlace('on', '/cases'), 'sidebar');

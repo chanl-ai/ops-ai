@@ -7,7 +7,8 @@ Each changed file is matched against the globs in `usecase_map.json` (next to th
 script (`docs/usecases/<service>/scripts/test-uc-NNN-<layer>.*`) selects its own use case. The output lists every
 selected use case with the layers the registry (`docs/usecases/README.md` at <head>, else origin/develop) gives it,
 then the changed files that match no glob as "uncovered": each one is a page or module the coverage plan has no row
-for yet. Files on the map's ignore list (docs, tests, lock files) are counted but not listed. Exit code 0 always;
+for yet. Files on the map's ignore list (docs, tests, lock files) are counted but not listed, except a fixture
+under tests/fixtures that a use case script names: it selects that use case. Exit code 0 always;
 the caller decides what an uncovered file means for a release.
 """
 
@@ -18,6 +19,8 @@ import json
 import re
 import subprocess
 import sys
+import tempfile
+from functools import cache
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -25,8 +28,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from review_context import matches
 
 MAP_FILE = Path(__file__).resolve().parent / "usecase_map.json"
+ROOT = Path(__file__).resolve().parents[2]
 REGISTRY = "docs/usecases/README.md"
 OWN_SCRIPT = re.compile(r"^docs/usecases/.+/scripts/test-(uc-[a-z0-9]+(?:-[a-z0-9]+)*?)-(?:api|sdk|cli|ui)\.[a-z]+$")
+FIXTURE = re.compile(r"(?:^|/)tests/fixtures/([^/]+)")
 REGISTRY_ROW = re.compile(r"^\|\s*(uc-[a-z0-9]+(?:-[a-z0-9]+)*)\s*\|[^|]*\|[^|]*\|\s*([^|]+?)\s*\|")
 
 
@@ -43,6 +48,14 @@ def registry_layers(text: str) -> dict[str, list[str]]:
     return layers
 
 
+def registry_text(ref: str) -> str:
+    """The registry as <ref> holds it, empty when that ref has none."""
+    try:
+        return git("show", f"{ref}:{REGISTRY}")
+    except subprocess.CalledProcessError:
+        return ""
+
+
 def registry_at(head: str) -> dict[str, list[str]]:
     """The registry as of <head>, filled in from origin/develop for use cases added after <head>.
 
@@ -51,14 +64,34 @@ def registry_at(head: str) -> dict[str, list[str]]:
     """
     layers: dict[str, list[str]] = {}
     for rev in ("origin/develop", head):
-        try:
-            layers.update(registry_layers(git("show", f"{rev}:{REGISTRY}")))
-        except subprocess.CalledProcessError:
-            continue
+        layers.update(registry_layers(registry_text(rev)))
     return layers
 
 
-def select(mapping: dict, paths: list[str]) -> dict[str, object]:
+@cache
+def layer_scripts(root: Path) -> tuple[tuple[str, str], ...]:
+    """Every use case layer script under `root`'s docs/usecases as (use case id, its text)."""
+    found: list[tuple[str, str]] = []
+    for script in sorted(root.glob("docs/usecases/**/scripts/test-uc-*")):
+        own = OWN_SCRIPT.match(script.relative_to(root).as_posix())
+        if own and script.is_file():
+            found.append((own.group(1), script.read_text(encoding="utf-8", errors="replace")))
+    return tuple(found)
+
+
+def fixture_readers(path: str, root: Path = ROOT) -> set[str]:
+    """The use cases whose layer scripts read the fixture `path` is in, found by the first name under tests/fixtures/.
+    The ignore list drops everything under tests/, so a use case's own fixture (its scripted model's rules, a sample
+    file) would otherwise change with no use case run. A script names a fixture as `tests/fixtures/<name>` or as
+    `"tests" / "fixtures" / "<name>"`; a longer name that only starts the same is another fixture."""
+    folder = FIXTURE.search(path)
+    if folder is None:
+        return set()
+    named = re.compile(rf"fixtures[\"'\s/]+{re.escape(folder.group(1))}(?![\w-])")
+    return {uc for uc, text in layer_scripts(root) if named.search(text)}
+
+
+def select(mapping: dict, paths: list[str], root: Path = ROOT) -> dict[str, object]:
     """Use case id -> the rows and files that chose it, plus the uncovered and ignored files."""
     chosen: dict[str, dict[str, set[str]]] = {}
     uncovered: list[str] = []
@@ -70,6 +103,12 @@ def select(mapping: dict, paths: list[str]) -> dict[str, object]:
             entry = chosen.setdefault(own.group(1), {"rows": set(), "files": set()})
             entry["rows"].add("its own script")
             entry["files"].add(path)
+            continue
+        if readers := fixture_readers(path, root):
+            for uc in readers:
+                entry = chosen.setdefault(uc, {"rows": set(), "files": set()})
+                entry["rows"].add("reads this fixture")
+                entry["files"].add(path)
             continue
         if any(matches(path, g) for g in mapping.get("ignore", [])):
             ignored += 1
@@ -138,6 +177,23 @@ def _reports_named_ids() -> bool:
     return order == ["uc-096", "uc-agents-2", "uc-agents-12"]
 
 
+def _fixture_cases() -> list[tuple[str, bool]]:
+    """A fixture under tests/ is a test file the ignore list drops, yet a use case script may be its only reader."""
+    fixtures = "services/agents-service/tests/fixtures"
+    with tempfile.TemporaryDirectory() as tmp:
+        scripts = Path(tmp) / "docs" / "usecases" / "agents-service" / "scripts"
+        scripts.mkdir(parents=True)
+        (scripts / "test-uc-223-api.py").write_text('RULES = DIR / "tests" / "fixtures" / "mail-intake-fake-openai"\n')
+        (scripts / "test-uc-225-ui.mjs").write_text("const rules = 'tests/fixtures/mail-intake-fake-openai-v2'\n")
+        (scripts / "test-uc-224-ui.mjs").write_text("const pdf = 'tests/fixtures/mailbox/levy_notice.pdf'\n")
+        edited = select(FIXTURE_MAP, [f"{fixtures}/mail-intake-fake-openai/script.json"], Path(tmp))
+        unread = select(FIXTURE_MAP, [f"{fixtures}/unread/data.json"], Path(tmp))
+    return [
+        ("a fixture edit selects the use cases whose scripts name its folder", set(edited["chosen"]) == {"uc-223"}),
+        ("a fixture no script names is still ignored", not unread["chosen"] and unread["ignored"] == 1),
+    ]
+
+
 def self_test() -> bool:
     """Each case is a way the selector could pick the wrong use cases or hide a gap."""
     paths = [
@@ -161,6 +217,7 @@ def self_test() -> bool:
         ("layers come from the registry row", layers == {"uc-096": ["ui"], "uc-129": ["api", "ui"]}),
         ("the shipped map parses and every rule has globs", all(rule["globs"] for rule in load_map()["rules"])),
         ("an id named by area sorts beside numbered ones", _reports_named_ids()),
+        *_fixture_cases(),
     ]
     for name, ok in cases:
         print(f"{'PASS' if ok else 'FAIL'} {name}")

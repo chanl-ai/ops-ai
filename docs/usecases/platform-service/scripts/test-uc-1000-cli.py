@@ -1,0 +1,62 @@
+"""uc-1000, cli layer: the AI Risk commands a person types, run in this process as `opsai` runs them, signed in as the
+dev seed's admin (`--as admin`). Business lines: `opsai risk lines add` adds one, `opsai risk lines list` shows it,
+and the list is put back as it was. On a running stack with risk_area on (`OPS_PORT_OFFSET` for a lane)."""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import os
+import secrets
+import sys
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[4]
+sys.path.insert(0, str(ROOT / "sdk" / "python" / "src"))
+sys.path.insert(0, str(ROOT / "scripts"))
+import api_as  # noqa: E402
+from ops_ai import OpsAI  # noqa: E402
+from ops_ai.cli import main as opsai  # noqa: E402
+
+failures: list[str] = []
+
+
+def check(label: str, ok: bool, seen: Any = "") -> None:
+    print(f"{'PASS' if ok else 'FAIL'} {label}" + ("" if ok else f": {str(seen)[:300]}"))
+    if not ok:
+        failures.append(label)
+
+
+def run(*argv: str) -> tuple[int, str]:
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        code = opsai([*argv, "--as", "admin"])
+    return code, out.getvalue()
+
+
+def main() -> int:
+    urls = api_as.addresses("local")
+    # `--as` finds the dev seed from the working folder, as a person runs opsai from the repository.
+    os.chdir(ROOT)
+    # The CLI reads the stack's ports from the environment, as `make` exports them.
+    for svc, url in urls.items():
+        os.environ.setdefault(f"OPS_{svc.upper()}_PORT", url.rsplit(":", 1)[1])
+    session = api_as.token("local", "admin", urls)
+    line = f"Use case line {secrets.token_hex(2)}"
+    with OpsAI(base_url=urls["platform"], services=urls, access_token=session["token"], team=session.get("team")) as ops:
+        before = ops.raw.platform.risk_business_lines()["data"]
+        try:
+            code, out = run("risk", "lines", "add", line, "--json")
+            check("1 opsai risk lines add adds the line", code == 0 and json.loads(out)["data"] == [*before, line], out)
+            code, out = run("risk", "lines", "list")
+            check("2 opsai risk lines list shows it, one line each", code == 0 and line in out.splitlines(), out)
+        finally:
+            ops.raw.platform.policies_set_policy("riskBusinessLines", {"value": before})
+    print(f"uc-1000 cli: {'PASS' if not failures else 'FAIL ' + ', '.join(failures)}")
+    return 0 if not failures else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

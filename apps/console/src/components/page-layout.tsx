@@ -390,7 +390,9 @@ export function PageLayout({
         {/* px-1 / -mx-1 gives cards breathing room so borders & focus rings
             aren't clipped by the dashboard layout's overflow-x-hidden.
             No overflow here — the dashboard layout handles scrolling. */}
-        <div className={cn('flex-1 px-1 -mx-1', contentClassName)}>{children}</div>
+        {/* A column with a gap, so boxes a page stacks directly here never touch; a page that wraps its content in its
+            own element is unaffected, and one that needs another gap passes it in `contentClassName`. */}
+        <div className={cn('flex flex-1 flex-col gap-4 px-1 -mx-1', contentClassName)} data-testid="page-content">{children}</div>
       </div>
     </BulkSelectionContext.Provider>
     </SampleNoteOnPage.Provider>

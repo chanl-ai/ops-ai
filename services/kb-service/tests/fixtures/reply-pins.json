@@ -206,6 +206,7 @@
         },
         "name": "Lending",
         "owner": "maya@harborpine.example",
+        "ownerName": "maya@harborpine.example",
         "precedence": [
           {
             "id": "newer_version",
@@ -319,6 +320,7 @@
         },
         "name": "Snake",
         "owner": "maya@harborpine.example",
+        "ownerName": "maya@harborpine.example",
         "precedence": [
           {
             "id": "newer_version",
@@ -535,6 +537,7 @@
         },
         "name": "Lending",
         "owner": "maya@harborpine.example",
+        "ownerName": "maya@harborpine.example",
         "precedence": [
           {
             "id": "newer_version",
@@ -618,6 +621,7 @@
             "mimeType": "application/pdf",
             "modifiedAt": "<time+00:00>",
             "owner": "james@harborpine.example",
+            "ownerName": "james@harborpine.example",
             "pageCount": 2,
             "path": "hardship.pdf",
             "processedAt": "<time+00:00>",
@@ -650,6 +654,7 @@
             "mimeType": "application/pdf",
             "modifiedAt": "<time+00:00>",
             "owner": "james@harborpine.example",
+            "ownerName": "james@harborpine.example",
             "pageCount": 1,
             "path": "rates.pdf",
             "processedAt": "<time+00:00>",
@@ -704,7 +709,7 @@
   "duplicateName": {
     "body": {
       "error": {
-        "code": "conflict",
+        "code": "name_taken",
         "kind": "input",
         "message": "A knowledge base with this name already exists.",
         "requestId": "<req>",
@@ -879,6 +884,7 @@
         },
         "name": "Lending",
         "owner": "maya@harborpine.example",
+        "ownerName": "maya@harborpine.example",
         "precedence": [
           {
             "id": "newer_version",
@@ -1069,6 +1075,7 @@
         "mimeType": "application/pdf",
         "modifiedAt": "<time+00:00>",
         "owner": "james@harborpine.example",
+        "ownerName": "james@harborpine.example",
         "pageCount": 2,
         "path": "hardship.pdf",
         "processedAt": "<time+00:00>",
@@ -1095,7 +1102,7 @@
               "removedChars": 0
             }
           ],
-          "readerVersion": "reading-6"
+          "readerVersion": "reading-7"
         },
         "reviewBy": "",
         "sensitivity": "internal",
@@ -1338,6 +1345,7 @@
             "mimeType": "application/pdf",
             "modifiedAt": "<time+00:00>",
             "owner": "james@harborpine.example",
+            "ownerName": "james@harborpine.example",
             "pageCount": 2,
             "path": "hardship.pdf",
             "processedAt": "<time+00:00>",
@@ -1370,6 +1378,7 @@
             "mimeType": "application/pdf",
             "modifiedAt": "<time+00:00>",
             "owner": "james@harborpine.example",
+            "ownerName": "james@harborpine.example",
             "pageCount": 1,
             "path": "rates.pdf",
             "processedAt": "<time+00:00>",
@@ -1455,6 +1464,7 @@
             },
             "name": "Lending",
             "owner": "maya@harborpine.example",
+            "ownerName": "maya@harborpine.example",
             "precedence": [
               {
                 "id": "newer_version",
@@ -1568,6 +1578,7 @@
             },
             "name": "Snake",
             "owner": "maya@harborpine.example",
+            "ownerName": "maya@harborpine.example",
             "precedence": [
               {
                 "id": "newer_version",
@@ -1704,6 +1715,7 @@
             },
             "name": "Snake",
             "owner": "maya@harborpine.example",
+            "ownerName": "maya@harborpine.example",
             "precedence": [
               {
                 "id": "newer_version",
@@ -2137,6 +2149,7 @@
         },
         "name": "Lending",
         "owner": "maya@harborpine.example",
+        "ownerName": "maya@harborpine.example",
         "precedence": [
           {
             "id": "newer_version",

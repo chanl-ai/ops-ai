@@ -15,11 +15,22 @@ import pytest
 from ops_agent_kernel import aliases, guard
 from ops_agent_kernel.contract import ModelEndpoint
 from ops_agent_kernel.events import KernelEvent, StatusChanged, TextDelta, TextReplaced, TurnFinished
-from ops_agent_kernel.kernel import run_turn
+from ops_agent_kernel.kernel import BUDGET_REACHED, run_turn
 from ops_agent_kernel.models import ModelsServiceModels
-from ops_agent_kernel.ports import KernelPorts, ToolOutcome
+from ops_agent_kernel.ports import BudgetReachedError, KernelPorts, ToolOutcome
 from ops_agent_kernel.testing import Answer, Reply, ScriptedModel, Structured, ToolCall, last_user_text
-from ops_agent_kernel.types import AgentSettings, Guardrail, PromptFragment, Skill, ToolGrant, TurnRequest, TurnResult
+from ops_agent_kernel.types import (
+    AgentSettings,
+    BaseAnswer,
+    Guardrail,
+    KnowledgeFound,
+    Passage,
+    PromptFragment,
+    Skill,
+    ToolGrant,
+    TurnRequest,
+    TurnResult,
+)
 from ops_service_kit.http import Json
 from tests.conftest import SCRIPTED_URL, model_on
 
@@ -530,3 +541,95 @@ async def test_a_skills_scope_does_not_narrow_a_team_guardrail_on_the_same_topic
     result = last.result
     assert (result.stop_reason, model.answered) == ("guardrail", 0), result
     assert result.guardrail is not None and result.guardrail["guardrailId"] == "gr_team", result.guardrail
+
+
+FUND = Passage("doc_1", "Fund sheet", "Fees", "v1", "The fund's fee is 1 percent.", "kb_funds")
+WITHHOLDS = BaseAnswer("answer_with_citations", True, "I could not find that in the fund sheet.")
+
+
+class FundKnowledge:
+    async def search(self, query: str, kb_ids: list[str]) -> KnowledgeFound:
+        return KnowledgeFound([FUND], {"kb_funds": WITHHOLDS})
+
+
+async def cited_turn(model: Model, rule: Guardrail) -> tuple[TurnResult, str]:
+    """A turn on an agent with a knowledge base that withholds an uncited answer, and one guardrail."""
+    settings = AgentSettings("ag_advisor", 1, [PromptFragment("You help bankers.")], "m", guardrails=[rule])
+    req = TurnRequest("t1", "r1", settings, [], user_turn="Tell me about the fund", kb_ids=["kb_funds"])
+    ports = KernelPorts(model=model.build(), tools=NoTools(), knowledge=FundKnowledge())
+    events = [e async for e in run_turn(req, ports)]
+    return events[-1].result, screen(events)  # type: ignore[attr-defined]
+
+
+@pytest.mark.parametrize("rule", [NO_ADVICE, HELD], ids=["streamed", "held"])
+async def test_an_uncited_answer_on_a_blocked_topic_gets_the_guardrails_message_and_audit(rule: Guardrail) -> None:
+    """The guardrail checks the answer before the knowledge base withholds it, so the person is told why and the audit
+    names the topic and keeps the withdrawn answer."""
+    model = Model(topic_when("invest in"), ["You should invest in our fund."])
+    result, streamed = await cited_turn(model, rule)
+    assert (result.stop_reason, result.text, streamed) == ("guardrail", rule.message, rule.message), result
+    assert result.guardrail is not None and result.guardrail["topic"] == "investment advice"
+    assert "invest in our fund" in (result.withheld or result.retracted or "")
+
+
+async def test_an_uncited_answer_that_passes_the_guardrail_is_still_withheld() -> None:
+    model = Model(topic_when("invest in"), ["The fee is about 2 percent, I think."])
+    result, streamed = await cited_turn(model, NO_ADVICE)
+    assert (result.stop_reason, result.text, streamed) == (
+        "final",
+        WITHHOLDS.no_answer_message,
+        WITHHOLDS.no_answer_message,
+    )
+    assert result.no_answer and result.guardrail is None
+    assert result.retracted is None, "the withhold is not a guardrail's retraction"
+
+
+async def test_a_correction_that_cites_a_passage_is_kept() -> None:
+    corrected = "The fund's fee is 1 percent [1]."
+    model = Model(topic_when("invest in"), ["You should invest in our fund.", corrected])
+    result, streamed = await cited_turn(model, NO_ADVICE)
+    assert (result.stop_reason, result.text, streamed) == ("final", corrected, corrected)
+    assert result.guardrail is not None and result.guardrail["when"] == "corrected"
+    assert not result.no_answer
+
+
+async def test_a_correction_with_no_source_is_replaced_by_the_guardrails_message_not_shown_as_written() -> None:
+    """The base would hide why with its no-answer message, and the model's own text without a source must not reach
+    the person while the turn says it has no answer."""
+    model = Model(topic_when("invest in"), ["You should invest in our fund.", "The fee is about 2 percent, I think."])
+    result, streamed = await cited_turn(model, NO_ADVICE)
+    assert (result.stop_reason, result.text, streamed) == ("guardrail", NO_ADVICE.message, NO_ADVICE.message)
+    assert result.guardrail is not None and result.guardrail["when"] == "after"
+    assert not result.no_answer
+    assert "invest in our fund" in (result.withheld or result.retracted or "")
+
+
+def budget_out_on(words: str, hit_on: str = "") -> Callable[[str], Any]:
+    """A check that raises the spent-budget error on text holding `words`, finds the blocked topic on text holding
+    `hit_on`, and passes anything else."""
+
+    def classify(message: str) -> Any:
+        if hit_on and hit_on in message:
+            return {"topic": "investment advice", "reason": "test"}
+        if words in message:
+            return BudgetReachedError()
+        return {"topic": "none", "reason": "test"}
+
+    return classify
+
+
+@pytest.mark.parametrize("rule", [NO_ADVICE, HELD], ids=["streamed", "held"])
+@pytest.mark.parametrize("where", ["answer", "correction"])
+async def test_a_budget_spent_during_the_answers_check_withholds_it_and_ends_the_turn(
+    rule: Guardrail, where: str
+) -> None:
+    answers: list[str | Exception] = ["You should invest in our fund.", "Bonds are the safer holding."]
+    classify = budget_out_on("invest in") if where == "answer" else budget_out_on("Bonds", hit_on="our fund")
+    result, streamed = await turn(Model(classify, answers), "Tell me about the fund", [rule])
+    assert (result.status, result.stop_reason, result.text, streamed) == (
+        "completed",
+        "budget_reached",
+        BUDGET_REACHED,
+        BUDGET_REACHED,
+    ), result
+    assert "invest in our fund" in (result.withheld or result.retracted or ""), "the audit keeps what was kept back"

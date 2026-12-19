@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from ops_tools.store.modules import ModuleStore
 
 from .conftest import service_headers
-from .test_calls import MODULE, Gateway, gateway  # noqa: F401  # pyright: ignore[reportUnusedImport]
+from .test_calls import BANK_TEAM, MODULE, Gateway, gateway  # noqa: F401  # pyright: ignore[reportUnusedImport]
 
 
 async def _connect(g: Gateway, engine: AsyncEngine, base_url: str) -> str:
@@ -40,7 +40,7 @@ async def _call(g: Gateway, step: str) -> dict[str, Any]:
         "key": step,
         "runContext": {"thread": g.thread, "step": step, "act": "agent:dispute_triage", "environment": "test"},
     }
-    res = await g.client.post("/v1/calls", json=body, headers=service_headers(g.tenant))
+    res = await g.client.post("/v1/calls", json=body, headers=service_headers(g.tenant, team=BANK_TEAM))
     assert res.status_code == 200, res.text
     return res.json()["data"]
 

@@ -21,10 +21,11 @@ import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { useUpdateKb } from '@/hooks/knowledge-queries';
-import { peopleOptions } from '@/hooks/options-queries';
+import { heldPersonOptions } from '@/hooks/options-queries';
 import { embeddingRefusal } from '@/lib/embedding-refusal';
 import { count } from '@/lib/format';
-import { GIVES_BACK } from '@/lib/knowledge-words';
+import { GIVES_BACK, TABLE_ROWS } from '@/lib/knowledge-words';
+import { DEFAULT_SOURCE_STEPS, splitFieldsOf, stepsOfSplitFields } from '@/lib/split-steps';
 import type { KnowledgeBaseDetail, KnowledgeBasePatch, BaseSourceDefaults } from '@/lib/types/knowledge';
 
 const MODES = [
@@ -35,7 +36,6 @@ const MODES = [
 const SPLITS = [
   { value: 'structure', label: 'At headings', hint: 'Sections split at headings; a long one splits at sentences.' },
   { value: 'fixed', label: 'Fixed size', hint: 'Equal windows of tokens with overlap, ignoring headings.' },
-  { value: 'table_rows', label: 'Table rows', hint: 'One passage per table row, for rate and fee tables.' },
 ] as const;
 const MIN_SIZE = 100;
 const MAX_SIZE = 2000;
@@ -47,10 +47,11 @@ const whole = (min: number, max: number, message: string) => z.number({ error: m
 const schema = z
   .object({
     chunking: z.object({
-      split: z.enum(['structure', 'fixed', 'table_rows']),
+      split: z.enum(['structure', 'fixed']),
       size: whole(MIN_SIZE, MAX_SIZE, `${MIN_SIZE} to ${count(MAX_SIZE)} tokens.`),
       overlap: z.number().int('A whole number.').min(0, 'Zero or more.'),
       contextHeaders: z.boolean(),
+      tableRows: z.boolean(),
       parentChild: z.boolean(),
       childSize: z.number().int('A whole number.').min(1, 'More than zero.'),
       clean: z.boolean(),
@@ -99,18 +100,10 @@ type Values = z.infer<typeof schema>;
 /** The stored sections as the form's values. */
 function valuesOf(kb: KnowledgeBaseDetail): Values {
   const r = kb.retrieval;
-  const sd: BaseSourceDefaults = kb.sourceDefaults ?? { strategies: ['structure', 'context_headers'] as BaseSourceDefaults['strategies'], size: 400, overlap: 40, childSize: 120 };
+  const sd: BaseSourceDefaults = kb.sourceDefaults ?? { strategies: [...DEFAULT_SOURCE_STEPS], size: 400, overlap: 40, childSize: 120 };
   const first = r.filters?.conditions?.[0];
   return {
-    chunking: {
-      split: sd.strategies.includes('table_rows') ? 'table_rows' : sd.strategies.includes('fixed') ? 'fixed' : 'structure',
-      size: sd.size,
-      overlap: sd.overlap,
-      contextHeaders: sd.strategies.includes('context_headers'),
-      parentChild: sd.strategies.includes('parent_child'),
-      childSize: sd.childSize,
-      clean: sd.strategies.includes('clean'),
-    },
+    chunking: { ...splitFieldsOf(sd.strategies), size: sd.size, overlap: sd.overlap, childSize: sd.childSize },
     search: {
       searchMode: MODES.some((m) => m.value === r.searchMode) ? (r.searchMode as Values['search']['searchMode']) : 'hybrid',
       hybridWeight: r.hybridWeight,
@@ -141,11 +134,7 @@ function patchOf(kb: KnowledgeBaseDetail, before: Values, v: Values): KnowledgeB
   const patch: KnowledgeBasePatch = {};
   if (!same(before.chunking, v.chunking)) {
     const c = v.chunking;
-    const strategies: BaseSourceDefaults['strategies'] = [c.split];
-    if (c.contextHeaders) strategies.push('context_headers');
-    if (c.parentChild && c.split !== 'fixed') strategies.push('parent_child');
-    if (c.clean) strategies.push('clean');
-    patch.sourceDefaults = { strategies, size: c.size, overlap: c.overlap, childSize: c.childSize };
+    patch.sourceDefaults = { strategies: stepsOfSplitFields(c), size: c.size, overlap: c.overlap, childSize: c.childSize };
   }
   if (!same(before.search, v.search)) {
     const s = v.search;
@@ -194,6 +183,7 @@ export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
   }, [kb.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const v = watch();
   const err = (path: string) => path.split('.').reduce<unknown>((o, k) => (o as Record<string, unknown> | undefined)?.[k], formState.errors) as { message?: string } | undefined;
+  const ownerSource = React.useMemo(() => heldPersonOptions({ value: kb.owner, name: kb.ownerName }), [kb.owner, kb.ownerName]);
   const sources = kb.attached.map((a) => ({ id: a.sourceId, name: a.source.name }));
   const sourceName = (id: string) => sources.find((s) => s.id === id)?.name ?? id;
   const collections = Array.from(new Set([...kb.collections, ...kb.attached.map((a) => a.source.collection).filter((c): c is string => !!c)]));
@@ -227,6 +217,7 @@ export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
               <NumberInput control={control} name="chunking.overlap" id="set-overlap" label="Overlap (tokens)" hint="Smaller than the passage size." error={err('chunking.overlap')?.message} />
             </div>
             <SwitchField control={control} name="chunking.contextHeaders" id="set-headers" label="Context headers" description="Each passage starts with the document title and heading path." />
+            <SwitchField control={control} name="chunking.tableRows" id="set-table-rows" label={TABLE_ROWS.label} description={TABLE_ROWS.hint} />
             {v.chunking.split !== 'fixed' && (
               <SwitchField control={control} name="chunking.parentChild" id="set-parent" label="Parent and child" description="Small child passages are searched; a match returns and cites the whole parent passage." />
             )}
@@ -402,7 +393,7 @@ export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
           <div className="flex flex-col gap-5">
             <FormField id="set-owner" label="Owner" hint="Answers for what this base serves; named on every citation’s source." error={err('access.owner')?.message}>
               <Controller control={control} name="access.owner" render={({ field }) => (
-                <EntityPicker source={peopleOptions} multiple={false} value={field.value ? [field.value] : []} onChange={(next) => field.onChange(next[0] ?? '')} addLabel="Choose the owner" searchPlaceholder="Search people…" testId="kb-settings-owner" />
+                <EntityPicker source={ownerSource} multiple={false} value={field.value ? [field.value] : []} onChange={(next) => field.onChange(next[0] ?? '')} addLabel="Choose the owner" searchPlaceholder="Search people…" testId="kb-settings-owner" />
               )} />
             </FormField>
             {/* Offer as an MCP tool and its tool name (access.mcp) are kept but not shown: no MCP search tool reads them yet. */}

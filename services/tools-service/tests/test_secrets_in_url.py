@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 from urllib.parse import parse_qs, quote, quote_plus
 
 import pytest
@@ -36,7 +36,7 @@ def _field(name: str, kind: str = "string", *, required: bool = False) -> dict[s
 
 async def _module(engine: AsyncEngine, tenant: str) -> None:
     await EgressStore(engine).add(tenant, "host", HOST, actor="test", note="", at=datetime.now(UTC))
-    m = blank(
+    m: Any = blank(
         module_id=MODULE,
         tenant_id=tenant,
         # Operations, the team the dev caller acts in: the secrets these tests write as that caller are the module's.
@@ -80,7 +80,7 @@ async def _module(engine: AsyncEngine, tenant: str) -> None:
 
 async def _call(bank: Bank, tool: str, args: dict[str, Any], key: str) -> Any:
     body = {"tool": tool, "input": args, "key": key, "runContext": {"act": "workflow:dispute_email"}}
-    return await bank.api.client.post("/v1/calls", json=body, headers=service_headers(bank.api.tenant))
+    return await bank.api.client.post("/v1/calls", json=body, headers=service_headers(bank.api.tenant, team="team_ops"))
 
 
 @pytest.fixture
@@ -125,7 +125,7 @@ async def test_a_secret_in_a_path_segment_is_encoded_and_scrubbed(keyed: Bank) -
 
 def test_a_path_secret_stays_one_segment_whatever_it_holds() -> None:
     op: dict[str, Any] = {"method": "GET", "path": "/accounts/{{BANK_KEY}}/statement", "headers": []}
-    req = build_request({"endpoint": ENDPOINT}, op, {}, {"BANK_KEY": "a/b?c#d"})
+    req = build_request(cast(Any, {"endpoint": ENDPOINT}), cast(Any, op), {}, {"BANK_KEY": "a/b?c#d"})
     assert req.url == f"{ENDPOINT}/accounts/a%2Fb%3Fc%23d/statement"
 
 
