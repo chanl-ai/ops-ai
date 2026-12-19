@@ -30,7 +30,7 @@ tests that must fail first.
 |---|---|
 | In, phase 1 | The name rules that decide whether a value is a record's own number or personal data; the console wording of a masked value on every screen that draws a service value; what a person sees for a hidden value; the tests for both |
 | In, phase 2 | The record words as a team setting, with its grid cell, validation and screen line; the call sites that pass the team's words to the one masker |
-| Out | Masking names (no pattern finds them without a model call, as the masker's guide says); what a model sees (it reads real values within a turn, E34); who sees real values on a task (the `reviews.decide` cell, unchanged); logs (they keep the built-in words, no team is known there) |
+| Out | Masking names (no pattern finds them without a model call, as the masker's guide says); what a model sees in tool results and records (it reads real values within a turn, E34); typed chat values with `chatMaskTypedValuesForAi` on are in scope only as far as this page's rules decide which numbers stay readable (see "Where this meets the own-message page"); who sees real values on a task (the `reviews.decide` cell, unchanged); logs (they keep the built-in words, no team is known there) |
 | Later, phase 3 | A team names fields that always mask; a hover line on "Hidden" that says why; a Luhn check on 13 to 19 digit runs |
 
 ## Traceability
@@ -297,6 +297,7 @@ the masked text is the team setting `chatMaskTypedValuesForAi`, owned by that pa
 | What the AI sees of typed values | With `chatMaskTypedValuesForAi` on, this page's rules (B1 to B14, and the phase 2 team words) decide which typed numbers the AI can still act on: a case number stays readable, a bank account number does not. With it off, the AI gets the typed text |
 | Team record words (phase 2) | Applied at read, wherever `mask` runs for a reader other than the sender, and to the AI's copy when the setting is on; the sender's own bubble is never re-masked by them |
 | Wording | The sender's note has two sentences, one per setting state: "Hidden from other people and logs" (setting off) and "Hidden from other people, logs and the AI" (setting on). Both are fixed sentences owned by the own-message page; neither takes a token word or the B13 wording |
+| Row E34 of the roles page | Both pages edit it; each adds its own clauses and neither rewrites the other's. This page: a record name written with `#`, as a bare word or with a hyphen keeps its number (B2 to B5); a number after "bank account" or "account" in text is masked (B14); a member id of 8 to 17 plain digits stays masked and the IBAN and card checks apply to ids with letters (B9, B10); the sentence word for `[account]` is "(number hidden)" (B13); the run story, document read and task detail word a token through the helper (B12); phase 2 adds `recordNumberWords`, held by `settings.manage` in the Security team, applied to every reader but logs and a task view. The own-message page: a sender reads their own message as typed and every other reader reads it masked at read (`as_read`); `chatMaskTypedValuesForAi`, per team, off by default, held by `settings.manage`, audited, no memory backfill, and with it on the AI's copy of typed values is masked by the same rule, so "the model sees real values" gains that exception. The decided column gains 2026-12-19 for this page's clauses |
 | Order | Pull request 711 (the CRM field fix) lands first; the own-message build inherits its rules and adds none |
 
 ## Non-functional
@@ -313,21 +314,20 @@ the masked text is the team setting `chatMaskTypedValuesForAi`, owned by that pa
 One test per failure mode, written by a different agent than the one that writes the code, committed red with the
 output. Budget: a medium change, at most 10 new tests. This plan adds 3 new test functions (T4, T5, T6), 1 new case in
 the console word test (T7), rows added to existing parametrised tests (T1 to T3) and 2 steps added to existing use cases
-(T8, T9), and rows for B14 in the text-reader cases (T10). T1 to T3 and T6 to T10 are phase 1; T4 and T5 are phase 2. Undo each fix and watch the named test fail
+(T8, T9). T1 to T3 and T6 to T9 are phase 1; T4 and T5 are phase 2. Undo each fix and watch the named test fail
 before it is kept.
 
 | # | Proves | Test | Fails today with |
 |---|---|---|---|
 | T1 | B2, B4 | Rows added to `test_a_record_number_and_an_account_id_are_kept_in_every_shape_a_record_is_written` (`:180`): labels "Case #", "Ticket #"; key `case`; and, as a pin that the row reader and the text reader now agree, the text form `Case #00045120` (it passes today) | `[account]` where `00044817` is expected (the text row passes) |
 | T2 | B6 | One row added to `test_a_personal_data_name_anywhere_in_a_row_wins_over_a_record_number_name` (`:233`): a `Case #` row with an SSN key is `[SSN]`. The custom-field rows (`Tax_ID__c`, `Account_Number__c`, `Bank_Account__c`, `Account__c`) are pull request 711's tests and are not repeated | Passes once B2 lands; proved by mutation (letting a record name win turns it red) |
-| T3 | B5 | A row in the text-reader cases at `:74-103`: "case-00045120" kept | `case-[account]` |
+| T3 | B5, B14 | Rows in the text-reader cases at `:74-103`: "case-00045120" kept; `bank account ACCT00123456789`, `bank account 001300000000ACMAA2` and `account ACCT00123456789` are `[account]` through `mask` and through `StreamMasker` cut inside "account"; `AccountId: 001300000000ACMAA2` and "the team account" stay as written. The B14 rows land on pull request 711 first | `case-[account]`; the B14 values show in full |
 | T4 | B7, B8 (phase 2) | New: with `record_words={"claim", "loan"}`, `claimNumber: "2026123456"` kept; `loanAccountNumber` masked; `claimNumber: "123-45-6789"` is `[SSN]`; `policyNumber` masked; a call with no words keeps `claimNumber` masked; a stream cut after "claim" still keeps the number | `TypeError` on the keyword, then `[account]` |
 | T5 | B7 (phase 2) | New, in the access package: saving `recordNumberWords` with `account`, `member` or `customer` is refused 400 `policy_value`; a 25th word and a 25 letter word are refused; a caller without `settings.manage` is refused | Setting absent |
 | T6 | B9, B10, B11, D8 | New, pins the accepted residuals so a later change is a decision: `ticketNumber: "4155550134"` kept; under `memberId`, `GB82WEST12345698765432` is `[account]`, `4111111111111111` is `[card]`, and `GB00WEST12345698765432` (wrong check), `ACCT00123456789` and `003300000000ABCAA2` are readable (B10); "Cases 00045120 and 00045121" has the second masked; `order_id` of 16 digits is `[card]`; `{"id": 4417}` readable, `{"memberId": 123456789}` masked | Passes today, so it is proved by mutation: keeping digits under a plain id name turns the `memberId` row red; masking a plain 10 digit run under a record name turns the `ticketNumber` row red; keeping a second number after "and" turns the plural row red; letting a record name override the card shape turns the `order_id` row red |
 | T7 | B13 | `masked-values.test.ts`: `[account]` in a sentence reads "(number hidden)"; the existing test that reads `PLACEHOLDERS` from the masker still passes | "(account number hidden)" |
 | T8 | B12 | A step in the document read use case (`uc-224`, UI layer): a masked field draws "Hidden", its input is empty with the placeholder "Hidden", and saving without typing sends no value for it. Needs a seeded masked field (**unverified** that the seed has one) | Raw `[account]` in the cell and the input |
 | T9 | B12 | A step in an existing run-story use case: the case facts draw "Hidden" for a token | Raw token |
-| T10 | B14 | Rows in the text-reader cases: `bank account ACCT00123456789`, `bank account 001300000000ACMAA2` and `account ACCT00123456789` are `[account]` through `mask` and through `StreamMasker` cut inside "account"; `AccountId: 001300000000ACMAA2` and "the team account" stay as written. Lands on pull request 711 first | The values show in full |
 
 The chat route needs no new proof: `uc-agents-6` already drives a case record through the real chat seam, and its fake
 record gains one field (`Case_Number__c`) only if T1 passes first.
@@ -376,7 +376,7 @@ Decided here, for the reviewer to cut or change:
 ## Review (fresh context)
 
 Third design review, of this page at 539329fa2, against origin/develop at 72243ab0e and the CRM field fix (pull
-request 711, head d0edb87ec, still open). Verdict: **changes**. The page now builds on pull request 711 and the two
+request 711, head d0edb87ec, still open). Verdict: **approve** at f5fe1c6f1 (decided 2026-12-19, after blocking 1 and 2 were fixed: B14 with its rows in T3, and the meeting section). Earlier verdict at 539329fa2: changes. The page now builds on pull request 711 and the two
 earlier reviews' blockers are cleared. What is left: one personal-data gap in text that breaks the first 2026-12-18
 decision and the page's own promise, and a meeting section that contradicts the decided own-message design. The
 `sign-in-token-renewal.md` page on the same branch is a different change and is not reviewed here.
@@ -403,7 +403,7 @@ from develop's code. No browser walk was made.
    reply such as "Your bank account ACCT00123456789 is on file" reaches every reader under the masking. Fix: add a
    phase 1 rule B14: in text, an id-shaped value holding a digit right after "bank account" or "account" is masked,
    with or without a separator, the same as `_LABELLED` does after "account number". It goes in the one text reader,
-   item 1. Add the rows to T1 (see T10 below). If
+   item 1. Add the rows to T1 (now the B14 rows in T3). If
    the owner accepts the residual instead, the Pitch must name it.
 2. **The meeting section contradicts the decided own-message design.** Rule: one owner per job, and the third
    2026-12-18 decision as recorded in `docs/design/cases/own-message-shown-as-typed.md` (branch
@@ -469,7 +469,7 @@ design-page-check: ok, 0 finding(s) on 1 page(s)
 
 ## Plan review
 
-Verdict: **changes** (blocking 1 and 2 above). Every file:line named for develop was checked and holds:
+Verdict: **approve** (blocking 1 and 2 above are fixed at f5fe1c6f1; decided 2026-12-19). Every file:line named for develop was checked and holds:
 `ops_pii/__init__.py:150` (`_words`), `:166` (`field_kind`), `:197` (`_RECORD_NAMES`), `:211-221`
 (`_names_a_record_number`), `:297`, `:340`, `:474`, `:497` (`StreamMasker`); `run-story.tsx:66-73`;
 `policies.py:28`, `:36-41`. The owners reused are right: one masker (`ops_pii`), one wording helper
@@ -477,7 +477,7 @@ Verdict: **changes** (blocking 1 and 2 above). Every file:line named for develop
 
 | PR | Contents | Ships alone with a visible result | Size |
 |---|---|---|---|
-| A | Phase 1 masker: items 1, 1b, B14; T1, T2, T3, T6, T10, T11 | Yes: "Case #" rows readable in chat; "bank account ACCT…" hidden | S |
+| A | Phase 1 masker: items 1, 1b, B14; T1, T2, T3, T6, T11 | Yes: "Case #" rows readable in chat; "bank account ACCT…" hidden | S |
 | B | Phase 1 console: items 2, 3 with the files from should 3; T7, T8, T9 | Yes: no raw bracket token on run story, document read or task | M |
 | C | Phase 2 record words: item 4, docs item 7 | Yes: a claim number readable after a Security admin adds "claim" | L |
 
@@ -494,7 +494,7 @@ Verdict: **changes** (blocking 1 and 2 above). Every file:line named for develop
 
 ## Acceptance criteria and tests
 
-Failure modes first, then one test each. Budget: medium, at most 10 new tests; this plan holds 11 (T1 to T3 and T10 are rows in existing tests, T4 to T6 new test functions
+Failure modes first, then one test each. Budget: medium, at most 10 new tests; this plan holds 10 (T1 to T3 are rows in existing tests, T4 to T6 new test functions,
 T7 a case in an existing test, T8, T9 and T11 steps in existing use cases).
 
 | # | Failure mode | Layer | Use case | Given / When / Then | Revert to watch it fail |
@@ -506,7 +506,7 @@ T7 a case in an existing test, T8, T9 and T11 steps in existing use cases).
 | F5 | The sentence word still says "account number" | ui | uc-265 | T7. `[account]` in a sentence reads "(number hidden)"; the PLACEHOLDERS test still passes | `masked-values.ts:11` |
 | F6 | A document read draws a token or sends it back | ui | uc-224 | T8. Given a seeded masked field, when a member opens the task at 1440 and 390, then the cell reads "Hidden", the input is empty with placeholder "Hidden", and saving untouched sends no value | Remove the helper import in `document-read.tsx` |
 | F7 | Run story or task detail draws a raw token | ui | the run-story use case and uc-265 | T9. Given a run with a masked case fact and a task whose proposal holds `[account]`, when a member without `reviews.decide` opens each, then "Hidden" or "(number hidden)" shows and no `[` token | Remove the helper in `run-story.tsx` or `review-detail.tsx:238` |
-| F8 | Prose after "bank account" leaks a lettered or Account-shaped number | api | uc-265 | T10 (new). Given `bank account ACCT00123456789`, `bank account 001300000000ACMAA2` and `account ACCT00123456789`, when `mask` and `StreamMasker` (cut inside "account") run, then each value is `[account]`, while `AccountId: 001300000000ACMAA2` and "the team account" stay as written | B14: the values show in full |
+| F8 | Prose after "bank account" leaks a lettered or Account-shaped number | api | uc-265 | T3 (B14 rows). Given `bank account ACCT00123456789`, `bank account 001300000000ACMAA2` and `account ACCT00123456789`, when `mask` and `StreamMasker` (cut inside "account") run, then each value is `[account]`, while `AccountId: 001300000000ACMAA2` and "the team account" stay as written | B14: the values show in full |
 | F9 | Phase 2 word misapplied: unmasks a party id, reaches logs or a task view | api | new, phase 2 | T4 and T5 as the page states, plus: a task view read by a member without `reviews.decide` ignores the words | Pass words to the task view or to logs |
 | F10 | Phase 1 rules hold in unit tests but not through the real chat seam | api (end to end) | uc-agents-6 | T11. Given the real agents-service with the scripted model and the fake case record holding a "Case #" row, a bare `case` key and a `Bank_Account__c` value, when a member reads the chat turn, then the case numbers are readable and the bank value is `[account]` | Revert item 1: the "Case #" value shows `[account]` |
 
