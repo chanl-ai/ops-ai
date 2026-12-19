@@ -144,6 +144,66 @@ def test_the_applied_revisions_are_recorded_after_a_migrate_and_a_missing_one_st
     assert stopped.returncode == 5 and lost in stopped.stdout and "make reset-db" in stopped.stdout, stopped.stdout
 
 
+def test_a_first_record_is_written_only_for_a_chain_this_migrate_built_from_empty(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A database with no record is not written down as having run its chain's whole ancestry: that would hide the
+    revision it skipped for good. Only a chain that was empty when the migrate began has a first record."""
+    sync = load()
+    monkeypatch.setenv("OPS_PORT_OFFSET", "0")
+    table = "alembic_version_models"
+    old = chain_dir(tmp_path, "old", {"r1": None, "r2": "r1", "r3": "r2"})
+    new = chain_dir(tmp_path, "new", {"r1": None, "r2": "r1", "r4": "r2", "r3": "r4"})
+    chains = (("models", new, table),)
+    db: dict[str, str | None] = {table: "r3"}
+    assert sync.noted(db, {table: None}, {table}, chains) == (0, [], {table: sync.ancestry(new, "r3")})
+    code, lines, write = sync.noted(db, {table: None}, set(), chains)
+    assert (code, lines, write) == (0, [], {table: sync.UNVERIFIED}), "not built from empty: marked, not recorded"
+    assert sync.noted(db, {table: sync.UNVERIFIED}, {table}, chains) == (0, [], {}), "the mark is never overwritten"
+    code, lines = sync.judge(db, {table: sync.UNVERIFIED}, chains)
+    assert code == 0 and "make reset-db" in "\n".join(lines), "and make up warns every time"
+    code, lines, write = sync.noted(db, {table: sync.ancestry(old, "r3")}, set(), chains)
+    assert code == 5 and write == {} and "r4" in "\n".join(lines), "a skip is named and the record kept"
+
+
+def fill(rows: dict[str, str]) -> None:
+    """Version tables with their rows in the database the `database` fixture made, as a migrate leaves them."""
+
+    async def go() -> None:
+        c = await asyncpg.connect(f"postgresql://ops:ops@localhost:{PORT}/{NAME}")
+        try:
+            for table, version in rows.items():
+                await c.execute(f"CREATE TABLE {table} (version_num varchar(32) NOT NULL)")
+                await c.execute(f"INSERT INTO {table} VALUES ($1)", version)  # noqa: S608
+        finally:
+            await c.close()
+
+    asyncio.run(go())
+
+
+def test_begin_lets_note_record_an_empty_database_and_mark_one_that_was_not(database: str) -> None:
+    sync = load()
+    chains: tuple[tuple[str, str, str], ...] = sync.CHAINS
+    heads: dict[str, str] = {table: sync.code_head(directory) for _, directory, table in chains}
+
+    def run(*flags: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, str(SCRIPT), database, *flags], capture_output=True, text=True, cwd=ROOT, check=False
+        )
+
+    asyncio.run(build({}))
+    assert run("--begin").returncode == 0
+    fill(heads)
+    assert run("--note").returncode == 0
+    built = check(database)
+    assert built.returncode == 0 and built.stdout == "", "built from empty: recorded, nothing to warn about"
+    asyncio.run(build(heads))
+    assert run("--begin").returncode == 0 and run("--note").returncode == 0
+    assert "make reset-db" in check(database).stdout, "migrated before the record: marked, warned"
+    assert run("--note").returncode == 0
+    assert "make reset-db" in check(database).stdout, "and the next migrate does not clear the warning"
+
+
 def refused(url: str, *flags: str, **env: str) -> str:
     """The refusal message, or fails: URLs here point at port 1, so a guard that lets a call through cannot reach a
     database, it errors on the connection instead."""

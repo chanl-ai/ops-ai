@@ -65,6 +65,19 @@ def test_a_migration_already_on_the_base_cannot_change_its_parent(tmp_path: Path
     assert run(tmp_path)[0] == 0, "new revisions, a merge revision among them, are what the author should add"
 
 
+def test_deleting_a_revision_or_changing_its_id_on_the_base_fails(tmp_path: Path) -> None:
+    """A database records the id, so a revision that is gone from the chain strands it as surely as a new parent."""
+    chain(tmp_path)
+    (tmp_path / VERSIONS / "0002_runs.py").unlink()
+    code, out = run(tmp_path)
+    assert code == 1 and "0002_runs" in out, out
+    write(tmp_path, "0002_runs", '"0001_first"')
+    assert run(tmp_path)[0] == 0, "put back, nothing is missing"
+    write(tmp_path, "0003_cases", '"0002_runs"', file="0003_claims")
+    code, out = run(tmp_path)
+    assert code == 1 and "0003_claims" in out, out
+
+
 def test_renaming_the_file_does_not_hide_the_new_parent(tmp_path: Path) -> None:
     chain(tmp_path)
     (tmp_path / VERSIONS / "0003_claims.py").unlink()
