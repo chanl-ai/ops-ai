@@ -12,12 +12,15 @@ import time
 import httpx
 import pytest
 
+from ops_models.providers import litellm_module
 from ops_service_kit.settings import Settings
 
 from .conftest import Models
 from .test_litellm_provider import Rig, keyless_alias, rigged, rows
 
 HEADER = "X-Call-Deadline-S"
+# What a caller keeps back from its wait for the answer to travel (`models_deadline_margin_s`).
+MARGIN = 0.5
 
 
 async def send(rig: Rig, alias: str, via: str, left: float) -> tuple[httpx.Response, float]:
@@ -36,24 +39,26 @@ async def send(rig: Rig, alias: str, via: str, left: float) -> tuple[httpx.Respo
 
 
 @pytest.mark.parametrize(
-    ("step", "via", "left", "late"),
+    ("step", "via", "left"),
     [
         # Refused at once: the first backoff (0.5 s at least) is longer than the time left, so it is not sent again.
-        # Three attempts and their waits take 3.5 s at least. `late` is what a loaded machine may take over that: the
-        # gate and LiteLLM's own work around an attempt run to a second or more on a CI runner.
-        ("connect", "chat", 0.4, 3.0),
+        # Without the header this call is sent three times and takes 3.5 s at least.
+        ("connect", "chat", 0.4),
         # Never completes: an attempt waits for the connect no longer than its connect wait or the time left.
-        ("blackhole", "chat", 2.5, 4.5),
-        ("blackhole", "stream", 2.5, 4.5),
-        ("blackhole", "embed", 2.5, 4.5),
+        ("blackhole", "chat", 2.5),
+        ("blackhole", "stream", 2.5),
+        ("blackhole", "embed", 2.5),
     ],
 )
 async def test_a_provider_that_cannot_be_connected_to_is_unreachable_before_the_callers_wait_ends(
-    models: Models, monkeypatch: pytest.MonkeyPatch, *, step: str, via: str, left: float, late: float
+    models: Models, monkeypatch: pytest.MonkeyPatch, *, step: str, via: str, left: float
 ) -> None:
     # 2.5 s stands in for the 60 s one attempt waits today, and 1 s for the connect wait that is shorter than it.
     monkeypatch.setenv("OPS_MODELS_PROVIDER_WAIT_S", "2.5")
     monkeypatch.setenv("OPS_MODELS_PROVIDER_CONNECT_S", "1")
+    # The app imports LiteLLM when it starts; this rig serves it without a lifespan, so the first call would pay the
+    # 1.3 s import inside the time the caller gave it.
+    litellm_module()
     async with rigged(models) as rig:
         embed = via == "embed"
         alias, model = (await keyless_alias(rig, "embedding"), "gpt-local") if embed else (rig.alias, "gpt-up")
@@ -63,7 +68,8 @@ async def test_a_provider_that_cannot_be_connected_to_is_unreachable_before_the_
         code = r.json().get("error", {}).get("code")
         seen = [(h[1], round(h[2] - hits[0][2], 1), c) for h, c in zip(hits, rig.upstream.connects, strict=True)]
         assert (r.status_code, code) == (502, "provider_unreachable"), f"{r.text} after {took:.1f}s, hits {seen}"
-        assert took < late, f"answered after {took:.1f}s, the caller had {left}s; hits (step, at, connect wait) {seen}"
+        # Answered inside the time the caller said it had, plus the margin it keeps back for the answer to travel.
+        assert took < left + MARGIN, f"answered after {took:.1f}s, the caller had {left}s; hits (step, at, wait) {seen}"
         if step == "connect":
             assert len(hits) == 1, "a refused call was sent again with no time left to wait for it"
         assert max(c for c in rig.upstream.connects if c is not None) <= 1.0, rig.upstream.connects
