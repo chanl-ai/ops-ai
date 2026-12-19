@@ -128,6 +128,10 @@ def run(story_arg: str, times: int, run_dir: Path) -> int:
 
     path = stories.path_of(story_arg)
     story = stories.load(path)
+    if "agent" not in story and story.get("workflow"):
+        return run_workflow(story_arg, story, times, run_dir)
+    if "agent" not in story:
+        raise SystemExit(f"rehearse: {path.name} has neither an agent section nor a workflow section to rehearse")
     agent = story["agent"]
     chat_file = path.with_name(f"{story['_stem']}.chat.yaml")
     if not chat_file.exists():
@@ -204,6 +208,119 @@ def run(story_arg: str, times: int, run_dir: Path) -> int:
                 gone = advisor("agents").delete(f"/v1/agents/{made}")
                 if gone.status_code >= 400:
                     say(f"FAIL could not delete rehearsal agent {made}: {gone.status_code}")
+                    failed += 1
+        time.sleep(1)
+    if failed:
+        print(f"{failed} problem(s); no stamp", file=sys.stderr)
+        return 1
+    return stamp(story_arg, run_dir)
+
+
+RUN_WAIT_S = 240
+
+
+def wait_run(api: Any, run_id: str, statuses: set[str]) -> dict[str, Any] | None:
+    """The run once its status is one of `statuses`, or None when it has not got there in RUN_WAIT_S seconds."""
+    from sample_team import data  # noqa: PLC0415
+
+    end = time.monotonic() + RUN_WAIT_S
+    while time.monotonic() < end:
+        run = data(api.get(f"/v1/runs/{run_id}")) or {}
+        if run.get("status") in statuses:
+            return dict(run)
+        time.sleep(2)
+    return None
+
+
+def rehearse_claim(builder: Any, manager: Any, workflow_id: str, claim: dict[str, Any], file_id: str) -> str | None:
+    """Runs the workflow on one claim form and returns None when it took the path the story films, else why not.
+    A claim marked `waits` must stop for the claims manager and finish once they approve; any other must finish
+    without asking."""
+    from sample_team import data  # noqa: PLC0415
+
+    api = builder("agents")
+    sent = {"body": claim["body"], "attachments": [{"fileId": file_id, "name": claim["attachment"]}]}
+    run_id = str(data(api.post("/v1/runs", json={"workflowId": workflow_id, "input": sent}))["runId"])
+    name = claim["name"]
+    run = wait_run(api, run_id, {"waiting", "succeeded", "failed"})
+    if run is None:
+        return f"{name}: the run gave no answer in {RUN_WAIT_S} s"
+    if claim.get("waits"):
+        if run["status"] != "waiting":
+            return f"{name}: it should wait for the claims manager, and the run {run['status']}"
+        data(manager("agents").post(f"/reviews/{run_id}/decision", json={"decision": "approved"}))
+        run = wait_run(api, run_id, {"succeeded", "failed"})
+        if run is None:
+            return f"{name}: the run did not finish after the approval"
+    elif run["status"] == "waiting":
+        return f"{name}: it should finish without asking anyone, and the run is waiting for a person"
+    if run["status"] != "succeeded":
+        return f"{name}: the run {run['status']}: {str(run.get('error') or run.get('outcome'))[:160]}"
+    steps = [str(step.get("nodeId")) for step in run.get("steps") or []]
+    asked = "approve" in steps
+    if asked != bool(claim.get("waits")):
+        return f"{name}: the approval step {'ran' if asked else 'did not run'}, steps were {steps}"
+    return None
+
+
+def run_workflow(story_arg: str, story: dict[str, Any], times: int, run_dir: Path) -> int:
+    """Rehearses a story about a workflow: the workflow is saved, published and run on each claim form of the story, on
+    the real model, `times` times, as the people the story names; the definition is deleted after each rehearsal."""
+    import demo_team as team  # noqa: PLC0415
+    from sample_team import Refused, data, decide_publish, upload  # noqa: PLC0415
+
+    spec = story["workflow"]
+    log_path = files(story_arg, run_dir)[1]
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    log_path.write_text("")
+
+    def say(line: str) -> None:
+        print(line, flush=True)
+        with log_path.open("a") as out:
+            out.write(line + "\n")
+
+    seed = team.read_seed(run_dir, stories.team_file(story))
+    builder = team.person(seed, story["as"])
+    manager = team.person(seed, spec["approver"])
+    knowledge = {name: str(kb) for name, kb in seed["knowledge"].items()}
+    definition = stories.workflow_definition(spec, knowledge, spec.get("mailbox", "claims@claims-ops.example"))
+    forms: dict[str, str] = {}
+    for claim in spec["runs"]:
+        html = stories.ASSETS / claim["attachment"]
+        pdf = team.render_pdf(html, run_dir / story["series"] / html.with_suffix(".pdf").name)
+        forms[claim["attachment"]] = upload(
+            builder, html.with_suffix(".pdf").name, pdf, "application/pdf", "case_attachment"
+        )
+    failed = 0
+    for i in range(1, times + 1):
+        workflow_id = f"{definition['id']}_rehearsal_{i}"
+        made = False
+        try:
+            api = builder("agents")
+            body = {**definition, "id": workflow_id, "name": f"{team.TEST_PREFIX}{definition['name']} rehearsal {i}"}
+            data(api.post("/v1/workflows/definitions", json={"definition": body}))
+            made = True
+            review = data(api.post(f"/v1/workflows/definitions/{workflow_id}/publish-requests", json={}))
+            decide_publish(manager, review, f"rehearsal workflow {i}")
+            why = [
+                found
+                for claim in spec["runs"]
+                if (found := rehearse_claim(builder, manager, workflow_id, claim, forms[claim["attachment"]]))
+            ]
+            if why:
+                say(f"FAIL rehearsal {i} of {times}: {why[0]}")
+                failed += 1
+            else:
+                say(f"PASS rehearsal {i} of {times}")
+        except Refused as refused:
+            say(f"HTTP {refused.status} {str(refused).split(' answered ')[0]}")
+            say(f"FAIL rehearsal {i} of {times}: {str(refused)[:240]}")
+            failed += 1
+        finally:
+            if made:
+                gone = builder("agents").delete(f"/v1/workflows/definitions/{workflow_id}")
+                if gone.status_code >= 400:
+                    say(f"FAIL could not delete rehearsal workflow {workflow_id}: {gone.status_code}")
                     failed += 1
         time.sleep(1)
     if failed:

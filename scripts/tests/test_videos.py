@@ -631,3 +631,39 @@ def test_a_seed_aimed_at_a_stack_that_is_not_local_makes_no_team(
         demo_team.seed(args)
     wrote = [call for call in stack.written() if not call[1].endswith("/auth/sign-in")]
     assert wrote == [], f"the seed wrote before refusing: {wrote}"
+
+
+def test_the_rehearsed_workflow_reads_the_seeded_knowledge_base_and_refuses_a_name_the_seed_lacks() -> None:
+    """An empty id would let the claim workflow run on no knowledge and still look right, so a missing name stops it."""
+    spec = {"file": "claim_intake.json"}
+    made = stories.workflow_definition(spec, {"Home Policy Wording": "kb_9"}, "claims@desk.example")
+    nodes = {node["id"]: node for node in made["nodes"]}
+    assert nodes["policy"]["parameters"]["kbIds"] == ["kb_9"], nodes["policy"]
+    assert nodes["start"]["parameters"]["mailbox"] == "claims@desk.example", nodes["start"]
+    with pytest.raises(SystemExit, match="Home Policy Wording"):
+        stories.workflow_definition(spec, {"Another Base": "kb_1"}, "claims@desk.example")
+
+
+def test_a_workflow_stories_stamp_goes_stale_when_its_workflow_or_a_claim_form_changes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The rehearsal runs the workflow file on the claim forms; a take after editing either is unrehearsed."""
+    for folder in ("workflows", "assets"):
+        (tmp_path / folder).mkdir()
+    monkeypatch.setattr(stories, "WORKFLOWS", tmp_path / "workflows")
+    monkeypatch.setattr(stories, "ASSETS", tmp_path / "assets")
+    (tmp_path / "workflows" / "flow.json").write_text('{"nodes": []}')
+    (tmp_path / "assets" / "form.html").write_text("<p>Claim</p>")
+    story_file = write_story(tmp_path, workflow={"file": "flow.json", "runs": [{"attachment": "form.html"}]})
+    run = tmp_path / "run"
+    (run / "demo").mkdir(parents=True)
+    (run / "demo" / "rehearsal.log").write_text("PASS rehearsal 1 of 2\nPASS rehearsal 2 of 2\n")
+    assert rehearse.stamp(str(story_file), run) == 0
+    assert rehearse.gate(str(story_file), run) == 0
+    for edited in (tmp_path / "workflows" / "flow.json", tmp_path / "assets" / "form.html"):
+        before = edited.read_text()
+        edited.write_text(before + "\n")
+        capsys.readouterr()
+        assert rehearse.gate(str(story_file), run) == 1, f"editing {edited.name} left the stamp valid"
+        edited.write_text(before)
+        assert rehearse.gate(str(story_file), run) == 0
