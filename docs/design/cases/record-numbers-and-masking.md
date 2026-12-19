@@ -162,10 +162,11 @@ Each statement is a test (see Acceptance tests). "Changed" marks what develop do
 | B7 | A team's record words add to the built-in four; they never remove one; a word the personal data rule owns, or a word that names a person or party, is refused (the list under Settings) | Changed, phase 2 (G5) |
 | B8 | Logs and any reader that knows no team use the built-in four | Unchanged, pinned in phase 2 |
 | B9 | A value under a plain id name with 8 to 17 digits is masked, a JSON number included; a short number (under 8 digits) is readable | Unchanged |
-| B10 | A value under a person or party id name (`memberId`, `customer_id`, `beneficiaryId`) that has letters in it is masked only when it passes the IBAN shape and its mod-97 check (`[account]`), or the card-number check (`[card]`). Any other lettered value stays readable: a Salesforce-id-shaped value (`003300000000ABCAA2`), because the next step needs Contact ids, and a lettered number such as `ACCT00123456789`. A digit-only value keeps B9 | Shipped by pull request 711 (probe: `GB82WEST12345698765432` `[account]`, the same IBAN with a wrong check `GB00…` readable, `ACCT00123456789` and `003300000000ABCAA2` readable); phase 1 pins it with T6 |
+| B10 | A value under a person or party id name (`memberId`, `customer_id`, `beneficiaryId`) that has letters in it is masked only when it passes the IBAN shape and its mod-97 check (`[account]`), or the card-number check (`[card]`). Any other lettered value stays readable: a Salesforce-id-shaped value (`003300000000ABCAA2`), because the next step needs Contact ids, and a lettered number such as `ACCT00123456789`. A digit-only value keeps B9: 8 to 17 plain digits under a member id stay hidden, because they cannot be told apart from an account number (decided 2026-12-19); the IBAN and card checks apply only to values with letters | Shipped by pull request 711 (probe: `GB82WEST12345698765432` `[account]`, the same IBAN with a wrong check `GB00…` readable, `ACCT00123456789` and `003300000000ABCAA2` readable); phase 1 pins it with T6 |
 | B11 | A second number in a list, a plural ("Cases 00045120 and 00045121") and a 13 to 19 digit record number stay masked | Decided (G6, G7) |
 | B12 | The console draws every service value that can hold a token through the one wording helper, puts no token in an input, and sends tokens back to the service unchanged | Changed (G10, G11) |
 | B13 | A sentence token for `[account]` reads "(number hidden)" | Changed (G9, owner decision 3) |
+| B14 | In text, an id-shaped value holding a digit right after "bank account" or "account" is masked `[account]`, with or without a colon, the same as the `Bank_Account__c` field. "the team account" and `AccountId: 001300000000ACMAA2` stay as written | Changed (review blocking 1; decided 2026-12-19). Also a fix on pull request 711's masker: `bank account ACCT00123456789` shows in full there today |
 
 ## Failure modes
 
@@ -279,19 +280,23 @@ follows the shipped chat and run screens.
 | Who may turn masking off | Unchanged: `workflows.manage` (`aiStepsMaskPersonalData`); record words have no effect where masking is off |
 | What the words can never do | Unmask a personal data name (`field_kind` runs first), unmask a value shaped as SSN, card, phone or email, or reach logs |
 | Audit | A policy change is audited like every policy change; **unverified**: confirm the event and that it holds the old and new list |
-| Evidence | The failing-first tests below and the two use cases; each statement B1 to B13 maps to one |
+| Evidence | The failing-first tests below and the two use cases; each statement B1 to B14 maps to one |
 
 ## Where this meets the own-message page
 
 The own-message page (`design/cases/own-message-shown-as-typed.md`) masks a chat message for every reader but its
-sender. It calls the same `ops_pii.mask` and edits nothing in it.
+sender. It calls the same `ops_pii.mask` and edits nothing in it. Typed values are masked when the message is read,
+not when it is saved (`as_read` in `chat_frames.py`; nothing is stored differently), and whether the AI also gets
+the masked text is the team setting `chatMaskTypedValuesForAi`, owned by that page (off by default, changed through
+`settings.manage`, audited, no backfill of memory).
 
 | Meeting point | Rule |
 |---|---|
 | `message-view.tsx` | This page changes the hidden-value wording in `AssistantMessage` (`:169`); the own-message page changes `UserMessage` (`:45-111`). Same file, different components; whichever merges second takes the other's lines |
-| Which numbers another reader sees in a sender's message | This page decides: the masked `content` is whatever `mask` returns, so a case number stays readable and an IBAN or card under `memberId` is hidden (B10) for the other reader. The sender reads what they typed, so nothing here applies to their own bubble |
-| Team record words (phase 2) | Applied where the other reader's `content` is masked at write; the sender's typed text is never re-masked by them |
-| Wording | The sender's note ("Hidden from other people and logs") is a fixed sentence; it calls no token word and does not take the B13 wording |
+| Which numbers another reader sees in a sender's message | This page decides: the read-time `mask` result is what another reader sees, so a case number stays readable and an IBAN or card under `memberId` is hidden (B10) for them. The sender reads what they typed, so nothing here applies to their own bubble |
+| What the AI sees of typed values | With `chatMaskTypedValuesForAi` on, this page's rules (B1 to B14, and the phase 2 team words) decide which typed numbers the AI can still act on: a case number stays readable, a bank account number does not. With it off, the AI gets the typed text |
+| Team record words (phase 2) | Applied at read, wherever `mask` runs for a reader other than the sender, and to the AI's copy when the setting is on; the sender's own bubble is never re-masked by them |
+| Wording | The sender's note has two sentences, one per setting state: "Hidden from other people and logs" (setting off) and "Hidden from other people, logs and the AI" (setting on). Both are fixed sentences owned by the own-message page; neither takes a token word or the B13 wording |
 | Order | Pull request 711 (the CRM field fix) lands first; the own-message build inherits its rules and adds none |
 
 ## Non-functional
@@ -308,7 +313,7 @@ sender. It calls the same `ops_pii.mask` and edits nothing in it.
 One test per failure mode, written by a different agent than the one that writes the code, committed red with the
 output. Budget: a medium change, at most 10 new tests. This plan adds 3 new test functions (T4, T5, T6), 1 new case in
 the console word test (T7), rows added to existing parametrised tests (T1 to T3) and 2 steps added to existing use cases
-(T8, T9). T1 to T3 and T6 to T9 are phase 1; T4 and T5 are phase 2. Undo each fix and watch the named test fail
+(T8, T9), and rows for B14 in the text-reader cases (T10). T1 to T3 and T6 to T10 are phase 1; T4 and T5 are phase 2. Undo each fix and watch the named test fail
 before it is kept.
 
 | # | Proves | Test | Fails today with |
@@ -322,6 +327,7 @@ before it is kept.
 | T7 | B13 | `masked-values.test.ts`: `[account]` in a sentence reads "(number hidden)"; the existing test that reads `PLACEHOLDERS` from the masker still passes | "(account number hidden)" |
 | T8 | B12 | A step in the document read use case (`uc-224`, UI layer): a masked field draws "Hidden", its input is empty with the placeholder "Hidden", and saving without typing sends no value for it. Needs a seeded masked field (**unverified** that the seed has one) | Raw `[account]` in the cell and the input |
 | T9 | B12 | A step in an existing run-story use case: the case facts draw "Hidden" for a token | Raw token |
+| T10 | B14 | Rows in the text-reader cases: `bank account ACCT00123456789`, `bank account 001300000000ACMAA2` and `account ACCT00123456789` are `[account]` through `mask` and through `StreamMasker` cut inside "account"; `AccountId: 001300000000ACMAA2` and "the team account" stay as written. Lands on pull request 711 first | The values show in full |
 
 The chat route needs no new proof: `uc-agents-6` already drives a case record through the real chat seam, and its fake
 record gains one field (`Case_Number__c`) only if T1 passes first.
@@ -349,6 +355,8 @@ Decided here, for the reviewer to cut or change:
 | D10 | 13 to 19 digit record numbers stay `[card]` | Fail-closed; a Luhn check is later |
 | D11 | The custom-field marker, the Account lookup and the number-named fields are pull request 711's; this page does not rebuild them | One owner per rule; that branch lands first |
 | D17 | A value under `Bank_Account__c` always masks, even when shaped as a CRM id | It is a field named for a number; decided 2026-12-18 and shipped in pull request 711 |
+| D18 | A number right after "bank account" or "account" in free text is hidden, the same as with a colon or as a field (B14) | Decided 2026-12-19; the prose form leaked what the field form hides |
+| D19 | A member id of 8 to 17 plain digits stays hidden; the IBAN and card checks apply to ids with letters | Decided 2026-12-19; a digit-only member id cannot be told apart from an account number |
 | D12 | No mock | Nothing about the layout changes; the wording table above is the design |
 | D13 | The console keeps one word map and one helper; no screen builds its own | One owner per fact |
 | D14 | The earlier build is superseded and nothing is taken from it | See the judgement table |
@@ -486,8 +494,8 @@ Verdict: **changes** (blocking 1 and 2 above). Every file:line named for develop
 
 ## Acceptance criteria and tests
 
-Failure modes first, then one test each. Budget: medium, at most 10 new tests; this plan holds 10 (T1 to T3 and T6
-are rows in existing tests, T7 a case in an existing test, T8, T9 and T11 steps in existing use cases).
+Failure modes first, then one test each. Budget: medium, at most 10 new tests; this plan holds 11 (T1 to T3 and T10 are rows in existing tests, T4 to T6 new test functions
+T7 a case in an existing test, T8, T9 and T11 steps in existing use cases).
 
 | # | Failure mode | Layer | Use case | Given / When / Then | Revert to watch it fail |
 |---|---|---|---|---|---|
