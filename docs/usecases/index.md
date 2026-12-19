@@ -371,4 +371,6 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-999 | documents-service | An unfinished read waits for a person to type its required fields | api, sdk, ui | `documents-service/a-read-the-model-could-not.md` |
 | uc-1000 | platform-service | A risk admin creates a project, makes the Policy library and asks both | api, sdk, cli, ui | `platform-service/a-risk-admin-creates-a-project.md` |
 | uc-1001 | platform-service | A risk admin assesses a project and sets its level by hand | api, sdk, cli, ui | `platform-service/a-risk-admin-assesses-a-project.md` |
-| uc-1003 | platform-service | A risk admin downloads a project's evidence file | api, sdk, cli, ui | `platform-service/a-risk-admin-downloads-evidence.md` |
+| uc-1002 | documents-service | A filled-in form is read without asking the model | api, ui | `files-and-documents/read-a-filled-form-without-the-model.md` |
+| uc-1003 | kb-service | The demo knowledge seed wires the advisor to the bank tools on a fresh stack | cli | `kb-service/the-demo-knowledge-seed-wires-the.md` |
+| uc-1005 | platform-service | A risk admin downloads a project's evidence file | api, sdk, cli, ui | `platform-service/a-risk-admin-downloads-evidence.md` |

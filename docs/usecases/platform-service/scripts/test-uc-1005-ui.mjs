@@ -1,4 +1,4 @@
-// uc-1003 a risk admin downloads a project's evidence file, ui layer:
+// uc-1005 a risk admin downloads a project's evidence file, ui layer:
 // docs/usecases/platform-service/a-risk-admin-downloads-evidence.md. A stack on saved risk data (OPS_RISK_SOURCE=stored).
 // Priya, an admin, adds a project, presses Download evidence on its page, gets a JSON file named for the project and
 // a toast with its counts, and the button fits at 390 wide. The run deletes the project it made. Screenshots go to

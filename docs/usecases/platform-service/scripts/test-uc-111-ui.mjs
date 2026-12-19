@@ -15,6 +15,10 @@ const AGENT = `Restart check ${TAG}`;
 // The runner is itself started by make, which exports the developer's stack's OPS_* ports and database URL; a nested
 // make would keep those over the offset's own (env.mk assigns with ?=) and act on that stack. They are removed here.
 const isolatedEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('OPS_') && !k.startsWith('MAKE') && k !== 'MFLAGS'));
+// Next's dev server locks its build folder and exits when another holds it, so this stack's console and embed build
+// beside the default stack's .next rather than in it; set after the strip above, which would drop them.
+isolatedEnv.OPS_CONSOLE_DIST_DIR = '.next-own-stack';
+isolatedEnv.OPS_EMBED_DIST_DIR = '.next-own-stack';
 const make = (args) => execSync(`make -C ${ROOT} ${args} OPS_PORT_OFFSET=1000`, { encoding: 'utf8', env: isolatedEnv, stdio: ['ignore', 'pipe', 'pipe'], timeout: 900_000 });
 const stored = (page) => page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? 'null'), KEY);
 

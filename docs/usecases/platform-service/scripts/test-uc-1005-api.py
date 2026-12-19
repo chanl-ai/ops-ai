@@ -1,6 +1,6 @@
 # The use case runner puts docs/usecases/lib (usecase_harness) on the path; pyright alone cannot see it.
 # pyright: basic, reportMissingImports=false
-"""uc-1003 a risk admin downloads a project's evidence file, api layer:
+"""uc-1005 a risk admin downloads a project's evidence file, api layer:
 docs/usecases/platform-service/a-risk-admin-downloads-evidence.md. Needs the stack `make up` started with risk_area on
 and saved projects (OPS_FLAGS=risk_area OPS_RISK_SOURCE=stored). The run deletes the project it made."""
 

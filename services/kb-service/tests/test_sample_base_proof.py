@@ -7,7 +7,7 @@ import importlib.util
 import json
 import sys
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import pytest
@@ -182,6 +182,121 @@ def test_compare_exits_non_zero_when_the_after_run_finds_fewer_table_rows(tmp_pa
     assert proof.main(["proof.py", "--compare", files["before"], files["answers"]]) == 2
     # Two runs on the same side of the switch (kb-service was not restarted between them) compare nothing.
     assert proof.main(["proof.py", "--compare", files["lower"], files["same"]]) == 2
+
+
+def _compared(tmp_path: Path, before: dict[str, Any], after: dict[str, Any]) -> int:
+    """`--compare` over two result files, as `make kb-proof` runs it."""
+    paths: list[str] = []
+    for name, result in (("before", before), ("after", after)):
+        paths.append(str(tmp_path / f"{name}.json"))
+        Path(paths[-1]).write_text(json.dumps(result))
+    return proof.main(["proof.py", "--compare", *paths])
+
+
+def test_compare_judges_a_drop_to_zero_but_not_a_zero_that_never_moved(tmp_path: Path) -> None:
+    """Two runs that found no table row cannot show the after run found fewer (exit 2); a rise from zero passes and a
+    fall to zero fails."""
+    assert _compared(tmp_path, _result("retrieval", "before", 0), _result("retrieval", "after", 0)) == 2
+    assert _compared(tmp_path, _result("retrieval", "before", 0), _result("retrieval", "after", 22)) == 0
+    assert _compared(tmp_path, _result("retrieval", "before", 22), _result("retrieval", "after", 0)) == 1
+
+
+def test_compare_refuses_runs_indexed_with_different_embedders(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Hits move with the embedding model for a reason other than the switch, so such runs compare nothing (exit 2). Two
+    runs with no embedder still compare, and say the pass proves the keyword lane only."""
+
+    def run(label: str, embedder: str) -> dict[str, Any]:
+        return {**_result("retrieval", label, 22), "embedder": embedder}
+
+    assert _compared(tmp_path, run("before", "text-embedding-3-small"), run("after", "none")) == 2
+    assert _compared(tmp_path, run("before", "text-embedding-3-small"), run("after", "text-embedding-3-small")) == 0
+    capsys.readouterr()
+    assert _compared(tmp_path, run("before", "none"), run("after", "none")) == 0
+    assert "keyword search only" in capsys.readouterr().out
+
+
+class _TwinKb:
+    """The knowledge routes a twin probe calls: a base whose source splits as `strategies`, and a search that gives
+    back the asked row whole when `own_row` is set, else a passage that is no row."""
+
+    def __init__(self, strategies: list[str], own_row: bool) -> None:
+        self.strategies = strategies
+        self.own_row = own_row
+
+    def knowledge_bases_get(self, _kb: str) -> dict[str, Any]:
+        return {
+            "attached": [{"source": {"ingest": {"strategies": self.strategies}}}],
+            "embedding": {"embedded": True, "model": "text-embedding-3-small"},
+        }
+
+    def knowledge_bases_search(self, body: dict[str, Any]) -> dict[str, Any]:
+        _, fees = proof._made().wire_table()
+        asked = next((n for n in fees if n in body["question"]), "")
+        if not self.own_row:
+            return {"passages": [{"text": "a passage that is no row"}]}
+        row = f"| {asked} | cut-off 9:00 | settles in 1 days | {fees[asked]} | {proof._made().WIRE_NOTE} |"
+        return {"passages": [{"text": row}]}
+
+    def knowledge_bases_remove(self, _kb: str) -> None:
+        return None
+
+
+class _TwinKnowledge:
+    def add_base(self, *_a: Any, **_k: Any) -> dict[str, Any]:
+        return {"id": "kb_twins"}
+
+    def add_page(self, *_a: Any, **_k: Any) -> dict[str, Any]:
+        return {}
+
+
+class _TwinOps:
+    """The client a twin probe signs in with."""
+
+    def __init__(self, strategies: list[str], own_row: bool) -> None:
+        self.knowledge = _TwinKnowledge()
+        self.raw = SimpleNamespace(kb=_TwinKb(strategies, own_row))
+
+    def __enter__(self) -> _TwinOps:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        return None
+
+
+@pytest.mark.parametrize(
+    ("strategies", "own_row", "code"),
+    [
+        (["structure", "table_rows"], False, 1),
+        (["structure", "table_rows"], True, 0),
+        (["structure"], False, 0),
+    ],
+    ids=["rows on, row missed", "rows on, every row first", "rows off, row missed"],
+)
+def test_the_twin_probe_fails_a_missed_row_only_on_a_stack_that_splits_rows(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, strategies: list[str], own_row: bool, code: int
+) -> None:
+    """The before leg runs on a stack that splits no rows and is red by construction; only the after leg may fail the
+    run, and a probe that finds every row first passes."""
+
+    def no_wait(_ops: Any, _kb: str, _expected: int) -> dict[str, str]:
+        return {}
+
+    def signed_in() -> _TwinOps:
+        return _TwinOps(strategies, own_row)
+
+    def reader() -> dict[str, str]:
+        return {}
+
+    def counts() -> dict[str, int]:
+        return {"answer": 0, "embedding": 0, "total": 0}
+
+    monkeypatch.setattr(proof, "RESULTS", tmp_path)
+    monkeypatch.setattr(proof, "_wait_indexed", no_wait)
+    stack = proof.Stack({}, {"email": "maya@example.test"}, signed_in, reader, counts)
+    args = SimpleNamespace(label=None, alias="default")
+    assert proof._twins(args, "twins-retrieval", stack) == code
 
 
 def test_the_table_subset_is_the_24_and_the_full_set_stays_the_54() -> None:

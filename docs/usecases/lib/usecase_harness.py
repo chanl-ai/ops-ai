@@ -1346,7 +1346,8 @@ def seed_demo_knowledge(kb_url: str, files_url: str, *, agents_url: str | None =
         raise SystemExit("FAIL refused by the deployed-host guard: a deployed host is not seeded from a use case")
     argv = ["uv", "run", "python", "scripts/seed_demo_knowledge.py", "--kb", kb_url, "--files", files_url, "--dev"]
     argv += ["--fees", fees]
-    argv += ["--agents", agents_url] if agents_url else []
+    # The run's own tools-service: with --agents the seed sets the bank module up there before saving the agents.
+    argv += ["--agents", agents_url, "--tools", f"http://127.0.0.1:{TOOLS_PORT}"] if agents_url else []
     done = subprocess.run(
         argv, cwd=ROOT / "services" / "kb-service", env=_env(), capture_output=True, text=True, check=False
     )

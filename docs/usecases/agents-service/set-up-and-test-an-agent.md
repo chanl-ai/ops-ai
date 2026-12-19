@@ -5,10 +5,12 @@ Status: passing. Id: `uc-agents-5`. Service: `agents-service`. Layers: ui.
 Short title: Set up and test an agent
 
 A builder makes a blank agent, asks it a question in the test chat, opens each of its nine tabs, changes its loop and
-asks again, then deletes the agent. Every step is checked the way the builder sees it: the newest reply finishes with
-some text, no reply is stopped, refused or left spinning, no tool is marked Gone, every tab fits a phone and no request
-fails. Whether the reply says what the agent does needs a real model; the scripted model, which every hosted run uses,
-answers with one line that names the agent and echoes the first 12 words of the question.
+asks again. The agent is then published and a chat embed named Help site answers from it: the agent's page refuses the
+delete and says why, in the menu and in the Danger zone, until the embed is retired; then the builder deletes the agent.
+Every step is checked the way the builder sees it: the newest reply finishes with some text, no reply is stopped,
+refused or left spinning, no tool is marked Gone, every tab fits a phone and no request fails. Whether the reply says
+what the agent does needs a real model; the scripted model, which every hosted run uses, answers with one line that
+names the agent and echoes the first 12 words of the question.
 
 ## Stories
 
@@ -18,7 +20,8 @@ answers with one line that names the agent and echoes the first 12 words of the 
 | S2 | The test chat answers, about the agent's role on a real model, and the reply settles with no stopped or refused notice | ui | 2 | 2 |
 | S3 | Each tab opens, shows its main part, has no Gone tool and fits at 390 | ui | 3-10 | 10 |
 | S4 | The Single loop saves and the chat still answers after it | ui | 11-12 | 12 |
-| S5 | The walk's agent is deleted from its page at the end, even when an earlier step failed | ui | 14 | 14 |
+| S5 | A published agent a chat embed answers from cannot be deleted: its menu and Danger zone name the embed, at 1440 and 390 | ui | 14 | 14 |
+| S6 | With the embed retired the agent is deleted from its page, leaves the Agents list and takes its own workflow with it, even when an earlier step failed | ui | 15 | 15 |
 
 ## Preconditions
 
@@ -29,8 +32,11 @@ answers with one line that names the agent and echoes the first 12 words of the 
 | A real model, to judge the reply on the agent's role | A running console as above, and `APPROVED_REAL_CALLS=<n>`: the runner keeps model keys out of a run unless the owner approved real calls, so without it the role is not judged |
 | A visible browser | `WALK_HEADED=1`, and `WALK_SLOW_MS=250` to slow each action |
 
-Each run makes one draft agent named `Walk check <time>` and deletes it at the end, also when a step fails. With a real
-model it costs two short replies.
+Each run makes one agent named `Walk check <time>`, publishes it and adds one chat embed named Help site, then retires
+the embed and deletes the agent at the end, also when a step fails. The retired embed stays in the team's Channels
+list, since a retired embed is not deleted. Step 14 publishes through the service's publish request, which the demo stack
+approves by itself; a running console where a second person must approve leaves step 14 red with the request's answer
+in its detail. With a real model the run costs two short replies.
 
 ## Steps and expected results
 
@@ -42,7 +48,8 @@ model it costs two short replies.
 | 11 | Loop tab, pick Single, Save | Save is enabled and the save returns no error |
 | 12 | Ask "What can you help me with?" | A finished, settled reply with some text and no notice; a failed check shows the reply's text |
 | 13 | Read the page errors seen at sign-in | None |
-| 14 | More actions, Delete agent, type the agent's name, Delete | The page returns to the Agents list |
+| 14 | Leave the agent's page for the Agents list, publish the agent and add a chat embed named Help site through the API, open Settings, then More actions | More actions shows Delete agent off with the reason "Answers a chat embed". The Danger zone says "The chat embed Help site answers from it. Retire it on Channels first." and its Delete is off. At 390 the same Danger zone text shows inside the page with Delete still off. The agent's own workflow, `agent:<id>`, exists |
+| 15 | Retire the embed through the API, then More actions, Delete agent, type the agent's name, Delete | The page returns to the Agents list, which has no row for the agent; the service's list does not hold it and its `agent:<id>` workflow is gone |
 
 ## What proves it fails when it should
 
