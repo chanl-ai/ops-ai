@@ -29,6 +29,12 @@ export interface ReadRow {
 
 const join = (parent: string, key: string) => (parent ? `${parent}.${key}` : key);
 
+/**
+ * Whether a value or cell still needs a person: the read flagged it and nobody has corrected it since. The one rule
+ * behind every mark, count, question and box on a document read.
+ */
+export const needsCheck = (f: { needsReview?: boolean; corrected?: boolean } | null | undefined): boolean => !!f?.needsReview && !f.corrected;
+
 /** What a field is, from the read when there is one: a read that stored a plain value for a group or list still shows that value. */
 function kindOf(field: ReadField, scored: FieldRead | undefined): 'field' | 'group' | 'list' {
   if (scored) return Array.isArray(scored.rows) ? 'list' : scored.fields ? 'group' : 'field';
@@ -48,7 +54,7 @@ function walk(schema: ReadField[], scored: Record<string, FieldRead>, parent: st
     const kind = kindOf(field, s);
     const base = { path, key: field.key, label: field.label, depth, field, read: s };
     if (kind === 'field') {
-      out.push({ ...base, kind, status: s?.status ?? null, reason: s?.reason ?? null, check: !!s?.needsReview && !s.corrected });
+      out.push({ ...base, kind, status: s?.status ?? null, reason: s?.reason ?? null, check: needsCheck(base.read) });
       continue;
     }
     out.push({ ...base, kind, status: null, reason: null, check: false });
@@ -112,19 +118,63 @@ function withReads(fields: Record<string, FieldRead>, parent: string, reads: Rec
 export function asDocumentRead(row: Extraction, fileName: string, editing = false): DocumentRead {
   const held = row.records ? null : row.reads;
   const fields = row.fields && held ? withReads(row.fields, '', held) : row.fields;
-  const rows = row.records ?? (fields ? [{ values: Object.fromEntries(Object.entries(fields).map(([k, f]) => [k, f.value])), fields }] : []);
+  const rows = row.records ?? (fields ? [{ values: valuesOf(fields), fields }] : []);
+  return assemble(
+    {
+      fileId: row.fileId,
+      fileName,
+      extractionId: row.id,
+      floor: row.floor ?? null,
+      schema: row.schema ?? [],
+      // An unreadable file has a reason too (a broken PDF); only a read no model reply answered says why it is empty.
+      reason: row.reason?.code === 'incomplete_reply' && row.reason.message ? { code: row.reason.code, message: row.reason.message, cause: row.reason.cause, tries: row.reason.tries } : null,
+    },
+    rows,
+    editing,
+  );
+}
+
+type Data = Record<string, unknown>;
+const text = (v: unknown) => (typeof v === 'string' ? v : '');
+const valuesOf = (fields: Record<string, FieldRead>) => Object.fromEntries(Object.entries(fields).map(([k, f]) => [k, f.value]));
+
+/**
+ * The read a typed read task's form region gives: the fields as the Extract step lists them, one record, when the
+ * server sent no read of its own. Undefined when the step listed no field.
+ */
+export function asFormRead(fileId: string, fields: unknown, fileName: string | null = null): DocumentRead | undefined {
+  const list = (Array.isArray(fields) ? fields : []).filter((x): x is Data => !!x && typeof x === 'object' && typeof x.key === 'string');
+  if (!list.length) return undefined;
+  const scored = Object.fromEntries(
+    list.map((f) => [
+      String(f.key),
+      {
+        value: f.value,
+        extractedValue: f.extractedValue ?? f.value,
+        confidence: typeof f.confidence === 'number' ? f.confidence : null,
+        needsReview: !!f.needsReview,
+        citation: (f.citation as FieldRead['citation']) ?? null,
+        boxes: Array.isArray(f.boxes) ? (f.boxes as FieldRead['boxes']) : undefined,
+      } satisfies FieldRead,
+    ]),
+  );
+  const schema = list.map((f) => ({ key: String(f.key), label: text(f.label) || String(f.key), type: text(f.type) || 'text', required: !!f.required, keyField: f.keyField === true }));
+  return assemble({ fileId, fileName, floor: null, schema, reason: null }, [{ values: valuesOf(scored), fields: scored }], false);
+}
+
+type Head = Pick<DocumentRead, 'fileId' | 'fileName' | 'floor' | 'schema' | 'reason'> & { extractionId?: string };
+
+/**
+ * The one place a DocumentRead is put together. Read-only, a corrected value shows the person's with what was read
+ * beside it; while editing, the inputs start from the current values.
+ */
+function assemble(head: Head, rows: DocumentRead['records'], editing: boolean): DocumentRead {
   const anyCorrected = rows.some((r) => Object.values(r.fields).some((f) => f.corrected));
-  const asRead = (r: (typeof rows)[number]) => ({ ...r, values: Object.fromEntries(Object.entries(r.values).map(([k, v]) => [k, r.fields[k]?.corrected ? r.fields[k].extractedValue : v])) });
+  const asRead = (r: DocumentRead['records'][number]) => ({ ...r, values: Object.fromEntries(Object.entries(r.values).map(([k, v]) => [k, r.fields[k]?.corrected ? r.fields[k].extractedValue : v])) });
   return {
-    fileId: row.fileId,
-    fileName,
-    extractionId: row.id,
-    floor: row.floor ?? null,
-    schema: row.schema ?? [],
+    ...head,
     records: editing || !anyCorrected ? rows : rows.map(asRead),
     editable: editing,
     corrected: editing || !anyCorrected ? null : rows.map((r) => r.values),
-    // An unreadable file has a reason too (a broken PDF); only a read no model reply answered says why it is empty.
-    reason: row.reason?.code === 'incomplete_reply' && row.reason.message ? { code: row.reason.code, message: row.reason.message, cause: row.reason.cause, tries: row.reason.tries } : null,
   };
 }
