@@ -153,7 +153,9 @@ def collect(owner: Session, team_b: str, seeded: set[str]) -> Owned:
             r = get(owner, service, path, pageSize=100)
             if r is None or r.status_code != 200:
                 continue
-            rows = [x for x in items(r.json().get("data") if r.content else None) if isinstance(x, dict)]
+            # A collection route can answer 200 with a file (GET /v1/audit/export is CSV), which holds no rows.
+            body = body_of(r)
+            rows = [x for x in items(body.get("data") if isinstance(body, dict) else None) if isinstance(x, dict)]
             ids = [i for i in (id_of(x) for x in rows) if i]
             for x in rows:
                 row_id = id_of(x)
