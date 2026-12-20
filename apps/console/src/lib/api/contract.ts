@@ -24,7 +24,6 @@ import type { ProviderKeysApi } from './provider-keys-contract';
 import type { SignInProvidersApi } from './sign-in-providers-contract';
 import type { WorkspaceTeamsApi } from './workspace-teams-contract';
 import type { EvalsApi } from './evals-contract';
-import type { ModelRiskApi } from './model-risk-contract';
 import type { ToolModulesApi } from './tool-modules-contract';
 import type { ToolDirectory, ToolRow, ToolRowFilters } from '@/lib/types/tool-directory';
 import type { EgressApi } from './egress-contract';
@@ -240,7 +239,6 @@ export interface OpsApi {
   providerConnections: ProviderConnectionsApi;
   modelAliases: ModelAliasesApi;
   evals: EvalsApi;
-  modelRisk: ModelRiskApi;
   toolModules: ToolModulesApi;
   /** The tenant's egress allow-list (tools-service). */
   egress: EgressApi;

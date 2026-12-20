@@ -561,6 +561,9 @@ class Settings(BaseSettings):
     # risk_sample_file to every team and refuses writes; "stored" serves each team's saved projects
     # (ops_platform.risk.source_for) and needs the kb and agents endpoints.
     risk_source: Literal["sample", "stored"] = "sample"
+    # How many AI Risk questions one person may ask in an hour, counted from their `risk.ask` audit entries; past it
+    # an Ask is refused 429 `ask_limit` before Knowledge is asked, so one person cannot run up the model's cost.
+    risk_asks_per_hour: int = Field(default=60, ge=1)
     # How long a risk project's hub waits, once, for agents-service to name the project's agent or workflow; past it
     # the hub opens with the name unknown.
     risk_subject_read_timeout_s: float = Field(default=1.0, gt=0)

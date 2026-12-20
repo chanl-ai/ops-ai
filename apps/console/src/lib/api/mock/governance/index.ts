@@ -121,6 +121,16 @@ export function createGovernanceMock(): { governance: GovernanceApi; settings: S
             viewCounts: { all: src.length, ...Object.fromEntries(Object.entries(VIEW).map(([v, test]) => [v, src.filter(test).length])) } as Record<AuditView, number>,
           };
         }),
+      exportCsv: (p) =>
+        respond(() => {
+          const scoped = audit.filter((e) => inTeam(e.owner)).map(strip);
+          const rows = p.view === 'all' ? scoped : scoped.filter(VIEW[p.view]);
+          if (!rows.length) throw new ApiError('No audit entries in this view to export.', 400);
+          const cell = (v: string) => `"${v.replace(/"/g, '""')}"`;
+          const lines = rows.map((e) => [e.at, e.actor.name, e.actor.detail, e.summary, e.action, e.target.type, e.target.name, e.team, e.requestId, e.id].map((v) => cell(String(v ?? ''))).join(','));
+          const csv = ['at,actorName,actorEmail,summary,action,targetKind,targetName,team,requestId,id', ...lines].join('\n');
+          return { url: URL.createObjectURL(new Blob([csv], { type: 'text/csv' })), name: `audit-log-${new Date().toISOString().slice(0, 10)}.csv` };
+        }),
     },
 
     access: {
