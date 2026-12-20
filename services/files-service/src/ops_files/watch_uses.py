@@ -5,6 +5,7 @@ so the Watched folders list says a folder is in use and Stop watching is refused
 
 from __future__ import annotations
 
+from itertools import batched
 from typing import Protocol, cast
 
 from ops_identity import ServiceCallError, ServiceClient, ServiceUnreachable
@@ -27,8 +28,8 @@ class AgentsWatchUses:
 
     async def of(self, tenant: str, team: str, ids: list[str]) -> Used | None:
         found: Used = {}
-        for start in range(0, len(ids), 100):
-            part = ids[start : start + 100]
+        for chunk in batched(ids, 100):
+            part = list(chunk)
             try:
                 data = await self.agents.request(
                     "GET", "/v1/watch-uses", params={"watchIds": part}, tenant=tenant, team=team

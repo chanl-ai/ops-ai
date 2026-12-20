@@ -322,8 +322,7 @@ def create_gateway_app(
     runs beside the server from start-up and is cancelled at shutdown (the copy of reviews into Reviews).
     `write_approvals` reads each team's appChanges and appChangesByApp live; without it only a tool's own setting
     decides.
-    `own_requests` asks platform-service whether a write's asker holds Approvals decide now, so an approval the asker
-    gave themselves is checked again at the call; without it (dev sign-in) the dev caller holds every cell.
+    `own_requests` asks platform-service live whether an asker holds Approvals decide; without it, the dev caller does.
     `authenticator` signs a module's calls in through its connection; without it a connection adds nothing.
     `directory` holds the teams the MCP adapter scopes each assistant's tools to; without it no /mcp.
     `flags` are the install's feature flags, none on unless given; /mcp needs `mcp_gateway` on.
