@@ -847,6 +847,7 @@ class Readings:
                                 page, data=seen[0], mime=seen[1], used=described, sensitivity=sensitivity,
                                 tenant=row.tenant_id, run=f"reading:{row.digest[:24]}",
                                 replay_key=f"documents:job:{held.job.id}:page:{number}", busy_raises=True,
+                                wait_s=self.page_timeout_s,
                             ),
                             self.page_timeout_s,
                         )  # fmt: skip
@@ -980,7 +981,7 @@ class Readings:
                 after, wait = await asyncio.wait_for(
                     self.pictures.describe(
                         before, data=data, mime=mime, used=described, sensitivity=level, tenant=row.tenant_id,
-                        run=f"reading:{row.digest[:24]}",
+                        run=f"reading:{row.digest[:24]}", wait_s=self.page_timeout_s,
                     ),
                     self.page_timeout_s,
                 )  # fmt: skip

@@ -1,7 +1,8 @@
 // The contract between a use case script and the runner. A script prints one line per check, `PASS <name>` or
 // `FAIL <name>: <detail>`, and exits 0 only when every check passed. The runner trusts neither half alone: a zero exit
 // with a FAIL line fails, and so does a script that printed no check at all, because a script whose assertions never
-// ran would otherwise pass.
+// ran would otherwise pass. A script that dies without a FAIL line (a browser that will not launch, a crash, a signal)
+// is counted as one failed check, so every count the run shows agrees with its verdict.
 
 export const EXIT = { ok: 0, failed: 1, usage: 2, unavailable: 3 } as const;
 
@@ -23,11 +24,27 @@ export function parseChecks(output: string): Checks {
 
 export type Verdict = { pass: true } | { pass: false; reason: string };
 
+/** Why a run failed although no check said so: a non-zero exit, or no PASS line at all. */
+function silentFailure(exitCode: number | null, checks: Checks): string | undefined {
+  if (exitCode !== 0) return `script exited ${exitCode ?? 'by signal'}`;
+  if (!checks.passed.length) return 'script printed no PASS line, so nothing was checked';
+  return undefined;
+}
+
 export function verdict(exitCode: number | null, checks: Checks): Verdict {
   if (checks.failed.length) return { pass: false, reason: `${checks.failed.length} check(s) failed` };
-  if (exitCode !== 0) return { pass: false, reason: `script exited ${exitCode ?? 'by signal'}` };
-  if (!checks.passed.length) return { pass: false, reason: 'script printed no PASS line, so nothing was checked' };
-  return { pass: true };
+  const silent = silentFailure(exitCode, checks);
+  return silent ? { pass: false, reason: silent } : { pass: true };
+}
+
+/**
+ * The checks of a run with its silent failure counted as one failed check. A script that printed a FAIL line already
+ * carries its failure (and so does a page run, which adds its own), so only a run with no failed check gets one.
+ * The name starts with a letter: a leading number would match a story step and hide the line from the stories block.
+ */
+export function countSilentFailure(exitCode: number | null, checks: Checks): Checks {
+  const silent = checks.failed.length ? undefined : silentFailure(exitCode, checks);
+  return silent ? { passed: checks.passed, failed: [silent] } : checks;
 }
 
 export interface Outcome {

@@ -176,6 +176,9 @@ class _TurnState:
     passages: list[Passage] = field(default_factory=list[Passage])
     # The calls whose result brought passages: a turn that read only these answers from knowledge and cites it.
     passage_calls: set[str] = field(default_factory=set[str])
+    # The search_knowledge calls sent to the gateway: only one of these failing says the knowledge service is down; a
+    # search refused before it (a base the agent does not hold, a barred tool) is the agent's own doing.
+    sent_searches: set[str] = field(default_factory=set[str])
     # Each searched base's answer settings by id, in search order, from the knowledge block and search_knowledge.
     kb_answers: dict[str, BaseAnswer] = field(default_factory=dict[str, BaseAnswer])
     # Calls being made now, by (tool, input hash): the same call made twice in one step waits for the first.
@@ -1012,6 +1015,8 @@ def _tool(state: _TurnState, ports: KernelPorts, grant: ToolGrant, *, deferred: 
                 # Approved before the turn by its input only: a call under another key is not the one approved.
                 rec.status = "gated"
                 raise contract.LoopPause(None)
+            if grant.name == SEARCH_KNOWLEDGE:
+                state.sent_searches.add(rec.tool_call_id)
             outcome = await ports.tools.execute(
                 grant.name, arguments, key=rec.key, approval_token=given or (token if approved else None)
             )
@@ -1355,6 +1360,8 @@ CLOSING_PROMPT = (
 KNOWLEDGE_UNAVAILABLE = (
     "The knowledge service is not available right now, so I cannot answer from the knowledge bases. Try again shortly."
 )
+# The unavailable line said by a base's no-answer rule, so a question back to the person or a cited answer is kept.
+_UNAVAILABLE = BaseAnswer(shape="answer_with_citations", withhold_uncited=True, no_answer_message=KNOWLEDGE_UNAVAILABLE)
 KNOWLEDGE_WITHDRAWN = (
     "The knowledge this conversation searches is no longer available to this agent, so I cannot answer from it. "
     "Start a new conversation, or ask the agent's owner to grant the knowledge base again."
@@ -1372,14 +1379,28 @@ def _base_withholds(state: _TurnState, block: int, asked: bool) -> str | None:
     only an answer with none of these is withheld. Then, when it comes from knowledge (the block, calls that each
     brought passages, or knowledge asked for and nothing found), the first searched base (kb_ids order) whose answer
     settings withhold an uncited answer has its message said instead. Runs after the end check, so a correction that
-    adds citations keeps the answer, and whether or not the agent turns the end check on."""
-    rule = next((a for a in state.kb_answers.values() if a.withholds and a.no_answer_message), None)
-    message = rule.withheld(state.text) if rule is not None else None
-    if message is None or state.req.attached:
+    adds citations keeps the answer, and whether or not the agent turns the end check on.
+    Every knowledge search is knowledge asked for, whatever it returned. A turn whose only system calls were searches,
+    none bringing a passage and one sent to the gateway failing, says the unavailable line when no base withholds,
+    by the same rule as a base's message, since an uncited answer there could pass as coming from the base."""
+    if state.req.attached:
         return None
     systems = _system_calls(state)
-    from_knowledge = all(r.tool_call_id in state.passage_calls for r in systems) if systems else block > 0 or asked
-    return message if from_knowledge else None
+    if systems:
+        from_knowledge = all(r.tool == SEARCH_KNOWLEDGE or r.tool_call_id in state.passage_calls for r in systems)
+    else:
+        from_knowledge = block > 0 or asked
+    if not from_knowledge:
+        return None
+    rule = next((a for a in state.kb_answers.values() if a.withholds and a.no_answer_message), None)
+    if rule is not None:
+        return rule.withheld(state.text)
+    failed = (
+        bool(systems)
+        and not any(r.tool_call_id in state.passage_calls for r in systems)
+        and any(r.tool_call_id in state.sent_searches and r.status == "error" for r in systems)
+    )
+    return _UNAVAILABLE.withheld(state.text) if failed else None
 
 
 async def _end_check(

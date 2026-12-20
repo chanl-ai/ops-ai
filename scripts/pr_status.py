@@ -402,6 +402,24 @@ def cmd_prs_since(args: list[str]) -> None:
         print(f"no PR updated since {t}")
 
 
+def staging_sha(cmd: str) -> str:
+    """The commit staging runs: the tag of the image fly reports for STG_APP."""
+    img = run("bash", "-c", f'. {ROOT}/deploy/fly/stg_env.sh && fly image show -a "$STG_APP" --json')
+    info = json.loads(img)
+    info = info[0] if isinstance(info, list) else info
+    stg = info.get("Tag") or info.get("tag") or ""
+    if not re.fullmatch(r"[0-9a-f]{7,40}", stg):
+        sys.exit(f"{cmd}: staging image tag {stg!r} is not a commit sha")
+    return stg
+
+
+def cmd_stg_sha(args: list[str]) -> None:
+    """Staging's deployed commit on one line; the pm hub reads it from here and keeps no copy of the read."""
+    if args:
+        sys.exit("stg-sha: takes no arguments")
+    print(staging_sha("stg-sha"))
+
+
 def cmd_stg_has(args: list[str]) -> None:
     if len(args) != 1:
         sys.exit("stg-has: set PR=<number>")
@@ -410,12 +428,7 @@ def cmd_stg_has(args: list[str]) -> None:
     merge = (pr["mergeCommit"] or {}).get("oid")
     if not merge:
         sys.exit(f"stg-has: #{n} is not merged ({pr['state'].lower()}); no merge commit")
-    img = run("bash", "-c", f'. {ROOT}/deploy/fly/stg_env.sh && fly image show -a "$STG_APP" --json')
-    info = json.loads(img)
-    info = info[0] if isinstance(info, list) else info
-    stg = info.get("Tag") or info.get("tag") or ""
-    if not re.fullmatch(r"[0-9a-f]{7,40}", stg):
-        sys.exit(f"stg-has: staging image tag {stg!r} is not a commit sha")
+    stg = staging_sha("stg-has")
     run("git", "fetch", "-q", "origin", "develop", check=False)
     inc = subprocess.run(["git", "merge-base", "--is-ancestor", merge, stg], cwd=ROOT, check=False)
     if inc.returncode not in (0, 1):
@@ -432,6 +445,7 @@ COMMANDS = {
     "same-patch": cmd_same_patch,
     "prs-since": cmd_prs_since,
     "stg-has": cmd_stg_has,
+    "stg-sha": cmd_stg_sha,
 }
 
 if __name__ == "__main__":

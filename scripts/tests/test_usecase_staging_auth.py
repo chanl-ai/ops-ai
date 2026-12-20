@@ -1,12 +1,16 @@
 """OPS_ENV=staging in the use-case harness, by failure mode: dev headers were sent to a deployed host, a role with no
-account fell back to something else, a password reached the output, and the service address skipped /api/<service>."""
+account fell back to something else, a password reached the output, the service address skipped /api/<service>, and a
+sign-in or acting team outside roles team 1 was sent to the deployed host."""
 
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 import textwrap
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 LIB = ROOT / "docs/usecases/lib"
@@ -65,3 +69,101 @@ def test_dev_headers_are_unchanged_locally() -> None:
     )
     done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env={"PATH": ""}, check=False)
     assert done.returncode == 0, done.stderr
+
+
+# The harness's own client(), signed in through the real sign-in path, against a network that records every request and
+# answers each one. `__ACT__` is what a use case would do.
+CLIENT_SCRIPT = """
+import json, sys
+sys.path.insert(0, "__LIB__")
+import httpx
+sent = []
+def handle(req):
+    who = json.loads(req.content)["email"] if req.url.path.endswith("/v1/auth/sign-in") else ""
+    sent.append([req.method, str(req.url), req.headers.get("x-team-id", ""), who])
+    return httpx.Response(200, json={"data": {"token": "tok-" + who} if who else []})
+real = httpx.Client.__init__
+def init(self, *a, **kw):
+    kw["transport"] = httpx.MockTransport(handle)
+    real(self, *a, **kw)
+httpx.Client.__init__ = init
+import usecase_harness as h
+h._GUARDED = True  # host and script rules: test_usecase_deployed_guard.py
+try:
+__ACT__
+finally:
+    print("SENT", json.dumps(sent))
+"""
+
+# An account for every team a use case could name, so a refusal is the guard's and not a missing account's. The security
+# role has a line in roles team 1's keys, as a hand-edited file would.
+ROLE_TEAMS = (
+    "STG_ROLES_TEAM=team_1\nSTG_ROLES_TEAM_2=team_2\nSTG_ROLES_TEAM_3=team_3\n"
+    "STG_ROLE_ADMIN_EMAIL=admin1@x.example\nSTG_ROLE_ADMIN_PASSWORD=pw\n"
+    "STG_ROLE_SECURITY_EMAIL=security1@x.example\nSTG_ROLE_SECURITY_PASSWORD=pw\n"
+    "STG_ROLE2_ADMIN_EMAIL=admin2@x.example\nSTG_ROLE2_ADMIN_PASSWORD=pw\n"
+    "STG_ROLE3_ADMIN_EMAIL=admin3@x.example\nSTG_ROLE3_ADMIN_PASSWORD=pw\n"
+)
+CALL = 'with {use} as c:\n    c.get("/v1/agents")\n'
+
+
+def _drive(tmp: Path, act: str, *, staging: bool = True) -> tuple[int, str, list[list[str]]]:
+    """Runs `act` (what a use case does with the harness) in a fresh process; returns its exit code, its output and
+    every request it sent as [method, url, X-Team-Id, sign-in email]."""
+    conf = tmp / "conf"
+    conf.mkdir(exist_ok=True)
+    (conf / "staging-roles.env").write_text(ROLE_TEAMS)
+    env = {"PATH": "", "OPS_STAGING_CONFIG": str(conf), "OPS_EVIDENCE_DIR": str(tmp / "evidence")}
+    if staging:
+        env["OPS_USECASE_BASE_URL"] = "https://acme-web.fly.dev"
+    code = CLIENT_SCRIPT.replace("__LIB__", str(LIB)).replace("__ACT__", textwrap.indent(textwrap.dedent(act), "    "))
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env, check=False)
+    sent = next((json.loads(x[5:]) for x in done.stdout.splitlines() if x.startswith("SENT ")), None)
+    return done.returncode, done.stdout + done.stderr, sent if sent is not None else []
+
+
+def _refused(result: tuple[int, str, list[list[str]]], *, names: str) -> None:
+    code, out, sent = result
+    assert code != 0 and "deployed-host guard" in out and names in out.lower(), out
+    assert sent == [], f"a request went out before the refusal: {sent}"
+
+
+def test_a_client_signed_in_as_another_roles_team_is_refused_on_staging_before_any_request(tmp_path: Path) -> None:
+    _refused(_drive(tmp_path, CALL.format(use='h.client("agents", "admin", team=2)')), names="team 2")
+
+
+@pytest.mark.parametrize("team", [2, 3])
+def test_a_client_acting_in_another_roles_team_is_refused_on_staging_before_any_request(
+    tmp_path: Path, team: int
+) -> None:
+    _refused(_drive(tmp_path, CALL.format(use=f'h.client("agents", "admin", acts_in={team})')), names=f"team {team}")
+
+
+def test_the_security_role_is_refused_on_staging_before_any_request(tmp_path: Path) -> None:
+    _refused(_drive(tmp_path, CALL.format(use='h.client("agents", "security")')), names="security")
+
+
+@pytest.mark.parametrize("team", [2, 3])
+def test_as_role_called_directly_refuses_another_roles_team_on_staging(tmp_path: Path, team: int) -> None:
+    act = f'h.as_role(httpx.Client(base_url="https://acme-web.fly.dev/api/platform"), "admin", roles_team={team})\n'
+    _refused(_drive(tmp_path, act), names=f"team {team}")
+
+
+def test_a_local_run_still_signs_in_and_acts_across_roles_teams(tmp_path: Path) -> None:
+    act = """
+        with h.client("kb", "admin", team=2) as outsider, h.client("kb", "admin", team=2, acts_in=1) as naming:
+            with h.client("agents", "admin", acts_in=2) as acting:
+                for c in (outsider, naming, acting):
+                    c.get("/v1/agents")
+    """
+    code, out, sent = _drive(tmp_path, act, staging=False)
+    assert code == 0, out
+    assert [s[2] for s in sent if s[0] == "GET"] == ["team_security", "team_ops", "team_security"], sent
+
+
+def test_roles_team_1_still_signs_in_and_acts_on_staging(tmp_path: Path) -> None:
+    act = CALL.format(use='h.client("agents", "admin")') + CALL.format(use='h.client("kb", "admin", acts_in=1)')
+    code, out, sent = _drive(tmp_path, act)
+    assert code == 0, out
+    assert [s[3] for s in sent if s[3]] == ["admin1@x.example"], sent
+    assert [s[2] for s in sent if s[0] == "GET"] == ["team_1", "team_1"], sent
