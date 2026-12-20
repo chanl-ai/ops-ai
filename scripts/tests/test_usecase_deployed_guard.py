@@ -672,3 +672,108 @@ def test_a_knowledge_base_query_and_a_classification_are_never_deployed_safe(tmp
         f"{uc} posts a knowledge base query and the registry marks it safe" for uc in ("uc-984", "uc-985") if uc in safe
     ]
     assert not problems, "\n".join(problems)
+
+
+# A ui or page helper started the way the runner starts it, past its own guard, against a roles file the test writes
+# (OPS_STAGING_CONFIG: unset, the helper would read the machine's real staging accounts) and a network that records
+# every request, so a refusal can be shown to come before any sign-in.
+HELPER_DRIVER = """
+import json, runpy, sys
+sys.path.insert(0, "__LIB__")
+import httpx
+import usecase_harness as h
+h.USECASES = h.Path("__CASES__")
+sent = []
+def handle(req):
+    who = json.loads(req.content)["email"] if req.url.path.endswith("/v1/auth/sign-in") else ""
+    sent.append([req.method, req.url.path, who])
+    return httpx.Response(200, json={"data": {"token": "tok", "refreshToken": "ref"}})
+real = httpx.Client.__init__
+def init(self, *a, **kw):
+    kw["transport"] = httpx.MockTransport(handle)
+    real(self, *a, **kw)
+httpx.Client.__init__ = init
+script, *args = sys.argv[1:]
+sys.argv = [script, *args]
+try:
+    runpy.run_path(script, run_name="__main__")
+finally:
+    print("SENT", json.dumps(sent))
+"""
+TEAM_ONE_ROLES = (
+    "STG_ROLES_TEAM=team_1\n"
+    "STG_ROLE_ADMIN_EMAIL=admin1@x.example\nSTG_ROLE_ADMIN_PASSWORD=admin-canary-pw\n"
+    "STG_ROLE_BUILDER_EMAIL=builder1@x.example\nSTG_ROLE_BUILDER_PASSWORD=builder-canary-pw\n"
+)
+# What a hand-edited roles file adds: the security role's person, whose account sits in the Security team.
+SECURITY_ROLE_LINES = "STG_ROLE_SECURITY_EMAIL=sec1@x.example\nSTG_ROLE_SECURITY_PASSWORD=security-canary-pw\n"
+
+
+def _helper(tmp: Path, script: str, *args: str, roles: str) -> tuple[int, str, list[list[str]]]:
+    """`script` (ui_staging.py or page_staging.py) run as a process on the staging host with a use case marked safe for
+    ui and sdk, a ui script that takes its target from uiTarget, and `roles` as the roles file."""
+    cases = tmp / "usecases"
+    cases.mkdir(exist_ok=True)
+    (cases / "README.md").write_text(
+        "| Id | Service | Title | Layers | Status | Deployed |\n|---|---|---|---|---|---|\n"
+        "| uc-901 | console | t | api, sdk, ui | passing | safe |\n"
+    )
+    conf = tmp / "conf"
+    conf.mkdir(exist_ok=True)
+    (conf / "staging-roles.env").write_text(roles)
+    (tmp / "test-uc-901-ui.mjs").write_text("const T = uiTarget('builder', {});\n")
+    driver = tmp / "driver.py"
+    driver.write_text(HELPER_DRIVER.replace("__LIB__", str(LIB)).replace("__CASES__", str(cases)))
+    done = subprocess.run(
+        [sys.executable, str(driver), str(LIB / script), *args],
+        capture_output=True,
+        text=True,
+        stdin=subprocess.DEVNULL,
+        env={
+            "PATH": "",
+            "OPS_ENV": "staging",
+            "OPS_USECASE_BASE_URL": STAGING,
+            "OPS_USECASE_STAGING_HOST": "acme-web.fly.dev",
+            "OPS_STAGING_CONFIG": str(conf),
+            "OPS_EVIDENCE_DIR": str(tmp / "evidence"),
+        },
+        check=False,
+    )
+    out = done.stdout + done.stderr
+    sent = next((json.loads(line[5:]) for line in done.stdout.splitlines() if line.startswith("SENT ")), [])
+    return done.returncode, out, sent
+
+
+@pytest.mark.parametrize("hand_edited", [True, False], ids=["file-has-a-security-line", "file-as-the-seed-wrote-it"])
+def test_a_ui_script_on_staging_is_refused_the_security_role_before_its_account_is_read(
+    tmp_path: Path, hand_edited: bool
+) -> None:
+    """ui_staging.py account read the role's line from the roles file and printed its email and password: for a security
+    line a hand-edited file holds, the Security team's person, and for a seed-written file, "no staging account for
+    security; fix: make seed-roles", a fix that cannot make one. api scripts are refused by the harness helper, so a
+    ui script must be refused by the same sentence."""
+    roles = TEAM_ONE_ROLES + (SECURITY_ROLE_LINES if hand_edited else "")
+    script = str(tmp_path / "test-uc-901-ui.mjs")
+    # The control: a roles team 1 role still gets its account, so a refusal below is the security role's and not a
+    # fixture that never reached the account step.
+    code, out, _ = _helper(tmp_path, "ui_staging.py", "account", script, "admin", roles=roles)
+    assert code == 0 and '"email": "admin1@x.example"' in out and '"team": "team_1"' in out, out
+    code, out, _ = _helper(tmp_path, "ui_staging.py", "account", script, "security", roles=roles)
+    assert code != 0 and "deployed-host guard" in out and "security" in out, out
+    assert "sec1@x.example" not in out and "security-canary-pw" not in out and '"email"' not in out, out
+
+
+def test_a_page_naming_the_security_profile_is_refused_with_the_guards_sentence_before_any_sign_in(
+    tmp_path: Path,
+) -> None:
+    """page_staging.py refused a profile outside role_accounts.ROLES with "no staging account for the profile", not the
+    deployed-host guard's sentence the api client gives; it must also refuse before any profile signs in, so a page that
+    lists a good role first sends nothing."""
+    roles = TEAM_ONE_ROLES + SECURITY_ROLE_LINES
+    page = ("--config", str(tmp_path / "c.json"), "--uc", "uc-901", "--layer", "sdk")
+    # The control: a roles team 1 profile still signs in on the page path.
+    _, out, sent = _helper(tmp_path, "page_staging.py", *page, "--profiles", "admin", roles=roles)
+    assert any(m == "POST" and p.endswith("/v1/auth/sign-in") and who == "admin1@x.example" for m, p, who in sent), out
+    code, out, sent = _helper(tmp_path, "page_staging.py", *page, "--profiles", "admin,security", roles=roles)
+    assert code != 0 and "deployed-host guard" in out and "security" in out, out
+    assert sent == [], f"a request went out before the refusal: {sent}"
