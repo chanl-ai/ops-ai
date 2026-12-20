@@ -263,3 +263,22 @@ async def test_an_answer_citing_the_knowledge_block_stands_after_a_failed_search
     said = "An outgoing wire costs 25.00 [1]."
     result = await searched_turn(said, ANSWERS_ONLY, Gateway(FAILED), block=[FEES])
     assert result.text == said
+
+
+async def test_an_uncited_answer_from_the_knowledge_block_stands_after_a_failed_search() -> None:
+    """The block brought a passage, so the knowledge service answered this turn; a later search that failed does not
+    make it unavailable. No base withholds here: the answer is kept, is not a no-answer, and the step shows failed."""
+    result = await searched_turn(UNCITED, ANSWERS_ONLY, Gateway(FAILED), block=[FEES])
+    assert result.text == UNCITED
+    assert not result.no_answer
+    assert steps(result) == [("search_knowledge", "error", DOWN)]
+
+
+@pytest.mark.parametrize("base", [ANSWERS_ONLY, WITHHOLDS], ids=["base_does_not_withhold", "base_withholds"])
+async def test_a_question_back_to_the_person_is_kept_after_a_failed_search(base: BaseAnswer) -> None:
+    """Nothing to cite in a question, so the unavailable line (said through the same rule as a base's message) and a
+    withholding base's own message both leave it alone."""
+    asked = "Which account is the wire from?"
+    result = await searched_turn(asked, base, Gateway(FAILED))
+    assert result.text == asked
+    assert not result.no_answer

@@ -1381,8 +1381,10 @@ def _base_withholds(state: _TurnState, block: int, asked: bool) -> str | None:
     settings withhold an uncited answer has its message said instead. Runs after the end check, so a correction that
     adds citations keeps the answer, and whether or not the agent turns the end check on.
     Every knowledge search is knowledge asked for, whatever it returned. A turn whose only system calls were searches,
-    none bringing a passage and one sent to the gateway failing, says the unavailable line when no base withholds,
-    by the same rule as a base's message, since an uncited answer there could pass as coming from the base."""
+    none bringing a passage and one sent to the gateway failing, and whose knowledge block brought none either, says
+    the unavailable line when no base withholds, by the same rule as a base's message, since an uncited answer there
+    could pass as coming from the base. A block that brought passages grounds the turn, so a failed search after it
+    leaves the answer to the bases' own rule."""
     if state.req.attached:
         return None
     systems = _system_calls(state)
@@ -1397,6 +1399,7 @@ def _base_withholds(state: _TurnState, block: int, asked: bool) -> str | None:
         return rule.withheld(state.text)
     failed = (
         bool(systems)
+        and block == 0
         and not any(r.tool_call_id in state.passage_calls for r in systems)
         and any(r.tool_call_id in state.sent_searches and r.status == "error" for r in systems)
     )
