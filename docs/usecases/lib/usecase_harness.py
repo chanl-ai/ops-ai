@@ -1419,10 +1419,12 @@ def demo() -> Generator[Demo]:
 
 
 def chat(
-    api: httpx.Client, agent_id: str, question: str, *, thread: str | None = None
+    api: httpx.Client, agent_id: str, question: str, *, thread: str | None = None, asker: str = DEMO_MAYA
 ) -> tuple[str, list[dict[str, Any]]]:
-    """One turn with `agent_id` (a new conversation unless `thread` is given): the thread id and the stream's events."""
-    team = {"X-Team-Id": "team_ops", "X-Dev-User": DEMO_MAYA}
+    """One turn with `agent_id` (a new conversation unless `thread` is given), asked by `asker` in Operations: the
+    thread id and the stream's events. A write is sent as the asker, and tools-service reads their Tools · run from
+    platform-service when it sends it, so a turn that writes is asked by someone whose role holds it (a Builder)."""
+    team = {"X-Team-Id": "team_ops", "X-Dev-User": asker}
     tid = thread or data(api.post("/chat/threads", json={"agentId": agent_id, "kbIds": []}, headers=team))["id"]
     res = api.post(
         f"/chat/threads/{tid}/messages",

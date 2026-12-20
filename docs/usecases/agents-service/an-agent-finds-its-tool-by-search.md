@@ -33,7 +33,7 @@ held.
 | 1 | Chat "uc610 balance of BUS-7781" | The first call is `search_tools`, not `get_account`: the rule that calls `get_account` at once did not fire, so it was not offered |
 | 2 | (same turn) | The search returns `get_account`, which then runs (`success`) and returns BUS-7781's balance; the reply answers |
 | 3 | Chat "uc610 notes for CUS-1002" | `search_tools`, then `list_customer_notes` (`success`) |
-| 4 | Chat "uc610 hold on BUS-7781" | `search_tools` finds `place_hold`; the turn pauses on an approval card |
+| 4 | As James (a Builder, who holds Tools · run), chat "uc610 hold on BUS-7781" | `search_tools` finds `place_hold`; the turn pauses on an approval card |
 | 5 | Maya approves (with a step-up when asked) | The resumed turn runs `place_hold` once (`success`) and says the hold is in place |
 | 6 | Chat "uc610 dispute on TX-1" | `search_tools` returns no `open_dispute`, and nothing calls it |
 | 7 | Chat "uc610 force dispute on TX-1" (a forced rule calls `open_dispute` by name) | The call is refused (not `success`), nothing reaches the gateway, and the reply finishes with no error event |

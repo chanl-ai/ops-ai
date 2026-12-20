@@ -3,7 +3,7 @@ docs/usecases/agents-service/write-tool-approval-step-up.md."""
 
 from __future__ import annotations
 
-from usecase_harness import agents, check, data, finish, sse
+from usecase_harness import agents, check, data, finish, in_team, sse
 
 # The dev user asks and approves: the dev header caller holds every cell, Approvals · decide included, so the step-up
 # check is what refuses or lets the approval through.

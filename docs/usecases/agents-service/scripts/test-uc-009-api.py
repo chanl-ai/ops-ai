@@ -5,11 +5,7 @@ workflow: real tools-service, platform-service and an engine worker, with platfo
 starter approves their own write, asked live of platform-service's access check at the review step (agents-service)
 and again where the write is sent (tools-service). No model call is made in the workflow part."""
 
-from usecase_harness import in_team, dev_user, agents, check, data, finish, sse
-
-# The fixture knowledge bases' team (seed_fixture_knowledge.py, the dev default): a chat sees only its own team's
-# bases, so the chat runs in Operations.
-TEAM = in_team("team_ops")
+from __future__ import annotations
 
 from contextlib import ExitStack
 from typing import Any
@@ -33,8 +29,16 @@ from usecase_harness import (
     until,
 )
 
-def as_user(user: str) -> dict[str, str]:
-    return {**TEAM, **dev_user(user)}
+# Platform sign-in, so each person carries their roles: the dev header caller holds every cell and would decide its own
+# request. James is a Builder, whose role lacks Approvals · decide; Priya is the team's Admin, whose role has it.
+AUTH = {
+    "OPS_AUTH_MODE": "platform",
+    "OPS_PLATFORM_URL": f"http://127.0.0.1:{PLATFORM_PORT}",
+    "OPS_PLATFORM_INTERNAL_PORT": str(PLATFORM_INTERNAL_PORT),
+}
+JAMES, PRIYA = "j.richardson@harborpine.example", "p.shah@harborpine.example"
+# The workspace admin (Admin in every team), who makes and edits roles.
+WANJIRU = "w.kamau@harborpine.example"
 
 
 with platform() as (people, _internal), agents(env=AUTH) as api:
@@ -210,12 +214,15 @@ with ExitStack() as stack:
     own = api.post(f"/reviews/{review_id}/decision", json={"decision": "approved", "reason": "uc-009"}, headers=james)
     check("6 James approving his own run's write is refused (403)", own.status_code == 403, own.text[:200])
 
-    # An Admin's own write is sent without a second person.
+    # An Admin approves her own run's write, and it is sent without a second person.
     admin = start(api, "uc009_waiver", "uc009-priya", priya)
-    sent = settled(api, admin, priya, "succeeded", "failed", "waiting")
+    hers = settled(api, admin, priya, "waiting", "succeeded", "failed")
+    hers_id = f"{admin}:review:{step(hers, 'review').get('iteration', 0)}"
+    api.post(f"/reviews/{hers_id}/decision", json={"decision": "approved", "reason": "uc-009"}, headers=priya)
+    sent = settled(api, admin, priya, "succeeded", "failed")
     decided = step(sent, "review").get("output") or {}
     check(
-        "7 Priya (Admin) starts a run: the review is decided as hers and the write is sent",
+        "7 Priya (Admin) starts a run and approves its review herself: the write is sent",
         sent.get("status") == "succeeded"
         and (step(sent, "waive").get("output") or {}).get("code") != "own_request"
         and decided.get("decision") == "approve",
@@ -248,10 +255,13 @@ with ExitStack() as stack:
     # A role change raises the workspace's permission version, so earlier tokens are refused until signed in again.
     james = bearer(signed_in(people, JAMES), "team_ops")
     held = start(api, "uc009_waiver_held", "uc009-loan-officer", james)
+    his = settled(api, held, james, "waiting", "succeeded", "failed")
+    his_id = f"{held}:review:{step(his, 'review').get('iteration', 0)}"
+    api.post(f"/reviews/{his_id}/decision", json={"decision": "approved", "reason": "uc-009"}, headers=james)
     at_hold = until(lambda: (r := run_of(api, held, james)).get("status") == "waiting" and step(r, "hold") and r) or {}
     own_review = step(at_hold, "review").get("output") or {}
     check(
-        "9 as a Loan officer James's own review is decided as his, and the run waits on the second look",
+        "9 as a Loan officer James approves his own review, and the run waits on the second look",
         own_review.get("decision") == "approve" and bool(step(at_hold, "hold")),
         {"status": at_hold.get("status"), "review": own_review, "hold": step(at_hold, "hold")},
     )
@@ -265,7 +275,8 @@ with ExitStack() as stack:
     looked = api.post(f"/reviews/{hold_id}/decision", json={"decision": "approved", "reason": "uc-009"}, headers=priya)
     ended = settled(api, held, priya, "succeeded", "failed")
     waive = step(ended, "waive")
-    said = str(waive.get("output") or waive.get("error") or "")
+    # The first attempt carries the refusal; a retry without the voided approval is refused for its missing token.
+    said = str([waive.get("output"), waive.get("error"), *[a.get("error") for a in waive.get("attempts") or []]])
     check(
         "10 the cell is unticked while the run waits, Priya approves the second look; the write's send is refused with own_request",
         unticked.status_code == 200

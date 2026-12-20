@@ -22,7 +22,8 @@ AGENT = "ag_advisor"
 UNGRANTED = "open_dispute"
 OPS = {"X-Team-Id": "team_ops"}
 MAYA = {**OPS, "X-Dev-User": DEMO_MAYA}
-# Maya asks in chat and James approves. A dev header caller holds every cell, so a refusal of the asker is proved with
+# Maya asks the reads in chat. James, a Builder, asks for the hold (a write is sent as its asker, who needs Tools · run)
+# and Maya approves it. A dev header caller holds every cell, so a refusal of the asker is proved with
 # platform sign-in in uc-009.
 JAMES = {**OPS, "X-Dev-User": DEMO_JAMES}
 
@@ -81,17 +82,17 @@ def main() -> None:
             [c["name"] for c in calls(notes)],
         )
 
-        thread, hold = chat(api, AGENT, "uc610 hold on BUS-7781")
+        thread, hold = chat(api, AGENT, "uc610 hold on BUS-7781", asker=DEMO_JAMES)
         widget = next((e["widget"] for e in hold if e["type"] == "widget" and e["widget"]["kind"] == "approval"), None)
         check("4 a found write pauses for approval", widget is not None, [e["type"] for e in hold])
         if widget is not None:
             url = f"/chat/threads/{thread}/messages/{hold[0]['messageId']}/widgets/{widget['id']}/actions"
             action: dict[str, Any] = {"type": "approve"}
             if widget.get("stepUp"):
-                minted = data(api.post("/v1/auth/step-up", json={"password": "northfield-demo"}, headers=JAMES))
+                minted = data(api.post("/v1/auth/step-up", json={"password": "northfield-demo"}, headers=MAYA))
                 action["stepUpToken"] = minted["token"]
-            approved = api.post(url, json=action, headers=JAMES)
-            thread_now = data(api.get(f"/chat/threads/{thread}", headers=MAYA)) or {}
+            approved = api.post(url, json=action, headers=MAYA)
+            thread_now = data(api.get(f"/chat/threads/{thread}", headers=JAMES)) or {}
             last: dict[str, Any] = (thread_now.get("messages") or [{}])[-1]
             ran = [c for c in last.get("toolCalls") or [] if c.get("name") == "place_hold"]
             check(

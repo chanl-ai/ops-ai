@@ -26,9 +26,9 @@ and again where tools-service sends the write.
 | 4 | As Priya, turn on asking a reviewer before the team's writes (Govern › Approvals), then save and publish two fee waiver workflows: one whose write waits on a review, one with a second look after it | Both live |
 | 5 | As James, start the first | The run waits on the review; nothing is sent |
 | 6 | As James, approve that review | 403 |
-| 7 | As Priya, start the first | The review is decided as hers and the write is sent; the run succeeds |
+| 7 | As Priya, start the first and approve its review | Her own approval is taken and the write is sent; the run succeeds |
 | 8 | As Wanjiru (workspace admin), make a Loan officer role with Approvals · view and decide, and give it to James in the team | 201 |
-| 9 | As James, start the second | His review is decided as his own; the run waits on the second look |
+| 9 | As James, start the second and approve its review | His own approval is taken; the run waits on the second look |
 | 10 | As Wanjiru, untick Approvals · decide on Loan officer; as Priya, approve the second look | The send is refused with `own_request` and the run ends failed |
 | 11 | As Priya, turn asking off; as James, start a third waiver whose write has no review, only a second look | The run waits on the second look |
 | 12 | As Wanjiru, untick Tools · run on Builder; as Priya, approve the second look | The send is refused: tools-service reads the person's Tools · run now, whatever the approval setting |
