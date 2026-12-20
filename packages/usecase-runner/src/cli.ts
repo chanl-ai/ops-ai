@@ -7,7 +7,7 @@ import { deployedRefusal } from './deployed.ts';
 import { evidenceRoot } from './evidence.ts';
 import { isLayer, LAYERS, type Layer } from './layers.ts';
 import { findUseCase, parseRegistry, RegistryError, type UseCase } from './registry.ts';
-import { EXIT, exitFor, parseChecks, summary, verdict, type Outcome } from './report.ts';
+import { countSilentFailure, EXIT, exitFor, parseChecks, summary, verdict, type Outcome } from './report.ts';
 import { BASE_URL_VAR, DB_VAR, dropDatabase, isolate, rebuildIfStale, runDatabaseName, sweepFinished } from './isolation.ts';
 import { resolveScript, USECASE_DIR } from './resolve.ts';
 import { childEnv, commandFor, pluginsRepoRefusal, runScript } from './run.ts';
@@ -131,8 +131,9 @@ async function runAll(
             return { id: uc.id, layer, status: 'FAIL', detail: noPlugins };
           }
           const { code, output } = r.kind === 'page' ? await runPage(root, r.path, layer, env) : await runScript(commandFor(root, r.path, r.runtime), env, root);
-          const checks = parseChecks(output);
-          const v = verdict(code, checks);
+          const printed = parseChecks(output);
+          const v = verdict(code, printed);
+          const checks = countSilentFailure(code, printed);
           const where = runPlace(env);
           const saved: SavedRun = { id: uc.id, layer, at: new Date().toISOString(), exit: code, checks, branch: gitOut(root, ['branch', '--show-current']), where, ...(where === 'local' ? { commit: headCommit(root) } : {}) };
           saveRun(root, saved);

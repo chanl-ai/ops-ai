@@ -444,8 +444,9 @@ OWN_URL_OR_HEADER = re.compile(
 WRITES = re.compile(r"\.(?:post|put|patch|delete)\(")
 # Changes the roles team itself (its members, sign-in or settings): never run on staging by a use case.
 SHARED_STATE = re.compile(r"/settings/|/members|/auth/|/sign-in|/teams\b|/api-keys|/invites?\b", re.M)
-# A sign-in or acting team outside roles team 1: the harness refuses these on a deployed host (usecase_harness
-# _staging_team_one), so a script naming one runs locally only.
+# A script that signs in as the security role (the Security team's account, roles team 3) or names a roles team other
+# than 1 for itself or for where it acts acts outside the one walk team a deployed-host run may write to; the harness
+# refuses these on a deployed host (usecase_harness _staging_team_one), so such a script runs locally only.
 OTHER_TEAM = re.compile(r"""\bclient\([^)]*["']security["']|\b(?:team|acts_in|roles_team)\s*=\s*(?!1\b|None\b)\w""")
 
 
@@ -472,7 +473,10 @@ def deployed_safe(text: str) -> tuple[str, str] | None:
     if "client(" not in text:
         return "local", "does not take its target from client(service, role, run)"
     if other := OTHER_TEAM.search(text):
-        return "local", f"names {other.group(0)!r}, a team outside roles team 1, which the deployed-host guard refuses"
+        return (
+            "local",
+            f"acts outside roles team 1 ({other.group(0).strip()!r}), the only team a deployed run writes to",
+        )
     if shared := SHARED_STATE.search(text):
         return "unsure", f"calls {shared.group(0)!r}, which changes the roles team's members, sign-in or settings"
     return None

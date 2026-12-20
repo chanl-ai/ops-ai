@@ -227,13 +227,19 @@ def test_a_gh_that_never_answers_ends_in_a_refusal_not_a_wait_for_ever(
 ORCHESTRATOR_SEAT = "agent-fece22b7-ffba-4bfb-ac34-e5980692c009"
 
 
-def a_card_with_box_runs_note_from(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, writer: str, shown_as: str) -> None:
-    """A lane with a green commit whose card holds `box-runs: 4`, written by the agent with id `writer`; the board lists
-    that agent as `shown_as` and the owner. cl answers `board` and `story read` from two files."""
+def a_card_with_box_runs_note_from(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    writer: str,
+    shown_as: str,
+    text: str = "box-runs: 4. Decided 2026-12-19: a fair second try.",
+) -> None:
+    """A lane with a green commit whose card holds `text` (`box-runs: 4`), written by the agent with id `writer`; the
+    board lists that agent as `shown_as` and the owner. cl answers `board` and `story read` from two files."""
     repo, head = lane(tmp_path, monkeypatch)
     stand_ins(tmp_path, monkeypatch)
     logged(repo, f"ci-local {head[:9]} pass\n")
-    note = {"action": "comment", "actor": writer, "note": "box-runs: 4. A fair second try."}
+    note = {"action": "comment", "actor": writer, "note": text}
     board = {"agents": [{"id": writer, "name": shown_as}], "members": [{"id": "p-1", "role": "owner"}]}
     (tmp_path / "board.json").write_text(json.dumps({"data": board}))
     (tmp_path / "story.json").write_text(json.dumps({"data": {"events": [note]}}))
@@ -245,10 +251,18 @@ def a_card_with_box_runs_note_from(tmp_path: Path, monkeypatch: pytest.MonkeyPat
 def test_a_box_runs_note_from_the_orchestrator_seat_raises_the_limit(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The seat is matched by its agent id, whatever name the board shows for it (decided 2026-12-18)."""
+    """The seat is matched by its agent id, whatever name the board shows for it (decided 2026-12-18), and its note
+    raises the limit only when it records a dated decision (decided 2026-12-19); the same note undated raises none."""
     a_card_with_box_runs_note_from(tmp_path, monkeypatch, ORCHESTRATOR_SEAT, "design-reviewer-x")
     assert gate() == 0
     assert capsys.readouterr().out.strip() == "4"
+    (tmp_path / "story.json").write_text(
+        json.dumps({"data": {"events": [{"action": "comment", "actor": ORCHESTRATOR_SEAT, "note": "box-runs: 4."}]}})
+    )
+    assert gate() == 0
+    shown = capsys.readouterr()
+    assert shown.out.strip() == "2", shown
+    assert "Decided YYYY-MM-DD" in shown.err, shown.err
 
 
 def test_a_note_from_an_agent_that_only_shares_a_raisers_name_is_ignored_and_names_who_counts(

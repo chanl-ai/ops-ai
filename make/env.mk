@@ -196,7 +196,7 @@ endif
 PAR_SUITES := agents-service tools-service platform-service documents-service files-service models-service
 PAR_RUN = $(if $(PAR),$(if $(filter $(notdir $(CURDIR)),$(PAR_SUITES)),--workers $(PAR),$(error PAR=: $(notdir $(CURDIR)) has not been proven safe in parallel; run it without PAR)))
 # The pytest arguments, which a suite's test recipe puts after `pytest` (not PYTEST_ADDOPTS: a test that starts pytest
-# itself would inherit them).
+# itself would inherit them). CI's PYTEST_ADDOPTS sets only the report (ci.yml), which a nested pytest may inherit.
 PYTEST_PAR = $(if $(PAR),-n $(PAR) --dist loadfile)
 TEST_DB = uv run --project $(ROOT) python $(ROOT)/scripts/test_db.py $(OPS_TEST_DATABASE_URL) --service $(notdir $(CURDIR)) $(PAR_RUN) && OPS_DATABASE_URL=$(OPS_TEST_DATABASE_URL)
 export OPS_INFRA
