@@ -161,6 +161,11 @@ def remove_pins(owner: Any, made: list[tuple[str, str]]) -> None:
         owner(service).delete(item.replace("{id}", made_id))
 
 
+# Routes whose answer without a named agent depends on whether the team's default agent is loaded yet, not on the
+# key: each is called with the agent this shape seeded.
+AGENT_QUERY: dict[tuple[str, str], str] = {("agents", "/v1/chat-targets/connectors"): "agentId"}
+
+
 def _target(pin: str | None, made: list[tuple[str, str]]) -> str:
     """The id of the record of the pinned kind this shape made; `missing` when none was made."""
     if pin is None:
@@ -209,6 +214,8 @@ def record_shape(owner: Any, team: str, shape: Shape) -> list[dict[str, Any]]:
                     only = None if route.method == "GET" else mine
                     url = _filled(route.path, route.params, owned.by_path, service, only)
                     kw: dict[str, Any] = {} if route.method in ("GET", "DELETE") else {"json": {}}
+                    if (service, route.path) in AGENT_QUERY:
+                        kw["params"] = {AGENT_QUERY[(service, route.path)]: _target("agent", made)}
                     got = call(client, route.method, url, **kw)
                 rows.append(
                     {
