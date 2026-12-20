@@ -55,20 +55,20 @@ add the client lookups as tools and publish it so the team can chat with it. Eac
 
 The videos are recorded by script from a story file; to record them again, see [Record demo videos](demo-videos.md).
 
-![Create the agent from a description of the job](https://opsai.chanl.ai/docs/media/wealth-agent-create.mp4)
+![Create the agent from a description of the job](https://opsai.chanl.ai/docs/media/client-meeting-prep-1-create.mp4)
 
-![Attach the advisory guide as the agent's knowledge](https://opsai.chanl.ai/docs/media/wealth-agent-knowledge.mp4)
+![Attach the advisory guide as the agent's knowledge](https://opsai.chanl.ai/docs/media/client-meeting-prep-2-knowledge.mp4)
 
-![Ask the draft a question and check the source of its answer](https://opsai.chanl.ai/docs/media/wealth-agent-try.mp4)
+![Ask the draft a question and check the source of its answer](https://opsai.chanl.ai/docs/media/client-meeting-prep-3-try.mp4)
 
-![Add the calendar, mail, Salesforce and portfolio lookups, then see the draft ask which meeting](https://opsai.chanl.ai/docs/media/wealth-agent-tool.mp4)
+![Add the calendar, mail, Salesforce and portfolio lookups, then see the draft ask which meeting](https://opsai.chanl.ai/docs/media/client-meeting-prep-4-tool.mp4)
 
-![Publish the agent, have a second publisher approve it, then ask for a brief in chat](https://opsai.chanl.ai/docs/media/wealth-agent-publish.mp4)
+![Publish the agent, have a second publisher approve it, then ask for a brief in chat](https://opsai.chanl.ai/docs/media/client-meeting-prep-5-publish.mp4)
 
 The whole agent in one take: its instructions, the client lookups and the knowledge attached, then a brief asked for
 in chat and answered from all of them.
 
-![The whole agent in one take, asked for a meeting brief in chat](https://opsai.chanl.ai/docs/media/wealth-agent-whole-agent.mp4)
+![The whole agent in one take, asked for a meeting brief in chat](https://opsai.chanl.ai/docs/media/client-meeting-prep-6-whole-agent.mp4)
 
 ## Related
 

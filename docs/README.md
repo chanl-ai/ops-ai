@@ -629,6 +629,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `guide/whats-new.md` | What's new: every change a person would notice, newest first, built from the changelog |
 | `guide/use-cases/build-an-agent.md` | Use case: write an agent, try the draft, give it knowledge and a tool, publish it and chat, with SDK, CLI and HTTP samples in tabs |
 | `guide/wealth-advisor-agent.md` | Use case: a staff-only wealth advisor agent built in the console, with a short video of each step |
+| `guide/demo-videos.md` | Record demo videos: seed a team, rehearse the agent on a real model, record the console, check the files for leaks and clean up |
 | `guide/use-cases/card-disputes.md` | Use case: card disputes, from the request to the approved credit, with SDK code |
 | `guide/use-cases/chat-and-human-tasks.md` | Use case: start the day from the chat home and decide Human Tasks, with SDK code |
 | `guide/use-cases/answer-from-documents.md` | Use case: put a manual into a knowledge base and get cited answers, in the console, CLI and SDK |
