@@ -57,30 +57,43 @@ def pack_sentences(text: str, size: int, overlap: int, count: TokenCounter = app
 
     A sentence longer than `size` is cut at word boundaries first, so no chunk exceeds `size`.
     """
-    units: list[str] = []
-    for sentence in split_sentences(text):
-        if count(sentence) > size:
-            units.extend(split_words_to_size(sentence, size, count))
-        else:
-            units.append(sentence)
+    return [chunk for chunk, _ in pack_sentence_starts(text, size, overlap, count)]
 
-    chunks: list[str] = []
-    current: list[str] = []
+
+def pack_sentence_starts(
+    text: str, size: int, overlap: int, count: TokenCounter = approx_tokens
+) -> list[tuple[str, int]]:
+    """`pack_sentences`, with the index in `text.split()` of each chunk's first word. Splitting only strips and
+    rejoins whitespace, so the units' words in order are `text.split()`, and a chunk's start is where it was cut
+    rather than where its words next appear (a line repeated on every page appears many times)."""
+    units: list[tuple[str, int]] = []
+    at = 0
+    for sentence in split_sentences(text):
+        for unit in split_words_to_size(sentence, size, count) if count(sentence) > size else [sentence]:
+            units.append((unit, at))
+            at += len(unit.split())
+
+    chunks: list[tuple[str, int]] = []
+    current: list[tuple[str, int]] = []
+
+    def joined(parts: list[tuple[str, int]]) -> str:
+        return " ".join(u for u, _ in parts)
+
     for unit in units:
-        if current and count(" ".join([*current, unit])) > size:
-            chunks.append(" ".join(current))
-            carried: list[str] = []
+        if current and count(joined([*current, unit])) > size:
+            chunks.append((joined(current), current[0][1]))
+            carried: list[tuple[str, int]] = []
             for previous in reversed(current):
-                if count(" ".join([previous, *carried])) > overlap:
+                if count(joined([previous, *carried])) > overlap:
                     break
                 carried.insert(0, previous)
             current = carried
             # The carried overlap plus the next unit may not fit; drop overlap rather than exceed size.
-            while current and count(" ".join([*current, unit])) > size:
+            while current and count(joined([*current, unit])) > size:
                 current.pop(0)
         current.append(unit)
     if current:
-        chunks.append(" ".join(current))
+        chunks.append((joined(current), current[0][1]))
     return chunks
 
 

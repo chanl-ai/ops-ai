@@ -27,6 +27,7 @@ from ops_ingest.reading import Block, Page
 from ops_service_kit.http import Json
 from ops_service_kit.logging import get_logger
 from ops_service_kit.model_calls import ModelCallError, ModelCalls
+from ops_service_kit.settings import Settings
 
 if TYPE_CHECKING:
     from ops_documents.extraction import Extractor
@@ -57,21 +58,29 @@ SCHEMA: Json = {
     "additionalProperties": False,
 }
 
-# models-service's refusals as the page's reason; any other failure reads as the model being unreachable.
+# models-service's refusals as the page's reason; any other failure reads as the model not answering.
 REASONS = {
     "key_budget_exhausted": "today's limit for reading pictures was reached",
     "tenant_budget_exhausted": "today's limit for reading pictures was reached",
     "images_not_cleared": "the model is not cleared to see page pictures",
     "sensitivity_not_cleared": "the model is not cleared for this file's sensitivity",
     "rate_limited": "the model was busy",
+    # The provider never took the connection, so a slow answer is not what happened.
+    "provider_unreachable": "the model provider could not be reached",
+    "provider_timeout": "the model took too long",
+    "models_timeout": "the model took too long",
+    # This service could not reach models-service itself.
+    "models_unreachable": "the model could not be reached",
     # Only an admin fixes it, so the page's note names where, not a retry.
     "model_not_found": "the provider does not have this model; an admin picks one it has on Settings > Model providers",
 }
 POLICY_OFF = "this team does not send page pictures to a model"
-UNREACHABLE = "the model could not be reached"
-# Refusals that pass with time: the page is described again later. Any other failure, an unknown code or a page over its
-# time included, is kept: retrying it would pay for the same failure again.
-PASSING = frozenset({"key_budget_exhausted", "tenant_budget_exhausted", "rate_limited"})
+# A failure with a code that has no words above: the cause is not known, so the note does not name one.
+UNKNOWN_FAILURE = "the model could not answer"
+# Refusals that pass with time: the page is described again later. A provider that could not be reached passes too: a
+# host that is down comes back, and nothing was paid for. Any other failure, an unknown code or a page over its time
+# included, is kept: retrying it would pay for the same failure again.
+PASSING = frozenset({"key_budget_exhausted", "tenant_budget_exhausted", "rate_limited", "provider_unreachable"})
 # Of those, the day's spend limits: they reset the next day (UTC), so the page waits for that and keeps its retries.
 BUDGET = frozenset({"key_budget_exhausted", "tenant_budget_exhausted"})
 # How often a page refused for a passing reason is described again before it keeps its note for good.
@@ -104,6 +113,7 @@ class SeeingModel(Protocol):
         run: str | None = None,
         parts: Sequence[Json] = (),
         replay_key: str | None = None,
+        deadline: float | None = None,
     ) -> Any: ...
 
 
@@ -164,11 +174,15 @@ class PictureReading:
         run: str,
         replay_key: str | None = None,
         busy_raises: bool = False,
+        wait_s: float | None = None,
     ) -> tuple[Page, str | None]:
         """The page with its description, or unchanged but for the reason it was not described; and the refusal's
         code when it passes with time (PASSING), so the page is worth describing again. `sensitivity` is the file's,
         which the model must be cleared for; None when the team's policy does not send pictures. With `busy_raises`
-        (a reading run as a job) a busy model (429) raises Busy, so the job waits rather than keep a note."""
+        (a reading run as a job) a busy model (429) raises Busy, so the job waits rather than keep a note. `wait_s` is
+        how long the caller waits for this call to return; the model call tells models-service how much of it is left,
+        so a provider that cannot be reached is named before the caller gives up on the page."""
+        deadline = None if wait_s is None else asyncio.get_running_loop().time() + wait_s
         if used >= self.per_file:
             return not_described(page, f"this file reached its limit of {self.per_file} pages read by a model"), None
         if sensitivity is None:
@@ -180,13 +194,14 @@ class PictureReading:
         try:
             answer = await self.models.structured(
                 SYSTEM, f"Page {page.number} of the document.", SCHEMA, tenant=tenant, step=STEP,
-                sensitivity=sensitivity, run=run, parts=[part], **({"replay_key": replay_key} if replay_key else {}),
+                sensitivity=sensitivity, run=run, parts=[part], deadline=deadline,
+                **({"replay_key": replay_key} if replay_key else {}),
             )  # fmt: skip
         except ModelCallError as e:
             if busy_raises and (wait := busy(e)) is not None:
                 raise wait from e
             log.info("picture_not_described", extra={"code": e.code, "page": page.number})
-            return not_described(page, REASONS.get(e.code, UNREACHABLE)), e.code if e.code in PASSING else None
+            return not_described(page, REASONS.get(e.code, UNKNOWN_FAILURE)), e.code if e.code in PASSING else None
         said = cast(Json, answer) if isinstance(answer, dict) else {}
         words, description = str(said.get("text") or "").strip(), str(said.get("description") or "").strip()
         text = "\n\n".join(t for t in (words, description) if t)
@@ -216,7 +231,9 @@ def picture_reading(extractor: Extractor) -> PictureReading | None:
         return None
     policy = extractor.page_image_policy
     readable = policy if isinstance(policy, PlatformPageImages) else None  # no policy reader: pictures stay off
-    return PictureReading(ModelCalls(models.http, models.key, models.alias), readable)
+    return PictureReading(
+        ModelCalls(models.http, models.key, models.alias, margin_s=Settings().models_deadline_margin_s), readable
+    )
 
 
 def as_read(page: Page) -> Page:

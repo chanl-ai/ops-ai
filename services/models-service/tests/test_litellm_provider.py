@@ -22,7 +22,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, cast
 from uuid import uuid4
 
 import httpx
@@ -54,14 +54,17 @@ ANSWER = {
 
 @dataclass
 class Upstream:
-    """A fake provider answering each model's requests by its own list of steps (a status, `timeout`, `reset` or
-    `ok`), then `ok`; every request it receives is a hit."""
+    """A fake provider answering each model's requests by its own list of steps (a status, `timeout`, `blackhole`,
+    `hang`, `connect`, `reset` or `ok`), then `ok`; every request it receives is a hit."""
 
     steps: dict[str, list[str]] = field(default_factory=lambda: {})
     hits: list[tuple[str, str, float]] = field(default_factory=lambda: [])
     keys: list[str | None] = field(default_factory=lambda: [])
     headers: dict[str, str] = field(default_factory=lambda: {})
     body: dict[str, Any] = field(default_factory=lambda: {"error": {"message": "refused"}})
+    # The connect wait each request arrived with, and the `blackhole` attempts still open.
+    connects: list[float | None] = field(default_factory=lambda: [])
+    open_attempts: int = 0
 
     async def handle(self, request: httpx.Request) -> httpx.Response:
         sent = json.loads(request.content)
@@ -70,6 +73,17 @@ class Upstream:
         step = planned.pop(0) if planned else "ok"
         self.hits.append((model, step, time.monotonic()))
         self.keys.append(request.headers.get("Authorization"))
+        connect = cast("dict[str, float | None]", request.extensions.get("timeout") or {}).get("connect")
+        self.connects.append(connect)
+        if step == "blackhole":
+            # A host that never completes the connect. MockTransport applies no timeouts, so this waits as long as the
+            # request's connect wait allows, as a real transport would, then fails as one does.
+            self.open_attempts += 1
+            try:
+                await asyncio.sleep(min(connect or 10, 10))
+            finally:
+                self.open_attempts -= 1
+            raise httpx.ConnectTimeout("connect timed out", request=request)
         if step == "timeout":
             raise httpx.ReadTimeout("timed out", request=request)
         if step == "hang":

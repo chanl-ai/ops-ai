@@ -68,8 +68,9 @@ it too. From code, the query route `POST /v1/knowledge-bases/{id}/query` returns
 `chunks` and `citations`. If an answer cites nothing, the base shows its no-answer message instead.
 
 When no model can write the answer, you get the passages on their own, and `answerSkipped` gives the reason. The
-knowledge service may have no model service, the model may have taken too long, its answer may have been unreadable,
-or it may not have answered at all. The **Test** sheet shows the same reason above the passages. A base that gives back
+knowledge service may have no model service, the model may have taken too long, the model provider may not have been
+reachable (`model_unavailable: provider_unreachable`, where a slow provider reads `provider_timeout`), its answer may
+have been unreadable, or it may not have answered at all. The **Test** sheet shows the same reason above the passages. A base that gives back
 **Passages only** never writes an answer and returns passages alone.
 
 Three behaviours shape what a search returns and what the base says.

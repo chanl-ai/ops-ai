@@ -251,7 +251,7 @@ def _query_model(settings: Settings) -> QueryModel | None:
     them, saying why."""
     if (models := _models_http(settings)) is None:
         return None
-    return ModelsQuery(ModelCalls(*models))
+    return ModelsQuery(ModelCalls(*models, margin_s=settings.models_deadline_margin_s))
 
 
 def _ai_clients(settings: Settings) -> AiClients | None:
