@@ -7722,6 +7722,8 @@ export interface components {
             }[] | null;
             /** Editable */
             editable: boolean;
+            /** Extractionid */
+            extractionId?: string | null;
             /** Fileid */
             fileId: string;
             /** Filename */
@@ -9874,7 +9876,8 @@ export interface components {
         /**
          * FieldRead
          * @description One field of one record as read: the normalised value, what the model said, the confidence from the engine's
-         *     checks, whether a person must check it, and where on the file it came from.
+         *     checks, whether a person must check it, and where on the file it came from. A group holds its `fields`, a list its
+         *     `rows`, each cell scored as a field is.
          */
         FieldRead: {
             /** Boxes */
@@ -9892,8 +9895,25 @@ export interface components {
              */
             conflict: boolean;
             extractedValue?: components["schemas"]["JsonValue"];
+            /** Fields */
+            fields?: {
+                [key: string]: components["schemas"]["FieldRead"];
+            } | null;
+            /** Located */
+            located?: string | null;
             /** Needsreview */
             needsReview: boolean;
+            /** Path */
+            path: string;
+            reads?: components["schemas"]["ReadSides"] | null;
+            /** Reason */
+            reason?: string | null;
+            /** Rows */
+            rows?: components["schemas"]["ReadRow"][] | null;
+            /** Source */
+            source?: string | null;
+            /** Status */
+            status?: string | null;
             value?: components["schemas"]["JsonValue"];
         };
         /** FieldReview */
@@ -12640,6 +12660,10 @@ export interface components {
         };
         /** ReadCitation */
         ReadCitation: {
+            /** Kind */
+            kind?: string | null;
+            /** Name */
+            name?: string | null;
             /** Page */
             page: number | null;
             /** Quote */
@@ -12650,6 +12674,8 @@ export interface components {
          * @description One field a document read asks for, as the workflow's Extract from file step declares it.
          */
         ReadField: {
+            /** Fields */
+            fields?: components["schemas"]["ReadField"][] | null;
             /** Key */
             key: string;
             /**
@@ -12689,6 +12715,31 @@ export interface components {
             values: {
                 [key: string]: components["schemas"]["JsonValue"];
             };
+        };
+        /**
+         * ReadRow
+         * @description One row of a list field: the page and line it was read from, and its cells.
+         */
+        ReadRow: {
+            /** Cells */
+            cells: {
+                [key: string]: components["schemas"]["FieldRead"];
+            };
+            /** Page */
+            page?: number | null;
+            /** Quote */
+            quote?: string | null;
+        };
+        /**
+         * ReadSides
+         * @description What each reader read of a field the readers disagreed on or the judge settled, and what the judge chose.
+         */
+        ReadSides: {
+            /** Doubts */
+            doubts?: string[];
+            first?: components["schemas"]["JsonValue"];
+            judge?: components["schemas"]["JsonValue"];
+            second?: components["schemas"]["JsonValue"];
         };
         /** Received */
         Received: {

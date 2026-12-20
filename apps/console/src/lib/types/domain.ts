@@ -626,6 +626,23 @@ export interface ReadField {
   required: boolean;
   /** The document type marks it key: a person confirms it on its own before Approve; the rest are accepted together. */
   keyField?: boolean;
+  /** A group's fields or a list's columns, in the type's order. */
+  fields?: ReadField[];
+}
+
+/** What each reader read of a field the readers disagreed on or the judge settled; absent where they agreed. */
+export interface FieldReads {
+  first?: unknown;
+  second?: unknown;
+  judge?: unknown;
+  doubts?: string[];
+}
+
+/** One row of a list field: the page and line it was read from, and one scored cell per column. */
+export interface ReadRowCells {
+  page?: number | null;
+  quote?: string | null;
+  cells: Record<string, FieldRead>;
 }
 
 export interface FieldRead {
@@ -645,6 +662,20 @@ export interface FieldRead {
   /** Each source's value for the field and whether they disagree, when the read was combined with others. */
   bySource?: Record<string, unknown>;
   conflict?: boolean;
+  /** Where the field sits in the record (`bill_to.name`, `lines[2].amount`); absent on a read stored before it. */
+  path?: string;
+  /** How documents-service marked it: found, not_on_page, judged, disagreed, one_reader, rejected, corrected, confirmed. Open text, so a new status still reaches the screen. */
+  status?: string | null;
+  /** Why a person must check it, in the words documents-service gave. */
+  reason?: string | null;
+  /** Where the value came from when it was not read directly (`judge`), and how it was located on the page (`box`, `page`, `text`). */
+  source?: string | null;
+  located?: string | null;
+  reads?: FieldReads | null;
+  /** A group's fields. */
+  fields?: Record<string, FieldRead> | null;
+  /** A list's rows. */
+  rows?: ReadRowCells[] | null;
 }
 
 /** Why no model reply answered a read, so a person types its required fields (documents-service's `reason`, code `incomplete_reply`). */
@@ -660,6 +691,8 @@ export interface ReadReason {
 export interface DocumentRead {
   fileId: string;
   fileName: string | null;
+  /** The extraction the read came from; null for a read stored without it. */
+  extractionId?: string | null;
   /** The confidence a field must reach; fields under it are marked for a check. */
   floor: number | null;
   schema: ReadField[];
