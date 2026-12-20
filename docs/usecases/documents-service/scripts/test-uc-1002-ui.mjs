@@ -8,7 +8,7 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { DOCUMENTS_PORT, FILES_PORT, ROOT, check, chromium, consoleSignIn, evidenceDir, finish, shootBothWidths, withUiStack } from '@ops-ai/usecase-runner/harness';
+import { DOCUMENTS_PORT, FILES_PORT, PLATFORM_PORT, ROOT, check, chromium, consoleSignIn, evidenceDir, finish, shootBothWidths, withUiStack } from '@ops-ai/usecase-runner/harness';
 
 import { JAMES, PASSWORD, as } from '../../lib/workflow_ui.mjs';
 
@@ -46,6 +46,16 @@ async function upload(headers, name, body) {
   return (await data(await fetch(`${files}/v1/files/uploads/${ticket.fileId}/complete`, { method: 'POST', headers }))).file;
 }
 
+/**
+ * The team shows personal data in full. A team that sets nothing sees it masked, and a masked phone and email would hide
+ * whether each value came from the form; this case proves the source. A policy change refuses every older token, so
+ * James signs in after it.
+ */
+async function showPersonalData() {
+  const headers = await as(JAMES);
+  return fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/policies/aiStepsMaskPersonalData`, { method: 'PUT', headers, body: JSON.stringify({ value: false }) });
+}
+
 /** The read the Extract action makes: the file into the named fields, no document type. */
 async function readForm(headers, fileId) {
   return data(await fetch(`${documents}/v1/documents/extractions`, { method: 'POST', headers, body: JSON.stringify({ fileId, fields: FIELDS, ocr: false }) }));
@@ -68,6 +78,8 @@ await withUiStack(
     const browser = await chromium.launch();
     const errors = [];
     try {
+      const shown = await showPersonalData();
+      check('0 the team shows personal data in full, so a value read is the value typed', shown.ok, `answered ${shown.status}`);
       const james = await as(JAMES);
       const file = await upload(james, NAME, readFileSync(FORM));
       const done = await readForm(james, file.id);

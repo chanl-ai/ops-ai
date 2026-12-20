@@ -20,6 +20,7 @@ from typing import Any
 import httpx
 from usecase_harness import (
     ROOT,
+    bearer,
     check,
     data,
     every_page,
@@ -30,6 +31,7 @@ from usecase_harness import (
     models,
     platform,
     service_headers,
+    signed_in,
 )
 
 FORM = ROOT / "packages" / "ops_ingest" / "tests" / "fixtures" / "form.pdf"
@@ -112,6 +114,16 @@ def main() -> None:
         httpx.Client(base_url=knowledge.files_url, headers=OPS, timeout=60) as files,
         httpx.Client(base_url=knowledge.documents_url, headers=OPS, timeout=180) as documents,
     ):
+        # A team that sets nothing sees personal data masked, which would show the phone and the email as placeholders
+        # and hide whether each value came from the form; this case proves the source, so the team shows them in full.
+        james = bearer(signed_in(people, "j.richardson@harborpine.example"), "team_ops")
+        shown = people.put("/v1/policies/aiStepsMaskPersonalData", json={"value": False}, headers=james)
+        check(
+            "0 the team shows personal data in full, so a value read is the value typed",
+            shown.status_code == 200,
+            shown.text[:200],
+        )
+
         file_id = upload(files)
 
         whole = read(documents, file_id, FIELDS)
