@@ -337,7 +337,7 @@ _OPERATORS = (
     ("empty", "Is empty"),
 )
 _COMBINE = (("all", "All of these"), ("any", "Any of these"))
-_FIELD_TYPES = (("text", "Text"), ("number", "Number"), ("money", "Money"), ("date", "Date"))
+_FIELD_TYPES = (("text", "Text"), ("number", "Number"), ("money", "Money"), ("rate", "Rate"), ("date", "Date"))
 _TIMEOUT_WAYS = (("error", "Take the Error way out"), ("port", "Take a Timeout way out"))
 
 
@@ -702,7 +702,7 @@ BASIC_TYPES: tuple[NodeType, ...] = (
                     },
                 },
                 # A field's sources in order (a field not listed takes the sources' order), and its type: digits are
-                # compared as numbers only in a number or money field, so case number 00123 is not 123.
+                # compared as numbers only in a number, money or rate field, so case number 00123 is not 123.
                 "fields": {
                     "type": "array",
                     "items": {
@@ -741,7 +741,7 @@ BASIC_TYPES: tuple[NodeType, ...] = (
                 _f(
                     "Fields",
                     "list",
-                    "A field that should trust another source first, or is a number or money",
+                    "A field that should trust another source first, or is a number, money or rate",
                     item=_form(
                         ("field", _f("Field", "text")),
                         ("from", _f("Sources in order", "json")),

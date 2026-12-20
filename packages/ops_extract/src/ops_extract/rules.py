@@ -109,7 +109,7 @@ def shape_path(path: str) -> str:
 
 
 # The field types each kind of check reads: sums add numbers, a before compares dates.
-NUMBERS, DATES = ("number", "money"), ("date",)
+NUMBERS, DATES = ("number", "money", "rate"), ("date",)
 READS = {SUM: NUMBERS, ROWS_SUM: NUMBERS, RUNNING_BALANCE: NUMBERS, BEFORE: DATES}
 
 

@@ -1085,7 +1085,15 @@ class Extractor:
             return (200 if held.status not in ("queued", "running") else 202), answer_of(held)
         try:
             pages = None
-            if inline or row.size <= SYNC_BYTES:
+            # A file read as drawn pages is queued (202) unless asked inline, since drawing takes the converter seconds;
+            # only a request that switches page images on is drawn here, so every other caller keeps its 200.
+            drawn = (
+                self.readings is not None and self.readings.reads_as_pages(row) and _asked(request) == ACCURATE
+                and await self._sees_pages(who, request)
+            )  # fmt: skip
+            if inline and drawn and self.readings is not None:
+                row = await self.readings.as_pages(who, row)
+            if inline or (row.size <= SYNC_BYTES and not drawn):
                 pages = await self._pages(who, row, request)
                 _within_file(request, pages)
             if not inline and (pages is None or pages.count > SYNC_PAGES):
@@ -1562,6 +1570,10 @@ class Extractor:
         try:
             who = Who(tenant_id=row.tenant_id, team=row.team, actor=row.asked_by)
             file = await self.files.readable(who, row.file_id)
+            # Every upload is read as pages: an office or text file is read from the PDF it is drawn into.
+            readings = self.readings
+            if readings is not None and readings.reads_as_pages(file) and await self._sees_pages(who, row.request):
+                file = await readings.as_pages(who, file)
             pages = await self._pages(who, file, row.request)
             _within_file(row.request, pages)
             await self._run(row, file, pages, as_job=True)
@@ -1573,6 +1585,15 @@ class Extractor:
             log.warning("extraction failed", extra={"extraction": row.id, "error": str(e)})
             code, words = _failure_of(e)
             await self.store.finish(row.id, status="failed", at=self.clock(), error_code=code, error=words)
+
+    async def _sees_pages(self, who: Who, request: Json) -> bool:
+        """Whether the read will send page images (accurate tier, the team's policy on). Only then is an office or text
+        file read from its drawing: a read from the drawing's text layer alone would lose what the file's own text
+        keeps exactly (struck values, checkboxes, footnotes)."""
+        if self.page_image_policy is None:
+            return False
+        tier = await self._tier(who, _asked(request))
+        return tier["used"] == ACCURATE and await self.page_image_policy.allowed(who.tenant_id, who.team)
 
     async def _unreadable(self, row: ExtractionRow, e: ReadingError) -> ExtractionRow:
         """A file no reader can open (a broken PDF) settled as unreadable with the reader's reason, so the step takes
@@ -1695,7 +1716,9 @@ class Extractor:
             # The first reader reads the Markdown alone; the pages go to the second reader and the judge.
             shown: list[page_images.PageImage] = []
             system = prompt.SYSTEM + markdown.READER_NOTE
-            answer = await self._asks(row, system, user, schema, many=many, usage=usage, shown=shown, as_job=as_job)
+            answer = await self._asks(
+                row, system, user, schema, many=many, usage=usage, shown=shown, as_job=as_job, fields=asking
+            )  # fmt: skip
             # With no platform-service configured the catalogue's default applies; a configured one that cannot be
             # read fails the extraction (FloorUnreadError), so a failed read never lowers the bar.
             reads: dict[str, Json] = {}
@@ -1760,7 +1783,7 @@ class Extractor:
 
     async def _asks(
         self, row: ExtractionRow, system: str, user: str, schema: Json, *, many: bool, usage: Usage,
-        shown: list[page_images.PageImage], as_job: bool = False,
+        shown: list[page_images.PageImage], as_job: bool = False, fields: list[FieldDefinition] | None = None,
     ) -> JsonValue:  # fmt: skip
         """The first reader's answer, in the shape asked for. One owner of every ask after the first: a reply that did
         not fit gets one re-ask in all (when only list rows were wrong it names just those rows, and the rows that were
@@ -1789,6 +1812,9 @@ class Extractor:
                     # The client turns text that is not JSON into {}; a read of several records has nothing to ask
                     # again about in it, so it counts as a reply that held no answer.
                     raise ModelCallError("the model's reply held no answer", code=EMPTY)
+                if fields is not None:
+                    # Two wrapping slips in list rows are undone before the schema judges the reply (prompt.mended).
+                    answer = prompt.mended(fields, answer)
             except ModelCallError as e:
                 if as_job and busy(e) is not None:
                     # A busy model fails nothing, even after a reply ended early: raised as it is, _refused makes the
@@ -1916,9 +1942,9 @@ class Extractor:
         user = prompt.user_prompt(fields, {} if images else pages.texts, many=False, instructions=told(row))
         system = prompt.SYSTEM + (" The document is given as page images." if images else markdown.READER_NOTE)
         try:
-            second = await self.models.structured(
+            second = prompt.mended(fields, await self.models.structured(
                 system, user, schema, run=eid, step=second_read.SECOND, tenant=tenant, usage=usage, images=images
-            )
+            ))  # fmt: skip
         except ModelCallError as e:
             log.info("second reader unavailable", extra={"extraction": eid, "code": e.code})
             return first, {}, set()
@@ -1944,7 +1970,7 @@ class Extractor:
             return first, reads, set()
         # Only the fields asked are read from the judge's answer; one naming more is not refused for it.
         wanted = {f["key"] for f in doubted}
-        said: Json = {k: v for k, v in cast(Json, judged).items() if k in wanted}
+        said = cast(Json, prompt.mended(doubted, {k: v for k, v in cast(Json, judged).items() if k in wanted}))
         if prompt.schema_errors(said, asked):
             return first, reads, set()
         answer, took = second_read.settled(fields, first, said, reads)
@@ -2240,7 +2266,12 @@ class Extractor:
             stored = await self.readings.stored_of(row.team, row.file_digest, ocr)
             if stored is not None:
                 return layout_of(stored)
-        return layout_of(await self._reading(who, await self.files.readable(who, row.file_id), row.request))
+        file = await self.files.readable(who, row.file_id)
+        # The pages the extraction read: for an office or text file read as pages, its drawing's.
+        readings = self.readings
+        if readings is not None and readings.reads_as_pages(file) and await self._sees_pages(who, row.request):
+            file = await readings.as_pages(who, file)
+        return layout_of(await self._reading(who, file, row.request))
 
     async def _propose(self, row: ExtractionRow, pages: Pages, usage: Usage) -> Json:
         """Fields in the document type's shape and a suggested name, read from the first pages only, so an unknown

@@ -142,7 +142,7 @@ the clocks as seconds left) and adds:
 | Key | What it holds | Read from |
 |---|---|---|
 | `caseType` | The case type and version the case was opened with | `cases.type_id`, `type_version` |
-| `typedFields` | Each field with label, type, display text and raw value, in the case type's order, then any value the type does not declare in the order it was set | `case_fields.py`: the extraction field types plus `file` and `link`; money and numbers grouped, dates as ISO |
+| `typedFields` | Each field with label, type, display text and raw value, in the case type's order, then any value the type does not declare in the order it was set | `case_fields.py`: the extraction field types plus `file` and `link`; money and numbers grouped, a rate with its percent sign (`21.4%`), dates as ISO |
 | `owner`, `team`, `customer` | Names, not ids; the customer links the case list filtered to them | platform-service people and team names |
 | `sla` | Each clock's state (running, met, breached, paused), due time, seconds left and when it was met | the case row |
 | `waiting`, `nextAction` | The Human Tasks the case's runs wait on, each linking its task page; the first is the next action | review views of the case's runs, at most 10 |

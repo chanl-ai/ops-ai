@@ -36,7 +36,16 @@ from ops_documents.picture_reading import (
     stricter,
     wants_picture,
 )
-from ops_documents.renditions import DRAWN, ConverterBusy, Renditions, RenditionWaiting, on_pages, page_texts, undrawn
+from ops_documents.renditions import (
+    DRAWN,
+    PAGES_FIRST,
+    ConverterBusy,
+    Renditions,
+    RenditionWaiting,
+    on_pages,
+    page_texts,
+    undrawn,
+)
 from ops_documents.store.jobs import READING, Held, heartbeats, jobs_for
 from ops_documents.store.readings import PENDING, ReadingRow, ReadingsStore, reading_of_job
 from ops_extract.pages import Pages
@@ -564,8 +573,32 @@ class Readings:
         return file.digest
 
     def _draws(self, file: FileInfo) -> bool:
-        """Whether a knowledge read of the file draws it as pages: a Word file or deck, with a converter."""
-        return self.renditions is not None and file.mime in DRAWN
+        """Whether a knowledge read draws the file as pages: an office or text file (PAGES_FIRST), with a converter."""
+        return self.renditions is not None and file.mime in PAGES_FIRST
+
+    def reads_as_pages(self, file: FileInfo) -> bool:
+        """Whether an extraction reads the file as drawn pages (as_pages): an office or text file, with a converter."""
+        return self.renditions is not None and file.mime in PAGES_FIRST
+
+    async def as_pages(self, who: Who, file: FileInfo) -> FileInfo:
+        """The file as an extraction reads it: an office or text file (PAGES_FIRST) as the PDF it is drawn into, once
+        per content digest and scanned clean, so its pages reach the vision model like a scan's; any other file, or one
+        that could not be drawn (no converter, a failed or refused drawing, a scan still running), as itself, read
+        from its own text."""
+        if self.renditions is None or file.mime not in PAGES_FIRST:
+            return file
+        digest = self._digest(file)
+        kept = await self.store.rendition(who.team, digest)
+        if kept is None or await self.renditions.gone(who, kept):
+            made = await self.renditions.make(who, file, await self.files.read(who, file), digest, replacing=kept)
+            if not isinstance(made, str):
+                return file
+            kept = made
+        try:
+            pdf = await self.renditions.scanned(who, kept)
+        except RenditionWaiting:
+            return file
+        return file if pdf is None else await self.files.readable(who, kept)
 
     async def _key(
         self, who: Who, settings: ReadingSettings, level: str | None, *, fresh: bool = False, drawn: bool = False
@@ -794,6 +827,8 @@ class Readings:
         started = time.perf_counter()
         stack = ExitStack()
         try:
+            if drawn_key(row.key):
+                file, data = await self._as_drawing(who, row, file, data, held=held)
             reader = await asyncio.to_thread(self._open, stack, data, file, settings)
             facts, mime = reader.facts, reader.facts.mime_type
             drawn = await self._drawn(who, row, file, data, reader, held=held) if drawn_key(row.key) else None
@@ -926,6 +961,33 @@ class Readings:
         records on the reading it records only while the worker holds the reading's job."""
         if self.renditions is None or reader.facts.mime_type not in DRAWN:
             return None
+        pdf = await self._drawing(who, row, file, data, held=held)
+        texts = None if pdf is None else await asyncio.to_thread(page_texts, pdf)
+        if pdf is None or texts is None:
+            await self.store.set_rendition(row, None, held=held)
+            return None
+        pages = [reader.page(n) for n in range(1, reader.facts.page_count + 1)]
+        return pdf, on_pages(reader.facts.mime_type, pages, texts)
+
+    async def _as_drawing(
+        self, who: Who, row: ReadingRow, file: FileInfo, data: bytes, *, held: Held
+    ) -> tuple[FileInfo, bytes]:
+        """An OpenDocument, RTF, HTML or spreadsheet file (PAGES_FIRST, not DRAWN) on a drawn key, read as the PDF it
+        is drawn into: these have no page layout of their own to map, so the PDF is read as an uploaded PDF is. The
+        file itself when it cannot be drawn, read from its text as before."""
+        if self.renditions is None or file.mime not in PAGES_FIRST or file.mime in DRAWN:
+            return file, data
+        pdf = await self._drawing(who, row, file, data, held=held)
+        if pdf is None or await asyncio.to_thread(page_texts, pdf) is None:
+            await self.store.set_rendition(row, None, held=held)
+            return file, data
+        stem = file.name.rsplit(".", 1)[0] or "document"
+        return file.model_copy(update={"mime": "application/pdf", "name": f"{stem}.pdf"}), pdf
+
+    async def _drawing(self, who: Who, row: ReadingRow, file: FileInfo, data: bytes, *, held: Held) -> bytes | None:
+        """The PDF the file is drawn into, made once per content digest for the team (else the one kept), scanned
+        clean; None when it cannot be drawn. ConverterBusy when the converter turned it away as busy."""
+        assert self.renditions is not None
         kept = await self.store.rendition(row.team, row.digest)
         if kept is None or await self.renditions.gone(who, kept):
             made = await self.renditions.make(who, file, data, row.digest, replacing=kept)
@@ -940,13 +1002,7 @@ class Readings:
             kept = made
         else:
             await self.store.set_rendition(row, kept, held=held)
-        pdf = await self.renditions.scanned(who, kept)
-        texts = None if pdf is None else await asyncio.to_thread(page_texts, pdf)
-        if pdf is None or texts is None:
-            await self.store.set_rendition(row, None, held=held)
-            return None
-        pages = [reader.page(n) for n in range(1, reader.facts.page_count + 1)]
-        return pdf, on_pages(reader.facts.mime_type, pages, texts)
+        return await self.renditions.scanned(who, kept)
 
     async def _retry(self, row: ReadingRow) -> None:
         """Describes again only the pages whose picture was refused for a reason that passes; every other page is kept.

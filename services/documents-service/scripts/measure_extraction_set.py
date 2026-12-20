@@ -539,9 +539,9 @@ def upload(files: httpx.Client, name: str, body: bytes, fmt: str) -> str:
     return str(loan._data(files.post(f"/v1/files/uploads/{ticket['fileId']}/complete"))["file"]["id"])
 
 
-# Generated sets name rates `percent`, a type the bake-off scored and the product does not have; a rate is read as
-# printed (text) and still scored against the set's own definition.
-AS_PRINTED = {"percent": "text"}
+# Generated sets name rates `percent`; the product reads them as its `rate` type (21.4 from "21.4% APR"), and the
+# set is scored with the same type, so a rate is compared as a number.
+AS_PRINTED = {"percent": "rate"}
 
 
 def as_product(fields: list[Json]) -> list[Json]:
@@ -682,7 +682,7 @@ def load_set(folder: Path) -> tuple[list[tuple[Json, bytes]], dict[str, list[Jso
             if "values" in held:
                 truth["values"] = held["values"]
             docs.append((truth, (folder / meta["file"]).read_bytes()))
-    return docs, {k: spec.get("fields") or spec["shape"] for k, spec in index["kinds"].items()}
+    return docs, {k: as_product(spec.get("fields") or spec["shape"]) for k, spec in index["kinds"].items()}
 
 
 def score_generated(truths: list[Json], definitions: dict[str, list[Json]], extractions: dict[str, Json]) -> Json:
