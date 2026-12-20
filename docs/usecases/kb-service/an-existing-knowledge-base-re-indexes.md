@@ -40,16 +40,16 @@ makes no model answer: the base is Search only, so each question is one search.
 | Needs | How |
 |---|---|
 | The stack, with a builder and an admin person in the walk team | `make up` (locally) or the staging walk team |
-| Names it makes | The base, its source and the three handbook pages, each named with the run's prefix; the run deletes the source and the base, then the pages' files in Files |
+| Names it makes | The base, its source and the three handbook pages, each named with the run's prefix, and each page ends with an edition line holding it, since Files keeps one copy of identical bytes per team; the run deletes the source and the base, then the pages' files in Files |
 
 ## Steps and expected results
 
 | # | Step | Expected |
 |---|---|---|
-| 1 | Maya makes a Search only base and a typed-text source, takes Table rows out of the source's steps while it is empty, writes the three pages, waits for each to index, and asks "late fees FHA" | The source's save starts no run (nothing was built yet). Every page is `indexed`. The top passage is the late fee page, names its version, and says FHA pays 4 percent of the payment |
+| 1 | Maya makes a Search only base and a typed-text source, takes Table rows out of the source's steps while it is empty, writes the three pages, waits for each to index, and asks "late fees FHA" | The source's save starts no run (nothing was built yet). Every page is `indexed`. A returned passage is the late fee page, names its version, and says FHA pays 4 percent of the payment |
 | 2 | Maya turns Table rows on for the source (`PATCH /v1/sources/{id}` with the steps plus `table_rows`) | The answer carries a run: trigger `settings`, status `running`, and `counts.total` 3, one for each page |
 | 3 | Maya saves the same steps again | The answer carries no run (`rebuild` is null): a save that changes nothing rebuilds nothing |
-| 4 | Maya asks "late fees FHA" right after the save, and again each time she looks at the run, until it ends | Every answer is a cited passage: the late fee page, its version, FHA at 4 percent of the payment |
+| 4 | Maya asks "late fees FHA" right after the save, and again each time she looks at the run, until it ends | Every answer holds a cited passage: the late fee page, its version, FHA at 4 percent of the payment. Any returned passage counts, since once the table is a piece for each row the FHA row sits beside the other rows |
 | 5 | Maya reads the run (`GET /v1/sync-runs/{id}`) until it stops running | It ends `success` with `finishedAt` set: `checked`, `rebuilt` and `total` are 3, none failed or skipped |
 | 6 | Maya lists the source's runs (`GET /v1/sources/{id}/runs`) | The same run is listed with trigger `settings` and the same counts: the person who opens Sync history finds it |
 | 7 | Maya asks again once the run is over, and opens the late fee page | The answer cites the FHA row and its 4 percent. The page is built under the source's current settings, and holds more pieces than before: the table is a piece for each row |
@@ -57,6 +57,7 @@ makes no model answer: the base is Search only, so each question is one search.
 | 8 | In the console, Maya opens the source's Settings, finds Table rows off, turns it on and saves | The page says "Saving rebuilds 3 items in the background" and offers Open Sync history. At 1440 and 390 it does not scroll sideways |
 | 9 | Maya follows Open Sync history | The run opens on its own page: trigger "Settings changed", status Done, "To rebuild" 3 and "Rebuilt" 3. At 1440 and 390 it does not scroll sideways |
 | 10 | Maya reads the base's answer through the search route again, with the run page still open | The answer is still a cited passage, and the console shows no page error |
+| 10b | The source and the base are deleted, then the pages' files in Files | 204 for each, not 409 "in use": nothing stays behind on a deployed host |
 
 The ui layer asks through the search route and not the Test sheet. The Test sheet posts to the base's `query` route, which
 a deployed-host run may not call because it can make a model write an answer; the search route returns the same passages.
