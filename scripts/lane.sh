@@ -524,11 +524,18 @@ case "${1:-}" in
   --link) link_envs "${2:?usage: lane.sh --link <worktree>}" ;;
   # The card behind a branch (git config branch.<branch>.card, in the clone only): scripts/push_gate.py reads it, so a
   # push needs the card's approved plan and review and no card id reaches a branch name or a pull request.
-  --set-card) git config "branch.${2:?usage: lane.sh --set-card <branch> <card id>}.card" "${3:?usage: lane.sh --set-card <branch> <card id>}" ;;
+  # Written in the clone that holds this script, whatever folder it is run from: a link in the caller's repo is one the
+  # push gate never reads. Lane trees share that clone's config.
+  --set-card)
+    branch=${2:?usage: lane.sh --set-card <branch> <card id>}; card=${3:?usage: lane.sh --set-card <branch> <card id>}
+    own=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+    git -C "$own" show-ref -q --verify "refs/heads/$branch" || { echo "lane: no branch $branch in $(main_checkout "$own"); nothing linked" >&2; exit 2; }
+    git -C "$own" config "branch.$branch.card" "$card"
+    ;;
   --card)
     card=${2:?usage: lane.sh --card <card id> <lane> <branch>}
     create "${3:?usage: lane.sh --card <card id> <lane> <branch>}" "${4:?usage: lane.sh --card <card id> <lane> <branch>}"
-    git config "branch.$4.card" "$card"
+    git -C "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" config "branch.$4.card" "$card"
     ;;
   venv) venv_cmd "${2:-}" ;;
   "" | -*) echo "usage: lane.sh [--card <id>] <lane> <branch> | venv <lane> | --set-card <branch> <id> | --link <worktree> | --self-test"; exit 2 ;;
