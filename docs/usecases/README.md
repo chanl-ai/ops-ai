@@ -425,7 +425,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-954 | tools-service | Turning an app on again with each person signing in applies it | api | draft |
 | uc-956 | kb-service | Open a document beside the text read from it | api, cli, ui | passing |
 | uc-957 | kb-service | Open a deck or Word file as pages | api, cli, ui | passing |
-| uc-984 | kb-service | Staff ask a knowledge base about real documents and get the fact, the page and a plain reason | api | draft | safe |
+| uc-984 | kb-service | Staff ask a knowledge base about real documents and get the fact, the page and a plain reason | api | draft |
 | uc-958 | platform-service | A signed-in role reads its own profile | api | passing | safe |
 | uc-959 | agents-service | A test chat streams typed events and a turn can be stopped | api, ui | draft |
 | uc-960 | tools-service | A developer uploads a Python function as a code tool from the SDK | sdk, ui | draft |
@@ -441,10 +441,10 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-982 | tools-service | Each app shows the state its test call proves | api | draft | safe |
 | uc-983 | tools-service | An app on an address not yet allowed sends Security a request | api | draft |
 | uc-967 | platform-service | One caller cannot spend everyone's limits; retired: proven by the tools-service and platform-service lockout tests, since no person reaches these limits through the target | api | retired |
-| uc-985 | kb-service | A knowledge base writes a cited answer in its test | api | draft | safe: api |
-| uc-986 | kb-service | Delete one document from a knowledge base | api, cli | draft | safe: api |
-| uc-987 | platform-service | A person of another team cannot read this team's knowledge or tools | api | draft | safe |
-| uc-990 | kb-service | Delete a knowledge base and free its documents | api | draft |
+| uc-985 | kb-service | A knowledge base writes a cited answer in its test | api | draft |
+| uc-986 | kb-service | Delete one document from a knowledge base | api, cli | draft |
+| uc-987 | platform-service | A person of another team cannot read this team's knowledge or tools | api | draft |
+| uc-990 | kb-service | Delete a knowledge base and free its documents | api | draft | safe |
 | uc-988 | agents-service | Sort a support email and draft the reply: the category and the draft's text are checked, not only the run's end | sdk | draft | safe |
 | uc-989 | agents-service | Read an invoice file into fields: the values read are checked, not only the run's end | sdk | draft | safe |
 | uc-991 | platform-service | The second line reads the risk portfolio, a project hub and a draft | ui | draft |

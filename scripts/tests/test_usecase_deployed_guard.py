@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "docs/usecases/lib"))
-from deployed_guard import deployed_use_cases, mark_layers
+from deployed_guard import deployed_use_cases, mark_layers, safe_layers
 
 ROOT = Path(__file__).resolve().parents[2]
 LIB = ROOT / "docs/usecases/lib"
@@ -384,6 +384,9 @@ try:
     elif act == "fresh-run":
         with h.scratch() as run:
             print("PREFIX", run.prefix)
+    elif act.startswith("post:"):
+        with h.client("agents") as c:
+            c.post(act[5:], json={{"question": "q"}})
     elif act == "stream":
         with h.client("agents") as c, c.stream("POST", "/v1/chat/threads/t1/messages", json={{"text": "hi"}}):
             pass
@@ -504,3 +507,144 @@ def test_a_local_fake_or_container_on_staging_is_refused_before_it_starts(tmp_pa
     code, out, _ = _staging_run(tmp_path, act)
     assert code != 0 and "deployed-host guard" in out and "local process" in out, out
     assert "bank " not in out and "origin " not in out, out
+
+
+# POSTs that make the model answer outside chat and runs: a document split, a document read, and a risk question.
+MODEL_POSTS = [
+    "/v1/documents/splits",
+    "/v1/documents/extractions",
+    "/v1/risk/projects/p1/answers",
+    "/v1/risk/answers",
+]
+
+
+def test_a_split_read_or_risk_answer_on_staging_is_refused_before_it_is_sent(tmp_path: Path) -> None:
+    """The guard's model routes held only chat and runs, so a split, a document read or a risk answer reached the
+    staging model."""
+    for path in MODEL_POSTS:
+        code, out, sent = _staging_run(tmp_path, f"post:{path}")
+        assert code != 0 and "deployed-host guard" in out and "model" in out, (path, out)
+        assert not any(url.endswith(path) for _, url in sent), (path, sent)
+
+
+def _deployed_report(tmp: Path, scripts: dict[str, str]) -> str:
+    """check_usecases.py --deployed over a registry whose every row is marked safe, one api script per row."""
+    area = tmp / "docs/usecases/area/scripts"
+    area.mkdir(parents=True)
+    rows = "".join(f"| {uc} | agents-service | t | api | passing | safe |\n" for uc in scripts)
+    (tmp / "docs/usecases/README.md").write_text(
+        "| Id | Service | Title | Layers | Status | Deployed |\n|---|---|---|---|---|---|\n" + rows
+    )
+    for uc, body in scripts.items():
+        (area / f"test-{uc}-api.py").write_text("from usecase_harness import client, scratch\n" + textwrap.dedent(body))
+    done = subprocess.run(
+        [sys.executable, str(ROOT / "scripts/check_usecases.py"), "--root", str(tmp), "--deployed"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return f"exit {done.returncode}\n{done.stdout}{done.stderr}"
+
+
+def test_deployed_report_never_calls_a_split_read_or_risk_answer_safe(tmp_path: Path) -> None:
+    """The report read the same short route list, so a script that splits a packet or asks a risk question was called
+    safe and --write would mark it."""
+    scripts = {
+        f"uc-90{n}": f"""
+        with scratch() as run, client("documents", "builder", run) as api:
+            api.post(f"{path}", json={{"question": run.prefix}})
+        """
+        for n, path in enumerate(MODEL_POSTS, start=1)
+    }
+    out = _deployed_report(tmp_path, scripts)
+    for uc in scripts:
+        assert f"marked safe but not safe: {uc} api" in out and "model" in out, (uc, out)
+    assert out.startswith("exit 1"), out
+
+
+def test_deployed_report_never_calls_a_script_signed_in_outside_roles_team_1_safe(tmp_path: Path) -> None:
+    """A script that signs in as the security role (it decides as the Security team) or as a role of roles team 2 or 3
+    acts in another team, and the report called it safe."""
+    scripts = {
+        "uc-901": """
+        with scratch() as run, client("agents", "admin", run) as api, client("agents", "security", run) as security:
+            security.get("/reviews")
+        """,
+        "uc-902": """
+        with scratch() as run, client("agents", "builder", run, team=2) as api:
+            api.get("/v1/agents")
+        """,
+        "uc-903": """
+        with scratch() as run, client("agents", "admin", run, team=3) as api:
+            api.get("/v1/agents")
+        """,
+    }
+    out = _deployed_report(tmp_path, scripts)
+    for uc in scripts:
+        assert f"marked safe but not safe: {uc} api" in out, (uc, out)
+    assert out.startswith("exit 1"), out
+
+
+def test_uc_990_is_marked_safe_and_the_local_only_five_are_not() -> None:
+    """uc-990 makes its own knowledge base in roles team 1 and deletes it; uc-983, uc-996, uc-997, uc-1000 and uc-1002
+    need another team, the model or a local service, so marking them would send them to staging."""
+    safe = safe_layers((ROOT / "docs/usecases/README.md").read_text())
+    assert "api" in safe.get("uc-990", set()), safe.get("uc-990")
+    assert not {"uc-983", "uc-996", "uc-997", "uc-1000", "uc-1002"} & set(safe), sorted(safe)
+
+
+def test_deployed_report_never_calls_a_risk_answer_on_a_project_id_read_from_a_dict_safe(tmp_path: Path) -> None:
+    """The risk-answer pattern stops a path segment at any quote, so a route built with {body['id']} or
+    {project["id"]} matched nothing and the script that asks the risk question was called safe."""
+    scripts = {
+        "uc-901": """
+        with scratch() as run, client("platform", "builder", run) as api:
+            body = api.post("/v1/risk/projects", json={"name": run.name("p")}).json()
+            api.post(f"/v1/risk/projects/{body['id']}/answers", json={"question": run.prefix})
+        """,
+        "uc-902": """
+        with scratch() as run, client("platform", "builder", run) as api:
+            project = api.post("/v1/risk/projects", json={"name": run.name("p")}).json()
+            api.post(f'/v1/risk/projects/{project["id"]}/answers', json={"question": run.prefix})
+        """,
+    }
+    out = _deployed_report(tmp_path, scripts)
+    unflagged = [uc for uc in scripts if f"marked safe but not safe: {uc} api" not in out]
+    assert not unflagged and "model" in out and out.startswith("exit 1"), (unflagged, out)
+
+
+def test_a_knowledge_base_query_and_a_classification_are_never_deployed_safe(tmp_path: Path) -> None:
+    """A knowledge base's query writes a model answer and so does a document classification, but the model routes
+    named only chat, runs, splits, reads and risk answers. Each of the three checks is collected, so one red run shows
+    which of them still lets the call through."""
+    problems = []
+    (tmp_path / "staging").mkdir()
+    for path in ("/v1/knowledge-bases/kb1/query", "/v1/documents/classifications"):
+        code, out, sent = _staging_run(tmp_path / "staging", f"post:{path}")
+        reached = [url for _, url in sent if url.endswith(path)]
+        if code == 0 or "deployed-host guard" not in out or "model" not in out or reached:
+            problems.append(f"POST {path} on staging: exit {code}, sent {reached}, output {out.strip()[-300:]!r}")
+
+    scripts = {
+        "uc-901": """
+        with scratch() as run, client("kb", "builder", run) as k:
+            kb = k.post("/v1/knowledge-bases", json={"name": run.name("kb")}).json()["id"]
+            k.post(f"/v1/knowledge-bases/{kb}/query", json={"question": run.prefix})
+        """,
+        "uc-902": """
+        with scratch() as run, client("documents", "builder", run) as api:
+            api.post("/v1/documents/classifications", json={"name": run.prefix})
+        """,
+    }
+    report = _deployed_report(tmp_path / "report", scripts)
+    problems += [
+        f"the report calls {uc} safe though it makes the model answer"
+        for uc in scripts
+        if f"marked safe but not safe: {uc} api" not in report
+    ]
+
+    safe = safe_layers((ROOT / "docs/usecases/README.md").read_text())
+    problems += [
+        f"{uc} posts a knowledge base query and the registry marks it safe" for uc in ("uc-984", "uc-985") if uc in safe
+    ]
+    assert not problems, "\n".join(problems)

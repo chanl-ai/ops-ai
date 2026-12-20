@@ -444,6 +444,9 @@ OWN_URL_OR_HEADER = re.compile(
 WRITES = re.compile(r"\.(?:post|put|patch|delete)\(")
 # Changes the roles team itself (its members, sign-in or settings): never run on staging by a use case.
 SHARED_STATE = re.compile(r"/settings/|/members|/auth/|/sign-in|/teams\b|/api-keys|/invites?\b", re.M)
+# A script that signs in as the security role (the Security team's account, roles team 3) or names a roles team other
+# than 1 for itself or for where it acts acts outside the one walk team a deployed-host run may write to.
+OTHER_TEAM = re.compile(r"""\bclient\([^)]*["']security["']|\b(?:team|acts_in)\s*=\s*(?!1\b|None\b)\w""")
 
 
 def target_findings(text: str) -> list[str]:
@@ -468,6 +471,11 @@ def deployed_safe(text: str) -> tuple[str, str] | None:
         return "local", found[0]
     if "client(" not in text:
         return "local", "does not take its target from client(service, role, run)"
+    if other := OTHER_TEAM.search(text):
+        return (
+            "local",
+            f"acts outside roles team 1 ({other.group(0).strip()!r}), the only team a deployed run writes to",
+        )
     if shared := SHARED_STATE.search(text):
         return "unsure", f"calls {shared.group(0)!r}, which changes the roles team's members, sign-in or settings"
     return None
