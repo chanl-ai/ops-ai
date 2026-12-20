@@ -1303,6 +1303,56 @@ class Extractor:
 
         return await self._change(who, extraction_id, change, record=record, revision=revision, value=value)
 
+    async def correct_many(
+        self,
+        who: Who,
+        extraction_id: str,
+        values: Sequence[tuple[str, int | None, JsonValue]],
+        *,
+        checked: bool = False,
+    ) -> Json | None:
+        """Values a person typed over a read (path, record, value), saved per record through `_change`, so each record
+        gets its correction rows, its checks worked out again and one extraction.corrected event. A value equal to the
+        stored one is skipped, so a repeat adds no rows. `checked`: the person checked the whole read, so every other
+        leaf is kept as it is and marked confirmed, and nothing in it waits for a person."""
+        _refuse_placeholders([v for _, _, v in values])
+        by_record: dict[int | None, list[tuple[str, JsonValue]]] = {}
+        for path, record, value in values:
+            by_record.setdefault(record, []).append((path, value))
+        if checked and not by_record:
+            row = await self._held(who, extraction_id)
+            if row is None:
+                return None
+            records = (row.result or {}).get("records")
+            by_record = {i: [] for i in range(len(records))} if isinstance(records, list) else {None: []}
+
+        def change_of(typed: list[tuple[str, JsonValue]]) -> Callable[[Json, Json], list[Change]]:
+            def change(fields: Json, request: Json) -> list[Change]:
+                out: list[Change] = []
+                for path, value in typed:
+                    leaf = _one_leaf(fields, path)
+                    if leaf.get("value") == value and leaf.get("corrected"):
+                        continue
+                    before = dict(leaf)
+                    leaf.pop("rejected", None)
+                    leaf.update(value=value, corrected=True, needsReview=False)
+                    out.append((path, "set", before.get("value"), value, _confidence(before), before))
+                if checked:
+                    for path, leaf in result.walked(fields):
+                        if leaf.get("needsReview") and not leaf.get("corrected"):
+                            leaf.update(confirmed=True, needsReview=False)
+                            out.append((path, "confirm", leaf.get("value"), leaf.get("value"), _confidence(leaf), None))
+                return out
+
+            return change
+
+        shown: Json | None = None
+        for record, typed in by_record.items():
+            shown = await self._change(who, extraction_id, change_of(typed), record=record, revision=None)
+            if shown is None:
+                return None
+        return shown if shown is not None else await self.get(who, extraction_id)
+
     async def confirm(
         self, who: Who, extraction_id: str, paths: list[str], *, revision: int, record: int | None = None
     ) -> Json | None:
@@ -1411,6 +1461,9 @@ class Extractor:
         if held and (empty := required_empty(asked, rules.plain(fields))):
             raise RequiredFieldsEmptyError(empty)
         made = change(fields, row.request)
+        if not made:
+            # Nothing differs from what is stored (a repeat of the same typed values): no rows, no event.
+            return await self._shown(who, row)
         result.replained(fields, asked)
         outcome: str | None = None
         if many:

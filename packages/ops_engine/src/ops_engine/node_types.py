@@ -1949,6 +1949,42 @@ BASIC_TYPES: tuple[NodeType, ...] = (
         ui=_form(("file", _f("File", "mapping", "The file that was deleted"))),
     ),
     NodeType(
+        id="ops.documents.correct",
+        version=1,
+        group="action",
+        label="Save typed values",
+        summary="Saves what a person typed in a task on the read, as corrections by that person.",
+        how=(
+            "It compares the task's corrected read with what was read and saves each changed value, so the read shows "
+            "who typed it. Values that did not change are skipped, so a retry saves nothing more. A refusal goes on "
+            "to the Error path."
+        ),
+        description=(
+            "Saves what a person typed in a Human Task over an Extract from file read on its extraction, recorded as "
+            "the person who decided the task, with the read checked. Nothing typed saves nothing."
+        ),
+        executor="documents.correct",
+        effects="write",
+        idempotent=True,
+        retry=Retry(3, (1.0, 30.0)),
+        inputs=MAIN_IN,
+        outputs=(Port("ok"), Port("error")),
+        parameters={
+            "type": "object",
+            "required": ["read", "edited", "by"],
+            "properties": {
+                "read": {"description": "The Extract from file step's output: " + _MAPPING},
+                "edited": {"description": "The Human Task's corrected read, such as $.nodes.check.out.edited"},
+                "by": {"description": "Who decided the task, such as $.nodes.check.out.by"},
+            },
+        },
+        ui=_form(
+            ("read", _f("Read", "mapping", "The Extract from file step's output, such as $.nodes.read.out")),
+            ("edited", _f("Typed values", "mapping", "The task's corrected read, such as $.nodes.check.out.edited")),
+            ("by", _f("Typed by", "mapping", "Who decided the task, such as $.nodes.check.out.by")),
+        ),
+    ),
+    NodeType(
         id="ops.action.workflow",
         version=1,
         group="action",

@@ -75,6 +75,12 @@ class DocumentsExtractions:
         with outside_call():
             return await self.client.purge(current_tenant(), team, file_id)
 
+    async def correct(self, run_id: str, extraction_id: str, corrections: list[Json], *, entered_by: str) -> Json:
+        team = await _team(self.tx, run_id)
+        return await _answered(
+            self.client.correct(current_tenant(), team, extraction_id, corrections, entered_by=entered_by, checked=True)
+        )
+
     async def fields(self, run_id: str, type_id: str, version: int | None) -> list[Json]:
         """The DocumentTypesPort: a document type's fields at `version`, the newest when None, read as the run's team
         (Extract from text). A version the type does not have is LookupError, so the step fails, not guesses."""

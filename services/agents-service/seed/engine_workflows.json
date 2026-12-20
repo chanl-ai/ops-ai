@@ -1190,6 +1190,17 @@
         }
       },
       {
+        "id": "save_typed",
+        "type": "ops.documents.correct",
+        "typeVersion": 1,
+        "name": "Save typed values",
+        "parameters": {
+          "read": "$.nodes.read.out",
+          "edited": "$.nodes.check.out.edited",
+          "by": "$.nodes.check.out.by"
+        }
+      },
+      {
         "id": "open",
         "type": "ops.action.workflow",
         "typeVersion": 1,
@@ -1474,7 +1485,27 @@
           "port": "approve"
         },
         "to": {
+          "node": "save_typed",
+          "port": "in"
+        }
+      },
+      {
+        "from": {
+          "node": "save_typed",
+          "port": "ok"
+        },
+        "to": {
           "node": "open",
+          "port": "in"
+        }
+      },
+      {
+        "from": {
+          "node": "save_typed",
+          "port": "error"
+        },
+        "to": {
+          "node": "manual",
           "port": "in"
         }
       },
@@ -1803,6 +1834,17 @@
         "position": {
           "x": 0,
           "y": -175
+        }
+      },
+      {
+        "id": "save_typed",
+        "type": "ops.documents.correct",
+        "typeVersion": 1,
+        "name": "Save typed values",
+        "parameters": {
+          "read": "$.nodes.read.out",
+          "edited": "$.nodes.check.out.edited",
+          "by": "$.nodes.check.out.by"
         }
       },
       {
@@ -2202,7 +2244,27 @@
           "port": "approve"
         },
         "to": {
+          "node": "save_typed",
+          "port": "in"
+        }
+      },
+      {
+        "from": {
+          "node": "save_typed",
+          "port": "ok"
+        },
+        "to": {
           "node": "facts",
+          "port": "in"
+        }
+      },
+      {
+        "from": {
+          "node": "save_typed",
+          "port": "error"
+        },
+        "to": {
+          "node": "person",
           "port": "in"
         }
       },

@@ -1288,6 +1288,58 @@ async def files_set_data(call: NodeCall) -> Outcome:
     return Outcome("ok", {"data": saved.get("data", data)})
 
 
+def typed_values(read: Json, edited: Any) -> list[Json]:
+    """What a person typed over a read, as documents-service takes it: [{field, record?, value}] for each value that
+    differs from what was read. `edited` is a Human Task's correction: the records list, or the fields of a one-record
+    read; anything else (nobody typed) is nothing typed."""
+    many = "records" in read
+    if many:
+        was: list[Json] = [cast(Json, cast(Json, r).get("values") or {}) for r in cast(list[Any], read["records"])]
+    else:
+        fields = cast(Json, read.get("fields") or {})
+        was = [{k: cast(Json, f).get("value") if isinstance(f, dict) else f for k, f in fields.items()}]
+    if isinstance(edited, dict) and not many:
+        typed_fields = cast(Json, edited)
+        rows: list[Json] = [
+            {k: cast(Json, f).get("value") if isinstance(f, dict) else f for k, f in typed_fields.items()}
+        ]
+    elif isinstance(edited, list):
+        rows = [
+            cast(Json, cast(Json, r).get("values") or {}) if isinstance(r, dict) else {}
+            for r in cast(list[Any], edited)
+        ]
+    else:
+        return []
+    typed: list[Json] = []
+    for i, values in enumerate(rows):
+        before = was[i] if i < len(was) else {}
+        for key, value in values.items():
+            if key in before and value != before[key]:
+                typed.append({"field": key, "value": value, **({"record": i} if many else {})})
+    return typed
+
+
+async def documents_correct(call: NodeCall) -> Outcome:
+    """Save typed values: what a person typed in a Human Task over an Extract from file read, saved on its extraction
+    through documents-service as the run's team and shown there as corrections by the person who decided the task, with
+    the read checked. Nothing typed saves nothing; a refusal a retry cannot change takes the error port."""
+    if call.ports.documents is None:
+        raise RuntimeError("no documents port: this worker cannot run Save typed values")
+    read = cast(Json, call.params.get("read") or {})
+    typed = typed_values(read, call.params.get("edited"))
+    if not typed:
+        return Outcome("ok", {"saved": 0})
+    extraction = str(read.get("extractionId") or "")
+    by = str(call.params.get("by") or "")
+    if not extraction or not by:
+        return Outcome("error", {"error": "The read names no extraction or nobody typed it.", "code": "no_read"})
+    try:
+        await call.ports.documents.correct(call.run_id, extraction, typed, entered_by=by)
+    except DocumentsRefusedError as e:
+        return Outcome("error", {"error": str(e), "code": e.code})
+    return Outcome("ok", {"saved": len(typed), "extractionId": extraction})
+
+
 async def documents_purge(call: NodeCall) -> Outcome:
     """Purge what was read from a file: the extractions and samples documents-service holds for a deleted file,
     as the run's team. Repeating it removes nothing more."""
@@ -1695,6 +1747,7 @@ EXECUTORS: dict[str, Executor] = {
     "ai.prompt": ai_prompt,
     "files.setData": files_set_data,
     "documents.purge": documents_purge,
+    "documents.correct": documents_correct,
     "workflow.start": workflow_start,
     "case.open": case_open,
     "case.add": case_add,

@@ -14,6 +14,7 @@ import time
 import tomllib
 from collections.abc import AsyncGenerator, Callable, Coroutine, Sequence
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -44,6 +45,7 @@ from ops_documents.models import (
     ClassifyIn,
     ConfirmIn,
     CorrectionIn,
+    CorrectionsIn,
     DocumentType,
     DocumentTypeExamples,
     DocumentTypeIn,
@@ -495,6 +497,33 @@ def create_documents_app(
         changed = await extractor.correct(
             who, extraction_id, key, body.value, record=body.record, path=body.path, revision=body.revision
         )
+        return ok(found(changed, "Extraction"))
+
+    @docs.post(
+        "/extractions/{extraction_id}/corrections",
+        response_model=Envelope[Extraction],
+        dependencies=[service_scope("edit")],
+        responses=error_responses(
+            {
+                403: "A person's token names enteredBy, or the caller may not correct documents",
+                404: "No such extraction for the team",
+                409: "The extraction is not done",
+                400: "No such field, cell, row or column",
+            }
+        ),
+    )
+    async def correct_fields(extraction_id: str, body: CorrectionsIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        """Values a person typed over a read, saved at once and shown on the read as corrections naming who typed
+        them; a value equal to the stored one is skipped, so a repeat adds no rows. `enteredBy` is taken only from a
+        service token holding documents:edit (a workflow's Save typed values step); a person is always recorded as
+        themselves."""
+        if body.entered_by is not None:
+            if who.person is not None:
+                raise Forbidden("Only a service names who typed the values.", code="entered_by_service_only")
+            who = replace(who, actor=body.entered_by)
+        may_correct(who)
+        values = [(v.field, v.record, v.value) for v in body.corrections]
+        changed = await extractor.correct_many(who, extraction_id, values, checked=body.checked)
         return ok(found(changed, "Extraction"))
 
     @docs.post(
