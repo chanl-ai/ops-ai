@@ -561,3 +561,30 @@ def test_a_passage_from_a_file_with_no_pages_has_no_page(strategy: str) -> None:
     result = split(doc, settings(strategies=[strategy], size=100, overlap=25))
     assert len(result.chunks) > 2
     assert {c.page for c in result.chunks} == {None}
+
+
+RUNNING_HEADER = "Acme Bank branch operations manual for internal use only, revision three."
+
+
+@pytest.mark.parametrize(("body_words", "overlap"), [(30, 0), (30, 25), (15, 0)])
+def test_a_line_repeated_on_every_page_does_not_pull_a_passage_back_a_page(body_words: int, overlap: int) -> None:
+    """A printed policy repeats the same line (a running header) on every page of a text PDF, and the splitter keeps
+    it. A passage that opens with page N's copy must carry page N, not the page of an earlier copy, whether that copy
+    opens the previous passage (30 words a page) or sits inside it (15 words a page)."""
+    builder = DocumentBuilder()
+    builder.heading("Fees", 1, 1)
+    for page in range(1, 7):
+        builder.paragraph(RUNNING_HEADER, page)
+        builder.paragraph(" ".join(f"P{page}w{w}" for w in range(body_words)) + ".", page)
+    source = SourceMetadata(filename="policy.pdf", mime_type="application/pdf", size_bytes=0)
+    doc = builder.build(title=None, source=source)
+    chunks = split(doc, settings(strategies=["structure"], size=100, overlap=overlap)).chunks
+    assert len(chunks) > 2, [c.text[:40] for c in chunks]
+    # Each piece opens with the header copy of the page whose body follows it, or with a body word.
+    want: list[int] = []
+    for c in chunks:
+        first = c.text.split()[0]
+        m = re.search(r"P(\d+)w", c.text)
+        assert m is not None
+        want.append(int(first[1:].split("w")[0]) if first.startswith("P") else int(m.group(1)))
+    assert [c.page for c in chunks] == want, [c.text[:60] for c in chunks]
