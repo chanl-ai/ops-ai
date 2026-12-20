@@ -7,8 +7,8 @@ a number, which the table subset of questions.json asks about; `wire_table()` is
 
     uv run --directory services/kb-service python experiments/sample_base/make_base.py [OUT]
 
-Writes the 49 files to OUT (default .run/sample-base). proof.py loads them into a knowledge base and asks the
-questions. Write-up: docs/services/kb-service/experiments/sample-base.md."""
+Writes the 56 files (the 48 project documents and 8 short notes) to OUT (default .run/sample-base). proof.py loads
+them into a knowledge base and asks the questions. Write-up: docs/services/kb-service/experiments/sample-base.md."""
 
 from __future__ import annotations
 

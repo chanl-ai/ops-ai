@@ -28,7 +28,7 @@ before and as after (the stack's OPS_KB_TABLE_ROWS_DEFAULT), then compare the tw
                                                   exits 1 when a row misses on a stack that splits rows
     proof.py --compare BEFORE.json AFTER.json     exits 1 when the after run finds fewer table rows, 2 when the runs
                                                   cannot be compared (other embedder, no table row found by either)
-    make kb-proof ARGS='--rebuild'                the time to turn table rows on for a base that exists: the 48
+    make kb-proof ARGS='--rebuild'                the time to turn table rows on for a base that exists: the 56
                                                   documents go in with rows off, the source's steps are saved with
                                                   rows, every rebuild run is waited for, and the runs' seconds and the
                                                   pieces the base holds then are printed. Real embedder, a few cents;
@@ -768,12 +768,28 @@ def _rebuild(a: argparse.Namespace, stack: Stack) -> int:
     try:
         with stack.signed_in() as ops:
             ids = _upload(ops, files)
-            source_id = ""
-            for start in range(0, len(ids), ADD_LIMIT):  # the route takes at most 50 files at a time
-                added = ops.raw.kb.knowledge_bases_add_documents(kb_id, {"fileIds": ids[start : start + ADD_LIMIT]})
-                source_id = source_id or str(added["sourceId"])
+        # One document goes in first: the documents source exists once it is added, and its steps say whether this stack
+        # builds rows already, before the rest are embedded with a real model for nothing. Each add is waited for, since
+        # a second sync cannot start while the first holds the source. The route takes at most 50 files at a time.
+        batches = [ids[:1], *(ids[start : start + ADD_LIMIT] for start in range(1, len(ids), ADD_LIMIT))]
+        source_id = ""
+        steps: list[str] = []
+        loaded = 0
+        for batch in batches:
+            with stack.signed_in() as ops:
+                added = ops.raw.kb.knowledge_bases_add_documents(kb_id, {"fileIds": batch})
+                loaded += len(batch)
+                if not source_id:
+                    source_id = str(added["sourceId"])
+                    steps = list(ops.raw.kb.knowledge_bases_get(kb_id)["attached"][0]["source"]["ingest"]["strategies"])
+                    if "table_rows" in steps:
+                        raise table_eval.Refused(
+                            f"this stack already builds a base with table rows (the steps are {', '.join(steps)}); the "
+                            "rebuild starts from rows off: set OPS_KB_TABLE_ROWS_DEFAULT false on the stack, restart "
+                            "kb-service, run again"
+                        )
+                _wait_indexed(ops, kb_id, loaded)
         with stack.signed_in() as ops:
-            _wait_indexed(ops, kb_id, len(files))
             detail = ops.raw.kb.knowledge_bases_get(kb_id)
             models = [_embedder(detail)]
             before = _pieces(ops, kb_id)
@@ -781,12 +797,6 @@ def _rebuild(a: argparse.Namespace, stack: Stack) -> int:
             raise table_eval.Refused(
                 f"no time recorded: the embedding model on this stack is {models[0]['modelId']}, scripted or missing; "
                 "a rebuild's time needs the real embedder"
-            )
-        steps: list[str] = detail["attached"][0]["source"]["ingest"]["strategies"]
-        if "table_rows" in steps:
-            raise table_eval.Refused(
-                f"this stack already builds a base with table rows (the steps are {', '.join(steps)}); the rebuild "
-                "starts from rows off: set OPS_KB_TABLE_ROWS_DEFAULT false on the stack, restart kb-service, run again"
             )
         with stack.signed_in() as ops:
             saved = ops.raw.kb.sources_update(source_id, {"ingest": {"strategies": [*steps, "table_rows"]}})
