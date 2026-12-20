@@ -1979,11 +1979,14 @@ class ReadBox(TypedDict, closed=True):
 
 
 class ReadCitation(TypedDict, closed=True):
+    kind: NotRequired[str | None]
+    name: NotRequired[str | None]
     page: int | None
     quote: str | None
 
 
 class ReadField(TypedDict, closed=True):
+    fields: NotRequired[list[ReadField] | None]
     key: str
     keyField: NotRequired[bool]
     label: str
@@ -1997,6 +2000,13 @@ class ReadReason(TypedDict, closed=True):
     details: NotRequired[JsonValue]
     message: str
     tries: NotRequired[int | None]
+
+
+class ReadSides(TypedDict, closed=True):
+    doubts: NotRequired[list[str]]
+    first: NotRequired[JsonValue]
+    judge: NotRequired[JsonValue]
+    second: NotRequired[JsonValue]
 
 
 class Received(TypedDict, closed=True):
@@ -4721,17 +4731,6 @@ class FieldChangeView(TypedDict, closed=True):
     field: str
 
 
-class FieldRead(TypedDict, closed=True):
-    boxes: NotRequired[list[ReadBox]]
-    bySource: NotRequired[dict[str, JsonValue] | None]
-    citation: ReadCitation | None
-    confidence: float | None
-    conflict: NotRequired[bool]
-    extractedValue: NotRequired[JsonValue]
-    needsReview: bool
-    value: NotRequired[JsonValue]
-
-
 class FieldReview(TypedDict, closed=True):
     field: str
     label: str
@@ -5058,11 +5057,6 @@ class PublishRequestInfo(TypedDict, closed=True):
     toVersion: int
     validation: ValidationSummary | None
     workflowId: str
-
-
-class ReadRecord(TypedDict, closed=True):
-    fields: dict[str, FieldRead]
-    values: dict[str, JsonValue]
 
 
 class ReferenceAdded(TypedDict, closed=True):
@@ -5797,18 +5791,6 @@ class DefinitionDiffView(TypedDict, closed=True):
     workflow: list[FieldChangeView]
 
 
-class DocumentRead(TypedDict, closed=True):
-    corrected: list[dict[str, JsonValue]] | None
-    editable: bool
-    fileId: str
-    fileName: str | None
-    floor: float | None
-    reason: NotRequired[ReadReason | None]
-    records: list[ReadRecord]
-    schema: list[ReadField]
-    sources: NotRequired[list[str]]
-
-
 class EnvelopeAgentPublishCheck(TypedDict, closed=True):
     data: AgentPublishCheck
     success: Literal[True]
@@ -6296,12 +6278,6 @@ class SkillVersion(TypedDict, closed=True):
     version: int
 
 
-class StoryRead(TypedDict, closed=True):
-    name: str
-    nodeId: str
-    read: DocumentRead
-
-
 class SubRun(TypedDict, closed=True):
     attempts: NotRequired[dict[str, int]]
     inputs: NotRequired[dict[str, str]]
@@ -6318,65 +6294,6 @@ class SubRun(TypedDict, closed=True):
     stepText: NotRequired[str]
     stepsTotal: NotRequired[int]
     version: int
-
-
-class ThreadReview(TypedDict, closed=True):
-    actionFields: NotRequired[list[ActionField]]
-    actionLabel: NotRequired[str | None]
-    actionTool: str
-    agentSlug: str
-    amount: NotRequired[float | None]
-    approvals: list[str]
-    approvalsNeeded: NotRequired[int]
-    assignee: NotRequired[str | None]
-    calls: NotRequired[dict[str, JsonValue] | None]
-    canAssign: NotRequired[bool | None]
-    canDecide: NotRequired[bool | None]
-    canReassign: NotRequired[bool | None]
-    canReturn: NotRequired[bool | None]
-    caseId: NotRequired[str | None]
-    caseTitle: NotRequired[str | None]
-    confidence: float | None
-    connect: NotRequired[ConnectWait | None]
-    consequence: NotRequired[str | None]
-    createdAt: str
-    currency: str | None
-    customer: str
-    decidedAt: NotRequired[str | None]
-    decidedBy: NotRequired[str | None]
-    decidingTeam: NotRequired[DecidingTeam | None]
-    decisionReason: NotRequired[str | None]
-    dueAt: NotRequired[str | None]
-    error: NotRequired[dict[str, JsonValue] | None]
-    evidence: list[Evidence]
-    id: str
-    kind: Literal["approval", "connect_account"]
-    option: NotRequired[str | None]
-    options: NotRequired[list[ReviewOption] | None]
-    optionsError: NotRequired[str | None]
-    origin: ReviewOrigin
-    policy: ReviewPolicy
-    proposal: str
-    question: NotRequired[str | None]
-    read: NotRequired[DocumentRead | None]
-    reason: NotRequired[ReadReason | None]
-    reasoning: list[str]
-    reply: NotRequired[ReplyPreview | None]
-    resume: NotRequired[dict[str, JsonValue] | None]
-    risk: Literal["critical", "high", "medium", "low"]
-    runId: NotRequired[str | None]
-    slaMinutes: int | None
-    sourceFile: NotRequired[str | None]
-    status: Literal["pending", "in_review", "approved", "rejected", "returned", "withdrawn"]
-    stepName: NotRequired[str | None]
-    stepUp: bool
-    stepUpRef: NotRequired[str | None]
-    task: NotRequired[TypedTask | None]
-    title: str
-    viewerApproved: NotRequired[bool | None]
-    workflowId: str
-    workflowName: str
-    workflowVersion: NotRequired[int | None]
 
 
 class ToolRow(TypedDict, closed=True):
@@ -6489,30 +6406,9 @@ class EnvelopeToolRow(TypedDict, closed=True):
     success: Literal[True]
 
 
-class EnvelopeUnionThreadReviewPublishReview(TypedDict, closed=True):
-    data: ThreadReview | PublishReview
-    success: Literal[True]
-
-
 class EnvelopeWorkflowDraft(TypedDict, closed=True):
     data: WorkflowDraft
     success: Literal[True]
-
-
-class ReviewList(TypedDict, closed=True):
-    data: list[ThreadReview | PublishReview]
-    facets: dict[str, dict[str, int]]
-    pagination: Pagination
-    stats: ReviewStats
-    viewCounts: dict[str, int]
-
-
-class RunStory(TypedDict, closed=True):
-    children: list[StoryChild]
-    childrenMore: int
-    email: StoryEmail | None
-    lines: list[StoryLine]
-    reads: list[StoryRead]
 
 
 class RunningSkill(TypedDict, closed=True):
@@ -6678,11 +6574,6 @@ class EnvelopeChatThread(TypedDict, closed=True):
     success: Literal[True]
 
 
-class EnvelopeReviewList(TypedDict, closed=True):
-    data: ReviewList
-    success: Literal[True]
-
-
 class EnvelopeSkillDetail(TypedDict, closed=True):
     data: SkillDetail
     success: Literal[True]
@@ -6715,37 +6606,6 @@ class ErrorEvent(TypedDict, closed=True):
     partial: ChatMessage
     retryable: NotRequired[bool | None]
     type: NotRequired[Literal["error"]]
-
-
-class RunDetail(TypedDict, closed=True):
-    canCancel: NotRequired[bool | None]
-    canRedrive: NotRequired[bool | None]
-    canRetry: NotRequired[bool | None]
-    children: NotRequired[list[RunChild]]
-    createdAt: str
-    createdBy: str
-    decisions: NotRequired[list[RunDecision]]
-    digest: str
-    error: str | None
-    failure: NotRequired[RunFailure | None]
-    files: NotRequired[list[RunFile]]
-    finishedAt: str | None
-    id: str
-    input: dict[str, JsonValue] | None
-    mode: str
-    outcome: str | None
-    outcomeText: NotRequired[str | None]
-    output: JsonValue
-    result: RunResult | None
-    startedBy: NotRequired[ActorView | None]
-    status: str
-    steps: list[EngineRunStep]
-    story: NotRequired[RunStory | None]
-    updatedAt: str
-    version: int
-    waiting: RunWaiting | None
-    workflowId: str
-    workflowName: NotRequired[str | None]
 
 
 class StartEvent(TypedDict, closed=True):
@@ -6795,6 +6655,171 @@ class ChatFrame(TypedDict, closed=True):
     seq: int
 
 
+class DocumentRead(TypedDict, closed=True):
+    corrected: list[dict[str, JsonValue]] | None
+    editable: bool
+    extractionId: NotRequired[str | None]
+    fileId: str
+    fileName: str | None
+    floor: float | None
+    reason: NotRequired[ReadReason | None]
+    records: list[ReadRecord]
+    schema: list[ReadField]
+    sources: NotRequired[list[str]]
+
+
+class EnvelopeReviewList(TypedDict, closed=True):
+    data: ReviewList
+    success: Literal[True]
+
+
 class EnvelopeRunDetail(TypedDict, closed=True):
     data: RunDetail
     success: Literal[True]
+
+
+class EnvelopeUnionThreadReviewPublishReview(TypedDict, closed=True):
+    data: ThreadReview | PublishReview
+    success: Literal[True]
+
+
+class FieldRead(TypedDict, closed=True):
+    boxes: NotRequired[list[ReadBox]]
+    bySource: NotRequired[dict[str, JsonValue] | None]
+    citation: ReadCitation | None
+    confidence: float | None
+    conflict: NotRequired[bool]
+    extractedValue: NotRequired[JsonValue]
+    fields: NotRequired[dict[str, FieldRead] | None]
+    located: NotRequired[str | None]
+    needsReview: bool
+    path: str
+    reads: NotRequired[ReadSides | None]
+    reason: NotRequired[str | None]
+    rows: NotRequired[list[ReadRow] | None]
+    source: NotRequired[str | None]
+    status: NotRequired[str | None]
+    value: NotRequired[JsonValue]
+
+
+class ReadRecord(TypedDict, closed=True):
+    fields: dict[str, FieldRead]
+    values: dict[str, JsonValue]
+
+
+class ReadRow(TypedDict, closed=True):
+    cells: dict[str, FieldRead]
+    page: NotRequired[int | None]
+    quote: NotRequired[str | None]
+
+
+class ReviewList(TypedDict, closed=True):
+    data: list[ThreadReview | PublishReview]
+    facets: dict[str, dict[str, int]]
+    pagination: Pagination
+    stats: ReviewStats
+    viewCounts: dict[str, int]
+
+
+class RunDetail(TypedDict, closed=True):
+    canCancel: NotRequired[bool | None]
+    canRedrive: NotRequired[bool | None]
+    canRetry: NotRequired[bool | None]
+    children: NotRequired[list[RunChild]]
+    createdAt: str
+    createdBy: str
+    decisions: NotRequired[list[RunDecision]]
+    digest: str
+    error: str | None
+    failure: NotRequired[RunFailure | None]
+    files: NotRequired[list[RunFile]]
+    finishedAt: str | None
+    id: str
+    input: dict[str, JsonValue] | None
+    mode: str
+    outcome: str | None
+    outcomeText: NotRequired[str | None]
+    output: JsonValue
+    result: RunResult | None
+    startedBy: NotRequired[ActorView | None]
+    status: str
+    steps: list[EngineRunStep]
+    story: NotRequired[RunStory | None]
+    updatedAt: str
+    version: int
+    waiting: RunWaiting | None
+    workflowId: str
+    workflowName: NotRequired[str | None]
+
+
+class RunStory(TypedDict, closed=True):
+    children: list[StoryChild]
+    childrenMore: int
+    email: StoryEmail | None
+    lines: list[StoryLine]
+    reads: list[StoryRead]
+
+
+class StoryRead(TypedDict, closed=True):
+    name: str
+    nodeId: str
+    read: DocumentRead
+
+
+class ThreadReview(TypedDict, closed=True):
+    actionFields: NotRequired[list[ActionField]]
+    actionLabel: NotRequired[str | None]
+    actionTool: str
+    agentSlug: str
+    amount: NotRequired[float | None]
+    approvals: list[str]
+    approvalsNeeded: NotRequired[int]
+    assignee: NotRequired[str | None]
+    calls: NotRequired[dict[str, JsonValue] | None]
+    canAssign: NotRequired[bool | None]
+    canDecide: NotRequired[bool | None]
+    canReassign: NotRequired[bool | None]
+    canReturn: NotRequired[bool | None]
+    caseId: NotRequired[str | None]
+    caseTitle: NotRequired[str | None]
+    confidence: float | None
+    connect: NotRequired[ConnectWait | None]
+    consequence: NotRequired[str | None]
+    createdAt: str
+    currency: str | None
+    customer: str
+    decidedAt: NotRequired[str | None]
+    decidedBy: NotRequired[str | None]
+    decidingTeam: NotRequired[DecidingTeam | None]
+    decisionReason: NotRequired[str | None]
+    dueAt: NotRequired[str | None]
+    error: NotRequired[dict[str, JsonValue] | None]
+    evidence: list[Evidence]
+    id: str
+    kind: Literal["approval", "connect_account"]
+    option: NotRequired[str | None]
+    options: NotRequired[list[ReviewOption] | None]
+    optionsError: NotRequired[str | None]
+    origin: ReviewOrigin
+    policy: ReviewPolicy
+    proposal: str
+    question: NotRequired[str | None]
+    read: NotRequired[DocumentRead | None]
+    reason: NotRequired[ReadReason | None]
+    reasoning: list[str]
+    reply: NotRequired[ReplyPreview | None]
+    resume: NotRequired[dict[str, JsonValue] | None]
+    risk: Literal["critical", "high", "medium", "low"]
+    runId: NotRequired[str | None]
+    slaMinutes: int | None
+    sourceFile: NotRequired[str | None]
+    status: Literal["pending", "in_review", "approved", "rejected", "returned", "withdrawn"]
+    stepName: NotRequired[str | None]
+    stepUp: bool
+    stepUpRef: NotRequired[str | None]
+    task: NotRequired[TypedTask | None]
+    title: str
+    viewerApproved: NotRequired[bool | None]
+    workflowId: str
+    workflowName: str
+    workflowVersion: NotRequired[int | None]

@@ -1,0 +1,1 @@
+{"date": "2026-12-19", "title": "An unreachable model provider is named as such", "description": "When the model provider cannot be reached, a skipped answer or document page now says so, instead of saying the model took too long.", "tag": "fix"}

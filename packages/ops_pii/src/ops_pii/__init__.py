@@ -490,6 +490,8 @@ def _walk(
                 out[k] = _whole(v, named, name, text)
             else:
                 out[k] = _walk(v, name, frozenset(), text, hidden)
+        if isinstance(out.get("quote"), str):
+            out["quote"] = _row_quote(row, out["quote"], None)
         return out
     return value
 
@@ -503,6 +505,92 @@ class _Hidden:
 
 # Where an object under a personal data field holds that field's value: a field as a document read records it.
 _CELL_VALUES = ("value", "extractedValue")
+# What each reader read, and what the judge chose, when the readers disagreed on a field (a document read's `reads`).
+_READ_SIDES = ("first", "second", "judge")
+# The fewest characters a value has to have to be looked for inside a longer text (a cell's reason, a row's quote).
+# A shorter one is any number, and cutting it out of "1 of 12 items" would unmake the text.
+_INSIDE_MIN = 4
+
+
+def _scalar(value: Any) -> bool:
+    return isinstance(value, str | int | float) and not isinstance(value, bool) and str(value).strip() != ""
+
+
+def _reals(cell: Mapping[Any, Any]) -> set[str]:
+    """Every real value a document read's field holds: the value, the value read, and what each reader read."""
+    sides = cell.get("reads")
+    held = [cell.get(k) for k in _CELL_VALUES]
+    if isinstance(sides, Mapping):
+        side_map = cast("Mapping[Any, Any]", sides)
+        held += [side_map.get(k) for k in _READ_SIDES]
+    return {str(v).strip() for v in held if _scalar(v)}
+
+
+def _inside(text: str, real: set[str], shown: str) -> str:
+    """`text` with each of `real` of `_INSIDE_MIN` characters or more that stands alone in it (no letter or digit
+    against it) replaced by `shown`: the reason a reader gave, or the line a row was read from, names the value."""
+    for one in sorted((r for r in real if len(r) >= _INSIDE_MIN), key=len, reverse=True):
+        text = re.sub(rf"(?<![A-Za-z0-9]){re.escape(one)}(?![A-Za-z0-9])", lambda _: shown, text)
+    return text
+
+
+def _row_quote(row: Mapping[Any, Any], quote: str, whole: str | None) -> str:
+    """A list row's quote (the line its cells were read from) without the real values of its personal data cells:
+    those under a name `field_kind` says so for, or every cell when the list is `whole`ly personal data."""
+    cells = row.get("cells")
+    if not isinstance(cells, Mapping):
+        return quote
+    for name, cell in cast(Mapping[Any, Any], cells).items():
+        kind = whole or field_kind(str(name))
+        if kind is not None and isinstance(cell, Mapping):
+            quote = _inside(quote, _reals(cast(Mapping[Any, Any], cell)), kind)
+    return quote
+
+
+def _read_sides(
+    reads: Mapping[Any, Any],
+    real: set[str],
+    shown: str,
+    text: Callable[[str], str],
+    hidden: Callable[[str, Any], Any] | None,
+) -> dict[Any, Any]:
+    """A personal data field's `reads`: each reader's value replaced whole, and the doubts (text about this field) with
+    its real values taken out."""
+    out: dict[Any, Any] = {}
+    for k, v in reads.items():
+        if k in _READ_SIDES:
+            out[k] = shown if _scalar(v) else v
+        elif isinstance(v, list):
+            out[k] = [
+                _inside(_walk(d, str(k), frozenset(), text, hidden), real, shown) if isinstance(d, str) else d
+                for d in cast("list[Any]", v)
+            ]
+        else:
+            out[k] = _walk(v, str(k), frozenset(), text, hidden)
+    return out
+
+
+def _listed(
+    rows: list[Any], shown: str, key: str, text: Callable[[str], str], hidden: Callable[[str, Any], Any] | None
+) -> list[Any]:
+    """The rows of a list read under a personal data field: every cell is masked as the field's own object is, and a
+    row's quote has the real values of its cells taken out."""
+    out: list[Any] = []
+    for one in rows:
+        if not isinstance(one, Mapping):
+            out.append(_walk(one, "rows", frozenset(), text, hidden))
+            continue
+        row = cast(dict[Any, Any], one)
+        shown_row = {
+            k: _whole(v, shown, key, text, hidden)
+            if k == "cells" and isinstance(v, Mapping)
+            else _walk(v, str(k), frozenset(), text, hidden)
+            for k, v in row.items()
+        }
+        if isinstance(shown_row.get("quote"), str):
+            shown_row["quote"] = _row_quote(row, shown_row["quote"], shown)
+        out.append(shown_row)
+    return out
 
 
 def _whole(
@@ -517,7 +605,10 @@ def _whole(
     ssn.last4) is masked as the field, and under a plural name (accountIds) every field is. An object holding the
     field's value under `value` (a document read's field: its value, the value read, its confidence and the page quote)
     has that value replaced, and a text in it that is the value itself (a quote of it alone); the value is never
-    replaced as a part of a longer text, where it may be any number."""
+    replaced as a part of a longer text, where it may be any number. The exceptions are the texts that are about this
+    field alone: its `reason` and `reads.doubts` lose any real value of `_INSIDE_MIN` characters or more that stands
+    alone in them, each reader's value in `reads` is replaced whole, and a group's `fields` and a list's `rows` are
+    masked as an object under the field is."""
     if value is None or isinstance(value, bool) or value == "":
         return value
     if isinstance(value, str | int | float):
@@ -540,19 +631,24 @@ def _whole(
             else _walk(v, str(k), frozenset(), text, hidden)
             for k, v in row.items()
         }
-    real = {
-        str(row[k]).strip()
-        for k in _CELL_VALUES
-        if isinstance(row.get(k), str | int | float) and not isinstance(row.get(k), bool) and row.get(k) != ""
-    }
-    return {
-        k: v.shown
-        if isinstance(v, _Hidden)
-        else _whole(v, shown, key, text, hidden)
-        if k in _CELL_VALUES
-        else _quoted(_walk(v, str(k), frozenset(), text, hidden), real, shown)
-        for k, v in row.items()
-    }
+    real = _reals(row)
+    out: dict[Any, Any] = {}
+    for k, v in row.items():
+        if isinstance(v, _Hidden):
+            out[k] = v.shown
+        elif k in _CELL_VALUES:
+            out[k] = _whole(v, shown, key, text, hidden)
+        elif k == "reads" and isinstance(v, Mapping):
+            out[k] = _read_sides(cast(Mapping[Any, Any], v), real, shown, text, hidden)
+        elif k == "reason" and isinstance(v, str):
+            out[k] = _inside(_walk(v, str(k), frozenset(), text, hidden), real, shown)
+        elif k == "fields" and isinstance(v, Mapping):
+            out[k] = _whole(v, shown, key, text, hidden)
+        elif k == "rows" and isinstance(v, list):
+            out[k] = _listed(cast(list[Any], v), shown, key, text, hidden)
+        else:
+            out[k] = _quoted(_walk(v, str(k), frozenset(), text, hidden), real, shown)
+    return out
 
 
 def _quoted(value: Any, real: set[str], shown: str) -> Any:

@@ -8,12 +8,13 @@ import { FilePage } from '@/components/files/file-page';
 import { FileViewer } from '@/components/files/file-viewer';
 import type { ViewerBox } from '@/components/shared/document-viewer';
 import { SplitView } from '@/components/shared/setting/split-view';
+import { needsCheck } from '@/lib/read-rows';
 import type { Extraction } from '@/lib/types/extractions';
 
 /** Every box of the newest read's fields, a field to check marked, for the viewer. */
 function boxesOf(read: Extraction | null): ViewerBox[] {
   const fields = read?.records?.[0]?.fields ?? read?.fields ?? {};
-  return Object.entries(fields).flatMap(([key, f]) => (f.boxes ?? []).map((b) => ({ key, ...b, check: f.needsReview })));
+  return Object.entries(fields).flatMap(([key, f]) => (f.boxes ?? []).map((b) => ({ key, ...b, check: needsCheck(f) })));
 }
 
 /** A file's Preview tab: its pages with each field's box, and the newest read's fields beside them; each selects the other. */

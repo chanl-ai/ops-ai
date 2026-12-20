@@ -63,3 +63,22 @@ test("a typed read task keeps the review's own read, so its reason and the requi
   assert.equal(requiredFieldsBlock(view.read, {}), 'Fill 2 required fields first: Debtor, Case number.');
   assert.equal(requiredFieldsBlock(view.read, { 0: { debtor: 'Priya Natarajan', caseNumber: 'RN-2041' } }), undefined);
 });
+
+test('a field a person corrected is no longer marked to check on the page, and does not count in the question', () => {
+  const box = { page: 1, x: 0.1, y: 0.1, w: 0.2, h: 0.05 };
+  const field = (corrected: boolean) => ({ value: 'Priya', extractedValue: 'Priya N', confidence: 0.5, needsReview: true, corrected, citation: null, boxes: [box] });
+  const read: DocumentRead = {
+    fileId: 'file_notice',
+    fileName: 'notice.pdf',
+    floor: 0.8,
+    editable: true,
+    corrected: null,
+    schema: [{ key: 'debtor', label: 'Debtor', type: 'text', required: true }, { key: 'court', label: 'Court', type: 'text', required: false }],
+    records: [{ values: { debtor: 'Priya', court: 'Priya' }, fields: { debtor: field(true), court: field(false) } }],
+  };
+  const task = { type: { id: 'document_read', version: 1, name: 'Check a document read' }, regions: [], actions: [], warnings: [] };
+  const view = taskView({ id: 'r6', title: 'Check notice.pdf', task, read } as unknown as Review);
+  const viewer = view.evidence.find((n) => n.type === 'viewer');
+  assert.deepEqual(viewer?.type === 'viewer' && viewer.boxes?.map((b) => [b.key, b.check]), [['debtor', false], ['court', true]]);
+  assert.equal(view.question, 'Check 1 field read from notice.pdf');
+});

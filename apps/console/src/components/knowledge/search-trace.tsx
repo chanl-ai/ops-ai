@@ -10,6 +10,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { refusalWhy } from '@/lib/embedding-refusal';
 import { count, ms } from '@/lib/format';
 import { questionCost, searchNumbers, TRACE_WORDS } from '@/lib/knowledge-words';
+import { refusalClause } from '@/lib/model-refusals';
 import type { PlaygroundAnswer, RetrievalSettings, SearchPassage } from '@/lib/types/knowledge';
 
 const LANE: Record<string, string> = { keyword: 'Keyword', meaning: 'Meaning' };
@@ -58,7 +59,10 @@ export function stepReason(reason: string) {
   if (reason === 'no_query_model') return 'this installation has no models-service for kb-service';
   if (reason === 'timeout') return 'the model took longer than the search may wait';
   if (reason === 'unreadable_answer') return 'the model’s answer could not be read';
-  if (reason.startsWith('model_unavailable')) return `the model did not answer (${reason.split(':').slice(1).join(':').trim() || 'unavailable'})`;
+  if (reason.startsWith('model_unavailable')) {
+    const code = reason.split(':').slice(1).join(':').trim();
+    return refusalClause(code) ?? `the model did not answer (${code || 'unavailable'})`;
+  }
   return reason;
 }
 
