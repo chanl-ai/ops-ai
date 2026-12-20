@@ -591,3 +591,60 @@ def test_uc_990_is_marked_safe_and_the_local_only_five_are_not() -> None:
     safe = safe_layers((ROOT / "docs/usecases/README.md").read_text())
     assert "api" in safe.get("uc-990", set()), safe.get("uc-990")
     assert not {"uc-983", "uc-996", "uc-997", "uc-1000", "uc-1002"} & set(safe), sorted(safe)
+
+
+def test_deployed_report_never_calls_a_risk_answer_on_a_project_id_read_from_a_dict_safe(tmp_path: Path) -> None:
+    """The risk-answer pattern stops a path segment at any quote, so a route built with {body['id']} or
+    {project["id"]} matched nothing and the script that asks the risk question was called safe."""
+    scripts = {
+        "uc-901": """
+        with scratch() as run, client("platform", "builder", run) as api:
+            body = api.post("/v1/risk/projects", json={"name": run.name("p")}).json()
+            api.post(f"/v1/risk/projects/{body['id']}/answers", json={"question": run.prefix})
+        """,
+        "uc-902": """
+        with scratch() as run, client("platform", "builder", run) as api:
+            project = api.post("/v1/risk/projects", json={"name": run.name("p")}).json()
+            api.post(f'/v1/risk/projects/{project["id"]}/answers', json={"question": run.prefix})
+        """,
+    }
+    out = _deployed_report(tmp_path, scripts)
+    unflagged = [uc for uc in scripts if f"marked safe but not safe: {uc} api" not in out]
+    assert not unflagged and "model" in out and out.startswith("exit 1"), (unflagged, out)
+
+
+def test_a_knowledge_base_query_and_a_classification_are_never_deployed_safe(tmp_path: Path) -> None:
+    """A knowledge base's query writes a model answer and so does a document classification, but the model routes
+    named only chat, runs, splits, reads and risk answers. Each of the three checks is collected, so one red run shows
+    which of them still lets the call through."""
+    problems = []
+    (tmp_path / "staging").mkdir()
+    for path in ("/v1/knowledge-bases/kb1/query", "/v1/documents/classifications"):
+        code, out, sent = _staging_run(tmp_path / "staging", f"post:{path}")
+        reached = [url for _, url in sent if url.endswith(path)]
+        if code == 0 or "deployed-host guard" not in out or "model" not in out or reached:
+            problems.append(f"POST {path} on staging: exit {code}, sent {reached}, output {out.strip()[-300:]!r}")
+
+    scripts = {
+        "uc-901": """
+        with scratch() as run, client("kb", "builder", run) as k:
+            kb = k.post("/v1/knowledge-bases", json={"name": run.name("kb")}).json()["id"]
+            k.post(f"/v1/knowledge-bases/{kb}/query", json={"question": run.prefix})
+        """,
+        "uc-902": """
+        with scratch() as run, client("documents", "builder", run) as api:
+            api.post("/v1/documents/classifications", json={"name": run.prefix})
+        """,
+    }
+    report = _deployed_report(tmp_path / "report", scripts)
+    problems += [
+        f"the report calls {uc} safe though it makes the model answer"
+        for uc in scripts
+        if f"marked safe but not safe: {uc} api" not in report
+    ]
+
+    safe = safe_layers((ROOT / "docs/usecases/README.md").read_text())
+    problems += [
+        f"{uc} posts a knowledge base query and the registry marks it safe" for uc in ("uc-984", "uc-985") if uc in safe
+    ]
+    assert not problems, "\n".join(problems)
