@@ -356,6 +356,12 @@ def test_a_publish_mode_is_read_per_team_and_defaults_to_major() -> None:
             check_value("publishReview", bad)
 
 
+def test_a_bad_record_id_policy_value_is_a_validation_error() -> None:
+    """A malformed id for a record-id policy is a 400 (ValueError), never a KeyError the route turns into a 500."""
+    with pytest.raises(ValueError, match="riskCorpusKbId takes an id"):
+        check_value("riskCorpusKbId", "bad id!")
+
+
 def test_the_security_floor_locks_only_app_changes() -> None:
     """Approve own requests is the Approvals · decide cell, so the floor no longer takes the retired
     requesterMayDecide: a floor saving it is refused rather than kept as a value nothing reads."""

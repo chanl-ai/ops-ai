@@ -597,6 +597,7 @@ def check_value(key: str, value: Any) -> Any:
         "names": f"a list of up to {policy.most or 500} names, each 1 to {policy.maximum or 200} characters",
         "publish_modes": f"an object of area ({', '.join(PUBLISH_AREAS)}) to mode ({', '.join(PUBLISH_MODES)})",
         "choice": f"one of {', '.join(c[0] for c in policy.choices)}",
+        "record_id": "an id of 1 to 80 letters, digits, underscores or hyphens",
         "app_changes": "{ask, answer (none, person or reviewer), reviewerRole, testAccountsNeverAsk, testRunsAsk, "
         "makersAsk}",
         "app_changes_by_app": "an object of app id to {answer (none, person or reviewer), reviewerRole}",
