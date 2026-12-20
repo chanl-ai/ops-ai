@@ -161,6 +161,7 @@ target docs/usecases/platform-service/scripts/test-uc-021-api.py: not on the run
 target docs/usecases/platform-service/scripts/test-uc-023-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/platform-service/scripts/test-uc-025-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/platform-service/scripts/test-uc-026-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
+target docs/usecases/platform-service/scripts/test-uc-1007-api.py: starts the eight services in platform sign-in and makes API keys, which the runner's target (client and scratch) offers neither of; the probe it runs refuses any stack but the run's own throwaway one
 target docs/usecases/platform-service/scripts/test-uc-118-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/platform-service/scripts/test-uc-160-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/platform-service/scripts/test-uc-161-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
