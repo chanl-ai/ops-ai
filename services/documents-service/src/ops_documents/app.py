@@ -359,8 +359,9 @@ def create_documents_app(
         file_id: str = Query(alias="fileId", min_length=1, max_length=64),
     ) -> JSONResponse:
         """A file's extractions by the caller's team on the shared list contract, newest first; a file the team
-        cannot see is 404."""
-        return ok(await extractor.for_file(who, file_id, q))
+        cannot see is 404. A person in a team that masks personal data reads every value masked."""
+        # Before the first row: the policy is platform-service's, and this route's transaction opens at its first row.
+        return ok(await extractor.for_file(who, file_id, q, masked=await extractor.sees_masked(who)))
 
     @docs.post("/classifications", response_model=Envelope[Classification], dependencies=[service_scope("run")])
     async def classify_file(body: ClassifyIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
@@ -401,8 +402,15 @@ def create_documents_app(
     ) -> JSONResponse:
         """The reading as it is now, with every page or the one asked for once done; status none when never asked
         for. A file the team cannot see is 404, whoever else holds its bytes. `pictureSensitivity` names the same
-        reading the POST asked for."""
-        return ok(await readings.get(who, file_id, settings_of(ocr, language), page=page, pictures=picture_sensitivity))
+        reading the POST asked for. A person in a team that masks personal data reads no page Markdown, and
+        `markdownWithheld` says why."""
+        # Before the first row, as the list of extractions asks: this route's transaction opens at its first row.
+        withhold = await extractor.sees_masked(who)
+        return ok(
+            await readings.get(
+                who, file_id, settings_of(ocr, language), withhold=withhold, page=page, pictures=picture_sensitivity
+            )
+        )
 
     @docs.get(
         "/readings/{file_id}/pages/{number}/image",

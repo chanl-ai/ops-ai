@@ -344,7 +344,7 @@ export interface paths {
         /**
          * File Extractions
          * @description A file's extractions by the caller's team on the shared list contract, newest first; a file the team
-         *     cannot see is 404.
+         *     cannot see is 404. A person in a team that masks personal data reads every value masked.
          */
         get: operations["documents_file_extractions"];
         put?: never;
@@ -582,7 +582,8 @@ export interface paths {
          * Get Reading
          * @description The reading as it is now, with every page or the one asked for once done; status none when never asked
          *     for. A file the team cannot see is 404, whoever else holds its bytes. `pictureSensitivity` names the same
-         *     reading the POST asked for.
+         *     reading the POST asked for. A person in a team that masks personal data reads no page Markdown, and
+         *     `markdownWithheld` says why.
          */
         get: operations["documents_get_reading"];
         put?: never;
@@ -1682,6 +1683,8 @@ export interface components {
             facts?: components["schemas"]["FileFacts"] | null;
             /** Fileid */
             fileId: string;
+            /** Markdownwithheld */
+            markdownWithheld?: string | null;
             /** Pages */
             pages?: components["schemas"]["ReadingPage"][] | null;
             /** Pagesdone */
