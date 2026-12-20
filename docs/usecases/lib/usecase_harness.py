@@ -977,8 +977,8 @@ def as_role(api: httpx.Client, role: str, team: str | None = None, *, roles_team
     """A standard dev user's headers: the role's seeded person (services/platform-service/seed/dev-roles.json:
     admin, builder, approver, viewer, security, platform) signed in through the password sign-in, acting in the team the
     sign-in names unless `team` is given. The same map and rule `make api AS=<role>` uses (scripts/api_as.py).
-    `roles_team=2` signs in the role's person of the second roles team (deploy/fly/role_accounts.py TEAMS); `3` the
-    Security team's Admin or Builder (no other role has an account there), on staging only."""
+    `roles_team=2` signs in the role's person of the second roles team's local stand-in (people.json). On staging only
+    roles team 1 signs in: the deployed-host guard refuses teams 2 and 3 and the security role before any request."""
     if OPS_ENV == "staging":
         return _staging_role(api, role, team, roles_team)
     if roles_team != 1:
@@ -1459,7 +1459,8 @@ _USED_MODEL_CALLS = {"count": 0}
 def target_team(roles_team: int = 1) -> str:
     """A team a use case acts in: roles team 1 (STG_ROLES_TEAM on staging, the sample team locally), 2
     (STG_ROLES_TEAM_2, its dev-seed stand-in locally) or 3 (the Security team, STG_ROLES_TEAM_3, typed by a person,
-    with an Admin and a Builder account only; no local stand-in has them). A use case writes nowhere else."""
+    with an Admin and a Builder account only; no local stand-in has them). A use case writes nowhere else, and on
+    staging client() refuses any team but 1 before this is read."""
     accounts = role_accounts()
     keys = accounts.TEAMS[roles_team]
     if OPS_ENV == "local":

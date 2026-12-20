@@ -109,7 +109,7 @@ def policies_kept(signed_in: Callable[[], AbstractContextManager[Any]]) -> Itera
 
 
 def sweep(prefix: str) -> None:
-    """Counts, deletes and counts again what the run made in each roles team: workflows, then files. Only on the staging
+    """Counts, deletes and counts again what the run made in roles team 1: workflows, then files. Only on the staging
     host and only for a run's own prefix: an empty or other prefix would match, and delete, every row in the team."""
     if not h.RUN_PREFIX.fullmatch(prefix):
         raise SystemExit(f"FAIL the sweep refuses the prefix {prefix!r}; a run's prefix looks like uc1234abcd")
