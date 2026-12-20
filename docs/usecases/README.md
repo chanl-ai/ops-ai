@@ -443,7 +443,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-967 | platform-service | One caller cannot spend everyone's limits; retired: proven by the tools-service and platform-service lockout tests, since no person reaches these limits through the target | api | retired |
 | uc-985 | kb-service | A knowledge base writes a cited answer in its test | api | draft | safe: api |
 | uc-986 | kb-service | Delete one document from a knowledge base | api, cli | draft | safe: api |
-| uc-987 | platform-service | A person of another team cannot read this team's knowledge or tools | api | draft | safe |
+| uc-987 | platform-service | A person of another team cannot read this team's knowledge or tools | api | draft |
 | uc-990 | kb-service | Delete a knowledge base and free its documents | api | draft |
 | uc-988 | agents-service | Sort a support email and draft the reply: the category and the draft's text are checked, not only the run's end | sdk | draft | safe |
 | uc-989 | agents-service | Read an invoice file into fields: the values read are checked, not only the run's end | sdk | draft | safe |

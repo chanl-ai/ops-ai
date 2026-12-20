@@ -119,13 +119,15 @@ def sweep(prefix: str) -> None:
         raise SystemExit(f"FAIL refused by the deployed-host guard: {reason}")
     accounts = h.role_accounts()
     configured = accounts.read_env(accounts.roles_file())
-    for n, keys in accounts.TEAMS.items():
-        # Each team's own builder: a sign-in acts only in its own team, so no other team's rows are ever listed. A team
-        # whose line is typed but whose builder account the seed could not make holds nothing a run made.
-        if n == 1 or (configured.get(keys.key) and accounts.deployed_account(configured, "builder", n)):
-            # A policy put back moves the permission version, so the page's token is stale by now.
-            h.sign_in_again("builder", n)
-            _sweep_team(prefix, n)
+    # Teams 2 and 3 are outside the staging guard's roles team 1; cleanup_only lets the sweep read and delete there only.
+    with h.cleanup_only():
+        for n, keys in accounts.TEAMS.items():
+            # Each team's own builder: a sign-in acts only in its own team, so no other team's rows are ever listed. A
+            # team whose line is typed but whose builder account the seed could not make holds nothing a run made.
+            if n == 1 or (configured.get(keys.key) and accounts.deployed_account(configured, "builder", n)):
+                # A policy put back moves the permission version, so the page's token is stale by now.
+                h.sign_in_again("builder", n)
+                _sweep_team(prefix, n)
 
 
 def _sweep_team(prefix: str, n: int) -> None:
