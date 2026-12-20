@@ -7192,6 +7192,10 @@
             "title": "Daysfailing",
             "type": "integer"
           },
+          "degraded": {
+            "title": "Degraded",
+            "type": "boolean"
+          },
           "failedRuns": {
             "title": "Failedruns",
             "type": "integer"
@@ -7237,7 +7241,8 @@
           "state",
           "daysFailing",
           "failedRuns",
-          "tombstoned"
+          "tombstoned",
+          "degraded"
         ],
         "title": "SourceHealth",
         "type": "object"

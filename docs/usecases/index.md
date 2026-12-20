@@ -370,6 +370,8 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-997 | documents-service | Split a loan packet and move a page | api | `documents-service/split-a-loan-packet-and-move.md` |
 | uc-998 | documents-service | One notice of a packet is read apart from its neighbours | api, sdk, ui | `documents-service/one-notice-of-a-packet-is.md` |
 | uc-999 | documents-service | An unfinished read waits for a person to type its required fields | api, sdk, ui | `documents-service/a-read-the-model-could-not.md` |
-| uc-1000 | platform-service | A risk admin creates a project, makes the Policy library and asks both | api | `platform-service/a-risk-admin-creates-a-project.md` |
+| uc-1000 | platform-service | A risk admin creates a project, makes the Policy library and asks both | api, sdk, cli, ui | `platform-service/a-risk-admin-creates-a-project.md` |
+| uc-1002 | documents-service | A filled-in form is read without asking the model | api, ui | `files-and-documents/read-a-filled-form-without-the-model.md` |
 | uc-1003 | kb-service | The demo knowledge seed wires the advisor to the bank tools on a fresh stack | cli | `kb-service/the-demo-knowledge-seed-wires-the.md` |
-| uc-1004 | documents-service | Correct a split loan packet through the SDK | sdk | `files-and-documents/correct-a-split-loan-packet-through.md` |
+| uc-1004 | documents-service | Correct a split loan packet through the SDK | none | `files-and-documents/correct-a-split-loan-packet-through.md` |
+| uc-1008 | kb-service | A source whose document failed to read says Degraded with the count | api | `kb-service/a-source-whose-document-failed-to.md` |
