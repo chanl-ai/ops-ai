@@ -234,7 +234,14 @@ await withUiStack(
       const filler = (n) => Array.from({ length: 40 }, (_, i) => `Clause ${n}.${i} covers routine branch filing rule ${n * 100 + i}.`);
       const longPdf = pagesPdf([filler(1), filler(2), [...filler(3), 'The overnight vault courier limit is forty thousand dollars per branch.'], filler(4)]);
       await fetch(`${kb}/v1/sources/${mdSource.id}/items`, { method: 'POST', headers: { ...H, 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'vault-procedures.pdf', content: longPdf.toString('base64'), mime: 'application/pdf' }) });
-      await page.waitForTimeout(5_000);
+      // Asking before the PDF is indexed would cite an older passage, so wait for its item to settle.
+      let longStatus = '';
+      for (let i = 0; i < 60 && longStatus !== 'indexed' && longStatus !== 'failed'; i++) {
+        const listed = await (await fetch(`${kb}/v1/sources/${mdSource.id}/items?search=vault-procedures`, { headers: H })).json().catch(() => ({}));
+        const rows = Array.isArray(listed.data) ? listed.data : (listed.data?.items ?? listed.items ?? []);
+        longStatus = rows.find((r) => /vault-procedures/.test(r.title ?? r.name ?? r.path ?? ''))?.status ?? '';
+        if (longStatus !== 'indexed') await page.waitForTimeout(2_000);
+      }
       const thread3 = (await (await fetch(`${agents}/chat/threads`, { method: 'POST', headers: J, body: JSON.stringify({ agentId: agent.id, kbIds: [kbId] }) })).json()).data;
       await page.goto(`${consoleUrl}/chat/${thread3.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       const box3 = page.getByRole('textbox', { name: 'Message' });
@@ -251,7 +258,7 @@ await withUiStack(
       const placedDrawn = await placed.waitFor({ timeout: 30_000 }).then(() => true, () => false);
       await page.waitForTimeout(1_500);
       const inFrame = placedDrawn && (await placed.evaluate((el) => { const frame = el.closest('[data-testid="document-viewer"]'); if (!frame) return false; const a = el.getBoundingClientRect(); const f = frame.getBoundingClientRect(); return a.top >= f.top - 2 && a.top < f.bottom - 40; }));
-      check('a citation of page 3 text of a PDF headed only on page 1 names page 3 and opens the sheet on Content with page 3 in the viewer frame', cited3 === 3 && onContent3 && inFrame, { cited3, popover: popover3.slice(0, 200), onContent3, placedDrawn, inFrame });
+      check('a citation of page 3 text of a PDF headed only on page 1 names page 3 and opens the sheet on Content with page 3 in the viewer frame', cited3 === 3 && onContent3 && inFrame, { longStatus, cited3, popover: popover3.slice(0, 200), onContent3, placedDrawn, inFrame });
       await page.keyboard.press('Escape');
 
       // The composer's chip for a file not yet sent opens it in a side sheet, and the typed draft is still there after.
