@@ -166,17 +166,31 @@ Check: `deploy/database/tests/test_indexes.py` fails on a foreign key column, or
 Rule: each service has one Alembic chain with its own version table; a new revision is made by `make migration` and is
 named `YYYYMMDD_HHMM_<what_it_changes>.py` (UTC), so two branches never take the same number; the revisions already in
 the chains keep their `NNNN_` names. A chain has one head, and two branches that both follow the same revision are joined
-by a merge revision before merge.
-Why: two heads stop `alembic upgrade head` on every database at once.
+by a merge revision before merge. A revision already on develop keeps its `down_revision`: to join or reorder chains, add
+a new revision or a merge revision after the head.
+Why: two heads stop `alembic upgrade head` on every database at once. A database migrated before a revision was
+re-parented has that revision recorded, so alembic never runs the revisions now placed before it, and `make up` still
+reports success.
 
-Today: no breach.
+Today: `20261126_1200_budgets_replays` in models-service and twelve other revisions were re-parented before these
+checks existed. A database made after the change is correct; one made before it needs `make reset-db`. Only a local
+PostgreSQL stack gets the second check: it keeps a record of the revisions that ran in a comment on each version table
+(`COMMENT ON TABLE` is PostgreSQL-only, and `schema_sync.py` is an asyncpg script). Staging, customer installs
+(`deploy/images/migrate.sh`, the Kubernetes migrate job, compose) and SQL Server get only the CI check, so an old
+re-parent there is found by hand (`docs/deploy/fly-staging.md`, "Check a database for a skipped revision"). A local
+database migrated before the record existed, by a service's own start, or by a checkout without the record is marked
+unverified, not recorded as complete: `make up` warns on every run until `make reset-db`. A restore that drops comments (`pg_dump --no-comments`, a data-only copy) loses the record
+and leaves the database in that state.
 
 Pattern (`services/agents-service/migrations/versions/0103_eval_cases_runs.py:1`): a docstring saying what the revision
 changes and why, then `revision`, `down_revision`.
 
 Check: `scripts/check_migration_heads.py` (`migration-heads` in `make checks`) fails on a chain with two heads;
-`scripts/new_migration.py --self-test` (`new-migration-self-test`) checks the timestamped id; each service's test setup
-upgrades an empty database to head (only for services in the CI plan).
+`scripts/check_migration_parents.py` (`migration-parents` in `make checks`) fails when a revision on the change's base
+has another `down_revision` or is gone from the chain; `scripts/schema_sync.py` stops `make up` on a local database that
+never ran a revision its chain now places before its head; `scripts/new_migration.py --self-test`
+(`new-migration-self-test`) checks the timestamped id; each service's test setup upgrades an empty database to head
+(only for services in the CI plan).
 
 ## DA9 Every migration downgrades and runs on both databases
 
