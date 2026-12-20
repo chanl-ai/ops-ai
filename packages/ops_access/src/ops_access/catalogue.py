@@ -296,6 +296,11 @@ _ONLY_IN_SECURITY_TEAM = frozenset({("secrets_egress", "decide")})
 SECRET_WRITES = frozenset(("secrets_egress", action) for action in ("create", "edit", "delete"))
 GROUP_SUFFIX = "@group"
 
+# Cells an API key may never hold, whatever its maker holds: the privileged cells above (making, revoking or widening
+# keys and inviting people, the workspace, the install, the Security team's actions), managing the team, and writing a
+# team's secrets. Data only until keys carry cells; the register's KEY_NEVER row records it.
+KEY_NEVER = frozenset({*PRIVILEGED, ("team", "manage"), *SECRET_WRITES})
+
 
 def access_role(role_id: str, via: str) -> str:
     """The role id a token's `access` claim carries for an assignment: a role given through a group is
