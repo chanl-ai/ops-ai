@@ -343,8 +343,9 @@ class _Service:
     the runs listed are the same runs; `chunkCount` is the same on every route that shows it.
 
     `starts` False answers the save with no run (every item is already built under the new steps); `rebuilds` False
-    runs them over documents it leaves as they were; `fails` ends a run failed; `breaks_on_add` takes the service
-    down once the base exists."""
+    runs them over documents it leaves as they were; `fails` ends a run failed; `reading` leaves that many documents
+    (taken from the first run to end) still reading, as picture PDFs can, while the run ends success; `breaks_on_add`
+    takes the service down once the base exists."""
 
     def __init__(
         self,
@@ -353,9 +354,11 @@ class _Service:
         starts: bool = True,
         rebuilds: bool = True,
         fails: bool = False,
+        reading: int = 0,
         breaks_on_add: bool = False,
     ) -> None:
         self.embedder, self.starts, self.rebuilds, self.fails = embedder, starts, rebuilds, fails
+        self.reading = reading
         self.breaks_on_add = breaks_on_add
         self.made: list[str] = []  # every base made
         self.bases: dict[str, dict[str, Any]] = {}
@@ -391,10 +394,13 @@ class _Service:
 
     def _end(self, run: dict[str, Any]) -> None:
         outcome = "failed" if self.fails else "rebuilt" if self.rebuilds else "skipped"
-        run["counts"] = {**run["counts"], "checked": len(run["docs"]), outcome: len(run["docs"])}
+        held = min(self.reading, len(run["docs"])) if outcome == "rebuilt" else 0
+        self.reading -= held
+        done = len(run["docs"])
+        run["counts"] = {**run["counts"], "checked": done, outcome: done - held, "reading": held}
         run["status"] = "failed" if self.fails else "success"
         if outcome == "rebuilt":
-            for doc in run["docs"]:
+            for doc in run["docs"][held:]:
                 self.docs[doc]["chunkCount"] = PIECES_ON
         self.clock += run["seconds"]
         if self.waiting and not self.fails:
@@ -603,6 +609,20 @@ def test_a_rebuild_that_never_started_or_rebuilt_nothing_fails_and_prints_no_tim
         assert service.turned_on, "the proof never turned the rows on"
         assert code == 1, (code, out)
         assert not _says(out, "137", "second"), out
+
+
+def test_a_rebuild_that_left_a_document_reading_fails_prints_no_time_and_says_how_many(
+    rebuild: Callable[[_Service], int], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Both runs end success and most documents are rebuilt, but one is still reading: the seconds and pieces would
+    time part of the base. Exit 1 unless every document rebuilt, with the count still reading printed and no time."""
+    service = _Service(reading=1)
+    code = rebuild(service)
+    out = capsys.readouterr().out
+    assert service.turned_on, "the proof never turned the rows on"
+    assert code == 1, (code, out)
+    assert not _says(out, "137", "second"), out
+    assert _says(out, "1", "reading"), out
 
 
 def test_the_printed_seconds_and_pieces_come_from_every_rebuild_run_and_the_store(
