@@ -695,9 +695,37 @@ def test_make_queue_refuses_a_stale_label_when_the_pass_reaches_the_head_only_th
     ]
     plant(monkeypatch, pr, head, comments=[say(reviewed_change)], log=log)
     writes = queue_writes(monkeypatch, pr, head, log)
-    with pytest.raises(SystemExit, match="label is older than the head"):
+    with pytest.raises(SystemExit, match="not after the head was pushed at"):
         pr_status.cmd_queue(["12", head[:9]])
     assert writes == []
+
+
+def test_make_queue_refuses_a_label_older_than_the_head_push_with_the_queue_reason_and_the_fix(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Label at 10:00, head pushed at 11:00 with a changed diff, and the only pass names the commit reviewed at 09:00:
+    the queue's ready job would say so, so `make queue` says it in the queue's words and names the fix."""
+    pr = reviewed_pr(tmp_path)
+    head = save(pr.repo, "more", {"app.py": (pr.repo / "app.py").read_text().replace("line7 = 7", "line7 = 77")})
+    log = plant(monkeypatch, pr, head, comments=[say(pr.reviewed)])
+    writes = queue_writes(monkeypatch, pr, head, log)
+    with pytest.raises(SystemExit) as refused:
+        pr_status.cmd_queue(["12", head[:9]])
+    said = str(refused.value)
+    assert "`reviewed` was given at 2026-12-10T10:00:00Z, not after the head was pushed at 2026-12-10T11:00:00Z" in said
+    assert "a person re-adds `reviewed` after the last push" in said
+    assert writes == []
+
+
+def test_make_queue_enqueues_a_label_given_after_the_head_push_and_leaves_it_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pr = reviewed_pr(tmp_path)
+    log = plant(monkeypatch, pr, pr.reviewed)
+    writes = queue_writes(monkeypatch, pr, pr.reviewed, log)
+    pr_status.cmd_queue(["12", pr.reviewed[:9]])
+    assert "remove reviewed" not in writes
+    assert "enqueue" in writes
 
 
 def test_make_queue_leaves_a_label_the_queue_keeps_across_a_develop_merge(
