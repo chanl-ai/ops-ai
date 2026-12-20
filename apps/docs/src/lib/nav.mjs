@@ -104,6 +104,7 @@ export const SITE = [
           { page: 'guide/integrations/sharepoint.md', title: 'SharePoint and OneDrive', icon: 'folder-open' },
           { page: 'guide/integrations/confluence.md', title: 'Confluence', icon: 'book-open-text' },
           { page: 'guide/integrations/website.md', title: 'Website', icon: 'globe' },
+          { page: 'guide/integrations/s3.md', title: 'Amazon S3', icon: 'folder-open' },
           { page: 'guide/integrations/sign-in-oauth.md', title: 'Sign in with OAuth', icon: 'log-in' },
           { page: 'guide/integrations/sign-in-keys.md', title: 'Sign in with a key or password', icon: 'key-round' },
           { page: 'guide/integrations/sign-in-certificates.md', title: 'Sign in with a certificate', icon: 'file-badge' },
