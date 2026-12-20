@@ -8,12 +8,15 @@ Run it only on a throwaway stack: one the use-case runner started for this run (
 OPS_USECASE_DB as ops_usecase_*, dropped when the run ends) on a loopback address. Any other origin is refused before a
 request is sent, since the recording makes keys, writes and deletes. Models and outbound calls are the runner's stubs.
 
-The eight key shapes are the ones platform-service makes today (`ApiKeyIn`): read, or read and write, times no pin, an
-agent, a workflow or an MCP link. For each shape the probe seeds one record of each kind in the team (the isolation
-probe's `seed`), makes the key, calls every GET first and then every write, revokes the key and removes the records,
-so each shape starts from the same state. A path parameter is filled with a seeded record's id where one is listed
-under that path, and `missing` otherwise. The MCP tool path (`Identity.bearer`, no FastAPI dependency) is one more row
-per shape: POST /mcp/{team} with an MCP `initialize`.
+The eight key shapes are the ones `ApiKeyIn` describes: read, or read and write, times no pin, an agent, a workflow or
+an MCP link. Platform-service makes five; the three it refuses (a read key pinned to an agent or a workflow, a read and
+write key pinned to an MCP link) are recorded as one `not_made` row each with the refusal's code. For each shape the
+probe seeds one record of each kind in the team (the isolation probe's `seed`) plus a workflow and an MCP link of its
+own (the pin targets), makes the key, calls every GET first and then every write, revokes the key and removes the
+records, so each shape starts from the same state. A GET's path parameter is filled with an id listed under that path;
+a write's only with an id this shape made, so the team's other records are left as they were; `missing` otherwise.
+The MCP tool path (`Identity.bearer`, no FastAPI dependency) is one more row per shape: POST /mcp/{team} with an MCP
+`initialize`.
 
 A row is allow (2xx), deny (401 or 403, with the error code kept: `api_key_refused`, `team_forbidden`, a scope or a
 cell) or undecided (400, 404, 409, 422, 429, 5xx, no answer in time). Rows carry no ids, times or statuses beyond
@@ -38,7 +41,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import route_rules  # noqa: E402
 import team_isolation_probe as iso  # noqa: E402
-from sample_team import items, service_urls, sign_in  # noqa: E402
+from sample_team import service_urls, sign_in  # noqa: E402
 
 OUT = ROOT / "scripts/access-baselines/key-reach.json"
 TIMEOUT_S = 20.0
@@ -110,35 +113,70 @@ def throwaway(origin: str) -> str | None:
 # ── The recording ─────────────────────────────────────────────────────────────────────────────────────────────────
 
 
-def _filled(path: str, params: list[str], by_path: dict[tuple[str, str], list[str]], service: str) -> str:
-    """`path` with each parameter replaced: a seeded id listed under the path before it, else `missing`."""
+def _filled(
+    path: str, params: list[str], by_path: dict[tuple[str, str], list[str]], service: str, only: set[str] | None = None
+) -> str:
+    """`path` with each parameter replaced: an id listed under the path before it (one in `only` when given), else
+    `missing`."""
     url = path
     for p in params:
         prefix = url.split("{" + p + "}")[0].rstrip("/")
-        ids = by_path.get((service, prefix.split("/missing")[0]), [])
+        ids = [i for i in by_path.get((service, prefix.split("/missing")[0]), []) if only is None or i in only]
         url = url.replace("{" + p + "}", ids[0] if ids else "missing")
     return url
 
 
-def _target(owner: Any, pin: str | None, made: list[tuple[str, str]]) -> str:
-    """An id of the team's record of the pinned kind, from what was seeded or listed; `missing` when none."""
+# The pin targets the isolation probe's seed does not make: made per shape here, so a shape's writes (a DELETE among
+# them) reach only records this shape made, and every pinned shape names a record that exists.
+PIN_SEEDS: dict[str, tuple[str, str, str]] = {
+    "workflow": ("agents", "/v1/workflows", "/v1/workflows/{id}"),
+    "mcp_link": ("tools", "/v1/mcp-links", "/v1/mcp-links/{id}"),
+}
+
+
+def seed_pins(owner: Any, tag: str) -> list[tuple[str, str]]:
+    """A workflow and an MCP link that runs it, made by the owner; (kind, id) for each one made."""
+    made: list[tuple[str, str]] = []
+    r = owner("agents").post("/v1/workflows", json={"name": f"Key reach workflow {tag}"})
+    workflow = str((r.json().get("data") or {}).get("id", "")) if r.status_code < 300 and r.content else ""
+    if not workflow:
+        return made
+    made.append(("workflow", workflow))
+    link = {"name": f"Key reach link {tag}", "tools": [{"id": f"workflow:{workflow}", "label": f"Key reach {tag}"}]}
+    r = owner("tools").post("/v1/mcp-links", json=link)
+    link_id = str((r.json().get("data") or {}).get("id", "")) if r.status_code < 300 and r.content else ""
+    if link_id:
+        made.append(("mcp_link", link_id))
+    return made
+
+
+def remove_pins(owner: Any, made: list[tuple[str, str]]) -> None:
+    """Removes what seed_pins made, the link before the workflow it runs; one a write call already removed is gone."""
+    for kind, made_id in reversed(made):
+        service, _, item = PIN_SEEDS[kind]
+        owner(service).delete(item.replace("{id}", made_id))
+
+
+def _target(pin: str | None, made: list[tuple[str, str]]) -> str:
+    """The id of the record of the pinned kind this shape made; `missing` when none was made."""
     if pin is None:
         return ""
-    if pin == "agent":
-        return next((i for k, i in made if k == "agent"), "missing")
-    service, path = {"workflow": ("agents", "/v1/workflows"), "mcp_link": ("tools", "/v1/mcp-links")}[pin]
-    r = owner(service).get(path, params={"pageSize": 1})
-    rows = items(r.json().get("data")) if r.status_code == 200 and r.content else []
-    return str(rows[0]["id"]) if rows else "missing"
+    return next((i for k, i in made if k == pin), "missing")
 
 
 def record_shape(owner: Any, team: str, shape: Shape) -> list[dict[str, Any]]:
     made: list[tuple[str, str]] = []
+    pins: list[tuple[str, str]] = []
     rows: list[dict[str, Any]] = []
     try:
         iso.seed(owner, made)
-        owned = iso.collect(owner, team, {i for _, i in made})
-        created = owner("platform").post("/v1/api-keys", json=key_body(shape, _target(owner, shape.pin, made)))
+        pins = seed_pins(owner, shape.name)
+        mine = {i for _, i in made + pins}
+        owned = iso.collect(owner, team, mine)
+        for kind, pin_id in pins:
+            service, listing, _ = PIN_SEEDS[kind]
+            owned.by_path.setdefault((service, listing), []).insert(0, pin_id)
+        created = owner("platform").post("/v1/api-keys", json=key_body(shape, _target(shape.pin, made + pins)))
         if created.status_code >= 300:
             return [
                 {
@@ -163,7 +201,9 @@ def record_shape(owner: Any, team: str, shape: Shape) -> list[dict[str, Any]]:
             for service, route in ordered:
                 client = httpx.Client(base_url=owner.urls[service], headers={"X-API-Key": secret})
                 with client:
-                    url = _filled(route.path, route.params, owned.by_path, service)
+                    # A write names only a record this shape made: the team's own records stay as they were.
+                    only = None if route.method == "GET" else mine
+                    url = _filled(route.path, route.params, owned.by_path, service, only)
                     kw: dict[str, Any] = {} if route.method in ("GET", "DELETE") else {"json": {}}
                     got = call(client, route.method, url, **kw)
                 rows.append(
@@ -203,6 +243,7 @@ def record_shape(owner: Any, team: str, shape: Shape) -> list[dict[str, Any]]:
         finally:
             owner("platform").post(f"/v1/api-keys/{key_id}/revoke")
     finally:
+        remove_pins(owner, pins)
         iso.remove(owner, made)
     return rows
 
