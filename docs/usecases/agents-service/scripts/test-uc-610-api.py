@@ -20,12 +20,10 @@ from usecase_harness import in_team, dev_user, DEMO_JAMES, DEMO_MAYA, chat, chec
 
 AGENT = "ag_advisor"
 UNGRANTED = "open_dispute"
-OPS = {"X-Team-Id": "team_ops"}
-MAYA = {**OPS, "X-Dev-User": DEMO_MAYA}
-# Maya asks the reads in chat. James, a Builder, asks for the hold (a write is sent as its asker, who needs Tools · run)
-# and Maya approves it. A dev header caller holds every cell, so a refusal of the asker is proved with
-# platform sign-in in uc-009.
-JAMES = {**OPS, "X-Dev-User": DEMO_JAMES}
+OPS = in_team("team_ops")
+MAYA = {**OPS, **dev_user(DEMO_MAYA)}
+# Maya asks in chat; only an Admin approves their own request, so James decides it.
+JAMES = {**OPS, **dev_user(DEMO_JAMES)}
 
 
 def calls(events: list[dict[str, Any]], name: str | None = None) -> list[dict[str, Any]]:
@@ -82,17 +80,17 @@ def main() -> None:
             [c["name"] for c in calls(notes)],
         )
 
-        thread, hold = chat(api, AGENT, "uc610 hold on BUS-7781", asker=DEMO_JAMES)
+        thread, hold = chat(api, AGENT, "uc610 hold on BUS-7781")
         widget = next((e["widget"] for e in hold if e["type"] == "widget" and e["widget"]["kind"] == "approval"), None)
         check("4 a found write pauses for approval", widget is not None, [e["type"] for e in hold])
         if widget is not None:
             url = f"/chat/threads/{thread}/messages/{hold[0]['messageId']}/widgets/{widget['id']}/actions"
             action: dict[str, Any] = {"type": "approve"}
             if widget.get("stepUp"):
-                minted = data(api.post("/v1/auth/step-up", json={"password": "northfield-demo"}, headers=MAYA))
+                minted = data(api.post("/v1/auth/step-up", json={"password": "northfield-demo"}, headers=JAMES))
                 action["stepUpToken"] = minted["token"]
-            approved = api.post(url, json=action, headers=MAYA)
-            thread_now = data(api.get(f"/chat/threads/{thread}", headers=JAMES)) or {}
+            approved = api.post(url, json=action, headers=JAMES)
+            thread_now = data(api.get(f"/chat/threads/{thread}", headers=MAYA)) or {}
             last: dict[str, Any] = (thread_now.get("messages") or [{}])[-1]
             ran = [c for c in last.get("toolCalls") or [] if c.get("name") == "place_hold"]
             check(
@@ -103,6 +101,27 @@ def main() -> None:
                 and "hold is in place" in str(last.get("content")),
                 {"approved": approved.text[:200], "ran": ran, "text": last.get("content", "")[:200]},
             )
+
+        # A second hold, which Maya tries to approve herself with her own step-up. It is its own thread: with dev
+        # headers agents-service lets every caller decide and records the try, and tools-service refuses it at the
+        # mint, so on the first hold the record would carry her as an approver of James's decision.
+        mine_thread, mine_hold = chat(api, AGENT, "uc610 hold on BUS-7781")
+        card = next((e["widget"] for e in mine_hold if e["type"] == "widget" and e["widget"]["kind"] == "approval"), None)
+        own_text = "no approval card"
+        own_status = 0
+        if card is not None:
+            mine: dict[str, Any] = {"type": "approve"}
+            if card.get("stepUp"):
+                hers = data(api.post("/v1/auth/step-up", json={"password": "northfield-demo"}, headers=MAYA))
+                mine["stepUpToken"] = hers["token"]
+            path = f"/chat/threads/{mine_thread}/messages/{mine_hold[0]['messageId']}/widgets/{card['id']}/actions"
+            own = api.post(path, json=mine, headers=MAYA)
+            own_status, own_text = own.status_code, own.text[:200]
+        check(
+            "5a the person who asked cannot approve her own write (403 own_request)",
+            own_status == 403 and "own_request" in own_text,
+            own_text,
+        )
 
         _, dispute = chat(api, AGENT, "uc610 dispute on TX-1")
         searched = calls(dispute, "search_tools")

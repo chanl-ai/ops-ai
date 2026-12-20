@@ -70,6 +70,54 @@ async def test_a_token_minted_while_self_approval_was_on_no_longer_self_approves
     assert not [r for r in g.received if r["path"] == "/v1/holds"], "the write reached the bank unapproved"
 
 
+class NoToolsRun(Platform):
+    """platform-service's access check for a Viewer: no Tools · run, so any check of that cell is refused."""
+
+    async def post(self, path: str, json: Any = None, *, tenant: str, team: str | None = None) -> Any:
+        if (json["area"], json["action"]) == ("tools", "run"):
+            return {"allowed": False, "refusedBy": {"code": "forbidden", "reason": "No Tools run."}}
+        return await super().post(path, json, tenant=tenant, team=team)
+
+
+@pytest.fixture
+async def viewer_gateway(
+    engine: AsyncEngine,
+    seed: dict[str, Any],
+    tenant: str,
+    catalog_tools: list[dict[str, Any]],
+) -> AsyncIterator[Gateway]:
+    """A team whose writes run without asking, and an access check that says the person holds no Tools · run."""
+    await load(ModuleStore(engine), seed, tenant_id=tenant, now=datetime.now(UTC), catalog=catalog_tools)
+    module = await on_its_connection(engine, bank_module(tenant, "viewer"), ENDPOINT)
+    await EgressStore(engine).add(tenant, "host", HOST, actor="test", note="", at=datetime.now(UTC))
+    await ModuleStore(engine).put(cast(Module, module), expected_revision=None)
+    bank, received = fake_bank()
+    async with (
+        opa_client() as opa,
+        httpx.AsyncClient(transport=SlowAware(httpx.ASGITransport(app=bank))) as upstream,
+    ):
+        app = build_app(
+            engine, seed, tenant, opa=opa, upstream=upstream, own_requests=OwnRequests(cast(Any, NoToolsRun(set())))
+        )
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://tools") as client,
+        ):
+            yield Gateway(client, received, "viewer", "gth_viewer", tenant)
+
+
+async def test_a_write_the_gateway_lets_through_is_sent_for_a_person_without_tools_run(
+    viewer_gateway: Gateway, engine: AsyncEngine
+) -> None:
+    """Who may ask for a write is decided where it is asked (chat.run, a run's start); the send reads no cell of the
+    person, so a Chat user, Viewer or Reviewer's allowed write goes through (decided 2026-12-20)."""
+    g = viewer_gateway
+    await _on_accounts(g, engine, test_account=False)
+    out = await _real(g, "live")
+    assert out["decision"] == "allow", out
+    assert len([r for r in g.received if r["path"] == "/v1/holds"]) == 1, g.received
+
+
 async def test_with_no_platform_service_an_asker_never_decides_their_own_request() -> None:
     """No platform client means the cell cannot be asked, so the gateway refuses as the module service does: a check
     that cannot be made never lets someone approve their own request."""
