@@ -2618,6 +2618,17 @@
             "title": "Fileid",
             "type": "string"
           },
+          "markdownWithheld": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Markdownwithheld"
+          },
           "pages": {
             "anyOf": [
               {
@@ -8362,7 +8373,7 @@
     },
     "/v1/documents/extractions": {
       "get": {
-        "description": "A file's extractions by the caller's team on the shared list contract, newest first; a file the team\ncannot see is 404.",
+        "description": "A file's extractions by the caller's team on the shared list contract, newest first; a file the team\ncannot see is 404. A person in a team that masks personal data reads every value masked.",
         "operationId": "documents_file_extractions",
         "parameters": [
           {
@@ -10820,7 +10831,7 @@
     },
     "/v1/documents/readings/{file_id}": {
       "get": {
-        "description": "The reading as it is now, with every page or the one asked for once done; status none when never asked\nfor. A file the team cannot see is 404, whoever else holds its bytes. `pictureSensitivity` names the same\nreading the POST asked for.",
+        "description": "The reading as it is now, with every page or the one asked for once done; status none when never asked\nfor. A file the team cannot see is 404, whoever else holds its bytes. `pictureSensitivity` names the same\nreading the POST asked for. A person in a team that masks personal data reads no page Markdown, and\n`markdownWithheld` says why.",
         "operationId": "documents_get_reading",
         "parameters": [
           {

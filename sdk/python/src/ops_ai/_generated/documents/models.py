@@ -807,6 +807,7 @@ class FileReading(TypedDict, closed=True):
     error: NotRequired[ReadingError | None]
     facts: NotRequired[FileFacts | None]
     fileId: str
+    markdownWithheld: NotRequired[str | None]
     pages: NotRequired[list[ReadingPage] | None]
     pagesDone: int
     pagesTotal: int | None

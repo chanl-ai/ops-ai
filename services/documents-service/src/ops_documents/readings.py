@@ -141,6 +141,8 @@ PAST_LIMIT = "page_limit"
 MARKDOWN_SLOTS = 4
 
 POLICY_UNREAD = "The team's page picture policy could not be read. Try again shortly."
+# Claims the Markdown only: each page's text and the layout still show the same words until they are masked too.
+MARKDOWN_WITHHELD = "Page Markdown is not shown to this team because it masks personal data."
 # A queued reading whose team turned page pictures off (or whose policy could not be read) before a picture left: it
 # fails, so the next ask, under the policy as it is then, reads the file again.
 POLICY_CHANGED = "policy_changed"
@@ -339,9 +341,18 @@ class Readings:
         return 202, answer_of(row, file_id)
 
     async def get(
-        self, who: Who, file_id: str, settings: ReadingSettings, *, page: int | None = None, pictures: str | None = None
+        self,
+        who: Who,
+        file_id: str,
+        settings: ReadingSettings,
+        *,
+        withhold: bool,
+        page: int | None = None,
+        pictures: str | None = None,
     ) -> Json:
-        """The reading as it is now, with its pages (or one page) once done; status `none` when never asked for."""
+        """The reading as it is now, with its pages (or one page) once done; status `none` when never asked for.
+        `withhold` serves no page Markdown, for a person in a team that masks personal data: the Markdown is free text
+        that no field name says anything about, so it is left out and `markdownWithheld` says why."""
         file = await self.files.readable(who, file_id)
         digest = self._digest(file)
         level = None if pictures is None else stricter(file.sensitivity, pictures)
@@ -360,15 +371,17 @@ class Readings:
         )
         out = answer_of(row, file_id, pages)
         if pages is not None:
-            await self._with_markdown(who.team, digest, settings, out, pages, page=page)
+            await self._with_markdown(who.team, digest, settings, out, pages, page=page, withhold=withhold)
         return out
 
     async def _with_markdown(
-        self, team: str, digest: str, settings: ReadingSettings, out: Json, pages: Sequence[Page], *, page: int | None
+        self, team: str, digest: str, settings: ReadingSettings, out: Json, pages: Sequence[Page], *, page: int | None,
+        withhold: bool,
     ) -> None:  # fmt: skip
         """Adds the Markdown an extraction kept for these bytes (accurate, then fast) to each page and the tier it was
         made at, with who read each page. Serve-only: this route never transcribes, so it never calls a model; a file no
-        extraction has read has neither."""
+        extraction has read has neither. Withheld, the pages carry no Markdown and the reading says so; the tier stays,
+        as it names readers and no text."""
         keys = [
             markdown_key(settings, accurate=True, alias=md.ALIAS),
             markdown_key(settings, accurate=True),
@@ -383,6 +396,9 @@ class Readings:
         out["readingTier"] = {
             "used": "accurate" if accurate else "fast", "pages": md.readers(units, ocr, vision=accurate),
         }  # fmt: skip
+        if withhold:
+            out["markdownWithheld"] = MARKDOWN_WITHHELD
+            return
         shown = out.get("pages")
         for p in shown if isinstance(shown, list) else []:
             if isinstance(p, dict) and isinstance(n := p.get("number"), int) and n in units:

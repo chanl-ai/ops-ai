@@ -19,7 +19,7 @@ In this example we will upload a member's enrolment form that a person filled in
 
 ## Before you start
 
-The form is the enrolment sample kept with the reader's tests. Its answers (Marisol Okonkwo-Reyes, policy PL-90385217) were typed into the form's fields; the page's own text holds only the labels, so a read of the text alone finds none of them.
+The form is the enrolment sample kept with the reader's tests. Its answers (Marisol Okonkwo-Reyes, policy PL-90385217) were typed into the form's fields; the page's own text holds only the labels, so a read of the text alone finds none of them. A team that sets nothing sees personal data masked, and a masked phone number and email would hide whether each value came from the form, so the team shows personal data in full for this example. A Builder may change that setting for the team.
 
 ```python tab="Python" tab-group="language"
 from pathlib import Path
@@ -28,6 +28,8 @@ from ops_ai import OpsAI
 
 ops = OpsAI.from_login("builder")
 docs = ops.raw.documents
+# Masking is on until the team turns it off; this read is about where each value came from, so the values must show.
+ops.raw.platform.policies_set_policy("aiStepsMaskPersonalData", {"value": False})
 # The sample is found from the folder the code runs in, the way a person picks a file from their own folder.
 SAMPLE = "packages/ops_ingest/tests/fixtures/form.pdf"
 form = next(p / SAMPLE for p in [Path.cwd(), *Path.cwd().parents] if (p / SAMPLE).exists()).read_bytes()
@@ -41,6 +43,8 @@ import { OpsAI } from '@chanl-ai/ops-ai';
 
 const ops = OpsAI.fromLogin('builder');
 const docs = ops.raw.documents;
+// Masking is on until the team turns it off; this read is about where each value came from, so the values must show.
+await ops.raw.platform.policies_set_policy({ path: { key: 'aiStepsMaskPersonalData' }, body: { value: false } as never });
 // The sample is found from the folder the code runs in, the way a person picks a file from their own folder.
 const SAMPLE = 'packages/ops_ingest/tests/fixtures/form.pdf';
 let root = process.cwd();
@@ -144,7 +148,7 @@ Expected: every field's citation is a form field, and the policy number's names 
 
 ## In the console
 
-The console steps run in their own script, since a browser cannot run the code above. The API steps, including a form that names only some of the fields, are in the script for that layer.
+The console steps run in their own script, since a browser cannot run the code above; it turns the same setting off for the team first. The API steps, including a form that names only some of the fields, are in the script for that layer.
 
 | # | Step | Expected |
 |---|---|---|
@@ -157,3 +161,4 @@ The console steps run in their own script, since a browser cannot run the code a
 |---|---|
 | Services the run starts | platform, files and documents services and the team's model |
 | Names it makes | `harborpine-enrolment-form.pdf` |
+| Setting it changes | the team's `aiStepsMaskPersonalData`, turned off |

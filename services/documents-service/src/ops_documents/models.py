@@ -751,6 +751,9 @@ class FileReading(Out):
     # The tier the kept Markdown was made at and who read each page (`asked` and `reason` are an extraction's); absent
     # until an extraction has read the file.
     reading_tier: ReadingTierUsed | None = None
+    # Why the pages carry no `markdown` for a person in a team that masks personal data; absent otherwise. It speaks of
+    # the Markdown only: each page's `text`, blocks and words are served as read.
+    markdown_withheld: str | None = None
     # The PDF a Word file or deck was drawn into for the document view (a files-service file of the team); None when
     # it is not drawn: another format, the converter off, or the drawing failed.
     rendition_id: str | None = None
