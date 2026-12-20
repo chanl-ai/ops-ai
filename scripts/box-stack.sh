@@ -6,6 +6,8 @@
 #   bash -s ensure <box-stack.sh   start the stack if it is not up, else leave it running
 #   bash -s start  <box-stack.sh   start it whatever its state (setup, after an install or a reset)
 #   bash -s side   <box-stack.sh   only start the side services a sleep or restart left stopped (box-usecases, box-walk)
+#   bash -s browser <folder> <box-stack.sh   install the Chromium the checkout in <folder> (relative to the box's home)
+#                                            asks for; box-usecases runs it for uc. It never starts the stack.
 
 # Up means every row of `make health` that has a port answers ok, the app answers 200, and the worker's process is
 # running (its row has no port: `worker - - running`). `make health` itself also fails on a background loop whose first
@@ -50,6 +52,39 @@ box_db_unsynced() {
     -c "ALTER SYSTEM SET full_page_writes = off" -c "SELECT pg_reload_conf()" >/dev/null 2>&1 || true
 }
 
+# Chromium for the ui use cases, as the Playwright of the checkout in <folder> asks for it; kept in ~/.cache, so the
+# base checkpoint carries it. Installed only when a folder that Playwright's own dry run names is missing: a Chromium of
+# an older revision in the cache does not satisfy a newer Playwright, which then fails at launch. A dry run that fails or
+# names no folder is a failure, never a cache with nothing missing. box-setup.sh calls it for ~/ops-ai and box-usecases
+# for ~/uc, whose branch can want another revision. Returns non-zero with its own message; the caller decides to stop.
+box_browser() { # <checkout folder>
+  local dir=$1 dry places place missing=
+  if ! dry=$(cd "$dir" && pnpm --filter @ops-ai/usecase-runner exec playwright install --dry-run chromium 2>&1); then
+    printf '%s\n' "$dry" | tail -10 >&2
+    echo "box: playwright in $dir could not say where its browsers go (its dry run failed, output above)" >&2
+    return 1
+  fi
+  places=$(printf '%s\n' "$dry" | sed -n 's/^ *Install location: *//p')
+  if [ -z "$places" ]; then
+    printf '%s\n' "$dry" | tail -10 >&2
+    echo "box: playwright's dry run in $dir named no install location, so what it needs is unknown (output above)" >&2
+    return 1
+  fi
+  for place in $places; do [ -d "$place" ] || missing=1; done
+  if [ -z "$missing" ]; then
+    echo "browser: present, as $dir's playwright asks"
+    return 0
+  fi
+  mkdir -p "$HOME/box"
+  if ! (cd "$dir" && pnpm --filter @ops-ai/usecase-runner exec playwright install --with-deps chromium) \
+    >"$HOME/box/browser.log" 2>&1; then
+    tail -10 "$HOME/box/browser.log" >&2
+    echo "box: chromium install failed in $dir (log ~/box/browser.log)" >&2
+    return 1
+  fi
+  echo "browser: installed what $dir's playwright asks for"
+}
+
 # start: run `make up`; ensure: only when the stack is not up. Prints "stack: up", or the end of the start's log and
 # fails. Called from ~/ops-ai.
 box_stack_up() {
@@ -75,9 +110,20 @@ box_stack_up() {
 
 # Sent on its own (not in front of box-setup.sh): act on the mode given.
 if [ -n "${1:-}" ]; then
-  cd ~/ops-ai || exit 1
   # A box that slept comes back with its background loops hours late; health then only warns on them.
   export PATH="$HOME/box/bin:/usr/lib/postgresql/18/bin:$PATH" UV_PYTHON=3.12 OPS_INFRA=external OPS_HEALTH_BACKGROUND=warn
+  case "$1" in
+    browser)
+      cd ~ && cd "${2:?usage: bash -s browser <folder> <box-stack.sh}" || exit 1
+      export CI=true
+      box_browser "$PWD"
+      exit $?
+      ;;
+    ensure | start | side) ;;
+    # An unknown word would otherwise reach box_stack_up and start the stack.
+    *) echo "box-stack.sh: unknown mode '$1' (ensure, start, side or browser)" >&2; exit 2 ;;
+  esac
+  cd ~/ops-ai || exit 1
   if [ "$1" = side ]; then box_side_up; exit $?; fi
   [ "$1" != ensure ] || box_db_unsynced
   box_stack_up "$1"
