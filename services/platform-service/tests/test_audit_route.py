@@ -102,6 +102,33 @@ async def test_sign_ins_have_their_own_view_and_stay_out_of_changes(platform: Pl
     assert changes["viewCounts"]["sign_ins"] == 2 and changes["viewCounts"]["changes"] == changes["pagination"]["total"]
 
 
+async def test_the_audit_page_never_hands_a_colleague_a_session_id(platform: Platform) -> None:
+    # A session id picks the session a refresh token renews, so a person who reads it can aim failed renewals at it.
+    admin, h = await as_admin(platform)
+    reader = await join(platform, admin, "builder")
+    async with platform.engine.begin() as c:
+        for action, session_id in (("auth.sign_in", "ses_aaaaaaaaaaaa"), ("oauth.grant_ended", "ses_bbbbbbbbbbbb")):
+            await record(
+                c,
+                tenant_id=admin.tenant_id,
+                team_id=h["X-Team-Id"],
+                actor=admin.user_id,
+                action=action,
+                target_kind="session",
+                target_id=session_id,
+                request_id="req_test",
+                detail={},
+            )
+    token = (await platform.sign_in(reader)).json()["data"]["token"]
+    as_reader = {"Authorization": f"Bearer {token}", "X-Team-Id": h["X-Team-Id"]}
+    r = await platform.public.get("/v1/audit", headers=as_reader, params={"pageSize": 100})
+    assert r.status_code == 200, r.text
+    assert "ses_" not in r.text, "an audit entry carried a session id"
+    sessions = [e for e in r.json()["data"]["data"] if e["targetKind"] == "session"]
+    assert len(sessions) == 2, "the entries are still listed, only their id is withheld"
+    assert all(e["targetName"] == e["actorName"] for e in sessions), "the console reads the target's name"
+
+
 async def test_only_a_role_holding_audit_view_reads_the_audit(platform: Platform) -> None:
     # Admin and Builder hold audit.view on the grid (docs/architecture/roles-and-permissions.md); the others do not.
     admin, h = await as_admin(platform)

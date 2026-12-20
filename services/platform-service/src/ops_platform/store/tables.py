@@ -167,9 +167,10 @@ sessions = sa.Table(
     sa.Column("auth_method", sa.String(16), nullable=False),  # dev | invite | password | oidc | saml
     # The sign-in provider the session started with (migration 0010); an SSO step-up goes back to it. Null: password.
     sa.Column("provider_id", sa.String(64)),
-    # Rotated on every refresh. The one it replaced stays accepted for the refresh grace window, measured from
-    # `rotated_at` (a console renewal's reply can be lost to a page that unloads); any other earlier one revokes the
-    # session. No unique index on the previous hash: SQL Server allows one NULL in a unique index.
+    # Rotated on every refresh, and a grace renewal replaces it too. The one replaced stays accepted for the refresh
+    # grace window, measured from `rotated_at` (a console renewal's reply can be lost to a page that unloads), and
+    # revokes the session when presented after it; any other earlier one matches nothing and is refused alone. No
+    # unique index on the previous hash: SQL Server allows one NULL in a unique index.
     sa.Column("refresh_hash", sa.String(64), nullable=False, unique=True),
     sa.Column("prev_refresh_hash", sa.String(64)),
     sa.Column("rotated_at", sa.String(40)),

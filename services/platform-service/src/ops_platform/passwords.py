@@ -14,8 +14,11 @@ Wrong passwords at sign-in and step-up count together per person: reaching the l
 person for the lockout time, during which even the right password is refused with 429 `signin_locked`. A right
 password clears the count, and a used reset link ends a lock. Sign-in also counts wrong passwords per email and per
 source address, whichever emails that address names; a right password never clears the address's count, or one
-account of a guesser's own would reset it between guesses. One person is sent at most the limit of reset links per
-window; past it the request is answered the same and nothing is sent.
+account of a guesser's own would reset it between guesses. Renewals refused for a refresh secret that matches nothing
+count per session id in the same table with the same limits; past them the refusal is 429 `refresh_locked`, and a
+renewal with the session's own token is made before the count is read, so a lock never turns its owner away. One
+person is sent at most the limit of reset links per window; past it the request is answered the same and nothing is
+sent.
 """
 
 from __future__ import annotations
@@ -150,6 +153,10 @@ class Passwords:
         NUL, so the two never share a row."""
         return hmac.new(self.email_key, b"\x00source\x00" + source.encode(), hashlib.sha256).hexdigest()
 
+    def _session_hash(self, session_id: str) -> str:
+        """A session's row in the same table, under its own prefix: no email holds a NUL, so they never share a row."""
+        return hmac.new(self.email_key, b"\x00session\x00" + session_id.encode(), hashlib.sha256).hexdigest()
+
     def _counted(self, source: str | None) -> str | None:
         """The source to count, or None when the install turned the per-address count off (limit 0): then an address
         that was locked is let through again too."""
@@ -187,6 +194,27 @@ class Passwords:
 
     async def clear_email_failures(self, email: str) -> None:
         await self.store.clear_email_failures(self._email_hash(email))
+
+    async def refresh_locked(self, session_id: str) -> TooManyRequests | None:
+        """The refusal for a session whose refused renewals reached the limit, while it lasts. It is for a secret that
+        matches nothing: a renewal with the session's own token is made first and never reads it."""
+        now = _now()
+        until = await self.store.email_locked_until(self._session_hash(session_id), now=_iso(now))
+        return None if until is None else _refresh_locked(until, now)
+
+    async def count_refresh_failure(self, session_id: str) -> TooManyRequests | None:
+        """Counts one refused renewal for the session, with the sign-in limits; the refusal to answer when this one
+        reaches them. A right token never clears it, or a guesser's own session would reset it between guesses."""
+        now = _now()
+        lock_until = _iso(now + timedelta(seconds=self.limits.lockout_s))
+        locked = await self.store.count_email_failure(
+            self._session_hash(session_id),
+            at=_iso(now),
+            window_start=_iso(now - timedelta(seconds=self.limits.failure_window_s)),
+            max_failures=self.limits.max_failures,
+            lock_until=lock_until,
+        )
+        return _refresh_locked(lock_until, now) if locked else None
 
     async def refuse_unknown(self, password: str) -> None:
         """The hashing work a known email would cost, for a sign-in whose email matched nobody."""
@@ -239,8 +267,22 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
+def _wait(until: str, now: datetime) -> int:
+    return max(1, math.ceil((datetime.fromisoformat(until.replace("Z", "+00:00")) - now).total_seconds()))
+
+
+def _refresh_locked(until: str, now: datetime) -> TooManyRequests:
+    wait = _wait(until, now)
+    return TooManyRequests(
+        "Too many sign-in renewals were refused for this session. Try again later.",
+        code="refresh_locked",
+        details={"retryAfterSeconds": wait},
+        retry_after_s=wait,
+    )
+
+
 def _locked(until: str, now: datetime) -> TooManyRequests:
-    wait = max(1, math.ceil((datetime.fromisoformat(until.replace("Z", "+00:00")) - now).total_seconds()))
+    wait = _wait(until, now)
     minutes = math.ceil(wait / 60)
     return TooManyRequests(
         f"Too many wrong passwords. Try again in {minutes} minute{'s' if minutes != 1 else ''}, "
