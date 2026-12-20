@@ -413,6 +413,24 @@ account from the key and not from a header the proxy sets.
 | Roll back | `make stg-rollback` (the release before) or `TO=<older sha>`; `make stg-deploy-ci REF=<older sha>` does it on GitHub without a build when that sha's image was pushed. Migrations do not roll back: roll back only to an image whose chains the database already has |
 | Stop | `fly machine stop <id> -a <your-app>`; the next request starts it |
 
+## Check a database for a skipped revision
+
+A version table holds only a chain's head, so a revision that was moved to follow others after a database ran it leaves
+that database without what those others add, and alembic reports it as up to date. `make up` finds this on a local
+database from a record it keeps in a PostgreSQL comment (`scripts/schema_sync.py`); staging has no such record, and
+the CI check `migration-parents` only stops new moves. Thirteen revisions were moved before it existed, the last on
+2026-12-11. A staging database built from empty after that date ran every revision. One built earlier and not reset
+since may have skipped some; models-service is the proven case, where a database migrated before the move lacks
+`provider_connections.tenant_id`. Through the proxy the reset uses (`open_db_proxy` in `deploy/fly/stg_db.sh`), this
+returns one row on a correct database and none on a skipped one:
+
+```
+SELECT column_name FROM information_schema.columns WHERE table_name = 'provider_connections' AND column_name = 'tenant_id';
+```
+
+Staging's database is throwaway, so the repair for a skipped chain is `make stg-db-reset CONFIRM=staging`. Alembic will
+not run a revision the database is already past, so a deploy alone does not fix it.
+
 ## Reset the database and snapshots
 
 Staging's database is throwaway (decided 2026-12-08). A pull request head with new migrations may be deployed with

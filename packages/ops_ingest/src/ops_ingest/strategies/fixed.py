@@ -8,13 +8,13 @@ Windows are cut at word boundaries. Each chunk records the section and page its 
 from __future__ import annotations
 
 from ops_ingest.models import Chunk, ParsedDocument
-from ops_ingest.strategies.base import SplitContext, section_text
+from ops_ingest.strategies.base import SplitContext, section_words
 
 
 def split_fixed(document: ParsedDocument, ctx: SplitContext, *, include_tables: bool) -> list[Chunk]:
-    words: list[tuple[str, int]] = []  # (word, section index)
+    words: list[tuple[str, int, int | None]] = []  # (word, section index, page)
     for i, section in enumerate(document.sections):
-        words.extend((w, i) for w in section_text(section, include_tables=include_tables).split())
+        words.extend((w, i, page) for w, page in section_words(section, include_tables=include_tables))
     if not words:
         return []
 
@@ -23,18 +23,19 @@ def split_fixed(document: ParsedDocument, ctx: SplitContext, *, include_tables: 
     start = 0
     while start < len(words):
         end = start
-        while end < len(words) and (end == start or ctx.count(" ".join(w for w, _ in words[start : end + 1])) <= size):
+        while end < len(words) and (
+            end == start or ctx.count(" ".join(w for w, _, _ in words[start : end + 1])) <= size
+        ):
             end += 1
-        text = " ".join(w for w, _ in words[start:end])
-        section = document.sections[words[start][1]]
-        chunks.append(
-            Chunk(index=0, text=text, indexed_text=text, section_path=list(section.heading_path), page=section.page)
-        )
+        text = " ".join(w for w, _, _ in words[start:end])
+        _, at, page = words[start]
+        section = document.sections[at]
+        chunks.append(Chunk(index=0, text=text, indexed_text=text, section_path=list(section.heading_path), page=page))
         if end >= len(words):
             break
         # Step back by `overlap` tokens, always moving forward by at least one word.
         back = end
-        while back > start + 1 and ctx.count(" ".join(w for w, _ in words[back - 1 : end])) <= overlap:
+        while back > start + 1 and ctx.count(" ".join(w for w, _, _ in words[back - 1 : end])) <= overlap:
             back -= 1
         start = back
     return chunks

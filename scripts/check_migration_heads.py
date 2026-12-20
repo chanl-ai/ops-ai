@@ -30,8 +30,13 @@ def _value(node: ast.expr) -> list[str] | None:
 
 def read(path: Path) -> tuple[str, list[str]] | None:
     """(revision, down_revisions) of one migration file, or None for a file that is not a migration."""
+    return parse(path.read_text(), str(path))
+
+
+def parse(text: str, filename: str = "<migration>") -> tuple[str, list[str]] | None:
+    """`read` for source text, so a file as an earlier commit held it is read the same way."""
     names: dict[str, list[str]] = {}
-    for node in ast.parse(path.read_text(), filename=str(path)).body:
+    for node in ast.parse(text, filename=filename).body:
         target, value = None, None
         if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
             target, value = node.targets[0].id, node.value

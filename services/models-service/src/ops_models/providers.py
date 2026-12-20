@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import re
 from collections.abc import AsyncIterator, Iterator, Mapping
 from dataclasses import dataclass, field
@@ -157,9 +158,26 @@ def refusal_reason(r: httpx.Response) -> str:
 
 
 def unreached(e: httpx.HTTPError) -> ProviderError:
-    """A request that got no answer: a timeout, or a provider that could not be reached at all."""
-    code = "provider_timeout" if isinstance(e, httpx.TimeoutException) else "provider_unreachable"
+    """A request that got no answer: a provider that could not be reached at all (a refused connect, or one that did
+    not complete within its connect wait), or one that was reached and did not answer in time."""
+    # A connect timeout is a TimeoutException too, but the provider never had the request, so it was not slow.
+    slow = isinstance(e, httpx.TimeoutException) and not isinstance(e, httpx.ConnectTimeout)
+    code = "provider_timeout" if slow else "provider_unreachable"
     return ProviderError(code, why=f"{code}: {type(e).__name__}")
+
+
+def caller_retry_by(said: str | None, *, now: float, ceiling: float) -> float | None:
+    """The time, on the event loop's clock, by which a caller wants its answer: `now` plus the seconds its
+    `X-Call-Deadline-S` says it has left. None for no header and for any value that is not a finite number above zero
+    and within the service's own deadline `ceiling`: the header can only shorten a call, so a value that would not is
+    read as none."""
+    if said is None:
+        return None
+    try:
+        left = float(said)
+    except ValueError:
+        return None
+    return now + left if math.isfinite(left) and 0 < left <= ceiling else None
 
 
 class Provider(Protocol):
@@ -391,13 +409,25 @@ def _completion(answer: JsonValue) -> Completion:
 
 
 class OpenAICompatibleProvider:
-    """OpenAI's chat completions at `{base_url}/chat/completions`, the key as a bearer token."""
+    """OpenAI's chat completions at `{base_url}/chat/completions`, the key as a bearer token. `retry_by`, when set, is
+    the caller's deadline on the event loop's clock: each request's connect waits no longer than the time left before
+    it, as the LiteLLM router bounds its attempts, so an unreachable provider is named before the caller gives up."""
 
     def __init__(self, base_url: str, api_key: str | None, client: httpx.AsyncClient) -> None:
         # The app's one provider client (`create_models_app`), opened and closed with the app.
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
         self.client = client
+        self.retry_by: float | None = None
+
+    def _timeout(self) -> httpx.Timeout:
+        """The client's own waits, with the connect shortened to the time the caller has left."""
+        held = self.client.timeout
+        if self.retry_by is None:
+            return held
+        left = max(self.retry_by - asyncio.get_running_loop().time(), 0.0)
+        connect = left if held.connect is None else min(held.connect, left)
+        return httpx.Timeout(read=held.read, write=held.write, pool=held.pool, connect=connect)
 
     @property
     def _headers(self) -> dict[str, str]:
@@ -432,7 +462,8 @@ class OpenAICompatibleProvider:
     async def complete(self, model_id: str, body: Json) -> Completion:
         url, payload = self._url(model_id), json.dumps({**body, "model": model_id, "stream": False}).encode()
         try:
-            r = await self.client.post(url, content=payload, headers=self._signed("POST", url, payload))
+            headers = self._signed("POST", url, payload)
+            r = await self.client.post(url, content=payload, headers=headers, timeout=self._timeout())
         except httpx.HTTPError as e:
             # An unreachable endpoint is the provider's failure (502), not this service's (500).
             raise unreached(e) from e
@@ -448,7 +479,8 @@ class OpenAICompatibleProvider:
             body["dimensions"] = dimensions
         url, payload = self._embeddings_url(model_id), json.dumps(body).encode()
         try:
-            r = await self.client.post(url, content=payload, headers=self._signed("POST", url, payload))
+            headers = self._signed("POST", url, payload)
+            r = await self.client.post(url, content=payload, headers=headers, timeout=self._timeout())
         except httpx.HTTPError as e:
             raise unreached(e) from e
         await self._answered(r)
@@ -464,7 +496,7 @@ class OpenAICompatibleProvider:
         url, payload = self._url(model_id), json.dumps(sent).encode()
         try:
             headers = self._signed("POST", url, payload)
-            async with self.client.stream("POST", url, content=payload, headers=headers) as r:
+            async with self.client.stream("POST", url, content=payload, headers=headers, timeout=self._timeout()) as r:
                 await self._answered(r)
                 async for line in r.aiter_lines():
                     if not line.startswith("data:"):
@@ -514,6 +546,10 @@ def _failure(e: BaseException) -> tuple[str, str | None]:
     status, and a 400 whose body has no `type` stays a `BadRequestError` carrying the provider's `code`."""
     headers = getattr(e, "litellm_response_headers", None)
     status = getattr(e, "status_code", None)
+    # LiteLLM raises its Timeout for a connect that timed out too; checked first, since a provider that never took the
+    # connection is not a slow one.
+    if any(isinstance(seen, httpx.ConnectTimeout) for seen in _this_attempt(e)):
+        return "provider_unreachable", None
     if isinstance(e, litellm_module().Timeout) and headers is None:
         return "provider_timeout", None
     if _unread(e):
@@ -644,11 +680,16 @@ def _router_class() -> Any:
     the attempt's own failure instead of sleeping. LiteLLM reads a Retry-After past a minute as no wait at all, so the
     provider's own wait is compared here. LiteLLM's own rules would also resend a 500, 504, read timeout or dropped
     connection, which the provider received and may bill, and a 403, which it raises as its base `APIError`; each is
-    refused here before the retry, and the call keeps one attempt and one charge."""
+    refused here before the retry, and the call keeps one attempt and one charge. The caller's own deadline `retry_by`
+    (also on the loop's clock) ends the retries and bounds each attempt's connect the same way, and never cancels an
+    attempt the provider has: that keeps `deadline`, so its charge and its recorded answer are still written."""
     litellm = litellm_module()
 
     class _Router(litellm.Router):
         deadline: float = float("inf")
+        retry_by: float = float("inf")
+        connect_wait: float = float("inf")
+        retry_floor: float = 0.0
 
         def should_retry_this_error(self, error: Exception, *args: Any, **kwargs: Any) -> Any:
             if not _resendable(error):
@@ -659,10 +700,24 @@ def _router_class() -> Any:
         def _time_to_sleep_before_retry(self, e: Exception, *args: Any, **kwargs: Any) -> float:
             parent: Any = super()
             wait = float(parent._time_to_sleep_before_retry(e, *args, **kwargs))
-            left = self.deadline - asyncio.get_running_loop().time()
+            now = asyncio.get_running_loop().time()
+            left = min(self.deadline, self.retry_by) - now
             if max(wait, _retry_after_s(e) or 0) >= left:
                 raise e
+            # The retry's connect is cut to the caller's time left (make_call). Below the floor that connect is too
+            # short to tell a healthy provider from an unreachable one, so this attempt's own failure is kept.
+            if self.retry_by - now - wait < self.retry_floor:
+                raise e
             return wait
+
+        async def make_call(self, original_function: Any, *args: Any, **kwargs: Any) -> Any:
+            # Each attempt's own timeouts, set here because LiteLLM sends the router's timeout with every request and
+            # that overrides the OpenAI client's: the connect is bounded by its wait and by the time the caller has
+            # left at this attempt, and the rest of the attempt by the provider's wait.
+            left = max(self.retry_by - asyncio.get_running_loop().time(), 0.0)
+            kwargs["timeout"] = httpx.Timeout(self.timeout, connect=min(self.connect_wait, left))
+            parent: Any = super()
+            return await parent.make_call(original_function, *args, **kwargs)
 
     return _Router
 
@@ -688,6 +743,18 @@ def _keyless_openai() -> Any:
 
 
 @cache
+def _sent_once(client_class: Any) -> Any:
+    """`client_class` with its own retries held at none. LiteLLM's embedding path writes its default of two retries onto
+    the client it is given whenever the setting is 0, so the OpenAI client would send an embedding again by itself:
+    past the router's rules (`_resendable`), its deadline and the caller's, and a charge for each."""
+
+    class _Once(client_class):
+        max_retries = property(lambda self: 0, lambda self, value: None)  # pyright: ignore[reportAssignmentType]
+
+    return _Once
+
+
+@cache
 def _openai_arguments() -> frozenset[str]:
     """The arguments the OpenAI client's chat call takes by name."""
     import inspect  # noqa: PLC0415
@@ -704,7 +771,9 @@ class LiteLLMProvider(OpenAICompatibleProvider):
     on an OpenAI client built on the app's own HTTP client, so nothing is read from the environment or kept between
     calls. A stream is retried the same way until its first chunk and never after it: a caller that has part of an
     answer would get it twice. `deadline` bounds the whole call until its answer starts, retries and waits included.
-    After each call `attempts` holds the attempts that failed and were retried."""
+    `connect_wait` is how long one attempt waits for the connection; `retry_by` is the time on the event loop's clock
+    the caller said it wants its answer by, which ends the retries and shortens that wait but never cancels an attempt
+    the provider has. After each call `attempts` holds the attempts that failed and were retried."""
 
     def __init__(
         self,
@@ -716,9 +785,13 @@ class LiteLLMProvider(OpenAICompatibleProvider):
         retries: int,
         timeout: float,
         deadline: float,
+        connect_wait: float,
+        retry_by: float | None = None,
+        retry_floor: float = 0.0,
     ) -> None:
         super().__init__(base_url, api_key, client)
         self.call, self.retries, self.timeout, self.deadline = call, retries, timeout, deadline
+        self.connect_wait, self.retry_by, self.retry_floor = connect_wait, retry_by, retry_floor
         self.attempts: list[Attempt] = []
 
     def _router(self, model_id: str) -> Any:
@@ -730,6 +803,9 @@ class LiteLLMProvider(OpenAICompatibleProvider):
             model_list=[deployment], num_retries=self.retries, timeout=self.timeout, disable_cooldowns=True
         )
         router.deadline = asyncio.get_running_loop().time() + self.deadline
+        router.connect_wait, router.retry_floor = self.connect_wait, self.retry_floor
+        if self.retry_by is not None:
+            router.retry_by = self.retry_by
         return router
 
     def _openai(self) -> Any:
@@ -740,12 +816,12 @@ class LiteLLMProvider(OpenAICompatibleProvider):
         # openai 3 types its client as httpx2's; the app's httpx client is given as it is and sends every request.
         client: Any = self.client
         made, key = (openai.AsyncOpenAI, self.api_key) if self.api_key else (_keyless_openai(), _no_key)
-        return made(
+        return _sent_once(made)(
             api_key=key,
             base_url=self.base_url,
             http_client=client,
             max_retries=0,
-            timeout=self.timeout,
+            timeout=httpx.Timeout(self.timeout, connect=self.connect_wait),
         )
 
     async def _through(self, send: str, model_id: str, **request: Any) -> Any:

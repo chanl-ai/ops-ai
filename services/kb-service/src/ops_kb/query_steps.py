@@ -144,13 +144,22 @@ class NotFoundAnswer(str):
 
 
 class QueryModel(Protocol):
-    async def rewrite(self, question: str, instruction: str, *, alias: str, tenant: str) -> str: ...
+    """Each step takes the `deadline` its caller stops waiting at, a time on the event loop's clock: models-service is
+    told how long is left, so a provider that cannot be reached is answered inside the wait and not after it."""
 
-    async def scores(self, question: str, pieces: list[str], *, alias: str, tenant: str) -> Sequence[float | None]:
+    async def rewrite(
+        self, question: str, instruction: str, *, alias: str, tenant: str, deadline: float | None = None
+    ) -> str: ...
+
+    async def scores(
+        self, question: str, pieces: list[str], *, alias: str, tenant: str, deadline: float | None = None
+    ) -> Sequence[float | None]:
         """One score from 0 to 10 per piece, in the pieces' order; None for a piece the reply left out."""
         ...
 
-    async def answer(self, question: str, passages: Sequence[BlockPassage], *, alias: str, tenant: str) -> str:
+    async def answer(
+        self, question: str, passages: Sequence[BlockPassage], *, alias: str, tenant: str, deadline: float | None = None
+    ) -> str:
         """The answer written from the passages, citing them by number as [n]."""
         ...
 
@@ -161,18 +170,29 @@ class ModelsQuery:
 
     calls: ModelCalls
 
-    async def _ask(self, system: str, user: str, schema: dict[str, JsonValue], *, alias: str, tenant: str) -> object:
+    async def _ask(
+        self,
+        system: str,
+        user: str,
+        schema: dict[str, JsonValue],
+        *,
+        alias: str,
+        tenant: str,
+        deadline: float | None,
+    ) -> object:
         try:
             # Pinned at 0 so the same question and passages order and read the same way each time.
             return await replace(self.calls, alias=alias).structured(
-                system, user, schema, tenant=tenant, step=QUERY_STEP, temperature=0.0
+                system, user, schema, tenant=tenant, step=QUERY_STEP, temperature=0.0, deadline=deadline
             )
         except ModelCallError as e:
             raise QueryStepFailed(f"model_unavailable: {e.code}") from e
 
-    async def rewrite(self, question: str, instruction: str, *, alias: str, tenant: str) -> str:
+    async def rewrite(
+        self, question: str, instruction: str, *, alias: str, tenant: str, deadline: float | None = None
+    ) -> str:
         user = f"Instruction: {instruction or 'Make the question a clear search query.'}\n\nQuestion: {question}"
-        answer = await self._ask(REWRITE_SYSTEM, user, REWRITE_SCHEMA, alias=alias, tenant=tenant)
+        answer = await self._ask(REWRITE_SYSTEM, user, REWRITE_SCHEMA, alias=alias, tenant=tenant, deadline=deadline)
         try:
             rewritten = (_Rewritten.model_validate(answer).question or "").strip()
         except ValidationError:
@@ -181,10 +201,12 @@ class ModelsQuery:
             raise QueryStepFailed("unreadable_answer")
         return rewritten
 
-    async def scores(self, question: str, pieces: list[str], *, alias: str, tenant: str) -> Sequence[float | None]:
+    async def scores(
+        self, question: str, pieces: list[str], *, alias: str, tenant: str, deadline: float | None = None
+    ) -> Sequence[float | None]:
         numbered = "\n\n".join(f"[{n}] {p[:RERANK_CHARS]}" for n, p in enumerate(pieces, start=1))
         user = f"Question: {question}\n\nPassages:\n{numbered}"
-        answer = await self._ask(RERANK_SYSTEM, user, RERANK_SCHEMA, alias=alias, tenant=tenant)
+        answer = await self._ask(RERANK_SYSTEM, user, RERANK_SCHEMA, alias=alias, tenant=tenant, deadline=deadline)
         try:
             rows = _Scored.model_validate(answer).scores
         except ValidationError:
@@ -200,10 +222,12 @@ class ModelsQuery:
             raise QueryStepFailed("unreadable_answer")
         return [by_n.get(n) for n in range(1, len(pieces) + 1)]
 
-    async def answer(self, question: str, passages: Sequence[BlockPassage], *, alias: str, tenant: str) -> str:
+    async def answer(
+        self, question: str, passages: Sequence[BlockPassage], *, alias: str, tenant: str, deadline: float | None = None
+    ) -> str:
         # The passages numbered as an agent's turn numbers them (ops_contracts), so [n] is citation n.
         user = f"{knowledge_block(passages)}\n\nQuestion: {question}"
-        answered = await self._ask(ANSWER_SYSTEM, user, ANSWER_SCHEMA, alias=alias, tenant=tenant)
+        answered = await self._ask(ANSWER_SYSTEM, user, ANSWER_SCHEMA, alias=alias, tenant=tenant, deadline=deadline)
         try:
             parsed = _Answered.model_validate(answered)
             text, parsed_cited, found = (parsed.answer or "").strip(), parsed.cited, parsed.found

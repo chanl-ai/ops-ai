@@ -5653,6 +5653,24 @@
             }
           },
           {
+            "description": "Seconds the caller will still wait for the answer. A provider that cannot be connected to is answered `provider_unreachable` inside it, and no retry or connect wait runs past it; a request the provider already has is not cut off by it. Only shortens a call: a value above the service's own deadline, zero, negative or not a number is ignored.",
+            "in": "header",
+            "name": "x-call-deadline-s",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Seconds the caller will still wait for the answer. A provider that cannot be connected to is answered `provider_unreachable` inside it, and no retry or connect wait runs past it; a request the provider already has is not cut off by it. Only shortens a call: a value above the service's own deadline, zero, negative or not a number is ignored.",
+              "title": "X-Call-Deadline-S"
+            }
+          },
+          {
             "in": "header",
             "name": "authorization",
             "required": false,
@@ -5902,6 +5920,24 @@
                 }
               ],
               "title": "X-Budget-Id"
+            }
+          },
+          {
+            "description": "Seconds the caller will still wait for the answer. A provider that cannot be connected to is answered `provider_unreachable` inside it, and no retry or connect wait runs past it; a request the provider already has is not cut off by it. Only shortens a call: a value above the service's own deadline, zero, negative or not a number is ignored.",
+            "in": "header",
+            "name": "x-call-deadline-s",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Seconds the caller will still wait for the answer. A provider that cannot be connected to is answered `provider_unreachable` inside it, and no retry or connect wait runs past it; a request the provider already has is not cut off by it. Only shortens a call: a value above the service's own deadline, zero, negative or not a number is ignored.",
+              "title": "X-Call-Deadline-S"
             }
           },
           {

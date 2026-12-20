@@ -9,13 +9,14 @@ import { mock, test } from 'node:test';
 import { main, test as runUseCases } from './cli.ts';
 import { coverage } from './coverage.ts';
 import { portBusy, serve, stackEnv } from './harness.ts';
-import { DB_VAR, isolate, pgUrl, PORT_VARS } from './isolation.ts';
+import { BASE_URL_VAR, DB_VAR, isolate, pgUrl, PORT_VARS } from './isolation.ts';
+import type { Layer } from './layers.ts';
 import { parseRegistry, RegistryError } from './registry.ts';
 import { EXIT, exitFor, parseChecks, verdict } from './report.ts';
 import { resolveScript } from './resolve.ts';
 import { childEnv, pluginsRepoRefusal } from './run.ts';
 import { nextId, scaffold } from './scaffold.ts';
-import { loadGreen, loadRun, StoryError } from './stories.ts';
+import { loadGreen, loadRun, StoryError, type SavedRun } from './stories.ts';
 
 const TABLE = `# Use cases
 
@@ -539,4 +540,71 @@ test('a script that gets the plugins path through a shared module is refused whe
   assert.match(pluginsRepoRefusal(env, script) ?? '', /plugins repository is not at/);
   writeFileSync(script, 'import json\n');
   assert.equal(pluginsRepoRefusal(env, script), undefined);
+});
+
+// A script that dies without printing FAIL (a browser that fails to launch) is one failed check in everything the run
+// reports: the summary line, the stories block and the saved run the use case index reads.
+const CHAT_DOC = '# Chat\n\nStatus: current. Id: `uc-001`. Service: `agents-service`. Layers: api.\n\n## Stories\n\n| # | Story | Layer | Steps | Proved by |\n|---|---|---|---|---|\n| S1 | A person chats | api | 1 | 1 |\n\n## Steps and expected results\n';
+
+async function runAndRead(layer: Layer, setup: (root: string) => void) {
+  const root = repo();
+  writeFileSync(join(root, 'docs/usecases/agents-service/chat.md'), CHAT_DOC);
+  setup(root);
+  const parent = { ...process.env };
+  for (const k of [...PORT_VARS, DB_VAR, BASE_URL_VAR]) delete parent[k];
+  const evidence = process.env.OPS_EVIDENCE_DIR;
+  process.env.OPS_EVIDENCE_DIR = join(root, '.logs/usecases');
+  const log = mock.method(console, 'log', () => {});
+  try {
+    await runUseCases(root, parseRegistry(TABLE), 'uc-001', layer, { parent, drop: async () => true });
+    const printed = log.mock.calls.map((c) => c.arguments.join(' ')).join('\n');
+    return { printed, saved: loadRun(root, 'uc-001', layer) as SavedRun };
+  } finally {
+    mock.restoreAll();
+    if (evidence === undefined) delete process.env.OPS_EVIDENCE_DIR;
+    else process.env.OPS_EVIDENCE_DIR = evidence;
+  }
+}
+
+/** The check counts each surface shows for one run. */
+function counts({ printed, saved }: { printed: string; saved: SavedRun }) {
+  return {
+    summary: /(\d+ passed, \d+ failed)$/m.exec(printed)?.[1],
+    stories: /checks inside: (\d+ of \d+ passed)/.exec(printed)?.[1],
+    saved: `${saved.checks.passed.length} passed, ${saved.checks.failed.length} failed`,
+  };
+}
+
+const apiScript = (body: string) => (root: string) => writeFileSync(join(root, 'docs/usecases/agents-service/scripts/test-uc-001-api.mjs'), `${body}\n`);
+
+test('a script that passed a check and then exited 1 without a FAIL line is one failed check, not a clean count', async () => {
+  const run = await runAndRead('api', apiScript("console.log('PASS 1 chat answers'); process.exitCode = 1;"));
+  assert.deepEqual(counts(run), { summary: '1 passed, 1 failed', stories: '1 of 2 passed', saved: '1 passed, 1 failed' });
+});
+
+test('a script that exited 0 with no PASS line is one failed check', async () => {
+  const run = await runAndRead('api', apiScript("console.log('started');"));
+  assert.deepEqual(counts(run), { summary: '0 passed, 1 failed', stories: '0 of 1 passed', saved: '0 passed, 1 failed' });
+});
+
+test('a script killed by a signal after a PASS line is one failed check', async () => {
+  const run = await runAndRead('api', apiScript("process.stdout.write('PASS 1 chat answers\\n', () => process.kill(process.pid, 'SIGKILL'));"));
+  assert.equal(run.saved.exit, null, 'the script was not killed by a signal');
+  assert.deepEqual(counts(run), { summary: '1 passed, 1 failed', stories: '1 of 2 passed', saved: '1 passed, 1 failed' });
+});
+
+test('a script that printed its own FAIL line and exited 1 is counted as one failure', async () => {
+  const run = await runAndRead('api', apiScript("console.log('PASS 1 a'); console.log('FAIL 2 b: wrong'); process.exitCode = 1;"));
+  assert.deepEqual(counts(run), { summary: '1 passed, 1 failed', stories: '1 of 2 passed', saved: '1 passed, 1 failed' });
+});
+
+test('a page run that printed its own FAIL line and exited 1 is counted as one failure', async () => {
+  // The page's stack cannot start in this repo, so the page run says FAIL itself and exits 1.
+  const run = await runAndRead('cli', (root) => {
+    mkdirSync(join(root, 'packages/ops_plugins'), { recursive: true });
+    writeFileSync(join(root, 'docs/usecases/agents-service/chat-page.md'), '# Chat\n\n| Id | `uc-001` |\n|---|---|\n\n## Steps\n\n### 1. A person asks\n\n```bash tab="CLI"\ntrue\n```\n');
+  });
+  assert.match(run.printed, /FAIL CLI stack for/);
+  const { summary, saved } = counts(run);
+  assert.deepEqual({ summary, saved }, { summary: '0 passed, 1 failed', saved: '0 passed, 1 failed' });
 });

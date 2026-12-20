@@ -12,7 +12,8 @@ shared .venv at its own sources to get through the gate:
   ready pull request runs it). A red or unfinished run, a run for another sha or a missing run is no green. Neither a
   `make local-verify` run nor a box run's `qa #N PASS` comment is read;
 - a pull request gets 2 counted runs; the limit rises to N when the branch's card has a comment `box-runs: N` written
-  by the orchestrator seat's agent id (ORCHESTRATOR_SEATS) or the owner; a builder's own note counts for nothing, even
+  by the orchestrator seat's agent id (ORCHESTRATOR_SEATS, and only with "Decided YYYY-MM-DD" in it) or the owner;
+  a builder's own note counts for nothing, even
   from an agent that carries the seat's name, and the gate says on stderr that it ignored one. A branch with no card
   is refused.
   The count itself is kept on the box by scripts/box-lock.sh, which sprite-lane.sh calls next.
@@ -54,6 +55,14 @@ def sha_of(branch: str) -> str:
 # never names: cl lets any session carry any name, so a builder called housekeeper would otherwise raise its own
 # limit. This list goes once cl lists the seat's holder on the board.
 ORCHESTRATOR_SEATS = {"agent-fece22b7-ffba-4bfb-ac34-e5980692c009": "housekeeper"}
+# A seat's note counts only when it records the decision with its date (decided 2026-12-19); the owner's always counts.
+DATED = re.compile(r"\bDecided \d{4}-\d{2}-\d{2}\b")
+
+
+def raises(event: dict, allowed: set[str]) -> bool:
+    """Whether a `box-runs: N` comment may raise the limit: an allowed writer, and from a seat a dated decision."""
+    actor, note = event.get("actor"), event.get("note") or ""
+    return actor in allowed and (actor not in ORCHESTRATOR_SEATS or bool(DATED.search(note)))
 
 
 def orchestrators() -> set[str]:
@@ -76,19 +85,19 @@ def orchestrators() -> set[str]:
 def limit_from(story: dict, allowed: set[str]) -> int:
     """2, or the largest `box-runs: N` from a comment written by an allowed identity."""
     events = story.get("events") or []
-    notes = [e.get("note") or "" for e in events if e.get("action") == "comment" and e.get("actor") in allowed]
+    notes = [e.get("note") or "" for e in events if e.get("action") == "comment" and raises(e, allowed)]
     asked = [int(m.group(1)) for n in notes if (m := re.match(r"\s*box-runs:\s*(\d+)", n))]
     return max([DEFAULT_LIMIT, *asked])
 
 
 def ignored_notes(story: dict, allowed: set[str]) -> int:
-    """How many `box-runs: N` comments were written by someone who may not raise the limit."""
+    """How many `box-runs: N` comments may not raise the limit: the writer may not, or a seat gave no dated decision."""
     events = story.get("events") or []
     return sum(
         1
         for e in events
         if e.get("action") == "comment"
-        and e.get("actor") not in allowed
+        and not raises(e, allowed)
         and re.match(r"\s*box-runs:\s*\d+", e.get("note") or "")
     )
 
@@ -153,8 +162,8 @@ def main(argv: list[str]) -> int:
         if ignored_notes(story, allowed):
             print(
                 "box_gate: a box-runs note was ignored; only a note from the orchestrator seat "
-                f"({', '.join(f'{name} {seat}' for seat, name in ORCHESTRATOR_SEATS.items())}) or the owner raises "
-                "the run limit",
+                f"({', '.join(f'{name} {seat}' for seat, name in ORCHESTRATOR_SEATS.items())}, with a line "
+                "Decided YYYY-MM-DD) or the owner raises the run limit",
                 file=sys.stderr,
             )
     except RuntimeError as e:
