@@ -150,7 +150,7 @@ export function KbSourcesTab({ kb, canBuild }: { kb: KnowledgeBaseDetail; canBui
         header: ({ column }) => <DataTableColumnHeader column={column} title="Health" />,
         cell: ({ row }) => (
           <div className="flex flex-col">
-            <SourceHealthText health={row.original.source.health} />
+            <SourceHealthText health={row.original.source.health} failed={row.original.source.itemsFailed} />
             {row.original.source.health?.lastGoodSyncAt && <span className="text-xs text-muted-foreground">Last good {relativeTime(row.original.source.health.lastGoodSyncAt)}</span>}
           </div>
         ),

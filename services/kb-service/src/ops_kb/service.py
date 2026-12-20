@@ -138,6 +138,7 @@ from .store.knowledge import (
     UnitWrite,
     VersionWrite,
     base_health,
+    run_status,
 )
 from .store.vectors import PgVectorStore
 from .tool_sources import (
@@ -1740,7 +1741,9 @@ class KnowledgeService:
                 else:
                     found = Stored(item.file_id, item.path, item.mime, item.size, item.digest, False)
                     origin = Origin(item.path, item.title) if s.type == "tool" else None
-                    done = await self._read_file(who, s, item, name=item.path, found=found, rebuild=True, origin=origin)
+                    done = await self._read_file(
+                        who, s, item, name=item.path, found=found, rebuild=True, origin=origin, run=run_id
+                    )
                     outcome = {"indexed": "rebuilt", "reading": "reading"}.get(done.status, "failed")
                     counts[outcome] += 1
                     if outcome == "failed":
@@ -1800,6 +1803,8 @@ class KnowledgeService:
         if s.status == "paused":
             raise Conflict(f"{s.name} is paused; resume it to sync.", code="source_paused")
         started = datetime.now(UTC)
+        # Named now, so an item this run leaves reading keeps it and its late outcome is counted on this run.
+        run_id = new_id("run")
         settings = self.settings_of(s)
         items = {i.path: i for i in await self.store.items(who.tenant_id, source_ids=[source_id])}
         # Each name's digest, the store's or the one this run just read, for the same content under another name.
@@ -1902,7 +1907,7 @@ class KnowledgeService:
                     await self.files.use(
                         who.tenant_id, source_team(s), found.file_id, source_id=s.id, source_name=s.name
                     )
-            item = await self._read_file(who, s, existing, name=name, found=found, rebuild=same)
+            item = await self._read_file(who, s, existing, name=name, found=found, rebuild=same, run=run_id)
             if item.status not in ("failed", "reading"):
                 # Indexed: the earlier version no longer answers. A read still going or failed keeps it until a sync
                 # finds this version unchanged.
@@ -1918,7 +1923,8 @@ class KnowledgeService:
                 counts["upserted"] += 1
         if not await lease.holds():
             return await self._stopped_run(
-                who, s, started=started, trigger=trigger or ("full" if full else "retry" if retry else "manual"),
+                who, s, run_id=run_id, started=started,
+                trigger=trigger or ("full" if full else "retry" if retry else "manual"),
                 counts=counts, errors=errors, log=log,
             )  # fmt: skip
         # An item a rule now excludes leaves search with its pieces; the file stays in the source.
@@ -1932,13 +1938,12 @@ class KnowledgeService:
         if dropped is None:
             lease.lost = True
             return await self._stopped_run(
-                who, s, started=started, trigger=trigger or ("full" if full else "retry" if retry else "manual"),
+                who, s, run_id=run_id, started=started,
+                trigger=trigger or ("full" if full else "retry" if retry else "manual"),
                 counts=counts, errors=errors, log=log,
             )  # fmt: skip
         await self._let_go_unused(who, s, [*dropped, *(i.rendition_id for i in items.values() if i.file_id in dropped)])
-        status = (
-            "failed" if counts["failed"] and not counts["upserted"] else "partial" if counts["failed"] else "success"
-        )
+        status = run_status(counts, trigger=trigger or "manual")
         # A draft activates on its first sync that indexes something, as the source page promises; a sync that
         # indexed nothing (no files, or all failed) leaves it draft so its setup is finished first.
         indexed = counts["upserted"] > 0 or counts["unchanged"] > 0
@@ -1949,7 +1954,7 @@ class KnowledgeService:
         spent_on(counts, log)
         run: RunWrite = {
             "tenant_id": who.tenant_id,
-            "id": new_id("run"),
+            "id": run_id,
             "source_id": source_id,
             "trigger": trigger or ("full" if full else "retry" if retry else "manual"),
             "started_at": started,
@@ -1960,14 +1965,14 @@ class KnowledgeService:
             "log": log,
             "started_by": who.email,
         }
-        await self.store.add_run(run)
-        return _run(run_row(run))
+        return _run(run_row(await self.store.add_run(run)))
 
     async def _stopped_run(
         self,
         who: Who,
         s: SourceRow,
         *,
+        run_id: str,
         started: datetime,
         trigger: str,
         counts: dict[str, int],
@@ -1979,7 +1984,7 @@ class KnowledgeService:
         log.append("Stopped: another run took this source's lease, so this one removed and let go of nothing.")
         run: RunWrite = {
             "tenant_id": who.tenant_id,
-            "id": new_id("run"),
+            "id": run_id,
             "source_id": s.id,
             "trigger": trigger,
             "started_at": started,
@@ -1990,8 +1995,7 @@ class KnowledgeService:
             "log": log,
             "started_by": who.email,
         }
-        await self.store.add_run(run)
-        return _run(run_row(run))
+        return _run(run_row(await self.store.add_run(run)))
 
     async def _chunks(
         self, who: Who, s: SourceRow, doc: ParsedDocument, *, item_id: str, version: int, title: str
@@ -2258,15 +2262,19 @@ class KnowledgeService:
         rebuild: bool,
         origin: Origin | None = None,
         settle: bool = False,
+        run: str | None = None,
     ) -> Settled:
         """One file of a source from its reading: indexed when the reading is ready, marked reading while
         documents-service reads it in the background (or is out of reach), failed with the reader's reason. A file
         source's item is keyed by its name; a fetched item gives its `origin` (the system's id, title and marker).
         `settle` reads the reading as it is and asks for it only when nobody has, since asking for a failed reading
-        reads the file again."""
+        reads the file again, and an outcome it reads moves the counts of the run that left the item reading. `run` is
+        the run reading it, kept on an item left reading."""
         origin = origin or Origin(name)
         if self.readings is None:
-            return await self._failed(who, s, existing, name=name, found=found, error=NO_READER, origin=origin)
+            return await self._failed(
+                who, s, existing, name=name, found=found, error=NO_READER, origin=origin, late=settle
+            )
         try:
             ocr = self.settings_of(s).parsing.ocr
             team = source_team(s)
@@ -2280,16 +2288,20 @@ class KnowledgeService:
             answer = ReadingAnswer.model_validate(raw)
         except DocumentsRefused as e:
             failed = ("parse", e.message)
-            return await self._failed(who, s, existing, name=name, found=found, error=failed, origin=origin)
+            return await self._failed(
+                who, s, existing, name=name, found=found, error=failed, origin=origin, late=settle
+            )
         except ServiceUnreachable:
             # The owner's rule: a sync waits for documents-service while it is down; the item stays queued.
-            return await self._mark_reading(who, s, existing, name=name, found=found, origin=origin)
+            return await self._mark_reading(who, s, existing, name=name, found=found, origin=origin, run=run)
         status = answer.status
         if status in READING_PENDING:
-            return await self._mark_reading(who, s, existing, name=name, found=found, origin=origin)
+            return await self._mark_reading(who, s, existing, name=name, found=found, origin=origin, run=run)
         if status != "done":
             failed = _reading_failed(answer)
-            return await self._failed(who, s, existing, name=name, found=found, error=failed, origin=origin)
+            return await self._failed(
+                who, s, existing, name=name, found=found, error=failed, origin=origin, late=settle
+            )
         cleaning = self.settings_of(s).cleaning
         # A fetched item's fields (from its fetch, or kept on it for a rebuild) feed the metadata mapping.
         kept_fields = {k: str(v) for k, v in existing.fields.items()} if existing and existing.fields else None
@@ -2310,7 +2322,7 @@ class KnowledgeService:
                 who, s, existing, file_id=found.file_id, name=name, mime=found.mime, doc=doc, size=found.size,
                 digest=found.digest, read_with=read_with(answer), readers=page_readers(answer), path=origin.path,
                 extra=fetched,
-                title_given=origin.title, allowed=origin.allowed,
+                title_given=origin.title, allowed=origin.allowed, late=settle,
             )  # fmt: skip
         await self._keep_rendition(who, s, existing, settled.id, answer.renditionId)
         return settled
@@ -2344,9 +2356,18 @@ class KnowledgeService:
         await self._let_go(who, s, {f for f in file_ids if f and f not in held})
 
     async def _mark_reading(
-        self, who: Who, s: SourceRow, existing: ItemRow | None, *, name: str, found: Stored, origin: Origin
+        self,
+        who: Who,
+        s: SourceRow,
+        existing: ItemRow | None,
+        *,
+        name: str,
+        found: Stored,
+        origin: Origin,
+        run: str | None = None,
     ) -> Settled:
-        """The item waits for its reading; an indexed version keeps answering until the new one is indexed."""
+        """The item waits for its reading; an indexed version keeps answering until the new one is indexed. It keeps
+        `run`, the run that counts it as reading; with none (the schedule looking again) the run kept before stays."""
         if existing is not None:
             values: ItemChanges = {
                 "status": "reading",
@@ -2357,9 +2378,12 @@ class KnowledgeService:
                 "error_class": None,
                 "error": None,
             }
+            if run is not None:
+                values["reading_run"] = run
             await self.store.update_item(who.tenant_id, existing.id, values)
             return settled_row(existing, values)
         item = self._placeholder(who, s, name, found, origin)
+        item["reading_run"] = run
         await self.store.add_item(who.tenant_id, item)
         return settled_new(item)
 
@@ -2373,13 +2397,16 @@ class KnowledgeService:
         found: Stored,
         error: tuple[str, str],
         origin: Origin | None = None,
+        late: bool = False,
     ) -> Settled:
+        """`late` is a reading that ended after the run that left the item reading: that run counts it failed."""
         if existing is not None:
             values: ItemChanges = {"status": "failed", "error_class": error[0], "error": error[1],
                                    "digest": found.digest, "file_id": found.file_id,
                                    "processed_at": datetime.now(UTC)}  # fmt: skip
             waiting = "reading" if existing.status == "reading" else None
-            if not await self.store.update_item(who.tenant_id, existing.id, values, only_if=waiting):
+            settling = late and waiting is not None
+            if not await self.store.update_item(who.tenant_id, existing.id, values, only_if=waiting, late=settling):
                 return settled_row(existing, {}, unchanged=True)
             return settled_row(existing, values)
         item = self._placeholder(who, s, name, found, origin or Origin(name))
@@ -2446,6 +2473,7 @@ class KnowledgeService:
         extra: ItemFetched | None = None,
         title_given: str | None = None,
         allowed: list[str] | None = None,
+        late: bool = False,
     ) -> Settled:
         """The item's next version from its reading's document (`doc`): every file and every fetched item is read by
         documents-service, never here. `path` keys the document in its source (a file's name, or the system's id for
@@ -2539,8 +2567,9 @@ class KnowledgeService:
         waiting = "reading" if existing is not None and existing.status == "reading" else None
         try:
             await self.store.index_version(
-                who.tenant_id, item, version_row, chunks, new=existing is None, change=change, only_if=waiting
-            )
+                who.tenant_id, item, version_row, chunks, new=existing is None, change=change, only_if=waiting,
+                late=late and waiting is not None,
+            )  # fmt: skip
         except ItemSettled:
             assert existing is not None
             return settled_row(existing, {}, unchanged=True)
@@ -4096,7 +4125,8 @@ def _run(r: RunRow) -> RunView:
 
 def health_of(s: SourceRow) -> SourceHealth:
     """A source's health in one place: never synced, healthy, failing (since when, for how many days) or waiting for
-    its connection to be signed in again."""
+    its connection to be signed in again, and degraded while any of its documents failed to index (the rule the base
+    list applies to a base)."""
     cfg = dict(s.config or {})
     since: datetime | None = s.failing_since
     good: datetime | None = s.last_good_sync_at
@@ -4110,6 +4140,7 @@ def health_of(s: SourceRow) -> SourceHealth:
             "daysFailing": (datetime.now(UTC) - since).days if since else 0,
             "failedRuns": int(s.failures_in_row or 0),
             "tombstoned": len(json_object(cfg.get("tombstones"))),
+            "degraded": (s.item_counts or {}).get("failed", 0) > 0,
         }
     )
 
