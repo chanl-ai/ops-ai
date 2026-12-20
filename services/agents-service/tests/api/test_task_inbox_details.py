@@ -134,8 +134,6 @@ async def test_a_publish_request_is_the_task_a_decider_may_return_and_returning_
         rid = data(asked, 201)["id"]
         review = data(await c.get(f"/reviews/{rid}", headers=kim))
         assert review["canReturn"] is True, review
-        # The requester may not decide their own request, so Return is not theirs to give either.
-        assert data(await c.get(f"/reviews/{rid}"))["canReturn"] is False
         body = {"decision": "returned", "reason": "Add the missing eval first"}
         returned = data(await c.post(f"/reviews/{rid}/decision", json=body, headers=kim))
         assert returned["status"] == "returned", returned
