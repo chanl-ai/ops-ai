@@ -7,7 +7,8 @@
 # written to <git common dir>/lanes.tsv (time, branch, path), which `git worktree list` cannot tell apart from a review or
 # throwaway tree.
 #   lane.sh <lane> <branch>  create the lane's tree on a new branch, or switch the existing tree to the branch
-#   lane.sh --card <id> <lane> <branch>  the same, and link the branch to its card; --set-card <branch> <id> links an existing branch
+#   lane.sh --card <id> <lane> <branch>  the same, and link the branch to its card; --set-card <branch> <id> links an existing
+#                           local branch. Both write the link in the clone that holds this script; --card refuses from another repo
 #   lane.sh venv <lane>     give an existing lane its own .venv: a lane made before this has a link to the main checkout's,
 #                           and a `uv sync` or `uv run` in it re-points every editable install of that shared .venv at the lane
 #   lane.sh --link <dir>    link the main checkout's .venv into a worktree that has none and is not a lane (verify-staged.sh
@@ -549,13 +550,23 @@ case "${1:-}" in
   --set-card)
     branch=${2:?usage: lane.sh --set-card <branch> <card id>}; card=${3:?usage: lane.sh --set-card <branch> <card id>}
     own=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-    git -C "$own" show-ref -q --verify "refs/heads/$branch" || { echo "lane: no branch $branch in $(main_checkout "$own"); nothing linked" >&2; exit 2; }
+    git -C "$own" show-ref -q --verify "refs/heads/$branch" || {
+      echo "lane: no local branch $branch in $(main_checkout "$own"); nothing linked. The push gate reads the link under the local branch name, so link that name (git branch --show-current in the tree that pushes)" >&2
+      exit 2
+    }
     git -C "$own" config "branch.$branch.card" "$card"
     ;;
+  # A new lane is made from the caller's folder, so from another repo it would land there while the link goes to this
+  # script's clone: refused before anything is made.
   --card)
     card=${2:?usage: lane.sh --card <card id> <lane> <branch>}
+    own=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+    if [ "$(git -C "$own" rev-parse --path-format=absolute --git-common-dir)" != "$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" ]; then
+      echo "lane: --card runs from the clone that holds this script ($(main_checkout "$own")); this folder is another repo, so nothing was made" >&2
+      exit 2
+    fi
     create "${3:?usage: lane.sh --card <card id> <lane> <branch>}" "${4:?usage: lane.sh --card <card id> <lane> <branch>}"
-    git -C "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" config "branch.$4.card" "$card"
+    git -C "$own" config "branch.$4.card" "$card"
     ;;
   venv) venv_cmd "${2:-}" ;;
   "" | -*) echo "usage: lane.sh [--card <id>] <lane> <branch> | venv <lane> | --set-card <branch> <id> | --link <worktree> | --self-test"; exit 2 ;;
