@@ -262,11 +262,11 @@ async def test_a_workflows_batches_count_a_check_file_that_never_ran_and_a_waiti
     assert unknown.status_code == 404, unknown.text
 
 
-async def test_retry_asks_workflows_decide_and_says_how_many_files_it_cannot_run_again(stack: Stack) -> None:  # noqa: F811
-    """A builder whose role an admin took workflows.decide off still edits the workflow but does not start its runs
-    again; a check's file that never ran (removed, too large) has no run to start again, so a retry leaves it and
-    counts it."""
-    no_decide = person("dee", "team_ops", "builder", unticked=(("workflows", "decide"),))
+async def test_retry_asks_workflows_edit_and_says_how_many_files_it_cannot_run_again(stack: Stack) -> None:  # noqa: F811
+    """A reviewer holds workflows.decide but not workflows.run, so a retry, which starts runs and their writes, is
+    refused to them as editing the workflow is; a check's file that never ran (removed, too large) has no run to start
+    again, so a retry leaves it and counts it."""
+    reviewer = person("rhea", "team_ops", "approver")
     from ops_agents.store.check_batches import CheckBatch, CheckRow, write_check  # noqa: PLC0415
 
     c, _ = stack
@@ -281,10 +281,10 @@ async def test_retry_asks_workflows_decide_and_says_how_many_files_it_cannot_run
                   CheckRow("f3:1", {"claim_ref": "c.zip"}, "failed", "too_large", "Larger than 25 MB")],
         )  # fmt: skip
     assert check is not None
-    as_builder = (await c.get(f"/v1/batches/{check.id}", headers=no_decide)).json()["data"]
+    as_reviewer = (await c.get(f"/v1/batches/{check.id}", headers=reviewer)).json()["data"]
     as_admin = (await c.get(f"/v1/batches/{check.id}", headers=ADMIN)).json()["data"]
-    assert (as_builder["mayRetry"], as_admin["mayRetry"]) == (False, True)
-    refused = await c.post(f"/v1/batches/{check.id}/retry", headers=no_decide)
+    assert (as_reviewer["mayRetry"], as_admin["mayRetry"]) == (False, True)
+    refused = await c.post(f"/v1/batches/{check.id}/retry", headers=reviewer)
     assert refused.status_code == 403, refused.text
     retried = await c.post(f"/v1/batches/{check.id}/retry", headers=ADMIN)
     assert retried.status_code == 202, retried.text

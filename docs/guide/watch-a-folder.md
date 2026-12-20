@@ -75,9 +75,9 @@ column per field the runs returned, in the order first seen. A list stays one ce
 `=`, `+`, `-` or `@` is written as text, so a spreadsheet does not run it as a formula.
 
 **Retry failed files** starts again each file whose run failed. A file that never ran (too large, removed) has no run
-to start again; the reply says how many were left. Retry shows only to people who may decide on workflows: Admin,
-Builder and Reviewer by default. To let a clerk retry, give them a role that may decide on workflows
-([Teams and access](teams-and-access.md)).
+to start again; the reply says how many were left. Retry shows only to people who may edit workflows: Admin and
+Builder by default. A retry starts runs and their writes, so a Reviewer, who decides on runs but does not start them,
+does not see it ([Teams and access](teams-and-access.md)).
 
 **Use from a script** shows the batch's address and `opsai batches get <batch> --json`. `opsai batches retry <batch>`
 and `opsai batches csv <batch> --out results.csv` do the rest.

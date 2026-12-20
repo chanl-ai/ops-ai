@@ -63,7 +63,7 @@ export interface BatchView {
   retryable: number;
   /** Failed rows a retry cannot change: a check's file that never ran. */
   notRetryable: number;
-  /** Whether this person may retry: workflows.decide in the batch's team. */
+  /** Whether this person may retry: workflows.edit in the batch's team. */
   mayRetry: boolean;
   /** Set when the batch stopped starting rows, e.g. the team's model budget ran out. */
   stopped: { reason: string; at: string } | null;

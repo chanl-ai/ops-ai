@@ -13,7 +13,7 @@ export interface BatchesApi {
   get(batchId: string): Promise<BatchView>;
   /** A workflow's batches, newest first; 404 for a workflow the team does not hold. */
   list(workflowId: string, params: ListParams): Promise<ListResult<BatchLine>>;
-  /** A new attempt for each failed run only (workflows.decide); `notRetryable` counts the files that never ran. */
+  /** A new attempt for each failed run only (workflows.edit); `notRetryable` counts the files that never ran. */
   retryFailed(batchId: string): Promise<{ retried: number; notRetryable: number }>;
   /** Every row as a CSV, fetched with the person's identity and handed back as a link the page can download. */
   resultsCsv(batchId: string): Promise<{ url: string; name: string }>;
