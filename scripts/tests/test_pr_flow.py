@@ -1044,16 +1044,21 @@ def run_queue_failure(
     token: str | None,
     branch: str = QUEUE_RUN_BRANCH,
     refuse_merge: bool = False,
+    app_set: str | None = None,
 ) -> tuple[GhProcesses, int]:
     """cmd_queue_failure as the workflow runs it: the workflow's token in GH_TOKEN and the QUEUE_TOKEN secret beside it
-    (None: no such secret; "": what Actions gives a step for an unset one). Returns the processes it started and the
+    (None: no such secret; "": what Actions gives a step for an unset one). `app_set` is QUEUE_APP_SET, the workflow's
+    "true" when both App secrets are stored (None: not passed at all). Returns the processes it started and the
     exit status (a `gh` that failed ends the run with a message, which counts as 1)."""
     monkeypatch.setenv("GH_TOKEN", WORKFLOW_TOKEN)
     monkeypatch.delenv("GITHUB_TOKEN", raising=False)
     monkeypatch.delenv("QUEUE_TOKEN", raising=False)
+    monkeypatch.delenv("QUEUE_APP_SET", raising=False)
     monkeypatch.setenv("GITHUB_REPOSITORY", "o/r")
     if token is not None:
         monkeypatch.setenv("QUEUE_TOKEN", token)
+    if app_set is not None:
+        monkeypatch.setenv("QUEUE_APP_SET", app_set)
     processes = GhProcesses(github, refuse_merge)
     monkeypatch.setattr(subprocess, "run", processes)
     try:
@@ -1082,6 +1087,22 @@ def test_a_first_red_without_a_queue_token_hands_the_pull_request_to_a_person_an
     assert "queue-put-back" not in said[0], said
     assert processes.labelled_queue_failed(), processes.calls
     assert rc == 0
+
+
+@pytest.mark.parametrize("secret", [None, ""], ids=["no token output", "empty token output"])
+def test_a_first_red_after_the_app_made_no_token_hands_off_and_fails_the_run(
+    monkeypatch: pytest.MonkeyPatch, secret: str | None
+) -> None:
+    """The mint step may fail without failing the job, so a wrong App key, a wrong id or a removed installation reaches
+    the script as no token. With both App secrets stored (QUEUE_APP_SET "true") that is a broken credential, unlike a
+    repository with none: the pull request still gets the hand-off, and the run goes red so the App's owner sees it."""
+    processes, rc = run_queue_failure(monkeypatch, QueueGitHub(comments=[]), token=secret, app_set="true")
+    assert not processes.with_head("pr", "merge"), "a merge call without a queue token enqueues with the workflow token"
+    said = processes.comments_on_12()
+    assert len(said) == 1 and "make requeue PR=12" in said[0] and "https://run/77" in said[0], said
+    assert "queue-put-back" not in said[0], said
+    assert processes.labelled_queue_failed(), processes.calls
+    assert rc != 0, "a wrong App key gives a green run"
 
 
 @pytest.mark.parametrize(
