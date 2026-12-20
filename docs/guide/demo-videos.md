@@ -1,10 +1,10 @@
 # Record demo videos
 
 Status: current. The six videos of the example story were seeded, rehearsed and recorded end to end on a local stack
-with `SF=real`. `SF=fake` (the fake Salesforce) has not been run.
+against a real Salesforce sign-in. The fake Salesforce has not been run.
 
 A demo video of the console is a story file that says what each video shows, a team to film on, and an agent that has
-already answered the questions the video asks. `scripts/videos` turns the story into mp4 files: it seeds the team,
+already answered the questions the video asks. The video scripts turn the story into mp4 files: it seeds the team,
 builds the agent through the API and chats with it on a real model to prove it answers well, records the console in a
 headless browser, scans the result for anything a viewer should not see, and deletes what the take created. The
 example is [Build a wealth advisor agent](wealth-advisor-agent.md).

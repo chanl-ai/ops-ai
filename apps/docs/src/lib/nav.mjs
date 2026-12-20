@@ -247,6 +247,7 @@ export const SITE = [
           { page: 'contributing/building-a-change.md', title: 'Building a change', icon: 'hammer' },
           { page: 'contributing/figure-guide.md', title: 'Figure guide', icon: 'shapes' },
           { page: 'contributing/figures.md', title: 'Figures', icon: 'gallery-horizontal' },
+          { page: 'guide/demo-videos.md', title: 'Record demo videos', icon: 'gallery-horizontal' },
           { page: 'contributing/building-a-change.md', title: 'Building a change', icon: 'git-pull-request' },
           { page: 'README.md', title: 'All documents', icon: 'list' },
         ],
