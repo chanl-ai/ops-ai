@@ -28,6 +28,12 @@ before and as after (the stack's OPS_KB_TABLE_ROWS_DEFAULT), then compare the tw
                                                   exits 1 when a row misses on a stack that splits rows
     proof.py --compare BEFORE.json AFTER.json     exits 1 when the after run finds fewer table rows, 2 when the runs
                                                   cannot be compared (other embedder, no table row found by either)
+    make kb-proof ARGS='--rebuild'                the time to turn table rows on for a base that exists: the 48
+                                                  documents go in with rows off, the source's steps are saved with
+                                                  rows, every rebuild run is waited for, and the runs' seconds and the
+                                                  pieces the base holds then are printed. Real embedder, a few cents;
+                                                  exits 2 on a scripted one or a stack whose default already builds
+                                                  rows, 1 when no run started, a run failed or none rebuilt a document
 
 Write-up: docs/services/kb-service/experiments/sample-base.md."""
 
@@ -722,6 +728,90 @@ def _twins(a: argparse.Namespace, mode: str, stack: Stack) -> int:
     return 1 if misses and on else 0
 
 
+POLL_S = 3
+
+
+def _pieces(ops: Any, kb_id: str) -> int:
+    """The pieces the base's documents hold, as the documents list reports them."""
+    return sum(int(r["chunkCount"]) for r in every_page(partial(ops.raw.kb.knowledge_bases_list_documents, kb_id)))
+
+
+def _wait_rebuilt(ops: Any, source_id: str, since: str) -> list[dict[str, Any]]:
+    """Every rebuild run the save started (the first began at `since`), once the last has ended. A save made while a run
+    is going starts another as that one ends, so a look with nothing running is not the end: the same count of runs
+    must show on the look after. The source's first sync (trigger `manual`) and any run before the save are left out."""
+    deadline = time.monotonic() + WAIT_S
+    settled = -1
+    while True:
+        listed = every_page(partial(ops.raw.kb.sources_list_runs, source_id))
+        runs = [r for r in listed if r["trigger"] == "settings" and r["startedAt"] >= since]
+        running = any(r["status"] == "running" for r in runs)
+        if not running and len(runs) == settled:
+            return runs
+        settled = -1 if running else len(runs)
+        if time.monotonic() > deadline:
+            raise table_eval.Refused(f"the rebuild was still running after {WAIT_S} seconds", 1)
+        time.sleep(POLL_S)
+
+
+def _rebuild(a: argparse.Namespace, stack: Stack) -> int:
+    """How long turning table rows on takes for a base that already exists: the documents go into a new base on a stack
+    that builds them with rows off, the source's steps are saved with `table_rows` among them, and every rebuild run the
+    save starts is waited for. The seconds are the runs' own `durationSec` summed (not the clock, not the first sync);
+    the pieces are what the base's documents hold after the last run. Exit 0 when measured, 2 on a scripted embedder or
+    a stack that already builds rows, 1 when no run started, a run failed or none rebuilt a document."""
+    files = sorted(Path(a.base).iterdir())
+    spent_before = _spent(stack.urls["models"], stack.reader())
+    with stack.signed_in() as ops:
+        base_name = f"Sample base rebuild {time.strftime('%Y-%m-%d %H:%M:%S')}"
+        kb_id = str(ops.knowledge.add_base(base_name, owner=stack.session["email"])["id"])
+    try:
+        with stack.signed_in() as ops:
+            ids = _upload(ops, files)
+            source_id = ""
+            for start in range(0, len(ids), ADD_LIMIT):  # the route takes at most 50 files at a time
+                added = ops.raw.kb.knowledge_bases_add_documents(kb_id, {"fileIds": ids[start : start + ADD_LIMIT]})
+                source_id = source_id or str(added["sourceId"])
+        with stack.signed_in() as ops:
+            _wait_indexed(ops, kb_id, len(files))
+            detail = ops.raw.kb.knowledge_bases_get(kb_id)
+            models = [_embedder(detail)]
+            before = _pieces(ops, kb_id)
+        if refusal(models):
+            raise table_eval.Refused(
+                f"no time recorded: the embedding model on this stack is {models[0]['modelId']}, scripted or missing; "
+                "a rebuild's time needs the real embedder"
+            )
+        steps: list[str] = detail["attached"][0]["source"]["ingest"]["strategies"]
+        if "table_rows" in steps:
+            raise table_eval.Refused(
+                f"this stack already builds a base with table rows (the steps are {', '.join(steps)}); the rebuild "
+                "starts from rows off: set OPS_KB_TABLE_ROWS_DEFAULT false on the stack, restart kb-service, run again"
+            )
+        with stack.signed_in() as ops:
+            saved = ops.raw.kb.sources_update(source_id, {"ingest": {"strategies": [*steps, "table_rows"]}})
+            rebuild = saved.get("rebuild")
+            if not rebuild:
+                print("FAILED: the save started no rebuild run, so there is nothing to time")
+                return 1
+            runs = _wait_rebuilt(ops, source_id, str(rebuild["startedAt"]))
+            after = _pieces(ops, kb_id)
+        bad = [r for r in runs if r["status"] != "success" or r["counts"].get("failed")]
+        rebuilt = sum(int(r["counts"].get("rebuilt", 0)) for r in runs)
+        if bad or not rebuilt:
+            why = f"a run ended {bad[0]['status']}" if bad else "no run rebuilt a document"
+            print(f"FAILED: {why} ({len(runs)} runs, {rebuilt} documents rebuilt); no time recorded")
+            return 1
+    finally:
+        _drop(stack.signed_in, kb_id)
+    seconds = sum(float(r["durationSec"]) for r in runs)
+    cents = (_spent(stack.urls["models"], stack.reader()) - spent_before) * 100
+    print(f"rebuild: {len(runs)} runs, {rebuilt} documents rebuilt in {seconds:.1f} seconds (the runs' own time)")
+    print(f"pieces: the base held {before} before the rows and holds {after} after, {len(files)} documents")
+    print(f"embedder {models[0]['modelId']}; the models cost {cents:.1f} cents in all")
+    return 0
+
+
 def _parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser()
     ap.add_argument("base", nargs="?", default=str(ROOT / ".run" / "sample-base"))
@@ -739,6 +829,9 @@ def _parser() -> argparse.ArgumentParser:
     ap.add_argument("--retrieval", action="store_true", help="with --tables or --twins: the search route, no answer")
     ap.add_argument("--answers", action="store_true", help="with --tables: ask once and count the model calls")
     ap.add_argument("--twins", action="store_true", help="Swiss franc 1 to 4: the first passage must be the asked row")
+    ap.add_argument(
+        "--rebuild", action="store_true", help="time turning table rows on for a base that exists: runs and pieces"
+    )
     ap.add_argument("--max-calls", type=int, default=table_eval.DEFAULT_MAX_CALLS, help="refuse a run over this many")
     ap.add_argument(
         "--label", choices=("before", "after"), help="the side of OPS_KB_TABLE_ROWS_DEFAULT the stack is on"
@@ -757,6 +850,10 @@ def main(argv: list[str]) -> int:
         return 1 if problems else 0
     asked = question_set("tables" if a.tables else "full")
     try:
+        if a.rebuild:
+            if a.tables or a.twins or a.retrieval or a.answers:
+                raise table_eval.Refused("--rebuild stands alone: it asks no question")
+            return _rebuild(a, _stack(a))
         mode = _mode(a, asked)
         stack = _stack(a)
         return _twins(a, mode, stack) if a.twins else _table_run(a, mode, asked, stack)
