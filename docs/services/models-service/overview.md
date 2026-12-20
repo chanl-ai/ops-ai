@@ -140,8 +140,8 @@ is `PROVIDER_FAILURES` and `answered()` in `src/ops_models/providers.py`, the on
 
 | The provider | Status | Code |
 |---|---|---|
-| Could not be reached (connection refused, DNS, TLS) | 502 | `provider_unreachable` |
-| Did not answer in time | 504 | `provider_timeout` |
+| Could not be reached (connection refused, DNS, TLS, or no connection within `OPS_MODELS_PROVIDER_CONNECT_S`, default 5 seconds) | 502 | `provider_unreachable` |
+| Did not answer in time, once connected | 504 | `provider_timeout` |
 | Refused the account's key (401 or 403) | 502 | `provider_auth_failed` |
 | Limited calls on the key (429) | 429, with the provider's `Retry-After` | `provider_rate_limited` |
 | Does not have the model: a 404, or a 400 or 404 whose error code is `model_not_found` (OpenAI's word for a model it does not offer or the key cannot use; Azure answers an unknown deployment with a 404). The message says the provider has no such model or the key cannot use it, and sends an admin to the connection and its key. A caller does not retry it: the model is missing the next time too | 502 | `model_not_found` |
@@ -159,8 +159,11 @@ An `openai-compatible` connection's whole chat, stream and embedding calls go th
 of ours retries. A stream is retried only until its first chunk; a failure after it ends the stream as before, never
 sent again, since the caller already has part of the answer. Each call builds a LiteLLM router holding the one deployment the alias serves, discarded after the call, and sends it on an
 OpenAI client built on the app's own HTTP client with the account's key, so LiteLLM reads no key from the
-environment. A failure is sent again up to `OPS_MODELS_LITELLM_RETRIES` times (default 2), and one attempt waits `OPS_MODELS_PROVIDER_WAIT_S` seconds (default 60) to connect and between the parts of its
-answer, so a stream that keeps sending runs past it:
+environment. A failure is sent again up to `OPS_MODELS_LITELLM_RETRIES` times (default 2). One attempt waits
+`OPS_MODELS_PROVIDER_CONNECT_S` seconds (default 5) for the provider to take the connection, and `OPS_MODELS_PROVIDER_WAIT_S`
+seconds (default 60) between the parts of its answer, so a stream that keeps sending runs past it. The connect wait is
+the same on the client Azure OpenAI and Bedrock use. Every models caller therefore reads a connect slower than 5 seconds
+as `provider_unreachable`, where it read `provider_timeout` after 60:
 
 | The provider | Retried |
 |---|---|
@@ -176,6 +179,16 @@ provider reported, not known: a gateway in front of a provider can answer 502 af
 A call has `OPS_MODELS_CALL_DEADLINE_S` seconds (default 240, refused at start unless below
 `OPS_MODELS_RESERVATION_SECONDS`) until its answer starts, retries and waits included. A `Retry-After` or backoff longer
 than the time left is not waited: the call ends with that attempt's code, a 429 with the provider's `Retry-After`.
+
+A caller that stops waiting sooner says so in the `X-Call-Deadline-S` header, the seconds it has left. The header only
+shortens a call: backoff does not wait past it and an attempt waits for its connection no longer than it, so a provider
+that never connects is answered `provider_unreachable` inside the caller's wait. A retry starts only when at least
+`OPS_MODELS_RETRY_FLOOR_S` seconds (default 1) of the caller's time remain after the backoff, and its connect is cut to
+what remains; with less, the call ends with the failed attempt's own code. A value above `OPS_MODELS_CALL_DEADLINE_S`,
+zero, negative, not finite or not a number is ignored and logged as `models.call_deadline_ignored`. An attempt the
+provider already has is never cut off by it (it may be billed, and its row and replay answer are still written), and a
+stream is bounded by it only until its first chunk. `ModelCalls` and `IngestModel` send it from the `deadline` a call
+names, less `OPS_MODELS_DEADLINE_MARGIN_S` (default 0.5) for the answer to travel back; a call with no deadline sends none.
 
 When the retries run out the caller gets the code in the table above, and a 429 carries the provider's last
 `Retry-After` (90 stays 90). Each attempt that failed and was retried writes a call-log row of outcome `retried`, its
