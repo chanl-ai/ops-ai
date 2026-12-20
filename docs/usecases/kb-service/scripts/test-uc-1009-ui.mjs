@@ -33,18 +33,24 @@ const PAGES = [
   ['hardship-plans', 'Hardship plans', '## Hardship plans\n\nA borrower who lost income can ask the servicing desk for a three month repayment plan.'],
 ];
 const tag = (name) => (T.prefix ? `${T.prefix}-${name}` : name);
+// The edition is in each page's text: Files keeps one copy of the same bytes per team, so pages identical to another run's
+// would share its file instead of being this run's own to delete.
+const EDITION = T.prefix || Math.random().toString(36).slice(2, 8);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const armed = (p) => (p.catch(() => undefined), p);
 
 const call = async (method, path, body) => {
   const res = await fetch(`${kb}${path}`, { method, headers: await T.headers(), ...(body ? { body: JSON.stringify(body) } : {}) });
   return { status: res.status, data: (await res.json().catch(() => ({}))).data };
 };
 
-/** Whether the base's top passage for the late fee question is the late fee page at a version and says what FHA pays. */
+/**
+ * Whether any passage the late fee question returns is the late fee page at a version and says what FHA pays. Any passage
+ * counts, not the first: once the table is a piece for each row, which row ranks first is the search's business.
+ */
 async function cited(baseId, itemId) {
-  const top = (await call('POST', '/v1/knowledge-bases/search', { kbIds: [baseId], question: QUESTION })).data?.passages?.[0] ?? {};
-  const text = top.text ?? '';
-  return top.itemId === itemId && Boolean(top.version) && text.includes('FHA') && text.includes('4 percent');
+  const found = (await call('POST', '/v1/knowledge-bases/search', { kbIds: [baseId], question: QUESTION })).data?.passages ?? [];
+  return found.some((p) => p.itemId === itemId && Boolean(p.version) && (p.text ?? '').includes('FHA') && (p.text ?? '').includes('4 percent'));
 }
 
 async function step(name, body) {
@@ -56,7 +62,7 @@ async function step(name, body) {
   }
 }
 
-const made = { base: undefined, source: undefined, run: undefined };
+const made = { base: undefined, source: undefined, run: undefined, files: [] };
 
 /** Waits for the source's run to end; a run still going after a minute is cancelled, since a rebuilding source cannot be deleted. */
 async function settle() {
@@ -80,9 +86,14 @@ async function body(consoleUrl) {
     // Taken out while the source is empty, so no run starts and the pages below are built without table rows.
     await call('PATCH', `/v1/sources/${src.id}`, { ingest: { strategies: src.ingest.strategies.filter((s) => s !== 'table_rows') } });
     const items = {};
-    for (const [name, title, text] of PAGES) items[name] = (await call('POST', `/v1/sources/${src.id}/items`, { name: tag(name), title, text })).data.item;
+    for (const [name, title, text] of PAGES) items[name] = (await call('POST', `/v1/sources/${src.id}/items`, { name: tag(name), title, text: `${text}\n\nEdition ${EDITION}.` })).data.item;
     for (const item of Object.values(items)) {
-      for (let n = 0; n < 120 && (await call('GET', `/v1/items/${item.id}`)).data?.status !== 'indexed'; n++) await sleep(1000);
+      let got = (await call('GET', `/v1/items/${item.id}`)).data;
+      for (let n = 0; n < 120 && got?.status !== 'indexed'; n++) {
+        await sleep(1000);
+        got = (await call('GET', `/v1/items/${item.id}`)).data;
+      }
+      if (got?.fileId) made.files.push(got.fileId);
     }
     const fees = items['late-fees'];
     mkdirSync(SHOTS, { recursive: true });
@@ -110,7 +121,8 @@ async function body(consoleUrl) {
       await rows.waitFor({ timeout: 120_000 });
       const wasOff = (await rows.getAttribute('aria-checked')) === 'false';
       await rows.click();
-      const saving = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().endsWith(`/v1/sources/${src.id}`), { timeout: 60_000 });
+      // Armed before the click: a click that fails leaves this to time out unseen, never to end the script from outside the step.
+      const saving = armed(page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().endsWith(`/v1/sources/${src.id}`), { timeout: 60_000 }));
       await page.getByTestId('save-source-settings').click();
       const saved = await saving;
       const run = (await saved.json()).data?.rebuild ?? {};
@@ -157,8 +169,12 @@ async function body(consoleUrl) {
   } finally {
     await browser.close();
     await settle();
-    if (made.source) await call('DELETE', `/v1/sources/${made.source}`);
-    if (made.base) await call('DELETE', `/v1/knowledge-bases/${made.base}`);
+    // The source and the base go first: a file Files still holds for a source cannot be deleted. Then the pages' files.
+    const gone = [];
+    if (made.source) gone.push((await call('DELETE', `/v1/sources/${made.source}`)).status);
+    if (made.base) gone.push((await call('DELETE', `/v1/knowledge-bases/${made.base}`)).status);
+    for (const id of made.files) gone.push((await fetch(`${T.files}/v1/files/${id}`, { method: 'DELETE', headers: await T.headers() })).status);
+    check('10b the source, the base and the files of its pages are deleted, none left in use', gone.length === 2 + PAGES.length && gone.every((s) => s === 204 || s === 404), { gone });
   }
 }
 

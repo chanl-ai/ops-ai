@@ -32,12 +32,15 @@ PAGES = [
 
 
 def cited(k: Any, base_id: str, item_id: str) -> dict[str, Any]:
-    """The top passage of the late fee question when it is the late fee page at a version and says what FHA pays; else {}."""
+    """A passage the late fee question returns that is the late fee page at a version and says what FHA pays; else {}.
+    Any returned passage counts, not the first: once the table is a piece for each row the FHA row sits beside the VA
+    and Conventional rows, and which of them ranks first is the search's business, not this check's."""
     found = data(k.post("/v1/knowledge-bases/search", json={"kbIds": [base_id], "question": QUESTION})) or {}
-    top = (found.get("passages") or [{}])[0]
-    text = top.get("text", "")
-    ok = top.get("itemId") == item_id and bool(top.get("version")) and "FHA" in text and "4 percent" in text
-    return top if ok else {}
+    for passage in found.get("passages") or []:
+        text = passage.get("text", "")
+        if passage.get("itemId") == item_id and passage.get("version") and "FHA" in text and "4 percent" in text:
+            return passage
+    return {}
 
 
 def main() -> None:
@@ -64,11 +67,10 @@ def main() -> None:
             before_rows = data(k.patch(f"/v1/sources/{src['id']}", json={"ingest": {"strategies": steps}})) or {}
             items: dict[str, dict[str, Any]] = {}
             for name, title, text in PAGES:
-                item = data(
-                    k.post(
-                        f"/v1/sources/{src['id']}/items", json={"name": run.name(name), "title": title, "text": text}
-                    )
-                )["item"]
+                # The run's prefix is in the text too: Files keeps one copy of the same bytes per team, so pages
+                # identical to another run's would share its file instead of being this run's own to delete.
+                page = {"name": run.name(name), "title": title, "text": f"{text}\n\nEdition {run.prefix}."}
+                item = data(k.post(f"/v1/sources/{src['id']}/items", json=page))["item"]
                 items[name] = item
 
             def indexed(item_id: str) -> dict[str, Any] | None:
