@@ -1372,12 +1372,28 @@ def _base_withholds(state: _TurnState, block: int, asked: bool) -> str | None:
     only an answer with none of these is withheld. Then, when it comes from knowledge (the block, calls that each
     brought passages, or knowledge asked for and nothing found), the first searched base (kb_ids order) whose answer
     settings withhold an uncited answer has its message said instead. Runs after the end check, so a correction that
-    adds citations keeps the answer, and whether or not the agent turns the end check on."""
+    adds citations keeps the answer, and whether or not the agent turns the end check on.
+    A turn whose only system calls were knowledge searches and none brought a passage (each failed or found nothing)
+    is knowledge asked for and nothing found; when one failed and no base withholds, the plain unavailable line is
+    said, since an uncited answer there could pass as coming from the base."""
     rule = next((a for a in state.kb_answers.values() if a.withholds and a.no_answer_message), None)
     message = rule.withheld(state.text) if rule is not None else None
-    if message is None or state.req.attached:
+    if state.req.attached:
         return None
     systems = _system_calls(state)
+    searched_empty = (
+        bool(systems)
+        and all(r.tool == SEARCH_KNOWLEDGE for r in systems)
+        and not any(r.tool_call_id in state.passage_calls for r in systems)
+    )
+    if searched_empty:
+        if message is not None:
+            return message
+        failed = any(r.status == "error" for r in systems)
+        uncited = not cited_numbers(state.text) and not only_asks(state.text)
+        return KNOWLEDGE_UNAVAILABLE if failed and uncited else None
+    if message is None:
+        return None
     from_knowledge = all(r.tool_call_id in state.passage_calls for r in systems) if systems else block > 0 or asked
     return message if from_knowledge else None
 
