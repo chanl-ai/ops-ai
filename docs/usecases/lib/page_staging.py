@@ -184,6 +184,9 @@ def main() -> None:
         raise SystemExit(f"FAIL refused by the deployed-host guard: {reason or 'OPS_ENV is not staging'}")
     h._GUARDED = True  # pyright: ignore[reportPrivateUsage]  # this process is the guard's subject, not a test script
     names = [n for n in ns.profiles.split(",") if n]
+    # A profile outside roles team 1 (the security role) is refused with the harness's own sentence, not as an unknown role.
+    for n in names:
+        h._staging_team_one(1, n)  # pyright: ignore[reportPrivateUsage]
     bad = [n for n in names if n not in ROLES]
     if bad:
         raise SystemExit(f"FAIL no staging account for the profile {', '.join(bad)} (roles: {', '.join(sorted(ROLES))})")
