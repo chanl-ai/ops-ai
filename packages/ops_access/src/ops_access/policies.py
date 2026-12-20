@@ -380,10 +380,11 @@ POLICIES: tuple[Policy, ...] = (
     Policy(
         "aiStepsMaskPersonalData",
         # Masks by default, as an agent's redactPii does; a team turns it off with false. It
-        # covers what people see of a document type's examples too; the key stays, a generic name comes later.
+        # covers what people see of document type examples and document reads too; services and API keys read
+        # real values. The key stays; a generic name comes later.
         {},
-        "People see SSNs, card and account numbers, emails and phones masked in AI steps' output and in document type "
-        "examples. A team may turn it off.",
+        "People see SSNs, card and account numbers, emails and phones masked in AI steps' output, document type "
+        "examples and document reads, and page Markdown is withheld. A team may turn it off.",
         changed_by=("workflows", "manage"),
         per_team=True,
         live=True,
