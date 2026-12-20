@@ -780,3 +780,4 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/agents-service/a-document-read-lists-every-field.md` | uc-1006: A document read lists every field in its order with a mark for how it was read, and shows lists and groups in place |
 | `usecases/platform-service/record-what-each-kind-of-api.md` | uc-1007: Record what each kind of API key reaches |
 | `usecases/kb-service/a-source-whose-document-failed-to.md` | uc-1008: A source whose document failed to read says Degraded with the count |
+| `usecases/agents-service/a-changed-file-in-a-watched.md` | uc-1010: A changed file in a watched folder starts a workflow run |

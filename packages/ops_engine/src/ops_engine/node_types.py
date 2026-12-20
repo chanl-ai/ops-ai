@@ -387,6 +387,8 @@ _MATCH_RULE_FORM = _form(
 )
 # A service event's name: dotted lower-case words, the subject first, e.g. tool_access.requested.
 EVENT_NAME = r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$"
+# The Files changed trigger: agents-service's collector (ops_agents.api.files_trigger) reads its watch's events.
+FILES_TRIGGER = "ops.trigger.files"
 # A Start workflow step's limits: how many children one step may start, and its default.
 MAX_ITEMS, DEFAULT_MAX_ITEMS = 500, 50
 _TIMEOUT = ("timeoutSeconds", _f("Time limit (seconds)", "number", "Per attempt; the type's default when empty"))
@@ -663,6 +665,56 @@ BASIC_TYPES: tuple[NodeType, ...] = (
             form_parameter="inputSchema",
         ),
         schedulable=True,
+    ),
+    NodeType(
+        id=FILES_TRIGGER,
+        version=1,
+        group="trigger",
+        label="Files changed",
+        summary="Starts the workflow for each new or changed file in a watched folder.",
+        how=(
+            "After each check of the folder, every new or changed file becomes one row of a batch, and each row starts "
+            "one run. A removed file, or one too large to bring in, is listed on the batch and starts nothing. With "
+            "Group by, files are split into one batch per group, and Ready when says when a group's batch starts."
+        ),
+        description=(
+            "Starts one run per new or changed file a watched folder's check found, as rows of a batch; the run's "
+            "input is the file's id, version, name and path, and its group."
+        ),
+        executor="trigger.payload",
+        effects="none",
+        outputs=(Port("payload"),),
+        parameters={
+            "type": "object",
+            "properties": {
+                "watch": {"type": "string", "description": "The id of a watched folder of the team"},
+                "groupBy": {
+                    "type": "string",
+                    # A formula Group by (=...) needs the expressions port in the collector; not built yet.
+                    "pattern": r"^[^=]",
+                    "x-problem": "must be a path pattern such as {batch}/*; a formula is not supported yet",
+                    "description": "A path pattern with named parts, such as {batch}/* or {year}/{client}/*",
+                },
+                "readyWhen": {
+                    "type": "object",
+                    "properties": {
+                        "kind": {"type": "string", "enum": ["each_check", "marker", "quiet"]},
+                        "pattern": {"type": "string"},
+                        "minutes": {"type": "integer", "minimum": 1, "maximum": 1440},
+                    },
+                    "description": "each_check, marker (a file such as _READY) or quiet (no change for minutes)",
+                },
+            },
+            "required": ["watch"],
+        },
+        ui=_form(
+            (
+                "watch",
+                _f("Watched folder", "text", "The id of a folder on Files > Watched folders", placeholder="wat_"),
+            ),
+            ("groupBy", _f("Group by", "text", "Empty: each check is one batch", placeholder="{batch}/*")),
+            ("readyWhen", _f("Ready when", "json", "Empty: a group starts at each check")),
+        ),
     ),
     NodeType(
         id="ops.data.combine",

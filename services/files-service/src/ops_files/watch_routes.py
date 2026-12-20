@@ -56,7 +56,8 @@ async def watch_manager(p: CurrentPrincipal) -> Who:
 
 Manager = Annotated[Who, Depends(watch_manager)]
 
-# The scope a service holds to ask a check: agents-service's Files changed trigger, on its schedule.
+# The scope a service holds to ask a check, for checks on a schedule (planned); the Files changed trigger only reads
+# the events a check wrote.
 CHECK_SCOPE = "files:check"
 
 

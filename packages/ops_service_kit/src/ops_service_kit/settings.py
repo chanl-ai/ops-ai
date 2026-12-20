@@ -685,7 +685,8 @@ class Settings(BaseSettings):
             # workflow save pins its document type versions there.
             # documents:delete: the system workflow on the file-deleted trigger purges what was derived from the file.
             # files:edit: a Save data on file step records what was read on the file.
-            # files:check: a Files changed trigger asks its watched folder's check on the workflow's schedule.
+            # files:view: the Files changed trigger reads its watched folder's events after each check.
+            # files:check: kept for checks on a schedule (planned); the trigger asks no check today.
             "agents": [
                 "files:view",
                 "files:create",

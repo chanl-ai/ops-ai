@@ -69,6 +69,7 @@ from .engine_host import (
 from .engine_resume import resume_link
 from .engine_runs import WorkflowStarts
 from .fencing import ToolsFence
+from .files_trigger import collect_forever as collect_files_forever
 from .mailbox_gateway import mailbox_client, mailbox_source
 from .platform_policies import PlatformPolicies
 from .review_sla import PlatformReviewSla
@@ -257,6 +258,12 @@ async def serve(settings: Settings, stop: asyncio.Event) -> None:
                 key="agents_relay",
                 store=heartbeats(db),
             )
+        if settings.files_url:
+            # The Files changed trigger: each live workflow's watched folder, read after its cursor every 5 s.
+            watches = FilesClient.from_settings(settings, service="agents", scopes=["files:view"])
+            stack.push_async_callback(watches.aclose)
+            collecting = asyncio.create_task(collect_files_forever(db, watches, stop))
+            stack.push_async_callback(lambda: asyncio.wait_for(collecting, None))
         listener = email_listener(settings, db, owner, stack)
         if listener is not None:
             listening = asyncio.create_task(keep_mail_listening(listener, stop, settings.email_poll_seconds))

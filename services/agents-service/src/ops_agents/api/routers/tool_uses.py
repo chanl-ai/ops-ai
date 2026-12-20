@@ -16,6 +16,7 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import JSONResponse
 
 from ops_access import can
+from ops_engine.node_types import FILES_TRIGGER
 from ops_identity import CurrentTenantCaller
 from ops_identity.fastapi import Tx
 from ops_service_kit import narrow
@@ -43,7 +44,6 @@ model_alias_router = APIRouter(prefix="/v1/model-alias-uses")
 review_approvals_router = APIRouter(prefix="/v1/review-approvals")
 # Which workflows start from each watched folder, for Files' list and Stop watching.
 watch_uses_router = APIRouter(prefix="/v1/watch-uses")
-FILES_TRIGGER = "ops.trigger.files"
 MAX_WATCHES = 100
 Rt: TypeAlias = Annotated[Runtime, Depends(runtime)]  # noqa: UP040 - FastAPI reads Annotated aliases
 MAX_TOOLS = 200

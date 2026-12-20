@@ -62,8 +62,19 @@ from **All files** if you want it gone.
 
 ## Open a check's batch
 
-Not built yet: a workflow starts from a watched folder once the Files changed trigger ships. What is built today is
-the batch's own page and the workflow's Batches tab, which spreadsheet batches already use.
+A workflow starts from a watched folder when its first step is **Files changed**. Set **Watched folder** to the
+folder's id (it starts with `wat_`; a picker is planned). Within a few seconds of each check, every new or changed
+file becomes one row of a batch and starts one run. The run's input is the file's id, version, name and path. A file
+removed at the source, or one too large to bring in, is listed on the batch and starts nothing. A rename starts
+nothing, as the file's content is the same version.
+
+**Group by** splits a check's files into one batch per group, named by it: `{batch}/*` makes one batch per subfolder,
+`{year}/{client}/*` one per year and client. A later check that finds more files of a group adds them to that group's
+batch. **Ready when** says when a group's batch starts: at each check (the default), when a marker file such as
+`_READY` is in the group (`{"kind": "marker", "pattern": "_READY"}`; the marker starts no run), or after no change
+for a number of minutes (`{"kind": "quiet", "minutes": 30}`). A group that is not ready yet is listed under
+**Waiting** on the Batches tab with how many files it holds. A Group by formula, and Ready when by a manifest's count
+or a formula, are not built yet.
 
 Open the workflow and choose **Batches**, between Canvas and Versions. Each line is one batch, newest first: a
 spreadsheet's rows, or the new and changed files of one check. It counts the files read, waiting for a person, failed
