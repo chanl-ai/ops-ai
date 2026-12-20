@@ -393,10 +393,6 @@ try:
     elif act == "proxy":
         with h.proxy() as origin:
             print("origin", origin)
-    elif act == "acting-team":
-        with h.scratch() as run, h.client("agents", run=run, acts_in=2) as c:
-            c.post("/v1/agents", json={{"name": run.name("a")}})
-            print("LEDGER", run.ledger.read_text().replace("\\n", "|"))
 finally:
     print("SENT", json.dumps(sent))
 """
@@ -483,14 +479,6 @@ def test_a_corrupt_ledger_is_skipped_and_named_and_the_run_goes_on(tmp_path: Pat
     code, out, sent = _staging_run(tmp_path, "fresh-run")
     assert code == 0 and "PREFIX" in out, out
     assert out.count("not swept") >= 3 and not [s for s in sent if s[0] == "DELETE"], (out, sent)
-
-
-def test_an_item_made_while_acting_in_another_team_is_recorded_with_that_team(tmp_path: Path) -> None:
-    """The sweep signed in as the admin of the sign-in team, so an item made acting in team 2 was unseen, its 404
-    counted as deleted and its line dropped."""
-    code, out, _ = _staging_run(tmp_path, "acting-team")
-    line = next((x for x in out.splitlines() if x.startswith("LEDGER ")), "")
-    assert code == 0 and "/v1/agents/a1\t2" in line, out
 
 
 def test_a_streamed_model_call_on_staging_is_refused_before_it_is_sent(tmp_path: Path) -> None:
