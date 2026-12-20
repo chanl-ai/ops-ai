@@ -215,6 +215,13 @@ async def test_giving_a_role_from_its_page_refuses_a_non_admin_an_unknown_group_
         f"/v1/roles/{strong['data']['id']}/holders", headers=th, json={"kind": "group", "id": group}
     )
     assert held.json()["error"]["code"] == "privileged_for_group", held.text
+    # Approve own requests is never given through a sign-in group either.
+    own = [{"area": "approvals", "action": "decide", "scope": "all"}]
+    selfish = (await platform.public.post("/v1/roles", headers=ah, json={"name": "Desk 6", "permissions": own})).json()
+    grouped = await platform.public.post(
+        f"/v1/roles/{selfish['data']['id']}/holders", headers=th, json={"kind": "group", "id": group}
+    )
+    assert grouped.json()["error"]["code"] == "privileged_for_group", grouped.text
 
 
 async def test_role_lists_never_show_another_persons_or_tenants_rows(platform: Platform) -> None:

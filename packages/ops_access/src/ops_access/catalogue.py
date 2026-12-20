@@ -290,6 +290,7 @@ PRIVILEGED = frozenset(
         *(("access", action) for action in ACTIONS if action != "view"),
         *OWNER_CELLS,
         *SECURITY_TEAM_ACTIONS,
+        SELF_APPROVAL,
     }
 )
 _ONLY_IN_SECURITY_TEAM = frozenset({("secrets_egress", "decide")})
