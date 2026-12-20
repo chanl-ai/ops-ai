@@ -1001,25 +1001,8 @@ def _staging_team_one(roles_team: int, role: str = "") -> None:
     team 1. Teams 2 and 3 and the security role belong to people outside the run; this refuses before any request."""
     if role == "security":
         raise SystemExit("FAIL deployed-host guard: the security role signs in to the Security team; run it locally")
-    if roles_team != 1 and not _CLEANUP["on"]:
+    if roles_team != 1:
         raise SystemExit(f"FAIL deployed-host guard: roles team {roles_team} is outside roles team 1; run it locally")
-
-
-# Set only inside cleanup_only(); a client made while it is on may send GET and DELETE alone (_Client.send).
-_CLEANUP = {"on": False}
-
-
-@contextmanager
-def cleanup_only() -> Generator[None]:
-    """The staging sweep's one opening in the roles-team-1 guard: inside it, teams 2 and 3 may sign in, read and delete
-    what a ui run left there, and nothing else. It does not nest, so an inner exit cannot reopen or close it early."""
-    if _CLEANUP["on"]:
-        raise SystemExit("FAIL deployed-host guard: cleanup_only is already open; it does not nest")
-    _CLEANUP["on"] = True
-    try:
-        yield
-    finally:
-        _CLEANUP["on"] = False
 
 
 # By (roles team, role): each roles team has its own account per role.
@@ -1654,14 +1637,8 @@ class _Client(httpx.Client):
     run: Scratch | None = None
     roles_team = 1
     acting_team = 1
-    cleanup = False
 
     def send(self, request: httpx.Request, **kwargs: Any) -> httpx.Response:
-        if self.cleanup and request.method not in ("GET", "DELETE"):
-            raise SystemExit(
-                f"FAIL deployed-host guard: roles team {self.acting_team} is outside roles team 1; "
-                f"cleanup_only sends GET and DELETE, not {request.method}"
-            )
         # Requests that make the model answer: a chat message, a run or a test run. Refused on a deployed host before
         # they are sent, so a staging run spends nothing; counted locally (R-WALK-11). Checked here, not in request(),
         # because stream() and send() never pass through request().
@@ -1717,7 +1694,6 @@ def client(
         c.run = run
         c.roles_team = team
         c.acting_team = acts_in or team
-        c.cleanup = OPS_ENV == "staging" and (team != 1 or c.acting_team != 1)
         try:
             yield c
         finally:
