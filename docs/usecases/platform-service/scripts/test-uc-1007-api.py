@@ -3,11 +3,13 @@
 """uc-1007 Record what each kind of API key reaches, api layer:
 docs/usecases/platform-service/record-what-each-kind-of-api.md.
 
-All eight services run in platform sign-in on this run's own database and ports. A team admin makes a workflow and an
-MCP link, so the keys pinned to them can be made, and scripts/key_reach_probe.py then makes a key of each shape, calls
-every route of every service with it and writes scripts/access-baselines/key-reach.json. The script fails when the
-platform makes a shape it should refuse or refuses one it should make, when the read and write key is allowed nowhere in
-a service, or when a service answers nothing.
+Six services (agents, tools, knowledge, files, documents and models) run in platform sign-in on this run's own database
+and ports, beside platform-service, which issues the keys, and runner-service, which takes service tokens only and
+starts as the harness starts it. A team admin makes a workflow and an MCP link, so the keys pinned to
+them can be made, and scripts/key_reach_probe.py then makes a key of each shape, calls every route of every service
+with it and writes scripts/access-baselines/key-reach.json. The script fails when the platform makes a shape it
+should refuse or refuses one it should make, when the read and write key is allowed nowhere in a service, or when a
+service answers nothing.
 
 The probe runs in a child process on the repository's own environment (route_rules builds all eight apps, which the
 agents-service environment this script runs in cannot import). Its service ports are set in that child's environment
@@ -215,8 +217,9 @@ with tempfile.TemporaryDirectory(prefix="uc-1007-") as tmp, ExitStack() as stack
         not_made,
     )
 
-    # 5. The key that may read and write, pinned to nothing, is allowed somewhere in every service: a service where it
-    # is allowed nowhere either verifies no key or was not the one called.
+    # 5. The key that may read and write, pinned to nothing, has an allow row in every service. Every service lists a
+    # health route and the probe calls it too, so this shows the service answered at its port; it does not show that the
+    # service checked the key.
     writer = [r for r in rows if r["shape"] == "read+write/any"]
     for name in SERVICES:
         allowed = [r for r in writer if r["service"] == name and r["outcome"] == "allow"]
