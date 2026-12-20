@@ -61,6 +61,7 @@ because the route returns it is fixed in the service, never in the hook or compo
 
 ## Known traps
 
+- A commit (or merge) that brings new routes fails the pre-commit typecheck with `does not exist on type 'RawService<operations>'` => the hook reads the built `sdk/typescript/dist`, which `make sdk` does not rebuild; run `pnpm --dir sdk/typescript exec tsc -p tsconfig.json` (or `make up`, which builds it when stale) and commit again
 - A settings page with no route of its own in `AREAS` (`src/lib/api/index.ts`) falls to the unserved `/settings` entry and shows the sample banner above real data => pass `sample={false}` (or `sample`) on `SettingsPageLayout`; `src/app/settings/live-pages.test.ts` fails otherwise
 - A link built from stored or model-written data => pass it through `safeHref` or `consolePath` (`src/lib/safe-href.ts`); CodeQL does not recognise them as a sanitizer and may still flag the sink, so write no second link check to quiet it and say so on the pull request
 - A chat client call to a `/v1/...` route written as `/threads/...` => the chat client's base is the service root (its `/chat/...` paths carry no prefix), so the call 404s; write the `/v1` in the path as the other area clients do
