@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from ops_service_kit.ids import now_iso
 from ops_store import Guarantee
+from ops_store.isolation import attempt
 from ops_store.schema import TENANT_SCOPED
 
 from .base import metadata
@@ -73,7 +74,7 @@ class PollCursors:
         t = poll_cursors
         values = {"source": at.source, "folder": at.folder, "cursor": at.cursor, "updated_at": now_iso()}
         try:
-            async with tenant_tx(self.engine) as c:
+            async with tenant_tx(self.engine) as c, attempt(c):
                 await c.execute(t.insert().values(binding_id=binding_id, **values))
         except IntegrityError:
             async with tenant_tx(self.engine) as c:
@@ -93,7 +94,7 @@ async def move(c: AsyncConnection, binding_id: str, *, expected: str | None, to:
         held = (await c.execute(sa.select(t.c.source).where(*mine))).first()
         if held is None:
             try:
-                async with c.begin_nested():
+                async with attempt(c):
                     await c.execute(t.insert().values(binding_id=binding_id, **values))
             except IntegrityError:
                 return False

@@ -262,7 +262,7 @@ class Batches(RuntimeStore):
                 "part": 1 if found is None else found.part + 1,
             }
             try:
-                async with self.tx() as c:
+                async with self.tx() as c, self.attempt(c):
                     await c.execute(b.insert().values(**batch))
             except IntegrityError:
                 continue

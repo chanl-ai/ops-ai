@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from ops_service_kit.http import Json
 from ops_service_kit.ids import new_id, now_iso
+from ops_store.isolation import attempt
 
 from .batches import BatchOut, run_batch_rows, run_batches
 from .poll_cursors import PollCursor, move
@@ -119,14 +120,14 @@ async def write_check(
     """Moves the binding's cursor from `expected` to `to` and writes the batch of `rows` not already written, in one
     transaction. None when the place had moved (nothing is written) or every row was written before (only the
     cursor moves)."""
-    for attempt in range(2):
+    for tries in range(2):
         try:
-            async with tenant_tx(engine) as c:
+            async with tenant_tx(engine) as c, attempt(c):
                 return await _write(c, binding_id, watch_id=watch_id, expected=expected, to=to, batch=batch, rows=rows)
         except _Lost:
             return None
         except IntegrityError:
-            if attempt:
+            if tries:
                 raise
     return None
 
