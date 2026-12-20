@@ -14,7 +14,15 @@ from typing import cast
 
 from ops_ingest.model_client import ModelUnavailable
 from ops_ingest.models import Chunk, ParsedDocument, Section
-from ops_ingest.strategies.base import ModelReply, SplitContext, json_list, json_object, section_text
+from ops_ingest.strategies.base import (
+    ModelReply,
+    SplitContext,
+    json_list,
+    json_object,
+    piece_pages,
+    section_text,
+    section_words,
+)
 from ops_ingest.strategies.structure import split_section, split_structure
 from ops_ingest.text import pack_sentences
 
@@ -76,8 +84,10 @@ def split_topic(document: ParsedDocument, ctx: SplitContext, *, include_tables: 
         size, overlap = ctx.settings.size, ctx.settings.overlap
         pieces = [text] if ctx.count(text) <= size else pack_sentences(text, size, overlap, ctx.count)
         first = members[0]
+        words = [w for s in members for w in section_words(s, include_tables=include_tables)]
+        pages = piece_pages(words, pieces, first.page)
         chunks.extend(
-            Chunk(index=0, text=p, indexed_text=p, section_path=list(first.heading_path), page=first.page)
-            for p in pieces
+            Chunk(index=0, text=p, indexed_text=p, section_path=list(first.heading_path), page=page)
+            for p, page in zip(pieces, pages, strict=True)
         )
     return chunks

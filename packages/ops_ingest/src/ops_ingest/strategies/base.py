@@ -64,6 +64,40 @@ def section_text(section: Section, *, include_tables: bool) -> str:
     return "\n".join(parts)
 
 
+def section_words(section: Section, *, include_tables: bool) -> list[tuple[str, int | None]]:
+    """Each word of `section_text`, in order, with the page of the block it is in."""
+    words: list[tuple[str, int | None]] = []
+    for block in section.blocks:
+        if isinstance(block, Paragraph):
+            words.extend((w, block.page) for w in block.text.split())
+        elif include_tables:
+            words.extend((w, block.page) for w in block.as_text().split())
+    return words
+
+
+# Enough words to place a piece; a phrase repeated within the window would need this many words in a row to recur.
+_HEAD = 8
+
+
+def piece_pages(words: list[tuple[str, int | None]], pieces: list[str], fallback: int | None) -> list[int | None]:
+    """The page of each piece's first word. A section is not cut at page breaks, so a piece that runs over one is
+    labelled where its text starts. Pieces are cut from `words` in order, possibly overlapping, so each is looked for
+    from the previous piece's start; matching is on whitespace-split words, as sentence splitting only strips and
+    rejoins spacing. A piece not found (nothing should cause it) takes `fallback`, the section's page."""
+    text = [w for w, _ in words]
+    pages: list[int | None] = []
+    start = 0
+    for piece in pieces:
+        head = piece.split()[:_HEAD]
+        at = next((i for i in range(start, len(text)) if text[i : i + len(head)] == head), None) if head else None
+        if at is None:
+            pages.append(fallback)
+            continue
+        pages.append(words[at][1])
+        start = at
+    return pages
+
+
 class ModelReply(TypedDict, total=False):
     """The JSON a splitting prompt asks the model for; each value is checked where it is read, as the model may
     return any JSON."""
