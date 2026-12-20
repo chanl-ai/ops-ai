@@ -1,6 +1,6 @@
 # Pull request and merge queue checks that release, QA and builder sessions repeat all day (scripts/pr_status.py).
 # Read-only except `queue` and `relabel`. Each call checks once and never waits.
-.PHONY: pr-state pr-gate qa-preflight queue-why queue relabel same-patch prs-since stg-has
+.PHONY: pr-state pr-gate qa-preflight queue-why queue relabel same-patch prs-since stg-has stg-sha
 
 ##@ Pull requests
 
@@ -30,3 +30,6 @@ prs-since: ## One line per PR updated since TIME (UTC): merged or open, labels, 
 
 stg-has: ## Whether staging's deployed image sha includes a merged PR's merge commit (PR=); reads STG_APP via fly image show
 	@python3 $(ROOT)/scripts/pr_status.py stg-has "$$PR"
+
+stg-sha: ## The commit staging runs, on one line with no PR number (the tag of the image fly reports for STG_APP)
+	@python3 $(ROOT)/scripts/pr_status.py stg-sha

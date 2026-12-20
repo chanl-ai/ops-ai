@@ -49,13 +49,17 @@ class FakeQuery:
         self.asked: list[tuple[str, Any]] = []
         self.pieces: list[str] = []
 
-    async def rewrite(self, question: str, instruction: str, *, alias: str, tenant: str) -> str:
+    async def rewrite(
+        self, question: str, instruction: str, *, alias: str, tenant: str, deadline: float | None = None
+    ) -> str:
         self.asked.append(("rewrite", (question, instruction, alias)))
         if self.fail:
             raise QueryStepFailed("model_unavailable: provider_down")
         return self.rewritten
 
-    async def scores(self, question: str, pieces: list[str], *, alias: str, tenant: str) -> Sequence[float | None]:
+    async def scores(
+        self, question: str, pieces: list[str], *, alias: str, tenant: str, deadline: float | None = None
+    ) -> Sequence[float | None]:
         self.asked.append(("rerank", (question, len(pieces), alias)))
         self.pieces = pieces
         if self.fail:
@@ -65,7 +69,9 @@ class FakeQuery:
             for p in pieces
         ]
 
-    async def answer(self, question: str, passages: Sequence[BlockPassage], *, alias: str, tenant: str) -> str:
+    async def answer(
+        self, question: str, passages: Sequence[BlockPassage], *, alias: str, tenant: str, deadline: float | None = None
+    ) -> str:
         self.asked.append(("answer", (question, len(passages), alias)))
         return f"{passages[0].text} [1]"
 
@@ -263,11 +269,15 @@ async def test_a_rewrite_mode_that_is_not_built_is_refused(client: httpx.AsyncCl
 class SlowQuery(FakeQuery):
     """A model that never answers in time."""
 
-    async def rewrite(self, question: str, instruction: str, *, alias: str, tenant: str) -> str:
+    async def rewrite(
+        self, question: str, instruction: str, *, alias: str, tenant: str, deadline: float | None = None
+    ) -> str:
         await asyncio.sleep(60)
         return question
 
-    async def scores(self, question: str, pieces: list[str], *, alias: str, tenant: str) -> Sequence[float | None]:
+    async def scores(
+        self, question: str, pieces: list[str], *, alias: str, tenant: str, deadline: float | None = None
+    ) -> Sequence[float | None]:
         await asyncio.sleep(60)
         return []
 

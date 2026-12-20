@@ -11,8 +11,9 @@ import pytest
 
 from ops_agent_kernel.contract import ModelEndpoint
 from ops_agent_kernel.events import TurnFinished
-from ops_agent_kernel.kernel import run_turn
+from ops_agent_kernel.kernel import KNOWLEDGE_UNAVAILABLE, run_turn
 from ops_agent_kernel.ports import KernelPorts, ToolOutcome
+from ops_agent_kernel.testing import Answer, Reply, ToolCall
 from ops_agent_kernel.types import (
     ATTACHMENT_KB,
     AgentSettings,
@@ -21,12 +22,13 @@ from ops_agent_kernel.types import (
     KnowledgeFound,
     Passage,
     PromptFragment,
+    ToolGrant,
     TranscriptMessage,
     TurnRequest,
     TurnResult,
 )
 from ops_service_kit.http import Json
-from tests.conftest import model_on
+from tests.conftest import calls_in, model_on
 
 FEES = Passage("doc_1", "Fee schedule", "Wires", "v2", "An outgoing wire costs 25.00.", "kb_fees")
 MESSAGE = "I could not find that in the fee schedule. A banker will call you back."
@@ -164,3 +166,100 @@ async def test_the_earlier_ask_joined_into_the_search_is_capped_to_its_last_500_
     assert "TAILMARK" in query
     assert says in query
     assert len(query) <= 500 + len(says) + 2
+
+
+# A search_knowledge call the model makes during the turn, after the knowledge block, and the gateway's answer to it.
+QUERY: Json = {"type": "object", "properties": {"query": {"type": "string"}}}
+SEARCH = ToolGrant("search_knowledge", "kb", "Search knowledge", "read", QUERY)
+WIRES = ToolGrant("find_wires", "core", "Find wires", "read", QUERY)
+DOWN = {"error": "kb-service did not answer"}
+FAILED = ToolOutcome(False, DOWN)
+FOUND = ToolOutcome(
+    True,
+    {"passages": [{"text": "An outgoing wire costs 25.00.", "title": "Fee schedule", "itemId": "doc_1"}]},
+)
+NOTHING = ToolOutcome(True, {"passages": []})
+ANSWERS_ONLY = BaseAnswer("answer_with_citations", False, MESSAGE)
+UNCITED = "A wire costs about 30.00, I think."
+
+
+class Gateway:
+    """The tools port: each search_knowledge call gets the next of `searches` (the last repeats); find_wires returns a
+    wire. Records every call that reached it."""
+
+    def __init__(self, *searches: ToolOutcome) -> None:
+        self.searches = list(searches)
+        self.called: list[str] = []
+
+    async def execute(self, tool: str, arguments: Json, *, key: str, approval_token: str | None) -> ToolOutcome:
+        self.called.append(tool)
+        if tool == SEARCH.name:
+            return self.searches.pop(0) if len(self.searches) > 1 else self.searches[0]
+        return ToolOutcome(True, {"wires": [{"id": "wir_1", "fee": "25.00"}]})
+
+
+def calling(tools: Sequence[str], then: str) -> ModelEndpoint:
+    """A model that makes the calls `tools`, one a step, then answers `then`."""
+
+    def script(messages: list[Json], offered: list[Json]) -> Answer:
+        made = len(calls_in(messages))
+        return Reply(tool_calls=[ToolCall(tools[made], {"query": "wire fee"})]) if made < len(tools) else then
+
+    return model_on(script)
+
+
+async def searched_turn(
+    answer: str,
+    base: BaseAnswer,
+    gateway: Gateway,
+    *,
+    tools: Sequence[str] = (SEARCH.name,),
+    block: Sequence[Passage] = (),
+) -> TurnResult:
+    req = TurnRequest("t1", "th1", SETTINGS, [SEARCH, WIRES], user_turn="What does a wire cost?", kb_ids=["kb_fees"])
+    ports = KernelPorts(model=calling(tools, answer), tools=gateway, knowledge=Knowledge(list(block), base))
+    events = [e async for e in run_turn(req, ports)]
+    last = events[-1]
+    assert isinstance(last, TurnFinished)
+    assert gateway.called == list(tools), "every call the model made reached the gateway"
+    return last.result
+
+
+def steps(result: TurnResult) -> list[tuple[str, str, object]]:
+    return [(r.tool, r.status, r.output) for r in result.tool_calls]
+
+
+async def test_a_failed_search_says_the_withholding_bases_message_and_the_step_shows_failed() -> None:
+    result = await searched_turn(UNCITED, WITHHOLDS, Gateway(FAILED))
+    assert result.text == MESSAGE
+    assert result.no_answer
+    assert steps(result) == [("search_knowledge", "error", DOWN)]
+
+
+async def test_a_failed_search_from_a_base_that_does_not_withhold_says_the_bases_could_not_be_searched() -> None:
+    result = await searched_turn(UNCITED, ANSWERS_ONLY, Gateway(FAILED))
+    assert result.text == KNOWLEDGE_UNAVAILABLE
+
+
+async def test_a_search_that_finds_nothing_says_the_withholding_bases_message() -> None:
+    result = await searched_turn(UNCITED, WITHHOLDS, Gateway(NOTHING))
+    assert result.text == MESSAGE
+
+
+async def test_an_answer_from_another_systems_result_stands_after_a_failed_search() -> None:
+    said = "Your last wire cost 25.00."
+    result = await searched_turn(said, WITHHOLDS, Gateway(FAILED), tools=(SEARCH.name, WIRES.name))
+    assert result.text == said
+
+
+async def test_a_cited_answer_from_a_retried_search_stands_after_the_first_search_failed() -> None:
+    said = "An outgoing wire costs 25.00 [1]."
+    result = await searched_turn(said, WITHHOLDS, Gateway(FAILED, FOUND), tools=(SEARCH.name, SEARCH.name))
+    assert result.text == said
+    assert [c.n for c in result.citations] == [1]
+
+
+async def test_an_answer_citing_the_knowledge_block_stands_after_a_failed_search() -> None:
+    said = "An outgoing wire costs 25.00 [1]."
+    result = await searched_turn(said, ANSWERS_ONLY, Gateway(FAILED), block=[FEES])
+    assert result.text == said

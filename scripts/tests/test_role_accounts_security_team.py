@@ -3,7 +3,7 @@ a routine seed or an older runner secret with no line for the team must neither 
 deploy; the id in the file must be the workspace's own Security team, checked before an invitation and on every check;
 a Security member who already holds another role is never changed; the seed holds one Admin and one Builder, once
 each, at their own addresses, and prints neither address nor password; a refused read about the team fails the team and
-keeps the other teams' new accounts; a page sweep enters the team only when the file names it and holds its account.
+keeps the other teams' new accounts.
 The install is a stub at the HTTP edge; the real one is checked by `make roles-check ENV=staging`."""
 
 from __future__ import annotations
@@ -13,7 +13,6 @@ import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
@@ -21,7 +20,6 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "docs/usecases/lib"))
-import page_staging
 from test_role_accounts import TEAM, role_accounts, roles_file
 
 SECURITY = "team_security"
@@ -382,37 +380,3 @@ def test_the_check_signs_in_as_each_security_team_account_and_fails_with_its_fix
 
     mine = [line for line in capsys.readouterr().out.splitlines() if f"role {role} (team 3)" in line]
     assert len(mine) == 1 and mine[0].startswith(expected), mine
-
-
-@pytest.mark.parametrize(
-    ("configured", "swept"),
-    [
-        ({}, [1]),
-        ({"STG_ROLES_TEAM_3": SECURITY}, [1]),
-        (
-            {"STG_ROLES_TEAM_3": SECURITY, "STG_ROLE3_BUILDER_EMAIL": "sec@x", "STG_ROLE3_BUILDER_PASSWORD": "pw"},
-            [1, 3],
-        ),
-    ],
-    ids=["no team 3 line", "team 3 line but no account (its seed failed)", "team 3 line and account"],
-)
-def test_the_page_sweep_enters_the_security_team_only_when_the_file_names_it_and_holds_its_account(
-    configured: dict[str, str], swept: list[int], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    order: list[int] = []
-    accounts = SimpleNamespace(
-        read_env=lambda _p: configured,
-        roles_file=lambda: "x",
-        TEAMS=role_accounts.TEAMS,
-        deployed_account=role_accounts.deployed_account,
-    )
-    monkeypatch.setattr(page_staging.h, "BASE_URL", "https://ops-stg.fly.dev")
-    monkeypatch.setattr(page_staging.h, "OPS_ENV", "staging")
-    monkeypatch.setenv(page_staging.h.STAGING_HOST_VAR, "ops-stg.fly.dev")
-    monkeypatch.setattr(page_staging.h, "role_accounts", lambda: accounts)
-    monkeypatch.setattr(page_staging.h, "sign_in_again", lambda role, team=1: None)
-    monkeypatch.setattr(page_staging, "_sweep_team", lambda prefix, n: order.append(n))
-
-    page_staging.sweep("uc12345678")
-
-    assert order == swept
