@@ -718,10 +718,17 @@ def cmd_overlap(number: int) -> int:
     return 0
 
 
-NO_TOKEN = (
-    "the workflow made no queue token (the repository secrets QUEUE_APP_ID and QUEUE_APP_KEY are unset, or GitHub"
-    " refused them)"
+NO_TOKEN_UNSET = "the repository secrets QUEUE_APP_ID and QUEUE_APP_KEY are not set, so no queue token was made"
+NO_TOKEN_MINT_FAILED = (
+    "the repository secrets QUEUE_APP_ID and QUEUE_APP_KEY are set but no queue token could be made from them (a wrong"
+    " key or id, or the GitHub App is no longer installed on this repository)"
 )
+
+
+def app_secrets_set() -> bool:
+    """Whether the workflow was given both App secrets. It sets QUEUE_APP_SET from their presence, never their values.
+    Set with no token means the mint failed, which a missing secret does not."""
+    return os.environ.pop("QUEUE_APP_SET", "").strip().lower() == "true"
 
 
 def queue_token() -> str:
@@ -756,6 +763,7 @@ def hand_off(pr: int, run: str, url: str, branch: str, why: str) -> None:
 
 def cmd_queue_failure(run: str, attempt: int, conclusion: str, *, branch: str, url: str, dry: bool) -> int:
     token = queue_token()
+    app_set = app_secrets_set()
     if branch == "develop":
         step = develop_push_step(branch, attempt, conclusion)
         print(f"develop push run {run} attempt {attempt}: {conclusion}, so {step}")
@@ -777,15 +785,19 @@ def cmd_queue_failure(run: str, attempt: int, conclusion: str, *, branch: str, u
         return 0
     if step == "putback":
         if not token:
-            print(f"::warning title=No queue token::{NO_TOKEN}, so a red head is handed to a person, not queued")
+            no_token = NO_TOKEN_MINT_FAILED if app_set else NO_TOKEN_UNSET
             hand_off(
                 pr,
                 run,
                 url,
                 branch,
-                f"The merge queue run failed ({url}). This pull request was not put back in the queue: {NO_TOKEN}, and"
+                f"The merge queue run failed ({url}). This pull request was not put back in the queue: {no_token}, and"
                 " an enqueue made with the workflow's own token starts no run, so it would wait out the queue timeout.",
             )
+            if app_set:
+                print(f"::error title=No queue token::{no_token}")
+                return 1
+            print(f"::warning title=No queue token::{no_token}, so a red head is handed to a person, not queued")
             return 0
         try:
             gh("pr", "merge", str(pr), "--auto", "--merge", env=merge_env(token))
