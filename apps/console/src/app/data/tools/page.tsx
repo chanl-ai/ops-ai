@@ -112,7 +112,8 @@ function ToolsList({ kind }: { kind: ToolKind | null }) {
           <DataTableWithViews
             columns={columns}
             data={rows}
-            getRowId={(r) => r.id}
+            // A tool's id is its name inside its app, so two apps can each have an open_case; the app makes the row unique.
+            getRowId={(r) => `${r.app?.id ?? ''}/${r.id}`}
             // Who uses each tool is the column the page exists for; it shows whatever else the width leaves out.
             initialColumnVisibility={{ usedBy: true }}
             searchColumn="name"
