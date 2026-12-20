@@ -2,7 +2,8 @@
 # on a fresh batch built on develop's tip: rerunning the old batch repeated a red carried by a pull request ahead of it
 # (a known flaky use case is already covered by scripts/ci_usecases.py and config/quarantine.json). A second failure of
 # the same head comments on the pull request with each failed job, its first error line and the pull requests ahead in
-# the batch, and leaves it out; a new push gets one more try. A failed push run on develop, which runs every job, is
+# the batch, and leaves it out; a new push gets one more try. Without a queue token (below), or when GitHub refuses it,
+# the first failure is handed to a person the same way. A failed push run on develop, which runs every job, is
 # rerun once and never commented on: it has no pull request. Decisions: scripts/pr_flow.py queue-failure.
 # A workflow_run workflow starts only from the default branch, so this does nothing until it is on main.
 name: queue-retry
@@ -22,12 +23,35 @@ jobs:
     timeout-minutes: 10
     permissions:
       actions: write
-      contents: write
+      contents: read
       pull-requests: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # A token made for this run from the repository's GitHub App (secrets QUEUE_APP_ID, QUEUE_APP_KEY): an enqueue made
+      # with the workflow's own token starts no merge_group run, and an installation token expires after an hour, so one
+      # is made per run and revoked when the job ends. Only a failed queue run needs it, and it carries pull requests
+      # and contents at write, the two the merge call uses. The step may fail without stopping the job, so the script
+      # still hands the head to a person; QUEUE_APP_SET tells the script whether the secrets exist, so a failed mint
+      # with the secrets set ends the run red and a missing secret ends it green.
+      - id: queue-app
+        if: github.event.workflow_run.event == 'merge_group' && contains(fromJSON('["failure","timed_out"]'), github.event.workflow_run.conclusion)
+        continue-on-error: true
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          # The numeric App ID, so the deprecated `app-id` input, not `client-id` (a different value).
+          app-id: ${{ secrets.QUEUE_APP_ID }}
+          private-key: ${{ secrets.QUEUE_APP_KEY }}
+          permission-pull-requests: write
+          permission-contents: write
       - env:
           GH_TOKEN: ${{ github.token }}
+          # Given to the one step that runs the script, which passes it to the merge call alone. A step that made no
+          # token gives the empty string, which the script reads as no token.
+          QUEUE_TOKEN: ${{ steps.queue-app.outputs.token }}
+          # Whether both secrets exist (true or false), never their values.
+          QUEUE_APP_SET: ${{ secrets.QUEUE_APP_ID != '' && secrets.QUEUE_APP_KEY != '' }}
           RUN: ${{ github.event.workflow_run.id }}
           ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
           CONCLUSION: ${{ github.event.workflow_run.conclusion }}

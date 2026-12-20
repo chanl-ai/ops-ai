@@ -12,9 +12,13 @@
                         reviewed commit gives (carried_over; needs git 2.38, so every call runs the newest git found on
                         PATH and in GIT_DIRS, and with none that new the label is dropped)
   queue-failure         queue-retry.yml: a failed merge queue run queues its head again once, on a fresh batch built
-                        on develop's tip; a second failure of the same head comments each failed job, its first error
-                        line and the pull requests ahead in the batch, and drops it. A failed push run on develop (a
-                        full run every time) reruns its failed jobs once, nothing else
+                        on develop's tip, with the token the workflow makes from the GitHub App secrets QUEUE_APP_ID and
+                        QUEUE_APP_KEY, passed in QUEUE_TOKEN (an enqueue made with the workflow's own token starts no
+                        run); with no token, or one GitHub refuses, it comments the failed jobs and
+                        `make requeue PR=<n>`, labels the pull request queue-failed, and a refused token fails the run.
+                        A second failure of the same head comments each failed job, its first error line and the pull
+                        requests ahead in the batch, and drops it. A failed push run on develop (a full run every time)
+                        reruns its failed jobs once, nothing else
   overlap --pr N        ci.yml job `plan`, pull requests only: warns when an older open pull request changes the same
                         shared CI file (SHARED_CI); never fails
   --self-test           every decision below on planted input
@@ -137,21 +141,40 @@ def queue_pr(branch: str) -> int | None:
     return int(m.group(1)) if m else None
 
 
-def failure_comment(failed: list[tuple[str, str]], url: str, ahead: list[int]) -> str:
+def failure_comment(
+    failed: list[tuple[str, str]],
+    url: str,
+    ahead: list[int],
+    *,
+    pr: int | None = None,
+    head: str | None = None,
+    then: str = "Fix it, then",
+) -> str:
+    """The comment that leaves a pull request for a person: the head sentence, each failed job's first error, who was
+    ahead in the batch, and the command that queues it again. The default head is the second failure's drop."""
     rows = "\n".join(f"- `{name}`: {line}" for name, line in failed) or "- no failed job could be read"
-    head = f"The merge queue run failed twice on this head ({url}), so this pull request is out of the queue."
+    head = head or f"The merge queue run failed twice on this head ({url}), so this pull request is out of the queue."
     carried = (
         "Ahead of it in the batch: " + ", ".join(f"#{n}" for n in ahead) + "; the red may be theirs."
         if ahead
         else "Nothing was ahead of it in the batch."
     )
-    return f"{head}\n\n{rows}\n\n{carried}\n\nFix it, then `make requeue PR=<n>`."
+    return f"{head}\n\n{rows}\n\n{carried}\n\n{then} `make requeue PR={'<n>' if pr is None else pr}`."
 
 
-def gh(*args: str, check: bool = True, stdin: str | None = None, timeout: float | None = None) -> str:
+def gh(
+    *args: str,
+    check: bool = True,
+    stdin: str | None = None,
+    timeout: float | None = None,
+    env: dict[str, str] | None = None,
+) -> str:
     """gh's output; a failure exits with gh's message when `check` is set. `timeout` (seconds) raises
-    subprocess.TimeoutExpired instead of waiting for ever; a caller that passes it handles that."""
-    r = subprocess.run(["gh", *args], capture_output=True, text=True, input=stdin, check=False, timeout=timeout)
+    subprocess.TimeoutExpired instead of waiting for ever; a caller that passes it handles that. `env` is the
+    environment of this one process, for a call that needs another token than the process's own."""
+    r = subprocess.run(
+        ["gh", *args], capture_output=True, text=True, input=stdin, check=False, timeout=timeout, env=env
+    )
     if check and r.returncode != 0:
         sys.exit(f"gh {' '.join(args[:4])}: {r.stderr.strip() or r.stdout.strip()}")
     return r.stdout
@@ -695,7 +718,52 @@ def cmd_overlap(number: int) -> int:
     return 0
 
 
+NO_TOKEN_UNSET = "the repository secrets QUEUE_APP_ID and QUEUE_APP_KEY are not set, so no queue token was made"
+NO_TOKEN_MINT_FAILED = (
+    "the repository secrets QUEUE_APP_ID and QUEUE_APP_KEY are set but no queue token could be made from them (a wrong"
+    " key or id, or the GitHub App is no longer installed on this repository)"
+)
+
+
+def app_secrets_set() -> bool:
+    """Whether the workflow was given both App secrets. It sets QUEUE_APP_SET from their presence, never their values.
+    Set with no token means the mint failed, which a missing secret does not."""
+    return os.environ.pop("QUEUE_APP_SET", "").strip().lower() == "true"
+
+
+def queue_token() -> str:
+    """The queue token the workflow made from the repository's GitHub App, read once and taken out of this process's
+    environment, so no gh call but the merge call can inherit it. An enqueue needs a token that starts merge_group runs:
+    one made with the workflow's own token starts none, and the pull request waits out the queue's timeout. A step that
+    made no token gives the empty string, so an empty or blank value is no token."""
+    return os.environ.pop("QUEUE_TOKEN", "").strip()
+
+
+def merge_env(token: str) -> dict[str, str]:
+    """This process's environment with `token` as the token gh takes (GH_TOKEN before GITHUB_TOKEN); it goes to the one
+    process that enqueues, never into an argument."""
+    return {**{k: v for k, v in os.environ.items() if k != "GITHUB_TOKEN"}, "GH_TOKEN": token}
+
+
+def hand_off(pr: int, run: str, url: str, branch: str, why: str) -> None:
+    """Leaves the pull request to a person: the failed jobs and the command that queues it again, with no put-back mark
+    (the head was not put back, so a person's `make requeue` that fails again is still its second try), and the
+    queue-failed label."""
+    note = failure_comment(
+        failures(run),
+        url,
+        ahead_of(run, branch, pr),
+        pr=pr,
+        head=why,
+        then="Once the red is fixed, to queue it again run",
+    )
+    gh("pr", "comment", str(pr), "--body", note)
+    label_add(pr, "queue-failed")
+
+
 def cmd_queue_failure(run: str, attempt: int, conclusion: str, *, branch: str, url: str, dry: bool) -> int:
+    token = queue_token()
+    app_set = app_secrets_set()
     if branch == "develop":
         step = develop_push_step(branch, attempt, conclusion)
         print(f"develop push run {run} attempt {attempt}: {conclusion}, so {step}")
@@ -716,11 +784,41 @@ def cmd_queue_failure(run: str, attempt: int, conclusion: str, *, branch: str, u
     if dry:
         return 0
     if step == "putback":
+        if not token:
+            no_token = NO_TOKEN_MINT_FAILED if app_set else NO_TOKEN_UNSET
+            hand_off(
+                pr,
+                run,
+                url,
+                branch,
+                f"The merge queue run failed ({url}). This pull request was not put back in the queue: {no_token}, and"
+                " an enqueue made with the workflow's own token starts no run, so it would wait out the queue timeout.",
+            )
+            if app_set:
+                print(f"::error title=No queue token::{no_token}")
+                return 1
+            print(f"::warning title=No queue token::{no_token}, so a red head is handed to a person, not queued")
+            return 0
+        try:
+            gh("pr", "merge", str(pr), "--auto", "--merge", env=merge_env(token))
+        except SystemExit as refused:
+            # An expired or revoked token fails here, after the failure: the pull request must not claim it is queued.
+            reason = str(refused.code).replace(token, "***").splitlines()[0][:200]
+            print(f"::error title=Queue token refused::{reason}")
+            hand_off(
+                pr,
+                run,
+                url,
+                branch,
+                f"The merge queue run failed ({url}), and GitHub refused the queue token when it tried to put this pull"
+                f" request back ({reason}), so it is out of the queue. Whoever owns the GitHub App needs to check its"
+                " installation and permissions.",
+            )
+            return 1
         note = f"The merge queue run failed ({url}); this head goes back in the queue once, on a fresh batch."
         gh("pr", "comment", str(pr), "--body", f"{note}\n\n{put_back_mark(head)}")
-        gh("pr", "merge", str(pr), "--auto", "--merge")
     elif step == "drop":
-        gh("pr", "comment", str(pr), "--body", failure_comment(failures(run), url, ahead_of(run, branch, pr)))
+        gh("pr", "comment", str(pr), "--body", failure_comment(failures(run), url, ahead_of(run, branch, pr), pr=pr))
         label_add(pr, "queue-failed")
     return 0
 
