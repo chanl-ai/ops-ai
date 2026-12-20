@@ -3,5 +3,6 @@
 services/documents-service/src/ops_documents/app.py route-undecided route 2  # measured: each route is named public, own-record or service-only with its reason, or calls can() (three roles, A4)
 services/documents-service/src/ops_documents/templates.py route-undecided route 5  # measured: each route is named public, own-record or service-only with its reason, or calls can() (three roles, A4)
 services/files-service/src/ops_files/app.py route-undecided route 2  # measured: each route is named public, own-record or service-only with its reason, or calls can() (three roles, A4)
-services/models-service/src/ops_models/app.py route-undecided route 17  # measured: each route is named public, own-record or service-only with its reason, or calls can() (three roles, A4)
-services/runner-service/src/ops_runner/app.py route-undecided route 2  # measured: each route is named public, own-record or service-only with its reason, or calls can() (three roles, A4)
+services/models-service/src/ops_models/app.py route-undecided route 24  # measured: each route is named public, own-record or service-only with its reason, or calls can() (three roles, A4)
+services/runner-service/src/ops_runner/app.py route-undecided route 3  # measured: each route is named public, own-record or service-only with its reason, or calls can() (three roles, A4)
+services/files-service/src/ops_files/watch_routes.py route-undecided route 1  # measured: check_watch decides through check_asker, a person by watch_manager's can() and a service by its files:check scope, two hops deep (three roles, A4)
