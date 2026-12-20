@@ -65,8 +65,8 @@ base_hash() {
     shasum | cut -c1-12
 }
 # The box runs the copies of box-setup.sh and box-stack.sh this checkout holds, and this script's own steps: a checkout
-# behind develop on them sends steps develop has already fixed. Refused before any call to the box; commits the branch
-# itself makes to these files are not missing ones. BOX_STALE_OK=1 sends them anyway.
+# that lacks develop's last fetched commits on them sends steps develop has already fixed. Refused before any call to
+# the box; commits the branch itself makes to these files are not missing ones. BOX_STALE_OK=1 sends them anyway.
 box_scripts_current() {
   [ -z "${BOX_STALE_OK:-}" ] || return 0
   local repo missing
