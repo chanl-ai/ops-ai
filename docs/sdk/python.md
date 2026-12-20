@@ -85,7 +85,7 @@ on its own, and `ops.with_team("team_lending")` returns a client for the same cr
 |---|---|
 | `agents`, `cases`, `knowledge` | `list(**filters)`, `get(id)`, `create(body)` |
 | `workflows`, `files`, `guardrails`, `widgets`, `case_types`, `task_types` | `list(**filters)`, `get(id)` |
-| `workflows` batches | `batches(workflow_id, sort_order=)` walks a workflow's batches (spreadsheet rows or a watched folder's checks), newest first; `get_batch(id)` is one batch's counts and rows, failed first; `retry_batch(id)` starts its failed runs again (`workflows.decide`) and counts the files a retry cannot run; `batch_csv(id)` is its results as CSV text. `opsai workflows batches <workflow>`, `opsai batches get <batch> --json`, `opsai batches retry <batch>` and `opsai batches csv <batch> --out results.csv` do the same from the shell |
+| `workflows` batches | `batches(workflow_id, sort_order=)` walks a workflow's batches (spreadsheet rows or a watched folder's checks), newest first; `get_batch(id)` is one batch's counts and rows, failed first; `retry_batch(id)` starts its failed runs again (`workflows.edit`) and counts the files a retry cannot run; `batch_csv(id)` is its results as CSV text. `opsai workflows batches <workflow>`, `opsai batches get <batch> --json`, `opsai batches retry <batch>` and `opsai batches csv <batch> --out results.csv` do the same from the shell |
 | `skills` | `list`, `get`, `create`, `save_draft(id, fields, note=, base=)`, `publish(id, note=)`, `references(search, for_skill=)` |
 | `threads` | `list`, `get` (the thread's state), `create`, `inbox(thread_id)` |
 | `teams` | `list` |

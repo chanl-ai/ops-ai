@@ -166,7 +166,7 @@ class Workflows:
         return self._raw.agents.batches_batch_page(batch_id)
 
     def retry_batch(self, batch_id: str) -> Any:
-        """Starts each failed run again (workflows.decide); `notRetryable` counts the files that never ran."""
+        """Starts each failed run again (workflows.edit); `notRetryable` counts the files that never ran."""
         return self._raw.agents.batches_retry_batch(batch_id)
 
     def batch_csv(self, batch_id: str) -> str:
