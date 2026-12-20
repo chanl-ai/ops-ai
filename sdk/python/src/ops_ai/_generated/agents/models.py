@@ -2111,6 +2111,7 @@ class Retired(TypedDict, closed=True):
 
 
 class Retried(TypedDict, closed=True):
+    notRetryable: int
     retried: int
 
 
@@ -3436,6 +3437,12 @@ class WaitingTask(TypedDict, closed=True):
     title: str
 
 
+class WatchUser(TypedDict, closed=True):
+    live: bool
+    name: str
+    workflowId: str
+
+
 class WhatsLeft(TypedDict, closed=True):
     items: list[LeftItem]
     resolvable: bool
@@ -3934,28 +3941,54 @@ class BackgroundOut(TypedDict, closed=True):
     unreachable: list[str]
 
 
+class BatchLine(TypedDict, closed=True):
+    checkedAt: NotRequired[str | None]
+    createdAt: str
+    failed: int
+    finished: int
+    id: str
+    label: str
+    origin: str
+    pending: int
+    removed: int
+    running: int
+    stopped: NotRequired[Stopped | None]
+    total: int
+    waiting: int
+
+
 class BatchRow(TypedDict, closed=True):
     attempt: int
     error: NotRequired[str | None]
+    failureCode: NotRequired[str | None]
     input: dict[str, JsonValue]
     outcome: NotRequired[str | None]
     output: NotRequired[JsonValue]
+    reason: NotRequired[str | None]
     row: int
     runId: NotRequired[str | None]
     status: str
 
 
 class BatchView(TypedDict, closed=True):
+    checkedAt: NotRequired[str | None]
     failed: int
     fileName: str
     finished: int
     id: str
+    mayRetry: bool
     mode: str
+    notRetryable: int
+    origin: str
     pending: int
+    removed: int
+    retryable: int
     rows: list[BatchRow]
     running: int
     stopped: NotRequired[Stopped | None]
     total: int
+    waiting: int
+    watchId: NotRequired[str | None]
     workflowId: str
 
 
@@ -4571,6 +4604,11 @@ class EnvelopeDictStrListToolUser(TypedDict, closed=True):
     success: Literal[True]
 
 
+class EnvelopeDictStrListWatchUser(TypedDict, closed=True):
+    data: dict[str, list[WatchUser]]
+    success: Literal[True]
+
+
 class EnvelopeListChatAgent(TypedDict, closed=True):
     data: list[ChatAgent]
     success: Literal[True]
@@ -4832,6 +4870,12 @@ class Links(TypedDict, closed=True):
     emails: list[EmailLink]
     files: list[FileLink]
     runs: list[RunLink]
+
+
+class ListResultBatchLine(TypedDict, closed=True):
+    data: list[BatchLine]
+    facets: dict[str, dict[str, int]]
+    pagination: Pagination
 
 
 class ListResultCaseRow(TypedDict, closed=True):
@@ -5843,6 +5887,11 @@ class EnvelopeGuardrailList(TypedDict, closed=True):
 
 class EnvelopeGuardrail(TypedDict, closed=True):
     data: Guardrail
+    success: Literal[True]
+
+
+class EnvelopeListResultBatchLine(TypedDict, closed=True):
+    data: ListResultBatchLine
     success: Literal[True]
 
 

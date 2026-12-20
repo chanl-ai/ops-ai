@@ -658,6 +658,15 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "batches_list": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/workflows/{workflow_id}/batches",
+        "pathParams": ["workflow_id"],
+        "query": ["page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
+        "stream": False,
+    },
     "batches_retry_batch": {
         "body": None,
         "headers": [],
@@ -2390,6 +2399,15 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "workflows_watch_uses": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/watch-uses",
+        "pathParams": [],
+        "query": ["watchIds"],
+        "stream": False,
+    },
 }
 
 
@@ -3959,6 +3977,10 @@ class Operations:
             None,
         )  # type: ignore[no-any-return]
 
+    def workflows_watch_uses(self, *, watch_ids: list[str] | None = None) -> Any:
+        "Watch Uses"
+        return self._t.call(SERVICE, OPERATIONS["workflows_watch_uses"], {}, {"watchIds": watch_ids}, {}, None)  # type: ignore[no-any-return]
+
     def widgets_list(
         self,
         *,
@@ -4241,6 +4263,34 @@ class Operations:
     def workflows_delete(self, workflow_id: str) -> Any:
         "Delete"
         return self._t.call(SERVICE, OPERATIONS["workflows_delete"], {"workflow_id": workflow_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    def batches_list(
+        self,
+        workflow_id: str,
+        *,
+        page: int | None = None,
+        page_size: int | None = None,
+        search: str | None = None,
+        sort_by: str | None = None,
+        sort_order: str | None = None,
+        ids: list[str] | None = None,
+    ) -> ListResultBatchLine:
+        "List"
+        return self._t.call(
+            SERVICE,
+            OPERATIONS["batches_list"],
+            {"workflow_id": workflow_id},
+            {
+                "page": page,
+                "pageSize": page_size,
+                "search": search,
+                "sortBy": sort_by,
+                "sortOrder": sort_order,
+                "ids": ids,
+            },
+            {},
+            None,
+        )  # type: ignore[no-any-return]
 
     def batches_start_batch(self, workflow_id: str, body: BatchIn) -> Any:
         "Start Batch"
@@ -5962,6 +6012,10 @@ class AsyncOperations:
             None,
         )  # type: ignore[no-any-return]
 
+    async def workflows_watch_uses(self, *, watch_ids: list[str] | None = None) -> Any:
+        "Watch Uses"
+        return await self._t.call(SERVICE, OPERATIONS["workflows_watch_uses"], {}, {"watchIds": watch_ids}, {}, None)  # type: ignore[no-any-return]
+
     async def widgets_list(
         self,
         *,
@@ -6250,6 +6304,34 @@ class AsyncOperations:
     async def workflows_delete(self, workflow_id: str) -> Any:
         "Delete"
         return await self._t.call(SERVICE, OPERATIONS["workflows_delete"], {"workflow_id": workflow_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    async def batches_list(
+        self,
+        workflow_id: str,
+        *,
+        page: int | None = None,
+        page_size: int | None = None,
+        search: str | None = None,
+        sort_by: str | None = None,
+        sort_order: str | None = None,
+        ids: list[str] | None = None,
+    ) -> ListResultBatchLine:
+        "List"
+        return await self._t.call(
+            SERVICE,
+            OPERATIONS["batches_list"],
+            {"workflow_id": workflow_id},
+            {
+                "page": page,
+                "pageSize": page_size,
+                "search": search,
+                "sortBy": sort_by,
+                "sortOrder": sort_order,
+                "ids": ids,
+            },
+            {},
+            None,
+        )  # type: ignore[no-any-return]
 
     async def batches_start_batch(self, workflow_id: str, body: BatchIn) -> Any:
         "Start Batch"
