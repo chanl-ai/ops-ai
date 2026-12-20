@@ -373,3 +373,4 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-1000 | platform-service | A risk admin creates a project, makes the Policy library and asks both | api | `platform-service/a-risk-admin-creates-a-project.md` |
 | uc-1003 | kb-service | The demo knowledge seed wires the advisor to the bank tools on a fresh stack | cli | `kb-service/the-demo-knowledge-seed-wires-the.md` |
 | uc-1004 | documents-service | Correct a split loan packet through the SDK | sdk | `files-and-documents/correct-a-split-loan-packet-through.md` |
+| uc-1007 | platform-service | Record what each kind of API key reaches | api | `platform-service/record-what-each-kind-of-api.md` |
