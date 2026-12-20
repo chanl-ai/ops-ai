@@ -771,3 +771,4 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/platform-service/a-risk-admin-creates-a-project.md` | uc-1000: A risk admin creates a project, makes the Policy library and asks both |
 | `usecases/kb-service/the-demo-knowledge-seed-wires-the.md` | uc-1003: The demo knowledge seed wires the advisor to the bank tools on a fresh stack |
 | `usecases/files-and-documents/correct-a-split-loan-packet-through.md` | uc-1004: Correct a split loan packet through the SDK |
+| `usecases/kb-service/an-existing-knowledge-base-re-indexes.md` | uc-1009: An existing knowledge base re-indexes in a run a person can follow and answers keep working |
