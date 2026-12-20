@@ -43,7 +43,7 @@ to the call shape it goes through security review.
 | Field | Values | Default |
 |---|---|---|
 | `approvers` | 1 or 2 distinct people | 1 |
-| Approvals · decide | Whether the person who asked for a decision may also take it | Admin only by default (register row E57); a team gives it to another role on the Roles page |
+| Approvals · decide | Whether the person who asked for a decision may also take it | Admin only by default (register row E62); a team gives it to another role on the Roles page |
 
 The approvers come from the run's (or chat's) team: a held write is decided by people with `reviews.decide` there,
 whatever module the operation is on. An `approverTeam` an older caller still sends is accepted and ignored.
