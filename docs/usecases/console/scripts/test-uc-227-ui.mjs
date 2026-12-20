@@ -39,8 +39,7 @@ await withUiStack(
     if (!file) throw new Error(`setup: TEST012.pdf is not in Operations: ${listed.data.map((f) => f.name).join(', ')}`);
     const fileUrl = `${consoleUrl}/data/files/${file.id}`;
 
-    // A PDF draws inside a frame only in a full Chrome; Playwright's headless shell leaves the frame blank.
-    const browser = await chromium.launch({ channel: process.env.UC227_CHANNEL ?? 'chrome' });
+    const browser = await chromium.launch();
     const errors = [];
     try {
       const signIn = async (width) => {
