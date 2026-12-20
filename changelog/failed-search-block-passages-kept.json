@@ -1,0 +1,1 @@
+{"date": "2026-12-20", "title": "An answer from the knowledge base survives a failed search", "description": "When the knowledge base already gave the agent passages and a later search fails, the agent keeps its answer instead of saying the knowledge base could not be searched.", "tag": "fix"}
