@@ -110,3 +110,16 @@ def test_ci_ok_is_the_ci_ok_run_whatever_other_runs_gh_lists_with_it(tmp_path, m
 def test_ci_ok_is_a_word_not_an_exit_when_gh_fails(tmp_path, monkeypatch):
     gh_on_path(tmp_path, monkeypatch, "HTTP 502", code=1)
     assert pr_status.ci_ok(HEAD) == "unreadable"
+
+
+def test_stg_sha_prints_the_commit_staging_runs_with_no_pr_number(monkeypatch, capsys):
+    """The pm hub reads staging's commit from this command alone (fly faked: a list, as `fly image show` prints)."""
+    monkeypatch.setattr(pr_status, "run", lambda *cmd, **kw: json.dumps([{"Tag": HEAD[:12]}]))
+    pr_status.cmd_stg_sha([])
+    assert capsys.readouterr().out == HEAD[:12] + "\n"
+
+
+def test_stg_sha_refuses_an_image_tag_that_is_not_a_commit(monkeypatch):
+    monkeypatch.setattr(pr_status, "run", lambda *cmd, **kw: json.dumps({"Tag": "latest"}))
+    with pytest.raises(SystemExit, match="stg-sha: staging image tag 'latest' is not a commit sha"):
+        pr_status.cmd_stg_sha([])
