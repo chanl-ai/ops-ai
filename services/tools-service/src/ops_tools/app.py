@@ -65,7 +65,7 @@ from .held_hosts import install_held_hosts
 from .mcp_server import McpAdapter
 from .mocks import MockAnswers
 from .modules.directory import Directory, Sees
-from .modules.policy import RequesterMayDecide, WriteApprovals, approves_own_writes
+from .modules.policy import OwnRequests, WriteApprovals, approves_own_writes
 from .modules.service import ModuleService
 from .opa import POLICY_FILE, OpaClient, PolicyMismatchError, policy_hash, registered_identities
 from .plugins.executor import PluginExecutor
@@ -297,7 +297,7 @@ def create_gateway_app(
     cors_origins: tuple[str, ...] = (),
     background: tuple[Callable[[], Coroutine[Any, Any, None]], ...] = (),
     write_approvals: WriteApprovals | None = None,
-    requester_policy: RequesterMayDecide | None = None,
+    own_requests: OwnRequests | None = None,
     send_check: SendCheck | None = None,
     authenticator: Authenticator | None = None,
     directory: Directory | None = None,
@@ -318,11 +318,12 @@ def create_gateway_app(
     those requests go through: by default the policy's own client, in tests one bound to a fake API.
     `secret_resolver` resolves `{{NAME}}` header references at call time; without it an operation needing a secret
     is refused. `cors_origins` are the browser origins (the console) allowed to call these routes. `auth` resolves
-    callers (ops_identity's shared dependency), by default from Settings for audience "tools". `background` runs
-    beside the server from start-up until shutdown (the copy of reviews into Reviews).
-    `write_approvals` reads each team's appChanges and appChangesByApp live; without it a tool's own setting decides.
-    `requester_policy` reads the tenant's requesterMayDecide live, so an asker's own approval is checked again at the
-    call; without it the dev policies decide.
+    callers (ops_identity's shared dependency); by default it is built from Settings for audience "tools". `background`
+    runs beside the server from start-up and is cancelled at shutdown (the copy of reviews into Reviews).
+    `write_approvals` reads each team's appChanges and appChangesByApp live; without it only a tool's own setting
+    decides.
+    `own_requests` asks platform-service whether a write's asker holds Approvals decide now, so an approval the asker
+    gave themselves is checked again at the call; without it (dev sign-in) the dev caller holds every cell.
     `authenticator` signs a module's calls in through its connection; without it a connection adds nothing.
     `directory` holds the teams the MCP adapter scopes each assistant's tools to; without it no /mcp.
     `flags` are the install's feature flags, none on unless given; /mcp needs `mcp_gateway` on.
@@ -380,8 +381,8 @@ def create_gateway_app(
         clock=clock,
         approvals=write_approvals,
         approver=approver,
-        # An approval the asker gave themselves counts only while today's policy lets an asker decide.
-        requester_may_decide=(requester_policy or RequesterMayDecide(None, dev=Settings().dev_policies)).allowed,
+        # An approval the asker gave themselves counts only while they hold Approvals decide now.
+        own_requests=own_requests,
         caller_rate_per_min=Settings().tools_rate_per_caller_per_min,
     )
     minter = ApprovalMint(

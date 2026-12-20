@@ -1,8 +1,8 @@
 // uc-730 a first-time admin decides what happens when an agent changes an app with one switch, ui layer.
 // Platform sign-in as Wanjiru Kamau, admin of every team, whose team has saved no approval setting. Govern › Approvals
-// shows the team switch, off, beside the makers' ask-first switch, and asks who answers only once it is on; the old
-// approval rows and "Requester may decide" are no longer on Policies. Advanced holds the two-person rule, off until a team
-// turns it on, and the "Test accounts never ask" checkbox, which is on until a team saves it off.
+// shows the team switch, off, and asks who answers only once it is on; the old approval rows and "Requester may decide"
+// are no longer on Policies. A reviewer role, once saved, survives a reload. Advanced holds the "Test accounts never ask"
+// checkbox, which is on until a team saves it off, and points to the Roles page for who may approve their own requests.
 import { PLATFORM_PORT, TOOLS_PORT, approveToolReview, check, chromium, finish, consoleSignIn, withUiStack } from '@ops-ai/usecase-runner/harness';
 
 const tools = `http://127.0.0.1:${TOOLS_PORT}`;
@@ -16,8 +16,7 @@ const json = async (r) => {
 };
 
 const SWITCH = /Ask before an agent changes anything in an app/i;
-const MAKERS = /Writes an app or template marks .ask first. wait for approval/i;
-const TWO_PERSON = /^Two-person rule$/i;
+const MAKERS = /Writes an app or template marks/i;
 const TEST_ACCOUNTS = /Test accounts never ask/i;
 const TEST_RUNS = /Test runs on live accounts ask first/i;
 
@@ -42,11 +41,10 @@ await withUiStack(async (consoleUrl, stack) => {
       await switches.first().waitFor();
       const names = await switches.evaluateAll((els) => els.map((e) => e.getAttribute('aria-label') || e.textContent || ''));
       const only = page.getByRole('switch', { name: SWITCH });
-      // The makers' ask-first switch sits beside it; the two-person rule waits under Advanced.
-      check('1 two switches, the team switch and the makers\' ask-first switch', (await switches.count()) === 2 && (await only.count()) === 1 && (await page.getByRole('switch', { name: MAKERS }).count()) === 1, names);
+      const makers = page.getByRole('switch', { name: MAKERS });
+      check('1 the team switch and the makers switch, no other', (await switches.count()) === 2 && (await only.count()) === 1 && (await makers.count()) === 1, names);
       check('1 it is off', (await only.getAttribute('aria-checked')) === 'false');
       check('1 the choice of who answers is not shown while it is off', (await page.getByText(/Ask a reviewer/i).count()) === 0);
-      check('1 the two-person rule is not shown until Advanced opens', (await page.getByRole('switch', { name: TWO_PERSON }).count()) === 0);
     });
 
     await step('2 Turning it on asks who answers, with the person chosen', async () => {
@@ -56,9 +54,7 @@ await withUiStack(async (consoleUrl, stack) => {
       check('2 Ask the person is chosen first', (await person.isChecked()) === true);
       check('2 no reviewer role is asked while the person answers', (await page.getByRole('combobox', { name: 'Reviewer role' }).count()) === 0);
       await page.getByRole('radio', { name: /Ask a reviewer/i }).click();
-      const role = page.getByRole('combobox', { name: 'Reviewer role' });
-      await role.waitFor();
-      check('2 the reviewer role is asked once a reviewer answers', (await role.count()) === 1);
+      await page.getByRole('combobox', { name: 'Reviewer role' }).waitFor();
     });
 
     await step('3 Advanced holds Test accounts never ask, on until a team saves it off', async () => {
@@ -66,6 +62,10 @@ await withUiStack(async (consoleUrl, stack) => {
       const box = page.getByRole('checkbox', { name: TEST_ACCOUNTS });
       await box.waitFor();
       check('3 it is on by default', (await box.getAttribute('aria-checked')) === 'true');
+      const own = page.getByTestId('approvals-own-requests');
+      check('3 who approves their own requests points to the Roles page', (await own.getByRole('link', { name: 'Roles' }).getAttribute('href')) === '/govern/access/roles');
+      check('3 the text names the Approvals · Decide cell', /Approvals · Decide/.test(await own.innerText()) && !/Reviews row/.test(await own.innerText()));
+      check('3 there is no two-person switch', (await page.getByTestId('approvals-two-person-switch').count()) === 0);
       await box.click();
       await page.getByTestId('setting-approvals-test-accounts').getByRole('button', { name: 'Save' }).click();
       await page.getByText(/Saved/).first().waitFor();
@@ -113,8 +113,7 @@ await withUiStack(async (consoleUrl, stack) => {
       check('4 the approval rows moved to Approvals', old === 0, old);
     });
 
-    // Steps 7 and 8 run on the team's defaults (nothing saved, two-person rule off), so they come before step 5 saves it.
-    let held = null;
+    // Runs before step 5: that step saves the switch on with a reviewer answering, which changes how the card is held.
     await step('7 A test run of a write on a live account shows the approval card; no refuses it, yes runs it', async () => {
       // A published Operations module with one write, on the fake bank, and no account of its own: a live account.
       const S = await as('s.adeyemi@harborpine.example', 'team_security');
@@ -165,36 +164,20 @@ await withUiStack(async (consoleUrl, stack) => {
       check('7 Allow sends the write to the app', answer.data?.decision === 'allow' && answer.data?.stubbed === false && answer.data?.reachedHost === stack.bank.host && answer.data?.request?.method === 'POST', answer.data);
     });
 
-    await step('8 Under the defaults, a tester who decides reviews and one who does not are both asked first', async () => {
-      if (!held?.body) throw new Error('step 7 made no test run to repeat');
-      // Lena holds no role that decides reviews; a custom role lets her run tools, and nothing more.
-      const P = await as('w.kamau@harborpine.example', 'team_ops');
-      const role = (await json(await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/roles`, { method: 'POST', headers: P, body: JSON.stringify({ name: `Tool tester ${TAG}`, description: 'Runs tools in tests', permissions: [{ area: 'tools', action: 'view', scope: 'all' }, { area: 'tools', action: 'run', scope: 'all' }] }) })));
-      if (!role?.id) throw new Error(`setup: the tester role was not made: ${JSON.stringify(role).slice(0, 300)}`);
-      const gave = await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/roles/${role.id}/holders`, { method: 'POST', headers: P, body: JSON.stringify({ kind: 'person', id: 'usr_chat' }) });
-      if (gave.status !== 201) throw new Error(`setup: the tester role was not given: ${gave.status} ${(await gave.text()).slice(0, 200)}`);
-      const unconfirmed = { ...held.body, confirmed: undefined };
-      for (const [who, email] of [['James, who decides reviews', 'j.richardson@harborpine.example'], ['Lena, who does not', 'l.brandt@harborpine.example']]) {
-        const r = await fetch(`${tools}/v1/tool-modules/${held.id}/test`, { method: 'POST', headers: await as(email, 'team_ops'), body: JSON.stringify(unconfirmed) });
-        const out = r.ok ? (await r.json()).data : { status: r.status, body: (await r.text()).slice(0, 300) };
-        check(`8 ${who}: the live-account test run waits for their yes, nothing sent`, out?.decision === 'deny' && out?.denyReason === 'approval_token_missing', out);
-      }
-    });
-
-    await step('5 A saved two-person rule survives a reload', async () => {
+    await step('5 A saved reviewer role survives a reload', async () => {
       await page.goto(`${consoleUrl}/settings/approvals`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-      await page.getByTestId('approvals-advanced').click();
-      const rule = page.getByRole('switch', { name: TWO_PERSON });
-      await rule.waitFor();
-      check('5 the two-person rule is off by default', (await rule.getAttribute('aria-checked')) === 'false');
-      await rule.click();
-      await page.getByTestId('setting-approvals-two-person').getByRole('button', { name: 'Save' }).click();
-      await page.getByText(/Saved: Two-person rule/).first().waitFor();
+      await page.getByRole('switch', { name: SWITCH }).click();
+      await page.getByRole('radio', { name: /Ask a reviewer/i }).click();
+      await page.getByRole('combobox', { name: 'Reviewer role' }).click();
+      const option = page.getByRole('option').first();
+      const chosen = ((await option.textContent()) ?? '').trim();
+      await option.click();
+      await page.getByTestId('setting-approvals-team').getByRole('button', { name: 'Save' }).click();
+      await page.getByText(/Saved: Ask before/).first().waitFor();
       await page.reload({ waitUntil: 'domcontentloaded' });
-      await page.getByTestId('approvals-advanced').click();
-      const again = page.getByRole('switch', { name: TWO_PERSON });
-      await again.waitFor();
-      check('5 the two-person rule is still on after a reload', (await again.getAttribute('aria-checked')) === 'true');
+      const role = page.getByRole('combobox', { name: 'Reviewer role' });
+      await role.waitFor();
+      check('5 the reviewer role is still chosen after a reload', ((await role.textContent()) ?? '').trim() === chosen, chosen);
     });
 
         await step('6 A member reads why a setting is locked, from the permission check', async () => {

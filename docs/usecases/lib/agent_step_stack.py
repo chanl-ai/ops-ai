@@ -62,9 +62,9 @@ def agent_step_stack(name: str) -> Generator[SimpleNamespace]:
         models_url = stack.enter_context(models({"OPS_MODELS_FAKE_OPENAI_URL": fake}))
         # The write's approval switch and the two-person rule are the admin's policies; each person signs in after them.
         admin = bearer(signed_in(accounts, "w.kamau@harborpine.example"), "team_ops")
-        for policy in ("toolWritesNeedApproval", "requesterMayDecide"):
-            put = accounts.put(f"/v1/policies/{policy}", json={"value": policy == "toolWritesNeedApproval"}, headers=admin)
-            check(f"setup: the admin sets {policy}", put.status_code == 200, put.text[:200])
+        # Only an Admin approves their own request, so the builder and approver below never decide their own.
+        put = accounts.put("/v1/policies/toolWritesNeedApproval", json={"value": True}, headers=admin)
+        check("setup: the admin sets toolWritesNeedApproval", put.status_code == 200, put.text[:200])
         who = {role: as_role(accounts, role) for role in ("builder", "approver", "security")}
         gateway = f"http://127.0.0.1:{TOOLS_PORT}"
         gw = stack.enter_context(

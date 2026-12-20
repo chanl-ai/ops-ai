@@ -127,9 +127,7 @@ async def test_a_search_finds_a_task_by_its_customer_and_its_case_for_whoever_re
 
 async def test_a_publish_request_is_the_task_a_decider_may_return_and_returning_it_is_accepted(tmp_path: Path) -> None:
     """Return is offered on a publish request alone: the one kind whose decision route takes `returned`."""
-    async with _app(
-        str(tmp_path / "db.sqlite"), registry_auto_approve=False, dev_policies={"requesterMayDecide": False}
-    ) as c:
+    async with _app(str(tmp_path / "db.sqlite"), registry_auto_approve=False) as c:
         lee, kim = {"X-Dev-User": "lee@harborpine.example"}, {"X-Dev-User": "kim@harborpine.example"}
         agent = data(await c.post("/v1/agents", json={"name": "Checker", "role": "Checks"}, headers=lee), 201)
         asked = await c.post(f"/v1/agents/{agent['id']}/publish-requests", json={"version": 1, "note": "go"})

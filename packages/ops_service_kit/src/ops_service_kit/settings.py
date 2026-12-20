@@ -687,6 +687,9 @@ class Settings(BaseSettings):
             # files:edit: a Save data on file step records what was read on the file.
             # files:check: a Files changed trigger asks its watched folder's check on the workflow's schedule.
             "agents": [
+                # access:view: platform-service's access check, asked when a workflow step approving a write is
+                # reached, whether the run's starter holds Approvals · decide in its team now.
+                "access:view",
                 "files:view",
                 "files:create",
                 "files:edit",
@@ -748,6 +751,9 @@ class Settings(BaseSettings):
                 "workflows:run",
                 # audit:create: its relay writes a tool made to ask first at once to the account's audit log.
                 "audit:create",
+                # access:view: platform-service's access check, asked when a request is decided whether its asker
+                # holds Approvals decide there now (modules/policy.py `OwnRequests`).
+                "access:view",
             ],
             # events:emit: it reports a deleted file as a service event, which purges what was derived from it, and a
             # watched folder's finished check. tools:view, tools:run: a watched folder's check reads the source
@@ -814,7 +820,7 @@ class Settings(BaseSettings):
     dev_user_name: str = "James Richardson"
     dev_user_email: str = "j.richardson@harborpine.example"
     # Dev only: the access policies the dev caller's identity carries, as a platform token would, e.g.
-    # OPS_DEV_POLICIES='{"requesterMayDecide": true}'. Empty: every policy at its default.
+    # OPS_DEV_POLICIES='{"stepUp": true}'. Empty: every policy at its default.
     dev_policies: dict[str, Any] = Field(default_factory=dict[str, Any])
 
     @model_validator(mode="before")

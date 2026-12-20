@@ -159,11 +159,9 @@ await withUiStack(
       await dialog.getByLabel('Starts when').fill('A customer asks to raise a card limit');
       // One kind of workflow: the dialog asks no shape.
       const noShapes = (await dialog.getByRole('radio').count()) === 0;
-      // The response is awaited with the click: a click that fails then reports itself, and the wait cannot time out unhandled.
-      const [pub] = await Promise.all([
-        page.waitForResponse((r) => r.request().method() === 'POST' && r.url() === `${agents}/v1/workflows/definitions`, { timeout: 60_000 }),
-        dialog.getByRole('button', { name: 'Create', exact: true }).click(),
-      ]);
+      const published = page.waitForResponse((r) => r.request().method() === 'POST' && r.url() === `${agents}/v1/workflows/definitions`, { timeout: 60_000 });
+      await dialog.getByRole('button', { name: 'Create', exact: true }).click();
+      const pub = await published;
       const newId = (await pub.json()).data?.workflowId;
       const openedNew = await page.waitForURL(`**/workflows/definitions/${newId}`, { timeout: 60_000 }).then(() => true, () => false);
       await page.getByTestId('definition-node').first().waitFor({ timeout: 60_000 }).catch(() => {});
