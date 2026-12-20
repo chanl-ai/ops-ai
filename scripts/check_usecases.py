@@ -445,8 +445,9 @@ WRITES = re.compile(r"\.(?:post|put|patch|delete)\(")
 # Changes the roles team itself (its members, sign-in or settings): never run on staging by a use case.
 SHARED_STATE = re.compile(r"/settings/|/members|/auth/|/sign-in|/teams\b|/api-keys|/invites?\b", re.M)
 # A script that signs in as the security role (the Security team's account, roles team 3) or names a roles team other
-# than 1 for itself or for where it acts acts outside the one walk team a deployed-host run may write to.
-OTHER_TEAM = re.compile(r"""\bclient\([^)]*["']security["']|\b(?:team|acts_in)\s*=\s*(?!1\b|None\b)\w""")
+# than 1 for itself or for where it acts acts outside the one walk team a deployed-host run may write to; the harness
+# refuses these on a deployed host (usecase_harness _staging_team_one), so such a script runs locally only.
+OTHER_TEAM = re.compile(r"""\bclient\([^)]*["']security["']|\b(?:team|acts_in|roles_team)\s*=\s*(?!1\b|None\b)\w""")
 
 
 def target_findings(text: str) -> list[str]:

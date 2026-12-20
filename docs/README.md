@@ -773,3 +773,4 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/kb-service/the-demo-knowledge-seed-wires-the.md` | uc-1003: The demo knowledge seed wires the advisor to the bank tools on a fresh stack |
 | `usecases/files-and-documents/correct-a-split-loan-packet-through.md` | uc-1004: Correct a split loan packet through the SDK |
 | `usecases/platform-service/a-risk-admin-downloads-evidence.md` | uc-1005: A risk admin downloads a project's evidence file |
+| `usecases/agents-service/a-document-read-lists-every-field.md` | uc-1006: A document read lists every field in its order with a mark for how it was read, and shows lists and groups in place |

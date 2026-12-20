@@ -977,8 +977,8 @@ def as_role(api: httpx.Client, role: str, team: str | None = None, *, roles_team
     """A standard dev user's headers: the role's seeded person (services/platform-service/seed/dev-roles.json:
     admin, builder, approver, viewer, security, platform) signed in through the password sign-in, acting in the team the
     sign-in names unless `team` is given. The same map and rule `make api AS=<role>` uses (scripts/api_as.py).
-    `roles_team=2` signs in the role's person of the second roles team (deploy/fly/role_accounts.py TEAMS); `3` the
-    Security team's Admin or Builder (no other role has an account there), on staging only."""
+    `roles_team=2` signs in the role's person of the second roles team's local stand-in (people.json). On staging only
+    roles team 1 signs in: the deployed-host guard refuses teams 2 and 3 and the security role before any request."""
     if OPS_ENV == "staging":
         return _staging_role(api, role, team, roles_team)
     if roles_team != 1:
@@ -996,6 +996,15 @@ def as_role(api: httpx.Client, role: str, team: str | None = None, *, roles_team
     return bearer(session, team or team_of(session.get("principal", {})))
 
 
+def _staging_team_one(roles_team: int, role: str = "") -> None:
+    """The run-time half of check_usecases OTHER_TEAM: on a deployed host a use case signs in and acts only in roles
+    team 1. Teams 2 and 3 and the security role belong to people outside the run; this refuses before any request."""
+    if role == "security":
+        raise SystemExit("FAIL deployed-host guard: the security role signs in to the Security team; run it locally")
+    if roles_team != 1:
+        raise SystemExit(f"FAIL deployed-host guard: roles team {roles_team} is outside roles team 1; run it locally")
+
+
 # By (roles team, role): each roles team has its own account per role.
 _STAGING_SESSIONS: dict[tuple[int, str], dict[str, Any]] = {}
 
@@ -1011,6 +1020,7 @@ def _staging_role(api: httpx.Client, role: str, team: str | None, roles_team: in
     once per run; its session token is the only credential sent. A role with no account is a FAIL, never a fallback
     to dev headers. The address and password are never printed."""
     _deployed_guard()
+    _staging_team_one(roles_team, role)
     key = (roles_team, role)
     named = role if roles_team == 1 else f"{role} (roles team {roles_team})"
     if key not in _STAGING_SESSIONS:
@@ -1449,7 +1459,8 @@ _USED_MODEL_CALLS = {"count": 0}
 def target_team(roles_team: int = 1) -> str:
     """A team a use case acts in: roles team 1 (STG_ROLES_TEAM on staging, the sample team locally), 2
     (STG_ROLES_TEAM_2, its dev-seed stand-in locally) or 3 (the Security team, STG_ROLES_TEAM_3, typed by a person,
-    with an Admin and a Builder account only; no local stand-in has them). A use case writes nowhere else."""
+    with an Admin and a Builder account only; no local stand-in has them). A use case writes nowhere else, and on
+    staging client() refuses any team but 1 before this is read."""
     accounts = role_accounts()
     keys = accounts.TEAMS[roles_team]
     if OPS_ENV == "local":
@@ -1674,7 +1685,9 @@ def client(
 ) -> Generator[httpx.Client]:
     """A client of `service` on the target, signed in as `role` of roles team `team` (1, or 2 for a check across
     teams) and acting in that team, or naming roles team `acts_in` on the same sign-in (a person who is not a member
-    there must be refused). Creates it sees are deleted by `run.cleanup()`."""
+    there must be refused). Creates it sees are deleted by `run.cleanup()`. On staging only roles team 1 is allowed."""
+    if OPS_ENV == "staging":
+        _staging_team_one(acts_in or 1)
     headers = _role_headers(role, team)
     if acts_in is not None:
         headers["X-Team-Id"] = target_team(acts_in)

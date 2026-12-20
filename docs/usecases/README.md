@@ -466,3 +466,4 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-1003 | kb-service | The demo knowledge seed wires the advisor to the bank tools on a fresh stack | cli | passing |
 | uc-1004 | documents-service | Correct a split loan packet through the SDK | sdk | draft |
 | uc-1005 | platform-service | A risk admin downloads a project's evidence file | api, sdk, cli, ui | current |
+| uc-1006 | agents-service | A document read lists every field in its order with a mark for how it was read, and shows lists and groups in place | ui | draft |

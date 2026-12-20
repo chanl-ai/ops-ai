@@ -207,10 +207,33 @@ class TypedFields(TypedDict):
 class Citation(TypedDict):
     page: JsonValue
     quote: JsonValue
+    # How the value sits on the page, as documents-service records it (a drawn mark, a form field) and the form field's
+    # name; absent on a read stored without them.
+    kind: NotRequired[str]
+    name: NotRequired[str]
+
+
+class ReadSides(TypedDict):
+    """What each reader read and what the judge chose (documents-service's `reads` for this field)."""
+
+    first: JsonValue
+    second: JsonValue
+    judge: JsonValue
+    doubts: list[str]
+
+
+class ReadRow(TypedDict):
+    """One row of a list field: where it was read from and its cells, each scored as a field is."""
+
+    page: JsonValue
+    quote: JsonValue
+    cells: dict[str, ReadField]
 
 
 class ReadField(TypedDict):
-    """One extracted field of a record as a person checks it."""
+    """One extracted field of a record as a person checks it: a leaf (a value and its citation), a group (`fields`) or
+    a list (`rows`). The keys documents-service marks it with (`status`, `reason`, `source`, `located`, `reads`) are
+    there only when it wrote them, so a read stored before them reads as it did."""
 
     value: JsonValue
     extractedValue: JsonValue
@@ -218,6 +241,15 @@ class ReadField(TypedDict):
     needsReview: bool
     citation: Citation | None
     boxes: JsonList
+    # Where the field sits in the record (`bill_to.name`, `lines[2].amount`), the form documents-service names it by.
+    path: str
+    status: NotRequired[str]
+    reason: NotRequired[str]
+    source: NotRequired[str]
+    located: NotRequired[str]
+    reads: NotRequired[ReadSides]
+    fields: NotRequired[dict[str, ReadField]]
+    rows: NotRequired[list[ReadRow]]
     bySource: NotRequired[Json]
     conflict: NotRequired[bool]
 
@@ -233,6 +265,8 @@ class SchemaField(TypedDict):
     type: str
     required: bool
     keyField: bool
+    # The fields of a group, or the columns of a list.
+    fields: NotRequired[list[SchemaField]]
 
 
 class ReadReason(TypedDict):
@@ -251,6 +285,8 @@ class ReadView(TypedDict):
 
     fileId: str
     fileName: str | None
+    # The extraction the read came from, None for a read stored without it.
+    extractionId: str | None
     floor: float | None
     schema: list[SchemaField]
     records: list[ReadRecord]
@@ -562,19 +598,91 @@ def _by_source(record: ReadRecord, combined: Json) -> list[str]:
     return names
 
 
-def _field(scored: JsonValue) -> ReadField:
+def _text(held: JsonValue) -> str | None:
+    return held if isinstance(held, str) and held else None
+
+
+def _citation(cited: JsonValue) -> Citation:
+    # A citation that is not an object failed `.get` before; it still fails here.
+    held = an_object(cited, "a field's citation")
+    out: Citation = {"page": held.get("page"), "quote": held.get("quote")}
+    if kind := _text(held.get("kind")):
+        out["kind"] = kind
+    if name := _text(held.get("name")):
+        out["name"] = name
+    return out
+
+
+def _sides(held: JsonValue) -> ReadSides | None:
+    """A field's `reads` entry when the readers had something to settle: a doubt, or a judge's choice. An entry the
+    readers agreed on carries nothing a person needs, and none is made up for a field that has none."""
+    if not isinstance(held, dict) or not (held.get("doubts") or held.get("judge") is not None):
+        return None
+    return {
+        "first": held.get("first"),
+        "second": held.get("second"),
+        "judge": held.get("judge"),
+        "doubts": [str(d) for d in entries(held.get("doubts"))],
+    }
+
+
+def _field(scored: JsonValue, path: str, reads: Json) -> ReadField:
+    """A field result as people read it. `path` is where it sits in the record and `reads` the read's entries by path
+    (documents-service writes both in this form, so a group's or a row's cells are found as the top fields are)."""
     s = json_object(scored)
     cited = s.get("citation") or {}
-    # A citation that is not an object failed `.get` before; it still fails here.
-    page, quote = (an_object(cited, "a field's citation").get(k) for k in ("page", "quote"))
-    return {
+    out: ReadField = {
         "value": s.get("value"),
         "extractedValue": s.get("extractedValue"),
         "confidence": _number(s.get("confidence")),
         "needsReview": bool(s.get("needsReview")),
-        "citation": {"page": page, "quote": quote} if cited else None,
+        "citation": _citation(cited) if cited else None,
         "boxes": [b for b in entries(s.get("boxes")) if isinstance(b, dict) and _is_box(b)],
+        "path": path,
     }
+    if status := _text(s.get("status")):
+        out["status"] = status
+    if reason := _text(s.get("reason")):
+        out["reason"] = reason
+    if source := _text(s.get("source")):
+        out["source"] = source
+    if located := _text(s.get("located")):
+        out["located"] = located
+    if sides := _sides(reads.get(path)):
+        out["reads"] = sides
+    # A group or a list holds fields or rows where a leaf holds a citation (ops_extract.result._container).
+    if "citation" not in s:
+        if isinstance(s.get("rows"), list):
+            out["rows"] = [_row(r, path, i, reads) for i, r in enumerate(json_list(s.get("rows")))]
+        elif isinstance(s.get("fields"), dict):
+            out["fields"] = {str(k): _field(v, f"{path}.{k}", reads) for k, v in json_object(s.get("fields")).items()}
+    return out
+
+
+def _row(row: JsonValue, path: str, at: int, reads: Json) -> ReadRow:
+    r = json_object(row)
+    return {
+        "page": r.get("page"),
+        "quote": r.get("quote"),
+        "cells": {str(k): _field(v, f"{path}[{at}].{k}", reads) for k, v in json_object(r.get("cells")).items()},
+    }
+
+
+def _schema(held: JsonValue) -> list[SchemaField]:
+    """The fields a read asks for, with the fields of each group and the columns of each list under it."""
+    out: list[SchemaField] = []
+    for f in (x for x in entries(held) if isinstance(x, dict)):
+        one: SchemaField = {
+            "key": str(f.get("key")),
+            "label": str(f.get("label") or f.get("key")),
+            "type": str(f.get("type") or "text"),
+            "required": bool(f.get("required")),
+            "keyField": f.get("keyField") is True,
+        }
+        if isinstance(f.get("fields"), list):
+            one["fields"] = _schema(f["fields"])
+        out.append(one)
+    return out
 
 
 class TaskWords(TypedDict, total=False):
@@ -606,9 +714,10 @@ def _is_box(b: Json) -> bool:
 
 def read_view(read: Json, file_name: str | None, edited: JsonValue) -> ReadView:
     """An Extract from file result as people read it, wherever it is shown (Human Tasks, a run's page): the file, the
-    floor, each field's label, and per record each field's value, confidence and page quote, with the corrected values a
-    person approved it with (`edited`: the whole records list, or the fields of a one-record read) or None. Nothing
-    takes a correction here; the caller says whether its step does (`editable`)."""
+    floor, each field's label, and per record each field's value, confidence and page quote, how documents-service
+    marked it (status, reason, where it was found, what each reader read), a group's fields and a list's rows, with the
+    corrected values a person approved it with (`edited`: the whole records list, or the fields of a one-record read)
+    or None. Nothing takes a correction here; the caller says whether its step does (`editable`)."""
     rows: JsonList = []
     if "records" in read:
         rows = list(entries(read.get("records")))
@@ -616,6 +725,8 @@ def read_view(read: Json, file_name: str | None, edited: JsonValue) -> ReadView:
         # A one-record read: its fields as one record, with the values the next step reads.
         values: Json = {k: an_object(f, f"field {k}").get("value") for k, f in fields.items()}
         rows = [{"values": values, "fields": fields}]
+    # The readers' entries are recorded by path for a one-record read only; a record of several has the same paths.
+    reads = json_object(read.get("reads")) if "records" not in read else {}
     records: list[ReadRecord] = []
     for row in rows:
         r = json_object(row)
@@ -624,23 +735,15 @@ def read_view(read: Json, file_name: str | None, edited: JsonValue) -> ReadView:
             {
                 # dict() as before: it also takes a list of pairs, and refuses what it refused.
                 "values": dict(cast(Json, r.get("values") or {})),
-                "fields": {str(k): _field(v) for k, v in scored.items()},
+                "fields": {str(k): _field(v, str(k), reads) for k, v in scored.items()},
             }
         )
     return {
         "fileId": str(read["fileId"]),
         "fileName": file_name or None,
+        "extractionId": _text(read.get("extractionId")),
         "floor": _number(read.get("floor")),
-        "schema": [
-            {
-                "key": str(f.get("key")),
-                "label": str(f.get("label") or f.get("key")),
-                "type": str(f.get("type") or "text"),
-                "required": bool(f.get("required")),
-                "keyField": f.get("keyField") is True,
-            }
-            for f in (x for x in entries(read.get("schema")) if isinstance(x, dict))
-        ],
+        "schema": _schema(read.get("schema")),
         "records": records,
         "sources": [],
         "editable": False,

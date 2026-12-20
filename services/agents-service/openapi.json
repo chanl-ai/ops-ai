@@ -9817,6 +9817,17 @@
             "title": "Editable",
             "type": "boolean"
           },
+          "extractionId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extractionid"
+          },
           "fileId": {
             "title": "Fileid",
             "type": "string"
@@ -15020,7 +15031,7 @@
       },
       "FieldRead": {
         "additionalProperties": false,
-        "description": "One field of one record as read: the normalised value, what the model said, the confidence from the engine's\nchecks, whether a person must check it, and where on the file it came from.",
+        "description": "One field of one record as read: the normalised value, what the model said, the confidence from the engine's\nchecks, whether a person must check it, and where on the file it came from. A group holds its `fields`, a list its\n`rows`, each cell scored as a field is.",
         "properties": {
           "boxes": {
             "items": {
@@ -15072,9 +15083,95 @@
           "extractedValue": {
             "$ref": "#/components/schemas/JsonValue"
           },
+          "fields": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/FieldRead"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fields"
+          },
+          "located": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Located"
+          },
           "needsReview": {
             "title": "Needsreview",
             "type": "boolean"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "reads": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReadSides"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "rows": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ReadRow"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rows"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
           },
           "value": {
             "$ref": "#/components/schemas/JsonValue"
@@ -15083,7 +15180,8 @@
         "required": [
           "confidence",
           "needsReview",
-          "citation"
+          "citation",
+          "path"
         ],
         "title": "FieldRead",
         "type": "object"
@@ -23041,6 +23139,28 @@
       "ReadCitation": {
         "additionalProperties": false,
         "properties": {
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
           "page": {
             "anyOf": [
               {
@@ -23075,6 +23195,20 @@
         "additionalProperties": false,
         "description": "One field a document read asks for, as the workflow's Extract from file step declares it.",
         "properties": {
+          "fields": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ReadField"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fields"
+          },
           "key": {
             "title": "Key",
             "type": "string"
@@ -23174,6 +23308,70 @@
           "fields"
         ],
         "title": "ReadRecord",
+        "type": "object"
+      },
+      "ReadRow": {
+        "additionalProperties": false,
+        "description": "One row of a list field: the page and line it was read from, and its cells.",
+        "properties": {
+          "cells": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/FieldRead"
+            },
+            "title": "Cells",
+            "type": "object"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page"
+          },
+          "quote": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote"
+          }
+        },
+        "required": [
+          "cells"
+        ],
+        "title": "ReadRow",
+        "type": "object"
+      },
+      "ReadSides": {
+        "additionalProperties": false,
+        "description": "What each reader read of a field the readers disagreed on or the judge settled, and what the judge chose.",
+        "properties": {
+          "doubts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Doubts",
+            "type": "array"
+          },
+          "first": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
+          "judge": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
+          "second": {
+            "$ref": "#/components/schemas/JsonValue"
+          }
+        },
+        "title": "ReadSides",
         "type": "object"
       },
       "Received": {

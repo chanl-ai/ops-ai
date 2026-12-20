@@ -324,6 +324,13 @@ def test_the_base_key_moves_when_the_apt_list_changes(tmp_path: Path) -> None:
         for f in (whole, fewer)
     ]
     assert keys[0].strip() and keys[0] != keys[1], keys
+    # A comment that names an install line is prose: rewording it must not rebuild the base of every box.
+    commented = tmp_path / "commented.sh"
+    commented.write_text(setup + "\n# the box runs playwright install --dry-run first, then installs what it names\n")
+    key = subprocess.run(
+        ["bash", str(SCRIPT), "setup-key", str(commented)], capture_output=True, text=True, check=True
+    ).stdout
+    assert key == keys[0], (key, keys[0])
 
 
 def test_box_runs_stop_when_another_owner_holds_the_box(tmp_path: Path) -> None:
@@ -977,3 +984,263 @@ def test_a_restart_is_refused_when_the_busy_answer_cannot_be_read(tmp_path: Path
     assert result.returncode == 2, (result.returncode, result.stdout, result.stderr)
     assert "box answered '" in result.stderr and answer.split("\n", maxsplit=1)[0] in result.stderr, result.stderr
     assert not [c for c in RESTART_CALLS if c in result.log], result.log
+
+
+# ---- the browser a use-case run needs in ~/uc, and the checkout the box scripts are sent from ---------------------
+
+# The Chromium folders two Playwright versions ask for: the box's ~/ops-ai has the older, ~/uc's branch wants the newer.
+OLD_BROWSERS = ("chromium-1254", "ffmpeg-1013", "chromium_headless_shell-1254")
+NEW_BROWSERS = ("chromium-1255", "ffmpeg-1013", "chromium_headless_shell-1255")
+
+# What the box's commands are: each logs one token per call, named by the folder it ran in. pnpm answers a dry run by
+# the folder it is asked from, and an install makes the folders that tree wants, as a real one does.
+BOX_SPRITE = """#!/bin/bash
+case "$1" in
+  list) echo "ops-ai-box-1" ;;
+  api) printf 'Calling API\\n{"url":"https://b-x.sprites.app/","status":"warm"}' ;;
+  exec)
+    while [ "$1" != "--" ]; do shift; done; shift
+    box() { HOME="@BOX@" PATH="@TOOLS@:$PATH" "$@"; }
+    case "$*" in
+      *VERB=take*) echo "box locked by x" ;;
+      *VERB=*) echo "exec $*" >>"@LOG@" ;;
+      *"worktree add"*|*"bash -s ensure"*|*usecase-test*|*" browser "*|*" browser") box "$@" ;;
+      *) echo "exec $*" >>"@LOG@" ;;
+    esac ;;
+  *) echo "$*" >>"@LOG@" ;;
+esac
+"""
+BOX_MAKE = """#!/bin/sh
+tree=$(basename "$PWD")
+case " $* " in
+  *" health "*)
+    echo "make:$tree:health" >>"@CALLS@"
+    printf '  platform  8100  ok (200)\\n  worker  -  -  running\\n' ;;
+  *" up "*) echo "make:$tree:up" >>"@CALLS@" ;;
+  *" install "*) echo "make:$tree:install" >>"@CALLS@" ;;
+  *usecase-test*) echo "make:$tree:usecase-test" >>"@CALLS@" ;;
+esac
+"""
+BOX_GIT = '#!/bin/sh\ncase "$*" in *rev-parse*) echo abc1234def5678 ;; esac\nexit 0\n'
+BOX_PNPM = """#!/bin/sh
+dir=$PWD; prev=
+for a in "$@"; do
+  case "$prev" in -C|--dir) dir=$a ;; esac
+  case "$a" in --dir=*) dir=${a#--dir=} ;; esac
+  prev=$a
+done
+tree=$(basename "$dir")
+case "$*" in
+  *--dry-run*)
+    echo "dryrun:$tree" >>"@CALLS@"
+    if [ -f "@WANTS@/fail-$tree" ]; then cat "@WANTS@/fail-$tree" >&2; exit 1; fi
+    for n in $(cat "@WANTS@/$tree" 2>/dev/null); do
+      echo "browser: x"; echo "  Install location:    @CACHE@/$n"; echo "  Download url: x"
+    done ;;
+  *install*)
+    echo "install:$tree" >>"@CALLS@"
+    for n in $(cat "@WANTS@/$tree" 2>/dev/null); do mkdir -p "@CACHE@/$n"; done ;;
+esac
+"""
+
+
+def a_box_whose_uc_wants_a_newer_browser(
+    tmp_path: Path, dry_run_error: str = ""
+) -> tuple[dict[str, str], Path, Path, Path]:
+    """A fake box in a folder of its own: ~/ops-ai wants OLD_BROWSERS and the cache holds them; ~/uc, where the branch
+    is checked out, wants NEW_BROWSERS, which the cache lacks. Its sprite runs on the box what the verb sends for the
+    checkout, the stack check, the browser and the run itself, and only logs the rest. With `dry_run_error`, a dry run
+    from ~/uc fails with that message. The verb runs with a laptop home that is not the box's, so a folder the verb
+    expands on the laptop is not the box's ~/uc. Returns the verb's environment, the box's home, the log of each call
+    and the log of the other execs."""
+    box, laptop, tools, bin_dir = tmp_path / "box-home", tmp_path / "laptop", tmp_path / "box-tools", tmp_path / "bin"
+    wants, cache = tmp_path / "wants", tmp_path / "box-home" / ".cache" / "ms-playwright"
+    calls, log = tmp_path / "calls", tmp_path / "log"
+    for d in (box / "ops-ai", box / "uc", box / "box", laptop, tools, bin_dir, wants, cache):
+        d.mkdir(parents=True)
+    (box / "uc" / ".git").write_text("gitdir: elsewhere\n")
+    (wants / "ops-ai").write_text(" ".join(OLD_BROWSERS))
+    (wants / "uc").write_text(" ".join(NEW_BROWSERS))
+    for name in OLD_BROWSERS:
+        (cache / name).mkdir()
+    if dry_run_error:
+        (wants / "fail-uc").write_text(dry_run_error + "\n")
+    subs = {"@BOX@": box, "@TOOLS@": tools, "@LOG@": log, "@CALLS@": calls, "@WANTS@": wants, "@CACHE@": cache}
+    for where, name, template in (
+        (bin_dir, "sprite", BOX_SPRITE),
+        (tools, "make", BOX_MAKE),
+        (tools, "git", BOX_GIT),
+        (tools, "pnpm", BOX_PNPM),
+    ):
+        body = template
+        for token, value in subs.items():
+            body = body.replace(token, str(value))
+        (where / name).write_text(body)
+        (where / name).chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "SPRITE_ORG": "chanl",
+        "OWNER": "qa",
+        "HOME": str(laptop),
+        "BOX_STALE_OK": "1",
+        "BOX_RUN_TRIES": "1",
+        "BOX_RUN_BACKOFF": "0",
+        "BOX_STACK_SETTLE": "0",
+    }
+    return env, box, calls, log
+
+
+def run_usecases_on(env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    args = ["bash", str(SCRIPT), "usecases", "ops-ai-box-1", "develop", "uc-984", "api"]
+    return subprocess.run(args, cwd=ROOT, env=env, capture_output=True, text=True, check=False)
+
+
+def calls_made(calls: Path) -> list[str]:
+    return calls.read_text().split() if calls.exists() else []
+
+
+def test_a_use_case_run_installs_the_browser_its_branch_wants_in_uc_before_the_first_use_case(tmp_path: Path) -> None:
+    """Use cases run in ~/uc, which gets the branch's install and no browser step: a branch that moved Playwright met
+    "Executable doesn't exist" at the first screen use case. The step runs from ~/uc (the dry run is answered by the
+    folder it is asked from, so a step run in ~/ops-ai finds nothing missing), once, and a second run on the same
+    commit installs nothing."""
+    env, box, calls, _ = a_box_whose_uc_wants_a_newer_browser(tmp_path)
+    run_usecases_on(env)
+    wait_for_the_runs_to_end(box)
+    first = calls_made(calls)
+    order = ["make:uc:install", "dryrun:uc", "install:uc", "make:uc:usecase-test"]
+    assert [c for c in first if c in order] == order, first
+    wrong_tree = {"dryrun:ops-ai", "install:ops-ai", "make:ops-ai:up"}
+    assert not wrong_tree & set(first), first  # no install in the other tree, and the browser call starts no stack
+    calls.write_text("")
+    time.sleep(1.1)  # a run's id is its start time to the second
+    run_usecases_on(env)
+    wait_for_the_runs_to_end(box)
+    second = calls_made(calls)
+    again = ["make:uc:install", "dryrun:uc", "make:uc:usecase-test"]
+    assert [c for c in second if c in {*order}] == again, second
+
+
+def test_a_failed_dry_run_in_uc_stops_the_run_before_any_use_case_and_gives_the_lock_back(tmp_path: Path) -> None:
+    """A dry run that could not run looked like a cache with nothing missing, so the run went on to a screen use case
+    with no browser. It stops, shows the dry run's own words, starts no use case and no stack, and frees the box."""
+    env, _, calls, log = a_box_whose_uc_wants_a_newer_browser(tmp_path, dry_run_error="playwright: cannot find module")
+    done = run_usecases_on(env)
+    said, made = done.stdout + done.stderr, calls_made(calls)
+    assert done.returncode != 0 and "playwright: cannot find module" in said, said
+    assert not {"make:uc:usecase-test", "install:uc", "make:ops-ai:up"} & set(made), made
+    assert "VERB=release" in log.read_text(), log.read_text()
+
+
+# The scripts a box command sends from the checkout it was started in (scripts/sprite-lane.sh reads them beside itself).
+SENT_SCRIPTS = (
+    "sprite-lane.sh",
+    "box-lock.sh",
+    "qa-batch-box.sh",
+    "box-standin-address.sh",
+    "box-stack.sh",
+    "box-setup.sh",
+    "box_gate.py",
+    "push_gate.py",
+)
+
+
+def git_in(repo: Path, tmp_path: Path, *args: str) -> str:
+    """git in a repository of this test's own: no GIT_ variable from a commit hook, no user configuration."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")} | {"HOME": str(tmp_path)}
+    ident = ("-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false")
+    done = subprocess.run(["git", "-C", str(repo), *ident, *args], env=env, capture_output=True, text=True, check=True)
+    return done.stdout.strip()
+
+
+def a_checkout_behind_develop(tmp_path: Path, touched: str) -> tuple[Path, str]:
+    """A repository holding the box scripts, on a feature branch at its first commit, whose origin has develop one
+    commit ahead, a change to `touched`. Returns the repository and the sha of the commit it lacks."""
+    origin, repo = tmp_path / "origin.git", tmp_path / "repo"
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "develop", str(origin)], check=True)
+    (repo / "scripts").mkdir(parents=True)
+    (repo / "docs").mkdir()
+    (repo / "docs" / "note.md").write_text("one\n")
+    for name in SENT_SCRIPTS:
+        shutil.copy2(ROOT / "scripts" / name, repo / "scripts" / name)
+    git_in(repo, tmp_path, "init", "-q", "-b", "develop")
+    git_in(repo, tmp_path, "add", "-A")
+    git_in(repo, tmp_path, "commit", "-q", "-m", "base")
+    git_in(repo, tmp_path, "remote", "add", "origin", str(origin))
+    git_in(repo, tmp_path, "push", "-q", "origin", "develop")
+    git_in(repo, tmp_path, "checkout", "-q", "-b", "feat/x")
+    git_in(repo, tmp_path, "checkout", "-q", "develop")
+    (repo / touched).write_text((repo / touched).read_text() + "\n# changed on develop\n")
+    git_in(repo, tmp_path, "commit", "-q", "-am", "develop moves")
+    git_in(repo, tmp_path, "push", "-q", "origin", "develop")
+    missing = git_in(repo, tmp_path, "rev-parse", "HEAD")
+    git_in(repo, tmp_path, "checkout", "-q", "feat/x")
+    return repo, missing
+
+
+def send_from(repo: Path, tmp_path: Path, *args: str, **extra: str) -> tuple[int, str, str]:
+    """Runs the box command from `repo`'s own copy of scripts/sprite-lane.sh against a sprite that logs every call and
+    knows ops-ai-box-1. Returns the exit code, what it printed and the calls the box got."""
+    bin_dir = tmp_path / f"bin-{len(list(tmp_path.glob('bin-*')))}"
+    bin_dir.mkdir()
+    log = bin_dir / "log"
+    (bin_dir / "sprite").write_text(
+        "#!/bin/sh\n"
+        f'printf "%s\\n" "$*" >> "{log}"\n'
+        'case "$1" in\n'
+        '  list) printf "ops-ai-box-1   \\n" ;;\n'
+        '  api) printf \'Calling API\\n{"url":"https://b-x.sprites.app/","status":"cold"}\' ;;\n'
+        '  exec) case "$*" in *"-- busy"*) echo free ;; esac ;;\n'
+        "esac\n"
+    )
+    (bin_dir / "sprite").chmod(0o755)
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") and k != "BOX_STALE_OK"}
+    env |= {
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "SPRITE_ORG": "chanl",
+        "OWNER": "qa",
+        "HOME": str(tmp_path),
+    }
+    env |= extra
+    done = subprocess.run(
+        ["bash", str(repo / "scripts" / "sprite-lane.sh"), *args],
+        cwd=repo,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return done.returncode, done.stdout + done.stderr, log.read_text() if log.exists() else ""
+
+
+def test_a_checkout_behind_develop_on_the_box_scripts_is_refused_before_it_touches_the_box(tmp_path: Path) -> None:
+    """The box runs the copy of box-setup.sh the checkout it was started from holds. A checkout six days behind sent the
+    old browser step, develop's fix never ran, and the box went on to the same red. Each verb that sends the scripts
+    stops before any call to the box and names the missing commit; BOX_STALE_OK=1 goes on, a commit of the branch's
+    own on the same file is not a missing one, and a develop commit on any other file is not either."""
+    other, _ = a_checkout_behind_develop(tmp_path / "docs", "docs/note.md")
+    code, said, calls = send_from(other, tmp_path / "docs", "up", "ops-ai-box-1")
+    assert code == 0 and calls, (code, said, calls)
+    for script in ("box-setup.sh", "box-stack.sh", "sprite-lane.sh"):
+        repo, missing = a_checkout_behind_develop(tmp_path / script, f"scripts/{script}")
+        code, said, calls = send_from(repo, tmp_path / script, "up", "ops-ai-box-1")
+        assert code != 0 and missing[:7] in said and calls == "", (script, code, said, calls)
+    here = tmp_path / "verbs"
+    repo, missing = a_checkout_behind_develop(here, "scripts/box-setup.sh")
+    for args in (
+        ("reset", "ops-ai-box-1"),
+        ("branch", "ops-ai-box-1", "develop"),
+        ("usecases", "ops-ai-box-1", "develop"),
+    ):
+        code, said, calls = send_from(repo, here, *args)
+        assert code != 0 and missing[:7] in said and calls == "", (args, code, said, calls)
+    code, said, calls = send_from(repo, here, "up", "ops-ai-box-1", BOX_STALE_OK="1")
+    assert code == 0 and calls, (code, said, calls)
+    git_in(repo, here, "checkout", "-q", "-B", "feat/y", "origin/develop")
+    (repo / "scripts" / "box-setup.sh").write_text(
+        (repo / "scripts" / "box-setup.sh").read_text() + "\n# the branch's own\n"
+    )
+    git_in(repo, here, "commit", "-q", "-am", "the branch edits it")
+    code, said, calls = send_from(repo, here, "up", "ops-ai-box-1")
+    assert code == 0 and calls, (code, said, calls)
