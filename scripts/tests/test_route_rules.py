@@ -60,7 +60,7 @@ def test_every_route_and_method_of_all_eight_services_is_inventoried_with_its_ru
     # The rows the isolation probe skips, and a route served outside the committed document.
     assert ("platform", "POST", "/v1/auth/sign-in") in seen
     assert ("platform", "GET", "/v1/me") in seen
-    assert ("agents", "GET", "/v1/threads/{thread_id}/events") in seen
+    assert ("agents", "GET", "/v1/threads/{thread_id}/runs/{run_id}/events") in seen
     assert ("agents", "GET", "/chat/threads") in seen
 
 
