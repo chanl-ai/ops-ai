@@ -69,6 +69,7 @@ jobs:
       console: ${{ steps.plan.outputs.console }}
       docs: ${{ steps.plan.outputs.docs }}
       scripts: ${{ steps.plan.outputs.scripts }}
+      videos: ${{ steps.plan.outputs.videos }}
       service_jobs: ${{ steps.plan.outputs.service_jobs }}
       repo_pool: ${{ steps.plan.outputs.repo_pool }}
       code: ${{ steps.plan.outputs.code }}
@@ -186,6 +187,11 @@ jobs:
         # The slowest check here; it runs whenever scripts/ or a workflow changed, so a pull request sees what the queue will.
         if: needs.plan.outputs.scripts == 'true'
         run: uv run pytest -q -n auto --dist loadfile scripts/tests
+      - name: Video self-test
+        # Drives the recorder's overlay in Chromium and needs no stack. A full plan runs it in the repo job's scripts
+        # part, which a pull request does not, so the plan's videos key (scripts/videos or make/videos.mk) runs it here.
+        if: needs.plan.outputs.videos == 'true'
+        run: make video-self-test
 
   golden-ddl:
     # The SQL Server DDL the store models compile to equals the reviewed golden files under deploy/database/golden/mssql.

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Prints what ci.yml runs for the changes since <base sha>, as key=value lines; the suites come from verify-changed.sh's
-# plan so CI and a local run pick the same ones. Keys: full, services, packages (JSON lists), console, docs, scripts, code, usecases, mssql,
+# plan so CI and a local run pick the same ones. Keys: full, services, packages (JSON lists), console, docs, scripts, videos, code, usecases, mssql,
 # service_jobs (the service matrix: one job per service, or per test shard and its checks for the long suites), release.
 # A push to rc/* or hotfix/* (GITHUB_REF) is always a full plan with release=true: the impact plan once skipped
 # jobs on such a push and let a failure reach develop untested. ci.yml then also runs `checks` and release-proof.
@@ -22,7 +22,7 @@ cd "$(git rev-parse --show-toplevel)"
 trivial=false
 case "${GITHUB_EVENT_NAME:-}" in pull_request | merge_group) [ "${CI_TRIVIAL:-}" = true ] && trivial=true ;; esac
 if [ "$trivial" = true ] && [ "${CI_FULL:-}" != true ]; then
-  for k in full heavy release console docs scripts code mssql store usecases; do echo "$k=false"; done
+  for k in full heavy release console docs scripts videos code mssql store usecases; do echo "$k=false"; done
   for k in repo_jobs services packages service_jobs mssql_jobs; do echo "$k=[]"; done
   echo "repo_pool="
   exit 0
@@ -114,6 +114,10 @@ fi
 # deploy/images (test_stg_prototype.py takes staging/apps.py and the chain list), so a change there runs them too: one
 # of deploy/fly/staging/apps.py alone merged with the script tests skipped and broke develop.
 echo "scripts=$(flag '^(scripts/|\.github/workflows/|docs/usecases/lib/|deploy/(fly|images)/)')"
+# The video recorder's self-test (make video-self-test) needs no stack. A full plan runs it in the repo job's scripts
+# part, which a pull request never runs, so a change of the video files plans it for the checks job; make/videos.mk is
+# outside scripts/, so the scripts key alone would miss it.
+echo "videos=$(flag '^(scripts/videos/|make/videos\.mk$)')"
 # code=false for a change of documents only (markdown or docs/): the checks job then has nothing to check, and the
 # leak scan and docs job still run. A use-case script or the harness under docs/usecases is code: the checks job lints
 # it and runs make checks' usecase-outputs rule, which the docs job does not.

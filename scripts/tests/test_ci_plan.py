@@ -472,6 +472,17 @@ def test_a_pull_request_that_changes_scripts_or_a_workflow_runs_the_script_tests
     assert ci_local.condition(step["if"], plan(tmp_path, "apps/console/src/x.ts", event="pull_request")) is False
 
 
+def test_a_pull_request_that_changes_a_video_file_runs_the_video_self_test(tmp_path: Path) -> None:
+    """make video-self-test ran only in the repo job of a full plan, which a pull request never runs, so a recorder
+    change went green with its own check unrun. make/videos.mk is not under scripts/, so the script tests miss it."""
+    jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
+    step = next(s for s in jobs["checks"]["steps"] if s.get("name") == "Video self-test")
+    for changed in ("scripts/videos/record.mjs", "scripts/videos/tests/self_test.mjs", "make/videos.mk"):
+        p = plan(tmp_path, changed, event="pull_request")
+        assert ci_local.condition(step["if"], p) is True, (changed, p)
+    assert ci_local.condition(step["if"], plan(tmp_path, "scripts/pr_flow.py", event="pull_request")) is False
+
+
 def test_a_change_under_deploy_fly_or_deploy_images_alone_runs_the_script_tests(tmp_path: Path) -> None:
     """test_stg_prototype.py copies files out of deploy/fly and deploy/images, so a change of one of them breaks a
     script test while touching nothing under scripts/. A change of deploy/fly/staging/apps.py alone passed its pull
