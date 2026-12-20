@@ -452,6 +452,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-agents-4 | agents-service | A person retries a chat reply that failed on a busy model | ui | passing |
 | uc-agents-5 | agents-service | A person sets up a new agent tab by tab and tests it in chat | ui | passing |
 | uc-agents-6 | agents-service | A case record keeps its case number and account id readable and masks a person's own numbers | api | passing |
+| uc-agents-7 | agents-service | A Salesforce write waiting for approval is masked for a viewer and real for its approver | api | draft |
 | uc-993 | kb-service | Open one document in the sheet and on its page and read it the same | ui | draft |
 | uc-994 | kb-service | A document says what it is and what it claims | api | draft |
 | uc-995 | tools-service | A team is never offered another team's tool | api | passing |
@@ -461,3 +462,5 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-999 | documents-service | A read the model could not finish goes to a person who must fill the required fields | api, sdk, ui | draft |
 | uc-1000 | platform-service | A risk admin creates a project, makes the Policy library and asks both | api | draft |
 | uc-1002 | documents-service | A filled-in form is read without asking the model | api, sdk, ui | draft |
+| uc-1003 | kb-service | The demo knowledge seed wires the advisor to the bank tools on a fresh stack | cli | passing |
+| uc-1004 | documents-service | Correct a split loan packet through the SDK | sdk | draft |

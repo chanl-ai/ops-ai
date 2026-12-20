@@ -22,7 +22,7 @@ cd "$(git rev-parse --show-toplevel)"
 trivial=false
 case "${GITHUB_EVENT_NAME:-}" in pull_request | merge_group) [ "${CI_TRIVIAL:-}" = true ] && trivial=true ;; esac
 if [ "$trivial" = true ] && [ "${CI_FULL:-}" != true ]; then
-  for k in full heavy release console docs scripts videos code mssql store usecases; do echo "$k=false"; done
+  for k in full heavy release console docs scripts videos code checklist mssql store usecases; do echo "$k=false"; done
   for k in repo_jobs services packages service_jobs mssql_jobs; do echo "$k=[]"; done
   echo "repo_pool="
   exit 0
@@ -118,11 +118,15 @@ echo "scripts=$(flag '^(scripts/|\.github/workflows/|docs/usecases/lib/|deploy/(
 # part, which a pull request never runs, so a change of the video files plans it for the checks job; make/videos.mk is
 # outside scripts/, so the scripts key alone would miss it.
 echo "videos=$(flag '^(scripts/videos/|make/videos\.mk$)')"
-# code=false for a change of documents only (markdown or docs/): the checks job then has nothing to check, and the
-# leak scan and docs job still run. A use-case script or the harness under docs/usecases is code: the checks job lints
+# code=false for a change of documents only (markdown or docs/): the code jobs skip, while the checks job (checklist
+# below), the leak scan and the docs job still run. A use-case script or the harness under docs/usecases is code: the checks job lints
 # it and runs make checks' usecase-outputs rule, which the docs job does not.
 if [ "$full" = true ] || grep -vqE '(\.md$|^docs/)' <<<"$changed" \
   || grep -qE '^docs/usecases/.*\.(py|mjs|js|ts|sh)$' <<<"$changed"; then echo "code=true"; else echo "code=false"; fi
+# checklist=true runs the `checks` job (make checks, the list the queue runs) on any change, documents only included:
+# entries read Markdown and docs/ (known-traps reads CLAUDE.md, md-images reads every page), so a documents-only pull
+# request that skipped them met their first failure in the merge queue.
+if grep -qE '.' <<<"$changed" || [ "$full" = true ]; then echo "checklist=true"; else echo "checklist=false"; fi
 # usecases=false for a merge queue group whose diff from develop (the merge-base ci.yml passes) holds only docs (markdown,
 # docs/, use-case scripts included) or tests: each pull request's own run already ran the use cases its diff picks, so
 # the queue skips the four browser runners. Any other file in the group runs them; ci-ok still gates the group. A tests

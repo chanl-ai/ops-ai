@@ -4,13 +4,15 @@
     python3 scripts/quarantine.py list
     python3 scripts/quarantine.py add <id> --owner NAME --until YYYY-MM-DD --why TEXT
     python3 scripts/quarantine.py remove <id>
-    python3 scripts/quarantine.py check          # exit 1 on an entry without owner or date, or past its date
+    python3 scripts/quarantine.py check          # exit 1 on a bad entry or one past its date; warn 3 days before
+    python3 scripts/quarantine.py check --shape  # only the entries' shape, never a date (make checks)
     python3 scripts/quarantine.py --self-test
 
 An id is a use case (`uc-123`), or one of its layers (`uc-123:ui`). A quarantined use case still runs, but its
-failure does not fail the run (scripts/ci_usecases.py). The expiry date is the limit on how long a flaky test may sit
-here: after it, `check` fails until the owner fixes the test and removes the entry, or extends the date on purpose.
-Stdlib only.
+failure does not fail the run (scripts/ci_usecases.py). An entry covers its test until it is removed. The expiry date
+is enforced by the nightly run (plain `check`, which files an issue); make checks, which every pull request and queue
+run runs, passes --shape, since a date checked there turned red at midnight for all of them, including the change that
+renews it. Stdlib only.
 """
 
 from __future__ import annotations
@@ -31,6 +33,7 @@ ROOT = Path(__file__).resolve().parents[1]
 FILE = ROOT / "config/quarantine.json"
 ID = re.compile(r"^uc-[a-z0-9]+(-[a-z0-9]+)*(:[a-z]+)?$")
 MAX_DAYS = 30
+WARN_DAYS = 3
 
 
 def load(path: Path = FILE) -> dict[str, Any]:
@@ -41,7 +44,8 @@ def save(data: dict[str, Any], path: Path = FILE) -> None:
     atomic_json.write_json(path, data)
 
 
-def problems(data: dict[str, Any], today: dt.date) -> list[str]:
+def problems(data: dict[str, Any], today: dt.date, dates: bool = False) -> list[str]:
+    """What is wrong with the list; with `dates`, an entry past its date is wrong too."""
     out: list[str] = []
     seen: set[str] = set()
     for e in data.get("entries", []):
@@ -62,14 +66,27 @@ def problems(data: dict[str, Any], today: dt.date) -> list[str]:
         since = dt.date.fromisoformat(added) if re.fullmatch(r"\d{4}-\d{2}-\d{2}", added) else today
         if (until - since).days > MAX_DAYS:
             out.append(f"{uid}: expires {until} is more than {MAX_DAYS} days after {since}")
-        if until < today:
+        if dates and until < today:
             out.append(f"{uid}: expired {until} (owner {e.get('owner')}); fix the test and remove the entry")
     return out
 
 
-def active(data: dict[str, Any], today: dt.date) -> set[str]:
-    """Ids that do not gate today: an expired entry stops protecting its test, so the test gates again."""
-    return {e["id"] for e in data.get("entries", []) if dt.date.fromisoformat(e["expires"]) >= today}
+def due_soon(data: dict[str, Any], today: dt.date) -> list[str]:
+    """Entries whose date falls within WARN_DAYS, so the owner renews or fixes before the nightly turns red."""
+    out: list[str] = []
+    for e in data.get("entries", []):
+        try:
+            left = (dt.date.fromisoformat(str(e.get("expires", ""))) - today).days
+        except ValueError:
+            continue
+        if 0 <= left <= WARN_DAYS:
+            out.append(f"{e['id']}: expires {e['expires']}, in {left} days (owner {e.get('owner')})")
+    return out
+
+
+def active(data: dict[str, Any]) -> set[str]:
+    """Ids that do not gate a run. Every listed entry counts, past its date or not: the nightly reports the date."""
+    return {e["id"] for e in data.get("entries", [])}
 
 
 def norm(item: str) -> str:
@@ -116,15 +133,17 @@ def self_test() -> int:
     add(data, "uc-30:ui", ("lee", "2026-12-01", "screenshot race"), today)
     ok = [
         problems(data, today) == [],
-        active(data, today) == {"uc-12", "uc-30:ui"},
+        active(data) == {"uc-12", "uc-30:ui"},
         covers({"uc-30:ui"}, "uc-30") and covers({"uc-12"}, "uc-012"),  # a padded registry id is the same use case
         problems({"entries": [{"id": "uc-1", "owner": "a", "expires": "2027-06-01", "added": "2026-11-26"}]}, today)
         == ["uc-1: expires 2027-06-01 is more than 30 days after 2026-11-26"],
         ID.match("uc-workflows-1:api") is not None,
         covers({"uc-12"}, "uc-12:api") and covers({"uc-30:ui"}, "uc-30:ui") and not covers({"uc-30:ui"}, "uc-30:api"),
-        # An entry past its date stops protecting its test and is reported.
-        active(data, dt.date(2026, 12, 2)) == {"uc-12"},
-        any("expired" in p for p in problems(data, dt.date(2026, 12, 2))),
+        # An entry past its date still covers its test; only the dated check reports it.
+        active(data) == {"uc-12", "uc-30:ui"},
+        not any("expired" in p for p in problems(data, dt.date(2026, 12, 2))),
+        any("expired" in p for p in problems(data, dt.date(2026, 12, 2), dates=True)),
+        due_soon(data, dt.date(2026, 11, 28)) == ["uc-30:ui: expires 2026-12-01, in 3 days (owner lee)"],
         problems({"entries": [{"id": "uc-1", "owner": "", "expires": "2026-12-01"}]}, today) == ["uc-1: no owner"],
         any("not a YYYY" in p for p in problems({"entries": [{"id": "uc-1", "owner": "a"}]}, today)),
         remove(data, "uc-12") and not remove(data, "uc-12"),
@@ -147,9 +166,13 @@ def main(argv: list[str]) -> int:
     if "--self-test" in argv:
         return self_test()
     ap = argparse.ArgumentParser()
+    ap.add_argument("--file", type=Path, default=FILE, help="the list to read (default config/quarantine.json)")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("list")
-    sub.add_parser("check")
+    c = sub.add_parser("check")
+    c.add_argument("--shape", action="store_true", help="check only the entries' shape, never a date (make checks)")
+    # Dated is the default, so a caller that names nothing (main's nightly) keeps enforcing dates.
+    c.add_argument("--dates", action="store_true", help=argparse.SUPPRESS)
     a = sub.add_parser("add")
     a.add_argument("id")
     a.add_argument("--owner", required=True)
@@ -159,27 +182,30 @@ def main(argv: list[str]) -> int:
     r.add_argument("id")
     args = ap.parse_args(argv)
     today = dt.date.today()
-    data = load()
+    data = load(args.file)
     if args.cmd == "list":
         for e in data["entries"]:
             print(f"{e['id']:12} {e['expires']}  {e['owner']}  {e.get('reason', '')}")
         print(f"{len(data['entries'])} quarantined")
         return 0
     if args.cmd == "check":
-        found = problems(data, today)
+        dated = not args.shape
+        found = problems(data, today, dates=dated)
         for p in found:
             print(f"quarantine: {p}")
+        for w in due_soon(data, today) if dated else []:
+            print(f"quarantine: warning: {w}")
         print(f"quarantine: {len(data['entries'])} entries, {len(found)} problems")
         return 1 if found else 0
     if args.cmd == "add":
         add(data, args.id, (args.owner, args.until, args.why), today)
-        save(data)
+        save(data, args.file)
         print(f"quarantine: {args.id} until {args.until}, owner {args.owner}")
         return 0
     if not remove(data, args.id):
         print(f"quarantine: {args.id} is not listed", file=sys.stderr)
         return 1
-    save(data)
+    save(data, args.file)
     print(f"quarantine: {args.id} removed")
     return 0
 

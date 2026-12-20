@@ -908,3 +908,70 @@ def test_git_older_than_2_38_refuses_the_carry_over_and_never_compares_another_w
     reasons = judge(monkeypatch, pr, head, base)
     assert len(reasons) == 1
     assert "2.38" in reasons[0], reasons
+
+
+# A failed merge queue run, by failure mode: the retry re-ran the same batch on the same base, so a red carried by a
+# pull request ahead failed again and dropped this one; a pull request red on its own re-entered without end; a new
+# push could never re-enter; the drop comment did not say which pull request ahead may have carried the red.
+QUEUE_HEAD = "b" * 40
+BATCH = "c" * 40
+
+
+class QueueGitHub:
+    """gh as cmd_queue_failure calls it: the pull request's state, head and comments, the batch commit, the merges ahead
+    of it, and the run's failed jobs. Writes (comment, merge, label, rerun) are recorded, never sent."""
+
+    def __init__(self, comments: list[str], ahead: tuple[int, ...] = ()) -> None:
+        self.comments = comments
+        self.ahead = ahead
+        self.writes: list[tuple[str, ...]] = []
+
+    def __call__(self, *args: str, **_kw: object) -> str:
+        if args[:2] == ("pr", "view"):
+            body = [{"body": text} for text in self.comments]
+            return json.dumps({"state": "OPEN", "isDraft": False, "headRefOid": QUEUE_HEAD, "comments": body})
+        if args[:2] == ("run", "view") and "headSha" in args:
+            return json.dumps({"headSha": BATCH})
+        if args[:2] == ("run", "view") and "jobs" in args:
+            return json.dumps({"jobs": [{"name": "checks", "conclusion": "failure"}]})
+        if args[:2] == ("run", "view"):
+            return "checks\tmake checks\tError: known-traps failed\n"
+        if args[0] == "api" and "/compare/" in " ".join(args):
+            return "".join(f"Merge pull request #{n} from x/y\n" for n in (*self.ahead, 12))
+        self.writes.append(args)
+        return ""
+
+
+def queue_failure(monkeypatch: pytest.MonkeyPatch, github: QueueGitHub) -> None:
+    monkeypatch.setattr(pr_flow, "gh", github)
+    monkeypatch.setattr(pr_flow, "repo", lambda: "o/r")
+    branch = f"gh-readonly-queue/develop/pr-12-{QUEUE_HEAD}"
+    pr_flow.cmd_queue_failure("77", 1, "failure", branch=branch, url="https://run/77", dry=False)
+
+
+def test_a_first_red_puts_the_pull_request_back_on_a_fresh_batch_and_never_reruns_the_old_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    github = QueueGitHub(comments=[])
+    queue_failure(monkeypatch, github)
+    assert not [w for w in github.writes if w[:2] == ("run", "rerun")], github.writes
+    assert ("pr", "merge", "12", "--auto", "--merge") in github.writes, github.writes
+    marks = [w for w in github.writes if w[:2] == ("pr", "comment") and QUEUE_HEAD in w[-1]]
+    assert len(marks) == 1, github.writes
+
+
+def test_a_second_red_on_the_same_head_drops_it_and_names_the_pull_request_ahead(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    github = QueueGitHub(comments=[pr_flow.put_back_mark(QUEUE_HEAD)], ahead=(640,))
+    queue_failure(monkeypatch, github)
+    assert ("pr", "merge", "12", "--auto", "--merge") not in github.writes, github.writes
+    drop = next(w[-1] for w in github.writes if w[:2] == ("pr", "comment"))
+    assert "#640" in drop, drop
+    assert any(w[0] == "api" and "labels[]=queue-failed" in w for w in github.writes), github.writes
+
+
+def test_a_red_after_a_new_push_puts_the_new_head_back_once_more(monkeypatch: pytest.MonkeyPatch) -> None:
+    github = QueueGitHub(comments=[pr_flow.put_back_mark("d" * 40)])
+    queue_failure(monkeypatch, github)
+    assert ("pr", "merge", "12", "--auto", "--merge") in github.writes, github.writes

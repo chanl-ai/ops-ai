@@ -185,23 +185,15 @@
         "type": "status"
       },
       {
-        "delta": "The daily ",
+        "delta": "The ",
         "type": "text"
       },
       {
-        "delta": "wire ",
+        "delta": "daily wire ",
         "type": "text"
       },
       {
-        "delta": "limit ",
-        "type": "text"
-      },
-      {
-        "delta": "for a ",
-        "type": "text"
-      },
-      {
-        "delta": "personal account is $25,000 online [1].",
+        "delta": "limit for a personal account is $25,000 online [1].",
         "type": "text"
       },
       {
@@ -564,7 +556,7 @@
         "id": "<evt>",
         "node": null,
         "runId": "<run>",
-        "seq": 17,
+        "seq": 15,
         "threadId": "<th>",
         "type": "finished"
       },

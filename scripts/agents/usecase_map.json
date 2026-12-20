@@ -929,7 +929,8 @@
    ],
    "usecases": [
     "uc-265",
-    "uc-agents-6"
+    "uc-agents-6",
+    "uc-agents-7"
    ]
   },
   {
@@ -1691,6 +1692,22 @@
     "uc-623",
     "uc-624",
     "uc-705"
+   ]
+  },
+  {
+   "row": "service: Demo seed and bank module",
+   "globs": [
+    "services/kb-service/scripts/seed_demo_knowledge.py",
+    "services/tools-service/scripts/reimport_bank_module.py",
+    "deploy/fly/staging/mailbox_demo.py"
+   ],
+   "usecases": [
+    "uc-1003",
+    "uc-078",
+    "uc-079",
+    "uc-084",
+    "uc-085",
+    "uc-610"
    ]
   }
  ]
