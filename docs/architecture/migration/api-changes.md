@@ -335,6 +335,7 @@ others. `/health` routes are left out.
 | Route | What changed | Before | After | What a caller must change | Old form works |
 |---|---|---|---|---|---|
 | `GET`, `POST /v1/watches`, `GET /v1/watches/options`, `GET`, `PATCH`, `DELETE /v1/watches/{watch_id}`, `POST /v1/watches/{watch_id}/check`, `GET /v1/watches/{watch_id}/events` | new routes | absent | a team's watched folders, which copy an app's folders into Files, their checks and what each check found (`watch_routes.py`); changing one needs `watches.manage` | Nothing | Yes |
+| `GET /v1/watch-uses`, `GET /v1/workflows/{workflow_id}/batches/waiting` | new routes | absent | which workflows' Files changed trigger names each watched folder (`watchIds`, at most 100; files-service asks it with `workflows:view` to mark a folder in use and refuse Stop watching), and a workflow's groups of changed files that wait for the rest of their group (`tool_uses.py`, `batches.py`) | Nothing | Yes |
 | `POST /v1/files/{file_id}/references`, `DELETE /v1/files/{file_id}/references/{ref_type}/{ref_id}` | reply `data` | an untyped object | a named type | Nothing in the JSON | Yes |
 
 ### kb-service
