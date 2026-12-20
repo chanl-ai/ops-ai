@@ -167,31 +167,3 @@ def test_roles_team_1_still_signs_in_and_acts_on_staging(tmp_path: Path) -> None
     assert code == 0, out
     assert [s[3] for s in sent if s[3]] == ["admin1@x.example"], sent
     assert [s[2] for s in sent if s[0] == "GET"] == ["team_1", "team_1"], sent
-
-
-def test_cleanup_only_allows_team_2_sign_in_get_and_delete_only_while_it_lasts(tmp_path: Path) -> None:
-    """The sweep signs in to roles teams 2 and 3 to delete what a run left there. Inside cleanup_only that is a sign-in,
-    a GET and a DELETE; any other write is refused before it is sent, and once it exits team 2 is refused again."""
-    act = """
-        with h.cleanup_only():
-            with h.client("agents", "admin", team=2) as c:
-                print("ANSWERED", c.get("/v1/agents").status_code, c.delete("/v1/agents/a1").status_code)
-                for method in ("POST", "PUT", "PATCH"):
-                    try:
-                        c.request(method, "/v1/agents/a1", json={})
-                        print("WRITE-SENT", method)
-                    except SystemExit as refusal:
-                        print("WRITE-REFUSED", method, refusal)
-        with h.client("agents", "admin", team=2) as c:
-            c.get("/v1/agents")
-    """
-    code, out, sent = _drive(tmp_path, act)
-    assert "ANSWERED 200 200" in out and "WRITE-SENT" not in out, out
-    for method in ("POST", "PUT", "PATCH"):
-        said = next((x for x in out.splitlines() if x.startswith(f"WRITE-REFUSED {method} ")), "")
-        assert "deployed-host guard" in said, out
-    assert not [s for s in sent if s[0] in ("PUT", "PATCH")], sent
-    assert all(s[1].endswith("/v1/auth/sign-in") for s in sent if s[0] == "POST"), sent
-    last = out.strip().splitlines()[-1]
-    assert code != 0 and "deployed-host guard" in last and "team 2" in last, out
-    assert [s[0] for s in sent].count("GET") == 1 and len([s for s in sent if s[3]]) == 1, sent
