@@ -19,12 +19,11 @@ from ops_ingest.strategies.base import (
     SplitContext,
     json_list,
     json_object,
-    piece_pages,
+    pack_with_pages,
     section_text,
     section_words,
 )
 from ops_ingest.strategies.structure import split_section, split_structure
-from ops_ingest.text import pack_sentences
 
 MAX_TOKENS = 600
 PREVIEW_CHARS = 300
@@ -81,13 +80,10 @@ def split_topic(document: ParsedDocument, ctx: SplitContext, *, include_tables: 
             chunks.extend(split_section(members[0], ctx, include_tables=include_tables))
             continue
         text = "\n".join(section_text(s, include_tables=include_tables) for s in members)
-        size, overlap = ctx.settings.size, ctx.settings.overlap
-        pieces = [text] if ctx.count(text) <= size else pack_sentences(text, size, overlap, ctx.count)
         first = members[0]
         words = [w for s in members for w in section_words(s, include_tables=include_tables)]
-        pages = piece_pages(words, pieces, first.page)
         chunks.extend(
             Chunk(index=0, text=p, indexed_text=p, section_path=list(first.heading_path), page=page)
-            for p, page in zip(pieces, pages, strict=True)
+            for p, page in pack_with_pages(words, text, ctx)
         )
     return chunks

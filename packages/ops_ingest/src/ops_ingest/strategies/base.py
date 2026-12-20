@@ -11,7 +11,7 @@ from typing import TypedDict, cast
 
 from ops_ingest.model_client import ModelClient
 from ops_ingest.models import IngestSettings, IngestStrategy, Paragraph, Section
-from ops_ingest.text import TokenCounter, approx_tokens
+from ops_ingest.text import TokenCounter, approx_tokens, pack_sentence_starts
 
 
 @dataclass
@@ -75,27 +75,13 @@ def section_words(section: Section, *, include_tables: bool) -> list[tuple[str, 
     return words
 
 
-# Enough words to place a piece; a phrase repeated within the window would need this many words in a row to recur.
-_HEAD = 8
-
-
-def piece_pages(words: list[tuple[str, int | None]], pieces: list[str], fallback: int | None) -> list[int | None]:
-    """The page of each piece's first word. A section is not cut at page breaks, so a piece that runs over one is
-    labelled where its text starts. Pieces are cut from `words` in order, possibly overlapping, so each is looked for
-    from the previous piece's start; matching is on whitespace-split words, as sentence splitting only strips and
-    rejoins spacing. A piece not found (nothing should cause it) takes `fallback`, the section's page."""
-    text = [w for w, _ in words]
-    pages: list[int | None] = []
-    start = 0
-    for piece in pieces:
-        head = piece.split()[:_HEAD]
-        at = next((i for i in range(start, len(text)) if text[i : i + len(head)] == head), None) if head else None
-        if at is None:
-            pages.append(fallback)
-            continue
-        pages.append(words[at][1])
-        start = at
-    return pages
+def pack_with_pages(words: list[tuple[str, int | None]], text: str, ctx: SplitContext) -> list[tuple[str, int | None]]:
+    """`text` packed into pieces, each with the page of its first word. A section is not cut at page breaks, so a
+    piece that runs over one is labelled where its text starts. `words` is `text.split()` with pages, and the packer
+    gives each piece's start in it."""
+    size, overlap = ctx.settings.size, ctx.settings.overlap
+    starts = [(text, 0)] if ctx.count(text) <= size else pack_sentence_starts(text, size, overlap, ctx.count)
+    return [(piece, words[at][1] if at < len(words) else None) for piece, at in starts]
 
 
 class ModelReply(TypedDict, total=False):
