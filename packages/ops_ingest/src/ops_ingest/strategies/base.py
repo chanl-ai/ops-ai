@@ -11,7 +11,7 @@ from typing import TypedDict, cast
 
 from ops_ingest.model_client import ModelClient
 from ops_ingest.models import IngestSettings, IngestStrategy, Paragraph, Section
-from ops_ingest.text import TokenCounter, approx_tokens
+from ops_ingest.text import TokenCounter, approx_tokens, pack_sentence_starts
 
 
 @dataclass
@@ -62,6 +62,26 @@ def section_text(section: Section, *, include_tables: bool) -> str:
         elif include_tables:
             parts.append(block.as_text())
     return "\n".join(parts)
+
+
+def section_words(section: Section, *, include_tables: bool) -> list[tuple[str, int | None]]:
+    """Each word of `section_text`, in order, with the page of the block it is in."""
+    words: list[tuple[str, int | None]] = []
+    for block in section.blocks:
+        if isinstance(block, Paragraph):
+            words.extend((w, block.page) for w in block.text.split())
+        elif include_tables:
+            words.extend((w, block.page) for w in block.as_text().split())
+    return words
+
+
+def pack_with_pages(words: list[tuple[str, int | None]], text: str, ctx: SplitContext) -> list[tuple[str, int | None]]:
+    """`text` packed into pieces, each with the page of its first word. A section is not cut at page breaks, so a
+    piece that runs over one is labelled where its text starts. `words` is `text.split()` with pages, and the packer
+    gives each piece's start in it."""
+    size, overlap = ctx.settings.size, ctx.settings.overlap
+    starts = [(text, 0)] if ctx.count(text) <= size else pack_sentence_starts(text, size, overlap, ctx.count)
+    return [(piece, words[at][1] if at < len(words) else None) for piece, at in starts]
 
 
 class ModelReply(TypedDict, total=False):

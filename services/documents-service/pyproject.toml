@@ -26,7 +26,8 @@ ops-files-client = { workspace = true }
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
-addopts = "-q"
+# -rfs lists the skipped tests (no pandoc or Tesseract); CI's PYTEST_ADDOPTS replaces it to also name the passes.
+addopts = "-q -rfs"
 # A test still running after two minutes prints every thread's stack, so a hang names its test in the QA log.
 faulthandler_timeout = 120
 

@@ -42,6 +42,7 @@ Each page opens with the problem it solves and says what is built. Images sit be
 | `design/human-tasks/task-page.md` | The Human Task page: one question per task, the full page with a footer row, task types as versioned records, wireframes |
 | `design/cases/case-page.md` | One generic case layout configured per workflow, shown for a tax order, a complaint and a KYC review, and the case read it needs |
 | `design/cases/own-message-shown-as-typed.md` | A person's own chat message shown as typed with a note, and read hidden by everyone else: what develop stores and serves today, the conflict with the rule that the model sees real values, two options, and the failing-first tests |
+| `design/cases/built-in-risk-role.md` | A fixed built-in Risk user role for a bank's second line: the four risk cells, the role that reads and assesses but changes nothing it assesses, how a grant in every team lets a person pick any team, the route-to-cell table, the migration that keeps today's access, and the failing-first tests |
 | `design/chat/embedded-chat-screens.md` | The embedded chat on an intranet page, state by state: closed, open, phone, approval, answer widget, streaming, signed out, session ended |
 | `design/data/sql-server.md` | Running on SQL Server and Azure SQL beside PostgreSQL: the coupling inventory, the mapping, tenant isolation, migrations, proof and phases |
 | `design/data/database-packages.md` | Database code only in each service's store package: the layout, the import contracts, and what not to do |
@@ -770,4 +771,5 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/platform-service/a-risk-admin-creates-a-project.md` | uc-1000: A risk admin creates a project, makes the Policy library and asks both |
 | `usecases/kb-service/the-demo-knowledge-seed-wires-the.md` | uc-1003: The demo knowledge seed wires the advisor to the bank tools on a fresh stack |
 | `usecases/files-and-documents/correct-a-split-loan-packet-through.md` | uc-1004: Correct a split loan packet through the SDK |
+| `usecases/agents-service/a-document-read-lists-every-field.md` | uc-1006: A document read lists every field in its order with a mark for how it was read, and shows lists and groups in place |
 | `usecases/platform-service/record-what-each-kind-of-api.md` | uc-1007: Record what each kind of API key reaches |

@@ -8,6 +8,7 @@ import { DocumentViewer, type ViewerBox } from '@/components/shared/document-vie
 import { SplitView } from '@/components/shared/setting/split-view';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useFile } from '@/hooks/file-queries';
+import { needsCheck } from '@/lib/read-rows';
 import { citationSource, FORM_FIELD } from '@/lib/read-state';
 import type { DocumentRead } from '@/lib/types/domain';
 
@@ -22,7 +23,7 @@ function boxesOf(read: DocumentRead): ViewerBox[] {
   return read.records.flatMap((r, i) =>
     Object.entries(r.fields).flatMap(([key, f]) => {
       const label = f.citation?.kind === FORM_FIELD ? (citationSource(f.citation) ?? undefined) : undefined;
-      return (f.boxes ?? []).map((b) => ({ key: `${i}:${key}`, ...b, check: f.needsReview && !f.corrected, label }));
+      return (f.boxes ?? []).map((b) => ({ key: `${i}:${key}`, ...b, check: needsCheck(f), label }));
     }),
   );
 }

@@ -25,7 +25,8 @@ ops-sources = { workspace = true }
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
-addopts = "-q"
+# -rfs lists the skipped tests (no LocalStack or Azurite); CI's PYTEST_ADDOPTS replaces it to also name the passes.
+addopts = "-q -rfs"
 
 [dependency-groups]
 dev = ["ops-service-kit[testing]", "ops-files-client"]

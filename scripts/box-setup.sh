@@ -106,21 +106,9 @@ make -s install >"$BOX/install.log" 2>&1 || { tail -15 "$BOX/install.log" >&2; d
 done_step
 
 step "browser"
-# Chromium for the ui use cases; kept in ~/.cache, so the base checkpoint carries it. The system libraries go in once.
-# The install is skipped only when every folder this Playwright's own dry run names is there: a Chromium of an older
-# revision in the cache does not satisfy a newer Playwright, which then fails at launch.
-if ! dry_run=$(pnpm --filter @ops-ai/usecase-runner exec playwright install --dry-run chromium 2>&1); then
-  printf '%s\n' "$dry_run" | tail -10 >&2
-  die "playwright could not say where its browsers go (its dry run failed, output above)"
-fi
-browsers_missing=
-for place in $(printf '%s\n' "$dry_run" | sed -n 's/^ *Install location: *//p'); do
-  [ -d "$place" ] || browsers_missing=1
-done
-if [ -n "$browsers_missing" ] || ! ls "$HOME"/.cache/ms-playwright/chromium-* >/dev/null 2>&1; then
-  pnpm --filter @ops-ai/usecase-runner exec playwright install --with-deps chromium >"$BOX/browser.log" 2>&1 \
-    || { tail -10 "$BOX/browser.log" >&2; die "chromium install failed (log $BOX/browser.log)"; }
-fi
+# Chromium for the ui use cases, from box-stack.sh (sent in front of this file), the one copy of the step: box-usecases
+# calls the same function for ~/uc.
+box_browser "$REPO" || die "the browser step failed (above)"
 done_step
 
 # Some use cases call the plugins repository, which they look for beside the checkout.

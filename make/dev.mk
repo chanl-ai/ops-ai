@@ -44,13 +44,14 @@ converter-down: ## Stop the converter container of this stack, its relay and its
 up: stack-guard offset-guard db-up ## Compose, migrate every chain in place, then the services, the worker, models-service and the demo fakes; AUTH=platform signs in through platform-service; RESET=1 wipes the database first (as make reset-db); a new database gets the sample team (SAMPLE=0 skips); OPS_INFRA=external uses side containers and skips db-up/db-down; OPS_INFRA=shared (offset stacks) reuses the default stack's containers with its own database
 	@# Services started before their code last changed run old code: stopped here, started again after the schema step.
 	@$(STACK) stop-stale
-	@# Always migrate, never drop data on its own. A chain the database holds ahead of this checkout
-	@# stops here with the chain named; only RESET=1 or make reset-db wipes. KEEP_DATA=1 is accepted and changes nothing.
+	@# Always migrate, never drop data on its own. A chain the database holds ahead of this checkout, or one that never
+	@# ran a revision its chain now puts before its head, stops here with the chain named; only RESET=1 or make reset-db
+	@# wipes. KEEP_DATA=1 is accepted and changes nothing.
 	@if [ "$(OPS_INFRA)" = shared ]; then uv run --quiet --project $(ROOT) python $(ROOT)/scripts/schema_sync.py "$(OPS_DATABASE_URL)" --create; fi
 	@if [ "$(RESET)" = "1" ]; then $(MAKE) -s reset-db; fi
 	@uv run --quiet --project $(ROOT) python $(ROOT)/scripts/schema_sync.py "$(OPS_DATABASE_URL)" || { \
-		echo "make up stopped: the database is ahead of this checkout (above). Nothing was changed."; exit 1; }
-	@$(MAKE) -s migrate || { echo "make up stopped: a migration failed (above). The database keeps what applied; fix the migration or run make reset-db."; exit 1; }
+		echo "make up stopped: the database does not match this checkout (above). Nothing was changed."; exit 1; }
+	@$(MAKE) -s migrate || { echo "make up stopped: a migration failed, or the database skipped a revision its chain now puts before its head (above; the lines name which). The database keeps what applied; fix the migration, or run make reset-db."; exit 1; }
 	@# The first admin, through platform-service's bootstrap: its password is kept in .run/dev-admin.env for make sample-team.
 	@uv run --quiet --project $(ROOT) python $(ROOT)/scripts/dev_admin.py
 	@# A migration that just landed makes every process started before it stale: stopped here, started below.
@@ -103,18 +104,28 @@ down: ## Stop what `make up` started, then compose (KEEP_DB=1 leaves compose run
 	@$(STACK) down
 	@if [ "$(KEEP_DB)" != "1" ]; then $(MAKE) -s db-down; fi
 
+# What ran is kept with the database around every migrate (scripts/schema_sync.py): --begin before it notes each
+# chain's head, --note after it records the revisions that ran between that head and the one left. make migrate and
+# make restart are the callers, so the record never trails the version tables.
+BEGIN_REVISIONS = uv run --quiet --project $(ROOT) python $(ROOT)/scripts/schema_sync.py "$(OPS_DATABASE_URL)" --begin
+NOTE_REVISIONS = uv run --quiet --project $(ROOT) python $(ROOT)/scripts/schema_sync.py "$(OPS_DATABASE_URL)" --note
+# $(call MIGRATE_NOTING,<make flags>,<service folders in order>): migrate each, stopping at the first that fails, then
+# note what ran whether or not one failed: the chains before a failure did migrate, and a later run cannot tell what
+# they ran. The stale-process note is only for a migrate that worked. Fails when any step did.
+MIGRATE_NOTING = failed=0; for d in $(2); do $(MAKE) $(1) -C $$d migrate || { failed=1; break; }; done; [ $$failed != 0 ] || $(STACK) note-migrations || failed=1; $(NOTE_REVISIONS) || failed=1; [ $$failed = 0 ]
+
 restart: ## Restart the services `make up` started (SVC=agents|worker|tools|kb|files|platform|console for one), migrating each first
 	@# Each service's chain is applied between stop and start, as make up does, so a restart of newer code never
 	@# meets a table without its new columns. The console, the embed app, the API docs page, the runner and the fakes
 	@# have no database; the worker uses agents-service's.
 	@if [ -n "$(SVC)" ]; then \
 		$(STACK) stop $(SVC) && \
-		{ case "$(SVC)" in console|worker|embed|apidocs|runner|fakeai|fakebank) ;; *) $(MAKE) -s -C $(SVC_DIR_$(SVC)) migrate && $(STACK) note-migrations;; esac; } && \
+		{ case "$(SVC)" in console|worker|embed|apidocs|runner|fakeai|fakebank) ;; *) $(BEGIN_REVISIONS) && { $(call MIGRATE_NOTING,-s,$(SVC_DIR_$(SVC))); };; esac; } && \
 		$(STACK) start $(SVC); \
 	else \
-		$(STACK) down && \
-		for d in $(SVC_DIR_agents) $(SVC_DIR_tools) $(SVC_DIR_models) $(SVC_DIR_kb) $(SVC_DIR_platform) $(SVC_DIR_files) $(SVC_DIR_documents); do $(MAKE) -s -C $$d migrate || exit 1; done && \
-		$(STACK) note-migrations && $(STACK) up; \
+		$(STACK) down && $(BEGIN_REVISIONS) && \
+		{ $(call MIGRATE_NOTING,-s,$(SVC_DIR_agents) $(SVC_DIR_tools) $(SVC_DIR_models) $(SVC_DIR_kb) $(SVC_DIR_platform) $(SVC_DIR_files) $(SVC_DIR_documents)); } && \
+		$(STACK) up; \
 	fi
 	@$(MAKE) -s plugins-check
 	@$(STACK) health $(SVC)
