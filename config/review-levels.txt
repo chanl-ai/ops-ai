@@ -15,6 +15,8 @@ strong ^services/[^/]+/src/.*/(auth|tokens|tool_access|approvals?|publish_policy
 strong ^apps/console/src/(app|components)/access/
 strong ^apps/console/src/(app/govern/(access|policies)/|lib/api/platform-access)
 strong ^apps/console/src/(app/\(auth\)/|app/settings/(security|sign-in)/|components/(auth|account)/|lib/auth/|lib/session-gate|components/shell/session-end)
+# The probe that makes API keys and records which routes each one reaches, the evidence for any change to key power
+strong ^scripts/key_reach_probe\.py$
 # Sign-in, keys, policies, grants and tenancy by file name, wherever the file sits: services, console pages, hooks,
 # API clients and types. Tests, mocks, experiments and dev-only scripts are left out.
 strong (?i)^(apps|services|packages|sdk)/(?!.*(/(tests?|mock|scripts|experiments)/|\.(test|spec)\.)).*(sign-?in|sign_in|oauth|auth[-_.]|api[-_]key|provider[-_]key|widget[-_](key|session|mint)|keys?[-_.]tab|key[-_]check|header[-_]keys|/keys\.py|polic(y|ies)|rego|tenan(t|cy)|grant)
