@@ -481,40 +481,60 @@ EOF
   check "a list with no lanes says so" 'out=$(cd "$tmp/main" && PLAT_NAMES="$tmp/none-names" LANE_BASE=HEAD LANE_DIR="$tmp/wt2" bash "$self" console fix/x-e 2>&1); [ $? -ne 0 ] && echo "$out" | grep -q "has no lanes"'
   check "a gate without --names says it is too old" 'out=$(cd "$tmp/main" && PLAT_MODE=old LANE_BASE=HEAD LANE_DIR="$tmp/wt2" bash "$self" console fix/x-o 2>&1); [ $? -ne 0 ] && echo "$out" | grep -q "too old"'
   # The card link that scripts/push_gate.py reads (`git config --get branch.<b>.card` in the tree that pushes) is written into the
-  # clone that holds this script, wherever the script is run from. The script runs as a copy inside the throwaway clone and inside
-  # its lane tree, so the clone it belongs to is never this repository.
-  mkdir -p "$m/scripts" "$dir/scripts"; cp "$self" "$m/scripts/lane.sh"; cp "$self" "$dir/scripts/lane.sh"
+  # clone that holds this script, wherever the script is run from. These cases run only copies of the script, one inside the
+  # throwaway clone and one inside its lane tree, never $self: the clone a copy belongs to is the throwaway one, so a bug cannot
+  # write a link into this repository's config, in CI or on a laptop.
+  mkdir -p "$m/scripts" "$dir/scripts"
+  cp "$self" "$m/scripts/lane.sh"; cp "$self" "$dir/scripts/lane.sh"
+  cp "$(dirname "$self")/process-dirs.sh" "$m/scripts/"; cp "$(dirname "$self")/process-dirs.sh" "$dir/scripts/"
   git init -q "$tmp/other"; git -C "$tmp/other" -c user.name=t -c user.email=t@t commit -q --allow-empty -m a
   linked() { git -C "$1" config --get "branch.$2.card" 2>/dev/null || true; }
   card_from_other_repo() {
     git -C "$m" branch fix/card-elsewhere
-    [ -z "$(linked "$m" fix/card-elsewhere)" ] && (cd "$tmp/other" && bash "$m/scripts/lane.sh" --set-card fix/card-elsewhere c-11 >/dev/null 2>&1)
-    [ "$(linked "$m" fix/card-elsewhere)" = c-11 ] && [ -z "$(linked "$tmp/other" fix/card-elsewhere)" ] && return 0
+    [ -z "$(linked "$m" fix/card-elsewhere)" ] && (cd "$tmp/other" && bash "$m/scripts/lane.sh" --set-card fix/card-elsewhere c-TESTA >/dev/null 2>&1)
+    [ "$(linked "$m" fix/card-elsewhere)" = c-TESTA ] && [ -z "$(linked "$tmp/other" fix/card-elsewhere)" ] && return 0
     echo "  the link is '$(linked "$m" fix/card-elsewhere)' in the script's clone and '$(linked "$tmp/other" fix/card-elsewhere)' in the caller's folder"; return 1
   }
   card_in_lane_tree() {
     git -C "$m" branch fix/card-lane-tree
-    [ -z "$(linked "$m" fix/card-lane-tree)" ] && (cd "$dir" && bash scripts/lane.sh --set-card fix/card-lane-tree c-12 >/dev/null 2>&1)
-    [ "$(linked "$dir" fix/card-lane-tree)" = c-12 ] && [ "$(linked "$m" fix/card-lane-tree)" = c-12 ] && return 0
+    [ -z "$(linked "$m" fix/card-lane-tree)" ] && (cd "$dir" && bash scripts/lane.sh --set-card fix/card-lane-tree c-TESTB >/dev/null 2>&1)
+    [ "$(linked "$dir" fix/card-lane-tree)" = c-TESTB ] && [ "$(linked "$m" fix/card-lane-tree)" = c-TESTB ] && return 0
     echo "  the link reads '$(linked "$dir" fix/card-lane-tree)' from the lane tree and '$(linked "$m" fix/card-lane-tree)' from the main checkout"; return 1
   }
+  # The gate looks the link up under the local branch name (push_gate.py card_for), so a refusal says to link that name.
   card_for_missing_branch() {
     local out rc
-    out=$(cd "$m" && bash "$m/scripts/lane.sh" --set-card fix/card-missing c-13 2>&1); rc=$?
-    [ "$rc" -ne 0 ] && ! echo "$out" | grep -q "usage:" && [ -z "$(git -C "$m" config --get-regexp '^branch\.fix/card-missing\.')" ] && return 0
+    out=$(cd "$m" && bash "$m/scripts/lane.sh" --set-card fix/card-missing c-TESTC 2>&1); rc=$?
+    [ "$rc" -ne 0 ] && ! echo "$out" | grep -q "usage:" && echo "$out" | grep -qF "fix/card-missing" && echo "$out" | grep -qi "local branch" \
+      && [ -z "$(git -C "$m" config --get-regexp '^branch\.fix/card-missing\.')" ] && return 0
     echo "  exit $rc, links written: '$(git -C "$m" config --get-regexp '^branch\.fix/card-missing\.')', output: $out"; return 1
+  }
+  # A lane is made in the clone the script belongs to, so from another repo --card refuses before it makes anything.
+  card_refused_from_other_repo() {
+    local out rc r made=
+    printf 'cardlane\n' > "$tmp/card-names"
+    out=$(cd "$tmp/other" && PLAT_NAMES="$tmp/card-names" LANE_BASE=HEAD LANE_DIR="$tmp/wtrefuse" bash "$m/scripts/lane.sh" --card c-TESTE cardlane fix/card-refused 2>&1); rc=$?
+    for r in "$m" "$tmp/other"; do
+      git -C "$r" rev-parse -q --verify refs/heads/fix/card-refused >/dev/null && made="$made branch in $r;"
+      [ -z "$(git -C "$r" config --get-regexp '^branch\.fix/card-refused\.')" ] || made="$made link in $r;"
+      grep -qs "fix/card-refused" "$r/.git/lanes.tsv" && made="$made lane row in $r;"
+    done
+    [ ! -e "$tmp/wtrefuse" ] || made="$made lane tree $(ls "$tmp/wtrefuse" | tr '\n' ' ');"
+    [ "$rc" -ne 0 ] && [ -z "$made" ] && return 0
+    echo "  exit $rc, written:${made:- nothing}, output: $out"; return 1
   }
   card_with_new_lane() {
     local tree="$tmp/wtcard/cardlane" out rc
     printf 'cardlane\n' > "$tmp/card-names"
-    out=$(cd "$m" && PLAT_NAMES="$tmp/card-names" LANE_BASE=HEAD LANE_DIR="$tmp/wtcard" bash "$m/scripts/lane.sh" --card c-14 cardlane fix/card-lane 2>&1); rc=$?
-    [ "$rc" -eq 0 ] && [ "$(git -C "$tree" branch --show-current)" = fix/card-lane ] && [ "$(linked "$tree" fix/card-lane)" = c-14 ] && [ "$(linked "$m" fix/card-lane)" = c-14 ] && return 0
+    out=$(cd "$m" && PLAT_NAMES="$tmp/card-names" LANE_BASE=HEAD LANE_DIR="$tmp/wtcard" bash "$m/scripts/lane.sh" --card c-TESTD cardlane fix/card-lane 2>&1); rc=$?
+    [ "$rc" -eq 0 ] && [ "$(git -C "$tree" branch --show-current)" = fix/card-lane ] && [ "$(linked "$tree" fix/card-lane)" = c-TESTD ] && [ "$(linked "$m" fix/card-lane)" = c-TESTD ] && return 0
     echo "  exit $rc, the lane tree's branch '$(git -C "$tree" branch --show-current 2>/dev/null)', link '$(linked "$m" fix/card-lane)', output: $out"; return 1
   }
   check "--set-card run from another repo links the branch in the script's own clone, not in the caller's folder" 'card_from_other_repo'
   check "--set-card run inside a lane tree writes the link where the main checkout and every lane tree read it" 'card_in_lane_tree'
-  check "--set-card for a branch the clone does not have fails, writes no link and does not print the usage line" 'card_for_missing_branch'
+  check "--set-card for a branch the clone does not have fails, names it, says to link the local branch name, and writes no link" 'card_for_missing_branch'
   check "--card links the lane it just made, in the clone the lane belongs to" 'card_with_new_lane'
+  check "--card run from another repo is refused before any lane, branch, lane row or link is made" 'card_refused_from_other_repo'
   [ "$fail" -eq 0 ] && echo "lane self-test: $cases cases passed"
   return "$fail"
 }
