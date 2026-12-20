@@ -598,7 +598,7 @@ retired id is not reused.
 | D16 | Admins do everything in their team; a workspace admin does so in every team |
 | D17 | A refusal outside the grid and policies is a defect unless the [Exceptions register](#exceptions-register) records it |
 | D18 | Definitions are database records seeded from files; built-in workflows, roles and task types are edited through `can()` and are never locked |
-| D19 | Security for a definition lives in the step that acts (`notDecidedBy`, `requesterMayDecide`), never in a lock on the definition |
+| D19 | Security for a definition lives in the step that acts (`notDecidedBy`, the Approvals · decide cell), never in a lock on the definition |
 | D20 | Superseded by row E57 (Approvals · decide). Was: `requesterMayDecide` is a team policy, per area, on by default (row E51); a team turns the two-person rule on (the value off) with `approvals.manage`, under the Security team's floor; an Admin of the team is never refused their own request |
 | D21 | Separation of duties is part of `can()`, as `not_by` and `requested_by`; two-approver counting stays where approvals are counted |
 | D22 | Admins see roles as a roles × permissions checkbox matrix and edit built-in roles' cells there |
