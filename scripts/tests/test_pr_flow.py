@@ -4,7 +4,9 @@ have lost; a conflict fix in a file of the diff kept it; a changed line moved to
 checkout holding the commits but not their history could not compare them (gh faked, git real). Also the review
 verdict the queue reads: a newest `changes`, a pass of a weaker level than the paths need, a missing or malformed line
 and a line from someone without write access refuse; a stronger pass and a verdict carried over develop do not. And
-the warning for two open pull requests that edit the same shared CI file."""
+the warning for two open pull requests that edit the same shared CI file. And the queue token that puts a red head back
+in the queue: which call carries it, what a missing, empty or refused one leaves on the pull request, and which
+workflow step is given it."""
 
 from __future__ import annotations
 
@@ -15,11 +17,12 @@ import re
 import shutil
 import subprocess
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import pr_flow
@@ -942,11 +945,27 @@ class QueueGitHub:
         return ""
 
 
-def queue_failure(monkeypatch: pytest.MonkeyPatch, github: QueueGitHub) -> None:
+# The token that puts a head back in the queue, by failure mode: an enqueue made with the workflow's own token starts no
+# merge_group run, so the pull request waited 90 minutes with nothing said. The put-back now needs QUEUE_TOKEN, a token
+# GitHub lets start runs. Without one it hands the pull request to a person; with one, only the merge call carries it.
+# Actions gives an unset secret to a step as the empty string, so "" is a missing token and never an enqueue with
+# whatever `gh` falls back to. The head is queued once per head however the token is set, or a token that works would
+# retry a red head without end.
+WORKFLOW_TOKEN = "ghs_workflow_token_0000"
+QUEUE_SECRET = "ghp_queue_secret_9999"
+QUEUE_RUN_BRANCH = f"gh-readonly-queue/develop/pr-12-{QUEUE_HEAD}"
+RETRY_WORKFLOW = REPO / ".github/workflows/queue-retry.yml"
+
+
+def queue_failure(monkeypatch: pytest.MonkeyPatch, github: QueueGitHub, token: str | None = QUEUE_SECRET) -> None:
+    """cmd_queue_failure on the queue run of pull request 12 with `gh` faked whole; `token` is the QUEUE_TOKEN secret
+    (None: the repository has none). Which token each call carries is judged by `run_queue_failure` instead."""
+    monkeypatch.delenv("QUEUE_TOKEN", raising=False)
+    if token is not None:
+        monkeypatch.setenv("QUEUE_TOKEN", token)
     monkeypatch.setattr(pr_flow, "gh", github)
     monkeypatch.setattr(pr_flow, "repo", lambda: "o/r")
-    branch = f"gh-readonly-queue/develop/pr-12-{QUEUE_HEAD}"
-    pr_flow.cmd_queue_failure("77", 1, "failure", branch=branch, url="https://run/77", dry=False)
+    pr_flow.cmd_queue_failure("77", 1, "failure", branch=QUEUE_RUN_BRANCH, url="https://run/77", dry=False)
 
 
 def test_a_first_red_puts_the_pull_request_back_on_a_fresh_batch_and_never_reruns_the_old_one(
@@ -960,11 +979,12 @@ def test_a_first_red_puts_the_pull_request_back_on_a_fresh_batch_and_never_rerun
     assert len(marks) == 1, github.writes
 
 
+@pytest.mark.parametrize("token", [QUEUE_SECRET, None], ids=["token set", "no token"])
 def test_a_second_red_on_the_same_head_drops_it_and_names_the_pull_request_ahead(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, token: str | None
 ) -> None:
     github = QueueGitHub(comments=[pr_flow.put_back_mark(QUEUE_HEAD)], ahead=(640,))
-    queue_failure(monkeypatch, github)
+    queue_failure(monkeypatch, github, token)
     assert ("pr", "merge", "12", "--auto", "--merge") not in github.writes, github.writes
     drop = next(w[-1] for w in github.writes if w[:2] == ("pr", "comment"))
     assert "#640" in drop, drop
@@ -975,3 +995,169 @@ def test_a_red_after_a_new_push_puts_the_new_head_back_once_more(monkeypatch: py
     github = QueueGitHub(comments=[pr_flow.put_back_mark("d" * 40)])
     queue_failure(monkeypatch, github)
     assert ("pr", "merge", "12", "--auto", "--merge") in github.writes, github.writes
+
+
+@dataclass
+class GhCall:
+    """One `gh` process: its arguments and the environment it would get. The environment is left out of the repr, so a
+    failed assertion that prints a call never prints the machine's variables (a developer's shell holds real tokens)."""
+
+    args: tuple[str, ...]
+    env: dict[str, str] = field(repr=False)
+
+
+class GhProcesses:
+    """Every `gh` process the code starts, seen where it starts (`subprocess.run`): its arguments and the environment
+    it would get, which is `env` when one is passed and this process's own otherwise. A test therefore sees which
+    token each call carries without naming how the code hands it over. `github` answers the reads; a merge call
+    fails when asked."""
+
+    def __init__(self, github: QueueGitHub, refuse_merge: bool = False) -> None:
+        self.github = github
+        self.refuse_merge = refuse_merge
+        self.calls: list[GhCall] = []
+
+    def __call__(self, cmd: list[str], **kw: Any) -> subprocess.CompletedProcess[str]:
+        assert cmd[0] == "gh", cmd
+        args = tuple(str(a) for a in cmd[1:])
+        env = dict(kw["env"]) if kw.get("env") is not None else dict(os.environ)
+        self.calls.append(GhCall(args, env))
+        if self.refuse_merge and args[:2] == ("pr", "merge"):
+            return subprocess.CompletedProcess(cmd, 1, "", "HTTP 401: Bad credentials")
+        return subprocess.CompletedProcess(cmd, 0, self.github(*args), "")
+
+    def with_head(self, *head: str) -> list[GhCall]:
+        return [call for call in self.calls if call.args[: len(head)] == head]
+
+    def comments_on_12(self) -> list[str]:
+        return [call.args[-1] for call in self.with_head("pr", "comment", "12")]
+
+    def labelled_queue_failed(self) -> bool:
+        labels = self.with_head("api", "-X", "POST", "repos/o/r/issues/12/labels")
+        return any("labels[]=queue-failed" in call.args for call in labels)
+
+
+def run_queue_failure(
+    monkeypatch: pytest.MonkeyPatch,
+    github: QueueGitHub,
+    *,
+    token: str | None,
+    branch: str = QUEUE_RUN_BRANCH,
+    refuse_merge: bool = False,
+) -> tuple[GhProcesses, int]:
+    """cmd_queue_failure as the workflow runs it: the workflow's token in GH_TOKEN and the QUEUE_TOKEN secret beside it
+    (None: no such secret; "": what Actions gives a step for an unset one). Returns the processes it started and the
+    exit status (a `gh` that failed ends the run with a message, which counts as 1)."""
+    monkeypatch.setenv("GH_TOKEN", WORKFLOW_TOKEN)
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    monkeypatch.delenv("QUEUE_TOKEN", raising=False)
+    monkeypatch.setenv("GITHUB_REPOSITORY", "o/r")
+    if token is not None:
+        monkeypatch.setenv("QUEUE_TOKEN", token)
+    processes = GhProcesses(github, refuse_merge)
+    monkeypatch.setattr(subprocess, "run", processes)
+    try:
+        rc = pr_flow.cmd_queue_failure("77", 1, "failure", branch=branch, url="https://run/77", dry=False)
+    except SystemExit as stop:
+        rc = stop.code if isinstance(stop.code, int) else 1
+    return processes, rc
+
+
+def token_of(env: dict[str, str]) -> str | None:
+    """The token `gh` takes from an environment: GH_TOKEN before GITHUB_TOKEN."""
+    return env.get("GH_TOKEN") or env.get("GITHUB_TOKEN")
+
+
+@pytest.mark.parametrize("secret", [None, "", "  "], ids=["no secret", "empty secret", "blank secret"])
+def test_a_first_red_without_a_queue_token_hands_the_pull_request_to_a_person_and_queues_nothing(
+    monkeypatch: pytest.MonkeyPatch, secret: str | None
+) -> None:
+    """The comment is what the 90-minute silence lacked. It names the command with the real number and carries no
+    put-back mark, since the head was not put back: a person's `make requeue` that fails again is the head's second try
+    under a working token. The run stays green, because a repository without the secret is unconfigured, not broken."""
+    processes, rc = run_queue_failure(monkeypatch, QueueGitHub(comments=[]), token=secret)
+    assert not processes.with_head("pr", "merge"), "a merge call without a queue token enqueues with the workflow token"
+    said = processes.comments_on_12()
+    assert len(said) == 1 and "make requeue PR=12" in said[0] and "https://run/77" in said[0], said
+    assert "queue-put-back" not in said[0], said
+    assert processes.labelled_queue_failed(), processes.calls
+    assert rc == 0
+
+
+@pytest.mark.parametrize(
+    ("branch", "merges"), [(QUEUE_RUN_BRANCH, True), ("develop", False)], ids=["queue run", "develop push"]
+)
+def test_the_queue_token_reaches_the_merge_call_alone(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], branch: str, merges: bool
+) -> None:
+    """Only the call that enqueues needs a token that starts runs. The comment, label and read calls and the rerun of a
+    develop push keep the workflow's token, and the secret is in no argument, comment or output."""
+    processes, rc = run_queue_failure(monkeypatch, QueueGitHub(comments=[]), token=QUEUE_SECRET, branch=branch)
+    assert rc == 0
+    merge = processes.with_head("pr", "merge")
+    assert bool(merge) == merges, processes.calls
+    assert bool(processes.with_head("run", "rerun")) == (not merges), processes.calls
+    for call in merge:
+        assert token_of(call.env) == QUEUE_SECRET, ("the merge call is sent with the workflow token", call)
+    for call in processes.calls:
+        assert QUEUE_SECRET not in " ".join(call.args), ("the secret is in an argument", call)
+        if call.args[:2] != ("pr", "merge"):
+            assert not any(QUEUE_SECRET in value for value in call.env.values()), ("the secret reaches", call)
+            assert token_of(call.env) == WORKFLOW_TOKEN, (
+                "a call that needs no queue token lost the workflow token",
+                call,
+            )
+    seen = capsys.readouterr()
+    assert QUEUE_SECRET not in seen.out + seen.err + "".join(processes.comments_on_12())
+
+
+def test_a_queue_token_the_merge_call_refuses_is_said_on_the_pull_request_and_fails_the_run(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A token that expired or lost its scope fails the merge call after the put-back comment went up, so the pull
+    request would claim it is queued again while it is out. It ends with the hand-off comment and the label, and the run
+    goes red so the person who owns the secret sees it too."""
+    processes, rc = run_queue_failure(monkeypatch, QueueGitHub(comments=[]), token=QUEUE_SECRET, refuse_merge=True)
+    said = processes.comments_on_12()
+    assert any("make requeue PR=12" in body for body in said), said
+    assert processes.labelled_queue_failed(), processes.calls
+    assert rc != 0
+    seen = capsys.readouterr()
+    assert QUEUE_SECRET not in seen.out + seen.err + "".join(said)
+
+
+def retry_workflow() -> tuple[dict[str, Any], dict[str, Any]]:
+    workflow = yaml.safe_load(RETRY_WORKFLOW.read_text())
+    return workflow, workflow["jobs"]["retry"]
+
+
+def test_the_workflow_hands_the_queue_token_to_the_one_step_that_runs_the_script() -> None:
+    """A token in the workflow's or the job's `env`, in a `run` line or in the checkout step would reach steps that do
+    not need it. The name is pinned, not where it comes from: a repository secret or one minted by an earlier step."""
+    workflow, job = retry_workflow()
+    assert "QUEUE_TOKEN" not in str(workflow.get("env", {})) + str(job.get("env", {}))
+    holders = [s for s in job["steps"] if "QUEUE_TOKEN" in s.get("env", {})]
+    assert len(holders) == 1, "exactly one step is given QUEUE_TOKEN"
+    step = holders[0]
+    assert "pr_flow.py queue-failure" in step["run"]
+    assert step["env"]["GH_TOKEN"] == "${{ github.token }}", "the workflow's token stays the default for every call"
+    assert "QUEUE_TOKEN" not in step["run"] and "${{" not in step["run"]
+    for other in job["steps"]:
+        if other is not step and not other.get("uses", "").startswith("actions/create-github-app-token@"):
+            assert "QUEUE_TOKEN" not in str(other) and "secrets." not in str(other), other
+
+
+def test_the_job_that_holds_the_queue_token_never_runs_code_from_a_pull_request() -> None:
+    """The token is safe because the workflow starts from the default branch's file, only for queue and develop runs,
+    and checks out the default branch. A run of a pull request (a fork's included) or a checkout of the run's head would
+    put a pull request's code beside the token. Unchanged today; it holds the line while the token is added."""
+    workflow, job = retry_workflow()
+    assert list(workflow.get("on", workflow.get(True))) == ["workflow_run"]
+    cond = job["if"]
+    assert "workflow_run.event == 'merge_group'" in cond and "pull_request" not in cond
+    assert "workflow_run.event == 'push'" in cond and "workflow_run.head_branch == 'develop'" in cond
+    for step in job["steps"]:
+        if "checkout" in step.get("uses", ""):
+            assert not {"ref", "repository"} & set(step.get("with", {})), step
+        assert "workflow_run.head_" not in str(step.get("with", {})) + step.get("run", ""), step
+        assert "${{" not in step.get("run", ""), "an expression in a run line is shell text a pull request can write"
