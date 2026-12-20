@@ -71,8 +71,12 @@ box_scripts_current() {
   [ -z "${BOX_STALE_OK:-}" ] || return 0
   local repo missing
   repo=$(cd "$(dirname "$0")/.." && pwd)
-  git -C "$repo" fetch -q origin develop ||
-    die "could not fetch origin's develop to check the box scripts are current; BOX_STALE_OK=1 sends them anyway"
+  # Offline, the last fetched develop still names every commit this checkout lacked then.
+  if ! git -C "$repo" fetch -q origin develop; then
+    git -C "$repo" rev-parse -q --verify origin/develop >/dev/null ||
+      die "could not fetch origin's develop and none was fetched before; BOX_STALE_OK=1 sends the box scripts anyway"
+    echo "sprite-lane: could not fetch origin's develop; checking the box scripts against the last one fetched" >&2
+  fi
   missing=$(git -C "$repo" log --format='%h %s' HEAD..origin/develop -- \
     scripts/box-setup.sh scripts/box-stack.sh scripts/sprite-lane.sh)
   [ -z "$missing" ] && return 0
@@ -360,6 +364,8 @@ case "${1:-}" in
     ;;
   base)
     sprite=$(sprite_name "${2:?usage: sprite-lane.sh base <name>}")
+    # Before the lock: the nested reset would refuse a stale checkout only after this run took it.
+    box_scripts_current
     guard_restart "$sprite"
     hash=$(base_hash)
     existing=$(base_id "$sprite" "$hash" || true)
