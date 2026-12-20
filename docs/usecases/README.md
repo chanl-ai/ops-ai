@@ -464,3 +464,4 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-1002 | documents-service | A filled-in form is read without asking the model | api, sdk, ui | draft |
 | uc-1003 | kb-service | The demo knowledge seed wires the advisor to the bank tools on a fresh stack | cli | passing |
 | uc-1004 | documents-service | Correct a split loan packet through the SDK | sdk | draft |
+| uc-1007 | platform-service | Record what each kind of API key reaches | api | draft |
