@@ -53,14 +53,30 @@ box_key() { "$(sprite_bin)" exec -o "$org" -s "$1" --no-port-forward -- bash -c 
 box_state() { box_json "$1" | python3 -c 'import json,sys; print(json.load(sys.stdin)["status"])'; }
 
 BASE_TAG=box-base
-# The lines of box-setup.sh (on stdin) that decide what the base holds: pinned versions, the apt package list, Chromium.
-setup_lines() { grep -E '_VERSION=|apt-get install|for p in .*dpkg|playwright install'; }
+# The lines of box-setup.sh and box-stack.sh (on stdin) that decide what the base holds: pinned versions, the apt
+# package list, Chromium. Comment lines are prose, so rewording one never rebuilds every box's base.
+setup_lines() { grep -vE '^[[:space:]]*#' | grep -E '_VERSION=|apt-get install|for p in .*dpkg|playwright install'; }
 # The base holds what does not depend on the branch; it is stale when develop's lockfiles or the pinned side programs change.
 base_hash() {
   local repo; repo=$(cd "$(dirname "$0")/.." && pwd)
   git -C "$repo" fetch -q origin develop
   { git -C "$repo" rev-parse origin/develop:pnpm-lock.yaml origin/develop:uv.lock
-    git -C "$repo" show origin/develop:scripts/box-setup.sh | setup_lines; } | shasum | cut -c1-12
+    git -C "$repo" show origin/develop:scripts/box-setup.sh origin/develop:scripts/box-stack.sh | setup_lines; } |
+    shasum | cut -c1-12
+}
+# The box runs the copies of box-setup.sh and box-stack.sh this checkout holds, and this script's own steps: a checkout
+# behind develop on them sends steps develop has already fixed. Refused before any call to the box; commits the branch
+# itself makes to these files are not missing ones. BOX_STALE_OK=1 sends them anyway.
+box_scripts_current() {
+  [ -z "${BOX_STALE_OK:-}" ] || return 0
+  local repo missing
+  repo=$(cd "$(dirname "$0")/.." && pwd)
+  git -C "$repo" fetch -q origin develop ||
+    die "could not fetch origin's develop to check the box scripts are current; BOX_STALE_OK=1 sends them anyway"
+  missing=$(git -C "$repo" log --format='%h %s' HEAD..origin/develop -- \
+    scripts/box-setup.sh scripts/box-stack.sh scripts/sprite-lane.sh)
+  [ -z "$missing" ] && return 0
+  die "this checkout lacks $(printf '%s\n' "$missing" | wc -l | tr -d ' ') develop commit(s) on the box scripts, newest $(printf '%s\n' "$missing" | head -1); send from a tree at develop's tip (or merge develop in), or BOX_STALE_OK=1"
 }
 # One `sprite exec` of <command> on <sprite>, with the script for bash -s on stdin. A network drop of a few seconds
 # fails the call before the command starts (the CLI's own line "Error: failed to start sprite command: failed to
@@ -323,6 +339,7 @@ case "${1:-}" in
     name=${2:?usage: sprite-lane.sh $verb <name>${verb/reset/}}
     sprite=$(sprite_name "$name")
     branch=${3:-main} gated=${4:-}
+    box_scripts_current
     exists "$sprite" || "$(sprite_bin)" create --skip-console -o "$org" "$sprite"
     guard_restart "$sprite"
     hold_box "$sprite"
@@ -365,6 +382,7 @@ case "${1:-}" in
   branch)
     sprite=$(sprite_name "${2:?usage: sprite-lane.sh branch <name> <branch>}")
     branch=${3:?usage: sprite-lane.sh branch <name> <branch>}
+    box_scripts_current
     exists "$sprite" || die "no box named $sprite"
     guard_restart "$sprite"
     gate_box "$sprite" "$branch"
@@ -396,6 +414,7 @@ case "${1:-}" in
     branch=${3:-develop} uc=${4:-} layer=${5:-}
     [ -z "$attach" ] || { branch=develop uc='' layer=''; }
     case "$uc" in [0-9]*) uc="uc-$uc" ;; esac
+    [ -n "$attach" ] || box_scripts_current
     exists "$sprite" || die "no box named $sprite"
     if [ -z "$attach" ]; then
       gate_box "$sprite" "$branch" count
@@ -413,6 +432,9 @@ case "${1:-}" in
          if [ -d ~/uc/.git ] || [ -f ~/uc/.git ]; then git -C ~/uc checkout -q --detach "$ref"; else git -C ~/ops-ai worktree add -q --detach ~/uc "$ref"; fi &&
          cd ~/uc && make -s install >/dev/null 2>&1 && echo "checked out $BRANCH@$(git rev-parse --short HEAD)"' \
         || die "could not check $branch out in $sprite"
+      # ~/uc's branch can want another Chromium than the one ~/ops-ai's setup installed; the same step installs it here.
+      sprite_exec "$sprite" bash -s browser uc <"$(dirname "$0")/box-stack.sh" \
+        || die "the browser step failed in ~/uc on $sprite (above); no use case was started"
       standin_address "$sprite"
       resume_services "$sprite"
       # Use cases on client() run against the stack `make up` started in ~/ops-ai, not a stack of their own. A box that

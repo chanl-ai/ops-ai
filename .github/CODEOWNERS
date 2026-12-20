@@ -15,6 +15,7 @@
 /scripts/walk_log.py @chanl-ai/gate-owners
 /scripts/quarantine.py @chanl-ai/gate-owners
 /scripts/box-setup.sh @chanl-ai/gate-owners
+/scripts/box-stack.sh @chanl-ai/gate-owners
 /scripts/box-check.mjs @chanl-ai/gate-owners
 /scripts/box-secrets-token.sh @chanl-ai/gate-owners
 /config/review-levels.txt @chanl-ai/gate-owners
