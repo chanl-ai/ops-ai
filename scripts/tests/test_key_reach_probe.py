@@ -67,16 +67,26 @@ def test_each_status_class_is_recorded_as_allow_deny_or_undecided_with_the_refus
         "/down": (503, {"error": {"code": "unavailable"}}),
     }
 
+    class Heartbeats(httpx.SyncByteStream):
+        """An event stream that never ends, as GET /v1/events: each heartbeat resets a read timeout."""
+
+        def __iter__(self) -> Any:
+            for _ in range(1000):
+                yield b": heartbeat\n\n"
+            raise AssertionError("the probe read an event stream to its end, which never comes")
+
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/hangs":
             raise httpx.ReadTimeout("no answer", request=request)
+        if request.url.path == "/events":
+            return httpx.Response(200, headers={"content-type": "text/event-stream"}, stream=Heartbeats())
         status, body = answers[request.url.path]
         return httpx.Response(status, json=body) if status != 204 else httpx.Response(204)
 
     with httpx.Client(transport=httpx.MockTransport(handler), base_url="http://stack") as client:
-        got = {path: probe.call(client, "GET", path) for path in [*answers, "/hangs"]}
+        got = {path: probe.call(client, "GET", path) for path in [*answers, "/hangs", "/events"]}
     outcome = {path: o.outcome for path, o in got.items()}
-    assert {p for p, o in outcome.items() if o == "allow"} == {"/ok", "/made", "/gone"}
+    assert {p for p, o in outcome.items() if o == "allow"} == {"/ok", "/made", "/gone", "/events"}
     assert {p for p, o in outcome.items() if o == "deny"} == {"/signin", "/key", "/team", "/scope"}
     undecided = {"/bad", "/missing", "/taken", "/shape", "/slow", "/broken", "/down", "/hangs"}
     assert {p for p, o in outcome.items() if o == "undecided"} == undecided

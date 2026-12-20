@@ -88,13 +88,17 @@ def _code(r: httpx.Response) -> str | None:
 
 
 def call(client: httpx.Client, method: str, path: str, **kw: Any) -> Outcome:
-    """One call, classed by its status: 2xx allow, 401 and 403 deny with their error code, the rest undecided."""
+    """One call, classed by its status: 2xx allow, 401 and 403 deny with their error code, the rest undecided.
+
+    The status is all a row keeps, so an event stream (GET /v1/events) is closed once its headers arrive: read in
+    full, its heartbeats reset the read timeout and the call never ends."""
     try:
-        r = client.request(method, path, timeout=TIMEOUT_S, **kw)
+        with client.stream(method, path, timeout=TIMEOUT_S, **kw) as r:
+            if 200 <= r.status_code < 300:
+                return Outcome("allow")
+            r.read()
     except httpx.TimeoutException:
         return Outcome("undecided", "timeout")
-    if 200 <= r.status_code < 300:
-        return Outcome("allow")
     if r.status_code in (401, 403):
         return Outcome("deny", _code(r))
     return Outcome("undecided", _code(r) or str(r.status_code))
