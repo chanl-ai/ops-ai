@@ -2448,9 +2448,13 @@ class KnowledgeService:
             # A fetched item keeps the system's id as its key and its own title; a file's title comes from its reading.
             origin = Origin(item.path, item.title) if source.type == "tool" else None
             # An indexed item reads as a new version only when its text changed, so the same event twice keeps it.
-            done = await self._read_file(
-                who, source, item, name=item.path, found=found, rebuild=False, origin=origin, settle=True
-            )
+            # A run of its own for the model calls this reading makes, its spend added to the run that left it reading.
+            with ai_run(self.ai_clients, who.tenant_id, ceiling=self.settings_of(source).ai_ceiling, fresh=True) as run:
+                done = await self._read_file(
+                    who, source, item, name=item.path, found=found, rebuild=False, origin=origin, settle=True
+                )
+            if item.reading_run:
+                await self.store.add_to_run(who.tenant_id, source.id, item.reading_run, run.spend())
             if done.status != "reading" and not (item.status == "indexed" and done.unchanged):
                 settled += 1
                 if done.status == "indexed":

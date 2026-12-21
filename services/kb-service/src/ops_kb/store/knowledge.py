@@ -1904,6 +1904,24 @@ class KnowledgeStore(Store):
                 await _count_late(c, tenant, item_id, str(values.get("status")))
             return written
 
+    async def add_to_run(self, tenant: str, source_id: str, run_id: str, added: Mapping[str, int]) -> None:
+        """Adds `added` to a run's counts: the model spend of a reading that ended after the run, made on a client of
+        its own. A run still running writes its counts whole when it ends, so what is added to it meanwhile is lost."""
+        if not added:
+            return
+        r = kb_runs
+        async with self.tx() as c:
+            await _hold_source(c, tenant, source_id)
+            q = sa.select(r.c.counts).where(r.c.tenant_id == tenant, r.c.id == run_id)
+            row = (await c.execute(q)).one_or_none()
+            if row is None:
+                return
+            held = _whole_counts(row.counts)
+            counts = dict(cast(dict[str, int], held)) if isinstance(held, dict) else {}
+            for k, n in added.items():
+                counts[k] = counts.get(k, 0) + n
+            await c.execute(sa.update(r).where(r.c.tenant_id == tenant, r.c.id == run_id).values(counts=counts))
+
     async def update_source(
         self, tenant: str, source_id: str, values: SourceChanges, *, audit: AuditEntry | None = None
     ) -> None:
