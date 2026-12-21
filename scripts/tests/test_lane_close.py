@@ -30,9 +30,11 @@ common=$(git -C "$2" rev-parse --path-format=absolute --git-common-dir)
 [ "$1" = --close ] && git --git-dir="$common" worktree remove "$2"
 exit 0
 """
-# Stand-in for preview.py: a preview runs while the file $RUNS exists; --dry-run says what stop would do.
+# Stand-in for preview.py: a preview runs while the file $RUNS exists; --dry-run says what stop would do. While
+# $RUNS.refused exists it refuses the stop, as preview.py does when another checkout's stack shares the offset.
 PREVIEW = """#!/bin/sh
 echo "preview $*" >> "$LOG"
+[ -e "$RUNS.refused" ] && { echo "refused: offset 36000 also runs a stack from /other" >&2; exit 1; }
 [ -e "$RUNS" ] || { echo "no preview for $3" >&2; exit 1; }
 [ "$4" = --dry-run ] && { echo "would stop $3"; exit 0; }
 exit 0
@@ -149,3 +151,15 @@ def test_with_no_preview_a_held_tree_is_refused_by_the_full_check_before_anythin
     real = str(tree.resolve())
     assert calls(tmp_path) == ["preview stop --branch fix/lane-thing --dry-run", f"--check {real}"]
     assert tree.is_dir()
+
+
+def test_a_preview_stop_that_preview_py_refuses_refuses_the_close(tmp_path: Path) -> None:
+    """Only "no preview for" means none runs. Any other failed --dry-run (another checkout's stack on the offset,
+    docker not answering) keeps the tree: removing it would leave a running preview on a deleted folder."""
+    main, tree, env = repo(tmp_path)
+    merge_into_develop(main)
+    (tmp_path / "preview-runs.refused").write_text("x")
+    out = close(main, env)
+    assert out.returncode != 0 and "also runs a stack" in out.stdout + out.stderr, out.stdout + out.stderr
+    assert calls(tmp_path) == ["preview stop --branch fix/lane-thing --dry-run"]
+    assert tree.is_dir() and "fix/lane-thing" in (main / ".git" / "lanes.tsv").read_text()
