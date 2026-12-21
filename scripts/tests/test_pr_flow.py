@@ -976,6 +976,9 @@ class QueueGitHub:
             )
         if args[:2] == ("issue", "list"):
             return json.dumps([{"number": self.paused}] if self.paused else [])
+        if args[:2] == ("issue", "create"):
+            self.writes.append(args)
+            return "https://github.com/o/r/issues/91\n"
         if args[0] == "api" and "/annotations" in " ".join(args):
             return json.dumps([{"annotation_level": "failure", "message": m} for m in self.annotations])
         if args[0] == "api" and "/compare/" in " ".join(args):

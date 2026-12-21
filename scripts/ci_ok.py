@@ -44,7 +44,9 @@ def problems(needs: dict[str, Any], jobs: list[dict[str, Any]], *, plan_may_skip
         # With the plan skipped every job it gates skips too, which would read as green.
         out.append(f"needs plan: {plan}, so no check ran")
     out += [
-        f"job {j['name']}: {j.get('conclusion')}" for j in jobs if j.get("name") != SELF and j.get("conclusion") in RED
+        f"job {j['name']}: {j.get('conclusion')}" + (f" ({j['why']})" if j.get("why") else "")
+        for j in jobs
+        if j.get("name") != SELF and j.get("conclusion") in RED
     ]
     return out
 
@@ -94,7 +96,7 @@ def fetch_jobs(repo: str, run_id: str) -> list[dict[str, Any]]:
     ]
     if not runs:
         raise RuntimeError(f"no check runs in suite {suite}")
-    return [{"name": c["name"], "conclusion": c.get("conclusion")} for c in runs]
+    return [{"id": c.get("id"), "name": c["name"], "conclusion": c.get("conclusion")} for c in runs]
 
 
 # CodeQL findings that block: high or critical security severity (rule.security_severity_level; rule.severity is the
@@ -184,6 +186,11 @@ def fetch(out_path: str) -> int:
     except (RuntimeError, ValueError, KeyError) as exc:
         print(f"ci-ok: could not read this run's jobs or check runs: {exc}")
         return 1
+    for job in jobs:
+        # Which entry of the check list failed is in the job's annotation (keep_going.sh writes one per failed check);
+        # the job's log is not always readable. An annotation that cannot be read changes no verdict.
+        if job.get("name") != SELF and job.get("conclusion") in RED and job.get("id"):
+            job["why"] = pr_flow.failure_annotation(job["id"])
     with open(out_path, "w") as f:
         json.dump({"jobs": jobs}, f)
     return 0
@@ -418,6 +425,9 @@ def main(argv: list[str]) -> int:
     )
     for line in found:
         print(f"ci-ok: {line}")
+    if found and os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+            summary.write("### ci-ok failed\n" + "".join(f"- {line}\n" for line in found))
     return 1 if found else 0
 
 
