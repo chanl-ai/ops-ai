@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { readFresh, exitCode } from './results.mjs';
+import { readFresh, exitCode, storiesFrom } from './results.mjs';
 
 test('a result file written before this run started is refused, not read', () => {
   const dir = mkdtempSync(join(tmpdir(), 'uc-results-'));
@@ -21,4 +21,18 @@ test('a run where no story worked or broke exits non-zero', () => {
   assert.notEqual(exitCode(skipped), 0);
   assert.equal(exitCode([{ status: 'works' }, ...skipped]), 0);
   assert.equal(exitCode([{ status: 'works' }, { status: 'broken' }]), 1);
+});
+
+// Playwright marks a test ok when its outcome is "skipped", and the outcome is "skipped" for a test with no result
+// and for one whose last result was interrupted; neither ran its Then lines.
+test('a story that never ran or was interrupted reads as broken, and the run does not pass', () => {
+  const spec = (results) => ({ suites: [{ title: 'f.feature', file: 'f.feature', suites: [{ title: 'Signing in',
+    specs: [{ title: 'James signs in', ok: true, tests: [{ annotations: [], results }] }] }] }] });
+  for (const results of [[], [{ status: 'interrupted', steps: [] }]]) {
+    const stories = storiesFrom(spec(results), { layer: 'api', url: 'http://localhost:3016' });
+    assert.equal(stories[0].status, 'broken', JSON.stringify(results));
+    assert.notEqual(exitCode(stories), 0);
+  }
+  const passed = storiesFrom(spec([{ status: 'passed', steps: [] }]), { layer: 'api', url: 'x' });
+  assert.equal(passed[0].status, 'works');
 });

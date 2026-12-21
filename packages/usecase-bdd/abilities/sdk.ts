@@ -9,7 +9,7 @@ export class Sdk implements Layer {
     return python('correct_and_approve', { ...this.t, ...run, field, value });
   }
   async facts(run: Run, settle = false) { return python('facts', { ...this.t, ...run, settle }); }
-  async teardown(ids: { runIds: string[]; workflowIds?: string[]; typeId?: string }) {
+  async teardown(ids: { runIds: string[]; workflowIds?: string[]; fileIds?: string[]; typeId?: string }) {
     return python('teardown', { ...this.t, ...ids });
   }
 }

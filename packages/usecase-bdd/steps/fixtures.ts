@@ -10,6 +10,8 @@ import { type Facts, type Layer, type Run, type Target, target } from '../abilit
 
 export type World = {
   t: Target; typeId?: string; run?: Run; before?: Facts; after?: Facts; runIds: string[]; workflowIds: string[];
+  /** Files the story uploaded; the clean-up deletes each and reads it back. */
+  fileIds: string[];
   workflowId?: string; seen: Record<string, any>;
   /** What the story made outside runs and workflows, undone first at the end. */
   cleanups: Array<() => Promise<unknown>>;
@@ -20,7 +22,7 @@ export class NotAvailable extends Error {}
 
 export const test = base.extend<{ world: World; layer: Layer; layerName: LayerName; api: Api; ui: Ui | undefined }>({
   world: async ({}, use, info) => {
-    const world: World = { t: target(), runIds: [], workflowIds: [], seen: {}, cleanups: [] };
+    const world: World = { t: target(), runIds: [], workflowIds: [], fileIds: [], seen: {}, cleanups: [] };
     const tags = info.tags;
     if (world.t.kind === 'staging' && !tags.includes('@readonly')) info.skip(true, 'not run: it makes data, and staging takes @readonly stories only');
     if (tags.includes('@model') && world.t.model !== 'stand-in') info.skip(true, "not run: it needs the stand-in model, and this target's model may be a paid one");
@@ -28,8 +30,10 @@ export const test = base.extend<{ world: World; layer: Layer; layerName: LayerNa
     if (world.t.kind === 'staging') return;
     const left: string[] = [];
     for (const undo of world.cleanups.reverse()) await undo().catch((e) => left.push(String(e).slice(0, 160)));
-    if (world.runIds.length || world.workflowIds.length || world.typeId) {
-      const done = await new Sdk(world.t).teardown({ runIds: world.runIds, workflowIds: world.workflowIds, typeId: world.typeId });
+    if (world.runIds.length || world.workflowIds.length || world.fileIds.length || world.typeId) {
+      const done = await new Sdk(world.t).teardown({
+        runIds: world.runIds, workflowIds: world.workflowIds, fileIds: world.fileIds, typeId: world.typeId,
+      });
       left.push(...done.leftBehind);
     }
     const line = `left behind: ${left.length}${left.length ? ` (${left.join('; ')})` : ''}`;

@@ -1,15 +1,18 @@
 """The sdk layer for the Python SDK: each command is one step of a use case, made with the SDK's typed calls.
 
-Run as `python -I sdk_py.py <command> '<json args>'`; prints one JSON line. The steps keep no state here: what one
+Run as `python -I sdk_py.py <command>` with the JSON arguments on standard input and each person's password in
+UC_PW_<PERSONA> (bridge.mjs); prints one JSON line. The steps keep no state here: what one
 command returns (run, read, workflow ids) the next one is given back.
 """
 
 import contextlib
 import importlib.util
 import json
+import os
 import sys
 import time
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -23,9 +26,11 @@ NOTICE = ROOT / "services/agents-service/tests/fixtures/mailbox/levy_notice_smud
 
 
 def person(a: dict[str, Any], who: str) -> Any:
-    """`who` is the story's persona; the target names the person and the services (abilities/target.ts)."""
+    """`who` is the story's persona; the target names the person and the services (abilities/target.ts). The
+    password comes from the environment (UC_PW_<PERSONA>, set by bridge.mjs), never from the arguments."""
     p = a["people"][who]
-    return OpsAI.sign_in(p["email"], p["password"], base_url=a["console"], services=a["services"], team=p["team"])
+    password = os.environ[f"UC_PW_{who.upper()}"]
+    return OpsAI.sign_in(p["email"], password, base_url=a["console"], services=a["services"], team=p["team"])
 
 
 def staging_people(a: dict[str, Any]) -> dict[str, Any]:
@@ -179,10 +184,30 @@ def teardown(a: dict[str, Any]) -> dict[str, Any]:
         except Exception as exc:
             if "not_found" not in str(exc):
                 raise
+    # Files go before the type, since a type in use by a file's read may refuse to go. Each is read back after.
+    file_ids: list[str] = a.get("fileIds") or []
+    for fid in file_ids:
+        with contextlib.suppress(Exception):  # best effort; what stays is counted below
+            james.raw.files.files_delete(fid)
+        if still_there(partial(james.raw.files.files_get, fid)):
+            left.append(f"file {fid}")
     if a.get("typeId"):
         with contextlib.suppress(Exception):  # best effort; what stays is counted below
             james.raw.documents.document_types_delete(a["typeId"])
+        if still_there(partial(james.raw.documents.document_types_get, a["typeId"])):
+            left.append(f"document type {a['typeId']}")
     return {"leftBehind": left}
+
+
+def still_there(read: Callable[[], Any]) -> bool:
+    """True when the record still answers a read; a not-found answer means it is gone."""
+    try:
+        read()
+    except Exception as exc:
+        if "not_found" in str(exc) or "404" in str(exc):
+            return False
+        raise
+    return True
 
 
 # ---- the sanity stories' phrases, one SDK call each ----------------------------------------------------------------
@@ -253,6 +278,6 @@ COMMANDS: dict[str, Callable[[dict[str, Any]], Any]] = {
 
 if __name__ == "__main__":
     try:
-        sys.stdout.write(json.dumps(COMMANDS[sys.argv[1]](json.loads(sys.argv[2])), default=str) + "\n")
+        sys.stdout.write(json.dumps(COMMANDS[sys.argv[1]](json.loads(sys.stdin.read())), default=str) + "\n")
     except Exception as exc:
         sys.stdout.write(json.dumps({"error": f"{type(exc).__name__}: {exc}"}) + "\n")

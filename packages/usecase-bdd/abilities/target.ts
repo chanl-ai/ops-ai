@@ -1,7 +1,7 @@
 // Where a use case runs and as whom. One URL picks the stack; the people are the stack's known sign-ins: the dev
 // seed's people on a local stack or preview, the role accounts on staging. Nothing here starts a stack.
-import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { callPython } from '../bridge.mjs';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
@@ -30,7 +30,7 @@ export interface Layer {
   sendNotice(workflowId: string): Promise<Run>;
   correctAndApprove(run: Run, field: string, value: string): Promise<{ decided: string; edited: Record<string, unknown> }>;
   facts(run: Run, settle?: boolean): Promise<Facts>;
-  teardown(ids: { runIds: string[]; workflowIds?: string[]; typeId?: string }): Promise<{ leftBehind: string[] }>;
+  teardown(ids: { runIds: string[]; workflowIds?: string[]; fileIds?: string[]; typeId?: string }): Promise<{ leftBehind: string[] }>;
 }
 
 // The dev seed names one person per role; that file is the only place the emails are written.
@@ -41,7 +41,7 @@ const LOCAL_PEOPLE = Object.fromEntries(Object.entries(ROLE_OF).map(([p, role]) 
 // stack or a preview, whose services answer at their base port plus the console's offset from 3016.
 export function target(): Target {
   const console = (process.env.UC_URL ?? 'http://localhost:3016').replace(/\/$/, '');
-  // The run prefix the clean-up sweep matches: uc, four digits, four hex.
+  // The run prefix every record a story makes carries: uc, four digits, four hex.
   const prefix = `uc${String(Math.floor(Math.random() * 1e4)).padStart(4, '0')}${randomBytes(2).toString('hex')}`;
   // run.mjs names the kind after checking the URL (targets.mjs). A URL with no kind is refused here too, so a direct
   // Playwright run can never send the dev seed's password to a host that is not this machine.
@@ -54,6 +54,10 @@ export function target(): Target {
     const file = JSON.parse(readFileSync(process.env.UC_USERS ?? '', 'utf8'));
     const people = Object.fromEntries(Object.keys(ROLE_OF).map((p) => {
       const who = file.people?.[p];
+      // Only a UC_PASSWORD_ variable, so a users file cannot send another secret (a cloud key) to its host.
+      if (who && !/^UC_PASSWORD_[A-Z0-9_]+$/.test(who.passwordEnv ?? '')) {
+        throw new Error(`${process.env.UC_USERS}: ${p}'s passwordEnv must be a UC_PASSWORD_ variable`);
+      }
       const password = who && process.env[who.passwordEnv];
       if (!who || !password) throw new Error(`${process.env.UC_USERS}: ${p} needs an email, a team and a set ${who?.passwordEnv ?? 'passwordEnv'}`);
       return [p, { email: who.email, password, team: who.team }];
@@ -73,10 +77,7 @@ export function target(): Target {
   return { kind: 'local', console, services, prefix, people, model };
 }
 
+// The passwords go to the bridge in its environment only (bridge.mjs).
 export function python(command: string, args: object): any {
-  const py = join(ROOT, '.venv/bin/python');
-  const out = execFileSync(py, ['-I', join(HERE, 'sdk_py.py'), command, JSON.stringify(args)], { cwd: ROOT, encoding: 'utf8' });
-  const answer = JSON.parse(out.trim().split('\n').pop() ?? '{}');
-  if (answer && typeof answer === 'object' && 'error' in answer && Object.keys(answer).length === 1) throw new Error(answer.error);
-  return answer;
+  return callPython(command, args, { py: join(ROOT, '.venv/bin/python'), script: join(HERE, 'sdk_py.py'), cwd: ROOT });
 }

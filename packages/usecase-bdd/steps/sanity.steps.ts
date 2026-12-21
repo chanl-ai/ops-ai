@@ -113,7 +113,7 @@ When('{word} uploads a text file named {string}', async ({ world, api, layerName
     api: async () => api.upload(who, named, Buffer.from(text), 'text/plain'),
     sdk: async () => (sdk(world, 'upload_text', { who, name: named, text })).id,
   });
-  world.cleanups.push(() => api.http.as(who, 'DELETE', 'files', `/v1/files/${fileId}`));
+  world.fileIds.push(fileId);
   world.seen.files = await listed();
   world.seen.before = before;
   await record('after: files with that name', world.seen.files);
@@ -226,4 +226,7 @@ When('{word} asks the assistant {string}', async ({ layerName }, who: Persona, _
   await by(layerName, `${who} asks the assistant`, {});
 });
 
-Then('{word} gets a reply that is not empty', async ({}, _who: string) => {});
+// The When stores the reply once a layer has an adapter for it; until then the story stops there as not available.
+Then('{word} gets a reply that is not empty', async ({ world }, _who: string) => {
+  expect(String(world.seen.reply ?? '').trim()).not.toBe('');
+});

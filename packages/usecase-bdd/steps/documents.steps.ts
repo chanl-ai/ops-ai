@@ -21,6 +21,7 @@ Given('James has published a copy of the mailed document workflow that sends eve
 Given('James has sent in the faxed levy notice', async ({ layer, world, $testInfo }) => {
   world.run = await layer.sendNotice(world.workflowId!);
   world.runIds.push(world.run.runId);
+  world.fileIds.push(world.run.fileId);
   world.before = await layer.facts(world.run);
   await record($testInfo, 'before: the read and its cases', world.before);
   expect(world.run.status, 'the notice stops at the check').toBe('waiting');

@@ -5,7 +5,7 @@
 // It never starts a stack. Exits 0 when no story failed, 1 when one failed, 2 when it could not run at all.
 import { spawnSync } from 'node:child_process';
 import { writeFileSync, mkdirSync, rmSync, existsSync } from 'node:fs';
-import { readFresh, exitCode } from './results.mjs';
+import { readFresh, exitCode, storiesFrom } from './results.mjs';
 import { classify } from './targets.mjs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
@@ -49,6 +49,9 @@ function resolve(t) {
   return { url: row[1].replace(/\/$/, ''), kind: 'local' };
 }
 
+// The last run's result goes first, so a run that is refused or stops never leaves it on disk as this one's.
+const out = flag('out', join(here, 'result.json'));
+rmSync(out, { force: true });
 const target = resolve(targetArg);
 // An id is a tag on its feature (@uc-224); a tag is passed through.
 const grep = uc.startsWith('@') ? uc : `@${uc}`;
@@ -62,30 +65,15 @@ for (const layer of layers) {
   const report = join(flag('report', join(here, 'report')), layer);
   rmSync(raw, { force: true });
   const startedAt = Date.now();
-  spawnSync('pnpm', ['exec', 'playwright', 'test', `--project=${layer}`, '--grep', grep], {
+  const pw = spawnSync('pnpm', ['exec', 'playwright', 'test', `--project=${layer}`, '--grep', grep], {
     cwd: here, stdio: 'inherit', env: { ...env, PLAYWRIGHT_JSON_OUTPUT_NAME: raw, UC_REPORT: report },
   });
+  // Playwright exits 0, or 1 when a test failed; anything else (a signal, a global timeout, a crash) stopped the run.
+  if (pw.status !== 0 && pw.status !== 1) stop(`playwright stopped the ${layer} run (${pw.signal ?? `exit ${pw.status}`})`);
   const json = readFresh(raw, startedAt);
   if (!json) stop(`no result from this run for ${layer}`);
-  const walk = (suite, feature) => {
-    for (const s of suite.suites ?? []) walk(s, feature ?? (suite.file ? s.title : undefined));
-    for (const spec of suite.specs ?? []) {
-      const res = spec.tests[0]?.results.at(-1) ?? {};
-      const steps = (res.steps ?? []).filter((s) => /^(Given|When|Then|And|But) /.test(s.title));
-      const broken = steps.findIndex((s) => s.error);
-      const skip = spec.tests[0]?.annotations?.find((a) => a.type === 'skip')?.description;
-      const status = res.status === 'skipped' ? (skip?.startsWith('not available') ? 'not available' : 'not run') : spec.ok ? 'works' : 'broken';
-      const clean = (s) => s?.replace(/\u001b\[[0-9;]*m/g, '').split('\n')[0];
-      stories.push({
-        feature: feature ?? suite.title, story: spec.title, layer, url: target.url, status,
-        ...(status === 'broken' ? { at: broken >= 0 ? `step ${broken + 1}: ${steps[broken].title}` : 'setup', failure: clean(res.errors?.[0]?.message) } : {}),
-        ...(skip ? { why: skip } : {}),
-      });
-    }
-  };
-  for (const s of json.suites ?? []) walk(s);
+  stories.push(...storiesFrom(json, { layer, url: target.url }));
 }
-const out = flag('out', join(here, 'result.json'));
 writeFileSync(out, JSON.stringify({ uc, target: targetArg, url: target.url, layers, stories }, null, 2));
 for (const s of stories) {
   const tail = s.status === 'broken' ? ` at ${s.at} - ${s.failure}` : s.why ? ` (${s.why})` : '';

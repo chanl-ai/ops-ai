@@ -102,7 +102,7 @@ export class Api implements Layer {
     };
   }
 
-  async teardown(ids: { runIds: string[]; workflowIds?: string[]; typeId?: string }) {
+  async teardown(ids: { runIds: string[]; workflowIds?: string[]; fileIds?: string[]; typeId?: string }) {
     return python('teardown', { ...this.t, ...ids });
   }
 
