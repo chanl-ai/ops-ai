@@ -369,3 +369,8 @@ def test_a_question_left_out_of_one_run_counts_in_neither() -> None:
     second = [_row("q0", ok=False), *_good(10)[1:]]
     code, line = proof.verdict(first, second, spent=1.0, documents=48)
     assert code == 0, (code, line)
+
+
+def test_a_run_with_no_spend_reading_exits_3_and_never_counts_as_a_pass_or_zero_cost() -> None:
+    code, line = proof.verdict(_good(), _good(), spent=None, documents=48)
+    assert code == 3 and "cost not measured" in line, (code, line)
