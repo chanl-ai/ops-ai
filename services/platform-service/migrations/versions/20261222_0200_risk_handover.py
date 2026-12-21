@@ -4,8 +4,9 @@ Reviews saved before they had ids reached no queue. At start, platform-service f
 start has handed over (`handed_over_at` empty) and, in each team's own transaction, gives each waiting review of a
 project's latest intake an id and one request event, ends those still waiting on earlier intakes, and marks every
 intake it saw. The search runs before any tenant is chosen, so it is a lookup like migration 0026's, returning tenant
-and team ids only; on PostgreSQL its owner may read three columns of the table and nothing else. No row is marked
-here: an intake saved before this revision is handed over at the next start.
+and team ids only, for workspaces neither closed nor being purged; on PostgreSQL its owner may read three columns
+of the table and nothing else. No row is marked here: an intake saved before this revision is handed over at the next
+start, and one saved after it is marked as it is saved.
 
 SQL Server's function is made here, from its own body, since migration 0042 made only the lookups that existed then.
 Downgrade drops the function and the column.
@@ -34,7 +35,8 @@ PG = f"{NAME}()"
 MSSQL = (
     f"CREATE FUNCTION dbo.{NAME} ()\nRETURNS @found TABLE (tenant_id VARCHAR(400), team_id VARCHAR(400))\n"
     f"WITH EXECUTE AS '{SYSTEM_USER}'\nAS BEGIN\n    INSERT INTO @found SELECT DISTINCT a.tenant_id, a.team_id "
-    "FROM dbo.risk_assessments a WHERE a.handed_over_at IS NULL;\n    RETURN;\nEND"
+    "FROM dbo.risk_assessments a JOIN dbo.tenants t ON t.id = a.tenant_id WHERE a.handed_over_at IS NULL "
+    "AND t.status NOT IN ('closed', 'purging');\n    RETURN;\nEND"
 )
 
 
@@ -47,7 +49,8 @@ def upgrade() -> None:
         op.execute(
             f"CREATE FUNCTION {PG} RETURNS TABLE (tenant_id varchar, team_id varchar) "
             "AS $$ SELECT DISTINCT a.tenant_id, a.team_id FROM public.risk_assessments a "
-            "WHERE a.handed_over_at IS NULL $$ "
+            "JOIN public.tenants t ON t.id = a.tenant_id "
+            "WHERE a.handed_over_at IS NULL AND t.status NOT IN ('closed', 'purging') $$ "
             "LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp"
         )
         op.execute(f"ALTER FUNCTION {PG} OWNER TO {LOOKUP}")

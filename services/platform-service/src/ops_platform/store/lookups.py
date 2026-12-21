@@ -160,7 +160,8 @@ RISK_HANDOVER = Lookup(
     "platform_risk_handover",
     (),
     _cols("tenant_id", "team_id"),
-    "SELECT DISTINCT a.tenant_id, a.team_id FROM dbo.risk_assessments a WHERE a.handed_over_at IS NULL",
+    "SELECT DISTINCT a.tenant_id, a.team_id FROM dbo.risk_assessments a JOIN dbo.tenants t ON t.id = a.tenant_id"
+    " WHERE a.handed_over_at IS NULL AND t.status NOT IN ('closed', 'purging')",
 )
 # The lookups migration 0042 made on SQL Server, as they stood: a lookup added later is made by its own migration,
 # after the tables it reads exist.

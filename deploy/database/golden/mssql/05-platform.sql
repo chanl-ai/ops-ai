@@ -912,7 +912,7 @@ CREATE FUNCTION dbo.platform_risk_handover ()
 RETURNS @found TABLE (tenant_id VARCHAR(400), team_id VARCHAR(400))
 WITH EXECUTE AS 'ops_platform_system'
 AS BEGIN
-    INSERT INTO @found SELECT DISTINCT a.tenant_id, a.team_id FROM dbo.risk_assessments a WHERE a.handed_over_at IS NULL;
+    INSERT INTO @found SELECT DISTINCT a.tenant_id, a.team_id FROM dbo.risk_assessments a JOIN dbo.tenants t ON t.id = a.tenant_id WHERE a.handed_over_at IS NULL AND t.status NOT IN ('closed', 'purging');
     RETURN;
 END;
 GO
