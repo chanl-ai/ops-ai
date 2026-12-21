@@ -47,7 +47,15 @@ export function RisksTab({ projectId, source }: { projectId: string; source: 'sa
   const mayWrite = useCan('risk', 'manage') === true && source === 'stored';
   const entries = React.useMemo(() => q.data?.data ?? [], [q.data]);
   const owners = useOptionLabels(riskOwnerOptions, [...new Set(entries.flatMap((e) => (e.owner ? [e.owner] : [])))]);
-  const ownerName = React.useCallback((id: string | null) => (id ? owners.data?.data.find((o) => o.id === id)?.label ?? 'Former member' : '—'), [owners.data]);
+  // "Former member" only once the lookup has answered without the person; until then the name is still loading.
+  const ownerName = React.useCallback(
+    (id: string | null) => {
+      if (!id) return '—';
+      if (!owners.data) return owners.isError ? 'Name not loaded' : 'Loading…';
+      return owners.data.data.find((o) => o.id === id)?.label ?? 'Former member';
+    },
+    [owners.data, owners.isError],
+  );
   const [editing, setEditing] = React.useState<{ id?: string } | null>(null);
   const [closing, setClosing] = React.useState<RiskEntry | null>(null);
   const close = useCloseRisk(projectId);
