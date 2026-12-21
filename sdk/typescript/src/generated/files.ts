@@ -5674,7 +5674,7 @@ export interface operations {
         };
         requestBody?: {
             content: {
-                "application/json": components["schemas"]["CheckIn"] | null;
+                "application/json": components["schemas"]["CheckIn"];
             };
         };
         responses: {

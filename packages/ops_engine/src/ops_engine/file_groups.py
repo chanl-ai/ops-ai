@@ -19,6 +19,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Literal
 
+from ops_service_kit.http import Json, JsonValue
+
 ReadyKind = Literal["each_check", "marker", "quiet", "manifest_count", "formula"]
 READY_KINDS: tuple[ReadyKind, ...] = ("each_check", "marker", "quiet", "manifest_count", "formula")
 NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -145,18 +147,18 @@ def formula_group(value: object) -> Group | None:
     return Group(text[:MAX_NAME]) if text else None
 
 
-def formula_values(file: FileFields) -> dict[str, object]:
+def formula_values(file: FileFields) -> Json:
     """What a Group by or Ready when formula reads of a file."""
     return {
         "path": file.path,
-        "folders": file.path.strip("/").split("/")[:-1],
+        "folders": list[JsonValue](file.path.strip("/").split("/")[:-1]),
         "name": file.name,
         "extension": file.extension,
         "modified": file.modified.isoformat() if file.modified else None,
     }
 
 
-def parse_ready(rule: Mapping[str, object] | None) -> Ready:
+def parse_ready(rule: Json | None) -> Ready:
     """Ready when as saved (`{kind, pattern?, minutes?, formula?}`); none means at each check."""
     if not rule:
         return Ready("each_check")

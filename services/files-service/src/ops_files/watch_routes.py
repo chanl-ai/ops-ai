@@ -82,6 +82,10 @@ class CheckIn(In):
     by: str | None = Field(default=None, max_length=200)
 
 
+# A check asked with no body: a person, named by their sign-in.
+NO_CHECK_BODY = CheckIn()
+
+
 class WatchIn(In):
     name: Name
     plugin: str = Field(min_length=1, max_length=120)
@@ -405,12 +409,12 @@ def watches_router(
 
     @router.post("/{watch_id}/check", status_code=202, response_model=Envelope[CheckAsked])
     async def check_watch(  # pyright: ignore[reportUnusedFunction]
-        watch_id: str, who: Asker, p: CurrentCaller, body: CheckIn | None = None
+        watch_id: str, who: Asker, p: CurrentCaller, body: CheckIn = NO_CHECK_BODY
     ) -> JSONResponse:
         """Check now, by a person or a Files changed trigger's schedule: the background process checks the watch
         within seconds. 409 `already_checking` while a check is asked for or running."""
         w = await found(watch_id)
-        actor = (body.by if body and body.by and p.kind == "service" else None) or who.actor
+        actor = (body.by if body.by and p.kind == "service" else None) or who.actor
         audit: Audit = {
             "actor": actor,
             "action": "files.watch.checked",
