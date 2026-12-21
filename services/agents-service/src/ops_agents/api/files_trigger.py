@@ -49,6 +49,7 @@ from ..store.poll_cursors import PollCursors
 from ..store.waiting_files import WaitingFiles
 
 log = get_logger(__name__)
+KEY = "files_trigger"
 EVERY_S = 5.0
 PAGE = 500
 # A run a check starts names the trigger, as a scheduled or emailed run names its start.
@@ -150,24 +151,19 @@ class FilesTriggers:
         return [b for b in (binding_of(r) for r in rows) if b is not None]
 
     async def collect_all(self) -> int:
-        """Rows written in this pass, over every binding; one failing folder does not stop the others."""
-        written = 0
+        """Rows written in this pass, over every binding. One failing folder does not stop the others; the first
+        failure is raised after them, so the pass shows as failed on the Background page."""
+        written, failed = 0, None
         for b in await self.bindings():
             with isolation.scope(b.row.tenant_id, b.team):
                 try:
                     written += await self.collect(b)
                 except Exception as e:
                     log.exception("files_collect_failed", workflow=b.row.workflow_id, error=type(e).__name__)
+                    failed = failed or e
+        if failed is not None:
+            raise failed
         return written
-
-    async def _events(self, b: FilesBinding, after: int) -> list[WatchEvent]:
-        out: list[WatchEvent] = []
-        while True:
-            page, more = await self.files.watch_events(b.row.tenant_id, b.team, b.watch, after=after, limit=PAGE)
-            out += page
-            if more is None or not page:
-                return out
-            after = more
 
     def _batch(self, b: FilesBinding, events: Sequence[WatchEvent]) -> CheckBatch:
         at = events[-1].at if events else self.now().isoformat()
@@ -177,35 +173,39 @@ class FilesTriggers:
         )  # fmt: skip
 
     async def collect(self, b: FilesBinding) -> int:
+        """Reads the folder one files-service page at a time after the cursor and writes each page with the cursor's
+        move to its last event, so a pass never holds more than one page of events."""
         at = await self.cursors.get(b.binding_id)
         # A cursor of another watch (the live version now watches another folder) is not this folder's place.
         expected = at.cursor if at is not None and at.source == b.watch else None
-        events = await self._events(b, int(expected or 0))
-        if b.pattern is None:
-            return await self._ungrouped(b, expected, events)
-        if events:
-            await self._hold(b, b.pattern, events)
-            await write_check(
-                self.db, binding_id=b.binding_id, watch_id=b.watch, expected=expected, to=str(events[-1].number),
-                batch=self._batch(b, events), rows=[],
-            )  # fmt: skip
-        return await self._release(b, events)
-
-    async def _ungrouped(self, b: FilesBinding, expected: str | None, events: list[WatchEvent]) -> int:
-        written = 0
-        for start in range(0, len(events), PAGE):
-            page = events[start : start + PAGE]
-            rows = [r for r in (row_of(b.watch, e, None) for e in page) if r is not None]
+        after, last, written = int(expected or 0), None, 0
+        while True:
+            page, more = await self.files.watch_events(b.row.tenant_id, b.team, b.watch, after=after, limit=PAGE)
+            if not page:
+                break
             to = str(page[-1].number)
+            if b.pattern is None:
+                rows = [r for r in (row_of(b.watch, e, None) for e in page) if r is not None]
+            else:
+                await self._hold(b, b.pattern, page)
+                rows = []
             made = await write_check(
                 self.db, binding_id=b.binding_id, watch_id=b.watch, expected=expected, to=to,
                 batch=self._batch(b, page), rows=rows,
             )  # fmt: skip
-            written += made.total if made is not None else 0
-            expected = to
+            if made is None:
+                # Another collector moved the cursor first; it writes the rest.
+                break
+            written += made.total
+            expected, last = to, page[-1]
+            if more is None:
+                break
+            after = more
+        if b.pattern is not None:
+            written += await self._release(b, last)
         return written
 
-    async def _hold(self, b: FilesBinding, pattern: Pattern, events: list[WatchEvent]) -> None:
+    async def _hold(self, b: FilesBinding, pattern: Pattern, events: Sequence[WatchEvent]) -> None:
         groups: dict[str, tuple[Group, list[Json]]] = {}
         for e in events:
             group = group_of(pattern, FileFields(e.path or "", _when(e.at)))
@@ -223,7 +223,7 @@ class FilesTriggers:
                 team_id=b.team, workflow_id=b.row.workflow_id, group_key=key, group_name=group.name, files=files
             )
 
-    async def _release(self, b: FilesBinding, events: list[WatchEvent]) -> int:
+    async def _release(self, b: FilesBinding, last: WatchEvent | None) -> int:
         """Adds each ready group's held files to the group's batch, then lets them go; answers the rows added."""
         waiting, store = WaitingFiles(self.db), Batches(self.db)
         added = 0
@@ -248,7 +248,7 @@ class FilesTriggers:
             while rows:
                 batch = await store.open_group(
                     team_id=b.team, workflow_id=b.row.workflow_id, version=b.row.version, mode="live",
-                    watch_id=b.watch, checked_at=events[-1].at if events else self.now().isoformat(),
+                    watch_id=b.watch, checked_at=last.at if last is not None else self.now().isoformat(),
                     group_key=g.group_key, group_name=g.group_name, group_parts=parts, created_by=CREATED_BY,
                 )  # fmt: skip
                 n, rows = await store.add_rows(batch.id, rows)
@@ -267,7 +267,7 @@ async def collect_forever(
     async def once() -> int:
         return await triggers.collect_all()
 
-    await background.run("files_trigger", once, stop=stop, store=heartbeats(db), every_s=every_s)
+    await background.run(KEY, once, stop=stop, store=heartbeats(db), every_s=every_s)
 
 
-__all__ = ["FilesTriggers", "binding_of", "collect_forever", "item_key", "row_of"]
+__all__ = ["KEY", "FilesTriggers", "binding_of", "collect_forever", "item_key", "row_of"]

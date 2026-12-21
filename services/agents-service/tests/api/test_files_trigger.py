@@ -1,18 +1,21 @@
 """The Files changed trigger's collector, by failure mode: a watched folder's new file that starts no run; a removed or
 too-large file that starts one; a check read twice that writes its files twice; a group that starts before its Ready
-when passes, or is never listed while it waits. Real routes and stores on the app's own database; Files is faked at
-its client (the watch's events) and the collector and the batch tick are called directly."""
+when passes, or is never listed while it waits; a folder that cannot be read and shows nowhere. Real routes and
+stores on the app's own database; Files is faked at its client (the watch's events) and the collector and the batch
+tick are called directly."""
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from httpx import AsyncClient
 
 from ops_agents.api.batches import start_pending
-from ops_agents.api.files_trigger import FilesTriggers
+from ops_agents.api.files_trigger import FilesTriggers, collect_forever
 from ops_agents.store.tenancy import tenant_scope
 from ops_files_client import WatchEvent
+from ops_store.testing import loop_reports_failure
 from tests.api.test_team_default_agent import Stack, stack  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from tests.engine.test_lifecycle_rights import BUILDER, TENANT
 
@@ -103,6 +106,28 @@ async def test_a_new_file_starts_a_run_a_removed_one_does_not_and_a_check_is_rea
     watch.add("new", "Oct/d.pdf", file_id="file_d")
     assert await triggers.collect_all() == 1
     assert [b["total"] for b in await batches(c, wid)] == [1, 4]
+
+
+async def test_a_folder_that_cannot_be_read_shows_on_background(stack: Stack) -> None:  # noqa: F811
+    c, _ = stack
+    await live(c, "unreadable_intake")
+
+    class Down(Watch):
+        async def watch_events(
+            self, tenant: str, team: str, watch_id: str, *, after: int, limit: int = 500
+        ) -> tuple[list[WatchEvent], int | None]:
+            raise ConnectionError("files-service is down")
+
+    stop, running = asyncio.Event(), list[asyncio.Task[None]]()
+
+    def trip() -> None:
+        running.append(asyncio.create_task(collect_forever(db(c), Down(), stop, every_s=0.2)))
+
+    try:
+        await loop_reports_failure(c, "files_trigger", trip, within_s=10)
+    finally:
+        stop.set()
+        await asyncio.gather(*running, return_exceptions=True)
 
 
 async def test_a_group_waits_until_its_marker_then_starts_as_one_batch_named_by_it(stack: Stack) -> None:  # noqa: F811
