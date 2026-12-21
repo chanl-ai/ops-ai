@@ -77,6 +77,11 @@ def silent(done: subprocess.CompletedProcess[str]) -> bool:
     return done.returncode == 0 and "warning: push_gate" not in done.stderr
 
 
+def last_decision(env: dict[str, str]) -> list[str]:
+    """The newest line of the gate's decision log without its time: branch, card and outcome."""
+    return Path(env["OPS_GATE_LOG"]).read_text().splitlines()[-1].split()[1:]
+
+
 def test_an_unapproved_plan_warns_and_the_push_goes_on(tmp_path: Path) -> None:
     repo, env = repo_with_card(tmp_path, {"plan": {"approvedBy": None}, "events": [{"action": "review-approve"}]})
     done = run_gate(repo, env)
@@ -291,6 +296,7 @@ def test_a_small_fix_with_a_card_skips_plan_approval_but_not_a_sensitive_path(tm
     commit_files(repo3, {"svc.py": "print(1)\n"})
     done = gate_head(repo3, env3)
     assert warned(done) and "no card link" in done.stderr, done.stderr  # a small fix is still told to link its card
+    assert last_decision(env3) == ["feat/x-thing", "-", "no-card"]
     repo4, env4 = repo_on_develop(tmp_path / "nosuchcard")  # cl cannot read the card: warned, not checked
     commit_files(repo4, {"svc.py": "print(1)\n"})
     done = gate_head(repo4, env4)
@@ -354,6 +360,7 @@ def test_a_closed_card_and_the_pushers_own_review_warn_but_a_stale_base_still_re
     commit_files(repo, {"svc.py": "x\n"})
     done = gate_head(repo, env)
     assert warned(done) and "is done" in done.stderr, done.stderr
+    assert last_decision(env) == ["feat/x-thing", "c-1", "closed"]
     # A stale origin/develop is not about cl: the diff is empty because the local ref is old, so nothing was checked.
     git_in(repo, "update-ref", "refs/remotes/origin/develop", "HEAD")
     done = gate_head(repo, env)
