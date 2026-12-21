@@ -105,9 +105,10 @@ def _postgres(at: str) -> list[str]:
         " WHEN 'boolean' THEN jsonb_build_object('*', p.value::jsonb) ELSE '{}'::jsonb END)"
     )
     unchanged = (
-        "(json_typeof(p.value) = 'object' AND jsonb_exists(p.value::jsonb, '*') AND NOT EXISTS"
-        " (SELECT 1 FROM jsonb_each(p.value::jsonb) e WHERE e.value <> 'false'::jsonb))"
+        f"(json_typeof(p.value) = 'object' AND jsonb_exists({parts}, '*') AND NOT EXISTS"
+        f" (SELECT 1 FROM jsonb_each({parts}) e WHERE e.value <> 'false'::jsonb))"
     )
+    floor = "(CASE WHEN json_typeof(p.value) = 'object' THEN p.value::jsonb END)"
     fixed = f"'{ACTOR}', 'policy.reset', 'policy'"
     return [
         f"{AUDIT} SELECT {audit_id('postgresql', at, 'p.tenant_id', 'e.key')}, p.tenant_id,"
@@ -124,24 +125,28 @@ def _postgres(at: str) -> list[str]:
         f" AND jsonb_exists({parts}, '*'))",
         f"{AUDIT} SELECT {audit_id('postgresql', at, 'p.tenant_id', f"'{FLOOR}'")}, p.tenant_id,"
         f" NULL, {fixed}, '{FLOOR}', '{ACTOR[:64]}', '{at}',"
-        f" json_build_object('key', '{FLOOR}', 'team', NULL, 'before', p.value, 'after', p.value::jsonb - '{KEY}')"
+        f" json_build_object('key', '{FLOOR}', 'team', NULL, 'before', p.value, 'after', {floor} - '{KEY}')"
         f" FROM policies p WHERE p.key = '{FLOOR}' AND json_typeof(p.value) = 'object'"
-        f" AND jsonb_exists(p.value::jsonb, '{KEY}')",
+        f" AND jsonb_exists({floor}, '{KEY}')",
         f"UPDATE policies p SET value = CAST(COALESCE((SELECT jsonb_object_agg(e.key, false) FROM jsonb_each({parts})"
         f" e), '{{}}'::jsonb) || '{{\"*\": false}}'::jsonb AS JSON), updated_by = '{ACTOR}', updated_at = '{at}'"
         f" WHERE p.key = '{KEY}' AND NOT {unchanged}",
         f"INSERT INTO policies (tenant_id, key, value, updated_by, updated_at) SELECT t.id, '{KEY}',"
         f" CAST('{{\"*\": false}}' AS JSON), '{ACTOR}', '{at}' FROM tenants t"
         f" WHERE NOT EXISTS (SELECT 1 FROM policies p WHERE p.tenant_id = t.id AND p.key = '{KEY}')",
-        f"UPDATE policies p SET value = CAST(p.value::jsonb - '{KEY}' AS JSON), updated_by = '{ACTOR}',"
+        f"UPDATE policies p SET value = CAST({floor} - '{KEY}' AS JSON), updated_by = '{ACTOR}',"
         f" updated_at = '{at}' WHERE p.key = '{FLOOR}' AND json_typeof(p.value) = 'object'"
-        f" AND jsonb_exists(p.value::jsonb, '{KEY}')",
+        f" AND jsonb_exists({floor}, '{KEY}')",
     ]
 
 
 def _mssql(at: str) -> list[str]:
     # The same parts as on PostgreSQL; OPENJSON reads an object's members, type 3 a boolean, 5 an object.
-    is_object = "(ISJSON(p.value) = 1 AND LEFT(LTRIM(p.value), 1) = '{')"
+    # A stored value only as an object (ISJSON's OBJECT test, as ops_store.dialect does), else NULL: OPENJSON reads
+    # no row from NULL and JSON_MODIFY returns NULL, so a plain true or false never reaches either. SQL Server does
+    # not promise to test a WHERE clause's parts in order, so the guard sits inside each call, not beside it.
+    is_object = "(ISJSON(p.value, OBJECT) = 1)"
+    doc = f"(CASE WHEN {is_object} THEN p.value END)"
     parts = (
         f"(CASE WHEN {is_object} THEN p.value"
         " WHEN LTRIM(RTRIM(p.value)) IN ('true', 'false') THEN CONCAT('{\"*\": ', LTRIM(RTRIM(p.value)), '}')"
@@ -154,10 +159,10 @@ def _mssql(at: str) -> list[str]:
     )
     name = "CONCAT('\"', STRING_ESCAPE(e.[key], 'json'), '\"')"
     unchanged = (
-        f"({is_object} AND EXISTS (SELECT 1 FROM OPENJSON(p.value) s WHERE s.[key] = '*')"
-        " AND NOT EXISTS (SELECT 1 FROM OPENJSON(p.value) e WHERE NOT (e.[type] = 3 AND e.[value] = 'false')))"
+        f"({is_object} AND EXISTS (SELECT 1 FROM OPENJSON({doc}) s WHERE s.[key] = '*')"
+        f" AND NOT EXISTS (SELECT 1 FROM OPENJSON({doc}) e WHERE NOT (e.[type] = 3 AND e.[value] = 'false')))"
     )
-    has_key = f"EXISTS (SELECT 1 FROM OPENJSON(p.value) k WHERE k.[key] = '{KEY}')"
+    has_key = f"EXISTS (SELECT 1 FROM OPENJSON({doc}) k WHERE k.[key] = '{KEY}')"
     fixed = f"'{ACTOR}', 'policy.reset', 'policy'"
     return [
         f"{AUDIT} SELECT {audit_id('mssql', at, 'p.tenant_id', 'e.[key]')}, p.tenant_id,"
@@ -174,15 +179,16 @@ def _mssql(at: str) -> list[str]:
         f"{AUDIT} SELECT {audit_id('mssql', at, 'p.tenant_id', f"'{FLOOR}'")}, p.tenant_id, NULL,"
         f" {fixed}, '{FLOOR}', '{ACTOR[:64]}', '{at}',"
         f' CONCAT(\'{{"key": "{FLOOR}", "team": null, "before": \', p.value, \', "after": \','
-        f" JSON_MODIFY(p.value, '$.{KEY}', NULL), '}}')"
+        f" JSON_MODIFY({doc}, '$.{KEY}', NULL), '}}')"
         f" FROM policies p WHERE p.[key] = '{FLOOR}' AND {is_object} AND {has_key}",
-        f"UPDATE p SET value = CONCAT('{{', CONCAT_WS(', ', (SELECT STRING_AGG(CONCAT({name}, ': false'), ', ')"
+        f"UPDATE p SET value = CONCAT('{{', CONCAT_WS(', ',"
+        f" (SELECT STRING_AGG(CAST(CONCAT({name}, ': false') AS NVARCHAR(MAX)), ', ')"
         f" FROM OPENJSON({parts}) e WHERE e.[key] <> '*'), '\"*\": false'), '}}'), updated_by = '{ACTOR}',"
         f" updated_at = '{at}' FROM policies p WHERE p.[key] = '{KEY}' AND NOT {unchanged}",
         f"INSERT INTO policies (tenant_id, [key], value, updated_by, updated_at) SELECT t.id, '{KEY}',"
         f" '{{\"*\": false}}', '{ACTOR}', '{at}' FROM tenants t"
         f" WHERE NOT EXISTS (SELECT 1 FROM policies p WHERE p.tenant_id = t.id AND p.[key] = '{KEY}')",
-        f"UPDATE p SET value = JSON_MODIFY(p.value, '$.{KEY}', NULL), updated_by = '{ACTOR}', updated_at = '{at}'"
+        f"UPDATE p SET value = JSON_MODIFY({doc}, '$.{KEY}', NULL), updated_by = '{ACTOR}', updated_at = '{at}'"
         f" FROM policies p WHERE p.[key] = '{FLOOR}' AND {is_object} AND {has_key}",
     ]
 
