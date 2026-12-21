@@ -47,6 +47,8 @@ export interface Page {
   id: string;
   /** The "Names it makes" row of Details: the ids and file names the code creates, which a deployed run prefixes. */
   names: string[];
+  /** The "Skippable layers" row of the page's table: layers whose steps may call skip() (a real model) and still pass. */
+  skippable: string[];
 }
 
 const FENCE = /^```\w*.*\btab="([^"]+)"/;
@@ -54,7 +56,7 @@ const FILE = /^```\w*\s.*\btitle="([^"/]+)"/;
 
 export function parsePage(text: string, path: string): Page {
   const lines = text.split('\n');
-  const page: Page = { path, setup: [], steps: [], profiles: [], gaps: [], services: '', files: [], id: '', names: [] };
+  const page: Page = { path, setup: [], steps: [], profiles: [], gaps: [], services: '', files: [], id: '', names: [], skippable: [] };
   let section = '';
   let step: PageStep | undefined;
   for (let i = 0; i < lines.length; i++) {
@@ -95,6 +97,7 @@ export function parsePage(text: string, path: string): Page {
     const cells = line.startsWith('|') ? line.split('|').slice(1, -1).map((c) => c.trim()) : [];
     if (!cells.length || cells.every((c) => /^-*$/.test(c))) continue;
     if (cells[0] === 'Id' && !page.id) page.id = (cells[1] ?? '').replace(/`/g, '');
+    if (cells[0] === 'Skippable layers') page.skippable = (cells[1] ?? '').split(',').map((c) => c.replace(/`/g, '').trim()).filter(Boolean);
     if (section === 'who is in it') {
       const profile = /`([^`]+)` profile/.exec(cells[2] ?? '');
       if (profile) page.profiles.push(profile[1]!);
@@ -172,8 +175,8 @@ export function pythonProgram(page: Page, sdkSrc: string, tab: Tab = 'Python'): 
     `sys.path.insert(0, ${JSON.stringify(sdkSrc)})`,
     `BLOCKS = json.loads(${JSON.stringify(JSON.stringify(blocks))})`,
     'ns = {"__name__": "__main__"}',
-    // A step that needs what the run lacks (a real model) calls skip(): it prints SKIP, never PASS, so the report does
-    // not count a step that did not run.
+    // A step that needs what the run lacks (a real model) calls skip(): it prints SKIP with its reason, never PASS, so
+    // the report does not count a step that did not run, and the run fails unless the page marks the layer skippable.
     'skipped = []',
     'def skip(reason):',
     '    skipped.append(reason)',
@@ -188,7 +191,7 @@ export function pythonProgram(page: Page, sdkSrc: string, tab: Tab = 'Python'): 
     `        print(f"FAIL {label}: {type(exc).__name__}: {exc}" + (f" at ${page.path}:{at[-1]}" if at else ""), flush=True)`,
     '        sys.exit(1)',
     '    if is_step:',
-    '        print(f"{\'SKIP\' if skipped else \'PASS\'} {label}", flush=True)',
+    '        print(f"SKIP {label}: {\'; \'.join(skipped)}" if skipped else f"PASS {label}", flush=True)',
     '    skipped.clear()',
     '',
   ].join('\n');
@@ -225,15 +228,15 @@ export function typescriptProgram(page: Page, sdkEntry: string): string {
       body.push(code);
       map[body.length] = u.block.line + k;
     });
-    if (u.step) body.push('console.log(`${skipped ? \'SKIP\' : \'PASS\'} ${step}`);');
-    body.push('skipped = false;');
+    if (u.step) body.push('console.log(skipped.length ? `SKIP ${step}: ${skipped.join(\'; \')}` : `PASS ${step}`);');
+    body.push('skipped = [];');
   }
   const offset = head.length + fixed;
   const lines: Record<number, number> = Object.fromEntries(Object.entries(map).map(([g, p]) => [Number(g) + offset, p]));
   return [
     ...head,
-    "let skipped = false;",
-    "const skip = (reason: string) => { skipped = true; console.log(`step not run: ${reason}`); };",
+    "let skipped: string[] = [];",
+    "const skip = (reason: string) => { skipped.push(reason); console.log(`step not run: ${reason}`); };",
     `const PAGE_LINES = ${JSON.stringify(lines)};`,
     "let step = '';",
     'try {',
@@ -251,11 +254,11 @@ export function typescriptProgram(page: Page, sdkEntry: string): string {
 
 /** CLI: bash with `set -eE` and an ERR trap that names the step and the page line of the command that failed. */
 export function cliProgram(page: Page): string {
-  const out = ['#!/usr/bin/env bash', 'set -eE', "STEP=''; OFF=0; SKIPPED=''", 'skip() { SKIPPED=1; echo "step not run: $1"; }', `trap 'echo "FAIL $STEP: exit $? at ${page.path}:$((LINENO + OFF))"' ERR`];
+  const out = ['#!/usr/bin/env bash', 'set -eE', "STEP=''; OFF=0; SKIPPED=''", 'skip() { SKIPPED="${SKIPPED:+$SKIPPED; }$1"; echo "step not run: $1"; }', `trap 'echo "FAIL $STEP: exit $? at ${page.path}:$((LINENO + OFF))"' ERR`];
   for (const u of units(page, 'CLI')) {
     out.push(`STEP=${JSON.stringify(u.label)}; OFF=${u.block.line - (out.length + 2)}`);
     out.push(...u.block.code.split('\n'));
-    if (u.step) out.push('if [ -n "$SKIPPED" ]; then echo "SKIP $STEP"; else echo "PASS $STEP"; fi; SKIPPED=\'\'');
+    if (u.step) out.push('if [ -n "$SKIPPED" ]; then echo "SKIP $STEP: $SKIPPED"; else echo "PASS $STEP"; fi; SKIPPED=\'\'');
   }
   return `${out.join('\n')}\n`;
 }

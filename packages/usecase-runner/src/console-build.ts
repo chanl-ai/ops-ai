@@ -90,7 +90,9 @@ export async function ensureConsoleBuild(root: string, publicEnv: Record<string,
         pruneOld(join(appDir, 'node_modules/.cache'), dist);
       }
     } catch (e) {
-      rmSync(dir, { recursive: true, force: true });
+      // The folder is this run's only while this run still holds the lock: a builder that took the lock over is writing
+      // into the same folder, and deleting it fails that build too.
+      if (lockOwner(lock) === process.pid) rmSync(dir, { recursive: true, force: true });
       throw e;
     } finally {
       stopHolding();
@@ -100,7 +102,10 @@ export async function ensureConsoleBuild(root: string, publicEnv: Record<string,
   return { dist, placeholders };
 }
 
-/** A lock untouched this long is stale whoever holds it: its holder refreshes it every `LOCK_BEAT_MS` while building. */
+/**
+ * A lock untouched this long is abandoned unless the process it names is still alive: a build can outlast any window
+ * while its holder lives, and a second builder in the same folder fails both.
+ */
 const STALE_LOCK_MS = 30_000;
 const LOCK_BEAT_MS = 5_000;
 /** Takeover markers older than this are removed by `pruneOld`. */
@@ -118,8 +123,8 @@ export function processAlive(pid: number): boolean {
 
 /**
  * Takes the build lock, a directory holding its owner's pid. A dropped box connection kills a build mid-way, and its
- * lock would otherwise make every later ui run wait 15 minutes and fail, so a lock untouched for `STALE_LOCK_MS` is
- * taken over.
+ * lock would otherwise make every later ui run wait 15 minutes and fail, so a lock untouched for `STALE_LOCK_MS` is taken
+ * over unless its owner's process is still alive.
  *
  * The takeover is claimed per stale lock: the waiter that creates `<lock>.stale-<inode>-<mtime>` alone may remove
  * that lock, and the marker is kept rather than cleared. A second waiter that judged the same lock stale finds the
@@ -130,6 +135,8 @@ export function claimLock(lock: string, now: number = Date.now()): boolean {
   if (!tryMkdir(lock)) {
     const seen = statOrUndefined(lock);
     if (!seen || now - seen.mtimeMs <= STALE_LOCK_MS) return false;
+    const owner = lockOwner(lock);
+    if (owner !== undefined && processAlive(owner)) return false;
     if (!tryMkdir(`${lock}.stale-${seen.ino}-${Math.trunc(seen.mtimeMs)}`)) return false;
     rmSync(lock, { recursive: true, force: true });
     // A run that starts now may make the lock first; then it holds it and this one waits.

@@ -269,7 +269,7 @@ def test_an_expired_keep_or_a_false_string_is_lifted_when_touched(monkeypatch, t
 
 def test_a_keep_with_no_card_is_refused_and_a_false_string_needs_none() -> None:
     today = quarantine.dt.date(2026, 12, 21)
-    entry = {"id": "uc-486", "owner": "a", "added": "2026-12-20", "expires": "2026-12-24"}
+    entry = {"id": "uc-486", "owner": "a", "added": "2026-12-20", "expires": "2026-12-24", "issue": 700}
     refused = quarantine.problems({"entries": [{**entry, "keep_when_touched": True}]}, today)
     assert refused == ["uc-486: keep_when_touched needs the card (its title) that fixes the test"]
     assert quarantine.problems({"entries": [{**entry, "keep_when_touched": "false"}]}, today) == []

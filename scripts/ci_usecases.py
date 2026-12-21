@@ -229,18 +229,18 @@ def without_own(
     return kept
 
 
-def by_layer(
-    ids: list[str], held: set[str], own: dict[str, set[str] | None], layers: dict[str, list[str]]
-) -> list[str]:
-    """`ids` with each partly lifted own id that is still held on some layer run as one item per layer. CI runs bare
-    ids, and a bare run is covered by any layer entry (quarantine.covers), which would hide its gating layers."""
-    partly = {quarantine.norm(uc) for uc, lifted in own.items() if lifted is not None}
-    still = {quarantine.norm(h).partition(":")[0] for h in held}
+def by_layer(ids: list[str], held: set[str], layers: dict[str, list[str]]) -> list[str]:
+    """`ids` with each bare id that has a layer entry in `held` run as one item per layer. CI passes bare ids, and a
+    bare run is covered only by a whole-use-case entry (quarantine.covers), so a use case with one parked layer runs
+    its layers one at a time: the parked layer's run is covered and every other layer's run gates. A use case with no
+    layer entry, or with a whole-use-case entry, runs bare as before, which keeps the number of runs where it was."""
+    parked = {quarantine.norm(h).partition(":")[0] for h in held if ":" in h}
+    whole = {quarantine.norm(h) for h in held if ":" not in h}
     out: list[str] = []
     for uc in ids:
         base = quarantine.norm(uc)
-        split = base in partly and base in still and ":" not in uc
-        out += [f"{uc}:{x}" for x in layers.get(base, [])] if split else [uc]
+        split = ":" not in uc and base in parked and base not in whole and bool(layers.get(base))
+        out += [f"{uc}:{x}" for x in layers[base]] if split else [uc]
     return out
 
 
@@ -390,7 +390,7 @@ def _quarantine_cases() -> list[bool]:
         return [e["id"] for e in d["entries"]]
 
     def write(path: Path, *uids: str) -> None:
-        path.write_text(json.dumps({"entries": [{"id": u, "owner": "a", "expires": "2026-12-20"} for u in uids]}))
+        path.write_text(json.dumps({"entries": [{"id": u, "owner": "a", "expires": "2999-01-01"} for u in uids]}))
 
     global ROOT  # noqa: PLW0603 (the temp repo stands in for the checkout)
     real_root = ROOT
@@ -446,8 +446,9 @@ def self_test() -> int:
     held = quarantine.active(
         {
             "entries": [
-                {"id": "uc-010:ui", "owner": "a", "expires": "2026-12-01"},
-                {"id": "uc-1", "owner": "a", "expires": "2026-11-01"},
+                {"id": "uc-010:ui", "owner": "a", "expires": "2999-01-01"},
+                {"id": "uc-1", "owner": "a", "expires": "2999-01-01"},
+                {"id": "uc-2", "owner": "a", "expires": "2000-01-01"},
             ]
         }
     )
@@ -457,6 +458,8 @@ def self_test() -> int:
             {"id": "uc-010:api", "code": 1},
             {"id": "uc-001", "code": 0},
             {"id": "uc-1", "code": 1},
+            {"id": "uc-010", "code": 1},  # a bare run is not covered by a layer entry
+            {"id": "uc-2", "code": 1},  # an entry past its date covers nothing
         ],
         held,
     )
@@ -466,7 +469,9 @@ def self_test() -> int:
         pick(["apps/console/src/app/a/page.tsx", "services/kb/y.py"], mapping, known) == ["uc-001", "uc-010"],
         pick(["docs/x.md", "README.md"], mapping, known) == [],  # a docs-only diff runs no use case
         [r["status"] for r in results]
-        == ["quarantined", "failed", "passed", "quarantined"],  # layer-exact; a passed date still covers
+        == ["quarantined", "failed", "passed", "quarantined", "failed", "failed"],  # layer-exact; a passed date gates
+        by_layer(["uc-010", "uc-1", "uc-001"], held, {"uc-10": ["api", "ui"], "uc-1": ["api"]})
+        == ["uc-010:api", "uc-010:ui", "uc-1", "uc-001"],  # only a use case with a parked layer runs layer by layer
         named == ["uc-007", "uc-workflows-2"],  # a named id runs too, after the numbered ones
         cap(["uc-1", "uc-2", "uc-3"], [], 5) == (["uc-1", "uc-2", "uc-3"], ""),
         cap(["uc-1", "uc-2", "uc-3"], [], 2)[0] == cap(["uc-1", "uc-2", "uc-3"], [], 2)[0]
@@ -477,7 +482,7 @@ def self_test() -> int:
         sorted(x for i in (1, 2, 3) for x in shard(list("abcdefg"), f"{i}/3")) == list("abcdefg"),
     ]
     rep = report_md(results, 1, 2)
-    ok.append(rep.count("FAILED uc-") == 1 and "quarantined uc-010:ui" in rep and "FAILED shards: only 1 of 2" in rep)
+    ok.append(rep.count("FAILED uc-") == 3 and "quarantined uc-010:ui" in rep and "FAILED shards: only 1 of 2" in rep)
     ok += _quarantine_cases()
     ok.append("FAILED" not in report_md([{"id": "uc-1", "status": "passed", "log": ""}], 2, 2))
     try:
@@ -625,13 +630,13 @@ def main(argv: list[str]) -> int:
         return 0
     listed = quarantine_data(args.quarantine_ref)
     held = quarantine.active(listed)
+    layers = layers_of(REGISTRY.read_text(encoding="utf-8"))
     if args.base:
-        layers = layers_of(REGISTRY.read_text(encoding="utf-8"))
         own = merge_own(
             own_layers(git_changed(args.base, "HEAD"), known), reopened_between(args.base, "HEAD", known)[0]
         )
         held = without_own(held, own, layers, quarantine.kept_when_touched(listed))
-        ids = by_layer(ids, held, own, layers)
+    ids = by_layer(ids, held, layers)
     results = run_ids(ids, args.slots, args.timeout, held=held, out=args.out)
     failed = [x for x in results if x["status"] == "failed"]
     print(

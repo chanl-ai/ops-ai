@@ -12,7 +12,7 @@ import { BASE_URL_VAR, DB_VAR, dropDatabase, isolate, rebuildIfStale, runDatabas
 import { resolveScript, USECASE_DIR } from './resolve.ts';
 import { childEnv, commandFor, pluginsRepoRefusal, runScript } from './run.ts';
 import { scaffold } from './scaffold.ts';
-import { extract, runPage } from './page.ts';
+import { extract, parsePage, runPage } from './page.ts';
 import { execFileSync } from 'node:child_process';
 import { buildIndex, formatList, inArea, writeIndex } from './usecase-index.ts';
 import { updateReport } from './update.ts';
@@ -66,11 +66,18 @@ export async function test(
     return EXIT.usage;
   }
   if (deployed) console.log(`api scripts run against ${base[BASE_URL_VAR]}; no stack or database is started`);
-  if (!deployed && deps.sweep && !(await deps.sweep(root, base))) console.error('could not sweep finished runs\' databases; make db-sweep retries');
+  // A sweep, migration check or drop that fails leaves databases or chains the next run trips over, so each fails the run
+  // here rather than printing a warning that the next red has to be traced back to.
+  if (!deployed && deps.sweep && !(await deps.sweep(root, base))) {
+    console.error('could not sweep finished runs\' databases; make db-sweep retries');
+    return EXIT.failed;
+  }
   const { env, ownedDb } = await isolate(base);
   if (!deployed && !ownedDb && deps.rebuild && !(await deps.rebuild(root, env, String(env[DB_VAR])))) {
     console.error(`could not check ${env[DB_VAR]}'s migrations; a chain behind may stop the scripts at start`);
+    return EXIT.failed;
   }
+  let dropFailed = false;
   // Each script gets its own database when the run owns the name: a stack's files folder is new per script, so rows an
   // earlier script left behind name files that are gone, and kb-service's startup seed failed on them.
   let current: string | undefined;
@@ -80,7 +87,10 @@ export async function test(
         try {
           return await run({ ...env, [DB_VAR]: current });
         } finally {
-          if (!(await deps.drop(root, env, current))) console.error(`could not drop ${current}; make usecase-reset drops leftovers`);
+          if (!(await deps.drop(root, env, current))) {
+            console.error(`could not drop ${current}; make usecase-reset drops leftovers`);
+            dropFailed = true;
+          }
           current = undefined;
         }
       }
@@ -92,7 +102,8 @@ export async function test(
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
   if (!deployed) console.log(`database ${ownedDb ? 'one per use case, each dropped after it' : env.OPS_USECASE_DB}; ports agents ${env.OPS_USECASE_AGENTS_PORT}, tools ${env.OPS_USECASE_TOOLS_PORT}, models ${env.OPS_USECASE_MODELS_PORT}, kb ${env.OPS_USECASE_KB_PORT}, files ${env.OPS_USECASE_FILES_PORT}, fake openai ${env.OPS_USECASE_FAKE_OPENAI_PORT}, platform ${env.OPS_USECASE_PLATFORM_PORT}, console ${env.OPS_USECASE_CONSOLE_PORT}`);
-  return await runAll(root, targets, layerArg, databaseFor, base);
+  const code = await runAll(root, targets, layerArg, databaseFor, base);
+  return code === EXIT.ok && dropFailed ? EXIT.failed : code;
 }
 
 async function runAll(
@@ -132,8 +143,12 @@ async function runAll(
           }
           const { code, output } = r.kind === 'page' ? await runPage(root, r.path, layer, env) : await runScript(commandFor(root, r.path, r.runtime), env, root);
           const printed = parseChecks(output);
-          const v = verdict(code, printed);
-          const checks = countSilentFailure(code, printed);
+          // A page's skipped steps fail the run unless its table marks the layer skippable. A script's SKIP line (uc-986
+          // without a second team's account, uc-agents-5 without a real model) names an environment the run lacks; it is
+          // listed in the summary and fails nothing.
+          const skippable = r.kind !== 'page' || parsePage(readFileSync(join(root, r.path), 'utf8'), r.path).skippable.includes(layer);
+          const v = verdict(code, printed, { skippable });
+          const checks = countSilentFailure(code, printed, { skippable });
           const where = runPlace(env);
           const saved: SavedRun = { id: uc.id, layer, at: new Date().toISOString(), exit: code, checks, branch: gitOut(root, ['branch', '--show-current']), where, ...(where === 'local' ? { commit: headCommit(root) } : {}) };
           saveRun(root, saved);
@@ -141,12 +156,15 @@ async function runAll(
           saveLog(root, uc.id, layer, output, where);
           const doc = r.kind === 'page' ? undefined : findDoc(root, uc);
           const steps = doc ? parseSteps(readFileSync(join(root, doc), 'utf8')) : [];
-          console.log(`\n${uc.id} ${layer}, step by step${r.kind === 'page' ? ': the PASS and FAIL lines above, one per step' : steps.length ? `\n${formatSteps(steps, checks)}` : ': this doc has no steps table'}\n  ${v.pass ? 'all checks passed' : `failed; full output in ${relative(root, logPath(root, uc.id, layer, where))}`}`);
+          const skipped = checks.skipped ?? [];
+          const skips = skipped.length ? `\n  ${skipped.length} step${skipped.length === 1 ? '' : 's'} not run:\n${skipped.map((s) => `    ${s}`).join('\n')}` : '';
+          console.log(`\n${uc.id} ${layer}, step by step${r.kind === 'page' ? ': the PASS and FAIL lines above, one per step' : steps.length ? `\n${formatSteps(steps, checks)}` : ': this doc has no steps table'}${skips}\n  ${v.pass ? 'all checks passed' : `failed; full output in ${relative(root, logPath(root, uc.id, layer, where))}`}`);
+          const not = skipped.length ? `, ${skipped.length} skipped` : '';
           return {
             id: uc.id,
             layer,
             status: v.pass ? 'PASS' : 'FAIL',
-            detail: v.pass ? `${checks.passed.length} checks passed` : `${v.reason}; ${checks.passed.length} passed, ${checks.failed.length} failed`,
+            detail: v.pass ? `${checks.passed.length} checks passed${not}` : `${v.reason}; ${checks.passed.length} passed, ${checks.failed.length} failed${not}`,
           };
         }),
       );
