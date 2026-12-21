@@ -321,3 +321,34 @@ def test_cold_empties_the_scores_of_the_database_the_stack_reads(running: list[s
     """An offset stack with its own database container reads `ops_runtime` there; clearing the shared container's
     `ops_runtime_<offset>` instead leaves the stack's cached scores, and a cold run reuses one scoring pass."""
     assert proof._score_store("11000", running) == expected
+
+
+class _Session:
+    def __enter__(self) -> _Session:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        return None
+
+
+def _row(qid: str, skipped: str = "", ok: bool = True) -> Any:
+    return proof.Row(qid, "answer", answered=ok, answer_ok=ok, cite_ok=ok, seconds=1.0, skipped=skipped)
+
+
+@pytest.mark.parametrize(("first", "asks"), [("timeout", 2), ("model_unavailable: 503", 2), ("budget", 1)])
+def test_a_timeout_or_unavailable_model_is_asked_once_more_and_nothing_else_is(
+    monkeypatch: pytest.MonkeyPatch, first: str, asks: int
+) -> None:
+    """A timeout or an unavailable model can pass on a second ask; a spent budget cannot, so it is not asked again."""
+    replies = [_row("q1", skipped=first), _row("q1")]
+    calls: list[str] = []
+
+    def asked(_ops: Any, _kb: str, q: dict[str, Any], _names: Any, _held: Any) -> Any:
+        calls.append(q["id"])
+        return replies[len(calls) - 1]
+
+    monkeypatch.setattr(proof, "_asked", asked)
+    monkeypatch.setattr(proof, "RETRY_WAIT_S", 0)
+    rows = proof._ask_all(_Session, "kb1", [{"id": "q1"}], {}, {})
+    assert len(calls) == asks
+    assert rows == [replies[asks - 1]]
