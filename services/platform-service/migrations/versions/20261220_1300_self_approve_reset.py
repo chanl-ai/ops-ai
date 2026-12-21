@@ -174,7 +174,9 @@ def _mssql(at: str) -> list[str]:
     fixed = f"'{ACTOR}', 'policy.reset', 'policy'"
     return [
         f"{AUDIT} SELECT {audit_id('mssql', at, 'p.tenant_id', 'e.[key]')}, p.tenant_id,"
-        " CASE WHEN e.[key] <> '*' AND EXISTS (SELECT 1 FROM teams t WHERE t.id = e.[key]) THEN e.[key] END,"
+        # OPENJSON's key column has a collation of its own, so the comparison with a table column names one.
+        " CASE WHEN e.[key] <> '*' AND EXISTS (SELECT 1 FROM teams t WHERE t.id = e.[key] COLLATE DATABASE_DEFAULT)"
+        " THEN e.[key] END,"
         f" {fixed}, '{KEY}', '{ACTOR[:64]}', '{at}',"
         f" CONCAT('{{\"key\": \"{KEY}\", \"team\": ', CASE WHEN e.[key] = '*' THEN 'null' ELSE {name} END,"
         f" ', \"before\": ', {as_json}, ', \"after\": false}}')"
