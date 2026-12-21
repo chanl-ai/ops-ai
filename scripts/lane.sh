@@ -548,7 +548,7 @@ case "${1:-}" in
   --self-test) self_test ;;
   --link) link_envs "${2:?usage: lane.sh --link <worktree>}" ;;
   # The card behind a branch (git config branch.<branch>.card, in the clone only): scripts/push_gate.py reads it, so a
-  # push needs the card's approved plan and review and no card id reaches a branch name or a pull request.
+  # push warns when the card has no approved plan or review, and no card id reaches a branch name or a pull request.
   # Written in the clone that holds this script, whatever folder it is run from: a link in the caller's repo is one the
   # push gate never reads. Lane trees share that clone's config.
   --set-card)

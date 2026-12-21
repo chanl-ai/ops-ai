@@ -173,10 +173,13 @@ def main(argv: list[str]) -> int:
                 "Decided YYYY-MM-DD) or the owner raises the run limit",
                 file=sys.stderr,
             )
-    except RuntimeError as e:
+    except (RuntimeError, AttributeError, KeyError, TypeError, ValueError) as e:
+        # A RuntimeError names what failed; the others are an answer in bytes or a shape this gate does not know.
+        why = str(e) if isinstance(e, RuntimeError) else f"cl's answer is unreadable ({type(e).__name__})"
         print(DEFAULT_LIMIT)
         print(
-            f"warning: box_gate: {e}; the run limit is {DEFAULT_LIMIT}, the default, until cl answers", file=sys.stderr
+            f"warning: box_gate: {why}; the run limit is {DEFAULT_LIMIT}, the default, until cl answers",
+            file=sys.stderr,
         )
     return 0
 

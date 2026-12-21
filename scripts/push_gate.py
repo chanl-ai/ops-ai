@@ -56,11 +56,6 @@ def stand_in(name: str, default: str) -> str:
     return os.environ.get(name, default) if os.environ.get("PUSH_GATE_TEST") == "1" else default
 
 
-# box_gate.py still refuses a box run for a branch with no card, and prints this line for it.
-EXIT_NO_CARD = (
-    "push_gate: branch {b} has no card link; run `scripts/lane.sh --set-card {b} <card id>` "
-    "(or create the lane with scripts/lane.sh --card <card id> <lane> {b}), then push again"
-)
 NO_CARD_WARNING = (
     "branch {b} has no card link, so its plan and review were not checked; "
     "run `scripts/lane.sh --set-card {b} <card id>` "
@@ -85,6 +80,8 @@ def cl_story(card: str) -> dict[str, Any]:
         )
     except (OSError, subprocess.TimeoutExpired) as e:
         raise RuntimeError(f"cannot run cl ({e})") from e
+    except ValueError as e:  # output that is not UTF-8 fails in the decode of `text=True`
+        raise RuntimeError("cl answered something unreadable") from e
     if done.returncode != 0:
         lines = (done.stderr or done.stdout).strip().splitlines()
         raise RuntimeError("cl failed: " + (lines[-1] if lines else f"exit {done.returncode}"))
@@ -409,7 +406,13 @@ def gate(remote_branch: str, local_branch: str = "", head: str = "", no_card: bo
     if lines is not None and not locked and lines < SMALL_LINES and not any(SENSITIVE.search(f) for f in files or []):
         log_decision(remote_branch, card, "small-fix")
         return 0, said()
-    found = problems(story)
+    try:
+        found = problems(story)
+    except (AttributeError, KeyError, TypeError, ValueError) as e:  # a card of a shape the gate does not know
+        log_decision(remote_branch, card, "cl-down")
+        return 0, said(
+            warning(f"card {card} for {remote_branch} was not checked: cl's answer is unreadable ({type(e).__name__})")
+        )
     if found:
         log_decision(remote_branch, card, "warned")
         return 0, said(*(warning(f"card {card} for {remote_branch}: {p}") for p in found))
