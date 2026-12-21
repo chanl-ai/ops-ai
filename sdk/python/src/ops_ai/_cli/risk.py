@@ -6,12 +6,15 @@ its provider, model and version. `assess` answers a project's five intake questi
 shows the latest answers with --show; `level` sets the level by hand with a reason (team.manage). `projects delete`
 deletes a project and its documents (team.manage), only with --confirm. `evidence` saves a project's evidence file
 (audit view too), with each download audited. `ask` asks the Policy library, or a project's
-documents and the library with --project; each Ask is audited and counted toward the person's hourly limit."""
+documents and the library with --project; each Ask is audited and counted toward the person's hourly limit. `register`
+lists, adds, edits and closes a project's risks; an edit or close names the revision it read, so an older edit is
+refused."""
 
 from __future__ import annotations
 
 import argparse
 import json
+import secrets
 import sys
 from pathlib import Path
 from typing import Any
@@ -70,6 +73,65 @@ def _assess(ns: argparse.Namespace, platform: Any) -> int:
     return emit(ns, a, text=f"{ns.project_id}: {a['points']} points, {a['riskLevel']}; {reviews}")
 
 
+def _risk_line(e: dict[str, Any]) -> str:
+    residual = f", residual {e['residualScore']}" if e.get("residualScore") is not None else ""
+    return (
+        f"{e['id']}  {e['title']}  {e['inherentScore']}{residual}  {e['band']}  {e['status']}  revision {e['revision']}"
+    )
+
+
+def _register(ns: argparse.Namespace, platform: Any) -> int:
+    if ns.verb == "list":
+        found = platform.risk_register(ns.project_id)
+        return emit(ns, found, text="\n".join(_risk_line(e) for e in found["data"]) or "No risks in this register yet.")
+    if ns.verb == "close":
+        done = platform.risk_close_entry(ns.project_id, ns.risk_id, {"revision": ns.revision})
+        return emit(ns, done, text=f"Closed {_risk_line(done)}")
+    fields = {
+        "title": ns.title, "category": ns.category, "likelihood": ns.likelihood, "impact": ns.impact,
+        "cause": ns.cause, "consequence": ns.consequence, "mitigation": ns.mitigation, "owner": ns.owner,
+        "dueOn": ns.due_on, "residualLikelihood": ns.residual_likelihood, "residualImpact": ns.residual_impact,
+    }  # fmt: skip
+    asked = {k: v for k, v in fields.items() if v is not None}
+    if ns.verb == "edit":
+        done = platform.risk_edit_entry(ns.project_id, ns.risk_id, {**asked, "revision": ns.revision})
+        return emit(ns, done, text=f"Saved {_risk_line(done)}")
+    # The id is the add's key: sending the same --id again answers the saved risk instead of adding a second one.
+    made = platform.risk_add_entry(ns.project_id, {**asked, "id": ns.id or new_risk_id(), "origin": ns.origin})
+    return emit(ns, made, text=f"Added {_risk_line(made)}")
+
+
+def new_risk_id() -> str:
+    """`re_` and 12 lowercase letters and digits, the shape the add route takes."""
+    return "re_" + "".join(secrets.choice("abcdefghijklmnopqrstuvwxyz0123456789") for _ in range(12))
+
+
+def _register_parser(areas: Any, common: list[argparse.ArgumentParser]) -> None:
+    register = areas.add_parser("register", help="a project's risk register").add_subparsers(dest="verb", required=True)
+    register.add_parser("list", parents=common, help="the project's risks, open and closed").add_argument("project_id")
+    add = register.add_parser("add", parents=common, help="add a risk, rated likelihood by impact, 1 to 5 each")
+    edit = register.add_parser("edit", parents=common, help="change a risk; --revision is the one you last read")
+    close = register.add_parser("close", parents=common, help="close a risk; it stays in the register")
+    for p in (add, edit, close):
+        p.add_argument("project_id")
+    for p in (edit, close):
+        p.add_argument("risk_id")
+        p.add_argument("--revision", type=int, required=True, help="the revision `register list` shows")
+    add.add_argument("title")
+    add.add_argument("--category", required=True, help="such as accuracy, privacy, fairness")
+    add.add_argument("--origin", choices=["internal", "third_party"], default="internal")
+    add.add_argument("--id", help="re_ and 12 letters or digits; sending it again adds nothing new")
+    edit.add_argument("--title")
+    edit.add_argument("--category")
+    for p in (add, edit):
+        p.add_argument("--likelihood", type=int, choices=range(1, 6), required=p is add)
+        p.add_argument("--impact", type=int, choices=range(1, 6), required=p is add)
+        p.add_argument("--residual-likelihood", type=int, choices=range(1, 6), help="after the mitigation")
+        p.add_argument("--residual-impact", type=int, choices=range(1, 6), help="after the mitigation")
+        for flag in ("--cause", "--consequence", "--mitigation", "--owner", "--due-on"):
+            p.add_argument(flag)
+
+
 def main(argv: list[str]) -> int:
     ap = parser("opsai risk", "AI Risk: lines, owners, the AI inventory, projects and Ask.")
     areas = ap.add_subparsers(dest="area", required=True)
@@ -117,6 +179,7 @@ def main(argv: list[str]) -> int:
     ask = areas.add_parser("ask", parents=common, help="ask the Policy library, or a project with --project")
     ask.add_argument("question")
     ask.add_argument("--project", help="a project id: its documents first, then the Policy library")
+    _register_parser(areas, common)
     ns = ap.parse_args(argv)
     if ns.area == "projects" and not ns.confirm:
         sys.stderr.write(f"Not deleted: {ns.project_id} and its documents go for good; add --confirm to delete them\n")
@@ -131,6 +194,8 @@ def _dispatch(ns: argparse.Namespace, ops: OpsAI) -> int:
     platform = ops.raw.platform
     if ns.area == "inventory":
         return _inventory(ns, platform)
+    if ns.area == "register":
+        return _register(ns, platform)
     if ns.area == "assess":
         return _assess(ns, platform)
     if ns.area == "level":
