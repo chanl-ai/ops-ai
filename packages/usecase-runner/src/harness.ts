@@ -340,7 +340,8 @@ export async function shootBothWidths(page: import('playwright').Page, area: str
     await show();
     const file = mediaPath(area, `${name}-${width}.png`);
     await page.screenshot({ path: file });
-    check(`screenshot ${name} at ${width}`, statSync(file).size > 5_000, file);
+    // An error page also draws more than 5 KB, so a screenshot is no proof the page worked: it is house, never the script's.
+    houseCheck(`screenshot ${name} at ${width}`, statSync(file).size > 5_000, file);
   }
 }
 
@@ -355,7 +356,7 @@ export function videoToGif(videoDir: string, area: string, name: string, skipMs:
   const filter = 'fps=8,scale=800:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=64:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle';
   execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-ss', (skipMs / 1000).toFixed(2), '-i', join(videoDir, webm), '-t', Math.min(durationMs / 1000, 14.5).toFixed(2), '-vf', filter, gif]);
   const size = statSync(gif).size;
-  check(`clip ${name} is under 15 s and 2 MB`, durationMs < 15_000 && size < 2_000_000, { seconds: durationMs / 1000, bytes: size });
+  houseCheck(`clip ${name} is under 15 s and 2 MB`, durationMs < 15_000 && size < 2_000_000, { seconds: durationMs / 1000, bytes: size });
   return gif;
 }
 

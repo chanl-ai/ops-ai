@@ -9,6 +9,7 @@ import { evidenceRoot } from './evidence.ts';
 import { pathToFileURL } from 'node:url';
 import type { Layer } from './layers.ts';
 import { BASE_URL_VAR, DB_VAR, dropDatabase, runDatabaseName } from './isolation.ts';
+import { skippableLayers } from './report.ts';
 import { commandFor, runScript } from './run.ts';
 
 export const TABS = ['Python', 'TypeScript', 'CLI', 'MCP'] as const;
@@ -97,7 +98,6 @@ export function parsePage(text: string, path: string): Page {
     const cells = line.startsWith('|') ? line.split('|').slice(1, -1).map((c) => c.trim()) : [];
     if (!cells.length || cells.every((c) => /^-*$/.test(c))) continue;
     if (cells[0] === 'Id' && !page.id) page.id = (cells[1] ?? '').replace(/`/g, '');
-    if (cells[0] === 'Skippable layers') page.skippable = (cells[1] ?? '').split(',').map((c) => c.replace(/`/g, '').trim()).filter(Boolean);
     if (section === 'who is in it') {
       const profile = /`([^`]+)` profile/.exec(cells[2] ?? '');
       if (profile) page.profiles.push(profile[1]!);
@@ -109,6 +109,7 @@ export function parsePage(text: string, path: string): Page {
       page.names = [...(cells[1] ?? '').matchAll(/`([^`]+)`/g)].map((m) => m[1]!);
     }
   }
+  page.skippable = skippableLayers(text);
   return page;
 }
 

@@ -6,8 +6,9 @@
 //
 // Two more kinds of line never count as a check of the script. `HOUSE <name>` is a check the harness makes for itself
 // (the console's tsconfig is as the run found it, the scratch data was deleted): a failing one still prints FAIL, but a
-// passing one proves nothing about the use case. `SKIP <step>: <reason>` is a step that did not run; it fails the run
-// unless the page marks its layer skippable, so a page that skipped most of its steps is not reported as a pass.
+// passing one proves nothing about the use case. `SKIP <step>: <reason>` is a step that did not run, from a page's
+// skip() or a script's own line; it fails the run unless the use case's doc names the layer in a `Skippable layers` row,
+// so a run that skipped most of its steps is not reported as a pass.
 
 export const EXIT = { ok: 0, failed: 1, usage: 2, unavailable: 3 } as const;
 
@@ -33,9 +34,18 @@ export function parseChecks(output: string): Checks {
 
 export type Verdict = { pass: true } | { pass: false; reason: string };
 
-/** A page that needs what a run may lack (a real model) marks its layer skippable; its skips then do not fail the run. */
+/** A use case that needs what a run may lack (a real model, a second team's account) marks its layer skippable; its skips then do not fail the run. */
 export interface VerdictOptions {
   skippable?: boolean;
+}
+
+/** The layers a use case's doc marks skippable: the `| Skippable layers | api, ui |` row of any table in it, as in a page's. */
+export function skippableLayers(markdown: string): string[] {
+  for (const line of markdown.split('\n')) {
+    const cells = line.startsWith('|') ? line.split('|').slice(1, -1).map((c) => c.trim()) : [];
+    if (cells[0] === 'Skippable layers') return (cells[1] ?? '').split(',').map((c) => c.replace(/`/g, '').trim()).filter(Boolean);
+  }
+  return [];
 }
 
 /** Why a run failed although no check said so: a non-zero exit, no PASS line at all, or steps that did not run. */

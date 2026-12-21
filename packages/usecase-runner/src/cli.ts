@@ -7,7 +7,7 @@ import { deployedRefusal } from './deployed.ts';
 import { evidenceRoot } from './evidence.ts';
 import { isLayer, LAYERS, type Layer } from './layers.ts';
 import { findUseCase, parseRegistry, RegistryError, type UseCase } from './registry.ts';
-import { countSilentFailure, EXIT, exitFor, parseChecks, summary, verdict, type Outcome } from './report.ts';
+import { countSilentFailure, EXIT, exitFor, parseChecks, skippableLayers, summary, verdict, type Outcome } from './report.ts';
 import { BASE_URL_VAR, DB_VAR, dropDatabase, isolate, rebuildIfStale, runDatabaseName, sweepFinished } from './isolation.ts';
 import { resolveScript, USECASE_DIR } from './resolve.ts';
 import { childEnv, commandFor, pluginsRepoRefusal, runScript } from './run.ts';
@@ -143,10 +143,10 @@ async function runAll(
           }
           const { code, output } = r.kind === 'page' ? await runPage(root, r.path, layer, env) : await runScript(commandFor(root, r.path, r.runtime), env, root);
           const printed = parseChecks(output);
-          // A page's skipped steps fail the run unless its table marks the layer skippable. A script's SKIP line (uc-986
-          // without a second team's account, uc-agents-5 without a real model) names an environment the run lacks; it is
-          // listed in the summary and fails nothing.
-          const skippable = r.kind !== 'page' || parsePage(readFileSync(join(root, r.path), 'utf8'), r.path).skippable.includes(layer);
+          // Skipped steps, a page's or a script's own SKIP line, fail the run unless the use case's doc names the layer in
+          // its `Skippable layers` row. A script's doc is found by its Id line, and a script with no doc marks nothing.
+          const doc = r.kind === 'page' ? r.path : findDoc(root, uc);
+          const skippable = doc !== undefined && skippableLayers(readFileSync(join(root, doc), 'utf8')).includes(layer);
           const v = verdict(code, printed, { skippable });
           const checks = countSilentFailure(code, printed, { skippable });
           const where = runPlace(env);
@@ -154,8 +154,7 @@ async function runAll(
           saveRun(root, saved);
           if (v.pass) saveGreen(root, saved);
           saveLog(root, uc.id, layer, output, where);
-          const doc = r.kind === 'page' ? undefined : findDoc(root, uc);
-          const steps = doc ? parseSteps(readFileSync(join(root, doc), 'utf8')) : [];
+          const steps = r.kind !== 'page' && doc ? parseSteps(readFileSync(join(root, doc), 'utf8')) : [];
           const skipped = checks.skipped ?? [];
           const skips = skipped.length ? `\n  ${skipped.length} step${skipped.length === 1 ? '' : 's'} not run:\n${skipped.map((s) => `    ${s}`).join('\n')}` : '';
           console.log(`\n${uc.id} ${layer}, step by step${r.kind === 'page' ? ': the PASS and FAIL lines above, one per step' : steps.length ? `\n${formatSteps(steps, checks)}` : ': this doc has no steps table'}${skips}\n  ${v.pass ? 'all checks passed' : `failed; full output in ${relative(root, logPath(root, uc.id, layer, where))}`}`);
