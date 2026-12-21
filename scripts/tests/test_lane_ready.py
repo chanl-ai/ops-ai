@@ -13,8 +13,9 @@ SCRIPT = ROOT / "scripts" / "lane.sh"
 GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
 
 
-def setup(tmp_path: Path, verdict: int) -> tuple[Path, dict[str, str]]:
-    """A clone with this lane.sh, uv and pnpm stand-ins, and a planning checkout whose ready check exits `verdict`."""
+def setup(tmp_path: Path, verdict: int, failing: str = "") -> tuple[Path, dict[str, str]]:
+    """A clone with this lane.sh, uv and pnpm stand-ins (`failing` names one that exits 1), and a planning checkout
+    whose ready check exits `verdict`."""
     main, bin_dir, plat = tmp_path / "main", tmp_path / "bin", tmp_path / "plat"
     subprocess.run(["git", "init", "-q", "-b", "develop", str(main)], check=True)
     (main / "scripts").mkdir()
@@ -27,7 +28,9 @@ def setup(tmp_path: Path, verdict: int) -> tuple[Path, dict[str, str]]:
     for tool in ("uv", "pnpm"):
         # Each records the card link as it stands while it runs: the overlap check reads that link for open lanes.
         link = f"git config --get branch.fix/ci-ready.card >> {tmp_path / 'link-during-install'} || true\n"
-        (bin_dir / tool).write_text("#!/bin/sh\nmkdir -p .venv/bin node_modules\n" + link)
+        (bin_dir / tool).write_text(
+            "#!/bin/sh\nmkdir -p .venv/bin node_modules\n" + link + ("exit 1\n" if tool == failing else "")
+        )
         (bin_dir / tool).chmod(0o755)
     (plat / "scripts" / "pm").mkdir(parents=True)
     (plat / "scripts" / "pm" / "lane-gate.py").write_text("print('ci')\n")
@@ -80,3 +83,30 @@ def test_set_card_runs_the_ready_check_and_links_nothing_when_it_fails(tmp_path:
         ["git", "-C", str(main), "config", "branch.fix/ci-ready.card"], capture_output=True, text=True, check=False
     )
     assert link.stdout.strip() == ""
+
+
+def assert_refused_and_unlinked(main: Path, out: subprocess.CompletedProcess[str]) -> None:
+    assert out.returncode != 0, out.stdout + out.stderr
+    link = subprocess.run(
+        ["git", "-C", str(main), "config", "branch.fix/ci-ready.card"], capture_output=True, text=True, check=False
+    )
+    assert link.stdout.strip() == "", "a lane that was not made keeps no card link"
+
+
+def test_a_failed_uv_sync_fails_the_lane_and_leaves_no_link(tmp_path: Path) -> None:
+    main, env = setup(tmp_path, 0, failing="uv")
+    assert_refused_and_unlinked(main, lane(main, env))
+
+
+def test_a_failed_pnpm_install_fails_the_lane_and_leaves_no_link(tmp_path: Path) -> None:
+    main, env = setup(tmp_path, 0, failing="pnpm")
+    assert_refused_and_unlinked(main, lane(main, env))
+
+
+def test_a_failed_worktree_add_fails_the_lane_with_no_link_and_no_lane_row(tmp_path: Path) -> None:
+    main, env = setup(tmp_path, 0)
+    # The branch exists already, so `git worktree add -b` refuses it.
+    subprocess.run(["git", "-C", str(main), "branch", "fix/ci-ready"], check=True)
+    assert_refused_and_unlinked(main, lane(main, env))
+    rows = main / ".git" / "lanes.tsv"
+    assert not rows.exists() or "fix/ci-ready" not in rows.read_text()
