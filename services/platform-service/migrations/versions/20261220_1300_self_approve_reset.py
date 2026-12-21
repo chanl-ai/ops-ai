@@ -98,17 +98,29 @@ AUDIT = (
 
 
 def _postgres(at: str) -> list[str]:
-    # A stored value as an object of team parts: an object as it is, a plain true or false (stored before the key was
-    # per team) as the workspace's own `*` part, anything else as no parts.
+    # With json_each and json_object_agg, as 0099_review_asker_is_person does, so no JSONB operator is needed. A
+    # stored value as an object of team parts: an object as it is, a plain true or false (stored before the key was
+    # per team) as the workspace's own `*` part, anything else as no parts. The floor is read only as an object.
     parts = (
-        "(CASE json_typeof(p.value) WHEN 'object' THEN p.value::jsonb"
-        " WHEN 'boolean' THEN jsonb_build_object('*', p.value::jsonb) ELSE '{}'::jsonb END)"
+        "(CASE json_typeof(p.value) WHEN 'object' THEN p.value"
+        " WHEN 'boolean' THEN json_build_object('*', p.value) ELSE '{}'::json END)"
     )
+    floor = "(CASE WHEN json_typeof(p.value) = 'object' THEN p.value END)"
+    is_false = "(json_typeof(e.value) = 'boolean' AND e.value::text = 'false')"
+    has_default = f"EXISTS (SELECT 1 FROM json_each({parts}) s WHERE s.key = '*')"
     unchanged = (
-        f"(json_typeof(p.value) = 'object' AND jsonb_exists({parts}, '*') AND NOT EXISTS"
-        f" (SELECT 1 FROM jsonb_each({parts}) e WHERE e.value <> 'false'::jsonb))"
+        f"(json_typeof(p.value) = 'object' AND {has_default}"
+        f" AND NOT EXISTS (SELECT 1 FROM json_each({parts}) e WHERE NOT {is_false}))"
     )
-    floor = "(CASE WHEN json_typeof(p.value) = 'object' THEN p.value::jsonb END)"
+    has_key = f"EXISTS (SELECT 1 FROM json_each({floor}) k WHERE k.key = '{KEY}')"
+    cut = (
+        f"(SELECT COALESCE(json_object_agg(e.key, e.value), '{{}}'::json) FROM json_each({floor}) e"
+        f" WHERE e.key <> '{KEY}')"
+    )
+    reset = (
+        f"(SELECT json_object_agg(x.k, false) FROM (SELECT e.key AS k FROM json_each({parts}) e WHERE e.key <> '*'"
+        " UNION ALL SELECT '*') x)"
+    )
     fixed = f"'{ACTOR}', 'policy.reset', 'policy'"
     return [
         f"{AUDIT} SELECT {audit_id('postgresql', at, 'p.tenant_id', 'e.key')}, p.tenant_id,"
@@ -116,27 +128,23 @@ def _postgres(at: str) -> list[str]:
         f" {fixed}, '{KEY}', '{ACTOR[:64]}', '{at}',"
         f" json_build_object('key', '{KEY}', 'team', CASE WHEN e.key = '*' THEN NULL ELSE e.key END,"
         " 'before', e.value, 'after', false)"
-        f" FROM policies p CROSS JOIN LATERAL jsonb_each({parts}) e"
-        f" WHERE p.key = '{KEY}' AND e.value <> 'false'::jsonb",
+        f" FROM policies p CROSS JOIN LATERAL json_each({parts}) e WHERE p.key = '{KEY}' AND NOT {is_false}",
         f"{AUDIT} SELECT {audit_id('postgresql', at, 't.id', "'*'")}, t.id, NULL,"
         f" {fixed}, '{KEY}', '{ACTOR[:64]}', '{at}',"
         f' CAST(\'{{"key": "{KEY}", "team": null, "before": null, "after": false}}\' AS JSON)'
         f" FROM tenants t WHERE NOT EXISTS (SELECT 1 FROM policies p WHERE p.tenant_id = t.id AND p.key = '{KEY}'"
-        f" AND jsonb_exists({parts}, '*'))",
+        f" AND {has_default})",
         f"{AUDIT} SELECT {audit_id('postgresql', at, 'p.tenant_id', f"'{FLOOR}'")}, p.tenant_id,"
         f" NULL, {fixed}, '{FLOOR}', '{ACTOR[:64]}', '{at}',"
-        f" json_build_object('key', '{FLOOR}', 'team', NULL, 'before', p.value, 'after', {floor} - '{KEY}')"
-        f" FROM policies p WHERE p.key = '{FLOOR}' AND json_typeof(p.value) = 'object'"
-        f" AND jsonb_exists({floor}, '{KEY}')",
-        f"UPDATE policies p SET value = CAST(COALESCE((SELECT jsonb_object_agg(e.key, false) FROM jsonb_each({parts})"
-        f" e), '{{}}'::jsonb) || '{{\"*\": false}}'::jsonb AS JSON), updated_by = '{ACTOR}', updated_at = '{at}'"
+        f" json_build_object('key', '{FLOOR}', 'team', NULL, 'before', p.value, 'after', {cut})"
+        f" FROM policies p WHERE p.key = '{FLOOR}' AND {has_key}",
+        f"UPDATE policies p SET value = {reset}, updated_by = '{ACTOR}', updated_at = '{at}'"
         f" WHERE p.key = '{KEY}' AND NOT {unchanged}",
         f"INSERT INTO policies (tenant_id, key, value, updated_by, updated_at) SELECT t.id, '{KEY}',"
         f" CAST('{{\"*\": false}}' AS JSON), '{ACTOR}', '{at}' FROM tenants t"
         f" WHERE NOT EXISTS (SELECT 1 FROM policies p WHERE p.tenant_id = t.id AND p.key = '{KEY}')",
-        f"UPDATE policies p SET value = CAST({floor} - '{KEY}' AS JSON), updated_by = '{ACTOR}',"
-        f" updated_at = '{at}' WHERE p.key = '{FLOOR}' AND json_typeof(p.value) = 'object'"
-        f" AND jsonb_exists({floor}, '{KEY}')",
+        f"UPDATE policies p SET value = {cut}, updated_by = '{ACTOR}', updated_at = '{at}'"
+        f" WHERE p.key = '{FLOOR}' AND {has_key}",
     ]
 
 
