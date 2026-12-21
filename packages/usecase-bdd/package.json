@@ -8,7 +8,7 @@
     "gen": "bddgen",
     "test": "bddgen && playwright test",
     "typecheck": "tsc --noEmit",
-    "test:runner": "node --test results.test.mjs"
+    "test:runner": "node --test results.test.mjs targets.test.mjs"
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",

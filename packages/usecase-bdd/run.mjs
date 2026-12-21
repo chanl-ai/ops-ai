@@ -4,8 +4,9 @@
 //               [--out result.json] [--report <folder>]
 // It never starts a stack. Exits 0 when no story failed, 1 when one failed, 2 when it could not run at all.
 import { spawnSync } from 'node:child_process';
-import { writeFileSync, mkdirSync, rmSync } from 'node:fs';
+import { writeFileSync, mkdirSync, rmSync, existsSync } from 'node:fs';
 import { readFresh, exitCode } from './results.mjs';
+import { classify } from './targets.mjs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 
@@ -22,13 +23,23 @@ for (const l of layers) if (!['api', 'sdk', 'ui'].includes(l)) stop(`LAYER=${l}:
 
 // The stack to run on: a URL as given, local is :3016, staging is the deployed app, anything else names a branch
 // whose preview must already be running.
+function stagingUrl() {
+  const app = spawnSync('bash', ['-c', '. deploy/fly/stg_env.sh >/dev/null && printf %s "$STG_APP"'], { cwd: root, encoding: 'utf8' });
+  return app.status === 0 && app.stdout ? `https://${app.stdout}.fly.dev` : undefined;
+}
+
 function resolve(t) {
-  if (/^https?:\/\//.test(t)) return { url: t.replace(/\/$/, ''), kind: /fly\.dev|staging/.test(t) ? 'staging' : 'local' };
+  if (/^https?:\/\//.test(t)) {
+    const url = t.replace(/\/$/, '');
+    const known = classify(url, { stagingUrl: stagingUrl(), hasUsersFile: (f) => existsSync(join(root, f)) });
+    if (known.refuse) stop(known.refuse);
+    return { url, ...known };
+  }
   if (t === 'local') return { url: 'http://localhost:3016', kind: 'local' };
   if (t === 'staging') {
-    const app = spawnSync('bash', ['-c', '. deploy/fly/stg_env.sh >/dev/null && printf %s "$STG_APP"'], { cwd: root, encoding: 'utf8' });
-    if (app.status !== 0 || !app.stdout) stop('TARGET=staging: deploy/fly/stg_env.sh names no staging app on this machine');
-    return { url: `https://${app.stdout}.fly.dev`, kind: 'staging' };
+    const url = stagingUrl();
+    if (!url) stop('TARGET=staging: deploy/fly/stg_env.sh names no staging app on this machine');
+    return { url, kind: 'staging' };
   }
   const list = spawnSync('make', ['-s', '-C', root, 'wt-list'], { encoding: 'utf8' }).stdout ?? '';
   const row = list.split('\n').map((l) => l.split('\t')).find(([b]) => b === t);
@@ -41,7 +52,7 @@ function resolve(t) {
 const target = resolve(targetArg);
 // An id is a tag on its feature (@uc-224); a tag is passed through.
 const grep = uc.startsWith('@') ? uc : `@${uc}`;
-const env = { ...process.env, UC_URL: target.url, UC_TARGET: target.kind };
+const env = { ...process.env, UC_URL: target.url, UC_TARGET: target.kind, UC_USERS: target.usersFile ? join(root, target.usersFile) : '' };
 if (spawnSync('pnpm', ['exec', 'bddgen'], { cwd: here, stdio: 'inherit', env }).status !== 0) stop('bddgen failed: a phrase has no step');
 
 const stories = [];
