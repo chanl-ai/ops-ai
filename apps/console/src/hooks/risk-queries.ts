@@ -14,7 +14,7 @@ import type { OpsAI } from '@chanl-ai/ops-ai';
 import { useFlag } from './flag-queries';
 import { usePagedQuery } from './paged-query';
 import { useSetWorkspacePolicy } from './policy-queries';
-import { useTeamQuery } from './team-query';
+import { teamKey, useTeamQuery } from './team-query';
 import { useTeam } from './use-team';
 
 type Platform = OpsAI['raw']['platform'];
@@ -62,6 +62,20 @@ export const useRiskDraft = (assessmentId: string) => {
     enabled: on && Boolean(assessmentId),
   });
 };
+
+/** Makes an assessment's first draft (POST /v1/risk/assessments/{id}/draft). The caller keeps `draftId` until a make
+ * succeeds, so a second press after a failure repeats the first make instead of starting another. */
+export function useMakeRiskDraft(assessmentId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (draftId: string) =>
+      sdk((ops) => ops.raw.platform.risk_make_draft({ path: { assessment_id: assessmentId }, body: { id: draftId } })),
+    onSuccess: (made) => {
+      qc.setQueryData(teamKey([...RISK, 'assessment', assessmentId, 'draft']), made);
+      return qc.invalidateQueries({ queryKey: RISK });
+    },
+  });
+}
 
 /**
  * The business lines the team has named, from GET /v1/risk/business-lines (the `riskBusinessLines` policy's part for the
