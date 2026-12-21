@@ -173,6 +173,29 @@ await withUiStack(
         await page.locator(`[data-box-key="${blockKey}"]`).first().click({ force: true }).catch(() => {});
         const back = (await first.getAttribute('aria-pressed')) === 'true';
         check(`14 as ${role}, choosing a paragraph lights its lines, and choosing the lines selects the paragraph`, litLines > 0 && back, { blockKey, litLines, back });
+        // 14b choosing the last paragraph's lines on the original brings its text into the text pane, at 1440 and 390,
+        const inPane = (key) => page.evaluate((k) => {
+          const el = document.querySelector(`[data-testid="document-text"] [data-block="${k}"]`);
+          if (!el) return { found: false };
+          let pane = el.parentElement;
+          while (pane && !(pane.scrollHeight > pane.clientHeight && /(auto|scroll)/.test(getComputedStyle(pane).overflowY))) pane = pane.parentElement;
+          const r = el.getBoundingClientRect();
+          const p = pane ? pane.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
+          return { found: true, scrolls: !!pane, top: r.top, bottom: r.bottom, paneTop: p.top, paneBottom: p.bottom, inView: r.top >= p.top - 1 && r.top < p.bottom };
+        }, key);
+        const blocks = await scanBlocks.count();
+        const lastKey = await scanBlocks.last().getAttribute('data-block');
+        await page.locator(`[data-box-key="${lastKey}"]`).first().click({ force: true }).catch(() => {});
+        const wide = await inPane(lastKey);
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.goto(`${consoleUrl}/data/knowledge/documents/${scanned.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await page.getByTestId('document-switch').getByRole('tab', { name: 'Original' }).click({ timeout: 60_000 }).catch(() => {});
+        await page.locator(`[data-box-key="${lastKey}"]`).first().click({ force: true, timeout: 60_000 }).catch(() => {});
+        await page.getByTestId('document-switch').getByRole('tab', { name: 'Text' }).click({ timeout: 60_000 }).catch(() => {});
+        await page.getByTestId('document-text').locator(`[data-block="${lastKey}"]`).waitFor({ timeout: 60_000 }).catch(() => {});
+        const narrowPane = await inPane(lastKey);
+        await page.setViewportSize({ width: 1440, height: 900 });
+        check(`14b as ${role}, choosing the last paragraph on the original brings its text into view at 1440 and 390`, blocks >= 2 && wide.inView && narrowPane.inView, { blocks, lastKey, wide, narrowPane });
         // 15 a document with no places on a page has no paragraph that acts as a button,
         await page.goto(`${consoleUrl}/data/knowledge/documents/${plain.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
         await page.getByTestId('document-text').locator('[data-block]').first().waitFor({ timeout: 180_000 });

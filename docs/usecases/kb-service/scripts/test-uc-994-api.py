@@ -59,7 +59,7 @@ def stack() -> Generator[tuple[Any, str, dict[str, Any], dict[str, Any]]]:
             raise SystemExit("FAIL the extract alias was not made")
         base = data(k.post("/v1/knowledge-bases", json={"name": "Finance", "owner": OWNER}))
         src = data(k.post("/v1/sources", json={"type": "push", "name": "Policies", "kbIds": [base["id"]]}))
-        ingest = {"strategies": ["structure", "faq"], "model": "extract"}
+        ingest = {"strategies": ["structure", "faq", "card"], "model": "extract"}
         data(k.patch(f"/v1/sources/{src['id']}", json={"ingest": ingest}))
         put = k.post(f"/v1/sources/{src['id']}/items", json={"name": "refunds.md", "title": "Refund policy", "text": NOTE})
         item = data(put)["item"]["id"]
