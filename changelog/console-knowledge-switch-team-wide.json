@@ -1,6 +1,0 @@
-{
-  "date": "2026-12-13",
-  "tag": "fix",
-  "title": "Knowledge switch reads on for team-wide knowledge",
-  "description": "An agent that searches all of the team's knowledge now shows the Search its knowledge switch on, not off."
-}

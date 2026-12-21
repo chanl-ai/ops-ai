@@ -1,6 +1,0 @@
-{
-  "date": "2026-12-15",
-  "title": "Emails with cut-short HTML show their text",
-  "description": "An email's text now shows on its approval task even when its HTML is cut short, and Runs names a mailbox's runs by its address.",
-  "tag": "fix"
-}
