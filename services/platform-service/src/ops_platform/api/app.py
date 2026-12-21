@@ -79,6 +79,7 @@ from ..store.lifecycle import LifecycleStore
 from ..store.me import MeStore
 from ..store.members import Actor, MemberRow, TeamStore
 from ..store.policies import PolicyStore
+from ..store.risk_entries import RiskEntries
 from ..store.risk_projects import RiskProjects
 from ..store.roles import RoleStore
 from ..store.signin import SignInStore
@@ -630,13 +631,15 @@ def create_public_app(
         return await acting(claims, x_team_id)
 
     risk_projects = RiskProjects(store.db)
-    app.state.risk_source = risk_source_for(settings, risk_projects)
+    risk_entries = RiskEntries(store.db)
+    app.state.risk_source = risk_source_for(settings, risk_projects, risk_entries)
     install_risk_routes(
         app,
         acting,
         settings,
         people,
         projects=risk_projects,
+        entries=risk_entries,
         policy_store=PolicyStore(store.db),
         audit=AuditReader(AuditLog(store.db), team_store, people),
     )

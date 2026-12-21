@@ -303,7 +303,7 @@ async def test_the_corpus_setting_has_one_writer_and_a_base_found_by_the_id_is_a
 async def test_a_person_who_may_use_risk_but_not_manage_the_team_makes_no_corpus(rig: Rig, signin: SignInRig) -> None:
     role = await signin.public.post(
         "/v1/roles",
-        json={"name": "Risk reader", "permissions": [{"area": "access", "action": "manage", "scope": "all"}]},
+        json={"name": "Risk reader", "permissions": [{"area": "risk", "action": "manage", "scope": "all"}]},
         headers=signin.admin,
     )
     assert role.status_code == 201, role.text

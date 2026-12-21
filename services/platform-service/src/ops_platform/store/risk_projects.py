@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import sqlalchemy as sa
-from pydantic import BaseModel
+from pydantic import BaseModel, JsonValue
 from sqlalchemy.exc import IntegrityError
 
 from ops_service_kit.listing import ListParams
@@ -336,6 +336,45 @@ class RiskProjects(TenantDb):
                 detail={"name": gone[0], "kbId": gone[1]},
             )
         return True
+
+    async def edit(
+        self, tenant_id: str, team_id: str, project_id: str, *, revision: int, values: dict[str, Any], at: str,
+        actor: str, request_id: str,
+    ) -> str:  # fmt: skip
+        """Writes `values` (name, owner) with the audit entry when `revision` is the saved one: `changed`, `stale` when
+        another change came first, `missing` when the team holds no such project. ProjectConflict on a name taken."""
+        key = (
+            risk_projects.c.tenant_id == tenant_id,
+            risk_projects.c.team_id == team_id,
+            risk_projects.c.id == project_id,
+            team_visible(risk_projects),
+        )
+        async with self.team_tx(tenant_id, team_id) as c:
+            held = (
+                await c.execute(sa.select(risk_projects.c.name, risk_projects.c.revision).where(*key).with_for_update())
+            ).first()
+            if held is None:
+                return "missing"
+            if held[1] != revision:
+                return "stale"
+            written = {**values, **({"name_key": values["name"].lower()} if "name" in values else {})}
+            try:
+                async with self.attempt(c):
+                    await c.execute(
+                        risk_projects.update().where(*key).values(**written, revision=revision + 1, updated_at=at)
+                    )
+            except IntegrityError as e:
+                found = _held_by(e)
+                if found is None:
+                    raise
+                raise ProjectConflict(project_id, found) from e
+            changed: list[JsonValue] = [*sorted(values)]
+            await record(
+                c, tenant_id=tenant_id, team_id=team_id, actor=actor, action="risk_project.updated",
+                target_kind="risk_project", target_id=project_id, request_id=request_id,
+                detail={"name": str(values.get("name", held[0])), "fields": changed},
+            )  # fmt: skip
+        return "changed"
 
     async def insert(self, tenant_id: str, p: RiskProjectRecord, *, actor: str, request_id: str) -> None:
         """Saves `p` and its audit entry together. ProjectConflict when a row already holds its id, name or subject."""

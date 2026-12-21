@@ -63,10 +63,20 @@ from ..risk_projects import (
     RiskProjectIn,
     entry_out,
 )
+from ..risk_register import (
+    ProjectEditIn,
+    Register,
+    RiskCloseIn,
+    RiskEntry,
+    RiskEntryIn,
+    RiskEntryPatch,
+    RiskRegister,
+)
 from ..risk_subjects import SubjectOptions, SubjectPicker
 from ..store.members import Actor
 from ..store.policies import PolicyStore
 from ..store.risk_assessments import RiskAssessments
+from ..store.risk_entries import RiskEntries
 from ..store.risk_projects import RiskProjects
 from ..teams import Members
 
@@ -104,6 +114,7 @@ def install_risk_routes(
     people: Members,
     *,
     projects: RiskProjects,
+    entries: RiskEntries,
     policy_store: PolicyStore,
     audit: AuditReader,
 ) -> None:
@@ -118,7 +129,7 @@ def install_risk_routes(
 
     async def gate(actor: Actor) -> None:
         flag_on()
-        await people.require_admin(actor, "access", "manage")
+        await people.require_admin(actor, "risk", "manage")
 
     # Signed in first (401 before 404), then the flag; no transaction of its own, as `acting` is cached.
     async def area_flag(_: Annotated[Actor, Depends(acting)]) -> None:
@@ -149,6 +160,7 @@ def install_risk_routes(
     asking = Asking(projects, corpus, settings.risk_asks_per_hour)
     picker = SubjectPicker(projects, stored=stored)
     intake = Intake(RiskAssessments(projects), people, stored=stored)
+    register = Register(entries, projects, people, stored=stored)
     key = Depends(person_only)
     on = Depends(area_on)
     on_no_tx = Depends(area_on_no_tx)
@@ -214,6 +226,95 @@ def install_risk_routes(
         answer, with the project kept so the same delete can be sent again."""
         await deleting.delete(actor, person_of(request, actor), calls, project_id)
         return Response(status_code=204)
+
+    @app.patch(
+        "/v1/risk/projects/{project_id}",
+        name="edit_project",
+        tags=["risk"],
+        response_model=Envelope[RiskProject],
+        responses=ERRORS,
+        dependencies=[key, on],
+    )
+    async def edit_project(  # pyright: ignore[reportUnusedFunction]
+        _: Tx, body: ProjectEditIn, actor: Annotated[Actor, Depends(acting)], project_id: RecordId
+    ) -> Any:
+        """Renames the project or names its owner, from the `revision` the change was made from. 409 `stale_revision`
+        when someone changed it since (reload, then make the change again), `name_taken` for a name another project in
+        the team holds, `sample_source` on an install that shows sample data; 400 `owner_not_member` when the owner is
+        not an active member of the acting team; 404 for a project the team does not hold."""
+        edited = await register.edit_project(actor, project_id, body)
+        return ok(edited.model_dump(by_alias=True, mode="json"))
+
+    @app.get(
+        "/v1/risk/projects/{project_id}/risks",
+        name="list_risks",
+        tags=["risk"],
+        response_model=Envelope[RiskRegister],
+        responses=ERRORS,
+        dependencies=[key, on],
+    )
+    async def list_risks(  # pyright: ignore[reportUnusedFunction]
+        _: Tx, actor: Annotated[Actor, Depends(acting)], project_id: RecordId
+    ) -> Any:
+        """The project's register, newest first, open and closed, each with its scores and band worked out here: the
+        residual score when both residual ratings are given, else the inherent one. 404 for a project the team does
+        not hold."""
+        return ok((await register.list(actor, project_id)).model_dump(by_alias=True, mode="json"))
+
+    @app.post(
+        "/v1/risk/projects/{project_id}/risks",
+        name="create_risk",
+        tags=["risk"],
+        status_code=201,
+        response_model=Envelope[RiskEntry],
+        responses={
+            **ERRORS,
+            200: {"model": Envelope[RiskEntry], "description": "The same create again: the saved risk."},
+        },
+        dependencies=[key, on],
+    )
+    async def create_risk(  # pyright: ignore[reportUnusedFunction]
+        _: Tx, body: RiskEntryIn, actor: Annotated[Actor, Depends(acting)], project_id: RecordId
+    ) -> JSONResponse:
+        """Adds a risk to the register with an audit entry. Send `id` (re_...) so a repeat is safe: the same body again
+        answers 200 with the saved risk, and other values under that id 409 `already_created`. Scores come from
+        `likelihood` and `impact` (and the residual pair); a score in the body is refused as an unknown field. A risk
+        added to an approved project moves it to `changes_needed`. 400 `owner_not_member` for an owner outside the
+        team; 404 for a project the team does not hold; 409 `sample_source` on an install that shows sample data."""
+        status, made = await register.create(actor, project_id, body)
+        return ok(made.model_dump(by_alias=True, mode="json"), status)
+
+    @app.patch(
+        "/v1/risk/projects/{project_id}/risks/{risk_id}",
+        name="edit_risk",
+        tags=["risk"],
+        response_model=Envelope[RiskEntry],
+        responses=ERRORS,
+        dependencies=[key, on],
+    )
+    async def edit_risk(  # pyright: ignore[reportUnusedFunction]
+        _: Tx, body: RiskEntryPatch, actor: Annotated[Actor, Depends(acting)], project_id: RecordId, risk_id: RecordId
+    ) -> Any:
+        """Changes the fields sent, from the `revision` the change was made from; scores are worked out again when a
+        rating changes. A change to an approved project moves it to `changes_needed`. 409 `stale_revision` when someone
+        changed the risk since, `sample_source` on an install that shows sample data; 400 `owner_not_member`; 404 for a
+        risk the project does not hold."""
+        return ok((await register.change(actor, project_id, risk_id, body)).model_dump(by_alias=True, mode="json"))
+
+    @app.post(
+        "/v1/risk/projects/{project_id}/risks/{risk_id}/close",
+        name="close_risk",
+        tags=["risk"],
+        response_model=Envelope[RiskEntry],
+        responses=ERRORS,
+        dependencies=[key, on],
+    )
+    async def close_risk(  # pyright: ignore[reportUnusedFunction]
+        _: Tx, body: RiskCloseIn, actor: Annotated[Actor, Depends(acting)], project_id: RecordId, risk_id: RecordId
+    ) -> Any:
+        """Closes the risk, kept in the register and left out of every open count. 409 `stale_revision` and
+        `sample_source` as for a change; 404 for a risk the project does not hold."""
+        return ok((await register.close(actor, project_id, risk_id, body)).model_dump(by_alias=True, mode="json"))
 
     @app.get(
         "/v1/risk/subject-options",
