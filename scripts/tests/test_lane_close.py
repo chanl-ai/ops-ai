@@ -20,15 +20,23 @@ ENV = {
     "GIT_COMMITTER_EMAIL": "t@t",
 }
 # Stand-in for the planning checkout's worktree-cleanup.sh: logs each call, refuses while the tree holds a file named
-# REFUSE, and on --close removes the tree as the real one does.
+# REFUSE, refuses a full check or a close (not --quick) while it holds HELD, as the real one does for a process with
+# files open, and on --close removes the tree.
 CHECK = """#!/bin/sh
 echo "$*" >> "$LOG"
 [ -e "$2/REFUSE" ] && { echo "refuse: $2 is dirty, 1 files"; exit 1; }
+[ -e "$2/HELD" ] && [ "$3" != --quick ] && { echo "refuse: $2 is held by sleep/1"; exit 1; }
 common=$(git -C "$2" rev-parse --path-format=absolute --git-common-dir)
 [ "$1" = --close ] && git --git-dir="$common" worktree remove "$2"
 exit 0
 """
-PREVIEW = '#!/bin/sh\necho "preview $*" >> "$LOG"\necho "no preview for $3" >&2\nexit 1\n'
+# Stand-in for preview.py: a preview runs while the file $RUNS exists; --dry-run says what stop would do.
+PREVIEW = """#!/bin/sh
+echo "preview $*" >> "$LOG"
+[ -e "$RUNS" ] || { echo "no preview for $3" >&2; exit 1; }
+[ "$4" = --dry-run ] && { echo "would stop $3"; exit 0; }
+exit 0
+"""
 
 
 def git(cwd: Path, *args: str) -> str:
@@ -61,6 +69,7 @@ def repo(tmp_path: Path, branch: str = "fix/lane-thing") -> tuple[Path, Path, di
         "LANE_PLATFORM": str(tmp_path / "plat"),
         "LANE_PREVIEW": str(tmp_path / "preview"),
         "LOG": str(tmp_path / "log"),
+        "RUNS": str(tmp_path / "preview-runs"),
     }
     return main, tree, env
 
@@ -104,10 +113,12 @@ def test_a_tree_with_a_commit_on_no_remote_is_refused_and_kept(tmp_path: Path) -
 def test_the_checks_run_before_the_preview_stops_and_the_close_after_it_for_the_exact_branch(tmp_path: Path) -> None:
     main, tree, env = repo(tmp_path)
     merge_into_develop(main)
+    (tmp_path / "preview-runs").write_text("x")
     out = close(main, env)
     assert out.returncode == 0, out.stdout + out.stderr
     real = str(tree.resolve())
-    assert calls(tmp_path) == [f"--check {real} --quick", "preview stop --branch fix/lane-thing", f"--close {real}"]
+    stop = "preview stop --branch fix/lane-thing"
+    assert calls(tmp_path) == [f"{stop} --dry-run", f"--check {real} --quick", stop, f"--close {real}"]
     assert not tree.exists()
     assert "fix/lane-thing" not in git(main, "branch", "--list")
     assert (main / ".git" / "lanes.tsv").read_text() == "2026-12-20T00:00:00Z\tother\t/x\n"
@@ -125,3 +136,16 @@ def test_a_squash_merged_tree_whose_remote_branch_was_deleted_is_removed(tmp_pat
     out = close(main, env)
     assert out.returncode == 0, out.stdout + out.stderr
     assert not tree.exists()
+
+
+def test_with_no_preview_a_held_tree_is_refused_by_the_full_check_before_anything_else(tmp_path: Path) -> None:
+    """Held files and container mounts are skipped only while the branch's own preview runs, since its processes and
+    containers hold the tree; with none, the full check refuses first."""
+    main, tree, env = repo(tmp_path)
+    merge_into_develop(main)
+    (tree / "HELD").write_text("x")
+    out = close(main, env)
+    assert out.returncode != 0 and "held by" in out.stdout + out.stderr, out.stdout + out.stderr
+    real = str(tree.resolve())
+    assert calls(tmp_path) == ["preview stop --branch fix/lane-thing --dry-run", f"--check {real}"]
+    assert tree.is_dir()
