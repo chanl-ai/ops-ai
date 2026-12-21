@@ -274,14 +274,15 @@ create() {
       exit 2
     fi
     # --no-track: the branch's upstream is its own name on origin once pushed, never develop.
-    git -C "$main" worktree add -q --no-track -b "$branch" "$dir" "$base"
-    date -u +%Y-%m-%dT%H:%M:%SZ > "$(git -C "$dir" rev-parse --absolute-git-dir)/lane-created"
-    # The row is written before the sync, so a lane whose sync fails is still recorded.
-    note_lane "$main" "$branch" "$dir"
-    sync_venv "$dir"
+    # Each step checks its own status: errexit is off whenever a caller runs create under || or in a condition.
+    git -C "$main" worktree add -q --no-track -b "$branch" "$dir" "$base" || { echo "lane: git worktree add failed for $branch; no tree and no lane row" >&2; exit 2; }
+    date -u +%Y-%m-%dT%H:%M:%SZ > "$(git -C "$dir" rev-parse --absolute-git-dir)/lane-created" || exit 2
+    # The row is written before the sync, so a tree whose sync fails is still recorded as a lane's.
+    note_lane "$main" "$branch" "$dir" || exit 2
+    sync_venv "$dir" || exit 1
   fi
-  note_lane "$main" "$branch" "$dir"
-  install_modules "$dir"
+  note_lane "$main" "$branch" "$dir" || exit 2
+  install_modules "$dir" || exit 1
   echo "lane: $lane is on $branch at $(git -C "$dir" rev-parse --short HEAD) in $dir"
 }
 
@@ -333,6 +334,8 @@ EOF
   mkdir -p "$tmp/plat/scripts/pm"; printf 'console\nmodels\n' > "$tmp/plat/names.txt"
   # Stand-in for the planning checkout's gate: one lane name per line, as `lane-gate.py --names` prints; PLAT_MODE sets a failure.
   printf 'import os, sys\nif sys.argv[1:] != ["--names"]: sys.exit(2)\nif os.environ.get("PLAT_MODE") == "old": print("lane-gate: no lane \x27--names\x27 in lanes.tsv", file=sys.stderr); sys.exit(2)\nsys.stdout.write(open(os.environ.get("PLAT_NAMES", os.path.dirname(__file__) + "/../../names.txt")).read())\n' > "$tmp/plat/scripts/pm/lane-gate.py"
+  # Stand-in for the planning checkout's ready check: every card is ready here (test_lane_ready.py tests the refusal).
+  printf 'print("ready")\n' > "$tmp/plat/scripts/pm/ready-check.py"
   (cd "$tmp/main" && LANE_BASE=HEAD LANE_DIR="$tmp/wt" bash "$self" console fix/console-thing >/dev/null)
   local dir="$tmp/wt/console" dp mp
   dp=$(cd -P "$dir" && pwd -P); mp=$(cd -P "$m" && pwd -P)
@@ -541,6 +544,19 @@ EOF
   return "$fail"
 }
 
+# The planning checkout's ready check (decided 2026-12-20), before any tree or card link: a card with gaps, or whose
+# files another open lane plans, gets neither. It is found the way known_lanes finds the lane list, so no path is built in.
+ready_or_refuse() {
+  local plat=${LANE_PLATFORM:-$(git -C "$2" config --get ops.planning || true)}
+  [ -f "$plat/scripts/pm/ready-check.py" ] || { echo "lane: no ready check at $plat/scripts/pm/ready-check.py (LANE_PLATFORM or git config ops.planning names the planning checkout); nothing was made" >&2; exit 2; }
+  python3 "$plat/scripts/pm/ready-check.py" "$1" --repo "$(main_checkout "$2")" || { echo "lane: $1 is not ready to build (above); nothing was made or linked" >&2; exit 2; }
+}
+
+# Puts branch $2's card link in clone $1 back to $3 (none when empty), after a --card lane that was not made.
+restore_link() {
+  if [ -n "$3" ]; then git -C "$1" config "branch.$2.card" "$3"; else git -C "$1" config --unset "branch.$2.card" || true; fi
+  echo "lane: the lane was not made, so $2 keeps ${3:-no} card link" >&2
+}
 # Sourced (lane-close.sh reads running_in and main_checkout), it only defines the functions.
 [ "${BASH_SOURCE[0]}" = "$0" ] || return 0
 
@@ -558,6 +574,7 @@ case "${1:-}" in
       echo "lane: no local branch $branch in $(main_checkout "$own"); nothing linked. The push gate reads the link under the local branch name, so link that name (git branch --show-current in the tree that pushes)" >&2
       exit 2
     }
+    ready_or_refuse "$card" "$own"
     git -C "$own" config "branch.$branch.card" "$card"
     ;;
   # A new lane is made from the caller's folder, so from another repo it would land there while the link goes to this
@@ -569,8 +586,19 @@ case "${1:-}" in
       echo "lane: --card runs from the clone that holds this script ($(main_checkout "$own")); this folder is another repo, so nothing was made" >&2
       exit 2
     fi
-    create "${3:?usage: lane.sh --card <card id> <lane> <branch>}" "${4:?usage: lane.sh --card <card id> <lane> <branch>}"
-    git -C "$own" config "branch.$4.card" "$card"
+    : "${3:?usage: lane.sh --card <card id> <lane> <branch>}" "${4:?usage: lane.sh --card <card id> <lane> <branch>}"
+    ready_or_refuse "$card" "$own"
+    # Linked before the tree, the venv sync and the install: another lane's ready check reads open lanes' cards for
+    # overlap, and the install takes minutes. If any step fails, the branch's earlier link (or none) is put back.
+    # create runs as a plain call, never under || or in a condition, which would turn errexit off inside it; the EXIT
+    # trap sees every way it can end (a failed step under errexit, or its own exit).
+    # The trap names the branch through a variable: it runs inside whichever function exited, where $4 is not this one.
+    card_branch=$4
+    before=$(git -C "$own" config --get "branch.$card_branch.card" || true)
+    git -C "$own" config "branch.$card_branch.card" "$card"
+    trap 'rc=$?; [ "$rc" -eq 0 ] || restore_link "$own" "$card_branch" "$before"' EXIT
+    create "$3" "$4"
+    trap - EXIT
     ;;
   venv) venv_cmd "${2:-}" ;;
   "" | -*) echo "usage: lane.sh [--card <id>] <lane> <branch> | venv <lane> | --set-card <branch> <id> | --link <worktree> | --self-test"; exit 2 ;;
