@@ -7,10 +7,10 @@
 # --force and drops the volumes of the tree's own stacks. This script adds only what that one does not ask: a commit on
 # no remote whose content origin/develop does not already hold (a squash merge leaves the branch's own commits on no
 # remote once GitHub deletes the branch, so content is what counts).
-# Order: every refusal that does not depend on the preview runs first; then the branch's preview is stopped
-# (LANE_PREVIEW, the preview command `make lane-close` passes; preview.py matches the exact branch); then the full check
-# and removal. Stopping a preview drops its database volume, so nothing that can still refuse for the tree's own
-# content runs after it.
+# Order: every refusal runs before the branch's preview is stopped (LANE_PREVIEW, the preview command `make lane-close`
+# passes; preview.py matches the exact branch, and its --dry-run says whether one runs); then the full check and
+# removal. Stopping a preview drops its database volume. With no preview the held-file and mount refusals run first
+# too; with one they wait for the stop, since the preview's own processes and containers hold the tree.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=lane.sh
@@ -43,9 +43,14 @@ else
 fi
 [ -z "$lost" ] || { echo "$lost" | sed 's/^/  /' >&2; refuse "$tree has commits not pushed to any remote and not on origin/develop (above); push them first"; }
 
-out=$(bash "$check" --check "$real" --quick) || refuse "$(printf '%s' "$out" | sed 's/^refuse: //')"
+# The full check (held files and container mounts too) runs before anything stops. Only while the branch's own preview
+# runs is it the --quick one: that preview's processes and containers hold the tree until it stops, and the --close
+# after the stop runs the full check again.
+previewed=
+if [ -n "${LANE_PREVIEW:-}" ] && $LANE_PREVIEW stop --branch "$branch" --dry-run >/dev/null 2>&1; then previewed=1; fi
+out=$(bash "$check" --check "$real" ${previewed:+--quick}) || refuse "$(printf '%s' "$out" | sed 's/^refuse: //')"
 
-if [ -n "${LANE_PREVIEW:-}" ]; then
+if [ -n "$previewed" ]; then
   # preview.py stop matches the exact branch and says "no preview for" when it has none.
   if ! pout=$($LANE_PREVIEW stop --branch "$branch" 2>&1); then
     case "$pout" in *"no preview for"*) ;; *) refuse "the preview of $branch did not stop: $pout" ;; esac

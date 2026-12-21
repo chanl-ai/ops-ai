@@ -97,7 +97,7 @@ def test_a_tree_the_cleanup_check_refuses_is_kept_and_no_preview_is_stopped(tmp_
     out = close(main, env)
     assert out.returncode != 0 and "dirty" in out.stdout + out.stderr, out.stdout + out.stderr
     assert tree.is_dir() and "fix/lane-thing" in (main / ".git" / "lanes.tsv").read_text()
-    assert [c for c in calls(tmp_path) if c.startswith("preview")] == [], calls(tmp_path)
+    assert [c for c in calls(tmp_path) if c.startswith("preview") and "--dry-run" not in c] == [], calls(tmp_path)
 
 
 def test_a_tree_with_a_commit_on_no_remote_is_refused_and_kept(tmp_path: Path) -> None:
@@ -107,7 +107,7 @@ def test_a_tree_with_a_commit_on_no_remote_is_refused_and_kept(tmp_path: Path) -
     git(tree, "commit", "-q", "-m", "not pushed")
     out = close(main, env)
     assert out.returncode != 0 and "not pushed" in out.stdout + out.stderr, out.stdout + out.stderr
-    assert tree.is_dir() and not any(c.startswith("preview") for c in calls(tmp_path))
+    assert tree.is_dir() and not any(c.startswith("preview") and "--dry-run" not in c for c in calls(tmp_path))
 
 
 def test_the_checks_run_before_the_preview_stops_and_the_close_after_it_for_the_exact_branch(tmp_path: Path) -> None:
