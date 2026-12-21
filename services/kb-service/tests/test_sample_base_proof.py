@@ -352,3 +352,20 @@ def test_a_timeout_or_unavailable_model_is_asked_once_more_and_nothing_else_is(
     rows = proof._ask_all(_Session, "kb1", [{"id": "q1"}], {}, {})
     assert len(calls) == asks
     assert rows == [replies[asks - 1]]
+
+
+def test_more_than_three_questions_left_out_in_a_run_is_not_measurable_and_three_are_scored() -> None:
+    four = [_row(f"q{i}", skipped="timeout") for i in range(4)] + _good(10)[4:]
+    three = [_row(f"q{i}", skipped="timeout") for i in range(3)] + _good(10)[3:]
+    code, line = proof.verdict(four, _good(), spent=1.0, documents=48)
+    assert code == 2 and "4 questions got no answer" in line, (code, line)
+    assert proof.verdict(three, _good(), spent=1.0, documents=48)[0] == 0
+
+
+def test_a_question_left_out_of_one_run_counts_in_neither() -> None:
+    """q0 timed out in the first run and was missed in the second: the swing and the misses compare only the
+    questions both runs measured, so the second run's miss on q0 does not fail the proof."""
+    first = [_row("q0", skipped="timeout"), *_good(10)[1:]]
+    second = [_row("q0", ok=False), *_good(10)[1:]]
+    code, line = proof.verdict(first, second, spent=1.0, documents=48)
+    assert code == 0, (code, line)
