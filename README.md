@@ -116,6 +116,7 @@ runs per machine, on ports 3016, 3017, 3020, 8700 to 8770, 8799, 8181, 5477, 302
 ```bash
 git clone https://github.com/chanl-ai/ops-ai.git && cd ops-ai
 make install        # pnpm install and uv sync, once per clone
+make install-cli    # the opsai command on your PATH; if opsai is not found afterwards, run uv tool update-shell and open a new shell
 make up             # database, migrations, every service, the console, and a sample team on a new database
 make health         # each service with its port and state
 ```
@@ -150,9 +151,9 @@ The `opsai` command then validates the workflow file, saves it and starts a test
 ```bash
 uv run python examples/workflows/01-normalize-a-request/setup.py
 cd examples/workflows/01-normalize-a-request
-OPS_CONFIG=.ops-profile.json uv run opsai workflows validate resources/workflow.yaml
-OPS_CONFIG=.ops-profile.json uv run opsai workflows apply resources/workflow.yaml
-OPS_CONFIG=.ops-profile.json uv run opsai workflows run normalize_support_request --input fixtures/valid.json --test --wait
+OPS_CONFIG=.ops-profile.json opsai workflows validate resources/workflow.yaml
+OPS_CONFIG=.ops-profile.json opsai workflows apply resources/workflow.yaml
+OPS_CONFIG=.ops-profile.json opsai workflows run normalize_support_request --input fixtures/valid.json --test --wait
 cd ../../..
 ```
 

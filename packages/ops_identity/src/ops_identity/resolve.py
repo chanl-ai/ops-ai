@@ -31,6 +31,7 @@ from ops_service_kit.errors import Forbidden, Unauthorized, ValidationFailed
 from ops_service_kit.http import Json
 from ops_service_kit.logging import get_logger
 from ops_service_kit.narrow import a_list, an_object
+from ops_service_kit.request_timing import note_key
 
 from .acting_for import ActingForPerson, person_of
 from .acting_for import refused as acting_for_refused
@@ -255,6 +256,7 @@ class Identity:
             )
             if self.key_cache_s > 0:
                 self._key_cache[digest] = (now + self.key_cache_s, p)
+        note_key(p.key_id)
         if team is not None and team != p.team_id:
             raise Forbidden("This API key is bound to another team.", code="team_forbidden")
         return p

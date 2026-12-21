@@ -91,6 +91,7 @@ shared list: the shareable guide built from `guide/*.md` is meant to present the
 | A ```` ```mermaid ```` block (flowchart, sequence, state, ER); `caption="..."` after the fence adds a caption | The diagram in the site's theme |
 | `![caption](https://opsai.chanl.ai/docs/diagrams/<name>.svg)` where `diagrams/<name>.yaml` exists | The live architecture diagram drawn from that data file; GitHub shows the exported SVG |
 | Any other image alone in a paragraph | A framed figure with the alt text as its caption |
+| An .mp4 or .webm named like an image, alone in a paragraph | A framed video player with the alt text as its caption; it never autoplays |
 | An image named by its site URL, `https://opsai.chanl.ai/docs/<path under docs/>` | The image from this commit, read from the repository; GitHub loads the same URL from the site, which publishes every image under `docs/` at that path |
 | A relative link, or a code span naming a file (`services/x/y.py:42`) | A link to the page here, or to the file on GitHub |
 
@@ -628,6 +629,8 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `guide/ops-assistant.md` | The Ops Assistant: checklist, Connect card, Think harder, Save read-back, reused reads, suggestion chips, memories, the knowledge a chat searches and who may choose it |
 | `guide/whats-new.md` | What's new: every change a person would notice, newest first, built from the changelog |
 | `guide/use-cases/build-an-agent.md` | Use case: write an agent, try the draft, give it knowledge and a tool, publish it and chat, with SDK, CLI and HTTP samples in tabs |
+| `guide/wealth-advisor-agent.md` | Use case: a staff-only wealth advisor agent built in the console, with a short video of each step |
+| `guide/demo-videos.md` | Record demo videos: seed a team, rehearse the agent on a real model, record the console, check the files for leaks and clean up |
 | `guide/use-cases/card-disputes.md` | Use case: card disputes, from the request to the approved credit, with SDK code |
 | `guide/use-cases/chat-and-human-tasks.md` | Use case: start the day from the chat home and decide Human Tasks, with SDK code |
 | `guide/use-cases/answer-from-documents.md` | Use case: put a manual into a knowledge base and get cited answers, in the console, CLI and SDK |
@@ -642,6 +645,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `guide/integrations/salesforce.md` | Salesforce: turn it on, what it brings, settings, permissions asked, sign-in errors, limits |
 | `guide/integrations/github.md` | GitHub: turn it on, what it brings, settings, permissions asked, sign-in errors, limits |
 | `guide/integrations/sharepoint.md` | SharePoint and OneDrive: turn it on, what it brings, settings, permissions asked, sign-in errors, limits |
+| `guide/integrations/s3.md` | Amazon S3: turn it on, what it brings, settings, permissions the key needs, limits |
 | `guide/integrations/confluence.md` | Confluence: turn it on, what it brings, settings, permissions asked, sign-in errors, limits |
 | `guide/integrations/website.md` | Website: turn it on, what it brings, settings, permissions asked, sign-in errors, limits |
 | `guide/integrations/sign-in-oauth.md` | Sign in with OAuth: team or personal sign-in, your own OAuth app |
@@ -770,6 +774,10 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/documents-service/one-notice-of-a-packet-is.md` | uc-998: One notice of a packet is read apart from its neighbours |
 | `usecases/documents-service/a-read-the-model-could-not.md` | uc-999: A read the model could not finish goes to a person who must fill the required fields |
 | `usecases/platform-service/a-risk-admin-creates-a-project.md` | uc-1000: A risk admin creates a project, makes the Policy library and asks both |
+| `usecases/platform-service/a-risk-admin-assesses-a-project.md` | uc-1001: A risk admin assesses a project and sets its level by hand |
 | `usecases/kb-service/the-demo-knowledge-seed-wires-the.md` | uc-1003: The demo knowledge seed wires the advisor to the bank tools on a fresh stack |
 | `usecases/files-and-documents/correct-a-split-loan-packet-through.md` | uc-1004: Correct a split loan packet through the SDK |
+| `usecases/platform-service/a-risk-admin-downloads-evidence.md` | uc-1005: A risk admin downloads a project's evidence file |
 | `usecases/agents-service/a-document-read-lists-every-field.md` | uc-1006: A document read lists every field in its order with a mark for how it was read, and shows lists and groups in place |
+| `usecases/platform-service/record-what-each-kind-of-api.md` | uc-1007: Record what each kind of API key reaches |
+| `usecases/kb-service/a-source-whose-document-failed-to.md` | uc-1008: A source whose document failed to read says Degraded with the count |

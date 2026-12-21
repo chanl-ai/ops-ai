@@ -11,6 +11,7 @@ import sqlalchemy as sa
 
 from ops_platform.api.app import create_public_app
 from ops_platform.auth import Auth
+from ops_platform.store.identity import Rotation
 from ops_platform.store.tables import audit_entries
 from ops_policy import Ed25519Signer, Ed25519Verifier, TokenError, mint, verify
 from ops_service_kit.settings import Settings
@@ -118,6 +119,15 @@ async def reuse_audited(platform: Platform, p: Person) -> bool:
     return "auth.refresh_reuse" in await audit_actions(platform, p)
 
 
+async def audit_rows(platform: Platform, p: Person, action: str) -> list[tuple[str, str, str]]:
+    """(actor, target kind, target id) of each entry of one action in the person's tenant."""
+    q = sa.select(audit_entries.c.actor, audit_entries.c.target_kind, audit_entries.c.target_id).where(
+        audit_entries.c.tenant_id == p.tenant_id, audit_entries.c.action == action
+    )
+    async with seed_tx(platform.engine, p.tenant_id) as c:
+        return [(str(r[0]), str(r[1]), str(r[2])) for r in (await c.execute(q)).all()]
+
+
 async def test_refresh_rotates_and_reuse_of_a_rotated_token_after_the_window_ends_the_session(
     platform: Platform,
 ) -> None:
@@ -149,47 +159,146 @@ async def test_the_previous_refresh_token_renews_inside_the_window_and_the_sessi
     third = again.json()["data"]
     assert third["refreshToken"] != first["refreshToken"]
     assert await is_live(platform, third["token"])
+    # The retry used the spent token up: only two hashes are kept, so a second retry with it matches nothing.
+    assert (await renew(platform, first["refreshToken"])).status_code == 401
     assert (await renew(platform, third["refreshToken"])).status_code == 200
     assert not await reuse_audited(platform, p)
     # The retry is recorded, so a spent token that was used shows in the log; the ordinary renewals write nothing.
     assert (await audit_actions(platform, p)).count("auth.refresh_grace") == 1
 
 
-async def test_the_token_from_a_lost_reply_ends_the_session_once_the_retry_has_renewed(platform: Platform) -> None:
-    # Two tabs renewing at once end the same way: the one whose reply won is current, the other holds a copy.
+async def test_a_stolen_previous_token_used_once_inside_the_window_does_not_leave_its_thief_alone(
+    platform: Platform,
+) -> None:
+    # The owner has renewed once (B current, A previous) and someone holding A renews inside the window, as a page that
+    # lost its reply would. The owner's B must still be known afterwards: if it matches nothing the owner is refused
+    # while the thief's token keeps renewing, and the session is the thief's alone. Two tabs that renew at once end the
+    # same way. A thief who renews a second time before the owner returns leaves B two back, which only two stored
+    # hashes cannot tell from a guess.
     p = await platform.person()
     first = (await platform.sign_in(p)).json()["data"]
-    lost = (await renew(platform, first["refreshToken"])).json()["data"]
-    retried = (await renew(platform, first["refreshToken"])).json()["data"]
-    assert await is_live(platform, retried["token"])
+    second = (await renew(platform, first["refreshToken"])).json()["data"]
+    thief = await renew(platform, first["refreshToken"])
+    assert thief.status_code == 200, thief.text
 
-    assert (await renew(platform, lost["refreshToken"])).status_code == 401
-    assert not await is_live(platform, retried["token"])
+    owner = await renew(platform, second["refreshToken"])
+
+    assert owner.status_code == 200 or not await is_live(platform, thief.json()["data"]["token"]), (
+        f"the owner was refused ({owner.status_code}) and the thief's session lives"
+    )
+
+
+async def test_the_owners_token_ends_the_session_once_a_stolen_previous_token_was_used(platform: Platform) -> None:
+    # Past the window the owner's B is the previous token, spent: the copy it signals is the thief's, so the session
+    # ends for both rather than staying with the one who renewed first.
+    p = await platform.person()
+    first = (await platform.sign_in(p)).json()["data"]
+    second = (await renew(platform, first["refreshToken"])).json()["data"]
+    thief = (await renew(platform, first["refreshToken"])).json()["data"]
+    platform.clock.advance(GRACE_S + 1)
+
+    assert (await renew(platform, second["refreshToken"])).status_code == 401
+
+    assert not await is_live(platform, thief["token"])
+    assert (await renew(platform, thief["refreshToken"])).status_code == 401
     assert await reuse_audited(platform, p)
 
 
-async def test_a_token_two_rotations_back_is_never_accepted_even_inside_the_window(platform: Platform) -> None:
+async def test_a_token_two_rotations_back_is_refused_alone_even_inside_the_window(platform: Platform) -> None:
     p = await platform.person()
     first = (await platform.sign_in(p)).json()["data"]
     second = (await renew(platform, first["refreshToken"])).json()["data"]
     third = (await renew(platform, second["refreshToken"])).json()["data"]
 
     assert (await renew(platform, first["refreshToken"])).status_code == 401
-    assert not await is_live(platform, third["token"])
-    assert await reuse_audited(platform, p)
+    assert await is_live(platform, third["token"])
+    assert (await renew(platform, third["refreshToken"])).status_code == 200
+    assert not await reuse_audited(platform, p)
+
+
+async def test_a_refresh_secret_that_matches_nothing_is_refused_and_the_session_lives(platform: Platform) -> None:
+    # Whoever has seen a session id can send any secret under it, so a secret that matches nothing says nothing
+    # about the owner: it fails its own request and leaves the session, and the owner's next renewal, alone.
+    owner = await platform.person()
+    signed = (await platform.sign_in(owner)).json()["data"]
+    session_id = signed["refreshToken"].partition(".")[0]
+
+    assert (await renew(platform, f"{session_id}.not-the-secret")).status_code == 401
+
+    assert await is_live(platform, signed["token"])
+    assert (await renew(platform, signed["refreshToken"])).status_code == 200
+    assert not await reuse_audited(platform, owner)
+
+
+async def test_each_refused_renewal_under_a_session_is_audited_against_it(platform: Platform) -> None:
+    owner = await platform.person()
+    signed = (await platform.sign_in(owner)).json()["data"]
+    session_id = signed["refreshToken"].partition(".")[0]
+
+    assert (await renew(platform, f"{session_id}.wrong")).status_code == 401
+    assert (await renew(platform, f"{session_id}.also-wrong")).status_code == 401
+    # No session behind the id: no tenant to write the entry in.
+    assert (await renew(platform, "ses_unknown.wrong")).status_code == 401
+
+    rows = await audit_rows(platform, owner, "auth.refresh_refused")
+    assert rows == [(owner.user_id, "session", session_id)] * 2
+
+
+MAX_FAILURES = Settings().signin_max_failures
+
+
+async def test_refused_renewals_under_one_session_are_limited_and_never_block_its_owner(platform: Platform) -> None:
+    owner = await platform.person()
+    signed = (await platform.sign_in(owner)).json()["data"]
+    session_id = signed["refreshToken"].partition(".")[0]
+
+    for _ in range(MAX_FAILURES - 1):
+        assert (await renew(platform, f"{session_id}.wrong")).status_code == 401
+    locking = await renew(platform, f"{session_id}.wrong")
+    assert (locking.status_code, locking.json()["error"]["code"]) == (429, "refresh_locked"), locking.text
+    assert (await renew(platform, f"{session_id}.wrong")).status_code == 429
+
+    # The count turns wrong secrets away; the right one is never counted against its owner.
+    assert (await renew(platform, signed["refreshToken"])).status_code == 200
+    # Past the limit nothing more is written: the audit holds one entry per counted refusal.
+    assert len(await audit_rows(platform, owner, "auth.refresh_refused")) == MAX_FAILURES
+
+
+@pytest.mark.parametrize("ended", ["expired", "signed_out", "reused"])
+async def test_a_session_that_has_ended_answers_its_owners_token_with_a_plain_401_nobody_counts(
+    platform: Platform, ended: str
+) -> None:
+    # A console left open past the session's life keeps presenting its right token: that is no guess, so it is not
+    # counted against the session, audited, or turned into a 429.
+    owner = await platform.person()
+    signed = (await platform.sign_in(owner)).json()["data"]
+    current = signed
+    if ended == "expired":
+        platform.clock.advance(SESSION_TTL_S + MARGIN_S)
+    elif ended == "signed_out":
+        out = await platform.public.post("/v1/auth/sign-out", headers={"Authorization": f"Bearer {signed['token']}"})
+        assert out.status_code == 204
+    else:
+        current = (await renew(platform, signed["refreshToken"])).json()["data"]
+        platform.clock.advance(GRACE_S + 1)
+        assert (await renew(platform, signed["refreshToken"])).status_code == 401
+
+    for _ in range(MAX_FAILURES + 1):
+        assert (await renew(platform, current["refreshToken"])).status_code == 401
+    assert await audit_rows(platform, owner, "auth.refresh_refused") == []
 
 
 async def test_renewing_with_the_previous_token_does_not_move_the_window(platform: Platform) -> None:
-    # Measured from the rotation: a copied token cannot keep renewing by being presented again and again.
+    # Measured from the rotation: a retry that renews does not give the token it let go of a window of its own.
     p = await platform.person()
     first = (await platform.sign_in(p)).json()["data"]
-    assert (await renew(platform, first["refreshToken"])).status_code == 200
+    second = (await renew(platform, first["refreshToken"])).json()["data"]
     platform.clock.advance(GRACE_S - MARGIN_S)
     third = await renew(platform, first["refreshToken"])
     assert third.status_code == 200, third.text
 
     platform.clock.advance(MARGIN_S + 2)
-    assert (await renew(platform, first["refreshToken"])).status_code == 401
+    assert (await renew(platform, second["refreshToken"])).status_code == 401
     assert not await is_live(platform, third.json()["data"]["token"])
 
 
@@ -225,7 +334,7 @@ async def test_the_previous_token_of_a_console_session_does_not_renew_it_as_anot
     assert ref is not None
 
     now = platform.clock()
-    renewed = await platform.store.rotate(
+    rotation = await platform.store.rotate(
         ref,
         presented=hashlib.sha256(secret.encode()).hexdigest(),
         replacement=hashlib.sha256(b"replacement").hexdigest(),
@@ -235,14 +344,14 @@ async def test_the_previous_token_of_a_console_session_does_not_renew_it_as_anot
         grace_since=iso(now - timedelta(seconds=GRACE_S)),
     )
 
-    assert not renewed
+    assert rotation is Rotation.REFUSED
     assert (await renew(platform, first["refreshToken"])).status_code == 200
 
 
 async def test_a_refresh_secret_under_a_colleagues_session_id_renews_nothing(platform: Platform) -> None:
     # The session id in the token picks the row, and the row's user is who the new token is minted for; the secret
     # alone is not enough to pin the row, so a person's own secret under a colleague's id must match nothing. One
-    # colleague session per probe: a refused renewal ends the session it named.
+    # colleague session per probe keeps their refusal counts apart.
     viewer = await platform.person(roles=("viewer",))
     admin = await platform.person(roles=("admin",), tenant_id=viewer.tenant_id)
     first = (await platform.sign_in(viewer)).json()["data"]
@@ -251,9 +360,12 @@ async def test_a_refresh_secret_under_a_colleagues_session_id_renews_nothing(pla
     current_secret = current["refreshToken"].partition(".")[2]
 
     for secret in (previous_secret, current_secret):
-        colleague_session = (await platform.sign_in(admin)).json()["data"]["refreshToken"].partition(".")[0]
-        probe = await renew(platform, f"{colleague_session}.{secret}")
+        theirs = (await platform.sign_in(admin)).json()["data"]
+        probe = await renew(platform, f"{theirs['refreshToken'].partition('.')[0]}.{secret}")
         assert probe.status_code == 401, "another person's secret renewed the colleague's session"
+        # The probe fails alone: the colleague stays signed in and renews with their own token.
+        assert await is_live(platform, theirs["token"]), "another person's secret ended the colleague's session"
+        assert (await renew(platform, theirs["refreshToken"])).status_code == 200
 
 
 @pytest.mark.parametrize(("grace_s", "later_s", "renews"), [(60, 30, True), (0, 0, False)])

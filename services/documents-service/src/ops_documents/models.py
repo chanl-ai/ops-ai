@@ -20,7 +20,8 @@ ReadingTier = Literal["fast", "accurate"]
 
 # What a field may be: a leaf, a group of fields or a list of rows (nested to 3 levels, 150 leaves, 30 columns).
 FIELDS_DESCRIPTION = (
-    "Each field: key, label, type (text, number, money, date, boolean, enum, group, list), required, description, "
+    "Each field: key, label, type (text, number, money, rate, date, boolean, enum, group, list), required, "
+    "description, "
     "options (enum), reviewBelow, alwaysReview, keyField (a key field: a review shows it first and requires it "
     "checked), and its rules: pattern, emptyWhen, clean. A group or list holds its own fields; nested to 3 levels, "
     "150 leaves, 30 columns."
@@ -86,6 +87,24 @@ class CorrectionIn(In):
     path: str | None = Field(default=None, min_length=1, max_length=256)
     # The extraction's revision the correction was made against; a newer one answers 409. Left out, no check.
     revision: int | None = Field(default=None, ge=0)
+
+
+class TypedValue(In):
+    field: str = Field(min_length=1, max_length=256)
+    value: Any
+    # The record's position, for an extraction of several records.
+    record: int | None = Field(default=None, ge=0)
+
+
+class CorrectionsIn(In):
+    """Values a person typed over a read, saved together (POST /v1/documents/extractions/{id}/corrections)."""
+
+    corrections: list[TypedValue] = Field(max_length=500)
+    # Who typed the values, when a service saves them for a person (a workflow's Save typed values step). Taken only
+    # from a service token holding documents:edit; a person is always recorded as themselves.
+    entered_by: str | None = Field(default=None, min_length=3, max_length=320)
+    # The person checked the whole read: no field waits for a person afterwards, typed or not.
+    checked: bool = False
 
 
 class ConfirmIn(In):
@@ -751,6 +770,9 @@ class FileReading(Out):
     # The tier the kept Markdown was made at and who read each page (`asked` and `reason` are an extraction's); absent
     # until an extraction has read the file.
     reading_tier: ReadingTierUsed | None = None
+    # Why the pages carry no `markdown` for a person in a team that masks personal data; absent otherwise. It speaks of
+    # the Markdown only: each page's `text`, blocks and words are served as read.
+    markdown_withheld: str | None = None
     # The PDF a Word file or deck was drawn into for the document view (a files-service file of the team); None when
     # it is not drawn: another format, the converter off, or the drawing failed.
     rendition_id: str | None = None

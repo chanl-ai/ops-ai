@@ -245,9 +245,17 @@ jobs:
         run: |
           scripts/retry-network.sh -l "apt update" -- sudo apt-get update -qq
           scripts/retry-network.sh -t 180 -l "apt install" -- sudo apt-get install -y -qq --no-install-recommends pandoc tesseract-ocr tesseract-ocr-eng tesseract-ocr-osd
+      - name: S3 test store
+        # The S3 plugin's tests run against it and skip without it. A service container takes no command, and
+        # SeaweedFS needs one, so make starts it.
+        if: contains(matrix.service, 'tools-service')
+        run: make -s s3-test-store
       - env:
           SERVICE: ${{ matrix.service }}
           PART: ${{ matrix.part }}
+          OPS_TEST_S3_URL: ${{ matrix.service == 'tools-service' && 'http://127.0.0.1:19000' || '' }}
+          OPS_TEST_S3_KEY: opsai-test
+          OPS_TEST_S3_SECRET: opsai-test-secret
         run: |
           case "$PART" in
             verify)
@@ -284,7 +292,15 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           infra: "true"
+      - name: S3 test store
+        # The S3 plugin's tests run against it and skip without it. A service container takes no command, and
+        # SeaweedFS needs one, so make starts it.
+        if: contains(join(fromJSON(needs.plan.outputs.packages), ' '), 'ops_plugin_sdk')
+        run: make -s s3-test-store
       - env:
+          OPS_TEST_S3_URL: ${{ contains(join(fromJSON(needs.plan.outputs.packages), ' '), 'ops_plugin_sdk') && 'http://127.0.0.1:19000' || '' }}
+          OPS_TEST_S3_KEY: opsai-test
+          OPS_TEST_S3_SECRET: opsai-test-secret
           PACKAGES: ${{ join(fromJSON(needs.plan.outputs.packages), ' ') }}
         run: |
           failed=""
@@ -369,8 +385,16 @@ jobs:
           sudo docker cp "$id":/usr/bin/caddy /usr/local/bin/caddy
           docker rm "$id" >/dev/null
           caddy version
+      - name: S3 test store
+        # The S3 plugin's tests run against it and skip without it. A service container takes no command, and
+        # SeaweedFS needs one, so make starts it.
+        if: startsWith(matrix.part, 'pool-')
+        run: make -s s3-test-store
       - env:
           PART: ${{ matrix.part }}
+          OPS_TEST_S3_URL: ${{ startsWith(matrix.part, 'pool-') && 'http://127.0.0.1:19000' || '' }}
+          OPS_TEST_S3_KEY: opsai-test
+          OPS_TEST_S3_SECRET: opsai-test-secret
         run: |
           case "$PART" in
             pool-*) make python-pool VERIFY_POOL="$PART" ;;

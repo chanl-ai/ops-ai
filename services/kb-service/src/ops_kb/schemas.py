@@ -444,6 +444,9 @@ class SourceHealth(Out):
     days_failing: int
     failed_runs: int
     tombstoned: int
+    # Any of the source's documents failed to index, beside `state`, which stays as it was so older clients still read
+    # it: a source can be healthy and degraded at once.
+    degraded: bool
 
 
 class ErrorGroup(Out):

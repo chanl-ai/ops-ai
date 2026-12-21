@@ -10,7 +10,6 @@ import json
 import re
 from typing import Any
 
-import pytest
 from httpx import AsyncClient
 from pydantic import TypeAdapter
 
@@ -81,7 +80,6 @@ async def test_a_conversation_takes_a_message_and_any_other_thread_none(dev_plat
     assert both.status_code == 400 and both.json()["error"]["code"] == "validation_failed", both.text
 
 
-@pytest.mark.usefixtures("requester_may_decide")
 async def test_a_reconnect_sends_each_later_frame_once_and_the_resumed_reply(
     stack: tuple[AsyncClient, Runtime],  # noqa: F811
 ) -> None:

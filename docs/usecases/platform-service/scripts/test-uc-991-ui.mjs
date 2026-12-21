@@ -125,6 +125,6 @@ await withUiStack(
       await browser.close();
     }
   },
-  { platform: true, platformEnv: { OPS_FLAGS: JSON.stringify(['risk_area']) } },
+  { platform: true, platformEnv: { OPS_FLAGS: JSON.stringify(['risk_area']), OPS_RISK_SOURCE: 'sample' } },
 );
 finish();

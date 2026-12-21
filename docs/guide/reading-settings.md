@@ -26,12 +26,14 @@ SDKs for all of it. The samples below use the Python SDK. Routes on this page ar
 ## Steps
 
 <!-- site: steps -->
-1. **Describe the fields.** A field is text, a number, money, a date, a true-or-false value (`boolean`, read from
-   yes, no, true, false or checked) or one of a fixed list of values. A group holds fields that belong together, such
-   as the billing address. A list holds rows with columns, such as the lines of an invoice. Groups and lists nest up
-   to three levels, with at most 150 fields and 30 columns. Add a few lines of instructions when the document needs a
-   hint, such as which total to read. Every field, group and list needs a `key` that you choose, such as
-   `line_items`.
+1. **Describe the fields.** A field is text, a number, money, a rate, a date, a true-or-false value (`boolean`, read
+   from yes, no, true, false or checked) or one of a fixed list of values. A rate is a percentage read as the number
+   printed beside the percent sign: "21.4% APR" and "21,4 %" both read as 21.4, and "2.0% per month" as 2.0. A rate is
+   never rescaled to a fraction, and a line that names two different rates, such as "2% to 5%", reads as no value. A
+   group holds fields that belong together, such as the billing address. A list holds rows with columns, such as the
+   lines of an invoice. Groups and lists nest up to three levels, with at most 150 fields and 30 columns. Add a few
+   lines of instructions when the document needs a hint, such as which total to read. Every field, group and list
+   needs a `key` that you choose, such as `line_items`.
 
    ```python tab="Python"
    from ops_ai import OpsAI

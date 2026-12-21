@@ -21,7 +21,7 @@ from ops_service_kit.errors import ServiceUnavailable
 from ops_service_kit.ids import input_hash
 from ops_tools.approvals import AgentsReviewApprovals, RecordedReview
 
-from .conftest import RECORDED_REVIEW, REVIEW_KEY, service_headers
+from .conftest import RECORDED_REVIEW, REVIEW_KEY, EveryoneDecides, service_headers
 from .test_asker_token_recheck import ASKER, acting_for_asker
 from .test_calls import BANK_TEAM, Gateway, gateway
 
@@ -78,8 +78,8 @@ async def test_a_minted_token_lets_the_write_through_once(gateway: Gateway) -> N
     assert len(gateway.received) == 1, "the system received the write once"
 
 
-@pytest.mark.usefixtures("two_person_rule_on")
-async def test_the_askers_own_approval_is_refused_under_the_two_person_rule(gateway: Gateway) -> None:
+@pytest.mark.usefixtures("asker_lacks_approvals_decide")
+async def test_the_askers_own_approval_is_refused_when_they_lack_approvals_decide(gateway: Gateway) -> None:
     refused = await approve(gateway, ARGS, "s1", [ASKER])
     assert refused.status_code == 403, refused.text
     assert refused.json()["error"]["code"] == "own_request", refused.text
@@ -144,7 +144,7 @@ async def test_agents_answering_nothing_gives_no_approval() -> None:
     assert down.value.code == "review_approvals_unavailable"
 
 
-@pytest.mark.usefixtures("two_person_rule_on")
+@pytest.mark.usefixtures("asker_lacks_approvals_decide")
 async def test_a_mint_that_names_no_asker_is_refused(gateway: Gateway) -> None:
     # Without X-Acting-For the gateway cannot tell the asker from a reviewer: the own-request rule has no one to hold.
     headers = service_headers(gateway.tenant, scopes=APPROVE, team=BANK_TEAM)
@@ -153,7 +153,7 @@ async def test_a_mint_that_names_no_asker_is_refused(gateway: Gateway) -> None:
     assert refused.json()["error"]["code"] == "asker_required", refused.text
 
 
-@pytest.mark.usefixtures("two_person_rule_on")
+@pytest.mark.usefixtures("asker_lacks_approvals_decide")
 async def test_the_no_person_marker_is_refused_for_a_thread_a_person_started(
     gateway: Gateway, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -169,7 +169,7 @@ async def test_the_no_person_marker_is_refused_for_a_thread_a_person_started(
     assert minted.status_code == 200, minted.text
 
 
-@pytest.mark.usefixtures("two_person_rule_on")
+@pytest.mark.usefixtures("asker_lacks_approvals_decide")
 async def test_a_mint_naming_someone_other_than_the_recorded_asker_is_refused(
     gateway: Gateway, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -182,8 +182,14 @@ async def test_a_mint_naming_someone_other_than_the_recorded_asker_is_refused(
 
 
 @pytest.fixture
-def two_person_rule_on(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("OPS_DEV_POLICIES", '{"requesterMayDecide": false}')
+def asker_lacks_approvals_decide(monkeypatch: pytest.MonkeyPatch) -> None:
+    """platform-service's access check answers that the asker holds no Approvals · decide in their team."""
+
+    async def refused(self: Any, path: str, json: Any = None, *, tenant: str, team: str | None = None) -> Any:
+        reason = "You asked for this write, so someone else has to decide it."
+        return {"allowed": False, "refusedBy": {"code": "own_request", "reason": reason}}
+
+    monkeypatch.setattr(EveryoneDecides, "post", refused)
 
 
 def _keys_agents_holds() -> tuple[str, ...]:

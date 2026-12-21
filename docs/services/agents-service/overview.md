@@ -142,7 +142,7 @@ the clocks as seconds left) and adds:
 | Key | What it holds | Read from |
 |---|---|---|
 | `caseType` | The case type and version the case was opened with | `cases.type_id`, `type_version` |
-| `typedFields` | Each field with label, type, display text and raw value, in the case type's order, then any value the type does not declare in the order it was set | `case_fields.py`: the extraction field types plus `file` and `link`; money and numbers grouped, dates as ISO |
+| `typedFields` | Each field with label, type, display text and raw value, in the case type's order, then any value the type does not declare in the order it was set | `case_fields.py`: the extraction field types plus `file` and `link`; money and numbers grouped, a rate with its percent sign (`21.4%`), dates as ISO |
 | `owner`, `team`, `customer` | Names, not ids; the customer links the case list filtered to them | platform-service people and team names |
 | `sla` | Each clock's state (running, met, breached, paused), due time, seconds left and when it was met | the case row |
 | `waiting`, `nextAction` | The Human Tasks the case's runs wait on, each linking its task page; the first is the next action | review views of the case's runs, at most 10 |
@@ -298,6 +298,18 @@ keyed by the child that ended, the worker takes it only for the step the parent 
 delayed work. `RunPort.children` reads the children in one query by run key prefix. The node type view adds
 `outputsUnless` (`started` goes when `wait` is on); `"*"` in `optionalOutputs` means any value set. Tests:
 `ops_engine/tests/test_wait_for_children.py`, `tests/engine/test_parent_wakes_on_children.py`; uc-402.
+
+## Batches
+
+A batch starts one workflow once per row: the rows of an uploaded spreadsheet (`origin` `upload`), or the new and
+changed files of one check of a watched folder (`check`, written by `store/check_batches.write_check`). The check
+trigger that writes check batches is not built yet.
+
+| Route | What it answers |
+|---|---|
+| `GET /v1/workflows/{id}/batches` | The workflow's batches on the shared list contract, newest first. Each line counts its rows in the page's own query (`Batches.of_workflow`): finished, waiting (a run paused on a person or a timer), running, pending, failed and removed |
+| `GET /v1/batches/{id}` | One batch and every row, failed first. A row with no run is `pending`, unless a check wrote it `removed` or `failed` (with `failureCode` and `reason`, such as a file too large); those never run. `retryable` counts failed runs, which Retry starts again; `notRetryable` counts the rest; `mayRetry` is the caller's right to retry |
+| `GET /v1/watch-uses?watchIds=` | Files' question before it lists watched folders or stops one: the workflows whose Files changed trigger names each watch, with `live` when the live version does. Service only (`workflows:view`); a person is refused |
 
 ## Wait and reminders
 

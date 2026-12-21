@@ -39,6 +39,7 @@ ROUTE_SCOPES: tuple[RouteScope, ...] = (
     RouteScope("POST", "/v1/documents/readings", "run"),
     RouteScope("GET", "/v1/documents/readings/{file}", "view"),
     RouteScope("POST", "/v1/documents/extractions", "run"),
+    RouteScope("POST", "/v1/documents/extractions/{extraction}/corrections", "edit"),
     RouteScope("GET", "/v1/documents/extractions/{extraction}", "view"),
     RouteScope("POST", "/v1/documents/splits", "run"),
     RouteScope("GET", "/v1/documents/splits/{split}", "view"),
@@ -109,6 +110,8 @@ class FakeDocumentsService:
     segments: dict[str, list[Json]] = field(default_factory=dict[str, list[Json]])
     # Splits made, by file id: one per file, so a second ask answers the first.
     splits: dict[str, HeldSplit] = field(default_factory=dict[str, HeldSplit])
+    # Typed values saved on a read, by extraction id: each call's body as documents-service receives it.
+    corrections: dict[str, list[Json]] = field(default_factory=dict[str, list[Json]])
     _running: dict[str, HeldExtraction] = field(default_factory=dict[str, HeldExtraction])
 
     def _split(self, held: HeldSplit) -> Json:
@@ -194,6 +197,10 @@ class FakeDocumentsService:
                 self._running[held["id"]] = held
                 return httpx.Response(202, json={"data": {"id": held["id"], "status": "running"}})
             return httpx.Response(200, json={"data": self._answer(held["id"], body["fileId"])})
+        if request.method == "POST" and path.startswith("/v1/documents/extractions/") and path.endswith("/corrections"):
+            extraction_id = path.split("/")[-2]
+            self.corrections.setdefault(extraction_id, []).append(json.loads(request.content))
+            return httpx.Response(200, json={"data": {"id": extraction_id, "status": "done"}})
         if request.method == "GET" and path.startswith("/v1/documents/extractions/"):
             held = self._running.get(path.rsplit("/", 1)[-1])
             if held is None:

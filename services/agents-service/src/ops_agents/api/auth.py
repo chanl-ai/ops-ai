@@ -259,8 +259,8 @@ def workspace_step_up(me: Principal) -> bool:
 
 def require_not_own(me: Principal, requested_by: Iterable[str | None], *, team: str | None, what: str) -> None:
     """Separation of duties on a decision, decided by `can`: whoever asked for, saved or started what `me`
-    decides does not decide it while the team's two-person rule is on (requesterMayDecide off), unless `me` is an Admin
-    of the team; `can` holds that one rule. Runs after the role check; `team` is
+    decides does not decide it unless `me` holds Approvals · decide in the team (Admin by default);
+    `can` holds that one rule. Runs after the role check; `team` is
     a team the decision's role is held in, or None for one of the caller's reviewing teams. A workflow's own principal
     (`workflow:<id>`) asking is refused whatever the policy: no person holds that identity, so only a forged one could
     decide with it."""

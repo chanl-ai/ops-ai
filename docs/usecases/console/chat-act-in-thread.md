@@ -23,7 +23,7 @@ Status: current. Id: `uc-072`. Service: `console`. Layers: ui.
 | 7 | The agent asks her a question with a required text field and a required choice | the card opens with no field named as missing and the button's hint says what is needed; clearing the text field with the cursor still in it names nothing; leaving it names "Branch is required."; closing the choice without picking names "Day is required." |
 
 The place-wire-hold operation needs two approvers, so approving it needs a step-up; in dev the person who asked in a
-chat may approve it (the requesterMayDecide policy, off by default). The Branch Concierge has no write that needs a step-up and its
+chat may approve it (the dev caller holds every cell, Approvals · decide included). The Branch Concierge has no write that needs a step-up and its
 knowledge has no passage the scripted model cites, so the Wire Fraud Sentinel carries this flow.
 
 The step-up under platform sign-in re-checks Maya's password at platform-service.

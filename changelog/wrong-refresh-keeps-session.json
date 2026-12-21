@@ -1,0 +1,1 @@
+{"date":"2026-12-15","title":"Someone else's wrong sign-in token no longer signs you out","description":"A wrong token sent under your session is now refused and logged, and your session stays. The audit page hides session ids.","tag":"fix"}

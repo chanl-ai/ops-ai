@@ -97,6 +97,7 @@ async def test_a_correction_becomes_one_example_its_later_reads_carry_until_it_i
 async def test_a_read_carries_three_examples_a_field_and_the_list_masks_what_the_prompt_keeps(make: Make) -> None:
     model = Model()
     s = make(model, Floor(0.5))
+    s.extractor.masking = Masking(on=True)
     async with s.client as c:
         data(await c.post("/v1/document-types", json=TYPE, headers=OPS), 201)
         got: dict[str, Any] = {}

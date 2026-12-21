@@ -1,9 +1,10 @@
 """Field value types: the types a document type's field and a case type's field may have, and each type's canonical
 form. A value is read in its type's form and scored by how much it had to change: as given (1.0), reformatted (0.9:
-a date to ISO, a money string to a number, an enum's case), or not a valid value (None, 0). Extraction scores fields
-with it (ops_extract.checks); a case shows and checks its fields with it (agents-service case_fields), without
-importing extraction. What counts as a value (`has_value`) and which required fields have none (`required_empty`)
-is decided here too, so Confirm of a read (documents-service) and Approve of its review (agents-service) agree.
+a date to ISO, a money string to a number, a rate's "%" and words dropped, an enum's case), or not a valid value
+(None, 0). Extraction scores fields with it (ops_extract.checks); a case shows and checks its fields with it
+(agents-service case_fields), without importing extraction. What counts as a value (`has_value`) and which required
+fields have none (`required_empty`) is decided here too, so Confirm of a read (documents-service) and Approve of its
+review (agents-service) agree.
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ from typing import Any, Protocol, cast
 
 from pydantic import JsonValue
 
-FIELD_TYPES = ("text", "number", "money", "date", "boolean", "enum")
+FIELD_TYPES = ("text", "number", "money", "rate", "date", "boolean", "enum")
 VALID, NORMALISED = 1.0, 0.9
 # What a document prints for a true-or-false field, by the value it means: a word alone, never a number (1 and 0 may
 # be a count). A ticked-box glyph is not here: reading one is the checkbox work's.
@@ -31,6 +32,10 @@ _NUMERIC_FORMATS = {
     "DMY": ("%d/%m/%Y", "%d.%m.%Y", "%d-%m-%Y"),
 }
 _CURRENCY = re.compile(r"[A-Za-z$€£¥]+")
+# A number in a printed rate, with a decimal point or comma ("21.4", "21,4") or comma-grouped thousands ("1,250.5"). A
+# sign counts only at the start of a number, so the dash of "3-5%" separates two numbers.
+_RATE_NUMBER = re.compile(r"(?<![\w.,])-?(?:\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:[.,]\d+)?)")
+_BARE_RATE = re.compile(r"-?\d+(?:\.\d+)?")
 
 
 class FieldSpec(Protocol):
@@ -54,6 +59,33 @@ def as_number(raw: Any) -> tuple[float | None, float]:
         return float(Decimal(s)), (VALID if s == raw.strip() else NORMALISED)
     except InvalidOperation:
         return None, 0.0
+
+
+def rate_numbers(text: str) -> list[float]:
+    """Every number a text prints, in order, with a decimal comma read as a point: "21,4 %" holds 21.4, where
+    `as_number` would join its digits into 214."""
+    out: list[float] = []
+    for token in _RATE_NUMBER.findall(text):
+        grouped = re.fullmatch(r"-?\d{1,3}(?:,\d{3})+(?:\.\d+)?", token) is not None
+        out.append(float(token.replace(",", "") if grouped else token.replace(",", ".")))
+    return out
+
+
+def as_rate(raw: Any) -> tuple[float | None, float]:
+    """A rate as the percentage it prints, never rescaled: "21.4% APR", "2.0% per month" and "21,4 %" are 21.4, 2.0 and
+    21.4, and a bare 0.214 stays 0.214, since nothing says whether a document meant 0.214% or 21.4%. A text with no
+    number, or with two different ones ("2% to 5%"), is not a rate. Only a bare number (a JSON number, "21.4") is
+    kept as given."""
+    if isinstance(raw, bool):
+        return None, 0.0
+    if isinstance(raw, int | float):
+        return float(raw), VALID
+    if not isinstance(raw, str):
+        return None, 0.0
+    found = set(rate_numbers(raw))
+    if len(found) != 1:
+        return None, 0.0
+    return found.pop(), (VALID if _BARE_RATE.fullmatch(raw.strip()) else NORMALISED)
 
 
 def as_date(raw: Any, order: str = DEFAULT_DATE_ORDER) -> tuple[str | None, float]:
@@ -87,10 +119,13 @@ def as_boolean(raw: Any) -> tuple[bool | None, float]:
 
 def normalise(field: FieldSpec, raw: Any) -> tuple[Any, float]:
     """The value in its type's canonical form and how much it was changed to get there: as given (1.0), reformatted
-    (0.9: a date to ISO, a money string to a number, an enum's case, yes to true), or not a valid value (None, 0)."""
+    (0.9: a date to ISO, a money string to a number, a rate's percent sign and words dropped, an enum's case, yes to
+    true), or not a valid value (None, 0)."""
     kind = str(field.get("type") or "text")
     if kind == "boolean":
         return as_boolean(raw)
+    if kind == "rate":
+        return as_rate(raw)
     if kind in ("number", "money"):
         value, signal = as_number(raw)
         if value is not None and kind == "money":
