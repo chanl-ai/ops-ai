@@ -34,6 +34,7 @@ from ops_store import isolation
 from ..as_person import Person, PersonCalls
 from ..audit_log import AuditReader
 from ..risk import (
+    DraftRisk,
     ProjectKind,
     RiskAssessmentDraft,
     RiskPortfolio,
@@ -44,6 +45,7 @@ from ..risk import (
 )
 from ..risk_ask import Asking, RiskAnswer, RiskAskIn
 from ..risk_corpus import KNOWLEDGE_UNREACHABLE, RiskCorpus, RiskCorpusIn, TeamCorpus
+from ..risk_drafts import DraftAcceptIn, DraftAskIn, DraftMakeIn, DraftRewriteIn, Drafts
 from ..risk_intake import (
     AssessmentIn,
     EvidenceCounts,
@@ -78,6 +80,7 @@ from ..risk_subjects import SubjectOptions, SubjectPicker
 from ..store.members import Actor
 from ..store.policies import PolicyStore
 from ..store.risk_assessments import RiskAssessments
+from ..store.risk_drafts import RiskDrafts
 from ..store.risk_entries import RiskEntries
 from ..store.risk_projects import RiskProjects
 from ..teams import Members
@@ -164,6 +167,7 @@ def install_risk_routes(
     intake = Intake(RiskAssessments(projects), people, stored=stored)
     register = Register(entries, projects, people, stored=stored)
     sign_offs = SignOffs(RiskAssessments(projects), projects, stored=stored)
+    drafting = Drafts(RiskDrafts(projects), entries, asking, stored=stored)
     key = Depends(person_only)
     on = Depends(area_on)
     on_no_tx = Depends(area_on_no_tx)
@@ -659,12 +663,111 @@ def install_risk_routes(
     async def assessment_draft(
         _: Tx, actor: Annotated[Actor, Depends(acting)], source: Source, assessment_id: RecordId
     ) -> Any:  # pyright: ignore[reportUnusedFunction]
-        """One assessment's draft: its questions, the drafted risks of the open question with their citations, and the
-        cited passages. 404 when the team has no such assessment."""
-        draft = await source.draft(actor.tenant_id, actor.team_id, assessment_id)
+        """One assessment's draft: its questions, the drafted risks with their citations, and the cited passages. On
+        saved data each question is one drafted item, approved once accepted or rewritten. 404 when the team has no
+        such assessment or the assessment has no draft yet."""
+        draft = (
+            await drafting.read(actor, assessment_id)
+            if stored
+            else await source.draft(actor.tenant_id, actor.team_id, assessment_id)
+        )
         if draft is None:
             raise NotFound("No risk assessment with that id in this team.")
         return ok(draft.model_dump(by_alias=True, mode="json"))
+
+    @app.post(
+        "/v1/risk/assessments/{assessment_id}/draft",
+        name="make_draft",
+        tags=["risk"],
+        status_code=201,
+        response_model=Envelope[RiskAssessmentDraft],
+        responses={
+            **ERRORS,
+            200: {"model": Envelope[RiskAssessmentDraft], "description": "The same make again: the saved draft."},
+        },
+        dependencies=[key, on_no_tx],
+    )
+    async def make_draft(  # pyright: ignore[reportUnusedFunction]
+        request: Request, body: DraftMakeIn, actor: Annotated[Actor, Depends(acting)], assessment_id: RecordId
+    ) -> Any:
+        """Makes or remakes the assessment's draft: one cited answer per risk category from the project's documents and
+        the Policy library, asked as the caller. 201 with the draft, 200 with it for the same `id` again; 409
+        `id_taken` when the id belongs to another assessment, `sample_source` on an install that shows sample data;
+        429 `ask_limit` when the caller has fewer asks left this hour than the draft has questions, before any is
+        asked; 503 `knowledge_unavailable` when any answer failed, with nothing saved."""
+        status, made = await drafting.make(actor, person_of(request, actor), calls, assessment_id, body)
+        return ok(made.model_dump(by_alias=True, mode="json"), status)
+
+    @app.post(
+        "/v1/risk/assessments/{assessment_id}/draft/items/{item_id}/accept",
+        name="accept_drafted_risk",
+        tags=["risk"],
+        status_code=201,
+        response_model=Envelope[RiskEntry],
+        responses={
+            **ERRORS,
+            200: {"model": Envelope[RiskEntry], "description": "A second accept: the first one's entry."},
+        },
+        dependencies=[key, on],
+    )
+    async def accept_drafted_risk(  # pyright: ignore[reportUnusedFunction]
+        _: Tx, body: DraftAcceptIn, actor: Annotated[Actor, Depends(acting)], assessment_id: RecordId,
+        item_id: RecordId,
+    ) -> Any:  # fmt: skip
+        """Adds the drafted risk to the register with the caller's category, likelihood and impact. 201 with the
+        register entry, 200 with the same entry for a second accept; 409 `no_evidence` when no passage supports it
+        (send it as a question instead), `sample_source` on a sample install; 404 when there is no such item."""
+        status, entry = await drafting.accept(actor, assessment_id, item_id, body)
+        return ok(entry.model_dump(by_alias=True, mode="json"), status)
+
+    @app.post(
+        "/v1/risk/assessments/{assessment_id}/draft/items/{item_id}/rewrite",
+        name="rewrite_drafted_risk",
+        tags=["risk"],
+        response_model=Envelope[DraftRisk],
+        responses=ERRORS,
+        dependencies=[key, on],
+    )
+    async def rewrite_drafted_risk(  # pyright: ignore[reportUnusedFunction]
+        _: Tx, body: DraftRewriteIn, actor: Annotated[Actor, Depends(acting)], assessment_id: RecordId,
+        item_id: RecordId,
+    ) -> Any:  # fmt: skip
+        """Saves the caller's own text for the drafted risk; no model call, not counted. 409 `sample_source` on a
+        sample install; 404 when there is no such item."""
+        return ok((await drafting.rewrite(actor, assessment_id, item_id, body)).model_dump(by_alias=True, mode="json"))
+
+    @app.post(
+        "/v1/risk/assessments/{assessment_id}/draft/items/{item_id}/regenerate",
+        name="regenerate_drafted_risk",
+        tags=["risk"],
+        response_model=Envelope[DraftRisk],
+        responses=ERRORS,
+        dependencies=[key, on_no_tx],
+    )
+    async def regenerate_drafted_risk(  # pyright: ignore[reportUnusedFunction]
+        request: Request, actor: Annotated[Actor, Depends(acting)], assessment_id: RecordId, item_id: RecordId
+    ) -> Any:
+        """Asks Knowledge the item's question again as the caller, counted once against the hourly limit. 429
+        `ask_limit`, 503 `knowledge_unavailable` with the item unchanged, 409 `sample_source` on a sample install; 404
+        when there is no such item."""
+        made = await drafting.regenerate(actor, person_of(request, actor), calls, assessment_id, item_id)
+        return ok(made.model_dump(by_alias=True, mode="json"))
+
+    @app.post(
+        "/v1/risk/assessments/{assessment_id}/draft/items/{item_id}/ask",
+        name="ask_about_drafted_risk",
+        tags=["risk"],
+        response_model=Envelope[DraftRisk],
+        responses=ERRORS,
+        dependencies=[key, on],
+    )
+    async def ask_about_drafted_risk(  # pyright: ignore[reportUnusedFunction]
+        _: Tx, body: DraftAskIn, actor: Annotated[Actor, Depends(acting)], assessment_id: RecordId, item_id: RecordId
+    ) -> Any:
+        """Sends the drafted risk to the project team as a question: a waiting question review on the assessment and
+        one review request event. Not counted. 409 `already_sent` for an item sent before, `sample_source` on a
+        sample install; 404 when there is no such item."""
+        return ok((await drafting.ask(actor, assessment_id, item_id, body)).model_dump(by_alias=True, mode="json"))
 
     @app.post(
         "/v1/risk/projects/{project_id}/assessments",
