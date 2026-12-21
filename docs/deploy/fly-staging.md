@@ -319,6 +319,13 @@ beyond 256 MB per vCPU. shared-cpu-2x with 4 GB is 25.38 USD a month if it never
 runs. The database stays at about 3.70 USD a month. The per-service apps came to about 34 USD a month always on at the
 same prices (nine 256 MB and four 512 MB machines). **Unverified** against an invoice.
 
+Of those apps, `<app-prefix>-web` and `<app-prefix>-bank` are public and no longer always on: their generated configs
+(`deploy/fly/staging/apps.py`) set `auto_stop_machines = "suspend"` and `min_machines_running = 0`, so an idle one is
+suspended and billed like a stopped machine, and Fly's proxy resumes it on the next request. Fly documents a resume of well
+under a second; it is not measured here (**unverified**). The bank stand-in keeps its memory (holds, disputes and webhook
+inbox) through a suspend and loses it on a restart, a deploy or a resume that falls back to a cold start. The other
+per-service apps have no public service, so they stay as before.
+
 ## The model
 
 A deploy needs no step for the model while the secrets below exist; two sets of secrets are involved. While public sign-up is off, models-service writes the install's shared default
