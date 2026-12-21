@@ -8,7 +8,8 @@
 # tested the commit: the queue and a pull request plan by path, so a change that only another suite catches (a service
 # change that breaks a script test) is first checked here, before staging deploys it. Only a pull request or queue group
 # that changes nothing against its base (CI_TRIVIAL) plans nothing.
-# heavy=false on a pull request (unless CI_FULL=true): the slow jobs (repo, store-mssql, release-proof) then wait for the merge queue and develop pushes, which run them before anything reaches develop.
+# heavy=false on a pull request (unless CI_FULL=true): the slow jobs (repo, release-proof) then wait for the merge queue and develop pushes, which run them before anything reaches develop.
+# usecases=false and mssql=false on a pull request and a queue group (unless CI_FULL=true): the use-case shards and the SQL Server copies (store-mssql) run on a push to develop, in the nightly (use cases) and by hand.
 # The repo job's checks part is `make checks`, so a full plan with heavy=false runs it as ci.yml's `checks` job instead: that job's `if` reads full and heavy, and exactly one of the two runs the list on any plan, except a push to rc/* or hotfix/* (release=true), where the `checks` job's release term and the repo job's checks part both run it.
 # repo_jobs is the repo job's matrix: one entry per suite of the full plan outside the services, plus the check list,
 # the script tests and the SDK/changelog checks, so they run side by side.
@@ -123,22 +124,17 @@ if [ "$full" = true ] || grep -vqE '(\.md$|^docs/)' <<<"$changed" \
 # entries read Markdown and docs/ (known-traps reads CLAUDE.md, md-images reads every page), so a documents-only pull
 # request that skipped them met their first failure in the merge queue.
 if grep -qE '.' <<<"$changed" || [ "$full" = true ]; then echo "checklist=true"; else echo "checklist=false"; fi
-# usecases=false for a merge queue group whose diff from develop (the merge-base ci.yml passes) holds only docs (markdown,
-# docs/, use-case scripts included) or tests: each pull request's own run already ran the use cases its diff picks, so
-# the queue skips the four browser runners. Any other file in the group runs them; ci-ok still gates the group. A tests
-# folder counts outside apps/*/src only (the console has a page route named tests), and the use-case harness
-# (docs/usecases/lib) is code the shards run.
-tests_or_docs='(\.md$|^docs/|^(tests|apps/[^/]+/tests|(services|packages|sdk|scripts)/(.*/)?tests)/|(^|/)test_[^/]*\.py$|\.(test|spec)\.[cm]?[jt]sx?$)'
-if [ "${GITHUB_EVENT_NAME:-}" = merge_group ] && [ "$full" != true ] && ! grep -vqE "$tests_or_docs" <<<"$changed" \
-  && ! grep -qE '^docs/usecases/lib/' <<<"$changed"; then
-  echo "usecases=false"
-else
-  echo "usecases=true"
-fi
+# The four use-case shards and the SQL Server copies are the heaviest jobs, so a pull request and a queue group plan
+# neither, whatever changed (CI_FULL=true, a pull request titled [ci full] or labelled ci:full, asks for both by hand).
+# A push to develop (a full plan) and the nightly's own use-case run still run them, so a red there first shows on the
+# develop push, which holds the staging deploy. golden-ddl (the store key below) and the service tests stay on the queue.
+light=false
+case "${GITHUB_EVENT_NAME:-}" in pull_request | merge_group) [ "${CI_FULL:-}" = true ] || light=true ;; esac
+if [ "$light" = true ]; then echo "usecases=false"; else echo "usecases=true"; fi
 # The SQL Server job runs the store, kit and identity suites and, per service, route tests that reach the database too
-# (platform-service's policies and reply pins among them), so any service, package or database script change runs it;
-# documents, the console, the SDK and scripts alone do not.
-if [ "$full" = true ]; then mssql=true; else mssql=$(flag '^(services/|packages/|deploy/database/)'); fi
+# (platform-service's policies and reply pins among them), so where it runs, any service, package or database script
+# change runs it; documents, the console, the SDK and scripts alone do not.
+if [ "$light" = true ]; then mssql=false; elif [ "$full" = true ]; then mssql=true; else mssql=$(flag '^(services/|packages/|deploy/database/)'); fi
 echo "mssql=$mssql"
 # Its matrix: one entry per unit of scripts/mssql-store-tests.json (the shared packages, each service), all of them
 # whenever the job runs; they run side by side, each with its own SQL Server.

@@ -168,7 +168,8 @@ def test_the_both_database_run_and_the_release_proof_are_required_with_their_tri
     assert "pull_request" in TRIGGERS
     # On every change to a service, a package or the database scripts (ci-plan.sh's mssql), and on every full plan;
     # the run names SQL Server and fails on a skip.
-    # (a pull request leaves the run to the merge queue: heavy is false there, a store change included)
+    # (a pull request and the merge queue leave the run to the develop push: heavy is false on a pull request and the
+    # plan prints mssql=false on both, a store change included)
     assert jobs["store-mssql"]["if"] == ("needs.plan.outputs.mssql == 'true' && needs.plan.outputs.heavy == 'true'")
     steps = "\n".join(str(step.get("run", "")) for step in jobs["store-mssql"]["steps"])
     assert "OPS_MSSQL_SERVER" in steps and "mssql/server:2025-latest@sha256:" in steps and "SKIPPED" in steps
