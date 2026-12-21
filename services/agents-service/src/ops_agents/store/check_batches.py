@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from ops_service_kit.http import Json
 from ops_service_kit.ids import new_id, now_iso
 from ops_store.isolation import attempt
+from ops_store.team_scope import any_team
 
 from .batches import BatchOut, run_batch_rows, run_batches
 from .poll_cursors import PollCursor, move
@@ -60,7 +61,8 @@ async def _write(c: AsyncConnection, binding_id: str, *, watch_id: str, expected
         (
             await c.execute(
                 sa.select(r.c.item_key).where(
-                    r.c.tenant_id == current_tenant(), r.c.workflow_id == batch.workflow_id, r.c.item_key.in_(keys)
+                    r.c.tenant_id == current_tenant(), r.c.workflow_id == batch.workflow_id, r.c.item_key.in_(keys),
+                    any_team(r, "the rows already written for this workflow, skipped by key; never shown"),
                 )
             )
         ).scalars()

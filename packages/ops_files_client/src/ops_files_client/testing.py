@@ -1,7 +1,8 @@
 """files-service's public file routes as services call them through FilesClient (kb-service, documents-service),
 faked with httpx MockTransport so a service's tests never boot another service's app. The fake keeps what the real
-service promises: a file belongs to the team its token names, the same bytes in one team are stored once, bytes are
-readable only once scanned clean (423 before), and only a token with `files:decide` records a verdict."""
+service promises: a route answers 403 `scope_required` to a token without the `files:<action>` it needs
+(`ROUTE_SCOPES`), a file belongs to the team its token names, the same bytes in one team are stored once, and bytes
+are readable only once scanned clean (423 before)."""
 
 from __future__ import annotations
 
@@ -10,12 +11,41 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass, field
-from typing import Any, cast
+from typing import Any, NamedTuple, cast
 
 import httpx
 
 from ops_files_client import FilesClient
 from ops_identity import ServiceClient, dev_service_signer
+
+
+class RouteScope(NamedTuple):
+    method: str
+    # `{name}` stands for one path segment.
+    path: str
+    action: str
+
+
+# The `files:<action>` each route the fake answers needs, as files-service's `service_scope(...)` and the scan hook give
+# it. `handle` decides from this table, and files-service's tests/test_fake_scopes_match.py sends every row to the real
+# app, so a row cannot drift from the service.
+ROUTE_SCOPES: tuple[RouteScope, ...] = (
+    RouteScope("POST", "/v1/files", "create"),
+    RouteScope("POST", "/v1/files/scan-results", "decide"),
+    RouteScope("POST", "/v1/files/{file}/references", "edit"),
+    RouteScope("DELETE", "/v1/files/{file}/references/{type}/{ref}", "edit"),
+    RouteScope("GET", "/v1/files", "view"),
+    RouteScope("GET", "/v1/files/{file}", "view"),
+    RouteScope("GET", "/v1/files/{file}/content", "view"),
+)
+
+
+def _needed(request: httpx.Request) -> str | None:
+    """The action the route needs, or None for a route the fake does not answer."""
+    for route in ROUTE_SCOPES:
+        if route.method == request.method and re.fullmatch(re.sub(r"\{\w+\}", "[^/]+", route.path), request.url.path):
+            return route.action
+    return None
 
 
 def _claims(request: httpx.Request) -> dict[str, Any]:
@@ -51,6 +81,9 @@ class FakeFilesService:
         tenant, team = claims.get("tenant_id"), claims.get("team_id")
         scopes = cast(list[str], claims.get("scopes") or [])
         path = request.url.path
+        needed = _needed(request)
+        if needed is not None and f"files:{needed}" not in scopes:
+            return _error(403, "scope_required", f"This service token does not hold the files:{needed} scope.")
         if request.method == "POST" and path == "/v1/files":
             data = request.content
             digest = hashlib.sha256(data).hexdigest()
@@ -71,8 +104,6 @@ class FakeFilesService:
             self.blobs[fid] = data
             return httpx.Response(201, json={"data": {"file": self._info(self.files[fid]), "deduplicated": False}})
         if request.method == "POST" and path == "/v1/files/scan-results":
-            if "files:decide" not in scopes:
-                return _error(403, "scope_required", "files:decide is needed to record a scan verdict")
             body = json.loads(request.content)
             f = self.files.get(body["fileId"])
             if f is None or f["tenant"] != tenant:
