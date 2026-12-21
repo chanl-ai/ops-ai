@@ -50,9 +50,7 @@ MIGRATOR = "ops_migrator"
 # Revisions that read rows or inspect tables, so Alembic cannot render them as SQL: most were applied before offline
 # rendering was a rule; tools_0071, tools_0076, 0033, 0034 and agents 0115 backfill per-row values (a casefolded name,
 # JSON policies and provider settings reshaped in Python, a workflow's list columns from the node type registry) that
-# plain SQL cannot compute the same way on every database; platform 20261220_1200 and 20261220_1300 walk every
-# tenant under its row policy, rewrite its roles' cells or its policy value in Python and write one audit entry per
-# change with an id made in Python. Every other revision must render (test_offline.py); an
+# plain SQL cannot compute the same way on every database. Every other revision must render (test_offline.py); an
 # upgrade across one of these is refused by name. docs/deploy/database.md gives the path across them.
 ONLINE_ONLY = {
     "agents": {
@@ -73,8 +71,6 @@ ONLINE_ONLY = {
         "0017_signin_domain_verification",
         "0033_agent_changes_approvals",
         "0034_saml_sign_in",
-        "20261220_1200_self_approval_cell",
-        "20261220_1300_self_approve_reset",
     },
 }
 OFFLINE_URL = "postgresql+asyncpg://offline:offline@localhost:1/offline"

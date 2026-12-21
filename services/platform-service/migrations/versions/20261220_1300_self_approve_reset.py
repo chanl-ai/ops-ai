@@ -6,8 +6,10 @@ back tools-service or console still reads it, so the value is stored false rathe
 would read 1.1.0's default, on, and give self-approval to everyone. Per tenant this stores false at the workspace `*`
 entry (also for a tenant that stored nothing) and for each team that stored a value, drops the floor's self-approval
 part (its app-change part stays), and writes one `policy.reset` audit entry per team reset and one per tenant
-default, with actor `migration:<revision>`. A second run finds every value false and writes nothing. The downgrade
-puts back each value from its audit entries.
+default, with actor `migration:<revision>`. A second run finds every value false and writes nothing. The upgrade
+is set-based SQL per dialect, so it renders as offline SQL for a DBA; an audit entry's id is made by the database
+from the revision, tenant, key and time of the run. The downgrade puts back each value from its audit entries,
+online only.
 
 Revision ID: 20261220_1300_self_approve_reset
 Revises: 20261220_1200_self_approval_cell
@@ -17,12 +19,12 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
-from typing import Any, cast
+from typing import Any
 
 import sqlalchemy as sa
 from alembic import op
 
-from ops_service_kit.ids import new_id, now_iso
+from ops_service_kit.ids import now_iso
 from ops_store.schema import TENANT_SCOPED, backfill_ddl
 
 revision = "20261220_1300_self_approve_reset"
@@ -62,31 +64,6 @@ def _json(raw: Any) -> Any:
     return json.loads(raw) if isinstance(raw, str) else raw
 
 
-def _entry(
-    tenant: str,
-    team: str | None,
-    target: str,
-    *,
-    before: Any,
-    after: Any,
-    at: str,
-    teams: frozenset[str] | set[str] = frozenset(),
-) -> dict[str, Any]:
-    # A stored value may name a team since deleted; the entry then names it in its detail only.
-    return {
-        "id": new_id("aud"),
-        "tenant_id": tenant,
-        "team_id": team if team in teams else None,
-        "actor": ACTOR,
-        "action": "policy.reset",
-        "target_kind": "policy",
-        "target_id": target,
-        "request_id": ACTOR[:64],
-        "at": at,
-        "detail": {"key": target, "team": team, "before": before, "after": after},
-    }
-
-
 def _policed(names: tuple[str, ...]) -> list[sa.Table]:
     md = sa.MetaData()
     key = {"tenants": sa.Column("id", sa.String(64), primary_key=True)}
@@ -105,59 +82,133 @@ def _every_tenant(c: sa.Connection, work: Callable[[sa.Connection], None]) -> No
         c.execute(sa.text(statement))
 
 
+def audit_id(dialect: str, at: str, *parts: str) -> str:
+    """An audit id the database makes from `parts` (SQL expressions): `aud_` and 24 hex characters of their MD5.
+    With the revision and the run's time, since a downgrade keeps the audit entries and a later upgrade writes
+    new ones."""
+    joined = ", ':', ".join([f"'{revision}'", *parts, f"'{at}'"])
+    if dialect == "mssql":
+        return f"CONCAT('aud_', LOWER(SUBSTRING(CONVERT(VARCHAR(64), HASHBYTES('MD5', CONCAT({joined})), 2), 1, 24)))"
+    return f"CONCAT('aud_', SUBSTRING(md5(CONCAT({joined})) FROM 1 FOR 24))"
+
+
+AUDIT = (
+    "INSERT INTO audit_entries (id, tenant_id, team_id, actor, action, target_kind, target_id, request_id, at, detail)"
+)
+
+
+def _postgres(at: str) -> list[str]:
+    # A stored value as an object of team parts: an object as it is, a plain true or false (stored before the key was
+    # per team) as the workspace's own `*` part, anything else as no parts.
+    parts = (
+        "(CASE json_typeof(p.value) WHEN 'object' THEN p.value::jsonb"
+        " WHEN 'boolean' THEN jsonb_build_object('*', p.value::jsonb) ELSE '{}'::jsonb END)"
+    )
+    unchanged = (
+        "(json_typeof(p.value) = 'object' AND jsonb_exists(p.value::jsonb, '*') AND NOT EXISTS"
+        " (SELECT 1 FROM jsonb_each(p.value::jsonb) e WHERE e.value <> 'false'::jsonb))"
+    )
+    fixed = f"'{ACTOR}', 'policy.reset', 'policy'"
+    return [
+        f"{AUDIT} SELECT {audit_id('postgresql', at, 'p.tenant_id', 'e.key')}, p.tenant_id,"
+        " CASE WHEN e.key <> '*' AND EXISTS (SELECT 1 FROM teams t WHERE t.id = e.key) THEN e.key END,"
+        f" {fixed}, '{KEY}', '{ACTOR[:64]}', '{at}',"
+        f" json_build_object('key', '{KEY}', 'team', CASE WHEN e.key = '*' THEN NULL ELSE e.key END,"
+        " 'before', e.value, 'after', false)"
+        f" FROM policies p CROSS JOIN LATERAL jsonb_each({parts}) e"
+        f" WHERE p.key = '{KEY}' AND e.value <> 'false'::jsonb",
+        f"{AUDIT} SELECT {audit_id('postgresql', at, 't.id', "'*'")}, t.id, NULL,"
+        f" {fixed}, '{KEY}', '{ACTOR[:64]}', '{at}',"
+        f' CAST(\'{{"key": "{KEY}", "team": null, "before": null, "after": false}}\' AS JSON)'
+        f" FROM tenants t WHERE NOT EXISTS (SELECT 1 FROM policies p WHERE p.tenant_id = t.id AND p.key = '{KEY}'"
+        f" AND jsonb_exists({parts}, '*'))",
+        f"{AUDIT} SELECT {audit_id('postgresql', at, 'p.tenant_id', f"'{FLOOR}'")}, p.tenant_id,"
+        f" NULL, {fixed}, '{FLOOR}', '{ACTOR[:64]}', '{at}',"
+        f" json_build_object('key', '{FLOOR}', 'team', NULL, 'before', p.value, 'after', p.value::jsonb - '{KEY}')"
+        f" FROM policies p WHERE p.key = '{FLOOR}' AND json_typeof(p.value) = 'object'"
+        f" AND jsonb_exists(p.value::jsonb, '{KEY}')",
+        f"UPDATE policies p SET value = CAST(COALESCE((SELECT jsonb_object_agg(e.key, false) FROM jsonb_each({parts})"
+        f" e), '{{}}'::jsonb) || '{{\"*\": false}}'::jsonb AS JSON), updated_by = '{ACTOR}', updated_at = '{at}'"
+        f" WHERE p.key = '{KEY}' AND NOT {unchanged}",
+        f"INSERT INTO policies (tenant_id, key, value, updated_by, updated_at) SELECT t.id, '{KEY}',"
+        f" CAST('{{\"*\": false}}' AS JSON), '{ACTOR}', '{at}' FROM tenants t"
+        f" WHERE NOT EXISTS (SELECT 1 FROM policies p WHERE p.tenant_id = t.id AND p.key = '{KEY}')",
+        f"UPDATE policies p SET value = CAST(p.value::jsonb - '{KEY}' AS JSON), updated_by = '{ACTOR}',"
+        f" updated_at = '{at}' WHERE p.key = '{FLOOR}' AND json_typeof(p.value) = 'object'"
+        f" AND jsonb_exists(p.value::jsonb, '{KEY}')",
+    ]
+
+
+def _mssql(at: str) -> list[str]:
+    # The same parts as on PostgreSQL; OPENJSON reads an object's members, type 3 a boolean, 5 an object.
+    is_object = "(ISJSON(p.value) = 1 AND LEFT(LTRIM(p.value), 1) = '{')"
+    parts = (
+        f"(CASE WHEN {is_object} THEN p.value"
+        " WHEN LTRIM(RTRIM(p.value)) IN ('true', 'false') THEN CONCAT('{\"*\": ', LTRIM(RTRIM(p.value)), '}')"
+        " ELSE '{}' END)"
+    )
+    is_false = "(e.[type] = 3 AND e.[value] = 'false')"
+    as_json = (
+        "(CASE e.[type] WHEN 0 THEN 'null'"
+        " WHEN 1 THEN CONCAT('\"', STRING_ESCAPE(e.[value], 'json'), '\"') ELSE e.[value] END)"
+    )
+    name = "CONCAT('\"', STRING_ESCAPE(e.[key], 'json'), '\"')"
+    unchanged = (
+        f"({is_object} AND EXISTS (SELECT 1 FROM OPENJSON(p.value) s WHERE s.[key] = '*')"
+        " AND NOT EXISTS (SELECT 1 FROM OPENJSON(p.value) e WHERE NOT (e.[type] = 3 AND e.[value] = 'false')))"
+    )
+    has_key = f"EXISTS (SELECT 1 FROM OPENJSON(p.value) k WHERE k.[key] = '{KEY}')"
+    fixed = f"'{ACTOR}', 'policy.reset', 'policy'"
+    return [
+        f"{AUDIT} SELECT {audit_id('mssql', at, 'p.tenant_id', 'e.[key]')}, p.tenant_id,"
+        " CASE WHEN e.[key] <> '*' AND EXISTS (SELECT 1 FROM teams t WHERE t.id = e.[key]) THEN e.[key] END,"
+        f" {fixed}, '{KEY}', '{ACTOR[:64]}', '{at}',"
+        f" CONCAT('{{\"key\": \"{KEY}\", \"team\": ', CASE WHEN e.[key] = '*' THEN 'null' ELSE {name} END,"
+        f" ', \"before\": ', {as_json}, ', \"after\": false}}')"
+        f" FROM policies p CROSS APPLY OPENJSON({parts}) e WHERE p.[key] = '{KEY}' AND NOT {is_false}",
+        f"{AUDIT} SELECT {audit_id('mssql', at, 't.id', "'*'")}, t.id, NULL,"
+        f" {fixed}, '{KEY}', '{ACTOR[:64]}', '{at}',"
+        f' \'{{"key": "{KEY}", "team": null, "before": null, "after": false}}\''
+        f" FROM tenants t WHERE NOT EXISTS (SELECT 1 FROM policies p CROSS APPLY OPENJSON({parts}) s"
+        f" WHERE p.tenant_id = t.id AND p.[key] = '{KEY}' AND s.[key] = '*')",
+        f"{AUDIT} SELECT {audit_id('mssql', at, 'p.tenant_id', f"'{FLOOR}'")}, p.tenant_id, NULL,"
+        f" {fixed}, '{FLOOR}', '{ACTOR[:64]}', '{at}',"
+        f' CONCAT(\'{{"key": "{FLOOR}", "team": null, "before": \', p.value, \', "after": \','
+        f" JSON_MODIFY(p.value, '$.{KEY}', NULL), '}}')"
+        f" FROM policies p WHERE p.[key] = '{FLOOR}' AND {is_object} AND {has_key}",
+        f"UPDATE p SET value = CONCAT('{{', CONCAT_WS(', ', (SELECT STRING_AGG(CONCAT({name}, ': false'), ', ')"
+        f" FROM OPENJSON({parts}) e WHERE e.[key] <> '*'), '\"*\": false'), '}}'), updated_by = '{ACTOR}',"
+        f" updated_at = '{at}' FROM policies p WHERE p.[key] = '{KEY}' AND NOT {unchanged}",
+        f"INSERT INTO policies (tenant_id, [key], value, updated_by, updated_at) SELECT t.id, '{KEY}',"
+        f" '{{\"*\": false}}', '{ACTOR}', '{at}' FROM tenants t"
+        f" WHERE NOT EXISTS (SELECT 1 FROM policies p WHERE p.tenant_id = t.id AND p.[key] = '{KEY}')",
+        f"UPDATE p SET value = JSON_MODIFY(p.value, '$.{KEY}', NULL), updated_by = '{ACTOR}', updated_at = '{at}'"
+        f" FROM policies p WHERE p.[key] = '{FLOOR}' AND {is_object} AND {has_key}",
+    ]
+
+
+def statements(dialect: str, at: str) -> list[str]:
+    """The upgrade's writes, in order: the audit entries (team parts reset, tenant defaults added, floors cut), then
+    the values stored false, the defaults added, and the floors' self-approval part dropped."""
+    return _mssql(at) if dialect == "mssql" else _postgres(at)
+
+
+def writes(dialect: str, at: str) -> list[str]:
+    """The writes run with each policed table's isolation set aside (`backfill_ddl`), since a deploy migrates with
+    no tenant context and SQL Server's security policies would show it no row."""
+    before, after = backfill_ddl(_policed(POLICED), dialect, chain="platform", kind="tenant")
+    return [*before, *statements(dialect, at), *after]
+
+
 def reset(c: sa.Connection) -> None:
-    _every_tenant(c, _reset)
-
-
-def _reset(c: sa.Connection) -> None:
-    at = now_iso()
-    stored = {
-        t: _json(v)
-        for t, v in c.execute(sa.select(policies.c.tenant_id, policies.c.value).where(policies.c.key == KEY)).all()
-    }
-    floors = {
-        t: _json(v)
-        for t, v in c.execute(sa.select(policies.c.tenant_id, policies.c.value).where(policies.c.key == FLOOR)).all()
-    }
-    teams = {t for (t,) in c.execute(sa.text("SELECT id FROM teams")).all()}
-    audit: list[dict[str, Any]] = []
-    for (tenant,) in c.execute(sa.text("SELECT id FROM tenants ORDER BY id")).all():
-        raw = stored.get(tenant)
-        # A plain true or false is a value stored before the key was per team: the workspace's own.
-        value: dict[str, Any] = (
-            dict(cast(dict[str, Any], raw)) if isinstance(raw, dict) else ({"*": raw} if isinstance(raw, bool) else {})
-        )
-        after = dict(value)
-        for team, part in value.items():
-            if part is not False:
-                after[team] = False
-                audit.append(
-                    _entry(tenant, None if team == "*" else team, KEY, before=part, after=False, at=at, teams=teams)
-                )
-        if "*" not in value:
-            after["*"] = False
-            audit.append(_entry(tenant, None, KEY, before=None, after=False, at=at))
-        if after != raw:
-            row = {"value": after, "updated_by": ACTOR, "updated_at": at}
-            if tenant in stored:
-                c.execute(policies.update().where(policies.c.tenant_id == tenant, policies.c.key == KEY).values(**row))
-            else:
-                c.execute(policies.insert().values(tenant_id=tenant, key=KEY, **row))
-        floor = floors.get(tenant)
-        if isinstance(floor, dict) and KEY in floor:
-            kept = {k: v for k, v in cast(dict[str, Any], floor).items() if k != KEY}
-            c.execute(
-                policies.update()
-                .where(policies.c.tenant_id == tenant, policies.c.key == FLOOR)
-                .values(value=kept, updated_by=ACTOR, updated_at=at)
-            )
-            audit.append(_entry(tenant, None, FLOOR, before=floor, after=kept, at=at))
-    if audit:
-        c.execute(audit_entries.insert(), audit)
+    """The upgrade's writes on `c`, for a second run."""
+    for statement in writes(c.dialect.name, now_iso()):
+        c.execute(sa.text(statement))
 
 
 def upgrade() -> None:
-    reset(op.get_bind())
+    for statement in writes(op.get_bind().dialect.name, now_iso()):
+        op.execute(statement)
 
 
 def downgrade() -> None:
