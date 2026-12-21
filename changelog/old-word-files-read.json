@@ -1,0 +1,1 @@
+{"date": "2026-12-21", "title": "Old Word files are read instead of refused", "description": "A Word file in the old .doc format is now read into your knowledge base, with no need to save it as .docx first.", "tag": "fix"}

@@ -50,8 +50,11 @@ DISCARD_S = 10.0
 # suffix names the bytes it must start with: anything else would be opened by LibreOffice as some other format (plain
 # text, at worst), so it is refused first. HTML has no fixed start and is checked for markup only.
 ZIP = b"PK\x03\x04"
+# Old binary Word files are OLE compound documents, which start with this signature.
+OLE = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 STARTS = {
     ".docx": ZIP, ".pptx": ZIP, ".xlsx": ZIP, ".odt": ZIP, ".rtf": b"{\\rtf", ".html": b"", ".htm": b"",
+    ".doc": OLE,
 }  # fmt: skip
 SUFFIXES = tuple(STARTS)
 # Hidden slides are exported too, so slide N of a deck is page N of the PDF (JSON filter options, LibreOffice 7.4+).

@@ -118,6 +118,18 @@ async def test_a_word_paragraph_lands_on_the_page_it_is_drawn_on(make: Make) -> 
     assert got["facts"]["paged"] is True and got["facts"]["pageCount"] == 2
 
 
+async def test_an_old_binary_word_file_is_read_from_its_drawing_instead_of_refused(make: Make) -> None:
+    """A .doc has no text reader here, so without the drawing it fails as an old format; drawn, its pages read."""
+    s = make(converter=Converter())
+    fid = await s.stored(
+        b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1 card decline", name="Card Decline.doc", mime="application/msword"
+    )
+    async with s.client as c:
+        got = await read_all(s, c, fid)
+    assert got["status"] == "done", got
+    assert [p["text"] for p in got["pages"]] == list(NOTE_PAGES), got["pages"]
+
+
 async def test_a_drawing_keeps_the_sensitivity_of_the_file_it_was_drawn_from(make: Make) -> None:
     s = make(converter=Converter())
     fid = await s.stored(note(), name="salaries.docx", mime=DOCX, sensitivity="restricted")
