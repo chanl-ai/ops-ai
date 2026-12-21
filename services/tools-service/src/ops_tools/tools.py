@@ -36,7 +36,9 @@ if TYPE_CHECKING:
 # The local executor refuses a write without a token. By the time a call reaches it the gateway has decided, so
 # this marker only says so; the token itself was checked by OPA.
 DECIDED = "gateway-allowed"
-# The waits before each retry of an AI Risk that did not answer (5xx or no answer). The retry is here, not the
+# The 4xx answers that say AI Risk did not look at the decision (timed out, busy), retried like a 5xx.
+RISK_RETRY_STATUSES = frozenset({408, 429})
+# The waits before each retry of an AI Risk that did not answer (5xx, 408, 429 or no answer). The retry is here, not the
 # workflow's: a step retry of a reviewed write would need a second approval token, and the decision route answers the
 # same decision on the same review id once. Three calls of at most 5 s and these waits fit the tool's 20 s limit.
 RISK_RETRY_WAITS_S = (0.5, 2.0)
@@ -230,7 +232,7 @@ class LocalToolRunner:
             try:
                 answer = await self.platform.post(path, body, tenant=caller.tenant_id, team=caller.team_id)
             except ServiceCallError as e:
-                if e.status < 500:
+                if e.status < 500 and e.status not in RISK_RETRY_STATUSES:
                     return ToolOutcome(False, {"error": str(e), "code": e.code, "status": e.status})
                 if wait is None:
                     return ToolOutcome(False, {"error": str(e), "code": NOT_RECORDED, "message": RETRY_NOTE})
