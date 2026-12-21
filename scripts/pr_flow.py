@@ -613,8 +613,9 @@ def verdict_problems(
     standard path; a line without `, level X` (written before the levels) is a standard verdict; a first line that
     starts `Code review at` but does not read that way (an unknown level, a result that is neither word) refuses; no
     verdict refuses. A delta verdict, `..., since <sha>: pass`, says the reviewer read only the commits added after
-    <sha>: it holds when `delta(sha, since)` finds them clear of strong paths and an earlier pass names <sha>, and then
-    stands at the level of the full review it builds on. Anyone without write access is not read."""
+    <sha>: it holds when `delta(sha, since)` finds them clear of strong paths and the newest earlier verdict that names
+    <sha> is a pass (a `changes` after the pass refuses), and then stands at the level of the full review it builds on.
+    Anyone without write access is not read."""
     need, because = level_needed(pr, strong)
     lines = [
         (e, text)
@@ -641,11 +642,15 @@ def verdict_problems(
         ok, why = delta(found.group(1).lower(), since) if delta else (False, "this check cannot read a delta verdict")
         if not ok:
             return "", why
+        # The newest verdict that names `since` is the one a delta builds on: a pass that a later `changes` on the same
+        # commit refused is not covered, and a delta of its own is followed down to the full review under it.
         for j in range(i - 1, -1, -1):
             earlier = VERDICT_LINE.match(lines[j][1])
-            if earlier and earlier.group(4).lower() == "pass" and writer(lines[j][0]["actor"]):
+            if earlier and writer(lines[j][0]["actor"]):
                 named = earlier.group(1).lower()
                 if named.startswith(since) or since.startswith(named):
+                    if earlier.group(4).lower() != "pass":
+                        return "", f"the newest verdict on {since} says {earlier.group(4).lower()}, not pass"
                     return basis(j)
         return "", f"it builds on {since}, which has no earlier pass"
 
