@@ -4,7 +4,8 @@
 //               [--out result.json] [--report <folder>]
 // It never starts a stack. Exits 0 when no story failed, 1 when one failed, 2 when it could not run at all.
 import { spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { writeFileSync, mkdirSync, rmSync } from 'node:fs';
+import { readFresh, exitCode } from './results.mjs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 
@@ -48,11 +49,13 @@ for (const layer of layers) {
   const raw = join(here, `test-results/raw-${layer}.json`);
   mkdirSync(join(here, 'test-results'), { recursive: true });
   const report = join(flag('report', join(here, 'report')), layer);
+  rmSync(raw, { force: true });
+  const startedAt = Date.now();
   spawnSync('pnpm', ['exec', 'playwright', 'test', `--project=${layer}`, '--grep', grep], {
     cwd: here, stdio: 'inherit', env: { ...env, PLAYWRIGHT_JSON_OUTPUT_NAME: raw, UC_REPORT: report },
   });
-  let json;
-  try { json = JSON.parse(readFileSync(raw, 'utf8')); } catch { stop(`no result for ${layer}`); }
+  const json = readFresh(raw, startedAt);
+  if (!json) stop(`no result from this run for ${layer}`);
   const walk = (suite, feature) => {
     for (const s of suite.suites ?? []) walk(s, feature ?? (suite.file ? s.title : undefined));
     for (const spec of suite.specs ?? []) {
@@ -79,4 +82,4 @@ for (const s of stories) {
 }
 const count = (st) => stories.filter((s) => s.status === st).length;
 console.log(`uc: ${count('works')} work, ${count('broken')} broken, ${count('not available')} not available, ${count('not run')} not run`);
-process.exit(stories.length === 0 ? 2 : count('broken') ? 1 : 0);
+process.exit(exitCode(stories));
