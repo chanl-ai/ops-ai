@@ -7,11 +7,16 @@ The files are checked in; this script records how they were made so they can be 
 
 from __future__ import annotations
 
+import io
+import re
+import zipfile
 from pathlib import Path
+from typing import Any
 
 from docx import Document
 from openpyxl import Workbook
 from PIL import Image, ImageDraw, ImageFont
+from pptx import Presentation
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4, LETTER
 from reportlab.lib.styles import getSampleStyleSheet
@@ -207,6 +212,77 @@ def help_html() -> None:
     (HERE / "help.html").write_text(HTML, encoding="utf-8")
 
 
+# Words a Word form keeps outside plain paragraphs: content controls (a block, an inline one, one in a table cell) and
+# a text box, which Word writes twice, once for old readers in mc:Fallback.
+_FORM = (
+    "<w:sdt><w:sdtPr/><w:sdtContent><w:p><w:r><w:t>Risk owner: Treasury operations</w:t></w:r></w:p>"
+    '</w:sdtContent></w:sdt><w:p><w:r><w:t xml:space="preserve">Approved by </w:t></w:r><w:sdt><w:sdtPr/>'
+    "<w:sdtContent><w:r><w:t>J. Okafor</w:t></w:r></w:sdtContent></w:sdt></w:p><w:tbl><w:tr><w:tc><w:p><w:r>"
+    "<w:t>Control</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Status</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc>"
+    "<w:p><w:r><w:t>Dual approval</w:t></w:r></w:p></w:tc><w:tc><w:sdt><w:sdtPr/><w:sdtContent><w:p><w:r>"
+    "<w:t>Effective</w:t></w:r></w:p></w:sdtContent></w:sdt></w:tc></w:tr></w:tbl>"
+    '<w:p><w:r><mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">'
+    '<mc:Choice Requires="wps"><w:drawing><wps:txbx xmlns:wps="http://schemas.microsoft.com/office/word/2010/'
+    'wordprocessingShape"><w:txbxContent><w:p><w:r><w:t>Residual risk rating: Medium</w:t></w:r></w:p>'
+    "</w:txbxContent></wps:txbx></w:drawing></mc:Choice><mc:Fallback><w:pict><v:textbox "
+    'xmlns:v="urn:schemas-microsoft-com:vml"><w:txbxContent><w:p><w:r><w:t>Residual risk rating: Medium</w:t>'
+    "</w:r></w:p></w:txbxContent></v:textbox></w:pict></mc:Fallback></mc:AlternateContent></w:r></w:p>"
+)
+_MACRO_TYPES = {
+    "wordprocessingml.document": b"application/vnd.ms-word.document.macroEnabled.main+xml",
+    "spreadsheetml.sheet": b"application/vnd.ms-excel.sheet.macroEnabled.main+xml",
+    "presentationml.presentation": b"application/vnd.ms-powerpoint.presentation.macroEnabled.main+xml",
+}
+
+
+def _repack(data: bytes, *, body: str | None = None, macro: str | None = None) -> bytes:
+    """An Office file with its Word body swapped for `body`, or its main part typed as the macro-enabled kind."""
+    src = zipfile.ZipFile(io.BytesIO(data))
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for item in src.infolist():
+            part = src.read(item.filename)
+            if body is not None and item.filename == "word/document.xml":
+                part = re.sub(rb"<w:body>.*<w:sectPr", f"<w:body>{body}<w:sectPr".encode(), part, flags=re.S)
+            if macro is not None and item.filename == "[Content_Types].xml":
+                plain = f"application/vnd.openxmlformats-officedocument.{macro}.main+xml".encode()
+                part = part.replace(plain, _MACRO_TYPES[macro])
+            z.writestr(item.filename, part)
+    return out.getvalue()
+
+
+def _saved(thing: Any) -> bytes:
+    buf = io.BytesIO()
+    thing.save(buf)
+    return buf.getvalue()
+
+
+def office_shapes() -> None:
+    """The shapes of real uploads that read as empty or unsupported: a Word form, and macro-enabled Word, Excel and
+    PowerPoint files (.docm, .xlsm, .pptm), which are the plain formats with one content type changed. No Python
+    library writes the old binary .doc, so risk_form_legacy.doc is the form saved by macOS:
+    textutil -convert doc -output risk_form_legacy.doc risk_form.docx"""
+    (HERE / "risk_form.docx").write_bytes(_repack(_saved(Document()), body=_FORM))
+    memo = "<w:p><w:r><w:t>Escrow review: every release over $50,000 needs a second approver.</w:t></w:r></w:p>"
+    (HERE / "escrow_memo.docm").write_bytes(_repack(_saved(Document()), body=memo, macro="wordprocessingml.document"))
+    wb = Workbook()
+    ws = wb.active
+    assert ws is not None
+    ws.title = "Rates"
+    ws.append(["Product", "Rate"])
+    ws.append(["Everyday chequing", "0.01%"])
+    ws.append(["High-interest savings", "3.10%"])
+    (HERE / "rates.xlsm").write_bytes(_repack(_saved(wb), macro="spreadsheetml.sheet"))
+    deck = Presentation()
+    slide = deck.slides.add_slide(deck.slide_layouts[1])
+    # python-pptx types placeholders as BaseShape, which has no text frame in its stubs.
+    title: Any = slide.shapes.title
+    body: Any = slide.placeholders[1]
+    title.text_frame.text = "Branch pilot"
+    body.text_frame.text = "Go-live in the second quarter"
+    (HERE / "pilot_deck.pptm").write_bytes(_repack(_saved(deck), macro="presentationml.presentation"))
+
+
 if __name__ == "__main__":
     policy_pdf()
     scanned_pdf()
@@ -217,3 +293,4 @@ if __name__ == "__main__":
     procedures_docx()
     fees_xlsx()
     help_html()
+    office_shapes()
