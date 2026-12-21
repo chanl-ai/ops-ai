@@ -42,7 +42,8 @@ SHARED_CONNECTION = "prov_install_default"
 SHARED_CONNECTION_NAME = "install-default"
 SHARED_SCRIPTED = "prov_install_scripted"
 # `builder` is the chat builder's drafter (agents-service OPS_AGENTS_BUILDER_ALIAS); without it drafting answers 503.
-SHARED_ALIASES = ("default", "assistant", "builder")
+# `extract` reads page pictures and forms for the knowledge steps; without it those calls answer 404.
+SHARED_ALIASES = ("default", "assistant", "builder", "extract")
 # Who start-up's audit entries name.
 STARTUP_ACTOR = "models-service start-up"
 # OpenAI's own endpoint, for OPENAI_API_TYPE=openai with no OPENAI_API_BASE.
