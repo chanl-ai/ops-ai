@@ -1511,6 +1511,39 @@ def test_a_delta_verdict_cannot_build_on_a_pass_that_a_later_changes_refused(
     assert "says changes" in reasons[0], reasons
 
 
+@pytest.mark.parametrize(
+    "line",
+    [
+        pytest.param("Code review at {sha}, level standard: change", id="a refusal typed without its s"),
+        pytest.param("Code review at {sha}, level standard: needs changes", id="a refusal in other words"),
+    ],
+)
+def test_a_delta_verdict_cannot_build_on_a_commit_whose_newest_verdict_is_unreadable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, line: str
+) -> None:
+    """The newest line on the commit is the reviewer's, and the gate cannot read it: a delta over it must not read past
+    it to the pass before (a newest unreadable line refuses on its own commit the same way)."""
+    pr = reviewed_pr(tmp_path)
+    head = save(pr.repo, "more", {"app.py": (pr.repo / "app.py").read_text().replace("line7 = 7", "line7 = 77")})
+    comments = [say(pr.reviewed, minute=5), worded(pr, line, minute=10), delta_of(head, pr.reviewed, minute=20)]
+    reasons = judge(monkeypatch, pr, head, develop_tip(pr), comments=comments, log=relabelled(pr, head))
+    assert len(reasons) == 1, reasons
+    assert "malformed" in reasons[0], reasons
+
+
+def test_a_path_that_ends_in_a_newline_after_a_generated_name_is_not_split_off(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Git names a path exactly, newline included, and `$` also matches before a final newline: the file
+    `services/x/openapi.json` plus a newline is not a generated file, and an edit to it after the review must reset."""
+    pr = reviewed_pr(tmp_path)
+    odd = "services/x/openapi.json\n"
+    pr = Pr(pr.repo, save(pr.repo, "odd", {odd: "a\n"}))
+    head = save(pr.repo, "edit", {odd: "evil\n"})
+    reasons = judge(monkeypatch, pr, head, develop_tip(pr), comments=[say(pr.reviewed)])
+    assert any("own diff changed" in r for r in reasons), reasons
+
+
 def test_a_develop_merge_and_a_regenerate_commit_together_keep_the_verdict(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
