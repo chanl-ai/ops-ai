@@ -20,7 +20,8 @@ NO_FILE = "This document has no file, so only what was indexed can be shown."
 NOT_READ_YET = "The file is still being read; its text appears here when the reading ends."
 NO_READING = "The file's reading could not be had just now; try again in a minute."
 
-# A paragraph ending without one of these runs on into the next page's first paragraph; a reading has no mark for it.
+# A paragraph ending without one of these runs on into the next page's first paragraph when that one starts in lower
+# case; a reading has no mark for it, and a page-final phone number, link or label ends without one too.
 _FINISHED = re.compile(r"[.!?:;][\"'\u201d\u2019)\]]*$")
 
 
@@ -164,6 +165,7 @@ def item_text(
                 and last.get("kind") == "paragraph"
                 and last.get("page") == number - 1
                 and not _FINISHED.search(str(last.get("text") or "").rstrip())
+                and text.lstrip()[:1].islower()
             ):
                 # One paragraph over a page break is one block with boxes on both pages, so selecting it selects all.
                 last["text"] = f"{str(last.get('text') or '').rstrip()} {text.lstrip()}"
