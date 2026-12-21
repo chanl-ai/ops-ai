@@ -104,17 +104,30 @@ class Decisions:
         held = await self.assessments.review(tenant, team, body.project_id, body.assessment_id, review_id)
         if held is None:
             return "not_needed"
-        decider = await self.checker.person(tenant, email=body.decider)
-        refusal = await self._refusal(tenant, team, body.decider, str(decider.id), held.get("requestedBy"))
+        # A decider removed or suspended since deciding is not found; refusing without asking again would leave the
+        # review waiting under an id no queue item can decide.
+        try:
+            decider_id: str | None = str((await self.checker.person(tenant, email=body.decider)).id)
+        except NotFound:
+            decider_id = None
+        if decider_id is None:
+            refusal: Forbidden | None = Forbidden(
+                "The person who decided is no longer an active member here, so the review is asked again.",
+                code="decider_unknown",
+            )
+        else:
+            refusal = await self._refusal(tenant, team, body.decider, decider_id, held.get("requestedBy"))
         if refusal is not None:
             await self.assessments.ask_again(
-                tenant, team, body.project_id, body.assessment_id, review_id, at=now_iso(), actor=str(decider.id),
-                request_id=request_id,
+                tenant, team, body.project_id, body.assessment_id, review_id, at=now_iso(),
+                actor=decider_id or "system", request_id=request_id,
             )  # fmt: skip
             raise refusal
+        if decider_id is None:  # unreachable: a missing decider always refuses above
+            raise AssertionError
         return await self.assessments.decide(
             tenant, team, body.project_id, body.assessment_id, review_id, decision=body.decision,
-            decider=str(decider.id), reason=body.reason, at=now_iso(), actor=str(decider.id), request_id=request_id,
+            decider=decider_id, reason=body.reason, at=now_iso(), actor=decider_id, request_id=request_id,
         )  # fmt: skip
 
     async def _refusal(self, tenant: str, team: str, email: str, decider: str, asker: str | None) -> Forbidden | None:
