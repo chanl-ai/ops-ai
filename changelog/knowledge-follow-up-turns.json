@@ -1,6 +1,0 @@
-{
-  "date": "2026-12-13",
-  "tag": "fix",
-  "title": "A follow-up message still finds the knowledge it needs",
-  "description": "When a person answers the agent's question, the knowledge search also reads their earlier message, so the reply still cites the guide."
-}

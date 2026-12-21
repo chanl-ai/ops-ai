@@ -1,6 +1,0 @@
-{
-  "date": "2026-12-14",
-  "title": "A stopped risk create leaves no knowledge base behind",
-  "description": "When a risk project or Policy library create is stopped part way, the knowledge base it made is removed, so its name stays free.",
-  "tag": "fix"
-}

@@ -1,6 +1,0 @@
-{
-  "date": "2026-12-14",
-  "title": "Open the project that already covers an agent",
-  "description": "When an agent or workflow already has a risk project, the New project dialog links to that project.",
-  "tag": "improved"
-}
