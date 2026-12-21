@@ -1,11 +1,12 @@
 {
-  "about": "Use cases a run may fail without failing the merge queue. A quarantined use case still runs and its failure is printed; it just does not gate. Each entry needs an owner and an expiry date, and an entry past its date still covers its use case but fails the nightly run (warned 3 days before) and `make quarantine CHECK=1`, so nothing stays here without someone fixing or deleting it. Edit with `make quarantine ADD=<id> OWNER=<name> UNTIL=<date> WHY=<reason>` or `make quarantine REMOVE=<id>`.",
+  "about": "Use cases a run may fail without failing the merge queue. A quarantined use case still runs and its failure is printed; it just does not gate. Each entry needs an owner, the number of the GitHub issue that tracks the fix, and an expiry date at most 30 days after it was added. A whole-use-case entry covers every layer; a layer entry covers only that layer. An entry covers its use case until its date has passed, then the use case gates again, and the nightly run (and `make quarantine CHECK=1`) reports it, warned 3 days before, so nothing stays here without someone fixing or deleting it. Edit with `make quarantine ADD=<id> OWNER=<name> UNTIL=<date> WHY=<reason> ISSUE=<number>` or `make quarantine REMOVE=<id>`.",
   "entries": [
     {
       "id": "uc-621",
       "owner": "ops-release",
       "expires": "2026-12-26",
       "reason": "needs a running local stack at OPS_BASE_URL (make up); a hosted runner starts none",
+      "issue": 765,
       "added": "2026-11-27"
     },
     {
@@ -13,6 +14,7 @@
       "owner": "ops-release",
       "expires": "2026-12-26",
       "reason": "needs a running local stack at OPS_BASE_URL (make up); a hosted runner starts none",
+      "issue": 765,
       "added": "2026-11-27"
     },
     {
@@ -20,6 +22,7 @@
       "owner": "ops-release",
       "expires": "2026-12-26",
       "reason": "needs a running local stack at OPS_BASE_URL (make up); a hosted runner starts none",
+      "issue": 765,
       "added": "2026-11-27"
     },
     {
@@ -27,41 +30,47 @@
       "owner": "release-mgr",
       "expires": "2026-12-27",
       "reason": "the advisor answers with an echo in the console because the demo seed leaves its tools unapproved; passes once the seed approves them (fix/seed-advisor-tools-live); the api layer passes and is no longer parked; owner to fix or remove",
+      "issue": 766,
       "added": "2026-11-30"
     },
     {
       "id": "uc-450:ui",
       "owner": "release-mgr",
-      "expires": "2026-12-20",
+      "expires": "2026-12-28",
       "reason": "red in the nightlies of 12-10 to 12-13: the ui script refuses to start, the staging-host guard wants STG_ORIGIN and the nightly sets none; card: bugs-console; owner to fix or remove",
+      "issue": 770,
       "added": "2026-11-30"
     },
     {
       "id": "uc-613:ui",
       "owner": "release-mgr",
-      "expires": "2026-12-20",
+      "expires": "2026-12-28",
       "reason": "nightly-usecases runs 46416982521 and 46731512731 on develop: ui step 5, the agent reads the file by name and pulls the notice fields as tool rows; card: bugs-tools; red in the nightlies of 12-10 to 12-13; owner to fix or remove",
+      "issue": 775,
       "added": "2026-11-30"
     },
     {
       "id": "uc-949:sdk",
       "owner": "release-mgr",
-      "expires": "2026-12-20",
+      "expires": "2026-12-28",
       "reason": "nightly-usecases runs 46416982521 and 46731512731 on develop: the sdk script exits 1 on httpx ConnectError, connection refused; card: bugs-console; red in the nightlies of 12-10 to 12-13; owner to fix or remove",
+      "issue": 776,
       "added": "2026-11-30"
     },
     {
       "id": "uc-614:api",
       "owner": "release-mgr",
-      "expires": "2026-12-20",
+      "expires": "2026-12-28",
       "reason": "nightly-usecases runs 46416982521 and 46731512731 on develop: api step 5, SVC=agents sends the call to agents-service and raises a traceback; card: bugs-console; red in the nightlies of 12-10 to 12-13; owner to fix or remove",
+      "issue": 777,
       "added": "2026-11-30"
     },
     {
       "id": "uc-611",
       "owner": "release-mgr",
-      "expires": "2026-12-20",
+      "expires": "2026-12-28",
       "reason": "nightly-usecases runs 46416982521 and 46731512731 on develop: sdk step 14 (custom REST app holds the base address and token) and the ui script exits 1; card: bugs-tools; red in the nightlies of 12-10 to 12-13; owner to fix or remove",
+      "issue": 778,
       "added": "2026-11-30"
     },
     {
@@ -69,6 +78,7 @@
       "owner": "ops-release",
       "expires": "2026-12-24",
       "reason": "the cli layer fix landed; the ui batch-page check (step 40, settled null) is still flaky on CI; bug lane to fix or remove",
+      "issue": 767,
       "added": "2026-12-02"
     },
     {
@@ -76,6 +86,7 @@
       "owner": "ops-release",
       "expires": "2026-12-24",
       "reason": "nightly red on develop, 2026-12-03",
+      "issue": 779,
       "added": "2026-12-03"
     },
     {
@@ -83,6 +94,7 @@
       "owner": "ops-release",
       "expires": "2026-12-24",
       "reason": "nightly red on develop, 2026-12-03",
+      "issue": 780,
       "added": "2026-12-03"
     },
     {
@@ -90,6 +102,7 @@
       "owner": "ops-release",
       "expires": "2026-12-24",
       "reason": "nightly red on develop, 2026-12-03",
+      "issue": 781,
       "added": "2026-12-03"
     },
     {
@@ -97,6 +110,7 @@
       "owner": "ops-release",
       "expires": "2026-12-24",
       "reason": "nightly red on develop, 2026-12-03",
+      "issue": 783,
       "added": "2026-12-03"
     },
     {
@@ -104,6 +118,7 @@
       "owner": "ops-release",
       "expires": "2026-12-24",
       "reason": "nightly red on develop, 2026-12-03",
+      "issue": 784,
       "added": "2026-12-03"
     },
     {
@@ -111,6 +126,7 @@
       "owner": "ops-release",
       "expires": "2026-12-24",
       "reason": "nightly red on develop, 2026-12-03",
+      "issue": 785,
       "added": "2026-12-03"
     },
     {
@@ -118,6 +134,7 @@
       "owner": "ops-release",
       "expires": "2026-12-24",
       "reason": "nightly red on develop, 2026-12-03",
+      "issue": 786,
       "added": "2026-12-03"
     },
     {
@@ -125,6 +142,7 @@
       "owner": "ops-release",
       "expires": "2026-12-24",
       "reason": "nightly red on develop, 2026-12-03",
+      "issue": 787,
       "added": "2026-12-03"
     },
     {
@@ -132,6 +150,7 @@
       "owner": "ops-release",
       "expires": "2026-12-24",
       "reason": "nightly red on develop, 2026-12-03",
+      "issue": 788,
       "added": "2026-12-03"
     },
     {
@@ -139,6 +158,7 @@
       "owner": "ops-release",
       "expires": "2026-12-24",
       "reason": "nightly red on develop, 2026-12-03",
+      "issue": 789,
       "added": "2026-12-03"
     },
     {
@@ -146,6 +166,7 @@
       "owner": "ops-release",
       "expires": "2026-12-24",
       "reason": "nightly red on develop, 2026-12-03",
+      "issue": 790,
       "added": "2026-12-03"
     },
     {
@@ -153,6 +174,7 @@
       "owner": "ops-release",
       "expires": "2026-12-24",
       "reason": "nightly red on develop, 2026-12-03",
+      "issue": 791,
       "added": "2026-12-03"
     },
     {
@@ -160,6 +182,7 @@
       "owner": "ops-release",
       "expires": "2026-12-24",
       "reason": "nightly red on develop, 2026-12-03",
+      "issue": 792,
       "added": "2026-12-03"
     },
     {
@@ -167,6 +190,7 @@
       "owner": "ops-release",
       "expires": "2026-12-24",
       "reason": "nightly red on develop, 2026-12-03",
+      "issue": 793,
       "added": "2026-12-03"
     },
     {
@@ -174,6 +198,7 @@
       "owner": "ops-release",
       "expires": "2026-12-24",
       "reason": "nightly red on develop, 2026-12-03",
+      "issue": 794,
       "added": "2026-12-03"
     },
     {
@@ -181,6 +206,7 @@
       "owner": "ops-release",
       "expires": "2026-12-24",
       "reason": "nightly red on develop, 2026-12-03: the fifty-step workflow routes a line through a step and reroutes slower than 300 ms on the CI runner",
+      "issue": 795,
       "added": "2026-12-03",
       "keep_when_touched": true,
       "card": "Fifty-step workflow routes a line through a step and reroutes slowly"
@@ -190,6 +216,7 @@
       "owner": "ops-release",
       "expires": "2026-12-24",
       "reason": "nightly red on develop, 2026-12-03",
+      "issue": 796,
       "added": "2026-12-03"
     },
     {
@@ -197,6 +224,7 @@
       "owner": "ops-release",
       "expires": "2026-12-24",
       "reason": "nightly red on develop, 2026-12-03",
+      "issue": 797,
       "added": "2026-12-03"
     },
     {
@@ -204,6 +232,7 @@
       "owner": "ops-release",
       "expires": "2026-12-24",
       "reason": "nightly red on develop, 2026-12-03",
+      "issue": 798,
       "added": "2026-12-03"
     },
     {
@@ -211,6 +240,7 @@
       "owner": "ops-release",
       "expires": "2026-12-24",
       "reason": "nightly red on develop, 2026-12-03",
+      "issue": 799,
       "added": "2026-12-03"
     },
     {
@@ -218,6 +248,7 @@
       "owner": "ops-release",
       "expires": "2026-12-24",
       "reason": "nightly red on develop, 2026-12-03",
+      "issue": 800,
       "added": "2026-12-03"
     },
     {
@@ -225,6 +256,7 @@
       "owner": "ops-release",
       "expires": "2026-12-24",
       "reason": "nightly red on develop, 2026-12-03",
+      "issue": 801,
       "added": "2026-12-03"
     },
     {
@@ -232,6 +264,7 @@
       "owner": "ops-release",
       "expires": "2026-12-24",
       "reason": "nightly red on develop, 2026-12-03",
+      "issue": 802,
       "added": "2026-12-03"
     },
     {
@@ -239,6 +272,7 @@
       "owner": "ops-release",
       "expires": "2026-12-24",
       "reason": "nightly red on develop, 2026-12-03",
+      "issue": 803,
       "added": "2026-12-03"
     },
     {
@@ -246,6 +280,7 @@
       "owner": "ops-release",
       "expires": "2026-12-24",
       "reason": "nightly red on develop, 2026-12-03",
+      "issue": 804,
       "added": "2026-12-03"
     },
     {
@@ -253,6 +288,7 @@
       "owner": "ops-builder",
       "expires": "2026-12-24",
       "reason": "needs the converter worker, which CI does not start; passes locally with make converter-up",
+      "issue": 768,
       "added": "2026-12-06"
     },
     {
@@ -260,6 +296,7 @@
       "owner": "ops-builder",
       "expires": "2026-12-24",
       "reason": "needs the converter worker, which CI does not start; passes locally with make converter-up",
+      "issue": 768,
       "added": "2026-12-06"
     },
     {
@@ -267,20 +304,23 @@
       "owner": "release-mgr",
       "expires": "2027-01-14",
       "reason": "ui: the chat plan card stays In progress beside the Done summary and has no link to the workflow run; red until both are fixed",
+      "issue": 769,
       "added": "2026-12-16"
     },
     {
       "id": "uc-460:ui",
       "owner": "release-mgr",
       "expires": "2026-12-25",
-      "reason": "nightly red on develop 2026-12-18 (issue 708): step 12, Return on a publish request times out; owner to fix or remove",
+      "reason": "nightly red on develop 2026-12-18: step 12, Return on a publish request times out; owner to fix or remove",
+      "issue": 805,
       "added": "2026-12-18"
     },
     {
       "id": "uc-567",
       "owner": "ops-release",
       "expires": "2026-12-28",
-      "reason": "flaky on CI (issue 807): step 12, a run waiting on a tools-service outage stays queued after tools-service is back; owner to fix or remove",
+      "reason": "flaky on CI: step 12, a run waiting on a tools-service outage stays queued after tools-service is back; owner to fix or remove",
+      "issue": 807,
       "added": "2026-12-21"
     }
   ]

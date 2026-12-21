@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { cliProgram, parsePage, pythonProgram, renamed, stepVerdicts, typescriptProgram } from './page.ts';
 import { parseRegistry } from './registry.ts';
+import { parseChecks, verdict } from './report.ts';
 import { resolveScript } from './resolve.ts';
 
 const fence = '```';
@@ -158,6 +159,30 @@ test('a skipped step prints SKIP and no PASS, in every tab', () => {
     const { out } = run([...argv]);
     assert.match(out, new RegExp(`^SKIP ${tab} step 1: Adds one \\(${P}:${line('### 1. Adds one')}\\)`, 'm'), tab);
     assert.doesNotMatch(out, new RegExp(`^PASS ${tab} step 1`, 'm'), tab);
+  }
+});
+
+// One step passes and the other two skip: a run that checked one step of three is not a pass, and its summary names each
+// skipped step with its reason.
+const MOSTLY_SKIPPED = PAGE.replace('total += 1\nassert total == 99', 'skip("needs a real model")')
+  .replace('total += 1;\nassert.equal(total, 99);', 'skip("needs a real model");')
+  .replace('TOTAL=$((TOTAL + 1))\ntest "$TOTAL" = 99', 'skip "needs a real model"')
+  .replace('print("PASS reached step 3")', 'skip("needs a deployed host")')
+  .replace("console.log('PASS reached step 3');", "skip('needs a deployed host');")
+  .replace('echo "PASS reached step 3"', 'skip "needs a deployed host"');
+const mostlySkipped = parsePage(MOSTLY_SKIPPED, P);
+test('a page with one passing and two skipped steps fails, and each skipped step is named with its reason', () => {
+  for (const [tab, argv] of [
+    ['Python', ['python3', program('program.py', pythonProgram(mostlySkipped, '/nowhere'))]],
+    ['TypeScript', [process.execPath, program('program.mts', typescriptProgram(mostlySkipped, '/nowhere/index.js'))]],
+    ['CLI', ['bash', program('program.sh', cliProgram(mostlySkipped))]],
+  ] as const) {
+    const { code, out } = run([...argv]);
+    const said = verdict(code, parseChecks(out));
+    assert.equal(said.pass, false, `${tab}: ${out}`);
+    assert.match(said.pass ? '' : said.reason, /2 steps? skipped/, tab);
+    assert.match(out, new RegExp(`^SKIP ${tab} step 2: Expects the wrong total \\(${P}:\\d+\\): needs a real model$`, 'm'), tab);
+    assert.match(out, new RegExp(`^SKIP ${tab} step 3: Never reached \\(${P}:\\d+\\): needs a deployed host$`, 'm'), tab);
   }
 });
 
