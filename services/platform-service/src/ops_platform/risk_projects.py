@@ -149,12 +149,7 @@ class ProjectCreate:
         self, actor: Actor, person: Person, calls_of: Callable[[], PersonCalls], body: RiskProjectIn
     ) -> tuple[int, RiskProject]:
         """The project and 201, or 200 with the project a repeat of the same create already saved."""
-        if not self.stored:
-            raise Conflict(
-                "Projects are not saved while AI Risk shows sample data. Ask whoever runs your install to switch it "
-                "to saved data.",
-                code="sample_source",
-            )
+        self.saved_data()
         # Built here, not by the route: an install on sample data has no kb or agents endpoint to build it from.
         calls = calls_of()
         project_id = body.id or new_id("rp")
@@ -164,7 +159,7 @@ class ProjectCreate:
             return held
         line, new_line = await self._check_body(actor, body)
         subject = (body.subject.kind, body.subject.id) if body.subject else None
-        await self._names_free(actor, person, calls, body.name, body.subject)
+        await self.names_free(actor, person, lambda: calls, body.name, body.subject)
         if new_line:
             # Added before anything is made, so a refusal (the team's limit, or the lines changing under it) leaves no
             # project behind it. A create that fails later keeps the line: it is one the team admin chose.
@@ -213,7 +208,7 @@ class ProjectCreate:
                 # Another team's project holds the id (the key is workspace-wide): the dialog makes a new one.
                 raise Conflict(ID_TAKEN, code="id_taken") from None
             # The project that won the race now holds the name or subject, so the check names which one.
-            await self._names_free(actor, person, calls, body.name, body.subject)
+            await self.names_free(actor, person, lambda: calls, body.name, body.subject)
             raise Conflict(
                 "Another risk project with this name was just saved in this team.",
                 code="name_taken",
@@ -273,13 +268,32 @@ class ProjectCreate:
             ) from None
         return asked, asked
 
-    async def _names_free(
-        self, actor: Actor, person: Person, calls: PersonCalls, name: str, subject: SubjectIn | None
+    def saved_data(self) -> None:
+        """Refuses while AI Risk shows sample data, where no project is saved."""
+        if not self.stored:
+            raise Conflict(
+                "Projects are not saved while AI Risk shows sample data. Ask whoever runs your install to switch it "
+                "to saved data.",
+                code="sample_source",
+            )
+
+    async def names_free(
+        self,
+        actor: Actor,
+        person: Person,
+        calls_of: Callable[[], PersonCalls],
+        name: str | None,
+        subject: SubjectIn | None,
+        *,
+        other_than: str | None = None,
     ) -> None:
-        """The name and subject are free in the team, and the subject is the team's; nothing is asked of kb-service."""
+        """The name and subject are free in the team, and the subject is the team's; nothing is asked of kb-service.
+        A None name or subject is not checked; `other_than` is a project that may hold them (the one being edited)."""
+        if name is None and subject is None:
+            return
         held = (subject.kind, subject.id) if subject else None
-        taken = await self.store.taken(actor.tenant_id, actor.team_id, name, held)
-        if taken.name is not None:
+        taken = await self.store.taken(actor.tenant_id, actor.team_id, name or "", held, other_than=other_than)
+        if name is not None and taken.name is not None:
             raise Conflict(
                 f"This team already has a risk project named {taken.name}.",
                 code="name_taken",
@@ -287,7 +301,7 @@ class ProjectCreate:
             )
         if subject is None:
             return
-        found = await self._subject_in_team(person, calls, subject)
+        found = await self._subject_in_team(person, calls_of(), subject)
         if taken.subject is not None:
             raise Conflict(
                 f"{found.get('name') or subject.id} already has a risk project, {taken.subject}. Open that project "
@@ -431,19 +445,11 @@ class ProjectEdit:
     creating: ProjectCreate
 
     async def read(self, actor: Actor, project_id: str) -> RiskProject:
-        self._saved_data()
+        self.creating.saved_data()
         held = await self.creating.store.one(actor.tenant_id, actor.team_id, project_id)
         if held is None:
             raise NotFound("Risk project not found.")
         return project_out(held)
-
-    def _saved_data(self) -> None:
-        if not self.creating.stored:
-            raise Conflict(
-                "Projects are not saved while AI Risk shows sample data. Ask whoever runs your install to switch it "
-                "to saved data.",
-                code="sample_source",
-            )
 
     async def edit(
         self,
@@ -454,7 +460,7 @@ class ProjectEdit:
         body: RiskProjectEditIn,
     ) -> RiskProject:
         c = self.creating
-        self._saved_data()
+        self.creating.saved_data()
         held = await c.store.one(actor.tenant_id, actor.team_id, project_id)
         if held is None:
             raise NotFound("Risk project not found.")
@@ -497,7 +503,15 @@ class ProjectEdit:
         line, new_line = await c._check_body(actor, probe)  # pyright: ignore[reportPrivateUsage]
         if "business_line" in changed:
             asked["business_line"] = line
-        await self._free(actor, person, calls_of, project_id, probe=probe, changed=changed)
+        new_subject = probe.subject if "subject" in changed else None
+        await c.names_free(
+            actor,
+            person,
+            calls_of,
+            probe.name if "name" in changed else None,
+            new_subject,
+            other_than=project_id,
+        )
         if new_line:
             await c.lines.add(actor, new_line)
         columns: dict[str, ColumnValue] = {}
@@ -536,36 +550,3 @@ class ProjectEdit:
         if saved is None:
             raise NotFound("Risk project not found.")
         return project_out(saved)
-
-    async def _free(
-        self,
-        actor: Actor,
-        person: Person,
-        calls_of: Callable[[], PersonCalls],
-        project_id: str,
-        *,
-        probe: RiskProjectIn,
-        changed: set[str],
-    ) -> None:
-        """A new name or subject is free in the team (the project itself aside), and a new subject is the team's."""
-        new_subject = probe.subject if "subject" in changed else None
-        if "name" not in changed and new_subject is None:
-            return
-        held = (new_subject.kind, new_subject.id) if new_subject else None
-        taken = await self.creating.store.taken(actor.tenant_id, actor.team_id, probe.name, held, other_than=project_id)
-        if "name" in changed and taken.name is not None:
-            raise Conflict(
-                f"This team already has a risk project named {taken.name}.",
-                code="name_taken",
-                details={"field": "name"},
-            )
-        if new_subject is None:
-            return
-        found = await self.creating._subject_in_team(person, calls_of(), new_subject)  # pyright: ignore[reportPrivateUsage]
-        if taken.subject is not None:
-            raise Conflict(
-                f"{found.get('name') or new_subject.id} already has a risk project, {taken.subject}. Open that project "
-                "instead.",
-                code="subject_taken",
-                details={"field": "subject", "projectId": taken.subject_project},
-            )

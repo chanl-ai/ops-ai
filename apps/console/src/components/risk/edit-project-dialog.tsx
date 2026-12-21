@@ -10,38 +10,20 @@ import { z } from 'zod';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { DialogShell } from '@/components/shared/dialog-shell';
 import { FormField } from '@/components/shared/form-field';
 import { LoadingButton } from '@/components/shared/loading-button';
 import { SearchSelect } from '@/components/shared/search-select';
+import { QueryError } from '@/components/shared/query-states';
 import { ChoiceCards } from '@/components/shared/setting/choice-cards';
 import { useCan } from '@/hooks/me-queries';
 import { fixedOptions, riskOwnerOptions, riskSubjectOptions } from '@/hooks/options-queries';
 import { type RiskProject, type RiskProjectEdit, useEditRiskProject, useRiskBusinessLines, useRiskProject } from '@/hooks/risk-queries';
-import { type CreateRefusal, newProjectBody, placeRefusal } from '@/lib/risk-new-project';
+import { type CreateRefusal, KIND_CHOICES, needsSubject, newProjectBody, placeRefusal, projectFields } from '@/lib/risk-new-project';
 
-const KINDS = ['outside_system', 'vendor_feature', 'model', 'built_here', 'other'] as const;
-const KIND_CHOICES = [
-  { value: 'outside_system', title: 'Outside system', description: 'A system your company runs outside Ops AI' },
-  { value: 'vendor_feature', title: 'Vendor feature', description: 'An AI feature inside a vendor’s product' },
-  { value: 'model', title: 'Model', description: 'A model your company trains or buys' },
-  { value: 'built_here', title: 'Agent or workflow built here', description: 'Pick it below; the project follows its changes' },
-  { value: 'other', title: 'Something else', description: 'Any other change the second line reviews' },
-];
-
-const schema = z
-  .object({
-    name: z.string().trim().min(1, 'Name the project.').max(120, 'Keep the name to 120 characters or fewer.'),
-    kind: z.enum(KINDS),
-    subject: z.object({ id: z.string(), label: z.string() }).nullable(),
-    businessLine: z.string(),
-    usesAi: z.boolean(),
-    owner: z.object({ id: z.string(), label: z.string() }).nullable(),
-  })
-  .superRefine((v, ctx) => {
-    if (v.kind === 'built_here' && !v.subject) ctx.addIssue({ code: 'custom', path: ['subject'], message: 'Pick the agent or workflow this project stands for.' });
-  });
+const schema = z.object(projectFields).superRefine(needsSubject);
 type Values = z.input<typeof schema>;
 
 /** The form's values for a saved project; the owner and subject carry the names the hub already shows. */
@@ -158,99 +140,106 @@ export function EditProjectDialog({
       }
     >
       <div className="flex flex-col gap-4" data-testid="risk-edit-project">
-        {saved.isError && (
-          <Alert variant="destructive" data-testid="risk-edit-project-load-error">
-            <CircleX className="size-4" aria-hidden />
-            <AlertDescription>The project could not be loaded. Close this and try again.</AlertDescription>
-          </Alert>
-        )}
-        {rootError && (
-          <div ref={rootRef}>
-            <Alert variant="destructive" data-testid="risk-edit-project-error">
-              <CircleX className="size-4" aria-hidden />
-              <AlertDescription>{rootError}</AlertDescription>
-            </Alert>
+        {saved.isError ? (
+          <QueryError what="this project" onRetry={() => void saved.refetch()} retrying={saved.isFetching} error={saved.error} testId="risk-edit-project-load-error" />
+        ) : !project ? (
+          <div className="flex flex-col gap-4" data-testid="risk-edit-project-loading" aria-busy="true">
+            <Skeleton className="h-9 w-full" />
+            <Skeleton className="h-32 w-full" />
+            <Skeleton className="h-9 w-full" />
+            <Skeleton className="h-9 w-full" />
           </div>
-        )}
-        <FormField id="risk-edit-name" label="Name" error={formState.errors.name?.message}>
-          <Input id="risk-edit-name" {...register('name')} disabled={!project} aria-invalid={!!formState.errors.name} />
-        </FormField>
-        <FormField id="risk-edit-kind" label="Kind" error={formState.errors.kind?.message}>
-          <Controller control={control} name="kind" render={({ field }) => <ChoiceCards name="risk-edit-kind" label="Kind" value={field.value ?? ''} onChange={field.onChange} choices={KIND_CHOICES} />} />
-        </FormField>
-        {kind === 'built_here' && (
-          <FormField id="risk-edit-subject" label="Agent or workflow" hint="The project keeps a link, not a copy." error={formState.errors.subject?.message}>
-            <Controller
-              control={control}
-              name="subject"
-              render={({ field }) => (
-                <SearchSelect
-                  id="risk-edit-subject"
-                  source={riskSubjectOptions}
-                  value={field.value ?? null}
-                  onChange={(id, o) => field.onChange(o ? { id, label: o.label } : null)}
-                  placeholder="Search agents and workflows"
-                  searchPlaceholder="Search agents and workflows"
-                  emptyText="No agents or workflows match. Only this team’s are listed."
-                  testId="risk-edit-subject"
-                  error={formState.errors.subject?.message}
+        ) : (
+          <>
+            {rootError && (
+              <div ref={rootRef}>
+                <Alert variant="destructive" data-testid="risk-edit-project-error">
+                  <CircleX className="size-4" aria-hidden />
+                  <AlertDescription>{rootError}</AlertDescription>
+                </Alert>
+              </div>
+            )}
+            <FormField id="risk-edit-name" label="Name" error={formState.errors.name?.message}>
+              <Input id="risk-edit-name" {...register('name')} disabled={!project} aria-invalid={!!formState.errors.name} />
+            </FormField>
+            <FormField id="risk-edit-kind" label="Kind" error={formState.errors.kind?.message}>
+              <Controller control={control} name="kind" render={({ field }) => <ChoiceCards name="risk-edit-kind" label="Kind" value={field.value ?? ''} onChange={field.onChange} choices={KIND_CHOICES} />} />
+            </FormField>
+            {kind === 'built_here' && (
+              <FormField id="risk-edit-subject" label="Agent or workflow" hint="The project keeps a link, not a copy." error={formState.errors.subject?.message}>
+                <Controller
+                  control={control}
+                  name="subject"
+                  render={({ field }) => (
+                    <SearchSelect
+                      id="risk-edit-subject"
+                      source={riskSubjectOptions}
+                      value={field.value ?? null}
+                      onChange={(id, o) => field.onChange(o ? { id, label: o.label } : null)}
+                      placeholder="Search agents and workflows"
+                      searchPlaceholder="Search agents and workflows"
+                      emptyText="No agents or workflows match. Only this team’s are listed."
+                      testId="risk-edit-subject"
+                      error={formState.errors.subject?.message}
+                    />
+                  )}
                 />
-              )}
-            />
-          </FormField>
+              </FormField>
+            )}
+            <FormField
+              id="risk-edit-line"
+              label="Business line"
+              optional
+              error={formState.errors.businessLine?.message}
+              hint={isNewLine ? 'Added to this team’s business lines when you save.' : canSettings ? 'Type a name that is not listed to add it.' : undefined}
+            >
+              <Controller
+                control={control}
+                name="businessLine"
+                render={({ field }) => (
+                  <SearchSelect
+                    id="risk-edit-line"
+                    source={fixedOptions(`risk-business-lines:${lines.join('|')}`, lines.map((l) => ({ id: l, label: l })))}
+                    value={field.value ? { id: field.value, label: field.value } : null}
+                    onChange={(id) => field.onChange(id)}
+                    placeholder="Choose a business line"
+                    searchPlaceholder={canSettings ? 'Search or type a new business line' : 'Search business lines'}
+                    emptyText="No business line matches."
+                    noneLabel="No business line"
+                    testId="risk-edit-line"
+                    add={canSettings ? { label: (n) => `Add “${n}” as a business line`, noMatch: (n) => `No business line matches “${n}”.`, note: 'It is added when you save.', onAdd: (n) => field.onChange(n) } : undefined}
+                  />
+                )}
+              />
+            </FormField>
+            <FormField id="risk-edit-owner" label="Owner" hint="The person answerable for this project. Naming them gives them no access to it." error={formState.errors.owner?.message}>
+              <Controller
+                control={control}
+                name="owner"
+                render={({ field }) => (
+                  <SearchSelect
+                    id="risk-edit-owner"
+                    source={riskOwnerOptions}
+                    value={field.value ?? null}
+                    // An owner cannot be cleared; choosing none keeps the one saved.
+                    onChange={(id, o) => o && field.onChange({ id, label: o.label })}
+                    placeholder="Search people by name or email"
+                    searchPlaceholder="Search people by name or email"
+                    emptyText="No one in this team matches."
+                    testId="risk-edit-owner"
+                    error={formState.errors.owner?.message}
+                  />
+                )}
+              />
+            </FormField>
+            <div className="flex items-center gap-2">
+              <Switch id="risk-edit-uses-ai" checked={watch('usesAi') ?? true} onCheckedChange={(on) => setValue('usesAi', on, { shouldDirty: true })} disabled={!project} />
+              <label htmlFor="risk-edit-uses-ai" className="text-sm font-medium">
+                Uses AI
+              </label>
+            </div>
+          </>
         )}
-        <FormField
-          id="risk-edit-line"
-          label="Business line"
-          optional
-          error={formState.errors.businessLine?.message}
-          hint={isNewLine ? 'Added to this team’s business lines when you save.' : canSettings ? 'Type a name that is not listed to add it.' : undefined}
-        >
-          <Controller
-            control={control}
-            name="businessLine"
-            render={({ field }) => (
-              <SearchSelect
-                id="risk-edit-line"
-                source={fixedOptions(`risk-business-lines:${lines.join('|')}`, lines.map((l) => ({ id: l, label: l })))}
-                value={field.value ? { id: field.value, label: field.value } : null}
-                onChange={(id) => field.onChange(id)}
-                placeholder="Choose a business line"
-                searchPlaceholder={canSettings ? 'Search or type a new business line' : 'Search business lines'}
-                emptyText="No business line matches."
-                noneLabel="No business line"
-                testId="risk-edit-line"
-                add={canSettings ? { label: (n) => `Add “${n}” as a business line`, noMatch: (n) => `No business line matches “${n}”.`, note: 'It is added when you save.', onAdd: (n) => field.onChange(n) } : undefined}
-              />
-            )}
-          />
-        </FormField>
-        <FormField id="risk-edit-owner" label="Owner" hint="The person answerable for this project. Naming them gives them no access to it." error={formState.errors.owner?.message}>
-          <Controller
-            control={control}
-            name="owner"
-            render={({ field }) => (
-              <SearchSelect
-                id="risk-edit-owner"
-                source={riskOwnerOptions}
-                value={field.value ?? null}
-                // An owner cannot be cleared; choosing none keeps the one saved.
-                onChange={(id, o) => o && field.onChange({ id, label: o.label })}
-                placeholder="Search people by name or email"
-                searchPlaceholder="Search people by name or email"
-                emptyText="No one in this team matches."
-                testId="risk-edit-owner"
-                error={formState.errors.owner?.message}
-              />
-            )}
-          />
-        </FormField>
-        <div className="flex items-center gap-2">
-          <Switch id="risk-edit-uses-ai" checked={watch('usesAi') ?? true} onCheckedChange={(on) => setValue('usesAi', on, { shouldDirty: true })} disabled={!project} />
-          <label htmlFor="risk-edit-uses-ai" className="text-sm font-medium">
-            Uses AI
-          </label>
-        </div>
       </div>
     </DialogShell>
   );
