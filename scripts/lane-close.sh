@@ -46,8 +46,16 @@ fi
 # The full check (held files and container mounts too) runs before anything stops. Only while the branch's own preview
 # runs is it the --quick one: that preview's processes and containers hold the tree until it stops, and the --close
 # after the stop runs the full check again.
+# Only "no preview for" means none runs; any other failed --dry-run is a stop preview.py refuses (another checkout's
+# stack on the offset, docker not answering), and closing past it would leave that preview on a removed tree.
 previewed=
-if [ -n "${LANE_PREVIEW:-}" ] && $LANE_PREVIEW stop --branch "$branch" --dry-run >/dev/null 2>&1; then previewed=1; fi
+if [ -n "${LANE_PREVIEW:-}" ]; then
+  if dry=$($LANE_PREVIEW stop --branch "$branch" --dry-run 2>&1); then
+    previewed=1
+  else
+    case "$dry" in *"no preview for"*) ;; *) refuse "the preview of $branch cannot be stopped: $dry" ;; esac
+  fi
+fi
 out=$(bash "$check" --check "$real" ${previewed:+--quick}) || refuse "$(printf '%s' "$out" | sed 's/^refuse: //')"
 
 if [ -n "$previewed" ]; then
