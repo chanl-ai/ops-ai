@@ -40,6 +40,11 @@ DECIDED = "gateway-allowed"
 # workflow's: a step retry of a reviewed write would need a second approval token, and the decision route answers the
 # same decision on the same review id once. Three calls of at most 5 s and these waits fit the tool's 20 s limit.
 RISK_RETRY_WAITS_S = (0.5, 2.0)
+# The code of an AI Risk decision AI Risk never answered on any try: not recorded, so it may be applied again. The
+# risk_review workflow opens the review again on it.
+NOT_RECORDED = "not_recorded"
+# What the reopened review tells the reviewer.
+RETRY_NOTE = "Couldn't record the decision in AI Risk because it did not answer. Decide again to try once more."
 
 
 @dataclass(frozen=True)
@@ -201,7 +206,7 @@ class LocalToolRunner:
     async def _apply_risk_review(self, arguments: Mapping[str, JsonValue], caller: ToolCaller) -> ToolOutcome:
         """An AI Risk review's decision, handed to platform-service's decision route in the call's team. Who decided
         is the person the verified approval token names. AI Risk's refusal is the answer, sent once; an AI Risk that
-        did not answer is called again after each of RISK_RETRY_WAITS_S, then the call fails with `unavailable`."""
+        did not answer is called again after each of RISK_RETRY_WAITS_S, then the call fails with NOT_RECORDED."""
         if self.platform is None:
             return ToolOutcome(False, {"error": "This tools-service hands no AI Risk decisions back: platform-service "
             "is not set."})  # fmt: skip
@@ -225,11 +230,13 @@ class LocalToolRunner:
             try:
                 answer = await self.platform.post(path, body, tenant=caller.tenant_id, team=caller.team_id)
             except ServiceCallError as e:
-                if e.status < 500 or wait is None:
+                if e.status < 500:
                     return ToolOutcome(False, {"error": str(e), "code": e.code, "status": e.status})
+                if wait is None:
+                    return ToolOutcome(False, {"error": str(e), "code": NOT_RECORDED, "message": RETRY_NOTE})
             except ServiceUnreachable as e:
                 if wait is None:
-                    return ToolOutcome(False, {"error": str(e), "code": "unavailable"})
+                    return ToolOutcome(False, {"error": str(e), "code": NOT_RECORDED, "message": RETRY_NOTE})
             else:
                 return ToolOutcome(True, cast(Json, answer))
             await asyncio.sleep(wait)

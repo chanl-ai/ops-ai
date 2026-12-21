@@ -262,12 +262,14 @@
       "required": ["title", "facts"],
       "properties": {
         "title": {"type": "string", "fallback": "{typeName}"},
+        "why": {"type": "string"},
         "facts": {"type": "array"},
         "history": {"type": "array"}
       }
     },
     "regions": [
       {"region": "header", "bind": {"title": "{title}"}},
+      {"region": "why_source", "bind": {"why": "{why}"}},
       {"region": "facts", "bind": {"facts": "{facts}"}},
       {"region": "history", "bind": {"events": "{history}"}, "collapsed": true}
     ],

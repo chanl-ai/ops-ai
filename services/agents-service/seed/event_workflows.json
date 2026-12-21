@@ -281,6 +281,7 @@
           },
           "params": {
             "title": "$.input.title",
+            "why": "$.nodes.approve.out.error.message ?? $.nodes.reject.out.error.message",
             "facts": [
               {
                 "label": "Review",
@@ -358,6 +359,36 @@
           "outcome": "not_applied",
           "result": "failed"
         }
+      },
+      {
+        "id": "approve_recorded",
+        "type": "ops.flow.if",
+        "typeVersion": 1,
+        "name": "AI Risk did not answer?",
+        "parameters": {
+          "conditions": [
+            {
+              "left": "$.nodes.approve.out.error.code",
+              "op": "eq",
+              "right": "not_recorded"
+            }
+          ]
+        }
+      },
+      {
+        "id": "reject_recorded",
+        "type": "ops.flow.if",
+        "typeVersion": 1,
+        "name": "AI Risk did not answer?",
+        "parameters": {
+          "conditions": [
+            {
+              "left": "$.nodes.reject.out.error.code",
+              "op": "eq",
+              "right": "not_recorded"
+            }
+          ]
+        }
       }
     ],
     "connections": [
@@ -427,7 +458,7 @@
           "port": "error"
         },
         "to": {
-          "node": "failed",
+          "node": "approve_recorded",
           "port": "in"
         }
       },
@@ -445,6 +476,46 @@
         "from": {
           "node": "reject",
           "port": "error"
+        },
+        "to": {
+          "node": "reject_recorded",
+          "port": "in"
+        }
+      },
+      {
+        "from": {
+          "node": "approve_recorded",
+          "port": "true"
+        },
+        "to": {
+          "node": "review",
+          "port": "in"
+        }
+      },
+      {
+        "from": {
+          "node": "approve_recorded",
+          "port": "false"
+        },
+        "to": {
+          "node": "failed",
+          "port": "in"
+        }
+      },
+      {
+        "from": {
+          "node": "reject_recorded",
+          "port": "true"
+        },
+        "to": {
+          "node": "review",
+          "port": "in"
+        }
+      },
+      {
+        "from": {
+          "node": "reject_recorded",
+          "port": "false"
         },
         "to": {
           "node": "failed",
