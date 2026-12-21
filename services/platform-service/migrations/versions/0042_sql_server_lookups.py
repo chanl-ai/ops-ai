@@ -22,7 +22,8 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import mssql
 
-from ops_platform.store.lookups import LOOKUPS, SYSTEM_USER, mssql_function
+from ops_platform.store.lookups import MADE_AT_0042 as LOOKUPS
+from ops_platform.store.lookups import SYSTEM_USER, mssql_function
 from ops_store.schema import MSSQL_SECURITY, TENANT_SCOPED, isolation_ddl, isolation_drop_ddl, mssql_predicates_ddl
 
 revision = "0042_sql_server_lookups"

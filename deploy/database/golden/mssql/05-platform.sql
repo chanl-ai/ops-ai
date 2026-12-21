@@ -1,6 +1,6 @@
 -- Ops AI schema for SQL Server, compiled from the store models by deploy/database/mssql.py; do not edit.
 -- For review; apply bundle.sql, not these.
--- platform-service, stamped at 20261222_0100_risk_register
+-- platform-service, stamped at 20261222_0200_risk_handover
 CREATE TABLE tenants (
 	id VARCHAR(64) NOT NULL, 
 	name VARCHAR(200) NOT NULL, 
@@ -539,6 +539,7 @@ CREATE TABLE risk_assessments (
 	reviews NVARCHAR(max) NOT NULL, 
 	created_by VARCHAR(64) NOT NULL, 
 	created_at VARCHAR(40) NOT NULL, 
+	handed_over_at VARCHAR(40) NULL, 
 	CONSTRAINT risk_assessments_pkey PRIMARY KEY (tenant_id, id), 
 	CONSTRAINT fk_risk_assessments_project FOREIGN KEY(tenant_id, project_id) REFERENCES risk_projects (tenant_id, id) ON DELETE CASCADE, 
 	CONSTRAINT risk_assessments_tenant_id_fkey FOREIGN KEY(tenant_id) REFERENCES tenants (id)
@@ -907,10 +908,18 @@ AS BEGIN
     RETURN;
 END;
 GO
+CREATE FUNCTION dbo.platform_risk_handover ()
+RETURNS @found TABLE (tenant_id VARCHAR(400), team_id VARCHAR(400))
+WITH EXECUTE AS 'ops_platform_system'
+AS BEGIN
+    INSERT INTO @found SELECT DISTINCT a.tenant_id, a.team_id FROM dbo.risk_assessments a WHERE a.handed_over_at IS NULL;
+    RETURN;
+END;
+GO
 CREATE TABLE alembic_version_platform (
     version_num VARCHAR(32) NOT NULL, 
     CONSTRAINT alembic_version_platform_pkc PRIMARY KEY (version_num)
 );
 GO
-INSERT INTO alembic_version_platform (version_num) VALUES ('20261222_0100_risk_register');
+INSERT INTO alembic_version_platform (version_num) VALUES ('20261222_0200_risk_handover');
 GO

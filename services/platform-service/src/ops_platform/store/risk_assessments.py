@@ -99,7 +99,7 @@ class RiskAssessments(TenantDb):
             )
             await c.execute(risk_assessments.insert().values(tenant_id=tenant_id, team_id=team_id, **a.__dict__))
             for r in a.reviews:
-                await _requested(
+                await review_requested(
                     c, r, tenant_id=tenant_id, team_id=team_id, project_id=a.project_id, assessment_id=a.id,
                     title=str(name), actor=actor,
                 )  # fmt: skip
@@ -286,7 +286,7 @@ class RiskAssessments(TenantDb):
                 target_kind="risk_project", target_id=project_id, request_id=request_id, detail=detail,
             )  # fmt: skip
             for r in asked:
-                await _requested(
+                await review_requested(
                     c, r, tenant_id=tenant_id, team_id=team_id, project_id=project_id, assessment_id=latest_id,
                     title=name, actor=actor,
                 )  # fmt: skip
@@ -341,7 +341,7 @@ class RiskAssessments(TenantDb):
                 c, tenant_id=tenant_id, team_id=team_id, actor=actor, action="risk_review.ask_again",
                 target_kind="risk_project", target_id=project_id, request_id=request_id, detail=detail,
             )  # fmt: skip
-            await _requested(
+            await review_requested(
                 c, fresh, tenant_id=tenant_id, team_id=team_id, project_id=project_id, assessment_id=assessment_id,
                 title=name, actor=actor,
             )  # fmt: skip
@@ -452,7 +452,7 @@ async def _end_earlier(c: Any, tenant_id: str, project_id: str) -> None:
         )
 
 
-async def _requested(
+async def review_requested(
     c: Any, r: dict[str, str], *, tenant_id: str, team_id: str, project_id: str, assessment_id: str, title: str,
     actor: str,
 ) -> None:  # fmt: skip

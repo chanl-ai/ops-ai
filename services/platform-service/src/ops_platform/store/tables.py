@@ -713,6 +713,9 @@ risk_assessments = sa.Table(
     sa.Column("reviews", sa.JSON(none_as_null=False), nullable=False),
     sa.Column("created_by", sa.String(64), nullable=False),
     sa.Column("created_at", sa.String(40), nullable=False),
+    # When the start-up hand-over saw this intake (ops_platform.store.risk_handover); empty until then, so a restart
+    # reads only intakes no start has seen.
+    sa.Column("handed_over_at", sa.String(40)),
     sa.ForeignKeyConstraint(
         ["tenant_id", "project_id"],
         ["risk_projects.tenant_id", "risk_projects.id"],

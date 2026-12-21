@@ -286,6 +286,7 @@ GRANT SELECT ON dbo.platform_signin_watch TO ops_platform_runtime;
 GRANT SELECT ON dbo.platform_password_reset TO ops_platform_runtime;
 GRANT SELECT ON dbo.platform_invite TO ops_platform_runtime;
 GRANT SELECT ON dbo.platform_purge_due TO ops_platform_runtime;
+GRANT SELECT ON dbo.platform_risk_handover TO ops_platform_runtime;
 GO
 -- files-service
 IF USER_ID(N'ops_files_runtime') IS NULL CREATE USER ops_files_runtime FOR LOGIN ops_files_runtime WITH DEFAULT_SCHEMA = dbo;

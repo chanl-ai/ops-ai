@@ -6,7 +6,8 @@ introspection behind the service token and is bound to a port the public host ne
 
 import json
 import time
-from collections.abc import Callable
+from collections.abc import AsyncGenerator, Callable
+from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path as FilePath
 from typing import Annotated, Any, Literal, TypedDict
@@ -81,6 +82,7 @@ from ..store.members import Actor, MemberRow, TeamStore
 from ..store.policies import PolicyStore
 from ..store.risk_assessments import RiskAssessments
 from ..store.risk_entries import RiskEntries
+from ..store.risk_handover import RiskHandover, hand_over_reviews
 from ..store.risk_projects import RiskProjects
 from ..store.roles import RoleStore
 from ..store.signin import SignInStore
@@ -357,7 +359,18 @@ def create_public_app(
         sp_certificate=sign.saml_sp_certificate,
         fetch=sign.fetch,
     )
-    app = FastAPI(title="Ops AI platform service", version="0.1.0", generate_unique_id_function=operation_id)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
+        # Reviews saved before they had ids are handed to the Reviews queue once, on a stored install with AI Risk on.
+        now = Settings()
+        if now.feature_flags.on("risk_area") and now.risk_source == "stored":
+            await hand_over_reviews(RiskHandover(store.db), at=now_iso())
+        yield
+
+    app = FastAPI(
+        title="Ops AI platform service", version="0.1.0", generate_unique_id_function=operation_id, lifespan=lifespan
+    )
     install_error_handlers(app)
     mark_public(app)
     if cors_origins:
