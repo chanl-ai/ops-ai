@@ -11,7 +11,7 @@ belongs to files-service. Usage example: [README.md](README.md). Package rules a
 |---|---|
 | Public API | `FilesClient` (`from_settings`, `write`, `get`, `find`, `stream`, `read`, `attach`, `set_data`, `detach`, `report_scan`, `aclose`), `FileInfo`, `StoredFile`, `FileScan`, `FilesRefused`, `FileNotFound`, `FileNotReady` |
 | Contract | Every call names the tenant and team; files-service answers 404 for another tenant's or team's file, so a stray id reveals nothing. Bytes are readable only once scanned clean (`FileNotReady` before). Response models ignore unknown fields, so a newer files-service never breaks an older caller |
-| Test double | `ops_files_client.testing`: files-service's routes on an httpx `MockTransport`, so a service's tests never boot files-service |
+| Test double | `ops_files_client.testing`: files-service's routes on an httpx `MockTransport`, so a service's tests never boot files-service. Each route answers 403 `scope_required` to a token without the `files:<action>` in `ROUTE_SCOPES`; `client(scopes=...)` claims what the service under test claims |
 | Depends on | `ops_identity` (`ServiceClient`), `ops_service_kit` |
 | Used by | agents-service, documents-service, kb-service, tools-service |
 | Tests | None here; covered by the callers' suites and files-service's own (`make test PKG=services/files-service`) |
@@ -19,6 +19,11 @@ belongs to files-service. Usage example: [README.md](README.md). Package rules a
 
 A hand-written client until clients are generated from each service's `openapi.json`. Routes:
 `services/files-service/openapi.json`; docs: [docs/services/files-service/overview.md](../../docs/services/files-service/overview.md).
+
+## Known traps
+
+- A route added to the fake => add its row to `ROUTE_SCOPES` with the action files-service's `service_scope(...)` gives it, or the fake answers it to any token; `services/files-service/tests/test_fake_scopes_match.py` sends every row to the real app
+- A caller's test passes with `client()` but the service is refused in a deployment => build the client with the `scopes=[...]` list the service's `FilesClient.from_settings` claims, so the test holds the same token
 
 ## Engineering standards
 
