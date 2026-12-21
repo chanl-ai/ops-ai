@@ -16,6 +16,7 @@ from typing import Any
 from uuid import uuid4
 
 import httpx
+import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_identity import dev_service_signer, mint_service_token
@@ -116,4 +117,29 @@ async def test_ai_risks_refusal_comes_back_as_the_calls_answer_and_is_not_applie
         refused = await hand_back(g.client, tenant)
         assert refused.status_code == 200 and not refused.json()["data"]["ok"], refused.text
         assert refused.json()["data"]["output"]["code"] == "decider_lacks_risk", refused.text
-        assert len(risk.calls) == 1, "a refusal is answered once; only a temporary failure is retried by the workflow"
+        assert len(risk.calls) == 1, "a refusal is answered once; only an AI Risk that did not answer is tried again"
+
+
+class Silent(AiRisk):
+    """An AI Risk nothing reaches: each call fails at the connection."""
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.calls.append(request)
+        raise httpx.ConnectError("connection refused", request=request)
+
+
+# The real waits between the tries are not replaced: the number of tries is what is under test, and the retry waits
+# (RISK_RETRY_WAITS_S) set it.
+@pytest.mark.parametrize(
+    "risk",
+    [AiRisk(503, {"code": "unavailable", "message": "AI Risk is restarting."}), Silent()],
+    ids=["answers 503", "no connection"],
+)
+async def test_an_ai_risk_that_never_answers_is_tried_three_times_and_the_decision_is_not_recorded(
+    engine: AsyncEngine, seed: dict[str, Any], tenant: str, catalog_tools: list[dict[str, Any]], risk: AiRisk
+) -> None:
+    async with serve_gateway(engine, seed, tenant, catalog_tools, platform=platform(risk)) as g:
+        done = await hand_back(g.client, tenant)
+        assert done.status_code == 200 and not done.json()["data"]["ok"], done.text
+        assert done.json()["data"]["output"]["code"] == "not_recorded", done.text
+        assert len(risk.calls) == 3, "tried once, then again after each wait, before the decision is given back"

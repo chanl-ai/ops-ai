@@ -251,7 +251,12 @@ async def test_the_risk_handover_lookup_names_only_teams_with_unmarked_intakes_a
     assert (tenant, team) not in await handover.teams()
     async with db.team_tx(tenant, team) as c:
         reviews = (await c.execute(sa.select(risk_assessments.c.reviews))).scalar_one()
-        names = (await c.execute(sa.select(platform_outbox.c.name))).scalars().all()
+        # The test login is a superuser on PostgreSQL and sees every tenant's rows, so the read names its tenant.
+        names = (
+            (await c.execute(sa.select(platform_outbox.c.name).where(platform_outbox.c.tenant_id == tenant)))
+            .scalars()
+            .all()
+        )
     assert len(reviews) == 1 and reviews[0]["id"], reviews
     assert names == ["risk_review.requested"]
 
