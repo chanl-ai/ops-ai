@@ -389,6 +389,36 @@ def test_staging_without_a_team_or_with_cold_is_refused_before_any_sign_in(
         proof._stack(a)
 
 
+@pytest.mark.parametrize(
+    ("argv", "reads_as"),
+    [
+        (["--env", "staging", "--team", "t_ops"], "admin"),
+        ([], "security"),
+        (["--env", "staging", "--team", "t_ops", "--inspect-as", "team-admin"], "team-admin"),
+    ],
+)
+def test_the_model_reader_defaults_to_an_account_the_stack_has(
+    monkeypatch: pytest.MonkeyPatch, argv: list[str], reads_as: str
+) -> None:
+    signed: list[str] = []
+
+    def addresses(env: str) -> dict[str, str]:
+        return {"platform": "p", "models": "m"}
+
+    def token(env: str, role: str, urls: dict[str, str]) -> dict[str, str]:
+        signed.append(role)
+        return {"token": "t", "team": "t_home"}
+
+    def load(name: str) -> SimpleNamespace:
+        return SimpleNamespace(addresses=addresses, token=token)
+
+    monkeypatch.setattr(proof.importlib, "import_module", load)
+    stack = proof._stack(proof._parser().parse_args(argv))
+    signed.clear()
+    stack.reader()
+    assert signed == [reads_as]
+
+
 class _FakeFiles:
     def __init__(self, refuse: frozenset[str] = frozenset(), fail_on: int = -1) -> None:
         self.deleted: list[str] = []
