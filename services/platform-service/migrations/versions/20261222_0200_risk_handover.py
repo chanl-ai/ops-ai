@@ -5,7 +5,8 @@ start has handed over (`handed_over_at` empty) and, in each team's own transacti
 project's latest intake an id and one request event, ends those still waiting on earlier intakes, and marks every
 intake it saw. The search runs before any tenant is chosen, so it is a lookup like migration 0026's, returning tenant
 and team ids only, for workspaces neither closed nor being purged; on PostgreSQL its owner may read three columns
-of the table and nothing else. No row is marked here: an intake saved before this revision is handed over at the next
+of the table and nothing else (on a superuser install; elsewhere the migrator owns it, as the DBA bundle does).
+No row is marked here: an intake saved before this revision is handed over at the next
 start, and one saved after it is marked as it is saved.
 
 SQL Server's function is made here, from its own body, since migration 0042 made only the lookups that existed then.
@@ -53,7 +54,11 @@ def upgrade() -> None:
             "WHERE a.handed_over_at IS NULL AND t.status NOT IN ('closed', 'purging') $$ "
             "LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp"
         )
-        op.execute(f"ALTER FUNCTION {PG} OWNER TO {LOOKUP}")
+        # A new owner needs CREATE on the schema, which the lookup role does not hold, so only a superuser can hand
+        # the function over. Elsewhere it stays the migrator's, as the DBA bundle (dumped without owners) leaves it.
+        superuser = op.get_bind().execute(sa.text("SELECT rolsuper FROM pg_roles WHERE rolname = current_user"))
+        if superuser.scalar():
+            op.execute(f"ALTER FUNCTION {PG} OWNER TO {LOOKUP}")
         op.execute(f"REVOKE ALL ON FUNCTION {PG} FROM PUBLIC")
         op.execute(f"GRANT EXECUTE ON FUNCTION {PG} TO {TENANT}")
     if dialect == "mssql":
