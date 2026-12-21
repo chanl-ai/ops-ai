@@ -29,6 +29,8 @@ def setup(tmp_path: Path) -> tuple[Path, dict[str, str]]:
         (bin_dir / tool).chmod(0o755)
     (plat / "scripts" / "pm").mkdir(parents=True)
     (plat / "scripts" / "pm" / "lane-gate.py").write_text("print('ci')\nprint('knowledge')\n")
+    (plat / "config" / "pm").mkdir(parents=True)
+    (plat / "config" / "pm" / "kept-trees.txt").write_text("# standing trees\nreview\nqa-check\nops-ai-gate\n")
     env = {
         **os.environ,
         **GIT_ENV,
@@ -99,12 +101,11 @@ def test_a_seventh_tree_is_refused_and_the_six_are_named_scratch_and_hand_made_t
     assert len(trees(main)) == 6
 
 
-def test_the_shared_review_and_qa_trees_do_not_count(tmp_path: Path) -> None:
+def test_the_kept_trees_and_the_queue_gate_copy_do_not_count(tmp_path: Path) -> None:
     main, env = setup(tmp_path)
     git(main, "worktree", "add", "-q", "--detach", str(tmp_path / "review"), "HEAD")
     git(main, "worktree", "add", "-q", "--detach", str(tmp_path / "wt" / "qa-check"), "HEAD")
-    git(main, "config", "--add", "ops.standingTree", str(tmp_path / "review"))
-    git(main, "config", "--add", "ops.standingTree", str(tmp_path / "wt" / "qa-check"))
+    git(main, "worktree", "add", "-q", "--detach", str(tmp_path / "cache" / "ops-ai-gate"), "HEAD")
     for i in range(5):
         git(main, "worktree", "add", "-q", "-b", f"fix/ci-h{i}", str(tmp_path / f"hand{i}"), "HEAD")
     out = lane(main, env, "ci", "fix/ci-sixth")
