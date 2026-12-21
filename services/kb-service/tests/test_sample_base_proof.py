@@ -294,7 +294,7 @@ def test_the_twin_probe_fails_a_missed_row_only_on_a_stack_that_splits_rows(
 
     monkeypatch.setattr(proof, "RESULTS", tmp_path)
     monkeypatch.setattr(proof, "_wait_indexed", no_wait)
-    stack = proof.Stack({}, {"email": "maya@example.test"}, signed_in, reader, counts)
+    stack = proof.Stack({}, {"email": "maya@example.test"}, signed_in, reader, counts, lambda: None)
     args = SimpleNamespace(label=None, alias="default")
     assert proof._twins(args, "twins-retrieval", stack) == code
 
@@ -387,3 +387,51 @@ def test_staging_without_a_team_or_with_cold_is_refused_before_any_sign_in(
     a = SimpleNamespace(env="staging", team=team, cold=cold, who="james", inspect_as="james")
     with pytest.raises(proof.table_eval.Refused):
         proof._stack(a)
+
+
+class _FakeFiles:
+    def __init__(self, refuse: frozenset[str] = frozenset(), fail_on: int = -1) -> None:
+        self.deleted: list[str] = []
+        self.refuse = refuse
+        self.fail_on = fail_on
+        self.made = 0
+
+    def files_delete(self, file_id: str) -> None:
+        if file_id in self.refuse:
+            raise RuntimeError("409 in use")
+        self.deleted.append(file_id)
+
+    def files_create_upload(self, meta: dict[str, Any], idempotency_key: str) -> dict[str, Any]:
+        self.made += 1
+        return {"fileId": f"fil_{self.made}"}
+
+    def files_complete_upload(self, file_id: str) -> dict[str, Any]:
+        if self.made == self.fail_on:
+            raise RuntimeError("503 unavailable")
+        return {"file": {"id": file_id}}
+
+
+class _Signed:
+    def __init__(self, files: _FakeFiles) -> None:
+        self.raw = SimpleNamespace(files=files)
+
+    def __enter__(self) -> _Signed:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        return None
+
+
+def test_a_run_that_fails_partway_deletes_what_it_uploaded_and_names_a_file_left(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for n in range(3):
+        (tmp_path / f"d{n}.md").write_text(f"document {n}")
+    files = _FakeFiles(refuse=frozenset({"fil_1"}), fail_on=3)
+    ids: list[str] = []
+    with pytest.raises(RuntimeError):
+        proof._upload(_Signed(files), sorted(tmp_path.iterdir()), ids)
+    assert ids == ["fil_1", "fil_2"]
+    proof._delete_files(lambda: _Signed(files), ids)
+    assert files.deleted == ["fil_2"]
+    assert "fil_1" in capsys.readouterr().out
