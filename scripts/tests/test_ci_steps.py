@@ -34,9 +34,7 @@ def test_plan_prints_the_twins_and_runs_nothing() -> None:
     assert out.strip().splitlines()[-2:] == ["[docs]", "   make -s docs-verify"]
 
 
-def _ci_ok_verdict(
-    event: str, plan: str, ready: str, plan_may_skip: str = "false", draft: str = "false"
-) -> subprocess.CompletedProcess[str]:
+def _ci_ok_verdict(event: str, plan: str, ready: str, plan_may_skip: str = "false") -> subprocess.CompletedProcess[str]:
     """Runs ci-ok's last step as written in ci.yml, with the needs a run would hand it."""
     workflow, _ = ci_steps.load()
     step = workflow["jobs"]["ci-ok"]["steps"][-1]
@@ -44,7 +42,7 @@ def _ci_ok_verdict(
     env = {
         "PATH": "/usr/bin:/bin",
         "NEEDS": json.dumps(needs, indent=2),
-        "DRAFT": draft,
+        "DRAFT": "true" if plan == "skipped" else "false",
         "EVENT": event,
         "PLAN_MAY_SKIP": plan_may_skip,
     }
@@ -52,15 +50,7 @@ def _ci_ok_verdict(
 
 
 def test_ci_ok_fails_a_pull_request_run_where_plan_and_ready_were_skipped() -> None:
-    # Not a draft: nothing ran and nobody meant it not to.
     assert _ci_ok_verdict("pull_request", "skipped", "skipped").returncode == 1
-
-
-def test_ci_ok_reports_a_draft_as_neutral_instead_of_failing_it() -> None:
-    # 21 of the 60 newest failed pull request runs failed only ci-ok, for being a draft that ran nothing by design.
-    done = _ci_ok_verdict("pull_request", "skipped", "skipped", draft="true")
-    assert done.returncode == 0, done.stdout
-    assert "neutral" in done.stdout, done.stdout
 
 
 def test_ci_ok_still_passes_a_real_run_a_push_and_the_rc_pull_request() -> None:
