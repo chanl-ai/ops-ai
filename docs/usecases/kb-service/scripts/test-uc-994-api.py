@@ -19,7 +19,7 @@ import httpx
 
 OWNER = "maya@harborpine.example"
 RULES = ROOT / "services/kb-service/tests/fixtures/card-fake-openai"
-NOTE = "Refunds over 500 dollars are approved by the finance lead. Smaller refunds are approved by the shift manager."
+NOTE = "Written by the Finance team on 2026-11-02. Refunds over 500 dollars are approved by the finance lead. Smaller refunds are approved by the shift manager."
 
 
 def card_of(k: Any, item: str, *, wait: bool) -> dict[str, Any]:
