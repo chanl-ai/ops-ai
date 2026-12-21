@@ -1,6 +1,0 @@
-{
-  "date": "2026-12-16",
-  "title": "Search by meaning keeps working across accounts",
-  "description": "Searching a knowledge base by meaning keeps working when another account has just indexed documents, instead of falling back to keyword search alone.",
-  "tag": "fix"
-}

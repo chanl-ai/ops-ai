@@ -1,6 +1,0 @@
-{
-  "date": "2026-12-15",
-  "tag": "improved",
-  "title": "A saved login can be anonymous on a local stack",
-  "description": "A profile marked anonymous sends only its team, and only to this machine, so local dev stacks work with from_login and opsai."
-}

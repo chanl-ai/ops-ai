@@ -1,0 +1,856 @@
+{
+  "version": "1.4.0",
+  "date": "2026-12-21",
+  "entries": [
+    {
+      "title": "Call the API as any test person",
+      "description": "make api takes AS=<organisation>/<role> or a sample person's name, locally and on staging.",
+      "tag": "new"
+    },
+    {
+      "title": "Document types read true-or-false fields",
+      "description": "A field can now be True or false, read from words such as yes, no or checked. A false answer counts as filled in.",
+      "tag": "new"
+    },
+    {
+      "title": "Fillable PDF forms fill document fields directly",
+      "description": "Values typed into a fillable PDF form now fill matching fields directly, with no model read. Fields left empty are read as before.",
+      "tag": "new"
+    },
+    {
+      "title": "Add a project from the AI Risk portfolio",
+      "description": "A team admin can add a project by kind, filter the portfolio by kind, set business lines, and open a project's own documents and sources.",
+      "tag": "new"
+    },
+    {
+      "title": "Business lines from the API, SDK and CLI",
+      "description": "A team's AI Risk business lines can be listed and added through the API, both SDKs and opsai risk lines.",
+      "tag": "new"
+    },
+    {
+      "title": "A sample calendar and inbox for demos",
+      "description": "The local sample bank now serves an advisor's meetings and client emails, so a demo agent can find tomorrow's meeting itself.",
+      "tag": "new"
+    },
+    {
+      "title": "Ask a risk project and its team corpus together",
+      "description": "One question now reads a project's documents and the team corpus, and each citation says which one it came from.",
+      "tag": "new"
+    },
+    {
+      "title": "Pin an agent's tools and set how much it searches",
+      "description": "Pinned tools go with every reply within limits; the rest are found by search. Set an agent's search limit or turn knowledge search off.",
+      "tag": "new"
+    },
+    {
+      "title": "Sample bank has a wealth portfolio API",
+      "description": "The sample bank serves client portfolios with holdings, target mix and drift at /wealth, as its own API to import as a tool module.",
+      "tag": "new"
+    },
+    {
+      "title": "Saved AI Risk projects, each with a knowledge base",
+      "description": "A team admin can create a risk project from the Portfolio, and it gets its own knowledge base in the team.",
+      "tag": "new"
+    },
+    {
+      "title": "Set how an agent uses its tools",
+      "description": "On the Tools tab, mark tools to always offer, set tool searches per reply, and turn knowledge search off. Viewers see them read-only.",
+      "tag": "new"
+    },
+    {
+      "title": "The CLI deletes one document and shows passage places",
+      "description": "opsai kb delete-document removes one document from its source, and opsai kb search prints each passage's number and place.",
+      "tag": "new"
+    },
+    {
+      "title": "A read the model cannot finish goes to a person",
+      "description": "A document read whose model reply ends early is asked once more, then waits for a person to type the required fields.",
+      "tag": "new"
+    },
+    {
+      "title": "Read only some pages of a file",
+      "description": "A read can name the pages to read, so one notice of a packet is read apart from its neighbours. A missing page is refused.",
+      "tag": "new"
+    },
+    {
+      "title": "Split a file into its documents",
+      "description": "A new workflow step cuts one uploaded file into its documents, each with pages and type. Unclear ones go to review.",
+      "tag": "new"
+    },
+    {
+      "title": "Split a packet into its documents",
+      "description": "A file holding several documents is split into them, each read with its own type, and you can move pages between them.",
+      "tag": "new"
+    },
+    {
+      "title": "Discard an agent's draft",
+      "description": "On an agent's Versions tab, Discard draft removes the unpublished changes and leaves the live version as it is.",
+      "tag": "new"
+    },
+    {
+      "title": "Document card",
+      "description": "Each document gets a card with its type, author, date, a summary and claims tied to the passage that states them.",
+      "tag": "new"
+    },
+    {
+      "title": "Document card on the document page",
+      "description": "A document shows what it is, its author and date, a summary and claims that open the page stating them.",
+      "tag": "new"
+    },
+    {
+      "title": "Document types read tables, checks and instructions",
+      "description": "Document types hold groups, repeating rows and instructions; teams pick fast or accurate reading; stale corrections are refused; scans are read with OCR by default.",
+      "tag": "new"
+    },
+    {
+      "title": "Model calls retried when the provider is briefly busy",
+      "description": "Model calls are retried when a provider is briefly busy, and listed once; streamed replies use LiteLLM's chunk shape, which OpenAI clients read unchanged.",
+      "tag": "new"
+    },
+    {
+      "title": "Document reads show why a field needs a check",
+      "description": "A read check lists every field in the document's order with a mark for how it was read, and shows lists and groups in place.",
+      "tag": "improved"
+    },
+    {
+      "title": "A new risk project can be given to a teammate",
+      "description": "Whoever creates a risk project can pick any active member of the team as its owner.",
+      "tag": "improved"
+    },
+    {
+      "title": "AI Risk refusal points you to Knowledge",
+      "description": "Refused AI Risk or its settings, a person whose Knowledge list holds risk documents is told so, with a link.",
+      "tag": "improved"
+    },
+    {
+      "title": "A read names the pages OCR read",
+      "description": "A document read lists each page read by OCR in its warnings, and a read the model could not finish names those pages.",
+      "tag": "improved"
+    },
+    {
+      "title": "A saved login can be anonymous on a local stack",
+      "description": "A profile marked anonymous sends only its team, and only to this machine, so local dev stacks work with from_login and opsai.",
+      "tag": "improved"
+    },
+    {
+      "title": "Bad list rows are read again, good rows kept",
+      "description": "A list row with text in an amount column is sent back once to be read again, and the other rows are kept.",
+      "tag": "improved"
+    },
+    {
+      "title": "The Text tab marks pages read by OCR",
+      "description": "A page read by OCR carries a Read by OCR mark on a file's Text tab, so a person checks it against the file.",
+      "tag": "improved"
+    },
+    {
+      "title": "A new team's Portfolio shows where to start",
+      "description": "A team with no risk project sees three ordered steps: the Policy library, business lines, then the first project.",
+      "tag": "improved"
+    },
+    {
+      "title": "Add a business line while creating a project",
+      "description": "A team admin can name a new business line in New project; it is added to the team's lines once the project is saved.",
+      "tag": "improved"
+    },
+    {
+      "title": "AI Risk moves into Governance, with a Policy library page",
+      "description": "Portfolio and the new Policy library page sit at the top of Governance. The Policy library shows the team's policies and answers questions from them.",
+      "tag": "improved"
+    },
+    {
+      "title": "Make the Policy library from its own page",
+      "description": "The Policy library page makes the library when the team has none, and the Portfolio's first step and Ask link there.",
+      "tag": "improved"
+    },
+    {
+      "title": "Open the project that already covers an agent",
+      "description": "When an agent or workflow already has a risk project, the New project dialog links to that project.",
+      "tag": "improved"
+    },
+    {
+      "title": "Risk level and plain Ask labels",
+      "description": "AI Risk calls a project's rating Risk level, each Ask button says what it searches, and a project's documents are named by the project.",
+      "tag": "improved"
+    },
+    {
+      "title": "Table answers cite the whole right row",
+      "description": "A source can split a fee or price table into one piece per row, so an answer cites the whole row. Off by default.",
+      "tag": "improved"
+    },
+    {
+      "title": "The Policy library has its own page",
+      "description": "The Policy library has its own address, says who can make it, and keeps Ask off until it holds a policy.",
+      "tag": "improved"
+    },
+    {
+      "title": "The project picker marks agents already covered",
+      "description": "New project's agent and workflow picker greys out any that already have a risk project and names that project.",
+      "tag": "improved"
+    },
+    {
+      "title": "Add tools: tick across apps, then one Add",
+      "description": "In Add tools a click only ticks, ticks stay across apps and searches, tools say Reads or Changes data, and one Add gives them all.",
+      "tag": "improved"
+    },
+    {
+      "title": "Agents see more of their tools and search more often",
+      "description": "Agents see up to 30 tools before searching for them, fewer when descriptions are very long, and may search six times a reply.",
+      "tag": "improved"
+    },
+    {
+      "title": "Breaking: SDK clients need an explicit credential",
+      "description": "An SDK client now needs an API key or a saved login, and raises an error without one. It no longer reads environment variables.",
+      "tag": "improved"
+    },
+    {
+      "title": "Connected apps and your connections",
+      "description": "The team's apps list is now Connected apps, and the page for your own sign-ins is now your connections. Old links still work.",
+      "tag": "improved"
+    },
+    {
+      "title": "Document reads survive restarts and run once across servers",
+      "description": "A queued reading or extraction keeps its place through a restart, runs on one server only, and stops after its tries with the reason shown.",
+      "tag": "improved"
+    },
+    {
+      "title": "Making a tool ask first applies at once",
+      "description": "Asking first or adding a second approver takes effect now. Asking less waits for Security, unless you are the workspace's only person.",
+      "tag": "improved"
+    },
+    {
+      "title": "One word for knowledge passages",
+      "description": "Knowledge settings, sources, citations and the document view all say passages instead of pieces.",
+      "tag": "improved"
+    },
+    {
+      "title": "Plainer words in knowledge search",
+      "description": "New base presets are named by what you get, with numbers under Details. The Test panel says passages and explains a refused key.",
+      "tag": "improved"
+    },
+    {
+      "title": "Staging chat answers with a real model",
+      "description": "Chat on the staging site now replies with a real model instead of canned text, and knowledge search uses the same embeddings.",
+      "tag": "improved"
+    },
+    {
+      "title": "Workflow runs start as test runs",
+      "description": "The start dialog opens on Test run for builders and Live run for others. A cancelled run shows its waiting step as Withdrawn.",
+      "tag": "improved"
+    },
+    {
+      "title": "A document keeps its card while its text is unchanged",
+      "description": "A new version with the same words shows the card it had, and no model call writes it again.",
+      "tag": "improved"
+    },
+    {
+      "title": "Answers no longer wait on the document reader",
+      "description": "How each page was read is kept when a document is indexed, so a cited answer shows it without another call per file.",
+      "tag": "improved"
+    },
+    {
+      "title": "Document card spend shows on its own line",
+      "description": "Model calls that write document cards are recorded under their own step, apart from likely questions, on the same run and ceiling.",
+      "tag": "improved"
+    },
+    {
+      "title": "Document cards have their own switch",
+      "description": "Document cards have their own switch, with their cost. New sources start with cards on, waiting for approval; sources that wrote cards keep them.",
+      "tag": "improved"
+    },
+    {
+      "title": "Document cards open faster on long documents",
+      "description": "A card checks its claims against the document's text in one pass instead of once per page.",
+      "tag": "improved"
+    },
+    {
+      "title": "Knowledge search and card limits are settings",
+      "description": "The rerank tie band, how long rerank scores are kept and the document card's limits can now be set per environment.",
+      "tag": "improved"
+    },
+    {
+      "title": "The subject check on knowledge answers can be turned off",
+      "description": "A knowledge base can turn off the check that declines questions about a subject no cited piece names, for bases in another language.",
+      "tag": "improved"
+    },
+    {
+      "title": "Citations say how a page was read",
+      "description": "Answers show whether a cited page was read from text or by a model, and every card claim opens its paragraph.",
+      "tag": "improved"
+    },
+    {
+      "title": "Rerank scores are remembered per question",
+      "description": "The same question over the same passage now keeps its score, so answers do not reorder between asks.",
+      "tag": "improved"
+    },
+    {
+      "title": "Turn document pages with the keyboard and a link",
+      "description": "Arrow keys and Page Down turn a deck, the page is in the address, and phone buttons are larger.",
+      "tag": "improved"
+    },
+    {
+      "title": "Documents open the same everywhere",
+      "description": "A document shows why it was not read, with a Retry, in the sheet and on its page; narrow screens switch between text and original.",
+      "tag": "improved"
+    },
+    {
+      "title": "Agent knowledge and workflow agent prompts",
+      "description": "Add knowledge to an agent from a search with a preview, and write an agent step prompt with headings and lists.",
+      "tag": "improved"
+    },
+    {
+      "title": "Skill steps have a formatting bar",
+      "description": "Write a skill with bold, headings, lists, indents and @ mentions, and switch to the Markdown text when you want to see it.",
+      "tag": "improved"
+    },
+    {
+      "title": "The agent brief uses the skill text editor",
+      "description": "Each heading of an agent brief is written in the same text editor as a skill, with @ for tools, knowledge and skills.",
+      "tag": "improved"
+    },
+    {
+      "title": "Documents read more of what is on the page",
+      "description": "Scans are read from the page image, Word and web files keep marks and small print, and disputed fields are checked against the page.",
+      "tag": "improved"
+    },
+    {
+      "title": "Locked settings say why",
+      "description": "A setting you cannot change shows the reason and whom to ask; a page you cannot read says so.",
+      "tag": "improved"
+    },
+    {
+      "title": "Run a failed item again on the fixed workflow",
+      "description": "A failed run can now run again on the workflow's live version, from the step that failed, without repeating the steps before it.",
+      "tag": "improved"
+    },
+    {
+      "title": "An answer from the knowledge base survives a failed search",
+      "description": "When the knowledge base already gave the agent passages, a later failed search no longer replaces the answer with a could-not-search message.",
+      "tag": "fix"
+    },
+    {
+      "title": "Agents say when a knowledge search fails",
+      "description": "When a knowledge search fails or finds nothing, the agent gives the base's no-answer message or says the knowledge base could not be searched.",
+      "tag": "fix"
+    },
+    {
+      "title": "An unreachable model provider is named as such",
+      "description": "When the model provider cannot be reached, a skipped answer or document page now says so, instead of saying the model took too long.",
+      "tag": "fix"
+    },
+    {
+      "title": "PDF citations name the page the quote is on",
+      "description": "A citation now opens on the page its text starts on. Run a Full resync once on each PDF source to correct older passages.",
+      "tag": "fix"
+    },
+    {
+      "title": "A second local stack starts beside the first",
+      "description": "A stack with its own build folders now starts its console and embed beside a running make up from the same checkout.",
+      "tag": "fix"
+    },
+    {
+      "title": "CRM custom fields holding an id are now masked",
+      "description": "Salesforce custom fields such as Tax_ID__c, IBANs and EIN or TIN numbers are masked in keys and text. Lookups keep only real Salesforce record ids.",
+      "tag": "fix"
+    },
+    {
+      "title": "A question form in chat no longer opens in red",
+      "description": "A required field shows its error only after you leave it empty; until then the disabled button says what is missing.",
+      "tag": "fix"
+    },
+    {
+      "title": "A refused model reply always shows its sentence",
+      "description": "When your permissions cannot be read, a refused reply now tells you to ask an admin instead of showing a placeholder that never goes away.",
+      "tag": "fix"
+    },
+    {
+      "title": "Blocked topics get their guardrail's reply",
+      "description": "An answer on a blocked topic gets its guardrail's message instead of the knowledge base's no-answer text, and the audit names the topic.",
+      "tag": "fix"
+    },
+    {
+      "title": "Demo agents get their bank tools on a fresh stack",
+      "description": "Seeding the banker demo now sets up the bank module first, so the advisor saves with customer search instead of being refused.",
+      "tag": "fix"
+    },
+    {
+      "title": "Admins see the right fix for a refused model key",
+      "description": "After a reload, an admin no longer briefly reads that they should ask an admin; the reply waits a moment and then offers Model providers.",
+      "tag": "fix"
+    },
+    {
+      "title": "Free in a list row is no longer doubted",
+      "description": "A list row that prints Free, Included or Waived for an amount no longer counts as a value that does not parse as money.",
+      "tag": "fix"
+    },
+    {
+      "title": "Owner on a new risk project is a label only",
+      "description": "The New project dialog now says that naming an owner gives them no access, and sends no owner when you leave it empty.",
+      "tag": "fix"
+    },
+    {
+      "title": "Search by meaning keeps working across accounts",
+      "description": "Searching a knowledge base by meaning keeps working when another account has just indexed documents, instead of falling back to keyword search alone.",
+      "tag": "fix"
+    },
+    {
+      "title": "Test connection works on apps that need no sign-in",
+      "description": "Testing an app that needs no sign-in, such as Website, now passes instead of asking you to sign in first.",
+      "tag": "fix"
+    },
+    {
+      "title": "A request with no team cannot run another team's tool",
+      "description": "A request that names no team can no longer call, decide or approve another team's tool; workspace-level tools still run.",
+      "tag": "fix"
+    },
+    {
+      "title": "agents eval says when an agent has no cases",
+      "description": "opsai agents eval now says the agent has no eval cases yet and how to add them, instead of an empty_cases error.",
+      "tag": "fix"
+    },
+    {
+      "title": "An email's text shows on its approval task",
+      "description": "The approval task of a run an email started now shows the email's text instead of saying it had no text.",
+      "tag": "fix"
+    },
+    {
+      "title": "Cases show true-or-false fields as Yes or No",
+      "description": "A true-or-false field on a case now reads Yes or No instead of True or False.",
+      "tag": "fix"
+    },
+    {
+      "title": "Code samples pass the key and address to the client",
+      "description": "The agent's Channels tab samples, and the sign-in how-tos, build the client the way SDK 2.0 needs, with a key, an address and a team.",
+      "tag": "fix"
+    },
+    {
+      "title": "Console pages keep their sections apart",
+      "description": "Stacked sections on a page now have a gap, and a few labels that printed a raw value or cut a word now read properly.",
+      "tag": "fix"
+    },
+    {
+      "title": "Emails with cut-short HTML show their text",
+      "description": "An email's text now shows on its approval task even when its HTML is cut short, and Runs names a mailbox's runs by its address.",
+      "tag": "fix"
+    },
+    {
+      "title": "Every document opens in a viewer that shows it",
+      "description": "Text, markdown, CSV and PDF files draw in Files, chat and the knowledge sheet. Citations open at their page.",
+      "tag": "fix"
+    },
+    {
+      "title": "Model inventory hidden while sample data is off",
+      "description": "The Model inventory under Evals shows sample data, so it only appears on installs that turn on sample data.",
+      "tag": "fix"
+    },
+    {
+      "title": "Model setup pages wait for your permissions",
+      "description": "While a person's permissions load, Model aliases and Connections now show their loading state. Only someone without the right sees the admin-only notice.",
+      "tag": "fix"
+    },
+    {
+      "title": "opsai finds a local stack without port variables",
+      "description": "Outside make, opsai --as now uses the default ports and OPS_PORT_OFFSET, so a healthy local stack answers without naming every service port.",
+      "tag": "fix"
+    },
+    {
+      "title": "Picking a model keeps a negotiated alias price",
+      "description": "A price you set now stays when you pick another model. The hint names the catalog price that was not applied.",
+      "tag": "fix"
+    },
+    {
+      "title": "Runs names the mailbox an email reached",
+      "description": "A run an email started now shows the mailbox address on Runs, not the name the mailbox was given. Hover for the full address.",
+      "tag": "fix"
+    },
+    {
+      "title": "Source settings save when you press Enter",
+      "description": "Pressing Enter in a field on a source's Settings tab now saves a changed, valid page, like the other settings pages.",
+      "tag": "fix"
+    },
+    {
+      "title": "Staying signed in after you accept an invite",
+      "description": "A page that reloads while your sign-in renews no longer signs you out. A retried renewal keeps your session and is logged.",
+      "tag": "fix"
+    },
+    {
+      "title": "Task and case types set up without failing runs",
+      "description": "When two parts of the product first read a team's task or case types together, both succeed instead of one run failing.",
+      "tag": "fix"
+    },
+    {
+      "title": "A deleted knowledge base's id is not used again",
+      "description": "Making a knowledge base under the id of a deleted one is refused, so a retried risk project or Policy library gets a new id.",
+      "tag": "fix"
+    },
+    {
+      "title": "A project with deleted documents says so plainly",
+      "description": "When a project's documents are deleted in Knowledge, its page says they cannot be restored yet, turns Ask off and links to the Portfolio.",
+      "tag": "fix"
+    },
+    {
+      "title": "A refused risk project says what clashed",
+      "description": "A refused risk project or Policy library says whether the name, the id or an earlier save clashed, and links to the saved project.",
+      "tag": "fix"
+    },
+    {
+      "title": "A stopped risk create leaves no knowledge base behind",
+      "description": "When a risk project or Policy library create is stopped part way, the knowledge base it made is removed, so its name stays free.",
+      "tag": "fix"
+    },
+    {
+      "title": "AI Risk Ask keeps your questions",
+      "description": "Questions stay when you open a cited document and come back. A failed ask has Try again, and a skipped answer says why.",
+      "tag": "fix"
+    },
+    {
+      "title": "AI Risk settings check access once",
+      "description": "Settings, AI Risk opens only for people who can use AI Risk and manage the team; others see one no-access message.",
+      "tag": "fix"
+    },
+    {
+      "title": "AI Risk shows only what it counts",
+      "description": "On saved projects the Portfolio and project pages count projects only and say risks, sign-off times and documents are not tracked yet.",
+      "tag": "fix"
+    },
+    {
+      "title": "AI steps work on Claude models",
+      "description": "Workflow AI steps such as draft, summarise and classify no longer fail when the team's model is a Claude model.",
+      "tag": "fix"
+    },
+    {
+      "title": "An answer still arrives after the Ask is closed",
+      "description": "An answer that arrives after the Ask or Test sheet closes is kept, a reload offers Try again, and sign-out clears saved questions.",
+      "tag": "fix"
+    },
+    {
+      "title": "Ask says add your policies first",
+      "description": "With no Policy library yet, Ask says to add policies first and links to setting it up. Risk messages drop permission codes.",
+      "tag": "fix"
+    },
+    {
+      "title": "Cases a task covers open from the task",
+      "description": "Each case listed under Cases this covers on a task is a link that opens the case, where it was plain text.",
+      "tag": "fix"
+    },
+    {
+      "title": "Documents show their owner by name",
+      "description": "A document's owner now reads as the person's name, and as Former member once they have left, instead of a user id.",
+      "tag": "fix"
+    },
+    {
+      "title": "Masked values read as hidden, case numbers stay visible",
+      "description": "A masked phone, email or number reads as hidden instead of a bracket, and a case's number and its account's record id stay readable.",
+      "tag": "fix"
+    },
+    {
+      "title": "Owner names never hold up a knowledge page",
+      "description": "A slow or oddly answering people directory now leaves the stored owner on the page after two seconds, instead of holding or failing it.",
+      "tag": "fix"
+    },
+    {
+      "title": "A follow-up message still finds the knowledge it needs",
+      "description": "When a person answers the agent's question, the knowledge search also reads their earlier message, so the reply still cites the guide.",
+      "tag": "fix"
+    },
+    {
+      "title": "AI Risk is limited to people who manage access",
+      "description": "Only people who can manage access in a team see AI Risk and read its data. Other members no longer reach it.",
+      "tag": "fix"
+    },
+    {
+      "title": "An agent with its own knowledge can search it",
+      "description": "Agents with knowledge bases can search them with the topic's words on follow-up questions, staying within their own bases.",
+      "tag": "fix"
+    },
+    {
+      "title": "An agent with knowledge can ask a question first",
+      "description": "A reply that only asks the person something, such as which client they mean, is no longer replaced by the knowledge base's not-found message.",
+      "tag": "fix"
+    },
+    {
+      "title": "An agent with many tools still searches its knowledge",
+      "description": "Knowledge search is always offered, so an agent with more tools than the search threshold still finds and cites its documents.",
+      "tag": "fix"
+    },
+    {
+      "title": "Chat citations open on hover and keyboard focus",
+      "description": "Hovering or tabbing to a citation in chat now shows its passage, and the pop-up stays inside the screen on a phone.",
+      "tag": "fix"
+    },
+    {
+      "title": "Chat loads with its own frame",
+      "description": "Opening a chat shows the chat's header and message box while it loads, and the agent's name appears as a placeholder, not the wrong agent.",
+      "tag": "fix"
+    },
+    {
+      "title": "Decks step slide by slide without a page preview",
+      "description": "A deck whose pages are not drawn still has its page stepper, which turns the slide text beside it.",
+      "tag": "fix"
+    },
+    {
+      "title": "Delete waits for an agent's chat embeds",
+      "description": "An agent a chat embed still answers from cannot be deleted, and its page names those embeds. Retire them on Channels first.",
+      "tag": "fix"
+    },
+    {
+      "title": "Evals shows for everyone who can read evals",
+      "description": "Viewers now see Evals under Govern. The menu row follows the permission to read evals, not the one to decide on agents.",
+      "tag": "fix"
+    },
+    {
+      "title": "Knowledge bases show their owner by name",
+      "description": "A base's owner now reads as the person's name, and as Former member when they have left, instead of a user id.",
+      "tag": "fix"
+    },
+    {
+      "title": "Knowledge switch reads on for team-wide knowledge",
+      "description": "An agent that searches all of the team's knowledge now shows the Search its knowledge switch on, not off.",
+      "tag": "fix"
+    },
+    {
+      "title": "Long PDFs open on their first page at once",
+      "description": "A document of hundreds of pages shows page 1 within seconds and draws each other page as you scroll to it.",
+      "tag": "fix"
+    },
+    {
+      "title": "Page steps appear only for documents with real pages",
+      "description": "Long plain text documents stay one scrolled view; PDFs, decks and converted Word files keep their page-by-page stepper.",
+      "tag": "fix"
+    },
+    {
+      "title": "PDFs keep their prose in a knowledge base",
+      "description": "PDFs with short wrapped lines and small footnotes no longer read their body text as headings, so every section is kept and searchable.",
+      "tag": "fix"
+    },
+    {
+      "title": "Your own sign-in keeps the team's apps off",
+      "description": "Signing in to an app with your own account no longer turns it on for the team or makes your account the team's default.",
+      "tag": "fix"
+    },
+    {
+      "title": "A failed document test run shows a fixed message",
+      "description": "A failed document type test now says the run did not finish and to try again. It no longer shows text from a document.",
+      "tag": "fix"
+    },
+    {
+      "title": "A missing model is reported as not found",
+      "description": "A model the provider does not have is reported as not found and not retried. Document reads send an admin to Model providers.",
+      "tag": "fix"
+    },
+    {
+      "title": "Busy document converter no longer crashes",
+      "description": "Many Word or PowerPoint files read together no longer take the converter down. A busy converter is retried, then the file fails as busy.",
+      "tag": "fix"
+    },
+    {
+      "title": "Document fields follow file access",
+      "description": "A person who cannot open a file can no longer read or correct the fields read from it.",
+      "tag": "fix"
+    },
+    {
+      "title": "Document type samples follow file access",
+      "description": "A document type's samples, test results and examples leave out anything from a file you cannot open, and say how many were left out.",
+      "tag": "fix"
+    },
+    {
+      "title": "Test figures and offers follow file access",
+      "description": "A document type's test accuracy, template offers and failed-run errors no longer count or name files you cannot open.",
+      "tag": "fix"
+    },
+    {
+      "title": "A knowledge base with failed documents says so",
+      "description": "A base whose documents all failed reads Degraded, not Never indexed, in the list and on its source page, and counts them.",
+      "tag": "fix"
+    },
+    {
+      "title": "A knowledge base's no-answer message is said in full",
+      "description": "When a base withholds an uncited answer, the agent says the base's whole no-answer message, including any follow-up sentence its owner wrote.",
+      "tag": "fix"
+    },
+    {
+      "title": "A write right after approvals turn on now waits",
+      "description": "A chat write asked just after a team turned approvals on ran without waiting; it now holds for its approval.",
+      "tag": "fix"
+    },
+    {
+      "title": "Files uploaded in a run form are no longer lost",
+      "description": "Switching to the JSON tab during an upload used to drop the file from the run. The upload now finishes and stays attached.",
+      "tag": "fix"
+    },
+    {
+      "title": "Tool lists no longer show other teams' tools",
+      "description": "A request that names no team is offered only workspace-level tools, and cannot read another team's tool by name.",
+      "tag": "fix"
+    },
+    {
+      "title": "A score cache error no longer fails a knowledge query",
+      "description": "When the database refuses the rerank score cache, the query ranks by the model's scores and answers.",
+      "tag": "fix"
+    },
+    {
+      "title": "Cards show only an author and date the document states",
+      "description": "A card leaves out an author or date that no part of the document holds word for word, so a guessed one is never shown.",
+      "tag": "fix"
+    },
+    {
+      "title": "Cited answers that name a gap are kept",
+      "description": "An answer that cites the knowledge and also says what it could not find is no longer declined as a refusal.",
+      "tag": "fix"
+    },
+    {
+      "title": "Clearer answers when testing knowledge",
+      "description": "An agent says only what the knowledge lacks. The Test sheet shows a matching answer once and shows when it is asking.",
+      "tag": "fix"
+    },
+    {
+      "title": "Word files and decks keep answering while drawn again",
+      "description": "A file whose drawing failed keeps its text reading while the drawing is tried again, a few times at most.",
+      "tag": "fix"
+    },
+    {
+      "title": "A failed page drawing is tried again next day",
+      "description": "If a Word file or deck could not be drawn as pages, opening it a day later draws it again.",
+      "tag": "fix"
+    },
+    {
+      "title": "A refusal no longer cites a passage",
+      "description": "When an agent says the knowledge does not hold the answer, its reply shows no citation and no marker.",
+      "tag": "fix"
+    },
+    {
+      "title": "Best passage comes first on every question",
+      "description": "Passages the model scores almost the same now keep one order, so the best answer source is first each time you ask.",
+      "tag": "fix"
+    },
+    {
+      "title": "Card claims always open",
+      "description": "A card shows only claims whose words are in the text on the page, each at the page that holds them.",
+      "tag": "fix"
+    },
+    {
+      "title": "Card claims keep pointing at live pieces",
+      "description": "Card claims follow their piece after a new version, unscored pieces are not cached, and not-found answers are always declined.",
+      "tag": "fix"
+    },
+    {
+      "title": "Cited negative facts keep their citation",
+      "description": "Only an answer saying the knowledge lacks the answer loses its citation; a cited fact like a policy not covering floods keeps it.",
+      "tag": "fix"
+    },
+    {
+      "title": "Cold knowledge proof clears real scores",
+      "description": "The proof's cold flag now empties the rerank scores of the database the stack reads, so a cold run asks the model again.",
+      "tag": "fix"
+    },
+    {
+      "title": "Damaged Word and deck drawings no longer stall reading",
+      "description": "A Word file or deck whose drawn pages cannot be opened is now read as text instead of staying in reading.",
+      "tag": "fix"
+    },
+    {
+      "title": "Document cards and declines are more accurate",
+      "description": "A card of an older version is no longer shown, and questions that name a subject in other words are no longer declined.",
+      "tag": "fix"
+    },
+    {
+      "title": "Document view walk fixes",
+      "description": "Back returns to the Test sheet, plain wording replaces search jargon and OCR, and only paragraphs with a place on the page are buttons.",
+      "tag": "fix"
+    },
+    {
+      "title": "Knowledge ranking follows its scoring prompt",
+      "description": "Saved ranking scores are no longer reused after the scoring prompt changes, and citation reading marks load together.",
+      "tag": "fix"
+    },
+    {
+      "title": "Plainer search results and a safer answer",
+      "description": "A question about a service no cited passage mentions is declined, and search details use plain words.",
+      "tag": "fix"
+    },
+    {
+      "title": "Refusals are matched by subject",
+      "description": "A reply refuses only when the provided sources or the writer are the subject; facts about documents, sources or tellers keep their citation.",
+      "tag": "fix"
+    },
+    {
+      "title": "Rules about documents keep their citation",
+      "description": "Only provided or given documents, sources and text count as the source itself, and the writer saying it does not have something is an answer.",
+      "tag": "fix"
+    },
+    {
+      "title": "Test sheet opens only on Back",
+      "description": "The knowledge base Test sheet reopens after a followed citation or a browser Back, and no longer covers the settings page on a later visit.",
+      "tag": "fix"
+    },
+    {
+      "title": "Test sheet reopens by history entry",
+      "description": "Only a return to the base page after a followed citation reopens the Test sheet; a visit by address never does.",
+      "tag": "fix"
+    },
+    {
+      "title": "Unknown subjects are declined again",
+      "description": "A question naming a subject the passages never mention is declined unless they write it as a capitalised acronym.",
+      "tag": "fix"
+    },
+    {
+      "title": "GPT-5 and o3 models no longer fail on a temperature",
+      "description": "These models offer no temperature, and a call carrying one runs without it. An agent saved with a temperature range they cannot take is refused.",
+      "tag": "fix"
+    },
+    {
+      "title": "Knowledge answers wait longer",
+      "description": "The Playground gives a slow model fifteen seconds to write an answer and says so when it is still working.",
+      "tag": "fix"
+    },
+    {
+      "title": "A tool's security review opens once",
+      "description": "Publishing a new version of a tool right after the last one was approved no longer stops on a review that was opened twice.",
+      "tag": "fix"
+    },
+    {
+      "title": "Brief sections keep their names",
+      "description": "A brief section saved without a name now shows its section name, such as Tone, instead of its internal id.",
+      "tag": "fix"
+    },
+    {
+      "title": "Chat hides documents a reader cannot open",
+      "description": "A chat user who may not search knowledge sees the cited passage, but chat no longer offers Open document on it.",
+      "tag": "fix"
+    },
+    {
+      "title": "Chat replies follow the chat permission",
+      "description": "A person whose role cannot chat can still read their conversations, but can no longer make the agent reply in them.",
+      "tag": "fix"
+    },
+    {
+      "title": "Knowledge bases follow search access",
+      "description": "Chat users and Security admins can no longer read knowledge bases, sources, documents or runs, or learn their names from a refused change.",
+      "tag": "fix"
+    },
+    {
+      "title": "Knowledge files follow knowledge access",
+      "description": "A chat user opens their own attachment but cannot list the team's files, or open or attach a knowledge base's file.",
+      "tag": "fix"
+    },
+    {
+      "title": "Live-account test runs always ask first",
+      "description": "A Real test run of a write on a live account waits for your yes, even when your role approves reviews.",
+      "tag": "fix"
+    },
+    {
+      "title": "Only knowledge readers choose a chat's bases",
+      "description": "A chat user chats on the agent's own knowledge bases: choosing bases is refused, and the agent list no longer names them.",
+      "tag": "fix"
+    },
+    {
+      "title": "Section addresses offer Try again when pages fail",
+      "description": "If the page list cannot load, /work, /build, /data and /govern now say so and offer Try again.",
+      "tag": "fix"
+    },
+    {
+      "title": "Skill text keeps its indents and spacing",
+      "description": "Indented if and otherwise lines stay as written when you edit or paste a skill, and pasting a table keeps its columns apart.",
+      "tag": "fix"
+    }
+  ]
+}
