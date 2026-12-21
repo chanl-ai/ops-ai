@@ -12,8 +12,10 @@
                         than the head's push still hold when the review is bound to the same diff (kept_over): the
                         push only merged develop in (head's files are exactly what merging develop into the reviewed
                         commit gives, carried_over; needs git 2.38, so every call runs the newest git found on PATH and
-                        in GIT_DIRS), or the pull request's own diff in its reviewed paths is unchanged (a rebase, an
-                        amend, a bot's regenerate commit: same_reviewed_diff, which any git can compute)
+                        in GIT_DIRS), or the pull request's own diff in its reviewed paths is unchanged, every changed
+                        line in its place (a rebase, an amend, a bot's regenerate commit: same_reviewed_diff, which
+                        compares git's own trees and needs 2.38 only where develop changed a file the pull request also
+                        changes)
   queue-failure         queue-retry.yml: a failed merge queue run queues its head again once, on a fresh batch built
                         on develop's tip, with the token the workflow makes from the GitHub App secrets QUEUE_APP_ID and
                         QUEUE_APP_KEY, passed in QUEUE_TOKEN (an enqueue made with the workflow's own token starts no
@@ -35,7 +37,6 @@ from __future__ import annotations
 
 import argparse
 import functools
-import hashlib
 import json
 import os
 import re
@@ -389,51 +390,57 @@ def carried_over(reviewed: str, head: str, develop: str, cwd: str | None = None)
     request, a conflict fix rewrote a line of it, or a changed line moved. Anything that cannot be compared says no, and
     git older than 2.38 cannot merge this way: it says no and never compares another way. The second value is why."""
     try:
-        version = tuple(int(n) for n in re.findall(r"\d+", git("version", cwd=cwd))[:2])
-        if version < MERGE_TREE_GIT:
-            return False, f"git {version[0]}.{version[1]} is older than 2.38, which the carry-over needs; review again"
+        merge_tree_ready(cwd)
         fetch_missing([reviewed, head, develop], cwd)
         merged = merged_tree(reviewed, git("merge-base", head, develop, cwd=cwd).strip(), cwd)
         same = merged is not None and merged == git("rev-parse", f"{head}^{{tree}}", cwd=cwd).strip()
+    except ValueError as err:
+        return False, str(err)
     except (subprocess.CalledProcessError, OSError) as err:
         detail = (getattr(err, "stderr", "") or str(err)).strip().splitlines()
         return False, f"the diffs could not be compared: {detail[0] if detail else err.__class__.__name__}"
     return (True, "") if same else (False, "the pull request's own diff changed since the review")
 
 
-def diff_path(header: str) -> str:
-    """The path a `diff --git a/<p> b/<p>` header names (a diff without renames names one path twice, so a path with a
-    space in it splits at its middle); a quoted or odd header is its own key, which still compares the same twice."""
-    names = header.removeprefix("diff --git ")
-    size = (len(names) - 5) // 2
-    left, right = names[2 : 2 + size], names[5 + size :]
-    whole = names.startswith("a/") and (len(names) - 5) % 2 == 0 and names[2 + size : 5 + size] == " b/"
-    return left if whole and left == right else names
+def merge_tree_ready(cwd: str | None = None) -> None:
+    """Raises ValueError, saying why, when the git the gate runs cannot merge two commits into a tree: a comparison that
+    needs the merge never falls back to another way of reading it."""
+    version = tuple(int(n) for n in re.findall(r"\d+", git("version", cwd=cwd))[:2])
+    if version < MERGE_TREE_GIT:
+        raise ValueError(f"git {version[0]}.{version[1]} is older than 2.38, which the carry-over needs; review again")
 
 
-def diff_digests(text: str) -> dict[str, str]:
-    """One digest per path of a `git diff --no-renames` text: the hash of the path's changed lines and the lines around
-    them, never the `index` line (a blob id moves when develop touches the file) or the `@@` line (line numbers move
-    when develop adds a line above). Two diffs of one pull request against bases that differ only in code the pull
-    request does not touch give the same digests; a changed line, or a line moved under another function, does not."""
-    found: dict[str, str] = {}
-    name, hasher = "", None
-    for line in [*text.splitlines(), "diff --git "]:
-        if line.startswith("diff --git "):
-            if hasher is not None:
-                found[name] = hasher.hexdigest()
-            name, hasher = diff_path(line), hashlib.sha256()
-        elif hasher is not None and not line.startswith(("index ", "@@")):
-            hasher.update(line.encode("utf-8", "replace") + b"\n")
-    return found
+def tree_paths(left: str, right: str, cwd: str | None = None) -> set[str]:
+    """The paths whose content or mode differs between two commits or trees, as git names them (`--name-only -z`: NUL
+    separated bytes, each decoded without loss). Nothing here reads patch text, where a lone carriage return or a
+    line that looks like a header can move content under another path."""
+    show = ("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--ignore-submodules=none", "--name-only", "-z")
+    done = subprocess.run(git_cmd(*show, left, right), capture_output=True, cwd=cwd, check=True)
+    return {raw.decode("utf-8", "surrogateescape") for raw in done.stdout.split(b"\0") if raw}
 
 
-def own_diff(sha: str, develop: str, cwd: str | None = None) -> dict[str, str]:
-    """The digests of what the pull request commit `sha` changes against its merge base with `develop`: its own diff,
-    whatever develop did meanwhile. The caller owns the commit being present (fetch_missing)."""
-    base = git("merge-base", develop, sha, cwd=cwd).strip()
-    show = ("-c", "core.quotepath=off", "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames")
-    return diff_digests(git(*show, "--binary", "--src-prefix=a/", "--dst-prefix=b/", base, sha, cwd=cwd))
+def own_changes(
+    reviewed: str, head: str, develop: str, relevant: Callable[[str], bool], cwd: str | None = None
+) -> set[str]:
+    """The relevant paths where the pull request's own change in `head` is not the one in `reviewed`, compared on git's
+    trees with every line in its place. A path develop left alone between the two commits' merge bases must be the same
+    file in both. A path develop changed is compared with what merging develop into `reviewed` gives (the carry-over's
+    merge, git 2.38), because the same lines can land in another function there. A path neither commit changes against
+    develop is not the pull request's. Raises ValueError when the merge is needed and git is too old, and
+    CalledProcessError or OSError when a commit cannot be read: the caller says no."""
+    fetch_missing([reviewed, head, develop], cwd)
+    base_before = git("merge-base", develop, reviewed, cwd=cwd).strip()
+    base_after = git("merge-base", develop, head, cwd=cwd).strip()
+    own = {p for p in tree_paths(base_before, reviewed, cwd) | tree_paths(base_after, head, cwd) if relevant(p)}
+    by_develop = tree_paths(base_before, base_after, cwd)
+    differ = tree_paths(reviewed, head, cwd)
+    changed = {p for p in own if p in differ and p not in by_develop}
+    merged_in = own & by_develop
+    if merged_in:
+        merge_tree_ready(cwd)
+        merged = merged_tree(reviewed, base_after, cwd)
+        changed |= merged_in if merged is None else merged_in & tree_paths(merged, head, cwd)
+    return changed
 
 
 def reviewed_path(path: str, strong: list[re.Pattern[str]]) -> bool:
@@ -445,17 +452,17 @@ def reviewed_path(path: str, strong: list[re.Pattern[str]]) -> bool:
 def same_reviewed_diff(
     reviewed: str, head: str, develop: str, strong: list[re.Pattern[str]], cwd: str | None = None
 ) -> tuple[bool, str]:
-    """Whether the commit `reviewed` and `head` carry the same diff against develop in every reviewed path, as the gate
-    computes it from the two commits itself (a rebase, an amend, a develop merge or a bot's regenerate commit leaves it
-    alone). Anything that cannot be compared says no, with why."""
+    """Whether the commit `reviewed` and `head` carry the same diff against develop in every reviewed path, with each
+    changed line in the same place (own_changes). A rebase, an amend, a develop merge or a bot's regenerate commit
+    leaves it alone; a changed hunk that moved, even to a function with the same lines, does not. A merge is only
+    needed where develop changed a file the pull request also changes. Anything that cannot be compared says no."""
     try:
-        fetch_missing([reviewed, head, develop], cwd)
-        before, after = own_diff(reviewed, develop, cwd), own_diff(head, develop, cwd)
+        moved = sorted(own_changes(reviewed, head, develop, lambda p: reviewed_path(p, strong), cwd))
+    except ValueError as err:
+        return False, f"the diffs could not be compared: {err}"
     except (subprocess.CalledProcessError, OSError) as err:
         detail = (getattr(err, "stderr", "") or str(err)).strip().splitlines()
         return False, f"the diffs could not be compared: {detail[0] if detail else err.__class__.__name__}"
-    paths = {p for p in before.keys() | after.keys() if reviewed_path(p, strong)}
-    moved = sorted(p for p in paths if before.get(p) != after.get(p))
     if moved:
         more = f" and {len(moved) - 1} more" if len(moved) > 1 else ""
         return False, f"the pull request's own diff changed since the review ({moved[0]}{more})"
@@ -466,8 +473,9 @@ def kept_over(
     reviewed: str, head: str, develop: str, strong: list[re.Pattern[str]], cwd: str | None = None
 ) -> tuple[bool, str]:
     """Whether a review given at `reviewed` still covers `head`: develop was merged in cleanly (carried_over), or the
-    pull request's own diff in its reviewed paths is the one reviewed (same_reviewed_diff, which needs no new git).
-    The reason is carried_over's when neither holds."""
+    pull request's own diff in its reviewed paths is the one reviewed, in the same place (same_reviewed_diff; it needs
+    git 2.38 only where develop changed a file the pull request also changes). The reason is carried_over's when
+    neither holds."""
     carried, why = carried_over(reviewed, head, develop, cwd)
     if carried:
         return True, ""
@@ -481,17 +489,17 @@ def delta_reaches(
     since: str, sha: str, develop: str, strong: list[re.Pattern[str]], cwd: str | None = None
 ) -> tuple[bool, str]:
     """Whether the commits added after `since`, up to `sha`, leave every strong path alone, so a delta verdict may speak
-    for them: a change under a strong path needs a full review. The paths compared are the reviewed ones."""
+    for them: a change under a strong path needs a full review. A strong path is always a reviewed one (a generated path
+    that is also strong is not split off)."""
     try:
-        fetch_missing([since, sha, develop], cwd)
-        before, after = own_diff(since, develop, cwd), own_diff(sha, develop, cwd)
+        moved = sorted(own_changes(since, sha, develop, lambda p: any(s.search(p) for s in strong), cwd))
+    except ValueError as err:
+        return False, f"the added commits could not be compared: {err}"
     except (subprocess.CalledProcessError, OSError) as err:
         detail = (getattr(err, "stderr", "") or str(err)).strip().splitlines()
         return False, f"the added commits could not be compared: {detail[0] if detail else err.__class__.__name__}"
-    moved = sorted(p for p in before.keys() | after.keys() if before.get(p) != after.get(p))
-    hit = next((p for p in moved if reviewed_path(p, strong) and any(s.search(p) for s in strong)), None)
-    if hit:
-        return False, f"the added commits change {hit}, a strong path, which needs a full review"
+    if moved:
+        return False, f"the added commits change {moved[0]}, a strong path, which needs a full review"
     return True, ""
 
 
