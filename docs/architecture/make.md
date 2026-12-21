@@ -288,6 +288,6 @@ SQL Server: `deploy/database/mssql_local.sh` already starts one long-lived conta
 
 | Where | What runs |
 |---|---|
-| Pull request and merge queue (`ci.yml` job `usecases`) | Only the use cases the changed files affect, picked by `scripts/agents/affected_usecases.py` through `scripts/ci_usecases.py pick`; `make usecase-pick BASE=` prints the same set. A docs-only diff picks none |
+| Push to develop, and a pull request labelled `ci:full` (`ci.yml` job `usecases`) | Only the use cases the changed files affect, picked by `scripts/agents/affected_usecases.py` through `scripts/ci_usecases.py pick`; `make usecase-pick BASE=` prints the same set. A docs-only diff picks none. A pull request and the merge queue plan none (decided 2026-12-21: they were the queue's heaviest jobs) |
 | Nightly (`nightly-usecases.yml`) | Every runnable use case on develop in 8 shards. It records failures in the run summary, an artifact and one issue, and checks `config/quarantine.json` for expired entries, the only run that does, warning 3 days before a date |
 | `config/quarantine.json` | A use case (or one layer, `uc-12:ui`) listed with an owner and an expiry date within 30 days runs but does not fail the job. `make quarantine ADD=uc-12 OWNER= UNTIL= WHY=` and `make quarantine REMOVE=uc-12` edit it; an entry past its date still covers its use case until it is removed, and fails the nightly and `make quarantine CHECK=1`; `make checks` checks only the entries' shape. It covers use cases only, not pytest tests |

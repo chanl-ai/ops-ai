@@ -1,0 +1,7 @@
+.features-gen/
+test-results/
+report/
+result*.json
+# A users file names real accounts for one host; only the example is kept.
+targets/*.json
+!targets/_example.json
