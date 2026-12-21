@@ -229,7 +229,12 @@ class RiskAssessments(TenantDb):
                         )
                     )
                     .where(
-                        *_key(tenant_id, team_id, project_id), _A.id == assessment_id, team_visible(risk_assessments)
+                        _P.tenant_id == tenant_id,
+                        _P.team_id == team_id,
+                        _P.id == project_id,
+                        team_visible(risk_projects),
+                        _A.id == assessment_id,
+                        team_visible(risk_assessments),
                     )
                 )
             ).first()
