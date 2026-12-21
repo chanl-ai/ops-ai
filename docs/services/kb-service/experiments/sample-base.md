@@ -28,9 +28,26 @@ the base cannot answer.
 | Confident wrong | An unanswerable question that got an answer; it scores minus one, below a decline |
 | False decline | An answerable question that names its subject in other words than its document (an extra word, a longer name, an abbreviation, a hyphen, a plural, a typographic mark, an accented name, a gloss) and got a decline; the output line is `false declines N of 8`, and the set has eight such questions (q ids fd1 to fd8, each with a short note in `make_base.py`) that must all be answered |
 
-The set runs twice on the same base. Two runs more than 2 points apart are a failed run, reported and not averaged.
-A stack whose answer model is scripted, or whose base has no embedder, records no score (exit 2); so does a run on which
-the answer step was skipped on any query ("NOT MEASURABLE").
+The set runs twice on the same base, and each run is scored only on the questions both runs measured. A question whose
+answer step timed out or found the model unavailable is asked once more; one still unanswered is left out of both runs,
+and the output names it (`left out N with no answer after one retry`). Two runs more than 2 points apart on the same
+questions are a failed run, reported and not averaged.
+
+| Exit | When |
+|---|---|
+| 0 | Every check passed, at no more than 5 cents of model spend per document |
+| 1 | A swing over 2 points, a missed question in either run, or spend above 5 cents per document |
+| 2 | No score: the answer model is scripted, the base has no embedder, the answer step was skipped for a reason a retry cannot change, or more than 3 questions were left out of a run ("NOT MEASURABLE") |
+| 3 | Every check passed but no spend was read, because the stack's model call log is internal (staging) |
+
+The run deletes its knowledge base and then the files it uploaded, also when it fails partway; a file the files service
+will not delete is printed to remove by hand. Each run uploads under keys of its own, so a later run never gets back a
+file an earlier run deleted.
+
+`--env staging` needs `--team` (the team the run acts in) and refuses `--cold`, which empties a local database's cached
+rerank scores. On staging the provider connections are read as the admin account, and locally as the security admin;
+`--inspect-as` names another account. A staging run counts no model calls and reads no spend, so it ends with exit 3 at
+best.
 
 `--compare BEFORE.json AFTER.json` exits 1 when the after run finds fewer table rows. It exits 2, and says why, when the
 two runs are not the same kind of run, are the wrong way round, were taken on the same side of the table rows switch,

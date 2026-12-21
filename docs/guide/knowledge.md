@@ -149,6 +149,11 @@ You can do three things on this page, in any order:
 The address carries the page, as in `?page=3`, so a reload or a link you share opens the same page. A page number
 beyond the last opens the last page.
 
+A paragraph that runs on from the bottom of one page to the top of the next shows as one paragraph on both pages, and
+choosing it highlights its lines on both. The two parts are joined only when the first ends without closing punctuation
+and the second starts with a lower-case letter. A page that ends in a phone number, a link or a label therefore keeps it
+as its own paragraph.
+
 A page with no text of its own, such as a diagram, goes to a model that writes out its words and describes it. A page
 that text recognition (OCR) read as very little text, such as the labels of a diagram, goes to the model too.
 
@@ -229,6 +234,7 @@ const card = await ops.knowledge.card(itemId);
 
 The service answers one page of text at a time, and the command joins the pages for you. Without a page, `text` of a
 paged file returns only the first page. The reply's `pages` field lists the file's pages, so you can ask for the rest.
+A paragraph that runs over a page break is in the reply for each page it is on, with the same id.
 A card reply has `status` set to `none`, with a `reason`, when no card was written for the current text.
 
 ## Add AI steps to a source
@@ -261,6 +267,11 @@ it, from 0.1 to 500. The console has no control for it, so send it in a source u
 operator reads the cost from the models service's call log
 ([Model calls](../security/model-calls.md)), where likely questions appear under the step `kb:questions` and cards under
 `kb:card`.
+
+Each sync's run sheet shows its **Model use**: the number of calls and the tokens in and out. The run's counts in the
+API split the calls by step, with `modelCalls.card` for cards and `modelCalls.questions` for likely questions and FAQ
+drafts. When a file is still being read at the end of its sync, the calls made once its reading finishes are added to
+that sync's run.
 
 ## Delete one document
 
