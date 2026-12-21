@@ -540,6 +540,9 @@ EOF
   return "$fail"
 }
 
+# Sourced (lane-close.sh reads running_in and main_checkout), it only defines the functions.
+[ "${BASH_SOURCE[0]}" = "$0" ] || return 0
+
 case "${1:-}" in
   --self-test) self_test ;;
   --link) link_envs "${2:?usage: lane.sh --link <worktree>}" ;;
