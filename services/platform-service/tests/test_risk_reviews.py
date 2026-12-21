@@ -289,13 +289,14 @@ async def test_start_up_gives_each_waiting_review_an_id_and_one_event_and_ends_t
     two = await _intake(signin, project["id"], personalData="yes")
     # The intake asks for a privacy review when the data is personal and a vendor review when the model is a vendor's.
     kinds = {one["id"]: ["privacy", "vendor"], two["id"]: ["privacy"]}
-    # The rows as an install saved them before the build: reviews waiting, with no id and no event.
+    # The rows as an install saved them before the build: reviews waiting, with no id, no event and no hand-over mark
+    # (the column did not exist, so such a row reads empty).
     async with seed_tx(signin.engine, signin.tenant) as c:
         for aid, ks in kinds.items():
             await c.execute(
                 risk_assessments.update()
                 .where(risk_assessments.c.id == aid)
-                .values(reviews=[{"kind": k, "status": "waiting"} for k in ks])
+                .values(reviews=[{"kind": k, "status": "waiting"} for k in ks], handed_over_at=None)
             )
         await c.execute(platform_outbox.delete().where(platform_outbox.c.tenant_id == signin.tenant))
 
