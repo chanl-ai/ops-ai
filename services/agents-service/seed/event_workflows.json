@@ -232,6 +232,229 @@
   },
   {
     "schemaVersion": 2,
+    "id": "risk_review",
+    "name": "AI Risk review",
+    "description": "An AI Risk project asks for a review; a reviewer approves or rejects it, and AI Risk records it.",
+    "nodes": [
+      {
+        "id": "start",
+        "type": "ops.trigger.event",
+        "typeVersion": 1,
+        "name": "Review requested",
+        "parameters": {
+          "event": "risk_review.requested"
+        }
+      },
+      {
+        "id": "review",
+        "type": "ops.flow.humanReview",
+        "typeVersion": 1,
+        "name": "Approve or reject",
+        "parameters": {
+          "title": "AI Risk review",
+          "summary": "$.input",
+          "options": [
+            {
+              "name": "approve",
+              "label": "Approve",
+              "call": {
+                "node": "approve"
+              }
+            },
+            {
+              "name": "reject",
+              "label": "Reject",
+              "call": {
+                "node": "reject"
+              },
+              "inputs": [
+                {
+                  "name": "reason",
+                  "type": "string",
+                  "required": true
+                }
+              ]
+            }
+          ],
+          "taskType": {
+            "id": "risk_review"
+          },
+          "params": {
+            "title": "$.input.title",
+            "facts": [
+              {
+                "label": "Review",
+                "value": "$.input.subKind"
+              },
+              {
+                "label": "Asked by",
+                "value": "$.input.requester"
+              }
+            ]
+          },
+          "requestedBy": [
+            "$.input.requester"
+          ]
+        }
+      },
+      {
+        "id": "approve",
+        "type": "ops.action.tool",
+        "typeVersion": 1,
+        "name": "Hand the approval back",
+        "parameters": {
+          "operation": "apply_risk_review",
+          "approvedBy": "review",
+          "input": {
+            "reviewId": "$.input.reviewId",
+            "projectId": "$.input.projectId",
+            "assessmentId": "$.input.assessmentId",
+            "decision": "approved"
+          }
+        }
+      },
+      {
+        "id": "reject",
+        "type": "ops.action.tool",
+        "typeVersion": 1,
+        "name": "Hand the rejection back",
+        "parameters": {
+          "operation": "apply_risk_review",
+          "approvedBy": "review",
+          "input": {
+            "reviewId": "$.input.reviewId",
+            "projectId": "$.input.projectId",
+            "assessmentId": "$.input.assessmentId",
+            "decision": "rejected"
+          }
+        }
+      },
+      {
+        "id": "approved",
+        "type": "ops.flow.end",
+        "typeVersion": 1,
+        "name": "Approved",
+        "parameters": {
+          "outcome": "approved",
+          "output": "$.nodes.approve.out"
+        }
+      },
+      {
+        "id": "rejected",
+        "type": "ops.flow.end",
+        "typeVersion": 1,
+        "name": "Rejected",
+        "parameters": {
+          "outcome": "rejected",
+          "output": "$.nodes.reject.out"
+        }
+      },
+      {
+        "id": "failed",
+        "type": "ops.flow.end",
+        "typeVersion": 1,
+        "name": "Not applied",
+        "parameters": {
+          "outcome": "not_applied",
+          "result": "failed"
+        }
+      }
+    ],
+    "connections": [
+      {
+        "from": {
+          "node": "start",
+          "port": "payload"
+        },
+        "to": {
+          "node": "review",
+          "port": "in"
+        }
+      },
+      {
+        "from": {
+          "node": "review",
+          "port": "approve"
+        },
+        "to": {
+          "node": "approve",
+          "port": "in"
+        }
+      },
+      {
+        "from": {
+          "node": "review",
+          "port": "reject"
+        },
+        "to": {
+          "node": "reject",
+          "port": "in"
+        }
+      },
+      {
+        "from": {
+          "node": "approve",
+          "port": "ok"
+        },
+        "to": {
+          "node": "approved",
+          "port": "in"
+        }
+      },
+      {
+        "from": {
+          "node": "reject",
+          "port": "ok"
+        },
+        "to": {
+          "node": "rejected",
+          "port": "in"
+        }
+      },
+      {
+        "from": {
+          "node": "approve",
+          "port": "refused"
+        },
+        "to": {
+          "node": "failed",
+          "port": "in"
+        }
+      },
+      {
+        "from": {
+          "node": "approve",
+          "port": "error"
+        },
+        "to": {
+          "node": "failed",
+          "port": "in"
+        }
+      },
+      {
+        "from": {
+          "node": "reject",
+          "port": "refused"
+        },
+        "to": {
+          "node": "failed",
+          "port": "in"
+        }
+      },
+      {
+        "from": {
+          "node": "reject",
+          "port": "error"
+        },
+        "to": {
+          "node": "failed",
+          "port": "in"
+        }
+      }
+    ]
+  },
+  {
+    "schemaVersion": 2,
     "id": "system_extract",
     "name": "Extract a file",
     "description": "Reads a file with a document type, sends fields under the floor to a person, and saves what was read on the file.",
@@ -245,7 +468,9 @@
           "event": "file.read_requested",
           "inputSchema": {
             "type": "object",
-            "required": ["fileId"],
+            "required": [
+              "fileId"
+            ],
             "properties": {
               "fileId": {
                 "type": "string",
@@ -808,12 +1033,28 @@
           "event": "app_account.needs_reconnect",
           "inputSchema": {
             "type": "object",
-            "required": ["app", "state", "reason"],
+            "required": [
+              "app",
+              "state",
+              "reason"
+            ],
             "properties": {
-              "app": {"type": "string", "title": "App"},
-              "environment": {"type": "string", "title": "Environment"},
-              "state": {"type": "string", "title": "State"},
-              "reason": {"type": "string", "title": "What the app said"}
+              "app": {
+                "type": "string",
+                "title": "App"
+              },
+              "environment": {
+                "type": "string",
+                "title": "Environment"
+              },
+              "state": {
+                "type": "string",
+                "title": "State"
+              },
+              "reason": {
+                "type": "string",
+                "title": "What the app said"
+              }
             }
           }
         }

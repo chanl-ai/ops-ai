@@ -81,6 +81,7 @@ event nobody handles is recorded `unhandled`.
 |---|---|---|---|
 | `tool_access.requested` | tools-service (`services/tools-service/src/ops_tools/modules/review_events.py:12`) | `tool_access_request`: the workflow's tool access review | built |
 | `module_review.requested` | tools-service | The tool module's publish review | planned |
+| `risk_review.requested` | platform-service, when an AI Risk assessment asks for a review, keyed by the review id (`services/platform-service/src/ops_platform/store/risk_assessments.py:28`) | `risk_review`: a reviewer approves or rejects it in Reviews, and the system tool `apply_risk_review` hands the decision to AI Risk's decision route under that reviewer, retrying an AI Risk that did not answer; a refusal or a failed hand-back ends the run `not_applied` | built |
 | `file.deleted` | files-service | `file_deleted_purge`: purge what documents-service derived from the file | built |
 | `file.read_requested` | files-service | `system_extract`: read the file and save what was read on it | built |
 | `watch.checked` | files-service, once per finished check of a watched folder (key: the check), with its outcome and last event number | Nothing yet: the Files changed trigger polls the events instead; `unhandled` | built (emitter) |

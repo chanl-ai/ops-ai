@@ -17,9 +17,13 @@ from ..store.modules import Module, Operation, ServiceEvent
 ACCESS_REQUESTED = "tool_access.requested"
 # The platform tool the access request's system workflow applies its decision with, run in this gateway (tools.py).
 APPLY_ACCESS = "apply_tool_access"
+# The platform tool the risk_review system workflow hands an AI Risk review's decision back with (tools.py), to
+# platform-service's decision route.
+APPLY_RISK_REVIEW = "apply_risk_review"
 # Each system-only tool and the one system workflow that may call it: a team's own workflow, even one whose review a
-# person approved, is refused, so no workflow but the platform's grants access or publishes a version.
-SYSTEM_TOOLS: dict[str, str] = {APPLY_ACCESS: "tool_access_request"}
+# person approved, is refused, so no workflow but the platform's grants access, publishes a version or decides an
+# AI Risk review.
+SYSTEM_TOOLS: dict[str, str] = {APPLY_ACCESS: "tool_access_request", APPLY_RISK_REVIEW: "risk_review"}
 
 
 class AccessModule(TypedDict):
