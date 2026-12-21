@@ -136,7 +136,7 @@ only to diagnose. Every target, variable and the test-data rule:
 
 ### Commits
 
-Push rule: the pre-push hook (`scripts/push_gate.py`) refuses a branch whose card has no approved plan and architecture review; link a branch with `scripts/lane.sh --card <id> <lane> <branch>`.
+Push rule: the pre-push hook (`scripts/push_gate.py`) prints a `warning:` line when a branch's card has no approved plan or architecture review, or cl cannot be read, and the push goes on; the pull request's review, QA, CI and merge queue are the gates. Link a branch with `scripts/lane.sh --card <id> <lane> <branch>`.
 - A push whose whole diff is under `.github/`, `scripts/`, `make/`, `Makefile` or `docs/` needs no card (it prints `housekeeping: no card needed`), except the hooks and the scripts they call, the gate scripts, workflows, owner list, the agent folder, `CLAUDE.md`, `AGENTS.md` and `docs/usecases/`, which always need the card, plan and review. The gate runs from the copy on `origin/develop`.
 - With a card, a diff under 100 changed lines that touches no console route or page, OpenAPI document, migration or access package skips the plan and design-review checks.
 - A diff over 400 changed lines prints a warning (split it, or say in the pull request why it is one piece); it is never refused. Generated files and test fixtures are not counted.
