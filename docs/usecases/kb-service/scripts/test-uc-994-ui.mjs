@@ -41,6 +41,7 @@ await withUiStack(
         run = runs.find((r) => r.status !== 'running' && (r.counts?.['modelCalls.card'] ?? 0) > 0);
       }
       check('1 the approved rebuild ran the card step and counts its calls by step', !!run, run?.counts);
+      if (!run) return;
       const want = run.counts['modelCalls.card'];
 
       const sheet = async (page, width) => {
