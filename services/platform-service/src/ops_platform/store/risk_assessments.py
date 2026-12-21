@@ -97,7 +97,12 @@ class RiskAssessments(TenantDb):
                     updated_at=a.created_at,
                 )
             )
-            await c.execute(risk_assessments.insert().values(tenant_id=tenant_id, team_id=team_id, **a.__dict__))
+            # Its requests go out below, so the start-up hand-over never sends them again.
+            await c.execute(
+                risk_assessments.insert().values(
+                    tenant_id=tenant_id, team_id=team_id, handed_over_at=a.created_at, **a.__dict__
+                )
+            )
             for r in a.reviews:
                 await review_requested(
                     c, r, tenant_id=tenant_id, team_id=team_id, project_id=a.project_id, assessment_id=a.id,
