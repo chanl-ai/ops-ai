@@ -18,6 +18,8 @@ def test_a_run_off_develop_only_dispatches_the_workflow_on_develop() -> None:
     hop = jobs.get("on-develop") or {}
     runs = " ".join(s.get("run", "") for s in hop.get("steps", []))
     assert hop.get("if") == "github.ref != 'refs/heads/develop'" and "--ref develop" in runs, hop
+    # Without actions: write the dispatch is refused at run time (HTTP 403), and nothing runs that night.
+    assert (hop.get("permissions") or {}).get("actions") == "write", hop.get("permissions")
     for name, job in jobs.items():
         if name != "on-develop":
             assert "github.ref == 'refs/heads/develop'" in str(job.get("if", "")), (name, job.get("if"))

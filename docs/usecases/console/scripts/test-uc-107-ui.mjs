@@ -184,8 +184,11 @@ await withUiStack(
       await step('4 another team keeps its own secret under the same name', async () => {
         // The search's answer arrives before its rows render, so each count waits for what the page draws: the
         // filtered empty state, or the row.
+        const own = () => fetch(`${tools}/v1/secrets?search=${KEY}&teamId=team_security`, { headers: S }).then((r) => r.json()).then((b) => (b.data?.data ?? []).filter((s) => s.name === KEY).length, () => -1);
+        // Security holds none through the API too, so a stale empty state cannot pass for absent.
+        const none = await own();
         const before = await search(sam);
-        const absent = await sam.getByText(/^No secrets (match these filters|yet)$/).waitFor({ timeout: 30_000 }).then(() => (before.count()), () => -1) === 0;
+        const absent = none === 0 && (await sam.getByText(/^No secrets (match these filters|yet)$/).waitFor({ timeout: 30_000 }).then(() => before.count(), () => -1)) === 0;
         await sam.getByRole('button', { name: /Add secret/ }).first().click();
         const dialog = sam.getByRole('dialog', { name: 'Add a secret' });
         const named = await dialog.getByText(/Saved in Security/).waitFor({ timeout: 15_000 }).then(() => true, () => false);
@@ -196,7 +199,7 @@ await withUiStack(
         await dialog.getByTestId('secret-submit').click();
         const res = await made;
         // Security's own list through the API too, so a row the page never draws is told apart from a slow render.
-        const listed = await fetch(`${tools}/v1/secrets?search=${KEY}&teamId=team_security`, { headers: S }).then((r) => r.json()).then((b) => (b.data?.data ?? []).filter((s) => s.name === KEY).length, () => -1);
+        const listed = await own();
         const after = await search(sam);
         const theirs = await after.first().waitFor({ timeout: 30_000 }).then(() => after.count(), () => 0);
         const run = await runLive(OPS[0]);
@@ -208,7 +211,7 @@ await withUiStack(
         check(
           '4 another team keeps its own secret under the same name',
           absent && named && picker === 0 && res?.status() === 201 && listed === 1 && theirs === 1 && run.status === 200 && !run.leaked && version && !items.some((t) => /teams/i.test(t)),
-          { absent, named, picker, made: res?.status(), listed, theirs, run, version, items },
+          { none, absent, named, picker, made: res?.status(), listed, theirs, run, version, items },
         );
       });
 
