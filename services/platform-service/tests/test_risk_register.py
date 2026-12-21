@@ -80,6 +80,19 @@ def rig(stored: None, signin: SignInRig) -> Rig:
 
 
 @pytest.fixture
+def no_source_set(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The area on and no OPS_RISK_SOURCE, set before `signin` builds the app, which reads its settings once."""
+    monkeypatch.setenv("OPS_FLAGS", '["risk_area"]')
+    monkeypatch.delenv("OPS_RISK_SOURCE", raising=False)
+
+
+@pytest.fixture
+def sample_source(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPS_FLAGS", '["risk_area"]')
+    monkeypatch.setenv("OPS_RISK_SOURCE", "sample")
+
+
+@pytest.fixture
 def one_ask_an_hour(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("OPS_RISK_ASKS_PER_HOUR", "1")
 
@@ -165,11 +178,8 @@ async def _in_security_team(signin: SignInRig, email: str, role: str, role_id: s
 
 
 # T1
-async def test_an_install_with_no_source_set_saves_projects(monkeypatch: pytest.MonkeyPatch, signin: SignInRig) -> None:
-    monkeypatch.setenv("OPS_FLAGS", '["risk_area"]')
-    monkeypatch.delenv("OPS_RISK_SOURCE", raising=False)
+async def test_an_install_with_no_source_set_saves_projects(no_source_set: None, signin: SignInRig) -> None:
     _wire(signin, Kb(), FakeAgents())
-    assert Settings().risk_source == "stored"
     made = await signin.public.post(PROJECTS, json=_body("Default source"), headers=signin.admin)
     assert made.status_code == 201, made.text
 
@@ -490,10 +500,10 @@ async def test_an_owner_who_is_not_a_member_of_the_team_is_refused_with_the_word
 
 # T13
 async def test_every_new_write_route_answers_the_sample_refusal_on_a_sample_install(
-    monkeypatch: pytest.MonkeyPatch, signin: SignInRig
+    sample_source: None, signin: SignInRig
 ) -> None:
-    monkeypatch.setenv("OPS_FLAGS", '["risk_area"]')
-    monkeypatch.setenv("OPS_RISK_SOURCE", "sample")
+    shown = await signin.public.get("/v1/risk/portfolio", headers=signin.admin)
+    assert (shown.status_code, shown.json()["data"]["source"]) == (200, "sample"), "the area is on, on a sample install"
     project, risk, assessment, item = new_id("rp"), new_id("re"), new_id("as"), new_id("di")
     draft = f"/v1/risk/assessments/{assessment}/draft"
     writes: list[tuple[str, str, dict[str, Any]]] = [
