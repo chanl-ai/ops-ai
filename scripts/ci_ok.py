@@ -193,7 +193,10 @@ def fetch_self_test() -> list[str]:
     """Runs --fetch against a fake gh on PATH. JOBS=502 makes the jobs list fail; CHECKS=fail fails the check runs."""
     fake = r"""#!/usr/bin/env bash
 case "$2" in
+  */annotations*) echo '[{"annotation_level":"failure","title":"Check failed",
+"message":"make docs-verify (exit 1) [in /w]"},{"annotation_level":"notice","message":"noise"}]' ;;
   */jobs*) [ "$JOBS" = ok ] && echo '{"jobs":[{"name":"checks","conclusion":"success"}]}' && exit 0
+           [ "$JOBS" = red ] && echo '{"jobs":[{"id":5,"name":"checks","conclusion":"failure"}]}' && exit 0
            [ "$JOBS" = empty ] && echo '{"total_count":0,"jobs":[]}' && exit 0
            echo "gh: Server Error (HTTP 502)" >&2; exit 1 ;;
   */check-runs*) [ "$CHECKS" = fail ] && { echo "gh: Server Error (HTTP 502)" >&2; exit 1; }
@@ -234,6 +237,20 @@ esac
             )
             if done.returncode != want_code or red != want_red:
                 bad.append(f"{name}: exit {done.returncode}, red {red}")
+        # The log of 44 of the 60 failed queue runs could not be read, so a red `checks` job named no entry of the list;
+        # its failure annotation (keep_going.sh writes one per failed check) is read through the API instead.
+        out.unlink(missing_ok=True)
+        subprocess.run(
+            [sys.executable, __file__, "--fetch", str(out)],
+            env={**base, "JOBS": "red"},
+            capture_output=True,
+            check=False,
+        )
+        found = problems({}, json.loads(out.read_text())["jobs"]) if out.exists() else []
+        named = any("make docs-verify (exit 1)" in line for line in found)
+        print(f"  a red job's failure annotation names the failing check: {'named' if named else 'not named'}")
+        if not named:
+            bad.append(f"a red job does not name its failing check: {found}")
     return bad
 
 
