@@ -6,7 +6,7 @@ import { Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
-import { onePage, openPages, type DrawnPage, type PageSet } from './document-pages';
+import { onePage, openPages, pagesToFree, type DrawnPage, type PageSet, type PageSize } from './document-pages';
 
 /** Where a field's value sits on a page, as fractions of the page from its top left (documents-service). */
 export interface ViewerBox {
@@ -26,8 +26,14 @@ type PdfPage = { getViewport(o: { scale: number }): { width: number; height: num
 type PdfDoc = { numPages: number; getPage(n: number): Promise<PdfPage> };
 
 // Each page is drawn once at twice its natural size and shown as an image, so it stays sharp when the frame resizes.
+const SCALE = 2;
+
+// Drawn pages held at once. A screenful ahead and behind is a handful of pages, so this leaves room to scroll back
+// without drawing again, and a 300-page read never holds more than this many page images.
+const KEEP_DRAWN = 30;
+
 async function paintPage(page: PdfPage): Promise<DrawnPage> {
-  const viewport = page.getViewport({ scale: 2 });
+  const viewport = page.getViewport({ scale: SCALE });
   const canvas = document.createElement('canvas');
   canvas.width = viewport.width;
   canvas.height = viewport.height;
@@ -35,13 +41,20 @@ async function paintPage(page: PdfPage): Promise<DrawnPage> {
   return { src: canvas.toDataURL('image/png'), width: viewport.width, height: viewport.height };
 }
 
+// The shape a page is drawn in, read without drawing it.
+function pageSize(page: PdfPage): PageSize {
+  const viewport = page.getViewport({ scale: SCALE });
+  return { width: viewport.width, height: viewport.height };
+}
+
 /**
  * A document's pages drawn with pdf.js, so each field's box can sit over the text it was read from. Selecting a field
  * highlights its boxes and scrolls them into view; clicking a box selects its field. An image is one page. Shared by
  * the file page and the read check.
  *
- * Page 1 is drawn before anything shows. Every page has its place in the column from the start, sized like page 1, and
- * is drawn when it nears the screen (or, with `page`, when it is the one shown), so a 300-page document is not 300 draws.
+ * Page 1 is drawn before anything shows. Every page has its place in the column from the start, sized like page 1 until
+ * its own size is read, and is drawn when it nears the screen (or, with `page`, when it is the one shown), so a 300-page
+ * document is not 300 draws. Pages far from the screen are let go and keep their place, so memory stays bounded.
  */
 export function DocumentViewer({
   url,
@@ -66,8 +79,13 @@ export function DocumentViewer({
   const [failed, setFailed] = React.useState<Record<number, true>>({});
   // Pages being drawn now. A page nobody has asked for yet is waiting, not busy, so it is not announced as loading.
   const [drawing, setDrawing] = React.useState<Record<number, true>>({});
+  // Each page's own shape, read before it is drawn (and kept when it is let go), so the column is laid out true.
+  const [sizes, setSizes] = React.useState<Record<number, PageSize>>({});
+  const [measured, setMeasured] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const holder = React.useRef<HTMLDivElement>(null);
+  // The pages within the observer's margin of the frame, for letting go of the pages far from it.
+  const near = React.useRef(new Set<number>());
   // The set that is on screen: a draw that settles after the document changed or closed belongs to a set that is gone.
   const current = React.useRef<PageSet | null>(null);
 
@@ -83,6 +101,9 @@ export function DocumentViewer({
     setDrawn({});
     setFailed({});
     setDrawing({});
+    setSizes({});
+    setMeasured(false);
+    near.current.clear();
     setError(null);
     if (mime.startsWith('image/')) {
       const img = new Image();
@@ -102,7 +123,7 @@ export function DocumentViewer({
       // binds a document's scripts, and XFA forms (which render as HTML) stay off whatever the library's default.
       task = pdfjs.getDocument({ url, enableXfa: false });
       const doc = (await task.promise) as unknown as PdfDoc;
-      const opened = await openPages(doc, paintPage);
+      const opened = await openPages(doc, paintPage, pageSize);
       if (live) show(opened);
     })().catch((e: Error) => live && setError(`The document could not be shown: ${e.message}`));
     return () => {
@@ -132,7 +153,10 @@ export function DocumentViewer({
       set.draw(n).then(
         (p) => {
           if (current.current !== set) return;
-          if (p) setDrawn((d) => (d[n] ? d : { ...d, [n]: p }));
+          if (p) {
+            setDrawn((d) => (d[n] ? d : { ...d, [n]: p }));
+            setSizes((s) => (s[n] ? s : { ...s, [n]: { width: p.width, height: p.height } }));
+          }
           settled();
         },
         () => {
@@ -161,20 +185,76 @@ export function DocumentViewer({
       (entries) => {
         for (const e of entries) {
           const n = Number((e.target as HTMLElement).dataset.page);
-          if (e.isIntersecting) want(n);
-          else set.cancel(n);
+          if (e.isIntersecting) {
+            near.current.add(n);
+            want(n);
+          } else {
+            near.current.delete(n);
+            set.cancel(n);
+          }
         }
       },
       { root: holder.current, rootMargin: '100% 0px' },
     );
     holder.current?.querySelectorAll('[data-page]').forEach((el) => watch.observe(el));
-    return () => watch.disconnect();
+    return () => {
+      watch.disconnect();
+      near.current.clear();
+    };
   }, [set, page, want]);
 
+  // Every page's own size is read in the background (a stepper shows one page and needs none of this), so a place is the
+  // height its page will be and the column does not shift as pages are drawn.
   React.useEffect(() => {
-    if (!selected || !holder.current) return;
+    if (!set || page) return;
+    let live = true;
+    void set
+      .measure(
+        (batch) => live && setSizes((s) => ({ ...batch, ...s })),
+        () => !live,
+      )
+      .then(() => live && setMeasured(true));
+    return () => {
+      live = false;
+    };
+  }, [set, page]);
+
+  // Lets go of the drawn pages farthest from the one in view once more than KEEP_DRAWN are held. Their places keep their
+  // height; one that comes back near the frame is drawn again. Page 1 is not counted: the set keeps it to size the rest.
+  React.useEffect(() => {
+    if (!set) return;
+    const held = Object.keys(drawn).map(Number).filter((n) => n !== 1);
+    if (held.length <= KEEP_DRAWN) return;
+    const seen = [...near.current].sort((a, b) => a - b);
+    const inView = page ?? seen[Math.floor(seen.length / 2)] ?? 1;
+    const out = pagesToFree(held, inView, KEEP_DRAWN).filter((n) => !near.current.has(n) && n !== page && n !== (page ?? 0) + 1);
+    if (!out.length) return;
+    out.forEach((n) => set.release(n));
+    setDrawn((d) => {
+      const next = { ...d };
+      out.forEach((n) => delete next[n]);
+      return next;
+    });
+  }, [set, drawn, page]);
+
+  // The column above a box is laid out true once every page above it is measured or drawn; until then a place is a guess
+  // from page 1 and a scroll to the box would land short (or long) on a document with pages of other sizes.
+  const target = selected ? boxes.find((b) => b.key === selected) : undefined;
+  let settled = !target || !!page || measured;
+  if (!settled && target) {
+    settled = true;
+    for (let n = 2; n < target.page; n++) {
+      if (!sizes[n]) {
+        settled = false;
+        break;
+      }
+    }
+  }
+
+  React.useEffect(() => {
+    if (!selected || !holder.current || !settled) return;
     holder.current.querySelector(`[data-box-key="${CSS.escape(selected)}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-  }, [selected, set]);
+  }, [selected, set, settled]);
 
   if (error) return <p className={cn('flex items-center justify-center rounded-lg border p-6 text-sm text-destructive-text', className)}>{error}</p>;
   if (!set)
@@ -184,8 +264,8 @@ export function DocumentViewer({
       </div>
     );
   const numbers = page ? (page <= set.count ? [page] : []) : Array.from({ length: set.count }, (_, i) => i + 1);
-  // A page not drawn yet takes page 1's shape, so the column has its length from the start; it takes its own when drawn.
-  const sizeOf = (n: number) => drawn[n] ?? set.first;
+  // A page's place has its own shape once read (or drawn), and page 1's until then, so the column has its length from the start.
+  const sizeOf = (n: number): PageSize => drawn[n] ?? sizes[n] ?? set.first;
   return (
     <div ref={holder} className={cn('flex flex-col gap-3 overflow-auto rounded-lg border bg-muted/30 p-3', className)} data-testid="document-viewer">
       {numbers.map((n) => (

@@ -213,6 +213,9 @@ await withUiStack(
       const heldTitle = await page.getByTestId('decision-question').innerText();
       // The notice sits beside the panel, in the task's own column.
       const viewer = await page.locator('main').getByTestId('document-viewer').first().waitFor({ timeout: 60_000 }).then(() => true, () => false);
+      // The notice's column has no height of its own at this width, so the viewer grows to its content unless it is capped
+      // (a long document would then draw every page at once); it stays within 85% of the screen and scrolls inside.
+      const viewerHeight = (await page.locator('main').getByTestId('document-viewer').first().boundingBox())?.height ?? 0;
       // Each choice is a labelled option whose second line says what it does; the footer holds Decide and Reassign.
       const options = await page.getByTestId('option-decision-form').locator('[data-testid^="option-"]:not([data-testid="option-reason"])').allInnerTexts();
       const footerHeight = (await page.getByTestId('decision-footer').boundingBox())?.height ?? 0;
@@ -225,8 +228,8 @@ await withUiStack(
       await page.setViewportSize({ width: 1440, height: 1000 });
       check(
         '4c the levy case asks one plain question with the notice beside it, and each choice says what it does',
-        /\?$/.test(heldTitle) && viewer && options.length >= 2 && footerHeight > 0 && secondSays.length > 2 && !rawText,
-        { heldTitle, viewer, options, footerHeight, secondSays, raw: rawText?.[0] },
+        /\?$/.test(heldTitle) && viewer && viewerHeight > 0 && viewerHeight <= 800 * 0.85 + 1 && options.length >= 2 && footerHeight > 0 && secondSays.length > 2 && !rawText,
+        { heldTitle, viewer, viewerHeight, options, footerHeight, secondSays, raw: rawText?.[0] },
       );
 
       // 4e: the approver changes the proposed amount while approving. The task and the case then show the

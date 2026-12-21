@@ -850,7 +850,9 @@ function ViewerKind({ node }: { node: Extract<KindNode, { type: 'viewer' }> }) {
   const [selected, setSelected] = React.useState<string | null>(null);
   if (preview.error) return <p className="rounded-lg border p-4 text-sm text-destructive-text">{preview.error}</p>;
   if (!preview.url) return <KindLoading label={`Loading ${node.name ?? 'the document'}`} />;
-  return <DocumentViewer url={preview.url} mime={node.mime ?? 'application/pdf'} boxes={node.boxes} selected={selected} onSelect={setSelected} className="h-full min-h-[60vh]" />;
+  // max-h: where the parent has no height of its own (the task pane below 2xl, a chat message), h-full is auto, the viewer
+  // grows to its content, and every page of a long document counts as in view and is drawn.
+  return <DocumentViewer url={preview.url} mime={node.mime ?? 'application/pdf'} boxes={node.boxes} selected={selected} onSelect={setSelected} className="h-full min-h-[60vh] max-h-[85vh]" />;
 }
 
 /** Loading, empty and error for any kind: the same three everywhere, with the kind's own words. */

@@ -117,6 +117,8 @@ await withUiStack(
           await described.first().waitFor({ timeout: 60_000 });
           await described.first().click();
           if (narrow) await tab('Original').click();
+          // The page is drawn after the stepper turns to it; a shot taken before shows an empty place, not the slide.
+          await page.getByTestId('viewer-page-2').locator('img').waitFor({ timeout: 120_000 });
           await page.getByTestId('viewer-page-2').scrollIntoViewIfNeeded();
         });
         // 8 the keyboard and the address, at desktop width
