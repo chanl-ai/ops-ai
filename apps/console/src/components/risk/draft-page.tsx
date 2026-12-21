@@ -79,6 +79,8 @@ function NoDraftYet({ assessmentId }: { assessmentId: string }) {
   };
   return (
     <PageLayout icon={FileText} title="Draft" backHref="/risk">
+      {/* data-not-found names the read that answers 404 until the draft is made, so a walk takes it as this state. */}
+      <div data-not-found={`/v1/risk/assessments/${assessmentId}/draft`}>
       <EmptyState
         icon={FileText}
         title="No draft yet"
@@ -90,6 +92,7 @@ function NoDraftYet({ assessmentId }: { assessmentId: string }) {
         action={canMake ? { label: make.isPending ? 'Making the draft…' : 'Make the draft', onClick: () => void onMake(), disabled: make.isPending } : undefined}
         testId="risk-draft-empty"
       />
+      </div>
     </PageLayout>
   );
 }
