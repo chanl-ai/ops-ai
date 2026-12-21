@@ -44,6 +44,10 @@ SHARED_SCRIPTED = "prov_install_scripted"
 # `builder` is the chat builder's drafter (agents-service OPS_AGENTS_BUILDER_ALIAS); without it drafting answers 503.
 # `extract` reads page pictures and forms for the knowledge steps; without it those calls answer 404.
 SHARED_ALIASES = ("default", "assistant", "builder", "extract")
+# The aliases whose prices `written_from` covers. Fixed: an alias added to SHARED_ALIASES would change the digest of
+# every install, and the next start would then write a new version of each shared alias over a team's own model. An
+# alias outside this set is created when missing and otherwise left alone.
+DIGEST_ALIASES = ("default", "assistant", "builder")
 # Who start-up's audit entries name.
 STARTUP_ACTOR = "models-service start-up"
 # OpenAI's own endpoint, for OPENAI_API_TYPE=openai with no OPENAI_API_BASE.
@@ -108,7 +112,7 @@ class SharedDefault:
         given = {
             **self.connection,
             "model_id": self.model_id,
-            "prices": {k: [str(i), str(o)] for k, (i, o) in sorted(self.prices.items())},
+            "prices": {k: [str(i), str(o)] for k, (i, o) in sorted(self.prices.items()) if k in DIGEST_ALIASES},
         }
         return hashlib.sha256(json.dumps(given, sort_keys=True).encode()).hexdigest()
 
@@ -170,6 +174,9 @@ async def _write_connection(db: Database, settings: Settings, shared: SharedDefa
     with isolation.scope(SHARED_SCOPE, None):
         exists, last = await providers.written_from(SHARED_CONNECTION)
         if exists and last == digest:
+            async with isolation.request_transaction():
+                for name in SHARED_ALIASES:
+                    await aliases.create(name, "chat", _alias_fields(shared, name))
             return False
         async with isolation.request_transaction():
             if not exists:
@@ -188,14 +195,7 @@ async def _write_connection(db: Database, settings: Settings, shared: SharedDefa
                 )
             await providers.rewrite(SHARED_CONNECTION, shared.connection, written_from=digest)
             for name in SHARED_ALIASES:
-                price_in, price_out = shared.prices[name]
-                fields = AliasFields(
-                    provider_id=SHARED_CONNECTION,
-                    model_id=shared.model_id or name,
-                    cleared_sensitivity="confidential",
-                    input_per_million=price_in,
-                    output_per_million=price_out,
-                )
+                fields = _alias_fields(shared, name)
                 if await aliases.create(name, "chat", fields) is False:
                     await aliases.add_version(name, fields)
             await _audit(
@@ -211,6 +211,17 @@ async def _write_connection(db: Database, settings: Settings, shared: SharedDefa
     if key_name:
         await adopt_key(db, settings, keys, key_name)
     return True
+
+
+def _alias_fields(shared: SharedDefault, name: str) -> AliasFields:
+    price_in, price_out = shared.prices[name]
+    return AliasFields(
+        provider_id=SHARED_CONNECTION,
+        model_id=shared.model_id or name,
+        cleared_sensitivity="confidential",
+        input_per_million=price_in,
+        output_per_million=price_out,
+    )
 
 
 def embedding_model(connection: ModelConnectionSettings, catalog_id: str | None) -> str | None:
