@@ -138,3 +138,28 @@ def test_a_card_id_is_still_refused_in_the_body_and_in_a_commit(
     (root / "other.py").write_text("x = 1\n")
     commit(root, "fix: x\n\nFor c\x2d1135.")
     assert leak_scan.main(["--base", base]) == 1
+
+
+def test_a_gherkin_feature_line_passes_but_a_card_line_in_a_feature_file_is_caught(repo: tuple[Path, str]) -> None:
+    root, _ = repo
+    (root / leak_scan.PATTERNS).write_text("card-trailer ^\\s*(Card|Feature):\\s\n")
+    (root / leak_scan.BASELINE).write_text("card-trailer 0\n")
+    (root / "sign-in.feature").write_text("@sanity\nFeature: Signing in\n  Scenario: James signs in\n")
+    commit(root, "test: a story")
+    assert leak_scan.main([]) == 0
+    (root / "approve.feature").write_text("Card: 12\nFeature: Approving a task\n")
+    commit(root, "test: a story with a card line")
+    assert leak_scan.main([]) == 1
+
+
+def test_the_feature_line_exception_covers_only_feature_files_and_only_the_card_trailer(repo: tuple[Path, str]) -> None:
+    root, _ = repo
+    (root / leak_scan.PATTERNS).write_text("card-trailer ^\\s*(Card|Feature):\\s\ntracker-id \\bc-\\d{2,4}\\b\n")
+    (root / leak_scan.BASELINE).write_text("card-trailer 0\ntracker-id 1\n")
+    (root / "notes.md").write_text("Feature: Signing in\n")
+    commit(root, "docs: a note")
+    assert leak_scan.main([]) == 1
+    (root / "notes.md").unlink()
+    (root / "sign-in.feature").write_text("Feature: Signing in (c\x2d321)\n")
+    commit(root, "test: a story naming a card")
+    assert leak_scan.main([]) == 1

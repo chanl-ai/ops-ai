@@ -22,6 +22,7 @@ include make/deps.mk
 include make/docs.mk
 include make/sdk.mk
 include make/usecase.mk
+include make/uc.mk
 include make/experiments.mk
 include make/git.mk
 include make/preview.mk

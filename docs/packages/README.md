@@ -15,6 +15,7 @@ page of their own.
 | [Knowledge ingestion](ops_ingest/overview.md) | Parsing, splitting, metadata mapping, dedupe and versions, and source rules for knowledge bases |
 | [Logging](ops_service_kit/logging.md) | One JSON object per line on stdout from every Python service |
 | [Use case runner](usecase-runner/overview.md) | Runs the use cases that prove each feature, by layer |
+| [Use cases as Gherkin stories](usecase-bdd/overview.md) | Runs the converted use cases (the sanity set) as Given/When/Then stories on any running stack |
 
 Libraries without a page here, such as the data layer and access rules, are described where they matter: in the
 [architecture](../architecture/README.md) and the [engineering standards](../architecture/engineering-standards.md).
