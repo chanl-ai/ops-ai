@@ -22,8 +22,8 @@ import sys
 
 FEATURES = "packages/usecase-bdd/features"
 # The reason must be on the same line (`\s` after the colon would run on to the next line's text) and must not be a
-# placeholder such as <why>.
-REASON = re.compile(r"^[ \t]*Expected behaviour changed:[ \t]*(?!<[^>\n]*>[ \t]*$)\S", re.M)
+# placeholder such as <why>. `\r` is allowed before the line end, since `$` does not match before it in a CRLF body.
+REASON = re.compile(r"^[ \t]*Expected behaviour changed:[ \t]*(?!<[^>\r\n]*>[ \t\r]*$)\S", re.M)
 STEP = re.compile(r"^\s*(Given|When|Then|And|But)\b")
 EXAMPLES = re.compile(r"^\s*(Examples|Scenarios):")
 SCENARIO = re.compile(r"^\s*(Scenario|Scenario Outline|Scenario Template|Background|Rule|Feature):")

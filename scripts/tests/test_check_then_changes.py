@@ -126,3 +126,5 @@ def test_a_placeholder_reason_is_refused(repo: tuple[Path, str], monkeypatch: py
     root, base = repo
     change(root, "Then the run finishes", "Then the run stops")
     assert run(base, "Expected behaviour changed: <why>", monkeypatch) == 1
+    # A body sent from Windows or a web form ends its lines with CRLF.
+    assert run(base, "Expected behaviour changed: <why>\r\nTest plan\r\n", monkeypatch) == 1
