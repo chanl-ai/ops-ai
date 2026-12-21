@@ -127,6 +127,17 @@ async def _decide(  # noqa: PLR0917  # the call's own arguments, in the order th
     return await signin.public.post(path, json=body, headers=headers or _tools_token(signin))
 
 
+async def _event_keys(signin: SignInRig) -> list[str]:
+    """The review ids of this tenant's `risk_review.requested` events on the outbox, sorted."""
+    async with seed_tx(signin.engine, signin.tenant) as c:
+        rows = await c.execute(
+            sa.select(platform_outbox.c.event_key).where(
+                platform_outbox.c.tenant_id == signin.tenant, platform_outbox.c.name == "risk_review.requested"
+            )
+        )
+    return sorted(r[0] for r in rows)
+
+
 async def _role(signin: SignInRig, role_id: str, cells: list[tuple[str, str]]) -> str:
     """A team's own role holding `cells`, written straight to the tables so a test of the decision route does not
     depend on the permission catalogue."""
@@ -178,6 +189,22 @@ async def test_the_decision_route_refuses_an_asker_who_may_not_decide_and_a_deci
     assert (decided.status_code, decided.json()["data"]["outcome"]) == (200, "applied"), decided.text
     after = _review(await _latest(signin, project["id"]), "privacy", "approved")
     assert after["decidedBy"] and after["decidedAt"], after
+
+
+# T3, the event half: the queue opens the fresh item only from this event, so a review id that nothing reports waits
+# for a decision that no queue item can make.
+async def test_a_refused_hand_back_reports_the_fresh_review_under_its_new_id(rig: Rig, signin: SignInRig) -> None:
+    approves = await _role(signin, "approver_only", [("approvals", "decide")])
+    await _in_security_team(signin, f"approver@{signin.zone}", "viewer", approves)
+    project = await _project(signin, "Claims triage")
+    assessment = await _intake(signin, project["id"], personalData="yes")
+    review = _review(await _latest(signin, project["id"]), "privacy")
+    assert await _event_keys(signin) == [review["id"]], "the intake reports the review it asks for"
+    no_risk = await _decide(signin, review["id"], project["id"], assessment["id"], f"approver@{signin.zone}")
+    assert (no_risk.status_code, no_risk.json()["error"]["code"]) == (403, "decider_lacks_risk"), no_risk.text
+    again = _review(await _latest(signin, project["id"]), "privacy")
+    assert again["id"] != review["id"], again
+    assert await _event_keys(signin) == sorted([review["id"], again["id"]]), "the new review id is never reported"
 
 
 # T8
@@ -272,24 +299,15 @@ async def test_start_up_gives_each_waiting_review_an_id_and_one_event_and_ends_t
             )
         await c.execute(platform_outbox.delete().where(platform_outbox.c.tenant_id == signin.tenant))
 
-    async def events() -> list[str]:
-        async with seed_tx(signin.engine, signin.tenant) as c:
-            rows = await c.execute(
-                sa.select(platform_outbox.c.event_key).where(
-                    platform_outbox.c.tenant_id == signin.tenant, platform_outbox.c.name == "risk_review.requested"
-                )
-            )
-        return sorted(r[0] for r in rows)
-
     async with signin.app.router.lifespan_context(signin.app):
         pass
     latest = await _latest(signin, project["id"])
     waiting = [r for r in latest["reviews"] if r["status"] == "waiting"]
     assert len(waiting) == len(kinds[two["id"]]) and all(r.get("id") for r in waiting), latest["reviews"]
     ids = sorted(r["id"] for r in waiting)
-    assert await events() == ids
+    assert await _event_keys(signin) == ids
     earlier = await signin.public.get(f"{PROJECTS}/{project['id']}/assessments/{one['id']}", headers=signin.admin)
     assert {r["status"] for r in earlier.json()["data"]["reviews"]} == {"ended"}, earlier.text
     async with signin.app.router.lifespan_context(signin.app):
         pass
-    assert await events() == ids, "a second start adds none"
+    assert await _event_keys(signin) == ids, "a second start adds none"
