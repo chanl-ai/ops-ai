@@ -1,36 +1,40 @@
 #!/usr/bin/env python3
-"""A branch is pushed only when its card has an approved plan and an architecture review, read from cl.
+"""What cl says about a branch's card, printed before the push. cl is a helper, never a blocker (decided 2026-12-21): a
+card without an approved plan or an architecture review, no card link, a closed card and a cl that cannot be reached or
+read each print a `warning:` line, and the push goes ahead. The gates that hold a change are the pull request's review,
+QA, CI and the merge queue. The one refusal left is a stale origin/develop, because nothing was compared then.
 
-  push_gate.py [--no-card] <branch> [<local-branch> [<head sha>]]     exit 0 allow, 1 refuse (one line naming the fix)
+  push_gate.py [--no-card] <branch> [<local-branch> [<head sha>]]     exit 0 push (cl problems warn), 1 refuse
   push_gate.py card <branch>                 print the card id the branch is linked to
   push_gate.py exempt <branch>               exit 0 when the branch is never gated (hotfix/*, dependabot/*), else 1
 
 Called by .githooks/pre-push for every branch that is not main, develop, rc/*, release/* or hotfix/*. hotfix/* and
 dependabot/* are exempt here too, whoever calls: no card, plan or review, even with a rule file in the diff (decided
-2026-12-11). `--no-card` is for any other dependency branch: no card, but rule files keep the gate. The
+2026-12-11). `--no-card` is for any other dependency branch: no card, but rule files keep the check. The
 link from branch to card is `git config branch.<branch>.card <id>` in the clone (scripts/lane.sh --card writes it), so
-no card id appears in a branch name, a pull request or a commit. cl's own state decides:
+no card id appears in a branch name, a pull request or a commit. cl's own state is read, and each miss warns:
 - plan approved: `plan.approvedBy` is set, or the plan touches no shared part (`gated` empty) and is not waiting for the
   owner: cl's own claim rule;
 - architecture review, before the build: a note (`cl note`) on the card from an agent named design-reviewer or
   design-reviewer-<card>, with an `ops-` or `cl-` prefix allowed (the ops-design-reviewer and cl-design-reviewer agents
   record the acceptance criteria that way), or a `review-approve` event. A later `review-changes` verdict from a
-  design-reviewer refuses; one from a code reviewer does not (it is the review of the built branch, and the branch must
-  be able to push its fix). The writer of the plan, or the pusher, never counts as the reviewer.
+  design-reviewer warns; one from a code reviewer does not (it is the review of the built branch). The writer of the
+  plan, or the pusher, never counts as the reviewer.
 - plan approver: `plan.approvedBy` is not the plan's own author and not the identity that pushes.
 Notes and events carry an agent id only; the id-to-name map is the board's `members` and `agents` lists (one 8.6MB read,
 made only when a note or an approver has to be named). A `review-changes` whose actor has no name counts as a design
 review's: the gate does not drop a verdict it cannot place.
 A branch with an open pull request created before GATE_FROM is exempt (OPS_GH names another gh program, tests only).
 A branch whose own commits (against the merge base with origin/develop) change only documents, or that only merges
-origin/develop, needs no card; agent guides, skills, workflow prompts, use-case pages and CLAUDE.md keep the gate.
+origin/develop, needs no card; agent guides, skills, workflow prompts, use-case pages and CLAUDE.md keep the check.
 Housekeeping, a diff inside .github/, scripts/, make/, Makefile and docs/ only, needs no card either, except the gate's
 own files, hooks, workflows, owner list, agent guides and use-case pages (LOCKED).
 With a card, a diff under SMALL_LINES changed lines that touches no console route or page, OpenAPI document, migration
 or access package skips the plan and design-review checks; a diff over LARGE_LINES only prints a warning. Lines
 exclude generated files and test fixtures.
-cl unreachable or unreadable refuses the push: the gate never guesses. OPS_CL names another cl program (tests only,
-with PUSH_GATE_TEST=1).
+cl unreachable or unreadable warns that the card was not checked: the gate never guesses, and never stops the push for
+it. Every decision is logged (log_decision), and a warned push is never logged as "allowed". OPS_CL names another cl
+program (tests only, with PUSH_GATE_TEST=1).
 """
 
 from __future__ import annotations
@@ -52,10 +56,16 @@ def stand_in(name: str, default: str) -> str:
     return os.environ.get(name, default) if os.environ.get("PUSH_GATE_TEST") == "1" else default
 
 
-EXIT_NO_CARD = (
-    "push_gate: branch {b} has no card link; run `scripts/lane.sh --set-card {b} <card id>` "
-    "(or create the lane with scripts/lane.sh --card <card id> <lane> {b}), then push again"
+NO_CARD_WARNING = (
+    "branch {b} has no card link, so its plan and review were not checked; "
+    "run `scripts/lane.sh --set-card {b} <card id>` "
+    "(or create the lane with scripts/lane.sh --card <card id> <lane> {b})"
 )
+
+
+def warning(text: str) -> str:
+    """One line for the pusher. The push goes ahead: cl's answer is shown, never enforced."""
+    return f"warning: push_gate: {text}"
 
 
 def cl_story(card: str) -> dict[str, Any]:
@@ -70,6 +80,8 @@ def cl_story(card: str) -> dict[str, Any]:
         )
     except (OSError, subprocess.TimeoutExpired) as e:
         raise RuntimeError(f"cannot run cl ({e})") from e
+    except ValueError as e:  # output that is not UTF-8 fails in the decode of `text=True`
+        raise RuntimeError("cl answered something unreadable") from e
     if done.returncode != 0:
         lines = (done.stderr or done.stdout).strip().splitlines()
         raise RuntimeError("cl failed: " + (lines[-1] if lines else f"exit {done.returncode}"))
@@ -215,8 +227,9 @@ def card_for(*branches: str) -> str:
 
 
 def log_decision(branch: str, card: str, outcome: str) -> None:
-    """One line per decision in the user's state folder; the flow score counts first pushes that were refused from
-    it."""
+    """One line per decision in the user's state folder; the flow score counts a merged pull request whose first
+    logged decision was not "allowed", so a warned push (outcome warned, no-card, cl-down or closed) is never
+    "allowed"."""
     path = Path(stand_in("OPS_GATE_LOG", str(Path.home() / ".local/state/ops-ai/push-gate.log")))
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -357,7 +370,11 @@ def gate(remote_branch: str, local_branch: str = "", head: str = "", no_card: bo
         return 1, "push_gate: origin/develop is stale; run git fetch, then push again"
     locked = files is not None and is_locked(files)
     lines = changed_lines(head) if head and files is not None else None
-    warn = WARN_BIG.format(n=lines) if lines is not None and lines > LARGE_LINES else ""
+    big = WARN_BIG.format(n=lines) if lines is not None and lines > LARGE_LINES else ""
+
+    def said(*notes: str) -> str:
+        return "\n".join(m for m in (*notes, big) if m)
+
     # No card needed: documents, a plain develop merge, housekeeping, a dependency branch; never a rule file.
     if files is not None and not locked:
         free = (
@@ -366,32 +383,41 @@ def gate(remote_branch: str, local_branch: str = "", head: str = "", no_card: bo
         if free is not None:
             if free:
                 log_decision(remote_branch, "", "housekeeping")
-            return 0, "\n".join(m for m in (free, warn) if m)
+            return 0, said(free)
     if opened_before_gate(remote_branch):
         log_decision(remote_branch, "", "pre-gate-pr")
-        return 0, warn
+        return 0, said()
     card = card_for(local_branch, remote_branch)
     if not card:
         log_decision(remote_branch, "", "no-card")
-        return 1, EXIT_NO_CARD.format(b=remote_branch)
+        return 0, said(warning(NO_CARD_WARNING.format(b=remote_branch)))
     # The card must exist, be readable and be open even for a small fix: only the plan and review checks are skipped.
+    # What cl cannot answer is a warning too: the card was not checked, and the push goes ahead.
     try:
         story = cl_story(card)
     except RuntimeError as e:
         log_decision(remote_branch, card, "cl-down")
-        return 1, f"push_gate: refused, {e}; check that cl is running and card {card} exists, then push again"
+        return 0, said(
+            warning(f"card {card} for {remote_branch} was not checked: {e}; check that cl runs and the card exists")
+        )
     if story.get("bucket") in CLOSED:
         log_decision(remote_branch, card, "closed")
-        return 1, f"push_gate: card {card} is {story.get('bucket')}; link the branch to an open card"
+        return 0, said(warning(f"card {card} is {story.get('bucket')}; link the branch to an open card"))
     if lines is not None and not locked and lines < SMALL_LINES and not any(SENSITIVE.search(f) for f in files or []):
         log_decision(remote_branch, card, "small-fix")
-        return 0, warn
-    found = problems(story)
+        return 0, said()
+    try:
+        found = problems(story)
+    except (AttributeError, KeyError, TypeError, ValueError) as e:  # a card of a shape the gate does not know
+        log_decision(remote_branch, card, "cl-down")
+        return 0, said(
+            warning(f"card {card} for {remote_branch} was not checked: cl's answer is unreadable ({type(e).__name__})")
+        )
     if found:
-        log_decision(remote_branch, card, "refused")
-        return 1, f"push_gate: card {card} for {remote_branch}: " + "; ".join(found)
+        log_decision(remote_branch, card, "warned")
+        return 0, said(*(warning(f"card {card} for {remote_branch}: {p}") for p in found))
     log_decision(remote_branch, card, "allowed")
-    return 0, warn
+    return 0, said()
 
 
 def main(argv: list[str]) -> int:
