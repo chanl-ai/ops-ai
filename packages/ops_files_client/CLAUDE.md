@@ -14,7 +14,7 @@ belongs to files-service. Usage example: [README.md](README.md). Package rules a
 | Test double | `ops_files_client.testing`: files-service's routes on an httpx `MockTransport`, so a service's tests never boot files-service. Each route answers 403 `scope_required` to a token without the `files:<action>` in `ROUTE_SCOPES`; `client(scopes=...)` claims what the service under test claims |
 | Depends on | `ops_identity` (`ServiceClient`), `ops_service_kit` |
 | Used by | agents-service, documents-service, kb-service, tools-service |
-| Tests | `make test PKG=packages/ops_files_client`: the client built from settings, and the fake refusing a token without the route's scope. files-service's `tests/test_fake_scopes_match.py` keeps `ROUTE_SCOPES` equal to the service; the callers' suites cover the rest |
+| Tests | `make test PKG=packages/ops_files_client`: the client built from settings, and the fake refusing a token without the route's scope. files-service's `services/files-service/tests/test_fake_scopes_match.py` keeps `ROUTE_SCOPES` equal to the service; the callers' suites cover the rest |
 | Lint, types | `uv run ruff check packages/ops_files_client`, `uv run pyright packages/ops_files_client` |
 
 A hand-written client until clients are generated from each service's `openapi.json`. Routes:

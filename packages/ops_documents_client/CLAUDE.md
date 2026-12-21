@@ -13,7 +13,7 @@ rules and test commands: [../CLAUDE.md](../CLAUDE.md); repo-wide rules: [../../C
 | Test double | `ops_documents_client.testing`: the full-text read and a file's split on an httpx `MockTransport`, keeping one read per Idempotency-Key (409 on reuse with another request) and one split per file. Each route answers 403 `scope_required` to a token without the `documents:<action>` in `ROUTE_SCOPES`; `client(scopes=...)` claims what the service under test claims, `documents:view` and `documents:run` by default |
 | Depends on | `ops_identity` (`ServiceClient`), `ops_service_kit` |
 | Used by | agents-service, tools-service |
-| Tests | `make test PKG=packages/ops_documents_client`: the types list and a 503 read as unreachable, and the fake refusing a token without the route's scope. documents-service's `tests/test_fake_scopes_match.py` keeps `ROUTE_SCOPES` equal to the service; the callers' suites cover the rest |
+| Tests | `make test PKG=packages/ops_documents_client`: the types list and a 503 read as unreachable, and the fake refusing a token without the route's scope. documents-service's `services/documents-service/tests/test_fake_scopes_match.py` keeps `ROUTE_SCOPES` equal to the service; the callers' suites cover the rest |
 | Lint, types | `uv run ruff check packages/ops_documents_client`, `uv run pyright packages/ops_documents_client` |
 
 Routes: `services/documents-service/openapi.json`; docs:
