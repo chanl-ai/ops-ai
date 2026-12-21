@@ -6,7 +6,6 @@ is 409)."""
 
 from __future__ import annotations
 
-import base64
 import json
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -16,6 +15,7 @@ import httpx
 
 from ops_documents_client import DocumentsClient
 from ops_identity import ServiceClient, dev_service_signer
+from ops_policy.tokens import claims_of
 from ops_service_kit.http import Json, JsonList, PageJSON
 
 
@@ -196,11 +196,8 @@ class FakeDocumentsService:
 def _token_scopes(request: httpx.Request) -> list[str]:
     """The scopes the request's service token carries, read from its claims (the fake trusts its own signer)."""
     token = request.headers.get("Authorization", "").partition(" ")[2]
-    parts = token.split(".")
-    if len(parts) < 2:
+    if token.count(".") < 1:
         return []
-    claims: dict[str, object] = json.loads(base64.urlsafe_b64decode(parts[1] + "=" * (-len(parts[1]) % 4)))
+    claims = claims_of(token)
     found: object = claims.get("scopes") or claims.get("scope") or []
-    if isinstance(found, str):
-        return found.split()
-    return [str(s) for s in cast(list[object], found)] if isinstance(found, list) else []
+    return found.split() if isinstance(found, str) else [str(x) for x in cast(list[object], found)]

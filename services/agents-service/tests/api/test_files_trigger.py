@@ -10,6 +10,7 @@ import asyncio
 from typing import Any
 
 import pytest
+import sqlalchemy as sa
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import create_async_engine
 
@@ -17,7 +18,7 @@ from ops_agents.api import files_trigger
 from ops_agents.api.batches import start_pending
 from ops_agents.api.files_trigger import FilesTriggers, collect_forever
 from ops_agents.api.worker import serve
-from ops_agents.store.background import heartbeats
+from ops_agents.store.background import background_heartbeats, heartbeats
 from ops_agents.store.tenancy import tenant_scope
 from ops_files_client import WatchEvent, WatchInfo
 from ops_service_kit.settings import Settings
@@ -197,6 +198,9 @@ async def test_one_pass_reads_every_page_when_pages_add_no_row(stack: Stack, mon
 
 async def test_the_worker_starts_the_files_trigger_when_files_service_is_set(database_url: str) -> None:
     engine, stop = create_async_engine(database_url), asyncio.Event()
+    # The test database is shared: a heartbeat another test's collector wrote would pass this without the worker.
+    async with engine.begin() as c:
+        await c.execute(sa.delete(background_heartbeats).where(background_heartbeats.c.process == "files_trigger"))
     settings = Settings(database_url=database_url, seed_dir=SEED, files_url="http://127.0.0.1:9")
     worker = asyncio.create_task(serve(settings, stop))
     try:
