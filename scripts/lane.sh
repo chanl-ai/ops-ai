@@ -502,7 +502,8 @@ EOF
     [ "$(linked "$dir" fix/card-lane-tree)" = c-TESTB ] && [ "$(linked "$m" fix/card-lane-tree)" = c-TESTB ] && return 0
     echo "  the link reads '$(linked "$dir" fix/card-lane-tree)' from the lane tree and '$(linked "$m" fix/card-lane-tree)' from the main checkout"; return 1
   }
-  # The gate looks the link up under the local branch name (push_gate.py card_for), so a refusal says to link that name.
+  # The gate looks the link up under the local branch name (push_gate.py card_for), so its no-card warning, and --set-card
+  # for a branch this clone lacks, say to link that name.
   card_for_missing_branch() {
     local out rc
     out=$(cd "$m" && bash "$m/scripts/lane.sh" --set-card fix/card-missing c-TESTC 2>&1); rc=$?
@@ -540,11 +541,14 @@ EOF
   return "$fail"
 }
 
+# Sourced (lane-close.sh reads running_in and main_checkout), it only defines the functions.
+[ "${BASH_SOURCE[0]}" = "$0" ] || return 0
+
 case "${1:-}" in
   --self-test) self_test ;;
   --link) link_envs "${2:?usage: lane.sh --link <worktree>}" ;;
   # The card behind a branch (git config branch.<branch>.card, in the clone only): scripts/push_gate.py reads it, so a
-  # push needs the card's approved plan and review and no card id reaches a branch name or a pull request.
+  # push warns when the card has no approved plan or review, and no card id reaches a branch name or a pull request.
   # Written in the clone that holds this script, whatever folder it is run from: a link in the caller's repo is one the
   # push gate never reads. Lane trees share that clone's config.
   --set-card)
