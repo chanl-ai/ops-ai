@@ -9,7 +9,12 @@
     python3 scripts/quarantine.py --self-test
 
 An id is a use case (`uc-123`), or one of its layers (`uc-123:ui`). A quarantined use case still runs, but its
-failure does not fail the run (scripts/ci_usecases.py). An entry covers its test until it is removed. The expiry date
+failure does not fail the run (scripts/ci_usecases.py). An entry covers its test until it is removed.
+
+A pull request that edits a quarantined use case's script runs it ungated, unless its entry sets
+`"keep_when_touched": true` (a known red with its own fix) and names that fix in `"card"` (the card's title; the
+repository is public, so no tracker id). Such an entry stays held whatever the diff touched, but only until its
+expiry date: past it, the pull request's own edit gates it again. The expiry date
 is enforced by the nightly run (plain `check`, which files an issue); make checks, which every pull request and queue
 run runs, passes --shape, since a date checked there turned red at midnight for all of them, including the change that
 renews it. Stdlib only.
@@ -66,6 +71,8 @@ def problems(data: dict[str, Any], today: dt.date, dates: bool = False) -> list[
         since = dt.date.fromisoformat(added) if re.fullmatch(r"\d{4}-\d{2}-\d{2}", added) else today
         if (until - since).days > MAX_DAYS:
             out.append(f"{uid}: expires {until} is more than {MAX_DAYS} days after {since}")
+        if keeps(e) and not str(e.get("card", "")).strip():
+            out.append(f"{uid}: keep_when_touched needs the card (its title) that fixes the test")
         if dates and until < today:
             out.append(f"{uid}: expired {until} (owner {e.get('owner')}); fix the test and remove the entry")
     return out
@@ -87,6 +94,28 @@ def due_soon(data: dict[str, Any], today: dt.date) -> list[str]:
 def active(data: dict[str, Any]) -> set[str]:
     """Ids that do not gate a run. Every listed entry counts, past its date or not: the nightly reports the date."""
     return {e["id"] for e in data.get("entries", [])}
+
+
+def keeps(entry: dict[str, Any]) -> bool:
+    """The entry's keep_when_touched, read as a flag: true, or the string "true"; "false" and anything else is off."""
+    flag = entry.get("keep_when_touched")
+    return flag is True or (isinstance(flag, str) and flag.strip().lower() == "true")
+
+
+def kept_when_touched(data: dict[str, Any], today: dt.date | None = None) -> set[str]:
+    """Ids that stay held even when a pull request touches their use case: a known red whose fix has its own card,
+    so an unrelated edit to the script does not make every pull request that touches it red. Only while the entry
+    is in date (expires on or after `today`): an expired keep would hide a regression for ever."""
+    day = today or dt.date.today()
+    out: set[str] = set()
+    for e in data.get("entries", []):
+        try:
+            until = dt.date.fromisoformat(str(e.get("expires", "")))
+        except ValueError:
+            continue
+        if keeps(e) and until >= day:
+            out.add(norm(str(e["id"])))
+    return out
 
 
 def norm(item: str) -> str:

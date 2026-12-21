@@ -180,8 +180,10 @@
       "id": "uc-486",
       "owner": "ops-release",
       "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03",
-      "added": "2026-12-03"
+      "reason": "nightly red on develop, 2026-12-03: the fifty-step workflow routes a line through a step and reroutes slower than 300 ms on the CI runner",
+      "added": "2026-12-03",
+      "keep_when_touched": true,
+      "card": "Fifty-step workflow routes a line through a step and reroutes slowly"
     },
     {
       "id": "uc-508",

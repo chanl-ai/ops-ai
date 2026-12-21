@@ -6,6 +6,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import ci_usecases
+import quarantine
 
 
 def test_over_the_cap_the_diffs_own_use_cases_still_run(tmp_path: Path) -> None:
@@ -196,3 +197,52 @@ def test_a_registry_sweep_runs_no_more_than_one_run_fits(monkeypatch, tmp_path: 
     assert ci_usecases.main(["pick", "--base", "base", "--head", "HEAD"]) == 0
     chosen = capsys.readouterr().out.split()
     assert 0 < len(chosen) <= ci_usecases.MAX_PICK
+
+
+def _touched_run(monkeypatch, tmp_path: Path, entries: list[dict]) -> list[str]:
+    """A pull request that edits uc-486's and uc-957's ui scripts, both red, against a list holding `entries`."""
+    ran: list[str] = []
+
+    def fake_run(item: str, timeout: int) -> tuple[str, int, float, float, Path]:
+        ran.append(item)
+        return item, 1, 0.0, 0.0, tmp_path / "log"
+
+    monkeypatch.setattr(ci_usecases.usecase_batch, "run", fake_run)
+    monkeypatch.setattr(ci_usecases.usecase_batch, "LOGS", tmp_path / "batch")
+    monkeypatch.setattr(
+        ci_usecases,
+        "git_changed",
+        lambda base, head: [
+            "docs/usecases/console/scripts/test-uc-486-ui.mjs",
+            "docs/usecases/kb-service/scripts/test-uc-957-ui.mjs",
+        ],
+    )
+    monkeypatch.setattr(ci_usecases, "quarantine_data", lambda ref: {"entries": entries})
+    return ran
+
+
+def test_a_touched_use_case_kept_when_touched_stays_quarantined_and_one_without_is_lifted(
+    monkeypatch, tmp_path: Path
+) -> None:
+    kept = {"id": "uc-486", "owner": "a", "expires": "2999-01-01", "keep_when_touched": True, "card": "Layout"}
+    _touched_run(monkeypatch, tmp_path, [kept])
+    assert ci_usecases.main(["run", "--base", "b", "uc-486"]) == 0
+    _touched_run(monkeypatch, tmp_path, [kept, _entry("uc-957")])
+    assert ci_usecases.main(["run", "--base", "b", "uc-957"]) == 1
+
+
+def test_an_expired_keep_or_a_false_string_is_lifted_when_touched(monkeypatch, tmp_path: Path) -> None:
+    for flagged in (
+        {"id": "uc-486", "owner": "a", "expires": "2000-01-01", "keep_when_touched": True, "card": "Layout"},
+        {"id": "uc-486", "owner": "a", "expires": "2999-01-01", "keep_when_touched": "false", "card": "Layout"},
+    ):
+        _touched_run(monkeypatch, tmp_path, [flagged])
+        assert ci_usecases.main(["run", "--base", "b", "uc-486"]) == 1, flagged
+
+
+def test_a_keep_with_no_card_is_refused_and_a_false_string_needs_none() -> None:
+    today = quarantine.dt.date(2026, 12, 21)
+    entry = {"id": "uc-486", "owner": "a", "added": "2026-12-20", "expires": "2026-12-24"}
+    refused = quarantine.problems({"entries": [{**entry, "keep_when_touched": True}]}, today)
+    assert refused == ["uc-486: keep_when_touched needs the card (its title) that fixes the test"]
+    assert quarantine.problems({"entries": [{**entry, "keep_when_touched": "false"}]}, today) == []
