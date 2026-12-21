@@ -6,6 +6,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import ci_usecases
+import quarantine
 
 
 def test_over_the_cap_the_diffs_own_use_cases_still_run(tmp_path: Path) -> None:
@@ -196,3 +197,22 @@ def test_a_registry_sweep_runs_no_more_than_one_run_fits(monkeypatch, tmp_path: 
     assert ci_usecases.main(["pick", "--base", "base", "--head", "HEAD"]) == 0
     chosen = capsys.readouterr().out.split()
     assert 0 < len(chosen) <= ci_usecases.MAX_PICK
+
+
+def test_a_touched_use_case_kept_when_touched_stays_quarantined_and_one_without_is_lifted() -> None:
+    data = {
+        "entries": [
+            {
+                "id": "uc-486",
+                "owner": "a",
+                "expires": "2999-01-01",
+                "keep_when_touched": True,
+                "card": "Fix the layout",
+            },
+            {"id": "uc-957", "owner": "a", "expires": "2999-01-01"},
+        ]
+    }
+    held = ci_usecases.without_own(
+        quarantine.active(data), ["uc-486", "uc-957"], None, quarantine.kept_when_touched(data)
+    )
+    assert held == {"uc-486"}
