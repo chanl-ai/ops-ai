@@ -23,7 +23,7 @@ row each, to check a change to how tables are split with far fewer calls than th
 before and as after (the stack's OPS_KB_TABLE_ROWS_DEFAULT), then compare the two result files in .run/kb-proof/:
 
     make kb-proof ARGS='--tables --retrieval'     the search route: no answer written, runs on scripted models
-    make kb-proof ARGS='--tables --answers'       the same 24 asked once on the query route, real models, --max-calls 60
+    make kb-proof ARGS='--tables --answers'       the same 24 asked once on the query route, real models
     make kb-proof ARGS='--twins'                  Swiss franc 1 to 4 on the query route (--retrieval: search route);
                                                   exits 1 when a row misses on a stack that splits rows
     proof.py --compare BEFORE.json AFTER.json     exits 1 when the after run finds fewer table rows, 2 when the runs
@@ -34,7 +34,6 @@ Write-up: docs/services/kb-service/experiments/sample-base.md."""
 from __future__ import annotations
 
 import argparse
-import hashlib
 import importlib
 import io
 import json
@@ -58,7 +57,7 @@ import pdfplumber
 from docx import Document
 from openpyxl import load_workbook
 from ops_ai import OpsAI
-from ops_ai._transport import _headers, every_page  # pyright: ignore[reportPrivateUsage]
+from ops_ai._transport import every_page  # pyright: ignore[reportPrivateUsage]
 from pptx import Presentation
 
 QUESTIONS = Path(__file__).with_name("questions.json")
@@ -443,17 +442,41 @@ def _wait_indexed(ops: Any, kb_id: str, expected: int) -> dict[str, str]:
 BATCH = 10
 
 
+@dataclass
+class Calls:
+    """The answer calls a run may make. Every ask takes one, a retried ask and a twin's included, and the call that
+    would pass the cap is refused unsent, so --max-calls bounds what a run spends whatever fails along the way."""
+
+    cap: int
+    made: int = 0
+
+    def take(self) -> None:
+        if self.made >= self.cap:
+            raise table_eval.Refused(
+                f"refused: the next answer call would pass --max-calls {self.cap} ({self.made} made)"
+            )
+        self.made += 1
+
+
 def _ask_all(
-    signed_in: Callable[[], OpsAI], kb: str, asked: list[dict[str, Any]], names: dict[str, str], held: dict[str, str]
+    signed_in: Callable[[], OpsAI],
+    kb: str,
+    asked: list[dict[str, Any]],
+    names: dict[str, str],
+    held: dict[str, str],
+    *,
+    calls: Calls,
 ) -> list[Row]:
     rows: list[Row] = []
     for start in range(0, len(asked), BATCH):
         with signed_in() as signed:
             ops: Any = signed
             for q in asked[start : start + BATCH]:
+                calls.take()
                 row = _asked(ops, kb, q, names, held)
                 if retried(row.skipped):
                     time.sleep(RETRY_WAIT_S)
+                    calls.take()
                     row = _asked(ops, kb, q, names, held)
                 rows.append(row)
     return rows
@@ -537,9 +560,10 @@ class Stack:
     reader: Callable[[], dict[str, str]]
     counts: Callable[[], dict[str, int]]  # model calls so far on the answer alias and on the embedding alias
     spent: Callable[[], float | None]  # what the tenant's models have cost so far; None where the call log is not read
+    calls: Calls
 
 
-def _stack(a: argparse.Namespace) -> Stack:
+def _stack(a: argparse.Namespace, calls: Calls) -> Stack:
     """Signs in to the stack `--env` names. Staging is refused, before any sign-in, without a team (the role accounts
     belong to several) and with --cold (it empties a local database). Staging keeps models-service's call log internal,
     so a staging run counts no model calls and reads no spend."""
@@ -579,13 +603,13 @@ def _stack(a: argparse.Namespace) -> Stack:
     def spent() -> float | None:
         return None if staging else _spent(urls["models"], reader())
 
-    return Stack(urls, session, signed_in, reader, counts, spent)
+    return Stack(urls, session, signed_in, reader, counts, spent, calls)
 
 
 def _mode(a: argparse.Namespace, asked: list[dict[str, Any]]) -> str:
-    """The run's kind. Raises Refused, before any sign-in, for switches that do not go together and for a run of the
-    cheaper modes that would ask more answer calls than --max-calls (the plain run has always asked every question twice
-    and is not capped)."""
+    """The run's kind. Raises Refused, before any sign-in, for switches that do not go together and for a run that
+    would ask more answer calls than --max-calls. Without --max-calls the cap leaves room for one retry of each planned
+    call, and never falls below the default; `a.max_calls` is set to the cap the run keeps to."""
     if a.twins and (a.tables or a.answers):
         raise table_eval.Refused("--twins stands alone; add --retrieval to use the search route")
     if (a.retrieval or a.answers) and not (a.tables or a.twins):
@@ -593,11 +617,15 @@ def _mode(a: argparse.Namespace, asked: list[dict[str, Any]]) -> str:
     if a.retrieval and a.answers:
         raise table_eval.Refused("choose --retrieval (no answer written) or --answers, not both")
     if a.retrieval:
+        # The search route writes no answer, so it makes no answer call to cap.
+        a.max_calls = a.max_calls or table_eval.DEFAULT_MAX_CALLS
         return "twins-retrieval" if a.twins else "retrieval"
     mode = "twins" if a.twins else "answers" if a.answers else "tables" if a.tables else "full"
     count = len(_made().wire_table()[1]) if a.twins else len(asked)
     passes = 2 if mode in ("tables", "full") else 1
-    if mode != "full" and (why := table_eval.over_budget(count, passes, a.max_calls)):
+    if a.max_calls is None:
+        a.max_calls = max(table_eval.DEFAULT_MAX_CALLS, 2 * count * passes)
+    if why := table_eval.over_budget(count, passes, a.max_calls):
         raise table_eval.Refused(why)
     return mode
 
@@ -643,25 +671,14 @@ def _upload(ops: Any, files: list[Path], ids: list[str]) -> None:
     answers a key it has seen with the file stored under it, which an earlier run may have deleted."""
     run = uuid.uuid4().hex[:12]
     for n, f in enumerate(files):
-        content = f.read_bytes()
-        meta = {
-            "name": f.name,
-            "size": len(content),
-            "mime": mimetypes.guess_type(f.name)[0] or "application/octet-stream",
-            "purpose": "knowledge_source",
-            "digest": hashlib.sha256(content).hexdigest(),
-        }
-        ticket: dict[str, Any] = ops.raw.files.files_create_upload(meta, idempotency_key=f"kb-proof-{run}-{n}")
-        if ticket.get("uploadUrl"):
-            t: Any = ops._t
-            extra: dict[str, str] = ticket.get("headers") or {}
-            headers: dict[str, str] = {**_headers(t.config, {}), **extra}
-            put = t.http.put(ticket["uploadUrl"], headers=headers, content=content)
-            if put.status_code != 409:  # 409: these bytes are already stored under the key
-                put.raise_for_status()
-        done: dict[str, Any] = ops.raw.files.files_complete_upload(ticket["fileId"])
-        stored: dict[str, Any] = done.get("file") or {}
-        ids.append(str(stored.get("id") or ticket["fileId"]))
+        stored: dict[str, Any] = ops.upload(
+            f.name,
+            f.read_bytes(),
+            mime=mimetypes.guess_type(f.name)[0] or "application/octet-stream",
+            purpose="knowledge_source",
+            idempotency_key=f"kb-proof-{run}-{n}",
+        )
+        ids.append(str(stored["id"]))
 
 
 def _delete_files(signed_in: Callable[[], OpsAI], ids: list[str]) -> None:
@@ -725,7 +742,7 @@ def _table_run(a: argparse.Namespace, mode: str, asked: list[dict[str, Any]], st
             )
         else:
             runs = [
-                _ask_all(stack.signed_in, kb_id, asked, names, {f.name: _text_of(f) for f in files})
+                _ask_all(stack.signed_in, kb_id, asked, names, {f.name: _text_of(f) for f in files}, calls=stack.calls)
                 for _ in range(1 if mode == "answers" else 2)
             ]
     finally:
@@ -818,6 +835,7 @@ def _twins(a: argparse.Namespace, mode: str, stack: Stack) -> int:
                 if retrieval:
                     pieces = ops.raw.kb.knowledge_bases_search({"kbIds": [kb_id], "question": question})["passages"]
                 else:
+                    stack.calls.take()
                     reply = ops.raw.kb.knowledge_bases_query(kb_id, {"question": question})
                     if skip := reply.get("answerSkipped"):
                         raise table_eval.Refused(f"NOT MEASURABLE: the answer step was skipped ({skip})")
@@ -865,7 +883,11 @@ def _parser() -> argparse.ArgumentParser:
     ap.add_argument("--retrieval", action="store_true", help="with --tables or --twins: the search route, no answer")
     ap.add_argument("--answers", action="store_true", help="with --tables: ask once and count the model calls")
     ap.add_argument("--twins", action="store_true", help="Swiss franc 1 to 4: the first passage must be the asked row")
-    ap.add_argument("--max-calls", type=int, default=table_eval.DEFAULT_MAX_CALLS, help="refuse a run over this many")
+    ap.add_argument(
+        "--max-calls",
+        type=int,
+        help="the most answer calls a run may make, retries included (default: one retry of each planned call)",
+    )
     ap.add_argument(
         "--label", choices=("before", "after"), help="the side of OPS_KB_TABLE_ROWS_DEFAULT the stack is on"
     )
@@ -884,7 +906,7 @@ def main(argv: list[str]) -> int:
     asked = question_set("tables" if a.tables else "full")
     try:
         mode = _mode(a, asked)
-        stack = _stack(a)
+        stack = _stack(a, Calls(a.max_calls))
         return _twins(a, mode, stack) if a.twins else _table_run(a, mode, asked, stack)
     except table_eval.Refused as stop:
         print(stop)

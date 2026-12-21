@@ -349,7 +349,7 @@ def test_a_timeout_or_unavailable_model_is_asked_once_more_and_nothing_else_is(
 
     monkeypatch.setattr(proof, "_asked", asked)
     monkeypatch.setattr(proof, "RETRY_WAIT_S", 0)
-    rows = proof._ask_all(_Session, "kb1", [{"id": "q1"}], {}, {}, proof.Calls(60))
+    rows = proof._ask_all(_Session, "kb1", [{"id": "q1"}], {}, {}, calls=proof.Calls(60))
     assert len(calls) == asks
     assert rows == [replies[asks - 1]]
 
@@ -564,7 +564,7 @@ def test_an_ask_that_would_pass_the_call_cap_is_refused_and_never_sent(monkeypat
     monkeypatch.setattr(proof, "_asked", asked)
     monkeypatch.setattr(proof, "RETRY_WAIT_S", 0)
     with pytest.raises(proof.table_eval.Refused, match="--max-calls 3"):
-        proof._ask_all(_Session, "kb1", [{"id": "q1"}, {"id": "q2"}], {}, {}, proof.Calls(3))
+        proof._ask_all(_Session, "kb1", [{"id": "q1"}, {"id": "q2"}], {}, {}, calls=proof.Calls(3))
     assert sent == ["q1", "q1", "q2"]
 
 

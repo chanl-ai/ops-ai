@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-21",
+  "tag": "fix",
+  "title": "Knowledge proof stays within its call limit",
+  "description": "Every proof run, the full one included, now stops before an answer call would pass the call limit, retries counted."
+}
