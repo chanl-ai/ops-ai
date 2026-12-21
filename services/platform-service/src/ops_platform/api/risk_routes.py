@@ -48,6 +48,7 @@ from ..risk_intake import (
     AssessmentIn,
     EvidenceCounts,
     Intake,
+    PastAssessments,
     RiskAssessment,
     RiskEvidence,
     RiskLevelIn,
@@ -72,6 +73,7 @@ from ..risk_register import (
     RiskEntryPatch,
     RiskRegister,
 )
+from ..risk_reviews import ACTIVITY_LIMIT, ProjectActivity, SignOffIn, SignOffs
 from ..risk_subjects import SubjectOptions, SubjectPicker
 from ..store.members import Actor
 from ..store.policies import PolicyStore
@@ -161,6 +163,7 @@ def install_risk_routes(
     picker = SubjectPicker(projects, stored=stored)
     intake = Intake(RiskAssessments(projects), people, stored=stored)
     register = Register(entries, projects, people, stored=stored)
+    sign_offs = SignOffs(RiskAssessments(projects), projects, stored=stored)
     key = Depends(person_only)
     on = Depends(area_on)
     on_no_tx = Depends(area_on_no_tx)
@@ -682,6 +685,72 @@ def install_risk_routes(
         `sample_source` on an install that shows sample data."""
         made = await intake.submit(actor, project_id, body)
         return ok(made.model_dump(by_alias=True, mode="json"), 201)
+
+    @app.get(
+        "/v1/risk/projects/{project_id}/assessments",
+        name="list_assessments",
+        tags=["risk"],
+        response_model=Envelope[PastAssessments],
+        responses=ERRORS,
+        dependencies=[key, on],
+    )
+    async def list_assessments(  # pyright: ignore[reportUnusedFunction]
+        _: Tx, actor: Annotated[Actor, Depends(acting)], project_id: RecordId
+    ) -> Any:
+        """The project's assessments, newest first, each with its answers, level and reviews. 404 for a project the
+        team does not hold."""
+        return ok((await intake.history(actor, project_id)).model_dump(by_alias=True, mode="json"))
+
+    @app.get(
+        "/v1/risk/projects/{project_id}/assessments/{assessment_id}",
+        name="get_assessment",
+        tags=["risk"],
+        response_model=Envelope[RiskAssessment],
+        responses=ERRORS,
+        dependencies=[key, on],
+    )
+    async def get_assessment(  # pyright: ignore[reportUnusedFunction]
+        _: Tx, actor: Annotated[Actor, Depends(acting)], project_id: RecordId, assessment_id: RecordId
+    ) -> Any:
+        """One past assessment, in the shape of the latest one, with the level the project holds now. 404 when the
+        project, in this team, holds no such assessment."""
+        return ok((await intake.one(actor, project_id, assessment_id)).model_dump(by_alias=True, mode="json"))
+
+    @app.post(
+        "/v1/risk/projects/{project_id}/sign-off",
+        name="request_sign_off",
+        tags=["risk"],
+        response_model=Envelope[RiskProject],
+        responses=ERRORS,
+        dependencies=[key, on],
+    )
+    async def request_sign_off(  # pyright: ignore[reportUnusedFunction]
+        _: Tx, body: SignOffIn, actor: Annotated[Actor, Depends(acting)], project_id: RecordId
+    ) -> Any:
+        """Sends the project for sign-off: a waiting sign-off review on its latest assessment, the project moved to In
+        review, one audit entry and one review request for the Reviews queue. Send `id` (rr_...) so a retry opens one
+        review. From Changes needed it also asks again for each rejected privacy or vendor review. 409 `no_assessment`
+        before the first assessment, `sign_off_waiting` while one waits, `already_approved` on an approved project,
+        `sample_source` on an install that shows sample data; 404 for a project the team does not hold."""
+        return ok((await sign_offs.request(actor, project_id, body)).model_dump(by_alias=True, mode="json"))
+
+    @app.get(
+        "/v1/risk/projects/{project_id}/activity",
+        name="project_activity",
+        tags=["risk"],
+        response_model=Envelope[ProjectActivity],
+        responses=ERRORS,
+        dependencies=[key, on],
+    )
+    async def project_activity(  # pyright: ignore[reportUnusedFunction]
+        _: Tx, actor: Annotated[Actor, Depends(acting)], project_id: RecordId
+    ) -> Any:
+        """The newest audit entries about this project, newest first, at most 50. Needs audit view as well, the same
+        as the Audit page (403 `admin_required`); 404 for a project the team does not hold."""
+        if await projects.one(actor.tenant_id, actor.team_id, project_id) is None:
+            raise NotFound("No risk project with that id in this team.")
+        entries = await audit.about(actor, "risk_project", project_id)
+        return ok(ProjectActivity(data=entries[:ACTIVITY_LIMIT]).model_dump(by_alias=True, mode="json"))
 
     @app.get(
         "/v1/risk/projects/{project_id}/assessment",

@@ -47,7 +47,9 @@ POINTS: dict[str, dict[str, int]] = {
 # The lowest points of each band, highest band first.
 BANDS: tuple[tuple[int, Level], ...] = ((11, "critical"), (7, "high"), (4, "medium"), (0, "low"))
 
-ReviewKind = Literal["privacy", "vendor"]
+ReviewKind = Literal["privacy", "vendor", "sign_off", "question"]
+# waiting until decided; ended when a retake replaced it; asked_again when sign-off asked for it afresh.
+ReviewStatus = Literal["waiting", "approved", "rejected", "ended", "asked_again"]
 
 
 class AssessmentAnswers(In):
@@ -63,8 +65,12 @@ class AssessmentIn(In):
 
 
 class AssessmentReview(Out):
+    # None on a review saved before reviews had ids.
+    id: str | None = None
     kind: ReviewKind
-    status: Literal["waiting"]
+    status: ReviewStatus
+    requested_by: str | None = None
+    requested_at: str | None = None
 
 
 class RiskAssessment(Out):
@@ -80,6 +86,21 @@ class RiskAssessment(Out):
     project_level: Level | None
     level_source: Literal["assessment", "manual"] | None
     level_reason: str | None
+
+
+class PastAssessment(Out):
+    id: str
+    project_id: str
+    answers: dict[str, str]
+    points: int
+    risk_level: Level
+    reviews: list[AssessmentReview]
+    created_by: str
+    created_at: str
+
+
+class PastAssessments(Out):
+    data: list[PastAssessment]
 
 
 Reason = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
@@ -132,6 +153,15 @@ def reviews_for(answers: dict[str, str]) -> list[dict[str, str]]:
     if answers["vendorModel"] == "yes":
         added.append({"kind": "vendor", "status": "waiting"})
     return added
+
+
+def _past(a: AssessmentRecord) -> PastAssessment:
+    return PastAssessment.model_validate(
+        {
+            "id": a.id, "project_id": a.project_id, "answers": a.answers, "points": a.points, "risk_level": a.level,
+            "reviews": a.reviews, "created_by": a.created_by, "created_at": a.created_at,
+        }
+    )  # fmt: skip
 
 
 def _out(latest: LatestAssessment) -> RiskAssessment:
@@ -192,6 +222,20 @@ class Intake:
         if saved is None:
             raise NotFound(_NO_PROJECT)
         return _out(saved)
+
+    async def history(self, actor: Actor, project_id: str) -> PastAssessments:
+        """The project's assessments, newest first; 404 when the team holds no such project."""
+        found = await self.store.of_project(actor.tenant_id, actor.team_id, project_id)
+        if found is None:
+            raise NotFound(_NO_PROJECT)
+        return PastAssessments(data=[_past(a) for a in found])
+
+    async def one(self, actor: Actor, project_id: str, assessment_id: str) -> RiskAssessment:
+        """One past assessment in the latest read's shape; 404 when the project holds no such assessment."""
+        found = await self.store.one(actor.tenant_id, actor.team_id, project_id, assessment_id)
+        if found is None:
+            raise NotFound("No assessment with that id on this project.")
+        return _out(found)
 
     async def latest(self, actor: Actor, project_id: str) -> RiskAssessment | None:
         """None for a project never assessed, which is the usual state of a new one; 404 only when the team holds no
