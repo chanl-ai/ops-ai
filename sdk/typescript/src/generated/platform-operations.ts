@@ -672,6 +672,28 @@ export const platformOperations = {
     "query": [],
     "stream": false
   },
+  "risk_edit_project": {
+    "body": "json",
+    "headers": [],
+    "method": "PATCH",
+    "path": "/v1/risk/projects/{project_id}",
+    "pathParams": [
+      "project_id"
+    ],
+    "query": [],
+    "stream": false
+  },
+  "risk_get_project": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/risk/projects/{project_id}",
+    "pathParams": [
+      "project_id"
+    ],
+    "query": [],
+    "stream": false
+  },
   "risk_owner_options": {
     "body": null,
     "headers": [],

@@ -8,11 +8,14 @@ first) is answered as `ProjectConflict` and the request's connection stays usabl
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 import sqlalchemy as sa
+from pydantic import JsonValue
 from sqlalchemy.exc import IntegrityError
 
+from ops_service_kit.ids import now_iso
 from ops_store.team_scope import team_visible
 
 from .audit import record
@@ -27,6 +30,14 @@ class ProjectConflict(Exception):
     def __init__(self, project_id: str, held: str | None) -> None:
         super().__init__(project_id)
         self.held = held
+
+
+class StaleRevision(Exception):
+    """The project was saved since the revision the edit was made on; `saved` is the revision it holds now."""
+
+    def __init__(self, saved: int) -> None:
+        super().__init__(saved)
+        self.saved = saved
 
 
 # The rule each constraint enforces, found by name in the driver's message; PostgreSQL and SQL Server both name it.
@@ -118,8 +129,11 @@ class RiskProjects(TenantDb):
             )
             return [_record(r) for r in found]
 
-    async def taken(self, tenant_id: str, team_id: str, name: str, subject: tuple[str, str] | None) -> Taken:
-        """The projects already holding `name` (any case) or `subject` in the team, in one statement."""
+    async def taken(
+        self, tenant_id: str, team_id: str, name: str, subject: tuple[str, str] | None, *, other_than: str | None = None
+    ) -> Taken:
+        """The projects already holding `name` (any case) or `subject` in the team, in one statement; an edit passes
+        its own project as `other_than`, so a project never clashes with itself."""
         held = risk_projects.c.name_key == name.lower()
         if subject is not None:
             held = sa.or_(
@@ -139,6 +153,7 @@ class RiskProjects(TenantDb):
                         risk_projects.c.team_id == team_id,
                         team_visible(risk_projects),
                         held,
+                        *([risk_projects.c.id != other_than] if other_than is not None else []),
                     )
                 )
             ).all()
@@ -168,6 +183,61 @@ class RiskProjects(TenantDb):
                 )
             )
             return {(str(r.subject_kind), str(r.subject_id)): (str(r.id), str(r.name)) for r in found}
+
+    async def update(
+        self,
+        tenant_id: str,
+        team_id: str,
+        project_id: str,
+        changes: dict[str, object],
+        *,
+        revision: int,
+        actor: str,
+        request_id: str,
+        detail: Mapping[str, JsonValue],
+    ) -> RiskProjectRecord | None:
+        """Saves `changes` (column to value) on the project at `revision` and its audit entry together, and answers the
+        project as saved; None when the team has no such project. StaleRevision when it was saved since `revision`,
+        ProjectConflict when another project holds the new name or subject."""
+        values = dict(changes)
+        if "name" in values:
+            values["name_key"] = str(values["name"]).lower()
+        at = (
+            risk_projects.c.tenant_id == tenant_id,
+            risk_projects.c.team_id == team_id,
+            risk_projects.c.id == project_id,
+            team_visible(risk_projects),
+        )
+        async with self.team_tx(tenant_id, team_id) as c:
+            try:
+                async with self.attempt(c):
+                    done = await c.execute(
+                        risk_projects.update()
+                        .where(*at, risk_projects.c.revision == revision)
+                        .values(**values, revision=revision + 1, updated_at=now_iso())
+                    )
+            except IntegrityError as e:
+                held = _held_by(e)
+                if held is None:
+                    raise
+                raise ProjectConflict(project_id, held) from e
+            if done.rowcount == 0:
+                saved = (await c.execute(sa.select(risk_projects.c.revision).where(*at))).scalar()
+                if saved is None:
+                    return None
+                raise StaleRevision(int(saved))
+            await record(
+                c,
+                tenant_id=tenant_id,
+                team_id=team_id,
+                actor=actor,
+                action="risk_project.updated",
+                target_kind="risk_project",
+                target_id=project_id,
+                request_id=request_id,
+                detail=detail,
+            )
+        return await self.one(tenant_id, team_id, project_id)
 
     async def insert(self, tenant_id: str, p: RiskProjectRecord, *, actor: str, request_id: str) -> None:
         """Saves `p` and its audit entry together. ProjectConflict when a row already holds its id, name or subject."""

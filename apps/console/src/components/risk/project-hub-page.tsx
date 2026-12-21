@@ -3,7 +3,7 @@
 import * as React from 'react';
 import Link from 'next/link';
 import type { ColumnDef } from '@tanstack/react-table';
-import { AlertTriangle, BookOpen, ChartBar, FileText, FolderKanban, MessageCircleQuestion } from 'lucide-react';
+import { AlertTriangle, BookOpen, ChartBar, FileText, FolderKanban, MessageCircleQuestion, Pencil } from 'lucide-react';
 
 import { documentCore } from '@/components/knowledge/document-core';
 import { KbDocumentsTab } from '@/components/knowledge/kb-documents-tab';
@@ -23,13 +23,14 @@ import { QueryError } from '@/components/shared/query-states';
 import { StatCard, StatCardGrid } from '@/components/shared/stat-card';
 import { RiskBadge, RiskReviewStatusBadge } from '@/components/status-badges';
 import { useKnowledgeBase } from '@/hooks/knowledge-queries';
-import { useCanBuild } from '@/hooks/me-queries';
+import { useCan, useCanBuild } from '@/hooks/me-queries';
 import { type RiskProjectHub, useAskRiskProject, useRiskProjectHub } from '@/hooks/risk-queries';
 import { useTabParam } from '@/hooks/use-tab-param';
 import { ApiError } from '@/lib/api/contract';
 import { count } from '@/lib/format';
 import { projectLine, subjectWords } from '@/lib/risk-project-words';
 
+import { EditProjectDialog } from './edit-project-dialog';
 import { type AskClosed, RiskAskSheet, useReopenAsk } from './risk-ask-sheet';
 import { outOf, SampleSourceBadge } from './risk-parts';
 
@@ -73,6 +74,9 @@ export function RiskProjectHubPage({ projectId }: { projectId: string }) {
   const teamCanBuild = useCanBuild();
   const [tab, setTab] = useTabParam(TABS, kbId ? 'documents' : 'overview');
   const [asking, setAsking] = React.useState(false);
+  const [editing, setEditing] = React.useState(false);
+  // The same people who may create a project may change one; a saved project is the only kind that can be edited.
+  const canEdit = useCan('access', 'manage') === true && q.data?.source === 'stored';
   const ask = useAskRiskProject(projectId);
   useReopenAsk(() => setAsking(true), projectId);
   const back = { backHref: '/risk' };
@@ -116,13 +120,21 @@ export function RiskProjectHubPage({ projectId }: { projectId: string }) {
         closed={gone ? DOCUMENTS_GONE : undefined}
         closes={{ project_base_deleted: DOCUMENTS_GONE }}
       />
+      {canEdit && <EditProjectDialog projectId={projectId} open={editing} onOpenChange={setEditing} ownerName={h.project.owner} subjectName={subject} />}
       <PageLayout
         icon={FolderKanban}
         title={h.project.name}
         actions={
-          <Button onClick={() => setAsking(true)} title="Ask about this project" data-testid="risk-ask-project">
-            <MessageCircleQuestion className="size-4" aria-hidden /> Ask project
-          </Button>
+          <div className="flex items-center gap-2">
+            {canEdit && (
+              <Button variant="outline" onClick={() => setEditing(true)} data-testid="risk-edit-project-open">
+                <Pencil className="size-4" aria-hidden /> Edit project
+              </Button>
+            )}
+            <Button onClick={() => setAsking(true)} title="Ask about this project" data-testid="risk-ask-project">
+              <MessageCircleQuestion className="size-4" aria-hidden /> Ask project
+            </Button>
+          </div>
         }
         description={
           <span data-testid="risk-hub-line">

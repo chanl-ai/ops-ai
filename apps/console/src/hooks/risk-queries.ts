@@ -108,6 +108,36 @@ export function useCreateRiskProject() {
   });
 }
 
+export type RiskProjectEdit = NonNullable<NonNullable<Parameters<Platform['risk_edit_project']>[0]>['body']>;
+
+/** The saved project with its `revision`, which the edit form sends back. */
+export const useRiskProject = (projectId: string, wanted = true) => {
+  const on = useFlag('risk_area');
+  return useTeamQuery({
+    queryKey: [...RISK, 'project', projectId],
+    queryFn: () => sdk((ops) => ops.raw.platform.risk_get_project({ path: { project_id: projectId } })),
+    enabled: on && wanted && Boolean(projectId),
+  });
+};
+
+/**
+ * Saves the fields that changed on a project. The body carries the revision the form was filled from: a save made by
+ * someone else since then is refused as `stale_revision`, and the form reloads the project rather than overwrite it.
+ */
+export function useEditRiskProject(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: RiskProjectEdit) => sdk((ops) => ops.raw.platform.risk_edit_project({ path: { project_id: projectId }, body })),
+    onSuccess: (saved) => {
+      qc.setQueryData([...RISK, 'project', projectId], saved);
+      return qc.invalidateQueries({ queryKey: RISK });
+    },
+    onError: (e) => {
+      if ((e as { code?: string }).code === 'stale_revision') void qc.invalidateQueries({ queryKey: [...RISK, 'project', projectId] });
+    },
+  });
+}
+
 /**
  * The team's corpus: none yet, ready (with its base and document count), or missing (deleted, or not readable by this
  * person). `wanted` false holds the read until a page needs it (the Portfolio reads it once its Ask opens).

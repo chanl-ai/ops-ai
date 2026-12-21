@@ -1,6 +1,7 @@
-"""The Risk area's routes: GET /v1/risk/portfolio, /v1/risk/projects/{id}/hub, /v1/risk/assessments/{id}/draft,
-/v1/risk/subject-options, /v1/risk/owner-options, /v1/risk/business-lines and /v1/risk/corpus, and POST
-/v1/risk/projects, /v1/risk/projects/{id}/answers, /v1/risk/answers, /v1/risk/business-lines and /v1/risk/corpus.
+"""The Risk area's routes: GET /v1/risk/portfolio, /v1/risk/projects/{id}, /v1/risk/projects/{id}/hub,
+/v1/risk/assessments/{id}/draft, /v1/risk/subject-options, /v1/risk/owner-options, /v1/risk/business-lines and
+/v1/risk/corpus, POST /v1/risk/projects, /v1/risk/projects/{id}/answers, /v1/risk/answers, /v1/risk/business-lines and
+/v1/risk/corpus, and PATCH /v1/risk/projects/{id}.
 
 Each acts in one team, chosen as every team route chooses it (`acting`: X-Team-Id among the caller's teams, else 403),
 and reads through the source on `app.state.risk_source` (ops_platform.risk). The routes are always registered, so the
@@ -32,7 +33,7 @@ from ..risk import RiskAssessmentDraft, RiskPortfolio, RiskProjectHub, RiskSourc
 from ..risk_ask import Asking, RiskAnswer, RiskAskIn
 from ..risk_corpus import RiskCorpus, RiskCorpusIn, TeamCorpus
 from ..risk_lines import BusinessLineIn, BusinessLines, BusinessLinesOut
-from ..risk_projects import ProjectCreate, RiskProject, RiskProjectIn
+from ..risk_projects import ProjectCreate, ProjectEdit, RiskProject, RiskProjectEditIn, RiskProjectIn
 from ..risk_subjects import SubjectOptions, SubjectPicker
 from ..store.members import Actor
 from ..store.policies import PolicyStore
@@ -103,6 +104,7 @@ def install_risk_routes(
     stored = settings.risk_source == "stored"
     lines = BusinessLines(policy_store, people)
     creating = ProjectCreate(projects, policy_store, lines, people, stored=stored)
+    editing = ProjectEdit(creating)
     corpus = TeamCorpus(policy_store, people, stored=stored)
     asking = Asking(projects, corpus)
     picker = SubjectPicker(projects, stored=stored)
@@ -151,6 +153,41 @@ def install_risk_routes(
         behind."""
         status, made = await creating.create(actor, person_of(request, actor), calls, body)
         return ok(made.model_dump(by_alias=True, mode="json"), status)
+
+    @app.get(
+        "/v1/risk/projects/{project_id}",
+        name="get_project",
+        tags=["risk"],
+        response_model=Envelope[RiskProject],
+        responses=ERRORS,
+        dependencies=[key, on_no_tx],
+    )
+    async def get_project(project_id: RecordId, actor: Annotated[Actor, Depends(acting)]) -> Any:  # pyright: ignore[reportUnusedFunction]
+        """The saved project with its `revision`, which an edit sends back. 404 when the acting team has no such
+        project; 409 `sample_source` on an install that shows sample data."""
+        return ok((await editing.read(actor, project_id)).model_dump(by_alias=True, mode="json"))
+
+    @app.patch(
+        "/v1/risk/projects/{project_id}",
+        name="edit_project",
+        tags=["risk"],
+        response_model=Envelope[RiskProject],
+        responses=ERRORS,
+        dependencies=[key, on_no_tx],
+    )
+    async def edit_project(  # pyright: ignore[reportUnusedFunction]
+        request: Request, project_id: RecordId, body: RiskProjectEditIn, actor: Annotated[Actor, Depends(acting)]
+    ) -> Any:
+        """Changes the fields sent (name, kind, subject, businessLine, usesAi, ownerUserId) and answers the project as
+        saved, with its revision one higher, and one `risk_project.updated` audit entry naming each change from and
+        to. A body that changes nothing answers the project as it is and writes nothing. `revision` is the one the
+        form was filled from: 409 `stale_revision` (with the saved `revision`) when the project was saved since. The
+        create's checks apply to what changes: 409 `name_taken` and `subject_taken` (with `projectId`), 400
+        `validation_failed` on `ownerUserId`, `subject` or `businessLine`. The knowledge base keeps the name it was
+        made with. 404 when the acting team has no such project; 409 `sample_source` on an install that shows sample
+        data."""
+        saved = await editing.edit(actor, person_of(request, actor), calls, project_id, body)
+        return ok(saved.model_dump(by_alias=True, mode="json"))
 
     @app.get(
         "/v1/risk/subject-options",

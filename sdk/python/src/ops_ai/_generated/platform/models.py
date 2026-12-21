@@ -1482,6 +1482,16 @@ class RiskProject(TypedDict, closed=True):
     usesAi: bool
 
 
+class RiskProjectEditIn(TypedDict, closed=True):
+    businessLine: NotRequired[str | None]
+    kind: NotRequired[Literal["agent", "workflow", "outside_system", "vendor_feature", "model"] | None]
+    name: NotRequired[str | None]
+    ownerUserId: NotRequired[str | None]
+    revision: int
+    subject: NotRequired[SubjectIn | None]
+    usesAi: NotRequired[bool | None]
+
+
 class RiskProjectHub(TypedDict, closed=True):
     activity: list[ActivityItem]
     assessments: list[AssessmentRow]
