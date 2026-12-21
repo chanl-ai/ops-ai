@@ -17,9 +17,12 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from ops_agents import task_types as tt
 from ops_agents.api import engine_reviews
+from ops_agents.api.engine_documents import DocumentsExtractions
 from ops_agents.api.task_type_seeds import seeded_store
 from ops_agents.store.engine import EngineTransactions
 from ops_agents.store.tenancy import tenant_scope
+from ops_documents_client.testing import FakeDocumentsService
+from ops_engine.definition import parse
 from ops_engine.store import RunStore
 from ops_service_kit import narrow
 from ops_service_kit.errors import ValidationFailed
@@ -171,6 +174,70 @@ async def review_output(engine: AsyncEngine, tenant: str, run_id: str) -> dict[s
     with tenant_scope(tenant):
         steps = await RunStore(EngineTransactions(engine)).steps(run_id)
     return next(s["output"] for s in steps if s["node_id"] == "review" and s["status"] == "ok")
+
+
+def saved_review() -> Any:
+    """A one-record review whose Approve goes to Save typed values, wired as the seeded levy_read_one is."""
+    keys = [f["key"] for f in SCHEMA]
+    result = {
+        "extractionId": "ext_88213",
+        "fileId": "fil_88213",
+        "schema": SCHEMA,
+        "fields": {k: dict(NOT_READ) for k in keys},
+    }
+    review = {
+        "title": "Type what was not read",
+        "summary": {"document": "NWF-88213.pdf", "read": result},
+        "editable": result["fields"],
+    }
+    return parse(
+        {
+            "schemaVersion": 2,
+            "id": "case_save",
+            "nodes": [
+                {"id": "start", "type": "ops.trigger.request", "typeVersion": 1, "parameters": {}},
+                {"id": "review", "type": "ops.flow.humanReview", "typeVersion": 1, "parameters": review},
+                {
+                    "id": "save",
+                    "type": "ops.documents.correct",
+                    "typeVersion": 1,
+                    "parameters": {
+                        "read": result,
+                        "edited": "$.nodes.review.out.edited",
+                        "by": "$.nodes.review.out.by",
+                    },
+                },
+                {"id": "ok", "type": "ops.flow.end", "typeVersion": 1, "parameters": {"outcome": "approved"}},
+                {"id": "no", "type": "ops.flow.end", "typeVersion": 1, "parameters": {"outcome": "rejected"}},
+            ],
+            "connections": [
+                {"from": {"node": "start", "port": "payload"}, "to": {"node": "review", "port": "in"}},
+                {"from": {"node": "review", "port": "approve"}, "to": {"node": "save", "port": "in"}},
+                {"from": {"node": "review", "port": "reject"}, "to": {"node": "no", "port": "in"}},
+                {"from": {"node": "save", "port": "ok"}, "to": {"node": "ok", "port": "in"}},
+                {"from": {"node": "save", "port": "error"}, "to": {"node": "no", "port": "in"}},
+            ],
+        }
+    )
+
+
+async def test_values_typed_on_approve_reach_the_read_as_corrections_by_the_decider(engine: AsyncEngine) -> None:
+    tenant, run_id, rt, w = await paused(engine, saved_review())
+    rt.policies = Policies(None)
+    documents = FakeDocumentsService()
+    w.host.ports.documents = DocumentsExtractions(documents.client(), EngineTransactions(engine))
+    typed: Any = [{"values": {"invoice": "NWF-88213", "total": "1,940.00"}}]
+    with tenant_scope(tenant):
+        await engine_reviews.decide(rt, M, run_id, decision="approve", reason=None, inputs={"edited": typed})
+    await drain(w)
+    made: list[Any] = documents.corrections.get("ext_88213") or [{}]
+    [sent] = made
+    assert (sent.get("enteredBy"), sent.get("checked")) == (M.email, True), sent
+    assert sorted((c["field"], c["value"]) for c in sent["corrections"]) == [
+        ("invoice", "NWF-88213"),
+        ("total", "1,940.00"),
+    ], sent
+    assert await outcome(engine, tenant, run_id) == "approved"
 
 
 async def test_approve_of_a_one_record_read_waits_for_the_required_fields_typed_for_it(engine: AsyncEngine) -> None:
