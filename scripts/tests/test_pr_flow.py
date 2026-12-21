@@ -942,6 +942,7 @@ class QueueGitHub:
         log: bool = True,
         annotations: tuple[str, ...] = (),
         earlier: dict[str, list[str]] | None = None,
+        earlier_pr: dict[str, int] | None = None,
         paused: int | None = None,
     ) -> None:
         self.comments = comments
@@ -950,8 +951,14 @@ class QueueGitHub:
         self.log = log
         self.annotations = annotations
         self.earlier = earlier or {}
+        self.earlier_pr = earlier_pr or {}
         self.paused = paused
         self.writes: list[tuple[str, ...]] = []
+
+    def queue_branch(self, run_id: str) -> str:
+        """The queue branch of a run: run 77 is pull request 12's, an earlier run is `earlier_pr`'s (default 700)."""
+        number = 12 if run_id == "77" else self.earlier_pr.get(run_id, 700)
+        return f"gh-readonly-queue/develop/pr-{number}-{'a' * 40}"
 
     def __call__(self, *args: str, **_kw: object) -> str:
         if args[:2] == ("pr", "view"):
@@ -970,7 +977,11 @@ class QueueGitHub:
             runs = {"77": ["checks"], **self.earlier}
             return json.dumps(
                 [
-                    {"databaseId": int(i), "conclusion": "failure" if red else "success"}
+                    {
+                        "databaseId": int(i),
+                        "conclusion": "failure" if red else "success",
+                        "headBranch": self.queue_branch(i),
+                    }
                     for i, red in sorted(runs.items(), key=lambda kv: -int(kv[0]))
                 ]
             )
@@ -1082,6 +1093,17 @@ def test_the_same_job_red_in_two_queue_groups_in_a_row_pauses_the_queue_and_requ
         assert "queue-paused" in issues[0] and "checks" in " ".join(issues[0]), issues
         said = [w[-1] for w in github.writes if w[:2] == ("pr", "comment")]
         assert len(said) == 1 and "paused" in said[0] and "make requeue PR=12" in said[0], said
+
+
+def test_a_red_carried_by_the_pull_request_ahead_in_the_batch_is_not_a_second_group(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Run 50834135282 (pull request 756) failed 3 jobs that the run of 745 had failed three minutes before, and 745
+    was ahead of 756 in its batch: one red, seen once per entry, would have paused the queue."""
+    github = QueueGitHub(comments=[], ahead=(640,), earlier={"70": ["checks"]}, earlier_pr={"70": 640})
+    queue_failure(monkeypatch, github)
+    assert ("pr", "merge", "12", "--auto", "--merge") in github.writes, github.writes
+    assert not [w for w in github.writes if w[:2] == ("issue", "create")], github.writes
 
 
 def test_an_open_pause_holds_every_put_back_and_opens_no_second_issue(monkeypatch: pytest.MonkeyPatch) -> None:
