@@ -115,6 +115,11 @@ review: ## Check BRANCH out from origin into the review worktree and run the sta
 builder-watch: ## Every worktree under ops-ai-worktrees: last commit age, uncommitted files, a process in it; stalled = 30 min, changes, no process (WATCH=<seconds> prints only changes; exit 1 on a stalled one)
 	@env -u BASH_ENV -u ENV bash $(ROOT)/scripts/builder-watch.sh $(if $(WATCH),--watch $(WATCH))
 
+.PHONY: lane-close
+lane-close: ## The builder's last step after its pull request merged: refuses commits on no remote and what the planning checkout's worktree-cleanup.sh refuses (kept list, files, processes, container mounts), then stops BRANCH's preview, removes the tree (no --force) with its stack volumes, deletes the local branch if merged, drops its lanes.tsv rows
+	@test -n "$(BRANCH)" || { echo "usage: make lane-close BRANCH=<branch>"; exit 2; }
+	@LANE_PREVIEW="$(PREVIEW)" env -u BASH_ENV -u ENV bash $(ROOT)/scripts/lane-close.sh "$(BRANCH)"
+
 .PHONY: lane
 lane: ## The lane's one tree under ops-ai-worktrees on BRANCH (new off origin/develop, or switched in the existing tree once the previous slice is pushed and the tree is clean), the tree's own .venv (uv sync --frozen in it; an older lane's link to the shared one is converted at its next make lane, or by scripts/lane.sh venv LANE) and the tree's own pnpm install unless a stamp of a successful one and its own next are there (refused while something runs in the tree), the lane written to .git/lanes.tsv
 	@test -n "$(LANE)" -a -n "$(BRANCH)" || { echo "usage: make lane LANE=<lane> BRANCH=<type>/<scope>-<what-changed>"; exit 2; }

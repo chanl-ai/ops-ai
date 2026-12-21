@@ -549,6 +549,8 @@ ready_or_refuse() {
   [ -f "$plat/scripts/pm/ready-check.py" ] || { echo "lane: no ready check at $plat/scripts/pm/ready-check.py (LANE_PLATFORM or git config ops.planning names the planning checkout); nothing was made" >&2; exit 2; }
   python3 "$plat/scripts/pm/ready-check.py" "$1" --repo "$(main_checkout "$2")" || { echo "lane: $1 is not ready to build (above); nothing was made or linked" >&2; exit 2; }
 }
+# Sourced (lane-close.sh reads running_in and main_checkout), it only defines the functions.
+[ "${BASH_SOURCE[0]}" = "$0" ] || return 0
 
 case "${1:-}" in
   --self-test) self_test ;;
