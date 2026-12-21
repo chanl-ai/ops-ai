@@ -147,7 +147,8 @@ def _gate(needs: dict[str, str]) -> int:
 
 def test_one_check_named_ci_ok_waits_for_every_other_job_whatever_they_did() -> None:
     job, others = _ci_ok()
-    assert (job.get("name"), job.get("if")) == ("ci-ok", "always()"), job
+    # Runs whatever the other jobs did, except for a draft, which has no job to judge (its conclusion is `skipped`).
+    assert (job.get("name"), job.get("if")) == ("ci-ok", "always() && github.event.pull_request.draft != true"), job
     assert set(job["needs"]) == others, set(job["needs"]) ^ others
 
 
@@ -176,8 +177,9 @@ def test_a_merge_queue_run_is_planned_like_a_pull_request_from_the_queue_base() 
     assert "github.event.merge_group.base_sha" in ci["env"]["BASE_SHA"], ci["env"]["BASE_SHA"]
     # The last-green plan belongs to a push only; a queue run taking it would be planned from an old commit.
     assert 'GITHUB_EVENT_NAME" = push' in _plan_step()["run"]
-    # ci-ok runs always and waits on every job, so it reports on the queue's run.
-    assert ci["jobs"]["ci-ok"]["if"] == "always()" and "plan" in ci["jobs"]["ci-ok"]["needs"]
+    # ci-ok runs on every run but a draft's (a queue run has no pull request) and waits on every job, so it reports on
+    # the queue's run.
+    assert ci["jobs"]["ci-ok"]["if"].startswith("always()") and "plan" in ci["jobs"]["ci-ok"]["needs"]
 
 
 def test_the_plan_of_a_main_push_starts_from_the_last_green_commit_not_the_event_before() -> None:
@@ -420,7 +422,10 @@ def test_a_develop_push_plans_every_suite_whatever_changed(tmp_path: Path) -> No
     assert (p["heavy"], p["release"]) == ("true", "false"), p
 
 
-def test_a_draft_pull_request_runs_no_job_but_ci_ok_still_reports() -> None:
+def test_a_draft_pull_request_runs_no_job_and_ci_ok_is_skipped_not_failed() -> None:
+    """21 of the 60 newest failed pull request runs failed only ci-ok, for being a draft that ran nothing by design.
+    A skipped job counts as passed for a required check but is not `success` to box_gate and make queue, which read the
+    conclusion, so a draft's head is neither red nor a pass."""
     jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
     assert "pull_request.draft != true" in jobs["plan"]["if"], jobs["plan"]["if"]
     assert "pull_request.draft != true" in jobs["ready"]["if"], jobs["ready"]["if"]
@@ -438,7 +443,8 @@ def test_a_draft_pull_request_runs_no_job_but_ci_ok_still_reports() -> None:
         ):
             continue
         assert "plan" in job["needs"] and "always()" not in str(job.get("if")), name
-    assert jobs["ci-ok"]["if"] == "always()" and jobs["ci-ok"]["needs"][0] == "plan"
+    assert jobs["ci-ok"]["if"] == "always() && github.event.pull_request.draft != true", jobs["ci-ok"]["if"]
+    assert jobs["ci-ok"]["needs"][0] == "plan"
     assert "push" in jobs["staging"]["if"] and "generated" in jobs["generated-commit"]["needs"]
 
 

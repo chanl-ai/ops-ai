@@ -58,7 +58,8 @@ jobs:
   plan:
     # The pull request of an rc or hotfix branch into main plans nothing: the push to that branch already ran every
     # job on the same commit, and ci-ok below reports that run's result instead of starting a second one.
-    # A draft pull request runs nothing; ci-ok below still reports (success), so no required check stays pending.
+    # A draft pull request runs nothing, and ci-ok below is skipped: a required check that is skipped counts as passed,
+    # so none stays pending, and its conclusion is `skipped`, not `success`, so the box gate and `make queue` still wait.
     if: ${{ github.event.pull_request.draft != true && !(github.base_ref == 'main' && (startsWith(github.head_ref, 'rc/') || startsWith(github.head_ref, 'hotfix/'))) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -805,12 +806,14 @@ jobs:
         run: python3 -I "${GATE:-scripts}/pr_flow.py" ready
 
   ci-ok:
-    # The one required check: it always runs, waits for every other job, and fails when any of them failed or was
-    # cancelled. A job the plan skipped counts as passed, so a narrow change is not held up by suites it did not touch;
-    # a draft pull request skips the plan and so every job, and this fails it (last step), so a green ci-ok always means a run.
+    # The one required check: it runs whatever the other jobs did, waits for every one of them, and fails when any of
+    # them failed or was cancelled. A job the plan skipped counts as passed, so a narrow change is not held up by suites
+    # it did not touch. A draft pull request skips the plan and so every job, and this job too: that is neutral (not
+    # red, not `success`), so a success of ci-ok always means a run. 21 of the 60 newest failed pull request runs failed
+    # only here, as a draft. Marking the pull request ready starts the run.
     # `ready` is one of them, so the queue requires it without a second required check.
     name: ci-ok
-    if: always()
+    if: always() && github.event.pull_request.draft != true
     needs: [plan, checks, golden-ddl, service, package, console, docs, repo, store-mssql, release-proof, usecases, maintainer-review, generated, generated-commit, ready]
     runs-on: ubuntu-24.04
     # The CodeQL step waits up to 5 minutes for an analysis `ready` did not already wait for.
@@ -883,13 +886,12 @@ jobs:
           PLAN_MAY_SKIP: ${{ github.base_ref == 'main' && (startsWith(github.head_ref, 'rc/') || startsWith(github.head_ref, 'hotfix/')) }}
         run: |
           if grep -qE '"result": "(failure|cancelled)"' <<<"$NEEDS"; then echo "$NEEDS"; exit 1; fi
-          # On a pull request a skipped plan or ready means nothing was tested (a draft, mostly), and a green here would read
-          # as a pass. It fails until the pull request is marked ready and the run starts again; release-gate judges rc and hotfix.
+          # On a pull request that is not a draft, a skipped plan or ready means nothing was tested, and a green here
+          # would read as a pass; release-gate judges rc and hotfix.
           if [ "$EVENT" = pull_request ] && [ "$PLAN_MAY_SKIP" != true ] \
             && tr -d '\n' <<<"$NEEDS" | grep -qE '"(plan|ready)": \{[^}]*"result": "skipped"'; then
-            echo "ci-ok: plan or ready was skipped, so no check ran on this commit (a draft: mark it ready to start the run)"; exit 1
+            echo "ci-ok: plan or ready was skipped, so no check ran on this commit"; exit 1
           fi
-          if [ "$DRAFT" = true ]; then echo "draft pull request: no job ran; the checks start when it is marked ready"; exit 0; fi
           echo "every check that ran passed"
 
   release-gate:
