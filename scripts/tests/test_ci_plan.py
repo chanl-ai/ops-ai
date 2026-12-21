@@ -279,6 +279,23 @@ def test_a_pull_request_skips_the_slow_jobs_that_the_merge_queue_and_develop_run
     assert _runs("store-mssql", plan(tmp_path, "make/env.mk", event="pull_request", full="true"))
 
 
+def test_the_queue_and_a_pull_request_plan_no_use_case_shards_and_no_sql_server_copies(tmp_path: Path) -> None:
+    """The use-case shards and the SQL Server copies are the queue's heaviest jobs. A push to develop (a full plan) and
+    a pull request labelled ci:full still run them; a pull request and a queue group plan neither, whatever changed,
+    while the service tests, golden-ddl and the check list stay, and ci-ok passes both skipped."""
+    changed = ("services/kb-service/src/ops_kb/app.py", "services/kb-service/src/ops_kb/store/rows.py")
+    for event in ("merge_group", "pull_request"):
+        p = plan(tmp_path, *changed, event=event)
+        assert (_runs("usecases", p), _runs("store-mssql", p), p["mssql_jobs"]) == (False, False, "[]"), (event, p)
+    queue = plan(tmp_path, *changed, event="merge_group")
+    assert (_runs("service", queue), _runs("golden-ddl", queue), _runs("checks", queue)) == (True, True, True), queue
+    develop = plan(tmp_path, *changed, ref="refs/heads/develop", event="push")
+    assert (_runs("usecases", develop), _runs("store-mssql", develop)) == (True, True), develop
+    labelled = plan(tmp_path, *changed, event="pull_request", full="true")
+    assert (_runs("usecases", labelled), _runs("store-mssql", labelled)) == (True, True), labelled
+    assert _gate({"plan": "success", "service": "success", "usecases": "skipped", "store-mssql": "skipped"}) == 0
+
+
 # The jobs that read the import contracts (.importlinter), the lint-imports entry of `make checks`: the checks job and
 # the repo job's checks part run the whole list. A `lint-imports` job, if one is added again, is named here so it counts
 # as a second reader on the plans it runs for.
