@@ -1,0 +1,19 @@
+{
+  "name": "@ops-ai/usecase-bdd",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Use cases as Gherkin files: one file runs at the api, sdk or ui layer through one step library per area.",
+  "scripts": {
+    "gen": "bddgen",
+    "test": "bddgen && playwright test",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1",
+    "@types/node": "^26.6.6",
+    "playwright-bdd": "9.2.1",
+    "typescript": "^5.9.3"
+  },
+  "license": "Apache-2.0"
+}

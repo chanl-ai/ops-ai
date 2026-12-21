@@ -1,0 +1,4 @@
+.features-gen/
+test-results/
+report/
+result*.json
