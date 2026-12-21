@@ -18,7 +18,8 @@ import subprocess
 import sys
 
 FEATURES = "packages/usecase-bdd/features"
-REASON = re.compile(r"^\s*Expected behaviour changed:\s*\S", re.M)
+# The reason must be on the same line: `\s` after the colon would run on to the next line's text.
+REASON = re.compile(r"^[ \t]*Expected behaviour changed:[ \t]*\S", re.M)
 STEP = re.compile(r"^\s*(Given|When|Then|And|But)\b")
 
 
