@@ -33,7 +33,7 @@ the guide of the folder you change before changing it.
 
 | Rule | What it means here |
 |---|---|
-| Plan first | No push and no PR without an approved plan and an architecture review on the work's card. |
+| Plan first | The work's card has an approved plan and an architecture review before the build. A push without them only warns; the pull request's review, QA, CI and the merge queue hold the change. |
 | Local first | The builder runs its own checks locally on the commit: UI use cases at 1440 and 390 for console work, failing test first for services and packages. |
 | Measure, never guess | A failing check is read in full and every problem it shows is fixed in one round. |
 | The cloud box is scarce | It is the last proof, never a debugger: at most 2 runs per PR, each after a local pass on the same commit. |
