@@ -2049,6 +2049,12 @@ class KnowledgeStore(Store):
         async with self.tx() as c:
             open_counts = values.get("counts")
             if open_counts is not None:
+                # The lock comes before the read: add_to_run takes it too, so spend it adds cannot land between this
+                # read and the whole-counts write below.
+                q = sa.select(r.c.source_id).where(r.c.tenant_id == tenant, r.c.id == run_id)
+                source_id = (await c.execute(q)).scalar_one_or_none()
+                if source_id is not None:
+                    await _hold_source(c, tenant, source_id)
                 late = await _late_spend(c, tenant, run_id)
                 if late:
                     open_counts = {**open_counts, **{k: open_counts.get(k, 0) + n for k, n in late.items()}}
