@@ -942,9 +942,12 @@ def install_risk_decision_route(
         person asked for the review and does not hold Approvals decide, `decider_lacks_risk` when they do not manage AI
         Risk; either refusal asks the review again under a new id. 200 `applied` once saved, and again for the same
         decision; 200 `not_needed` for a review that ended, was asked again or decided the other way, or a project that
-        is gone, with nothing changed. No request transaction: a refusal saves the new request before answering 403."""
+        is gone, with nothing changed; 409 `sample_source` on an install that shows sample data, which saves no reviews.
+        No request transaction: a refusal saves the new request before answering 403."""
         if not settings.feature_flags.on("risk_area"):
             raise NotFound("Not found.")
+        if settings.risk_source != "stored":
+            raise Conflict("AI Risk shows sample data here, so no review is saved to decide.", code="sample_source")
         if not signs(token):
             raise Forbidden("Only the Reviews queue's tool may decide an AI Risk review.", code="service_required")
         svc = await service_of(token)

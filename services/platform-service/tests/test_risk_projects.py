@@ -271,6 +271,9 @@ async def test_a_write_on_a_sample_install_is_refused_and_makes_no_base(sample_o
     r = await signin.public.post(PROJECTS, json=_body("Sample write"), headers=signin.admin)
     assert (r.status_code, r.json()["error"]["code"]) == (409, "sample_source"), r.text
     assert edge.kb.calls == []
+    decision = {"projectId": "rp_1", "assessmentId": "ra_1", "decision": "approved", "decider": f"ana@{signin.zone}"}
+    d = await signin.public.post("/v1/risk/reviews/rr_1/decision", json=decision, headers=signin.admin)
+    assert (d.status_code, d.json()["error"]["code"]) == (409, "sample_source"), d.text
 
 
 async def test_a_taken_name_in_any_case_or_a_taken_subject_never_reaches_knowledge(
