@@ -1,4 +1,4 @@
-"""What deploy/fly/staging/apps.py stages on Fly: the kept keys file, and each service's database login.
+"""What deploy/fly/staging/apps.py stages on Fly: the kept keys file, each login, and which public apps idle-stop.
 
 ops_host refuses to start any process while a variable processes.toml names is unset, so a keys file written before
 OPS_SESSION_TOKEN_KEY existed would stop the whole one-machine app at its next deploy. A service with no database
@@ -12,6 +12,7 @@ import json
 import re
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -106,3 +107,16 @@ def test_each_per_service_app_gets_its_login_only_when_its_service_has_a_databas
         if app.signs_as:
             holds = "OPS_DATABASE_URL" in staged[f"{apps.PREFIX}-{app.name}"]
             assert holds == (app.signs_as.lower() in _roles()), app.name
+
+
+def test_a_public_staging_app_stops_when_idle_and_starts_on_a_request() -> None:
+    apps = _apps()
+    public = [a for a in apps.APPS if a.public]
+    assert public, "no public app: the check below would pass on nothing"
+    for app in public:
+        committed = tomllib.loads((APPS.parent / f"{app.name}.toml").read_text())["http_service"]
+        # The committed file is what `apps.py write` emits; the rest of it names the app prefix, which differs per host.
+        assert committed == tomllib.loads(apps.toml(app))["http_service"], f"{app.name}.toml: run apps.py write"
+        assert committed["auto_stop_machines"] == "stop", app.name
+        assert committed["auto_start_machines"] is True, app.name
+        assert committed["min_machines_running"] == 0, app.name

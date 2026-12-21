@@ -317,14 +317,15 @@ def toml(app: App) -> str:
         lines += ["", "[[restart]]", '  policy = "never"']
     lines += ["", "[env]"] + [f"  {k} = {_q(v)}" for k, v in env.items()]
     if app.public:
+        # Idle public apps stop and bill nothing; Fly's proxy starts one on the next request (auto_start_machines).
         lines += [
             "",
             "[http_service]",
             f"  internal_port = {app.port}",
             "  force_https = true",
-            '  auto_stop_machines = "off"',
+            '  auto_stop_machines = "stop"',
             "  auto_start_machines = true",
-            "  min_machines_running = 1",
+            "  min_machines_running = 0",
         ]
         # Fly refuses a service with no processes on an app that names one.
         if app.command:
