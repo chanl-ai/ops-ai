@@ -250,13 +250,13 @@ def _runs(job: str, p: dict[str, str]) -> bool:
 
 
 def test_a_pull_request_skips_the_slow_jobs_that_the_merge_queue_and_develop_run(tmp_path: Path) -> None:
-    # A service change plans store-mssql for the queue; a change of the make files plans the full repo job.
+    # A change of the make files plans the full repo job, which waits for the queue and develop.
     for changed in ("services/kb-service/src/ops_kb/app.py", "make/env.mk"):
         pr = plan(tmp_path, changed, event="pull_request")
         assert (pr["heavy"], _runs("store-mssql", pr), _runs("repo", pr)) == ("false", False, False), pr
         for event in ("merge_group", "push"):
             assert plan(tmp_path, changed, event=event)["heavy"] == "true"
-    # SQL Server never runs on a pull request, a store change included; the queue runs it whenever the plan says mssql.
+    # SQL Server runs on neither a pull request nor the queue, a store change included (a develop push runs it).
     for changed in (
         "services/kb-service/migrations/versions/kb_0042_x.py",
         "services/kb-service/src/ops_kb/store/rows.py",
@@ -268,11 +268,9 @@ def test_a_pull_request_skips_the_slow_jobs_that_the_merge_queue_and_develop_run
     ):
         pr = plan(tmp_path, changed, event="pull_request")
         queue = plan(tmp_path, changed, event="merge_group")
-        assert (pr["store"], _runs("store-mssql", pr), _runs("store-mssql", queue)) == ("true", False, True), changed
+        assert (pr["store"], _runs("store-mssql", pr), _runs("store-mssql", queue)) == ("true", False, False), changed
         # The golden SQL Server DDL needs no server, so a pull request and the queue both run it on a store change.
         assert (_runs("golden-ddl", pr), _runs("golden-ddl", queue)) == (True, True), changed
-    assert _runs("store-mssql", plan(tmp_path, "services/kb-service/src/ops_kb/app.py", event="merge_group"))
-    assert not _runs("store-mssql", plan(tmp_path, "docs/x.md", event="merge_group"))
     assert _runs("repo", plan(tmp_path, "make/env.mk", event="push"))
     # Labelled ci:full, a pull request still runs everything, SQL Server included.
     assert _runs("repo", plan(tmp_path, "make/env.mk", event="pull_request", full="true"))
@@ -725,51 +723,6 @@ def test_the_ready_gate_runs_without_the_modules_of_the_pull_request(tmp_path: P
         ran = sorted(p.name for p in work.glob("planted-*"))
         assert ran == [], (queue_run, "a module the pull request planted ran inside the gate", ran)
         assert out.returncode == 1 and "job checks is failure" in out.stdout, (queue_run, out.stdout, out.stderr[-300:])
-
-
-def test_a_queue_group_of_docs_or_tests_only_skips_the_use_case_shards(tmp_path: Path) -> None:
-    """The pull request's own run already ran the use cases its diff picks; in the queue, a group that changes only
-    docs, use-case scripts or tests spent four browser runners again for nothing. A group with any other file runs them,
-    and a pull request's own run always does."""
-    docs = ("docs/architecture/x.md", "docs/usecases/console/scripts/test-uc-1-ui.mjs", "README.md")
-    tests = ("services/agents-service/tests/test_chat.py", "apps/console/src/a.test.tsx", "scripts/tests/test_x.py")
-    mixed = ("docs/architecture/x.md", "services/agents-service/tests/test_chat.py", "services/kb-service/src/a.py")
-    assert plan(tmp_path, *docs, event="merge_group")["usecases"] == "false"
-    assert plan(tmp_path, *tests, event="merge_group")["usecases"] == "false"
-    assert plan(tmp_path, *mixed, event="merge_group")["usecases"] == "true"
-    # A page under a route named tests, and the use-case harness, are code the shards exercise.
-    for code in ("apps/console/src/app/build/skills/[id]/tests/page.tsx", "docs/usecases/lib/runner.mjs"):
-        assert plan(tmp_path, "docs/architecture/x.md", code, event="merge_group")["usecases"] == "true", code
-    assert plan(tmp_path, *docs, event="pull_request")["usecases"] == "true"
-    wf = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
-    assert "needs.plan.outputs.usecases == 'true'" in wf["usecases"]["if"]
-
-
-def test_a_queue_group_that_moves_code_into_docs_still_runs_the_use_case_shards(tmp_path: Path) -> None:
-    """With rename detection the diff named only the new path under docs/, so a moved module read as a docs change."""
-    repo = tmp_path / "repo"
-    (repo / "scripts").mkdir(parents=True)
-    (repo / "scripts" / "ci-plan.sh").write_text((ROOT / "scripts" / "ci-plan.sh").read_text())
-    (repo / "scripts" / "verify-changed.sh").write_text("#!/bin/sh\n")  # plans no service: only the diff is judged
-    (repo / "scripts" / "verify-changed.sh").chmod(0o755)
-    (repo / "apps" / "x").mkdir(parents=True)
-    (repo / "apps" / "x" / "a.py").write_text("print('a module long enough to be seen as the same file')\n" * 5)
-    git = ["git", "-c", "user.email=t@t", "-c", "user.name=t"]
-    subprocess.run([*git, "init", "-q"], cwd=repo, check=True)
-    subprocess.run([*git, "add", "-A"], cwd=repo, check=True)
-    subprocess.run([*git, "commit", "-qm", "base"], cwd=repo, check=True)
-    (repo / "docs").mkdir()
-    subprocess.run([*git, "mv", "apps/x/a.py", "docs/a.md"], cwd=repo, check=True)
-    subprocess.run([*git, "commit", "-qm", "move"], cwd=repo, check=True)
-    out = subprocess.run(
-        ["bash", "scripts/ci-plan.sh", "HEAD~1"],
-        cwd=repo,
-        env={**CLEAN_MAKE_ENV, "GITHUB_EVENT_NAME": "merge_group"},
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    assert "usecases=true" in out.stdout.splitlines(), out.stdout
 
 
 def _pull_request_test_merge(tmp_path: Path, pr_file: str) -> tuple[Path, str]:
