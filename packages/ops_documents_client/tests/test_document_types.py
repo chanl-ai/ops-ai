@@ -20,7 +20,15 @@ async def test_document_types_reads_every_page() -> None:
     assert [t["id"] for t in found] == ["type_0", "type_1", "type_2"], found
 
 
-async def test_a_503_reads_as_unreachable_so_the_caller_waits() -> None:
-    fake = FakeDocumentsService(refuse=(503, "policy_unread", "The team's page picture policy could not be read."))
+@pytest.mark.parametrize(
+    "refuse",
+    [
+        (503, "policy_unread", "The team's page picture policy could not be read."),
+        # files-service dropped the connection mid-reading: the item waits instead of failing with this text.
+        (503, "unavailable", "files did not answer: ConnectError"),
+    ],
+)
+async def test_a_503_reads_as_unreachable_so_the_caller_waits(refuse: tuple[int, str, str]) -> None:
+    fake = FakeDocumentsService(refuse=refuse)
     with pytest.raises(ServiceUnreachable):
         await fake.client().reading("t_1", "team_ops", "fil_1", ocr="auto")

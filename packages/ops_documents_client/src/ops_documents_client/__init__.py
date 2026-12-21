@@ -64,10 +64,11 @@ def _id(value: str) -> str:
 
 
 def _refused(e: ServiceCallError) -> DocumentsRefused | ServiceUnreachable:
-    """The refusal as callers handle it. A 503 `policy_unread` (documents-service could not read the team's picture
-    policy) is unreachable, so a knowledge sync waits and asks again instead of failing the file for good."""
+    """The refusal as callers handle it. A 502, 503 or 504 (documents-service, or a service it reads through such as
+    files-service or the team's picture policy, is out of reach) is unreachable, so a knowledge sync waits and asks
+    again instead of failing the file for good with the outage's text."""
     code, message = e.code or "error", str(e)
-    if e.status == 503 and code == "policy_unread":
+    if e.status in (502, 503, 504):
         return ServiceUnreachable(message)
     return DocumentNotFound(404, code, message) if e.status == 404 else DocumentsRefused(e.status, code, message)
 
