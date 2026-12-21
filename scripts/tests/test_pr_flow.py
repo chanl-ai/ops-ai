@@ -914,9 +914,10 @@ def test_git_older_than_2_38_refuses_the_carry_over_and_never_compares_another_w
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Without `git merge-tree --write-tree` the label is dropped and a new review is asked for; a clean merge of
-    develop, which carries on newer git, does not carry here."""
+    develop, which carries on newer git, does not carry here. Develop changes a file of the pull request's diff; a file
+    it leaves alone is compared byte for byte and needs no merge (test_git_older_than_2_38_keeps_a_verdict_while...)."""
     pr = reviewed_pr(tmp_path, merge_tree=False)
-    base = advance_develop(pr, {"other.py": "x = 2\n"})
+    base = advance_develop(pr, {"app.py": APP.replace("line1 = 1", "# header\nline1 = 1"), "other.py": "x = 2\n"})
     git(pr.repo, "merge", "-q", "--no-edit", "develop")
     head = git(pr.repo, "rev-parse", "HEAD")
     old_git(tmp_path, monkeypatch, "2.37.9")
@@ -1312,7 +1313,10 @@ def test_a_delta_verdict_on_the_added_commit_covers_a_head_with_a_further_change
         **say(head, minute=20),
         "body": f"Code review at {head[:9]}, level standard, since {pr.reviewed[:9]}: pass",
     }
-    assert judge(monkeypatch, pr, head, develop_tip(pr), comments=[say(pr.reviewed), delta]) == []
+    assert (
+        judge(monkeypatch, pr, head, develop_tip(pr), comments=[say(pr.reviewed), delta], log=relabelled(pr, head))
+        == []
+    )
 
 
 def relabelled(pr: Pr, head: str) -> list[dict[str, str]]:
