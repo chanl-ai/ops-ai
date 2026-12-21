@@ -8,6 +8,10 @@ integration tests (pytest in the Python services); use cases only drive what a c
 
 ## Run them
 
+Use cases converted to Gherkin stories (the sanity set so far) run with
+`make uc UC=<id|@tag> TARGET=<local|branch|staging|url> LAYER=<api|sdk|ui|all>` on a stack that is already up; see
+[Use cases as Gherkin stories](../packages/usecase-bdd/overview.md). Every other use case runs as below.
+
 | Task | Command |
 |---|---|
 | Prerequisite: PostgreSQL :5477 and OPA :8181 | `make db-up` |

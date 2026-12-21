@@ -1,7 +1,8 @@
 // Where a use case runs and as whom. One URL picks the stack; the people are the stack's known sign-ins: the dev
 // seed's people on a local stack or preview, the role accounts on staging. Nothing here starts a stack.
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { callPython } from '../bridge.mjs';
+import { stagingUrl, targetKind } from '../targets.mjs';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
@@ -43,29 +44,29 @@ export function target(): Target {
   const console = (process.env.UC_URL ?? 'http://localhost:3016').replace(/\/$/, '');
   // The run prefix every record a story makes carries: uc, four digits, four hex.
   const prefix = `uc${String(Math.floor(Math.random() * 1e4)).padStart(4, '0')}${randomBytes(2).toString('hex')}`;
-  // run.mjs names the kind after checking the URL (targets.mjs). A URL with no kind is refused here too, so a direct
-  // Playwright run can never send the dev seed's password to a host that is not this machine.
-  const kind = process.env.UC_TARGET || (process.env.UC_URL ? '' : 'local');
+  // Every kind is checked against the URL here as well as in run.mjs (targets.mjs), so a direct Playwright run can
+  // never send the dev seed's password or staging's accounts to a host that is not that target.
+  const known = targetKind(console, process.env.UC_TARGET ?? '', {
+    stagingUrl: stagingUrl(ROOT), hasUsersFile: (f: string) => existsSync(join(ROOT, f)),
+  });
   const deployed = Object.fromEntries(Object.keys(PORTS).map((s) => [s, `${console}/api/${s}`])) as Target['services'];
-  if (kind === 'staging') {
+  if (known.kind === 'staging') {
     return { kind: 'staging', console, services: deployed, prefix, people: python('staging_people', { roles: ROLE_OF }), model: 'unknown' };
   }
-  if (kind === 'users') {
-    const file = JSON.parse(readFileSync(process.env.UC_USERS ?? '', 'utf8'));
+  if (known.kind === 'users') {
+    const path = join(ROOT, known.usersFile!);
+    const file = JSON.parse(readFileSync(path, 'utf8'));
     const people = Object.fromEntries(Object.keys(ROLE_OF).map((p) => {
       const who = file.people?.[p];
       // Only a UC_PASSWORD_ variable, so a users file cannot send another secret (a cloud key) to its host.
       if (who && !/^UC_PASSWORD_[A-Z0-9_]+$/.test(who.passwordEnv ?? '')) {
-        throw new Error(`${process.env.UC_USERS}: ${p}'s passwordEnv must be a UC_PASSWORD_ variable`);
+        throw new Error(`${known.usersFile}: ${p}'s passwordEnv must be a UC_PASSWORD_ variable`);
       }
       const password = who && process.env[who.passwordEnv];
-      if (!who || !password) throw new Error(`${process.env.UC_USERS}: ${p} needs an email, a team and a set ${who?.passwordEnv ?? 'passwordEnv'}`);
+      if (!who || !password) throw new Error(`${known.usersFile}: ${p} needs an email, a team and a set ${who?.passwordEnv ?? 'passwordEnv'}`);
       return [p, { email: who.email, password, team: who.team }];
     })) as Target['people'];
     return { kind: 'staging', console, services: deployed, prefix, people, model: 'unknown' };
-  }
-  if (kind !== 'local' || !['localhost', '127.0.0.1'].includes(new URL(console).hostname)) {
-    throw new Error(`${console} is not a known target; run it through make uc, which names the users file to add`);
   }
   const offset = Number(new URL(console).port) - 3016;
   const services = Object.fromEntries(Object.entries(PORTS).map(([s, p]) => [s, `http://127.0.0.1:${p + offset}`])) as Target['services'];

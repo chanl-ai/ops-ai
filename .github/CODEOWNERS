@@ -29,6 +29,8 @@
 /.claude/skills/ @chanl-ai/gate-owners
 /CLAUDE.md @chanl-ai/gate-owners
 # A use case's Gherkin file is the agreed behaviour; a change to what it expects is reviewed like code
-# (scripts/check_then_changes.py refuses one whose pull request does not say why).
+# (scripts/check_then_changes.py, run by the leak-scan workflow, refuses one whose pull request does not say why).
+# A users file says which accounts a run may sign in as on a host.
 /packages/usecase-bdd/features/ @chanl-ai/gate-owners
+/packages/usecase-bdd/targets/ @chanl-ai/gate-owners
 /scripts/check_then_changes.py @chanl-ai/gate-owners

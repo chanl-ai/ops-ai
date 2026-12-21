@@ -21,6 +21,17 @@ STORY = """Feature: Approving a task
     When Maya approves the task
     Then the run finishes
     And the task shows approved by Maya
+    And the task shows these values
+      | field  | value |
+      | amount | 4,512 |
+
+  Scenario Outline: Maya reads a total
+    When Maya opens the <case>
+    Then she sees <total>
+
+    Examples:
+      | case    | total |
+      | invoice | 120   |
 """
 
 
@@ -92,3 +103,26 @@ def test_a_new_then_alone_needs_no_reason(repo: tuple[Path, str], monkeypatch: p
         "    And the task shows approved by Maya\n    And Maya sees it\n",
     )
     assert run(base, "Adds a check.", monkeypatch) == 0
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("      | amount | 4,512 |", "      | amount | 4,000 |"),  # a value in a Then's table
+        ("      | invoice | 120   |", "      | invoice | 100   |"),  # an Examples row
+        ("  Scenario: Maya approves", "  @skip\n  Scenario: Maya approves"),  # a story switched off
+        ("  Scenario Outline: Maya reads a total", "  @only\n  Scenario Outline: Maya reads a total"),
+    ],
+)
+def test_a_changed_expected_value_or_a_switched_off_story_is_refused(
+    repo: tuple[Path, str], monkeypatch: pytest.MonkeyPatch, old: str, new: str
+) -> None:
+    root, base = repo
+    change(root, old, new)
+    assert run(base, "Tidies the story.", monkeypatch) == 1
+
+
+def test_a_placeholder_reason_is_refused(repo: tuple[Path, str], monkeypatch: pytest.MonkeyPatch) -> None:
+    root, base = repo
+    change(root, "Then the run finishes", "Then the run stops")
+    assert run(base, "Expected behaviour changed: <why>", monkeypatch) == 1
