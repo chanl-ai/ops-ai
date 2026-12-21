@@ -431,6 +431,21 @@ def test_the_same_bytes_for_another_purpose_are_another_upload() -> None:
     assert first == again and first != other
 
 
+def test_an_upload_sends_the_key_its_caller_names_and_the_sdk_key_without_one() -> None:
+    """A caller that deletes its files after each run names a key per run: under the SDK's key, a later run of the same
+    bytes is answered with the file the earlier run deleted."""
+    seen: list[httpx.Request] = []
+
+    def answer(r: httpx.Request) -> httpx.Response:
+        return _ok({"file": {"id": "fil_1"}} if r.url.path.endswith("/complete") else {"fileId": "fil_1"})
+
+    ops = _client(seen, answer)
+    ops.upload("a.md", b"x", mime="text/markdown", purpose="knowledge_source", idempotency_key="kb-proof-run1-0")
+    ops.upload("a.md", b"x", mime="text/markdown", purpose="knowledge_source")
+    keys = [r.headers.get("idempotency-key") for r in seen if not r.url.path.endswith("/complete")]
+    assert keys[0] == "kb-proof-run1-0" and str(keys[1]).startswith("sdk-")
+
+
 def _fake_sign_in(signed: list[str]) -> Any:
     later = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 3600))
 
