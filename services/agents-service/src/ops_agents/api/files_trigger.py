@@ -36,7 +36,7 @@ from ops_engine.file_groups import (
 from ops_engine.node_types import FILES_TRIGGER
 from ops_engine.store import DefinitionStore
 from ops_engine.store.definitions import DefinitionRow
-from ops_files_client import WatchEvent
+from ops_files_client import WatchEvent, WatchInfo
 from ops_service_kit.http import Json, JsonValue
 from ops_service_kit.logging import get_logger
 from ops_store import background, isolation
@@ -62,6 +62,8 @@ class WatchReader(Protocol):
     async def watch_events(
         self, tenant: str, team: str, watch_id: str, *, after: int, limit: int = 500
     ) -> tuple[list[WatchEvent], int | None]: ...
+
+    async def watch(self, tenant: str, team: str, watch_id: str) -> WatchInfo: ...
 
 
 @dataclass(frozen=True)
@@ -176,8 +178,16 @@ class FilesTriggers:
         """Reads the folder one files-service page at a time after the cursor and writes each page with the cursor's
         move to its last event, so a pass never holds more than one page of events."""
         at = await self.cursors.get(b.binding_id)
-        # A cursor of another watch (the live version now watches another folder) is not this folder's place.
-        expected = at.cursor if at is not None and at.source == b.watch else None
+        if at is None or at.source != b.watch:
+            # A new binding, or one now on another watch, starts at the watch's newest event: files already in the
+            # folder start no run (no backlog of reads), as a new mail trigger starts at the mailbox's newest message.
+            info = await self.files.watch(b.row.tenant_id, b.team, b.watch)
+            await write_check(
+                self.db, binding_id=b.binding_id, watch_id=b.watch, expected=None, to=str(info.last_event),
+                batch=self._batch(b, []), rows=[],
+            )  # fmt: skip
+            return 0
+        expected: str | None = at.cursor
         after, last, written = int(expected or 0), None, 0
         while True:
             page, more = await self.files.watch_events(b.row.tenant_id, b.team, b.watch, after=after, limit=PAGE)
@@ -194,9 +204,13 @@ class FilesTriggers:
                 batch=self._batch(b, page), rows=rows,
             )  # fmt: skip
             if made is None:
-                # Another collector moved the cursor first; it writes the rest.
-                break
-            written += made.total
+                # None is also a page whose rows were all written before (every page with Group by): the cursor
+                # still moved to `to`. Only a cursor another collector moved elsewhere stops this pass; it writes
+                # the rest.
+                now = await self.cursors.get(b.binding_id)
+                if now is None or now.cursor != to:
+                    break
+            written += made.total if made is not None else 0
             expected, last = to, page[-1]
             if more is None:
                 break

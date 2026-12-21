@@ -9,14 +9,21 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
+import pytest
 from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import create_async_engine
 
+from ops_agents.api import files_trigger
 from ops_agents.api.batches import start_pending
 from ops_agents.api.files_trigger import FilesTriggers, collect_forever
+from ops_agents.api.worker import serve
+from ops_agents.store.background import heartbeats
 from ops_agents.store.tenancy import tenant_scope
-from ops_files_client import WatchEvent
+from ops_files_client import WatchEvent, WatchInfo
+from ops_service_kit.settings import Settings
 from ops_store.testing import loop_reports_failure
 from tests.api.test_team_default_agent import Stack, stack  # noqa: F401  # pyright: ignore[reportUnusedImport]
+from tests.conftest import SEED
 from tests.engine.test_lifecycle_rights import BUILDER, TENANT
 
 WATCH = "wat_inv"
@@ -65,6 +72,9 @@ class Watch:
         more = page[-1].number if len(page) == limit else None
         return page, more
 
+    async def watch(self, tenant: str, team: str, watch_id: str) -> WatchInfo:
+        return WatchInfo(id=watch_id, name="Invoices", plugin="opsai.s3", checking=False, last_event=len(self.events))
+
 
 async def live(c: AsyncClient, wid: str, **params: Any) -> None:
     made = await c.post("/v1/workflows/definitions", json={"definition": flow(wid, **params)}, headers=BUILDER)
@@ -88,12 +98,14 @@ async def test_a_new_file_starts_a_run_a_removed_one_does_not_and_a_check_is_rea
     wid = "invoice_intake"
     await live(c, wid)
     watch = Watch()
+    triggers = FilesTriggers(db(c), watch)
+    # The first pass takes its place at the watch's newest event.
+    assert await triggers.collect_all() == 0
     watch.add("new", "Oct/a.pdf", file_id="file_a")
     watch.add("changed", "Oct/b.pdf", file_id="file_b", version=2)
     watch.add("removed", "Oct/c.pdf", file_id="file_c")
     watch.add("failed", "Oct/big.pdf", version=None, code="too_large", reason="Larger than 25 MB")
     watch.add("renamed", "Oct/b-final.pdf", file_id="file_b", version=2)
-    triggers = FilesTriggers(db(c), watch)
     assert await triggers.collect_all() == 4
     assert await triggers.collect_all() == 0
     with tenant_scope(TENANT):
@@ -135,10 +147,11 @@ async def test_a_group_waits_until_its_marker_then_starts_as_one_batch_named_by_
     wid = "claims_by_batch"
     await live(c, wid, groupBy="{batch}/*", readyWhen={"kind": "marker", "pattern": "_READY"})
     watch = Watch()
+    triggers = FilesTriggers(db(c), watch)
+    await triggers.collect_all()
     watch.add("new", "In/Batch001/a.pdf", file_id="file_a")
     watch.add("new", "In/Batch001/b.pdf", file_id="file_b")
     watch.add("new", "In/Batch002/c.pdf", file_id="file_c")
-    triggers = FilesTriggers(db(c), watch)
     await triggers.collect_all()
     waiting = (await c.get(f"/v1/workflows/{wid}/batches/waiting", headers=BUILDER)).json()["data"]["data"]
     assert sorted((g["name"], g["held"]) for g in waiting) == [("Batch001", 2), ("Batch002", 1)], waiting
@@ -149,3 +162,51 @@ async def test_a_group_waits_until_its_marker_then_starts_as_one_batch_named_by_
     assert (made["groupName"], made["total"]) == ("Batch001", 2), made
     waiting = (await c.get(f"/v1/workflows/{wid}/batches/waiting", headers=BUILDER)).json()["data"]["data"]
     assert [g["name"] for g in waiting] == ["Batch002"], waiting
+
+
+async def test_files_already_in_the_folder_when_it_goes_live_start_no_run(stack: Stack) -> None:  # noqa: F811
+    c, _ = stack
+    wid = "backlog_intake"
+    watch = Watch()
+    for n in range(3):
+        watch.add("new", f"Old/{n}.pdf", file_id=f"file_old_{n}")
+    await live(c, wid)
+    triggers = FilesTriggers(db(c), watch)
+    assert await triggers.collect_all() == 0
+    watch.add("new", "New/a.pdf", file_id="file_new")
+    assert await triggers.collect_all() == 1
+    [made] = await batches(c, wid)
+    page = (await c.get(f"/v1/batches/{made['id']}", headers=BUILDER)).json()["data"]
+    assert [r["input"]["fileId"] for r in page["rows"]] == ["file_new"], page["rows"]
+
+
+async def test_one_pass_reads_every_page_when_pages_add_no_row(stack: Stack, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    c, _ = stack
+    wid = "paged_groups"
+    monkeypatch.setattr(files_trigger, "PAGE", 2)
+    await live(c, wid, groupBy="{batch}/*", readyWhen={"kind": "marker", "pattern": "_READY"})
+    watch = Watch()
+    triggers = FilesTriggers(db(c), watch)
+    await triggers.collect_all()
+    for n in range(5):
+        watch.add("new", f"In/B1/{n}.pdf", file_id=f"file_{n}")
+    await triggers.collect_all()
+    waiting = (await c.get(f"/v1/workflows/{wid}/batches/waiting", headers=BUILDER)).json()["data"]["data"]
+    assert [(g["name"], g["held"]) for g in waiting] == [("B1", 5)], waiting
+
+
+async def test_the_worker_starts_the_files_trigger_when_files_service_is_set(database_url: str) -> None:
+    engine, stop = create_async_engine(database_url), asyncio.Event()
+    settings = Settings(database_url=database_url, seed_dir=SEED, files_url="http://127.0.0.1:9")
+    worker = asyncio.create_task(serve(settings, stop))
+    try:
+        for _ in range(100):
+            if "files_trigger" in {b.process for b in await heartbeats(engine).read()}:
+                break
+            await asyncio.sleep(0.1)
+        else:
+            raise AssertionError("the worker never wrote the files_trigger heartbeat")
+    finally:
+        stop.set()
+        await asyncio.wait_for(worker, 30)
+        await engine.dispose()
