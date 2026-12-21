@@ -2040,6 +2040,7 @@ source = { editable = "packages/ops_documents_client" }
 dependencies = [
     { name = "httpx" },
     { name = "ops-identity" },
+    { name = "ops-policy" },
     { name = "ops-service-kit" },
 ]
 
@@ -2047,6 +2048,7 @@ dependencies = [
 requires-dist = [
     { name = "httpx", specifier = ">=0.27" },
     { name = "ops-identity", editable = "packages/ops_identity" },
+    { name = "ops-policy", editable = "packages/ops_policy" },
     { name = "ops-service-kit", editable = "packages/ops_service_kit" },
 ]
 
