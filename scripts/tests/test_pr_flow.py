@@ -910,19 +910,19 @@ def old_git(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, version: str) -> No
     monkeypatch.setattr(pr_flow, "GIT_DIRS", ())
 
 
-def test_git_older_than_2_38_has_no_carry_over_and_a_changed_diff_still_needs_a_new_review(
+def test_git_older_than_2_38_refuses_the_carry_over_and_never_compares_another_way(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Without `git merge-tree --write-tree` there is no carry-over, and the only other way a review stays is the same
-    diff in the reviewed paths (kept_over); a head with another diff is asked for a new review as before."""
+    """Without `git merge-tree --write-tree` the label is dropped and a new review is asked for; a clean merge of
+    develop, which carries on newer git, does not carry here."""
     pr = reviewed_pr(tmp_path, merge_tree=False)
     base = advance_develop(pr, {"other.py": "x = 2\n"})
     git(pr.repo, "merge", "-q", "--no-edit", "develop")
-    head = save(pr.repo, "more", {"app.py": (pr.repo / "app.py").read_text().replace("line7 = 7", "line7 = 77")})
+    head = git(pr.repo, "rev-parse", "HEAD")
     old_git(tmp_path, monkeypatch, "2.37.9")
     reasons = judge(monkeypatch, pr, head, base)
     assert len(reasons) == 1
-    assert "own diff changed" in reasons[0], reasons
+    assert "2.38" in reasons[0], reasons
 
 
 # A failed merge queue run, by failure mode: the retry re-ran the same batch on the same base, so a red carried by a
@@ -1312,10 +1312,7 @@ def test_a_delta_verdict_on_the_added_commit_covers_a_head_with_a_further_change
         **say(head, minute=20),
         "body": f"Code review at {head[:9]}, level standard, since {pr.reviewed[:9]}: pass",
     }
-    assert (
-        judge(monkeypatch, pr, head, develop_tip(pr), comments=[say(pr.reviewed), delta], log=relabelled(pr, head))
-        == []
-    )
+    assert judge(monkeypatch, pr, head, develop_tip(pr), comments=[say(pr.reviewed), delta]) == []
 
 
 def relabelled(pr: Pr, head: str) -> list[dict[str, str]]:
@@ -1416,12 +1413,107 @@ def test_an_approval_of_another_commit_with_another_diff_does_not_cover_the_head
     assert any("no review verdict" in r for r in reasons), reasons
 
 
-def test_a_diff_digest_ignores_line_numbers_and_blob_ids_and_sees_a_changed_line() -> None:
-    def patch(index: str, at: str, line: str) -> str:
-        return f"diff --git a/f b/f\nindex {index}\n--- a/f\n+++ b/f\n@@ {at} @@\n ctx\n-old\n+{line}\n"
+# Review of the diff-bound verdicts found three ways a head with changed reviewed code kept an old pass: a changed hunk
+# that moved to an identical function (the diff was hashed without its `@@` line), a lone carriage return that made a
+# patch read as a header of another file (the diff was read as text), and a delta built on a pass a later `changes`
+# had refused. The old digest test asserted the first of them (a hunk's place does not matter), so it goes.
+GUARDED = (
+    "def {n}(user):\n    p = 1\n    q = 2\n    r = 3\n    s = 4\n    ok()\n    t = 5\n    u = 6\n    v = 7\n    w = 8\n"
+    "    return t\n\n"
+)
 
-    base = pr_flow.diff_digests(patch("1..2", "-3,2 +3,2", "new"))
-    assert pr_flow.diff_digests(patch("7..8", "-90,2 +95,2", "new")) == base
-    assert pr_flow.diff_digests(patch("1..2", "-3,2 +3,2", "newer")) != base
-    assert list(base) == ["f"]
-    assert list(pr_flow.diff_digests("diff --git a/dir with space/f b/dir with space/f\n+x\n")) == ["dir with space/f"]
+
+def test_a_removed_line_moved_to_an_identical_function_drops_the_review(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reviewed: `ok()` is removed from public(). Pushed: it is removed from admin(), which has the same body, so the
+    changed lines and the three lines around them read alike and only their place differs."""
+    need_merge_tree()
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git(repo, "init", "-q", "-b", "develop")
+    text = GUARDED.format(n="public") + FILL + GUARDED.format(n="admin")
+    save(repo, "develop", {"app.py": text, "other.py": "x = 1\n", "config/review-levels.txt": LEVELS})
+    git(repo, "switch", "-q", "-c", "pr")
+    pr = Pr(repo, save(repo, "pr", {"app.py": text.replace("    ok()\n", "", 1)}))
+    base = advance_develop(pr, {"other.py": "x = 2\n"})
+    git(repo, "merge", "-q", "--no-edit", "develop")
+    last = text.rindex("    ok()\n")
+    head = save(repo, "move", {"app.py": text[:last] + text[last + len("    ok()\n") :]})
+    reasons = judge(monkeypatch, pr, head, base, comments=[say(pr.reviewed)])
+    assert any("own diff changed" in r for r in reasons), reasons
+
+
+@pytest.mark.parametrize(
+    ("marker", "edit"),
+    [
+        pytest.param(
+            "line2 = 22 #\rdiff --git a/sdk/typescript/src/generated/z b/sdk/typescript/src/generated/z",
+            ("line4 = 4", "evil()"),
+            id="a generated file's header after the carriage return, a later line changed",
+        ),
+        pytest.param(
+            "line2 = 22 #\rindex 1..2", ("index 1..2", "index 1..2 evil()"), id="an index line, its own tail changed"
+        ),
+    ],
+)
+def test_a_lone_carriage_return_in_reviewed_code_hides_no_later_edit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, marker: str, edit: tuple[str, str]
+) -> None:
+    """A diff read as text is cut at a lone carriage return, so what follows it can read as the header of another file
+    or as an index line; the head's edit after it must still count."""
+    pr = reviewed_pr(tmp_path)
+    marked = (pr.repo / "app.py").read_text().replace("line2 = 2", marker)
+    pr = Pr(pr.repo, save(pr.repo, "mark", {"app.py": marked}))
+    head = save(pr.repo, "edit", {"app.py": marked.replace(*edit)})
+    reasons = judge(monkeypatch, pr, head, develop_tip(pr), comments=[say(pr.reviewed)])
+    assert any("own diff changed" in r for r in reasons), reasons
+
+
+def test_a_lone_carriage_return_in_a_strong_file_hides_no_later_edit_from_a_delta(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pr = reviewed_pr(tmp_path)
+    marked = "k = 1 #\rdiff --git a/services/x/openapi.json b/services/x/openapi.json\n"
+    pr = Pr(pr.repo, save(pr.repo, "keys", {"secure/keys.py": marked}))
+    head = save(pr.repo, "more keys", {"secure/keys.py": marked + "k = 2\n"})
+    comments = [say(pr.reviewed, level="strong"), delta_of(head, pr.reviewed, level="strong")]
+    reasons = judge(
+        monkeypatch,
+        pr,
+        head,
+        develop_tip(pr),
+        comments=comments,
+        files=("app.py", "secure/keys.py"),
+        log=relabelled(pr, head),
+    )
+    assert any("a strong path" in r for r in reasons), reasons
+
+
+def test_a_delta_verdict_cannot_build_on_a_pass_that_a_later_changes_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A pass, then `changes` on the same commit, then one more push and a delta over it: the reviewer of the delta read
+    only the added commit, and the code the `changes` refused is not covered."""
+    pr = reviewed_pr(tmp_path)
+    head = save(pr.repo, "more", {"app.py": (pr.repo / "app.py").read_text().replace("line7 = 7", "line7 = 77")})
+    comments = [
+        say(pr.reviewed, minute=5),
+        say(pr.reviewed, result="changes", minute=10),
+        delta_of(head, pr.reviewed, minute=20),
+    ]
+    reasons = judge(monkeypatch, pr, head, develop_tip(pr), comments=comments, log=relabelled(pr, head))
+    assert len(reasons) == 1, reasons
+    assert "says changes" in reasons[0], reasons
+
+
+def test_a_develop_merge_and_a_regenerate_commit_together_keep_the_verdict(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A guard for the stricter comparison: develop changes a file of the diff elsewhere and is merged in, then a bot
+    commit regenerates generated files. The reviewed paths are what merging develop gives; the pass stays."""
+    pr = reviewed_pr(tmp_path)
+    base = advance_develop(pr, {"app.py": APP.replace("line1 = 1", "# header\nline1 = 1"), "other.py": "x = 2\n"})
+    git(pr.repo, "merge", "-q", "--no-edit", "develop")
+    head = save(pr.repo, "regenerate", {"services/x/openapi.json": "{}\n", "sdk/typescript/src/generated/a.ts": "a\n"})
+    assert judge(monkeypatch, pr, head, base, comments=[say(pr.reviewed)]) == []
