@@ -79,6 +79,7 @@ from ..store.lifecycle import LifecycleStore
 from ..store.me import MeStore
 from ..store.members import Actor, MemberRow, TeamStore
 from ..store.policies import PolicyStore
+from ..store.risk_assessments import RiskAssessments
 from ..store.risk_entries import RiskEntries
 from ..store.risk_projects import RiskProjects
 from ..store.roles import RoleStore
@@ -91,7 +92,7 @@ from ..team_usage import AgentsUsage, UsageReader, team_usage
 from ..teams import Members
 from ..tenants import install_account
 from ..workspace_lifecycle import WorkspaceLifecycle
-from .risk_routes import install_risk_routes
+from .risk_routes import install_risk_decision_route, install_risk_routes
 from .schemas import (
     DOMAIN,
     AcceptIn,
@@ -940,6 +941,9 @@ def create_public_app(
         return ok(await roles.of_me(str(claims["tenant_id"]), str(claims["sub"])))
 
     checker = AccessCheck(RoleStore(store.db), team_store, store, policy_store, people, holder_store)
+    install_risk_decision_route(
+        app, settings, _bearer, readers.signs, service_of, assessments=RiskAssessments(store.db), checker=checker
+    )
 
     @app.get("/v1/me/why", tags=["me"], response_model=Envelope[WhyOut], responses=ERRORS)
     async def why_not(  # pyright: ignore[reportUnusedFunction]

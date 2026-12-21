@@ -28,7 +28,7 @@ from ops_service_kit.ids import new_id, now_iso
 
 from .risk import Level, RiskProjectHub
 from .store.members import Actor
-from .store.risk_assessments import AssessmentRecord, LatestAssessment, RiskAssessments
+from .store.risk_assessments import AssessmentRecord, LatestAssessment, RiskAssessments, new_review_id
 from .teams import Members
 
 Decides = Literal["internal", "customers", "person"]
@@ -71,6 +71,9 @@ class AssessmentReview(Out):
     status: ReviewStatus
     requested_by: str | None = None
     requested_at: str | None = None
+    decided_by: str | None = None
+    decided_at: str | None = None
+    reason: str | None = None
 
 
 class RiskAssessment(Out):
@@ -149,9 +152,9 @@ def score(answers: dict[str, str]) -> tuple[int, Level]:
 def reviews_for(answers: dict[str, str]) -> list[dict[str, str]]:
     added: list[dict[str, str]] = []
     if answers["personalData"] == "yes":
-        added.append({"kind": "privacy", "status": "waiting"})
+        added.append({"id": new_review_id(), "kind": "privacy", "status": "waiting"})
     if answers["vendorModel"] == "yes":
-        added.append({"kind": "vendor", "status": "waiting"})
+        added.append({"id": new_review_id(), "kind": "vendor", "status": "waiting"})
     return added
 
 
@@ -206,15 +209,16 @@ class Intake:
             raise _sample_refusal()
         answers = body.answers.model_dump(by_alias=True)
         points, level = score(answers)
+        at = now_iso()
         made = AssessmentRecord(
             id=new_id("ra"),
             project_id=project_id,
             answers=answers,
             points=points,
             level=level,
-            reviews=reviews_for(answers),
+            reviews=[r | {"requestedBy": actor.user_id, "requestedAt": at} for r in reviews_for(answers)],
             created_by=actor.user_id,
-            created_at=now_iso(),
+            created_at=at,
         )
         saved = await self.store.submit(
             actor.tenant_id, actor.team_id, made, actor=actor.user_id, request_id=actor.request_id

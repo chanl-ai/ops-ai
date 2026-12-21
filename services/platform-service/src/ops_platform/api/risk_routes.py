@@ -24,9 +24,17 @@ from pydantic import JsonValue
 from ops_identity.client import ServiceUnreachable
 from ops_identity.fastapi import Tx
 from ops_identity.resolve import is_api_key
-from ops_service_kit.errors import Conflict, NotFound, ServiceUnavailable, Unauthorized, Unprocessable
+from ops_service_kit.errors import (
+    Conflict,
+    Forbidden,
+    NotFound,
+    ServiceUnavailable,
+    Unauthorized,
+    Unprocessable,
+    ValidationFailed,
+)
 from ops_service_kit.http import Envelope, ListResult, OptionsPage, error_responses, ok, options_page, options_window
-from ops_service_kit.ids import now_iso
+from ops_service_kit.ids import new_id, now_iso
 from ops_service_kit.listing import ListQuery
 from ops_service_kit.settings import Settings
 from ops_store import isolation
@@ -75,7 +83,17 @@ from ..risk_register import (
     RiskEntryPatch,
     RiskRegister,
 )
-from ..risk_reviews import ACTIVITY_LIMIT, ProjectActivity, SignOffIn, SignOffs
+from ..risk_reviews import (
+    ACTIVITY_LIMIT,
+    Checker,
+    DecisionIn,
+    DecisionOut,
+    Decisions,
+    ProjectActivity,
+    ReviewId,
+    SignOffIn,
+    SignOffs,
+)
 from ..risk_subjects import SubjectOptions, SubjectPicker
 from ..store.members import Actor
 from ..store.policies import PolicyStore
@@ -886,3 +904,53 @@ def install_risk_routes(
         after. A team admin (`team.manage`) only, 403 `admin_required` otherwise; 400 `validation_failed` with no
         reason; 404 for a project the team does not hold; 409 `sample_source` on an install that shows sample data."""
         return ok((await intake.set_level(actor, project_id, body)).model_dump(by_alias=True, mode="json"))
+
+
+# The scope a service token needs to hand a review decision back: tools-service's, for the deciding person.
+DECIDE_SCOPE = "risk:manage"
+
+
+def install_risk_decision_route(
+    app: FastAPI,
+    settings: Settings,
+    bearer: Callable[..., Awaitable[str]] | Callable[..., str],
+    signs: Callable[[str], bool],
+    service_of: Callable[[str], Awaitable[Any]],
+    *,
+    assessments: RiskAssessments,
+    checker: Checker,
+) -> None:
+    """POST /v1/risk/reviews/{review_id}/decision, called by tools-service's system tool when someone decides a review
+    in the Reviews queue. Registered after the service readers exist, which `install_risk_routes` runs before."""
+    decisions = Decisions(assessments, checker)
+
+    @app.post(
+        "/v1/risk/reviews/{review_id}/decision",
+        name="decide_risk_review",
+        tags=["risk"],
+        response_model=Envelope[DecisionOut],
+        responses=ERRORS,
+    )
+    async def decide_risk_review(  # pyright: ignore[reportUnusedFunction]
+        body: DecisionIn,
+        review_id: Annotated[ReviewId, Path()],
+        token: Annotated[str, Depends(bearer)],
+    ) -> Any:
+        """Applies a decision on one review of a risk project's assessment for the person who made it, and moves the
+        project by the status rules. Only a service token holding `risk:manage` may call it (tools-service's); a person
+        or another service is refused 403 `service_required` or `scope_required`. 403 `asker_may_not_decide` when the
+        person asked for the review and does not hold Approvals decide, `decider_lacks_risk` when they do not manage AI
+        Risk; either refusal asks the review again under a new id. 200 `applied` once saved, and again for the same
+        decision; 200 `not_needed` for a review that ended, was asked again or decided the other way, or a project that
+        is gone, with nothing changed. No request transaction: a refusal saves the new request before answering 403."""
+        if not settings.feature_flags.on("risk_area"):
+            raise NotFound("Not found.")
+        if not signs(token):
+            raise Forbidden("Only the Reviews queue's tool may decide an AI Risk review.", code="service_required")
+        svc = await service_of(token)
+        if DECIDE_SCOPE not in svc.scopes:
+            raise Forbidden(f"This service token does not hold the {DECIDE_SCOPE} scope.", code="scope_required")
+        if svc.team_id is None:
+            raise ValidationFailed("A decision acts in its token's team.", code="team_required")
+        outcome = await decisions.decide(svc.tenant_id, svc.team_id, review_id, body, request_id=new_id("req"))
+        return ok(DecisionOut(outcome=outcome).model_dump(by_alias=True, mode="json"))

@@ -27,6 +27,8 @@ _A = risk_assessments.c
 _COLUMNS = (_A.id, _A.project_id, _A.answers, _A.points, _A.level, _A.reviews, _A.created_by, _A.created_at)
 REVIEW_REQUESTED = "risk_review.requested"
 SignOff = Literal["created", "same", "missing", "no_assessment", "waiting", "approved"]
+Decided = Literal["applied", "not_needed"]
+_OPEN = {"waiting", "approved", "rejected"}
 
 
 @dataclass(frozen=True)
@@ -70,14 +72,19 @@ class RiskAssessments(TenantDb):
         key = _key(tenant_id, team_id, a.project_id)
         async with self.team_tx(tenant_id, team_id) as c:
             row = (
-                await c.execute(sa.select(_P.name, _P.residual, _P.level_source, _P.level_reason).where(*key))
+                await c.execute(
+                    sa.select(_P.name, _P.residual, _P.level_source, _P.level_reason, _P.status)
+                    .where(*key)
+                    .with_for_update()
+                )
             ).first()
             if row is None:
                 return None
-            name, level, source, reason = row
+            name, level, source, reason, status = row
             kept = source == "manual"
             if not kept:
                 level, source, reason = a.level, "assessment", None
+            await _end_earlier(c, tenant_id, a.project_id)
             await c.execute(
                 risk_projects.update()
                 .where(*key)
@@ -85,11 +92,17 @@ class RiskAssessments(TenantDb):
                     residual=level,
                     level_source=source,
                     level_reason=reason,
+                    status=status_after(str(status), a.reviews),
                     revision=_P.revision + 1,
                     updated_at=a.created_at,
                 )
             )
             await c.execute(risk_assessments.insert().values(tenant_id=tenant_id, team_id=team_id, **a.__dict__))
+            for r in a.reviews:
+                await _requested(
+                    c, r, tenant_id=tenant_id, team_id=team_id, project_id=a.project_id, assessment_id=a.id,
+                    title=str(name), actor=actor,
+                )  # fmt: skip
             detail = {"name": name, "assessmentId": a.id, "points": a.points, "level": a.level}
             await record(
                 c,
@@ -273,15 +286,185 @@ class RiskAssessments(TenantDb):
                 target_kind="risk_project", target_id=project_id, request_id=request_id, detail=detail,
             )  # fmt: skip
             for r in asked:
-                await add_event(
-                    c, platform_outbox, tenant_id=tenant_id, team_id=team_id, name=REVIEW_REQUESTED, key=r["id"],
-                    actor=actor,
-                    payload={  # pyright: ignore[reportUnknownArgumentType]
-                        "reviewId": r["id"], "projectId": project_id, "assessmentId": latest_id, "subKind": r["kind"],
-                        "requester": actor, "title": name,
-                    },
+                await _requested(
+                    c, r, tenant_id=tenant_id, team_id=team_id, project_id=project_id, assessment_id=latest_id,
+                    title=name, actor=actor,
                 )  # fmt: skip
         return "created"
+
+    async def review(
+        self, tenant_id: str, team_id: str, project_id: str, assessment_id: str, review_id: str
+    ) -> dict[str, str] | None:
+        """The review as saved on the assessment, or None when the team holds no such project, assessment or review."""
+        async with self.team_tx(tenant_id, team_id) as c:
+            if (await c.execute(sa.select(_P.id).where(*_key(tenant_id, team_id, project_id)))).first() is None:
+                return None
+            row = (
+                await c.execute(
+                    sa.select(_A.reviews).where(
+                        _A.tenant_id == tenant_id, _A.project_id == project_id, _A.id == assessment_id,
+                        team_visible(risk_assessments),
+                    )
+                )
+            ).first()  # fmt: skip
+        held: list[dict[str, str]] = list(row[0] or []) if row is not None else []
+        return next((dict(r) for r in held if r.get("id") == review_id), None)
+
+    async def ask_again(
+        self, tenant_id: str, team_id: str, project_id: str, assessment_id: str, review_id: str, *, at: str,
+        actor: str, request_id: str,
+    ) -> None:  # fmt: skip
+        """After a refused decision: a waiting review is marked asked again and a fresh waiting one of its kind is added
+        under a new id, with its event, so the queue offers it to someone who may decide it. A review no longer
+        waiting is left as it is."""
+        async with self.team_tx(tenant_id, team_id) as c:
+            found = await _locked(c, tenant_id, team_id, project_id, assessment_id)
+            if found is None:
+                return
+            name, _status, reviews = found
+            r = next((r for r in reviews if r.get("id") == review_id), None)
+            if r is None or r["status"] != "waiting":
+                return
+            r["status"] = "asked_again"
+            fresh = {
+                "id": new_review_id(), "kind": r["kind"], "status": "waiting",
+                "requestedBy": r.get("requestedBy", actor), "requestedAt": at,
+            }  # fmt: skip
+            reviews.append(fresh)
+            await c.execute(
+                risk_assessments.update()
+                .where(_A.tenant_id == tenant_id, _A.id == assessment_id)
+                .values(reviews=reviews)
+            )
+            detail: dict[str, JsonValue] = {"name": name, "reviewId": review_id, "askedAs": fresh["id"]}
+            await record(
+                c, tenant_id=tenant_id, team_id=team_id, actor=actor, action="risk_review.ask_again",
+                target_kind="risk_project", target_id=project_id, request_id=request_id, detail=detail,
+            )  # fmt: skip
+            await _requested(
+                c, fresh, tenant_id=tenant_id, team_id=team_id, project_id=project_id, assessment_id=assessment_id,
+                title=name, actor=actor,
+            )  # fmt: skip
+
+    async def decide(
+        self, tenant_id: str, team_id: str, project_id: str, assessment_id: str, review_id: str, *, decision: str,
+        decider: str, reason: str | None, at: str, actor: str, request_id: str,
+    ) -> Decided:  # fmt: skip
+        """Applies a decision to a waiting review and moves the project by the status rules, with its audit entry, in
+        one transaction. The project row is locked first, so two decisions at once are applied one after the other and
+        both are kept. The same decision again is `applied` and writes nothing; a review that ended, was asked again
+        or was decided the other way, and a project or assessment that is gone, are `not_needed`."""
+        async with self.team_tx(tenant_id, team_id) as c:
+            found = await _locked(c, tenant_id, team_id, project_id, assessment_id)
+            if found is None:
+                return "not_needed"
+            name, status, reviews = found
+            r = next((r for r in reviews if r.get("id") == review_id), None)
+            if r is None:
+                return "not_needed"
+            if r["status"] != "waiting":
+                return "applied" if r["status"] == decision else "not_needed"
+            r |= {"status": decision, "decidedBy": decider, "decidedAt": at} | ({"reason": reason} if reason else {})
+            await c.execute(
+                risk_assessments.update()
+                .where(_A.tenant_id == tenant_id, _A.id == assessment_id)
+                .values(reviews=reviews)
+            )
+            moved = status_after(status, reviews)
+            await c.execute(
+                risk_projects.update()
+                .where(*_key(tenant_id, team_id, project_id))
+                .values(
+                    status=moved,
+                    approved_at=at if moved == "approved" else None,
+                    revision=_P.revision + 1,
+                    updated_at=at,
+                )
+            )
+            detail: dict[str, JsonValue] = {
+                "name": name, "reviewId": review_id, "assessmentId": assessment_id, "kind": r["kind"],
+                "decision": decision, "decidedBy": decider,
+            }  # fmt: skip
+            await record(
+                c, tenant_id=tenant_id, team_id=team_id, actor=actor, action="risk_review.decide",
+                target_kind="risk_project", target_id=project_id, request_id=request_id, detail=detail,
+            )  # fmt: skip
+        return "applied"
+
+
+def status_after(status: str, reviews: list[dict[str, str]]) -> str:
+    """The project's status from its latest assessment's reviews: Changes needed while one is rejected, Approved when
+    the latest sign-off is approved and none waits, In review while one waits; otherwise unchanged."""
+    live = [r for r in reviews if r.get("status") in _OPEN]
+    if any(r["status"] == "rejected" for r in live):
+        return "changes_needed"
+    waiting = any(r["status"] == "waiting" for r in live)
+    sign_offs = [r for r in live if r["kind"] == "sign_off"]
+    if sign_offs and sign_offs[-1]["status"] == "approved" and not waiting:
+        return "approved"
+    return "in_review" if waiting else status
+
+
+async def _locked(
+    c: Any, tenant_id: str, team_id: str, project_id: str, assessment_id: str
+) -> tuple[str, str, list[dict[str, str]]] | None:
+    """The project's name and status and the assessment's reviews, both rows locked, project first as every review
+    write locks them; None when either is gone."""
+    project = (
+        await c.execute(sa.select(_P.name, _P.status).where(*_key(tenant_id, team_id, project_id)).with_for_update())
+    ).first()
+    if project is None:
+        return None
+    row = (
+        await c.execute(
+            sa.select(_A.reviews)
+            .where(
+                _A.tenant_id == tenant_id, _A.project_id == project_id, _A.id == assessment_id,
+                team_visible(risk_assessments),
+            )
+            .with_for_update()
+        )
+    ).first()  # fmt: skip
+    if row is None:
+        return None
+    held: list[dict[str, str]] = list(row[0] or [])
+    return str(project[0]), str(project[1]), [dict(r) for r in held]
+
+
+async def _end_earlier(c: Any, tenant_id: str, project_id: str) -> None:
+    """A retake ends every review still waiting on the project's earlier assessments; decided ones keep their
+    verdict."""
+    rows = await c.execute(
+        sa.select(_A.id, _A.reviews)
+        .where(_A.tenant_id == tenant_id, _A.project_id == project_id, team_visible(risk_assessments))
+        .with_for_update()
+    )
+    for aid, held in rows.all():
+        stored: list[dict[str, str]] = list(held or [])
+        reviews = [dict(r) for r in stored]
+        if not any(r.get("status") == "waiting" for r in reviews):
+            continue
+        for r in reviews:
+            if r.get("status") == "waiting":
+                r["status"] = "ended"
+        await c.execute(
+            risk_assessments.update().where(_A.tenant_id == tenant_id, _A.id == aid).values(reviews=reviews)
+        )
+
+
+async def _requested(
+    c: Any, r: dict[str, str], *, tenant_id: str, team_id: str, project_id: str, assessment_id: str, title: str,
+    actor: str,
+) -> None:  # fmt: skip
+    """One `risk_review.requested` event for a review now waiting, keyed by its id so the relay delivers it once."""
+    payload: dict[str, object] = {
+        "reviewId": r["id"], "projectId": project_id, "assessmentId": assessment_id, "subKind": r["kind"],
+        "requester": r.get("requestedBy", actor), "title": title,
+    }  # fmt: skip
+    await add_event(
+        c, platform_outbox, tenant_id=tenant_id, team_id=team_id, name=REVIEW_REQUESTED, key=r["id"], actor=actor,
+        payload=payload,
+    )  # fmt: skip
 
 
 def new_review_id() -> str:

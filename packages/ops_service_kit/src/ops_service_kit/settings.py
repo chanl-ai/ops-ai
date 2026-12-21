@@ -755,6 +755,9 @@ class Settings(BaseSettings):
                 # access:view: platform-service's access check, asked when a request is decided whether its asker
                 # holds Approvals decide there now (modules/policy.py `OwnRequests`).
                 "access:view",
+                # risk:manage: its system tool hands an AI Risk review decided in the Reviews queue back to
+                # platform-service, which checks the deciding person's own cells.
+                "risk:manage",
             ],
             # events:emit: it reports a deleted file as a service event, which purges what was derived from it, and a
             # watched folder's finished check. tools:view, tools:run: a watched folder's check reads the source

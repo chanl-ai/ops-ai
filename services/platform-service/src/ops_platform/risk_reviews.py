@@ -1,24 +1,26 @@
 """Sending a risk project for sign-off: the request, its review on the latest assessment and the project's move to In
-review. The review is decided in the Reviews queue; the decision comes back through the hand-back route."""
+review. The review is decided in the Reviews queue; tools-service's system tool hands the decision back to the
+decision route for the person who decided it."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Annotated
+from typing import Annotated, Any, Literal, Protocol
 
 from pydantic import StringConstraints
 
-from ops_service_kit.errors import Conflict, NotFound
+from ops_service_kit.errors import Conflict, Forbidden, NotFound
 from ops_service_kit.http import In, Json, Out
 from ops_service_kit.ids import now_iso
 
 from .risk_projects import RiskProject, project_out
 from .risk_register import sample_refusal
 from .store.members import Actor
-from .store.risk_assessments import RiskAssessments
+from .store.risk_assessments import Decided, RiskAssessments
 from .store.risk_projects import RiskProjects
 
 ReviewId = Annotated[str, StringConstraints(pattern=r"^rr_[A-Za-z0-9_-]{1,60}$")]
+RecordId = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{1,80}$")]
 
 _NO_PROJECT = "No risk project with that id in this team."
 _REFUSED = {
@@ -63,3 +65,64 @@ class SignOffs:
         if saved is None:
             raise NotFound(_NO_PROJECT)
         return project_out(saved)
+
+
+class DecisionIn(In):
+    project_id: RecordId
+    assessment_id: RecordId
+    decision: Literal["approved", "rejected"]
+    # The deciding person's address, as the approval names them.
+    decider: Annotated[str, StringConstraints(min_length=3, max_length=320)]
+    reason: Annotated[str, StringConstraints(max_length=2000)] | None = None
+
+
+class DecisionOut(Out):
+    # applied: the decision is saved, now or before. not_needed: the review ended, was asked again or was decided the
+    # other way, or its project is gone; nothing changed.
+    outcome: Decided
+
+
+class Checker(Protocol):
+    async def person(self, tenant: str, *, person_id: str | None = None, email: str | None = None) -> Any: ...
+
+    async def for_service(
+        self, tenant: str, team: str, email: str, area: str, action: str, *, requested_by: str | None
+    ) -> Any: ...
+
+
+@dataclass
+class Decisions:
+    """A review decided in the Reviews queue, handed back by tools-service's system tool for the deciding person."""
+
+    assessments: RiskAssessments
+    checker: Checker
+
+    async def decide(self, tenant: str, team: str, review_id: str, body: DecisionIn, *, request_id: str) -> Decided:
+        """The decider must hold AI Risk manage, and an asker deciding their own review must also hold Approvals
+        decide; either refusal asks the review again under a new id and answers 403. Permissions are checked before
+        the review's state, so a refused decider is told so whatever the review holds now."""
+        held = await self.assessments.review(tenant, team, body.project_id, body.assessment_id, review_id)
+        if held is None:
+            return "not_needed"
+        decider = await self.checker.person(tenant, email=body.decider)
+        refusal = await self._refusal(tenant, team, body.decider, str(decider.id), held.get("requestedBy"))
+        if refusal is not None:
+            await self.assessments.ask_again(
+                tenant, team, body.project_id, body.assessment_id, review_id, at=now_iso(), actor=str(decider.id),
+                request_id=request_id,
+            )  # fmt: skip
+            raise refusal
+        return await self.assessments.decide(
+            tenant, team, body.project_id, body.assessment_id, review_id, decision=body.decision,
+            decider=str(decider.id), reason=body.reason, at=now_iso(), actor=str(decider.id), request_id=request_id,
+        )  # fmt: skip
+
+    async def _refusal(self, tenant: str, team: str, email: str, decider: str, asker: str | None) -> Forbidden | None:
+        if asker == decider:
+            own = await self.checker.for_service(tenant, team, email, "approvals", "decide", requested_by=asker)
+            if not own["allowed"]:
+                return Forbidden("The person who asked for this review may not decide it.", code="asker_may_not_decide")
+        risk = await self.checker.for_service(tenant, team, email, "risk", "manage", requested_by=None)
+        if not risk["allowed"]:
+            return Forbidden("Only someone who manages AI Risk may decide this review.", code="decider_lacks_risk")
+        return None
