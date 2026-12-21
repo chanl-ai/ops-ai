@@ -75,7 +75,8 @@ def test_a_tree_with_a_commit_on_no_remote_is_refused_and_kept(tmp_path: Path) -
 def test_a_tree_something_runs_in_is_refused_and_the_process_named(tmp_path: Path) -> None:
     main, tree = repo(tmp_path)
     merge_into_develop(main)
-    proc = subprocess.Popen(["sleep", "60"], cwd=tree)
+    # Its own session, as another agent's process is: running_in leaves out the command's own process group.
+    proc = subprocess.Popen(["sleep", "60"], cwd=tree, start_new_session=True)
     try:
         out = close(main)
     finally:
