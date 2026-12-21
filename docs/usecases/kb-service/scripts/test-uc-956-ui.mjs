@@ -11,16 +11,19 @@ const TAG = Math.random().toString(36).slice(2, 6);
 const tokenFor = async (email) => (await (await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/auth/sign-in`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: 'northfield-demo' }) })).json()).data.token;
 
 // A one-page PDF in its text layer: a title and two paragraphs of two lines each, written by hand so no library is needed.
-function pdf() {
-  const lines = [
+function pdf(
+  lines = [
     ['F2', 18, 720, 'Claims intake review'],
     ['F1', 11, 690, 'The event queue went live in three regions on 14 October.'],
     ['F1', 11, 676, 'Photo uploads after storms no longer stall the adjusters.'],
     ['F1', 11, 640, 'Omar Haddad is on call for the Intake service.'],
     ['F1', 11, 626, 'Page him if the queue is more than fifteen minutes behind.'],
-  ];
-  const text = lines.map(([f, s, y, t]) => `BT /${f} ${s} Tf 72 ${y} Td (${t}) Tj ET`).join('\n');
-  const next = 'BT /F1 11 Tf 72 720 Td (Replay after an outage is tested every quarter.) Tj ET';
+  ],
+  nextLines = [['F1', 11, 720, 'Replay after an outage is tested every quarter.']],
+) {
+  const draw = (ls) => ls.map(([f, s, y, t]) => `BT /${f} ${s} Tf 72 ${y} Td (${t}) Tj ET`).join('\n');
+  const text = draw(lines);
+  const next = draw(nextLines);
   const objs = [
     '<< /Type /Catalog /Pages 2 0 R >>',
     '<< /Type /Pages /Kids [3 0 R 7 0 R] /Count 2 >>',
@@ -79,6 +82,30 @@ await withUiStack(
       const drawnSecond = await page.getByTestId('viewer-page-2').locator('img').waitFor({ timeout: 120_000 }).then(() => true, () => false);
       const gone = await page.getByTestId('document-text').getByText('The event queue went live').count();
       check('10 turning to page 2 shows page 2 and only its paragraph, and its page is drawn', (await page.getByText('Page 2 of 2').count()) === 1 && gone === 0 && drawnSecond, { url: page.url(), gone, drawnSecond });
+
+      // 10b a paragraph that runs over the page break is one paragraph: the same block on both pages, lit on each
+      const { item: broken } = await post(`/v1/sources/${src.id}/items`, {
+        name: 'handover.pdf',
+        content: pdf(
+          [['F2', 18, 720, 'Storm handover'], ['F1', 11, 690, 'Adjusters on the night shift hand open storm claims to the'], ['F1', 11, 676, 'morning team with the photos, the policy number and the']],
+          [['F1', 11, 720, 'last call notes, so nobody phones the customer twice.']],
+        ).toString('base64'),
+        mime: 'application/pdf',
+      });
+      await page.goto(`${consoleUrl}/data/knowledge/documents/${broken.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      const across = page.getByTestId('document-text').locator('[data-block]').filter({ hasText: 'night shift' }).first();
+      await across.waitFor({ timeout: 120_000 });
+      await page.getByTestId('viewer-page-1').waitFor({ timeout: 120_000 });
+      const key = await across.getAttribute('data-block');
+      await across.click();
+      const litFirst = await page.getByTestId('viewer-page-1').locator(`[data-box-key="${key}"][data-selected="true"]`).count();
+      await page.getByTestId('document-page-next').click();
+      await page.getByTestId('viewer-page-2').locator('img').waitFor({ timeout: 120_000 }).catch(() => undefined);
+      const onSecond = page.getByTestId('document-text').locator(`[data-block="${key}"]`);
+      const sameOnSecond = await onSecond.count();
+      if (sameOnSecond && (await onSecond.first().getAttribute('aria-pressed')) !== 'true') await onSecond.first().click();
+      const litSecond = await page.getByTestId('viewer-page-2').locator(`[data-box-key="${key}"][data-selected="true"]`).count();
+      check('10b a paragraph over a page break is one block on both pages and lights its lines on each', litFirst >= 2 && sameOnSecond === 1 && litSecond >= 1, { key, litFirst, sameOnSecond, litSecond });
 
       await shootBothWidths(page, 'knowledge', 'uc-956-document-view', async () => {
         await page.goto(`${consoleUrl}/data/knowledge/documents/${item.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
