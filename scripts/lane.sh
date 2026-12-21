@@ -2,7 +2,7 @@
 # `make lane LANE=l BRANCH=x`: one tree per item, at ops-ai-worktrees/<branch, slashes as dashes> beside the main checkout,
 # on branch x; LANE names the lane for the lane gate. The tree is closed with `make lane-close` when its pull request
 # merges, never reused for the next item, and a branch another tree holds is refused. At most LANE_CAP (6) trees are open,
-# scratch and hand-made trees included, the main checkout and the standing trees (`git config ops.standingTree`) not.
+# scratch and hand-made trees included, the main checkout and the planning checkout's config/pm/kept-trees.txt not.
 # This script is the only way a lane tree is made (the machine guard refuses a raw `git worktree add`).
 # A new branch starts from origin/develop. Each tree gets its own Python environment: `uv sync --frozen` run in the tree with
 # UV_PROJECT_ENVIRONMENT set to <tree>/.venv (uv links from its cache, so it takes seconds and little disk). The lane is
@@ -66,7 +66,7 @@ link_envs() {
   main=$(main_checkout "$dir")
   [ "$main" != "$(cd "$dir" && pwd -P)" ] || return 0
   # A lane that shared the main checkout's .venv would have its editable installs moved by every uv run in any tree.
-  if is_lane "$dir"; then echo "lane: $dir is a lane's tree and has its own .venv, never a link to the main checkout's: use scripts/lane.sh venv <lane>" >&2; return 2; fi
+  if is_lane "$dir"; then echo "lane: $dir is a lane's tree and has its own .venv, never a link to the main checkout's: use scripts/lane.sh venv <branch>" >&2; return 2; fi
   if [ -e "$main/.venv" ] && [ ! -e "$dir/.venv" ]; then
     ln -s "$main/.venv" "$dir/.venv"
     echo "lane: linked .venv from $main"
@@ -109,9 +109,9 @@ sync_venv() {
   fi
 }
 
-# `lane.sh venv <lane>`: the lane's tree gets its own .venv in place of the link an older lane has, or a fresh sync of its own.
+# `lane.sh venv <branch>`: the lane's tree gets its own .venv in place of the link an older lane has, or a fresh sync of its own.
 venv_cmd() {
-  local lane=${1:?usage: lane.sh venv <lane>} main dir
+  local lane=${1:?usage: lane.sh venv <branch>} main dir
   main=$(main_checkout .)
   dir="${LANE_DIR:-$(dirname "$main")/ops-ai-worktrees}/${lane//\//-}"
   [ -e "$dir/.git" ] || { echo "lane: no tree for lane '$lane' at $dir; make lane LANE=$lane BRANCH=<branch> makes it" >&2; exit 2; }
@@ -199,17 +199,24 @@ install_modules() {
 }
 
 # The most open trees of this repo, wherever they sit, scratch trees and hand-made ones included (decided 2026-12-20).
-# Only the main checkout and the standing trees do not count: the shared console's tree and the QA tree, named by
-# `git config --add ops.standingTree <path>` in the clone (no path is built in). A listed tree whose folder is gone
-# (prunable) does not count either.
+# Only the main checkout and the standing trees do not count. The standing trees are the one list the cleanup tools
+# read, the planning checkout's config/pm/kept-trees.txt (folder names: the shared console's tree, the QA tree, the
+# queue's gate copy and the other kept trees), found through LANE_PLATFORM or `git config ops.planning`. A listed tree
+# whose folder is gone (prunable) does not count either.
 LANE_CAP=${LANE_CAP:-6}
 
+kept_names() {
+  local plat=${LANE_PLATFORM:-$(git -C "$1" config --get ops.planning || true)}
+  [ -f "$plat/config/pm/kept-trees.txt" ] || return 0
+  sed 's/#.*//' "$plat/config/pm/kept-trees.txt" | tr -d ' \t\r' | grep . || true
+}
+
 copy_paths() {
-  local p real standing
-  standing=$(git -C "$1" config --get-all ops.standingTree 2>/dev/null | while IFS= read -r p; do (cd -P "$p" 2>/dev/null && pwd -P) || true; done)
+  local p kept
+  kept=$(kept_names "$1")
   git -C "$1" worktree list --porcelain | awk '/^worktree /{n++; if (n > 1) print substr($0, 10)}' | while IFS= read -r p; do
-    real=$(cd -P "$p" 2>/dev/null && pwd -P) || continue
-    printf '%s\n' "$standing" | grep -qxF -- "$real" || printf '%s\n' "$p"
+    [ -d "$p" ] || continue
+    printf '%s\n' "$kept" | grep -qxF -- "${p##*/}" || printf '%s\n' "$p"
   done || true
 }
 
@@ -252,7 +259,7 @@ create() {
     # An older lane's link to the shared .venv is converted now; a sync that fails keeps the link and only warns. A first
     # sync that failed left no .venv: this run builds it.
     if [ -L "$dir/.venv" ]; then
-      sync_venv "$dir" || echo "lane: $dir/.venv stays linked to the shared one; run scripts/lane.sh venv <lane> once uv works and nothing runs in the tree" >&2
+      sync_venv "$dir" || echo "lane: $dir/.venv stays linked to the shared one; run scripts/lane.sh venv <branch> once uv works and nothing runs in the tree" >&2
     elif [ ! -e "$dir/.venv" ]; then
       sync_venv "$dir"
     fi
@@ -534,6 +541,6 @@ case "${1:-}" in
     git -C "$own" config "branch.$4.card" "$card"
     ;;
   venv) venv_cmd "${2:-}" ;;
-  "" | -*) echo "usage: lane.sh [--card <id>] <lane> <branch> | venv <lane> | --set-card <branch> <id> | --link <worktree> | --self-test"; exit 2 ;;
+  "" | -*) echo "usage: lane.sh [--card <id>] <lane> <branch> | venv <branch> | --set-card <branch> <id> | --link <worktree> | --self-test"; exit 2 ;;
   *) create "$1" "${2:?usage: lane.sh <lane> <branch>}" ;;
 esac
