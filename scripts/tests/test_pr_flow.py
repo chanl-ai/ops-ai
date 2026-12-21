@@ -1182,3 +1182,86 @@ def test_the_job_that_holds_the_queue_token_never_runs_code_from_a_pull_request(
             assert not {"ref", "repository"} & set(step.get("with", {})), step
         assert "workflow_run.head_" not in str(step.get("with", {})) + step.get("run", ""), step
         assert "${{" not in step.get("run", ""), "an expression in a run line is shell text a pull request can write"
+
+
+# A verdict is bound to the diff it judged, and a person's formal GitHub review is a verdict too. Two failures: the
+# queue read only the comment line, so an approving review counted for nothing; and a clean develop merge was refused
+# as stale when the pull request's own diff had not moved but the carry-over could not be proved (an old git, a bot
+# commit).
+def formal(sha: str, state: str = "approved", actor: str = "rev", minute: int = 5, body: str = "") -> dict[str, str]:
+    """A `reviewed` event of the timeline: a person's formal GitHub review of the commit `sha`, at 10:<minute>."""
+    return {
+        "event": "reviewed",
+        "actor": actor,
+        "at": f"2026-12-10T10:{minute:02d}:00Z",
+        "body": body,
+        "state": state,
+        "commit": sha,
+    }
+
+
+def test_an_approving_github_review_of_the_head_counts_as_a_pass(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pr = reviewed_pr(tmp_path)
+    assert judge(monkeypatch, pr, pr.reviewed, develop_tip(pr), comments=[formal(pr.reviewed)]) == []
+
+
+def test_a_github_request_for_changes_after_a_pass_refuses(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    pr = reviewed_pr(tmp_path)
+    comments = [say(pr.reviewed, minute=5), formal(pr.reviewed, state="changes_requested", minute=20)]
+    reasons = judge(monkeypatch, pr, pr.reviewed, develop_tip(pr), comments=comments)
+    assert len(reasons) == 1
+    assert "says changes" in reasons[0], reasons
+
+
+@pytest.mark.skipif(shutil.which("jq") is None, reason="the filter is run by jq")
+def test_the_timeline_filter_keeps_a_formal_review_with_its_state_and_commit() -> None:
+    page = [
+        {
+            "event": "reviewed",
+            "user": {"login": "rev"},
+            "submitted_at": "t3",
+            "state": "approved",
+            "commit_id": "abc",
+            "body": "",
+        }
+    ]
+    done = subprocess.run(
+        ["jq", "-c", pr_flow.TIMELINE_JQ], input=json.dumps(page), capture_output=True, text=True, check=True
+    )
+    kept = json.loads(done.stdout)
+    assert [(e["event"], e["actor"], e["at"], e["state"], e["commit"]) for e in kept] == [
+        ("reviewed", "rev", "t3", "approved", "abc")
+    ]
+
+
+def test_git_older_than_2_38_keeps_a_verdict_while_the_pull_requests_own_diff_is_unchanged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pr = reviewed_pr(tmp_path, merge_tree=False)
+    base = advance_develop(pr, {"other.py": "x = 2\n"})
+    git(pr.repo, "merge", "-q", "--no-edit", "develop")
+    head = git(pr.repo, "rev-parse", "HEAD")
+    old_git(tmp_path, monkeypatch, "2.37.9")
+    assert judge(monkeypatch, pr, head, base, comments=[say(pr.reviewed)]) == []
+
+
+def test_a_bot_commit_that_only_regenerates_generated_files_keeps_the_verdict(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pr = reviewed_pr(tmp_path)
+    head = save(pr.repo, "regenerate", {"services/x/openapi.json": "{}\n", "sdk/typescript/src/generated/a.ts": "a\n"})
+    assert judge(monkeypatch, pr, head, develop_tip(pr), comments=[say(pr.reviewed)]) == []
+
+
+def test_a_delta_verdict_on_the_added_commit_covers_a_head_with_a_further_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pr = reviewed_pr(tmp_path)
+    head = save(pr.repo, "more", {"app.py": (pr.repo / "app.py").read_text().replace("line7 = 7", "line7 = 77")})
+    delta = {
+        **say(head, minute=20),
+        "body": f"Code review at {head[:9]}, level standard, since {pr.reviewed[:9]}: pass",
+    }
+    assert judge(monkeypatch, pr, head, develop_tip(pr), comments=[say(pr.reviewed), delta]) == []
