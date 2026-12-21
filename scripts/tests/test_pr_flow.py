@@ -676,6 +676,18 @@ def test_make_queue_gives_a_stale_reviewed_label_again_once_a_pass_names_the_hea
     assert writes[:3] == ["remove reviewed", "give reviewed", "enqueue"]
 
 
+def test_make_queue_gives_a_stale_reviewed_label_again_once_a_delta_verdict_names_the_head(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A delta verdict is a verdict at the head: the reviewer read the added commit; the earlier pass covers the rest"""
+    pr = reviewed_pr(tmp_path)
+    head = save(pr.repo, "more", {"app.py": (pr.repo / "app.py").read_text().replace("line7 = 7", "line7 = 77")})
+    log = plant(monkeypatch, pr, head, comments=[say(pr.reviewed), delta_of(head, pr.reviewed)])
+    writes = queue_writes(monkeypatch, pr, head, log)
+    pr_status.cmd_queue(["12", head[:9]])
+    assert writes[:3] == ["remove reviewed", "give reviewed", "enqueue"]
+
+
 def test_make_queue_refuses_a_stale_label_when_the_pass_reaches_the_head_only_through_a_develop_merge(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -898,19 +910,19 @@ def old_git(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, version: str) -> No
     monkeypatch.setattr(pr_flow, "GIT_DIRS", ())
 
 
-def test_git_older_than_2_38_refuses_the_carry_over_and_never_compares_another_way(
+def test_git_older_than_2_38_has_no_carry_over_and_a_changed_diff_still_needs_a_new_review(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Without `git merge-tree --write-tree` the label is dropped and a new review is asked for; a clean merge of
-    develop, which carries on newer git, does not carry here."""
+    """Without `git merge-tree --write-tree` there is no carry-over, and the only other way a review stays is the same
+    diff in the reviewed paths (kept_over); a head with another diff is asked for a new review as before."""
     pr = reviewed_pr(tmp_path, merge_tree=False)
     base = advance_develop(pr, {"other.py": "x = 2\n"})
     git(pr.repo, "merge", "-q", "--no-edit", "develop")
-    head = git(pr.repo, "rev-parse", "HEAD")
+    head = save(pr.repo, "more", {"app.py": (pr.repo / "app.py").read_text().replace("line7 = 7", "line7 = 77")})
     old_git(tmp_path, monkeypatch, "2.37.9")
     reasons = judge(monkeypatch, pr, head, base)
     assert len(reasons) == 1
-    assert "2.38" in reasons[0], reasons
+    assert "own diff changed" in reasons[0], reasons
 
 
 # A failed merge queue run, by failure mode: the retry re-ran the same batch on the same base, so a red carried by a
@@ -1264,4 +1276,116 @@ def test_a_delta_verdict_on_the_added_commit_covers_a_head_with_a_further_change
         **say(head, minute=20),
         "body": f"Code review at {head[:9]}, level standard, since {pr.reviewed[:9]}: pass",
     }
-    assert judge(monkeypatch, pr, head, develop_tip(pr), comments=[say(pr.reviewed), delta]) == []
+    assert (
+        judge(monkeypatch, pr, head, develop_tip(pr), comments=[say(pr.reviewed), delta], log=relabelled(pr, head))
+        == []
+    )
+
+
+def relabelled(pr: Pr, head: str) -> list[dict[str, str]]:
+    """Pushes for a head that was pushed before the `reviewed` label: `make queue` gives the label again once a verdict
+    names the head, so the label is newer than the head's push."""
+    return [
+        {"after": head, "timestamp": "2026-12-10T09:30:00Z"},
+        {"after": pr.reviewed, "timestamp": "2026-12-10T09:00:00Z"},
+    ]
+
+
+def delta_of(head: str, since: str, level: str = "standard", minute: int = 20) -> dict[str, str]:
+    body = f"Code review at {head[:9]}, level {level}, since {since[:9]}: pass"
+    return {**say(head, minute=minute), "body": body}
+
+
+def test_a_delta_verdict_never_covers_a_change_under_a_strong_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The earlier pass is strong, and the added commit touches `secure/`: only a full review of the head clears it."""
+    pr = reviewed_pr(tmp_path)
+    head = save(pr.repo, "keys", {"secure/keys.py": "k = 1\n"})
+    comments = [say(pr.reviewed, level="strong"), delta_of(head, pr.reviewed, level="strong")]
+    reasons = judge(
+        monkeypatch,
+        pr,
+        head,
+        develop_tip(pr),
+        comments=comments,
+        files=("app.py", "secure/keys.py"),
+        log=relabelled(pr, head),
+    )
+    assert len(reasons) == 1
+    assert "a strong path" in reasons[0], reasons
+
+
+def test_a_delta_verdict_with_no_earlier_pass_to_build_on_refuses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pr = reviewed_pr(tmp_path)
+    head = save(pr.repo, "more", {"app.py": (pr.repo / "app.py").read_text().replace("line7 = 7", "line7 = 77")})
+    reasons = judge(
+        monkeypatch, pr, head, develop_tip(pr), comments=[delta_of(head, pr.reviewed)], log=relabelled(pr, head)
+    )
+    assert len(reasons) == 1
+    assert "no earlier pass" in reasons[0], reasons
+
+
+def test_a_delta_verdict_stands_at_the_level_of_the_full_review_it_builds_on(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A standard pass, then a strong-looking delta: the pull request needs strong, so the standard base refuses."""
+    pr = reviewed_pr(tmp_path)
+    head = save(pr.repo, "more", {"app.py": (pr.repo / "app.py").read_text().replace("line7 = 7", "line7 = 77")})
+    comments = [say(pr.reviewed, level="standard"), delta_of(head, pr.reviewed, level="strong")]
+    reasons = judge(
+        monkeypatch, pr, head, develop_tip(pr), comments=comments, files=("secure/keys.py",), log=relabelled(pr, head)
+    )
+    assert len(reasons) == 1
+    assert "need a strong review" in reasons[0], reasons
+
+
+def test_a_generated_path_that_is_also_strong_is_not_split_off(tmp_path: Path) -> None:
+    pr = reviewed_pr(tmp_path)
+    head = save(pr.repo, "regenerate", {"services/x/openapi.json": "{}\n"})
+    base = develop_tip(pr)
+    assert pr_flow.same_reviewed_diff(pr.reviewed, head, base, pr_flow.read_levels(LEVELS), cwd=str(pr.repo))[0]
+    strong_json = pr_flow.read_levels("strong openapi\\.json$\n")
+    same, why = pr_flow.same_reviewed_diff(pr.reviewed, head, base, strong_json, cwd=str(pr.repo))
+    assert not same and "services/x/openapi.json" in why
+
+
+@pytest.mark.parametrize(
+    "event",
+    [
+        pytest.param({"actor": "stranger"}, id="someone without write access"),
+        pytest.param({"state": "dismissed"}, id="a dismissed review"),
+        pytest.param({"state": "commented"}, id="a review that only comments"),
+    ],
+)
+def test_a_github_review_that_is_not_an_approval_by_a_writer_counts_for_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, event: dict[str, str]
+) -> None:
+    pr = reviewed_pr(tmp_path)
+    reasons = judge(
+        monkeypatch, pr, pr.reviewed, develop_tip(pr), comments=[{**formal(pr.reviewed), **event}], writers=("rev",)
+    )
+    assert len(reasons) == 1
+    assert "no review verdict" in reasons[0], reasons
+
+
+def test_an_approval_of_another_commit_with_another_diff_does_not_cover_the_head(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pr = reviewed_pr(tmp_path)
+    head = save(pr.repo, "more", {"app.py": (pr.repo / "app.py").read_text().replace("line7 = 7", "line7 = 77")})
+    reasons = judge(monkeypatch, pr, head, develop_tip(pr), comments=[formal(pr.reviewed)], log=relabelled(pr, head))
+    assert any("no review verdict" in r for r in reasons), reasons
+
+
+def test_a_diff_digest_ignores_line_numbers_and_blob_ids_and_sees_a_changed_line() -> None:
+    def patch(index: str, at: str, line: str) -> str:
+        return f"diff --git a/f b/f\nindex {index}\n--- a/f\n+++ b/f\n@@ {at} @@\n ctx\n-old\n+{line}\n"
+
+    base = pr_flow.diff_digests(patch("1..2", "-3,2 +3,2", "new"))
+    assert pr_flow.diff_digests(patch("7..8", "-90,2 +95,2", "new")) == base
+    assert pr_flow.diff_digests(patch("1..2", "-3,2 +3,2", "newer")) != base
+    assert list(base) == ["f"]
+    assert list(pr_flow.diff_digests("diff --git a/dir with space/f b/dir with space/f\n+x\n")) == ["dir with space/f"]

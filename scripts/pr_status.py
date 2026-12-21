@@ -270,14 +270,16 @@ def merge_queue_gate() -> Iterator[ModuleType]:
 
 def review_carried(pr: dict, label_at: str) -> tuple[bool, str]:
     """Whether the review given at `label_at` still covers the pull request's head, decided by the gate the merge queue
-    applies (pr_flow.carried_over). Anything unreadable says no."""
+    applies (pr_flow.kept_over: develop merged in, or the same diff in the reviewed paths). Anything unreadable says
+    no."""
     try:
         with merge_queue_gate() as gate:
             reviewed = gate.reviewed_head(gate.pushes(pr["headRefName"]), label_at)
             if reviewed is None:
                 return False, "no push of the branch is known from before the label"
             subprocess.run(["git", "fetch", "--quiet", "origin", "develop"], capture_output=True, cwd=ROOT, check=False)
-            return gate.carried_over(reviewed, pr["headRefOid"], "origin/develop", cwd=str(ROOT))
+            strong = gate.strong_paths("origin/develop", cwd=str(ROOT))
+            return gate.kept_over(reviewed, pr["headRefOid"], "origin/develop", strong, cwd=str(ROOT))
     except (SystemExit, ValueError, KeyError, OSError) as err:
         return False, f"the review could not be compared ({err})"
 
