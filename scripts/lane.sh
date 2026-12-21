@@ -333,6 +333,8 @@ EOF
   mkdir -p "$tmp/plat/scripts/pm"; printf 'console\nmodels\n' > "$tmp/plat/names.txt"
   # Stand-in for the planning checkout's gate: one lane name per line, as `lane-gate.py --names` prints; PLAT_MODE sets a failure.
   printf 'import os, sys\nif sys.argv[1:] != ["--names"]: sys.exit(2)\nif os.environ.get("PLAT_MODE") == "old": print("lane-gate: no lane \x27--names\x27 in lanes.tsv", file=sys.stderr); sys.exit(2)\nsys.stdout.write(open(os.environ.get("PLAT_NAMES", os.path.dirname(__file__) + "/../../names.txt")).read())\n' > "$tmp/plat/scripts/pm/lane-gate.py"
+  # Stand-in for the planning checkout's ready check: every card is ready here (test_lane_ready.py tests the refusal).
+  printf 'print("ready")\n' > "$tmp/plat/scripts/pm/ready-check.py"
   (cd "$tmp/main" && LANE_BASE=HEAD LANE_DIR="$tmp/wt" bash "$self" console fix/console-thing >/dev/null)
   local dir="$tmp/wt/console" dp mp
   dp=$(cd -P "$dir" && pwd -P); mp=$(cd -P "$m" && pwd -P)
@@ -565,6 +567,11 @@ case "${1:-}" in
       echo "lane: --card runs from the clone that holds this script ($(main_checkout "$own")); this folder is another repo, so nothing was made" >&2
       exit 2
     fi
+    # The planning checkout's ready check (decided 2026-12-20): a card with gaps, or whose files another open lane plans,
+    # gets no tree. It is found the way known_lanes finds the lane list, so no path is built in.
+    plat=${LANE_PLATFORM:-$(git -C "$own" config --get ops.planning || true)}
+    [ -f "$plat/scripts/pm/ready-check.py" ] || { echo "lane: no ready check at $plat/scripts/pm/ready-check.py (LANE_PLATFORM or git config ops.planning names the planning checkout); nothing was made" >&2; exit 2; }
+    python3 "$plat/scripts/pm/ready-check.py" "$card" --repo "$(main_checkout "$own")" || { echo "lane: $card is not ready to build (above); nothing was made" >&2; exit 2; }
     create "${3:?usage: lane.sh --card <card id> <lane> <branch>}" "${4:?usage: lane.sh --card <card id> <lane> <branch>}"
     git -C "$own" config "branch.$4.card" "$card"
     ;;
