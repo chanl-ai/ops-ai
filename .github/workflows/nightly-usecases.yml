@@ -3,8 +3,10 @@
 # the lane that owns the use case the next morning. It does not gate: a quarantined failure (config/quarantine.json)
 # is printed and listed as quarantined. The `quarantine` job is the one place skip-list dates are enforced: an entry past
 # its date fails it and opens an issue, and one within 3 days raises a warning.
-# GitHub starts a schedule only from the default branch's copy of this file: until it is on main, start it by hand
-# (docs/deploy/release.md, "First run").
+# GitHub starts a schedule only from the default branch's copy of this file, which lags develop by a release: main's
+# copy checked out develop's code but ran its own older steps (no shared stack, so every scratch() script failed with
+# ConnectError). So a run on any ref but develop only dispatches this workflow on develop (`on-develop`), and every
+# other job runs from develop's copy.
 name: nightly-usecases
 
 on:
@@ -25,8 +27,20 @@ env:
   OPS_MAILPIT_HOST: 127.0.0.1
 
 jobs:
+  on-develop:
+    if: github.ref != 'refs/heads/develop'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run nightly-usecases.yml --repo "$GITHUB_REPOSITORY" --ref develop
+
   quarantine:
     # Pull requests check only the list's shape (`check --shape` in make/checks.mk); dates fail here alone.
+    if: github.ref == 'refs/heads/develop'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -51,6 +65,7 @@ jobs:
           exit 1
 
   usecases:
+    if: github.ref == 'refs/heads/develop'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     strategy:
@@ -108,7 +123,7 @@ jobs:
 
   report:
     needs: usecases
-    if: always()
+    if: always() && github.ref == 'refs/heads/develop'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
