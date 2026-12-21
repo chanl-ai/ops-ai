@@ -270,3 +270,22 @@ def test_a_page_ending_in_a_number_link_or_label_does_not_run_into_the_next_page
     }  # fmt: skip
     got = _blocks(item_text("it1", "f1", "application/pdf", answer, Cleaning(), page=2))
     assert [b["text"] for b in got] == ["Adjusters reply the same day."], got
+
+
+def test_a_page_footer_kept_by_the_cleaning_is_not_the_text_a_next_page_runs_on_from() -> None:
+    """With furniture kept, a footer is the last block of its page and ends with no closing mark, so a next page that
+    starts in lower case was glued onto it ("Page 1 of 2 adjusters within five minutes"). The footer stays its own
+    block whether the sentence is joined across it or left apart."""
+    start = _para("p1.b0", "The queue carries every claim photo to the", 700.0)
+    footer: Json = {**_para("p1.b1", "Page 1 of 2", 760.0), "furniture": True}
+    answer: Json = {
+        "status": "done", "facts": {"paged": True, "pageCount": 2},
+        "pages": [
+            {"number": 1, "source": "text", "blocks": [start, footer]},
+            {"number": 2, "source": "text", "blocks": [_para("p2.b0", "adjusters within five minutes.", 72.0)]},
+        ],
+    }  # fmt: skip
+    shown = item_text("it1", "f1", "application/pdf", answer, Cleaning(), every_page=True)
+    texts = [str(b["text"]) for b in _blocks(shown)]
+    assert "Page 1 of 2" in texts, texts
+    assert any("adjusters within five minutes." in t for t in texts), texts
