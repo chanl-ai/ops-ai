@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+import pytest
 import sqlalchemy as sa
 from reportlab.lib.pagesizes import LETTER
 from reportlab.pdfgen.canvas import Canvas
@@ -252,3 +253,20 @@ def test_a_heading_or_a_finished_sentence_at_a_page_break_starts_anew() -> None:
     assert [b["text"] for b in after_heading] == ["Refunds move in March."], after_heading
     finished = blocks_of(_para("p2.b0", "Adjusters reply the same day.", 72.0), "The queue went live in October.")
     assert [b["text"] for b in finished] == ["Adjusters reply the same day.", "Refunds move in March."], finished
+
+
+@pytest.mark.parametrize(
+    "last", ["Claims line 1-800-555-0100", "Forms at https://example.com/claims", "Policy number PX-20431"]
+)
+def test_a_page_ending_in_a_number_link_or_label_does_not_run_into_the_next_page(last: str) -> None:
+    """A line with no closing mark is often whole (a phone number, a link, a label), and the next page starting a new
+    sentence shows it: joining them glued two unrelated paragraphs into one block."""
+    answer: Json = {
+        "status": "done", "facts": {"paged": True, "pageCount": 2},
+        "pages": [
+            {"number": 1, "source": "text", "blocks": [_para("p1.b0", last, 700.0)]},
+            {"number": 2, "source": "text", "blocks": [_para("p2.b0", "Adjusters reply the same day.", 72.0)]},
+        ],
+    }  # fmt: skip
+    got = _blocks(item_text("it1", "f1", "application/pdf", answer, Cleaning(), page=2))
+    assert [b["text"] for b in got] == ["Adjusters reply the same day."], got
