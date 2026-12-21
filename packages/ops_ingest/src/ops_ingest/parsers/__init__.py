@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+import io
+import zipfile
 from pathlib import PurePosixPath
 from typing import Literal
 
@@ -35,7 +37,31 @@ _BY_EXTENSION = {
     ".txt": "text/plain",
     ".md": "text/markdown",
     ".markdown": "text/markdown",
+    ".docm": "application/vnd.ms-word.document.macroenabled.12",
+    ".xlsm": "application/vnd.ms-excel.sheet.macroenabled.12",
+    ".pptm": "application/vnd.ms-powerpoint.presentation.macroenabled.12",
 }
+
+# A macro-enabled Office file is the same package as its plain twin with a different main part type and a macro
+# part nobody runs here. Each maps to the plain format it is read as, with the two content types swapped.
+_MACRO_TWINS = {
+    "application/vnd.ms-word.document.macroenabled.12": (
+        DOCX_MIME,
+        b"application/vnd.ms-word.document.macroEnabled.main+xml",
+        b"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml",
+    ),
+    "application/vnd.ms-excel.sheet.macroenabled.12": (
+        XLSX_MIME,
+        b"application/vnd.ms-excel.sheet.macroEnabled.main+xml",
+        b"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml",
+    ),
+    "application/vnd.ms-powerpoint.presentation.macroenabled.12": (
+        PPTX_MIME,
+        b"application/vnd.ms-powerpoint.presentation.macroEnabled.main+xml",
+        b"application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml",
+    ),
+}
+_READABLE = "PDF, Word, Excel, PowerPoint, CSV, HTML, Markdown, plain text or an image"
 
 
 class UnsupportedFormatError(ValueError):
@@ -80,8 +106,25 @@ def detect_mime(filename: str, mime_type: str | None = None) -> str:
     mime = _BY_EXTENSION.get(PurePosixPath(filename).suffix.lower())
     if mime is None:
         _refuse_legacy(filename, None)
-        raise UnsupportedFormatError(f"No parser for {filename}")
+        raise UnsupportedFormatError(f"{filename} is a type of file that cannot be read. Upload a {_READABLE} file.")
     return mime
+
+
+def _plain_twin(data: bytes, mime: str) -> tuple[bytes, str]:
+    """A macro-enabled Office file rewritten as its plain twin, so the plain reader opens it; other files as given."""
+    twin = _MACRO_TWINS.get(mime)
+    if twin is None:
+        return data, mime
+    plain, macro_type, plain_type = twin
+    src = zipfile.ZipFile(io.BytesIO(data))
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for item in src.infolist():
+            body = src.read(item.filename)
+            if item.filename == "[Content_Types].xml":
+                body = body.replace(macro_type, plain_type)
+            z.writestr(item, body)
+    return out.getvalue(), plain
 
 
 def parse(
@@ -100,7 +143,7 @@ def parse(
     if len(data) > MAX_FILE_BYTES:
         raise TooLargeError(f"{filename} is {len(data)} bytes; the limit is {MAX_FILE_BYTES}")
     parsing = parsing or ParsingSettings()
-    mime = detect_mime(filename, mime_type)
+    data, mime = _plain_twin(data, detect_mime(filename, mime_type))
     match mime:
         case "application/pdf" | "image/png" | "image/jpeg" | "image/tiff":
             return _read(data, filename=filename, mime=mime, parsing=parsing, fields=fields, ocr_engine=ocr_engine)
@@ -117,7 +160,9 @@ def parse(
         case "text/plain" | "text/markdown":
             return parse_text(data, filename=filename, mime_type=mime, parsing=parsing, fields=fields)
         case _:
-            raise UnsupportedFormatError(f"No parser for {mime}")
+            raise UnsupportedFormatError(
+                f"{filename} is a type of file that cannot be read ({mime}). Upload a {_READABLE} file."
+            )
 
 
 def _read(
