@@ -294,6 +294,21 @@ def test_a_branch_with_no_card_gets_the_default_limit_and_a_warning_but_still_ne
     assert shown.err.startswith("warning: box_gate:") and "no card link" in shown.err, shown.err
 
 
+def test_a_cl_that_answers_something_unreadable_gets_the_default_limit_and_a_warning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Bytes that are not UTF-8, and a card whose events are not objects, each raised out of the gate and refused."""
+    repo, head = lane(tmp_path, monkeypatch)
+    stand_ins(tmp_path, monkeypatch)
+    logged(repo, f"ci-local {head[:9]} pass\n")
+    answers = {"bytes": "printf '\\377\\376'", "shape": 'echo \'{"data": {"events": ["not an event"]}}\''}
+    for name, answer in answers.items():
+        (tmp_path / "cl").write_text(f"#!/bin/sh\n{answer}\n")
+        assert gate() == 0, name
+        shown = capsys.readouterr()
+        assert shown.out.strip() == "2" and shown.err.startswith("warning: box_gate:"), (name, shown)
+
+
 def test_a_cl_that_cannot_be_read_gets_the_default_limit_and_a_warning(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

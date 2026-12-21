@@ -114,6 +114,18 @@ def test_a_cl_outage_warns_and_the_push_goes_on(tmp_path: Path) -> None:
         assert Path(env["OPS_GATE_LOG"]).read_text().split()[-3:] == ["feat/x-thing", "c-1", "cl-down"], name
 
 
+def test_a_cl_that_answers_something_unreadable_warns_and_the_push_goes_on(tmp_path: Path) -> None:
+    # Bytes that are not UTF-8, and a card of an unexpected shape, each raised out of the gate and refused the push.
+    odd_shape = {"plan": "not a plan", "events": ["not an event"]}
+    for name, story in (("bytes", None), ("shape", odd_shape)):
+        repo, env = repo_with_card(tmp_path / name, story)
+        if name == "bytes":
+            (tmp_path / name / "cl").write_text("#!/bin/sh\nprintf '\\377\\376'\n")
+        done = run_gate(repo, env)
+        assert warned(done) and "not checked" in done.stderr and "Traceback" not in done.stderr, (name, done.stderr)
+        assert last_decision(env) == ["feat/x-thing", "c-1", "cl-down"], name
+
+
 def walked(repo: Path, sha: str) -> None:
     """Logs a clean passing walk of `sha` in the store the hook's walk gate reads (scripts/walk_log.py names the line
     format), so these tests reach the card gate they are about."""
