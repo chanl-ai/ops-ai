@@ -76,6 +76,7 @@ export const SITE = [
           { page: 'guide/use-cases/invite-people-and-run-a-team.md', title: 'Invite people and run a team', icon: 'users' },
           { page: 'guide/use-cases/tune-and-retire-a-knowledge-base.md', title: 'Tune and retire a knowledge base', icon: 'library' },
           { page: 'guide/use-cases/read-the-tool-call-log.md', title: 'Read the tool call log', icon: 'list-checks' },
+          { page: 'guide/use-cases/keep-a-risk-register.md', title: 'Keep a risk register', icon: 'shield-check' },
           { page: 'guide/build-with-ops-ai.md', icon: 'blocks' },
           { page: 'guide/build-your-first-tool.md', icon: 'wrench' },
         ],
