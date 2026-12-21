@@ -25,7 +25,9 @@ def setup(tmp_path: Path, verdict: int) -> tuple[Path, dict[str, str]]:
     subprocess.run(["git", "-C", str(main), "commit", "-q", "-m", "a"], check=True, env=env)
     bin_dir.mkdir()
     for tool in ("uv", "pnpm"):
-        (bin_dir / tool).write_text("#!/bin/sh\nmkdir -p .venv/bin node_modules\n")
+        # Each records the card link as it stands while it runs: the overlap check reads that link for open lanes.
+        link = f"git config --get branch.fix/ci-ready.card >> {tmp_path / 'link-during-install'} || true\n"
+        (bin_dir / tool).write_text("#!/bin/sh\nmkdir -p .venv/bin node_modules\n" + link)
         (bin_dir / tool).chmod(0o755)
     (plat / "scripts" / "pm").mkdir(parents=True)
     (plat / "scripts" / "pm" / "lane-gate.py").write_text("print('ci')\n")
@@ -64,3 +66,17 @@ def test_a_ready_card_gets_its_tree_and_its_link(tmp_path: Path) -> None:
         ["git", "-C", str(main), "config", "branch.fix/ci-ready.card"], capture_output=True, text=True, check=False
     )
     assert link.stdout.strip() == "c-9"
+    # Linked before the venv sync and the install, so another lane's ready check sees this card's files meanwhile.
+    assert (tmp_path / "link-during-install").read_text().split() == ["c-9", "c-9"]
+
+
+def test_set_card_runs_the_ready_check_and_links_nothing_when_it_fails(tmp_path: Path) -> None:
+    main, env = setup(tmp_path, 1)
+    subprocess.run(["git", "-C", str(main), "branch", "fix/ci-ready"], check=True)
+    cmd = ["bash", str(main / "scripts" / "lane.sh"), "--set-card", "fix/ci-ready", "c-9"]
+    out = subprocess.run(cmd, cwd=main, env=env, capture_output=True, text=True, check=False)
+    assert out.returncode != 0 and "no failure modes written" in out.stdout + out.stderr, out.stdout + out.stderr
+    link = subprocess.run(
+        ["git", "-C", str(main), "config", "branch.fix/ci-ready.card"], capture_output=True, text=True, check=False
+    )
+    assert link.stdout.strip() == ""
