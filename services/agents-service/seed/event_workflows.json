@@ -468,9 +468,7 @@
           "event": "file.read_requested",
           "inputSchema": {
             "type": "object",
-            "required": [
-              "fileId"
-            ],
+            "required": ["fileId"],
             "properties": {
               "fileId": {
                 "type": "string",
@@ -1033,28 +1031,12 @@
           "event": "app_account.needs_reconnect",
           "inputSchema": {
             "type": "object",
-            "required": [
-              "app",
-              "state",
-              "reason"
-            ],
+            "required": ["app", "state", "reason"],
             "properties": {
-              "app": {
-                "type": "string",
-                "title": "App"
-              },
-              "environment": {
-                "type": "string",
-                "title": "Environment"
-              },
-              "state": {
-                "type": "string",
-                "title": "State"
-              },
-              "reason": {
-                "type": "string",
-                "title": "What the app said"
-              }
+              "app": {"type": "string", "title": "App"},
+              "environment": {"type": "string", "title": "Environment"},
+              "state": {"type": "string", "title": "State"},
+              "reason": {"type": "string", "title": "What the app said"}
             }
           }
         }
