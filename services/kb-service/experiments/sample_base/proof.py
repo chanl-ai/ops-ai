@@ -561,7 +561,9 @@ def _stack(a: argparse.Namespace) -> Stack:
         return OpsAI(base_url=urls["platform"], services=urls, access_token=who["token"], team=a.team or who["team"])
 
     def reader() -> dict[str, str]:
-        who: dict[str, str] = api_as.token(a.env, a.inspect_as, urls)
+        # Staging's role accounts have no Security admin; its admin account may read provider connections.
+        inspector = a.inspect_as or ("admin" if staging else "security")
+        who: dict[str, str] = api_as.token(a.env, inspector, urls)
         return {**who, "team": a.team or who["team"]}
 
     def counts() -> dict[str, int]:
@@ -849,7 +851,10 @@ def _parser() -> argparse.ArgumentParser:
     ap.add_argument("--team", help="the team the run acts in; required on staging")
     ap.add_argument("--cold", action="store_true", help="empty the cached rerank scores before the first run")
     ap.add_argument("--check", action="store_true", help="check the question set against the files; no stack")
-    ap.add_argument("--inspect-as", default="security", help="who reads the models (a Security admin or Admin)")
+    ap.add_argument(
+        "--inspect-as",
+        help="who reads the models, a Security admin or Admin (default: security locally, admin on staging)",
+    )
     ap.add_argument(
         "--alias", default="default", help="the model alias kb-service writes answers on (its OPS_KB_QUERY_ALIAS)"
     )
