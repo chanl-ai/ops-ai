@@ -109,7 +109,7 @@ def test_each_per_service_app_gets_its_login_only_when_its_service_has_a_databas
             assert holds == (app.signs_as.lower() in _roles()), app.name
 
 
-def test_a_public_staging_app_stops_when_idle_and_starts_on_a_request() -> None:
+def test_a_public_staging_app_suspends_when_idle_and_starts_on_a_request() -> None:
     apps = _apps()
     public = [a for a in apps.APPS if a.public]
     assert public, "no public app: the check below would pass on nothing"
@@ -117,6 +117,7 @@ def test_a_public_staging_app_stops_when_idle_and_starts_on_a_request() -> None:
         committed = tomllib.loads((APPS.parent / f"{app.name}.toml").read_text())["http_service"]
         # The committed file is what `apps.py write` emits; the rest of it names the app prefix, which differs per host.
         assert committed == tomllib.loads(apps.toml(app))["http_service"], f"{app.name}.toml: run apps.py write"
-        assert committed["auto_stop_machines"] == "stop", app.name
+        # Suspend keeps memory, where the bank stand-in's disputes, inbox and holds live; stop would drop them.
+        assert committed["auto_stop_machines"] == "suspend", app.name
         assert committed["auto_start_machines"] is True, app.name
         assert committed["min_machines_running"] == 0, app.name

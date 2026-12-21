@@ -317,13 +317,14 @@ def toml(app: App) -> str:
         lines += ["", "[[restart]]", '  policy = "never"']
     lines += ["", "[env]"] + [f"  {k} = {_q(v)}" for k, v in env.items()]
     if app.public:
-        # Idle public apps stop and bill nothing; Fly's proxy starts one on the next request (auto_start_machines).
+        # An idle public app suspends: it bills like a stopped one, keeps its memory (the bank stand-in keeps its
+        # disputes and holds there) and Fly's proxy resumes it on the next request (auto_start_machines).
         lines += [
             "",
             "[http_service]",
             f"  internal_port = {app.port}",
             "  force_https = true",
-            '  auto_stop_machines = "stop"',
+            '  auto_stop_machines = "suspend"',
             "  auto_start_machines = true",
             "  min_machines_running = 0",
         ]
