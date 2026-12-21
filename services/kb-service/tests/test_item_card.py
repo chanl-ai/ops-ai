@@ -4,6 +4,7 @@ team's card is in test_team_isolation and test_kb_isolation."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
@@ -20,6 +21,7 @@ from ops_identity.fastapi import DEV_TEAM
 from ops_kb.ai import AiClient, ModelsIngest, models_clients
 from ops_kb.cards import shown_claims, write_card
 from ops_kb.files import KnowledgeFiles
+from ops_kb.store import knowledge as knowledge_store
 from ops_kb.store.knowledge import KnowledgeStore, PieceWrite, kb_items
 from ops_service_kit.http import JsonValue
 from ops_service_kit.narrow import json_object
@@ -438,3 +440,48 @@ async def test_a_late_reading_s_spend_on_a_run_still_running_survives_the_run_s_
         await store.update_run(tenant, run["id"], {"status": "success", "counts": own})
         (ended,) = await store.runs(tenant, run_id=run["id"])
     assert ended.counts.get("modelCalls") == 4 and ended.counts.get("modelCalls.card") == 1, ended.counts
+
+
+async def test_a_late_reading_s_spend_added_while_the_run_writes_its_progress_survives(
+    engine: AsyncEngine, tenant: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The run's progress write reads the late spend held on the row, then writes the counts whole: spend added
+    between that read and the write would be dropped unless the add waits for the write."""
+    files = KnowledgeFiles(tmp_path)
+    async with kb_client(engine, tenant, files=files, readings=LocalReadings(files)) as client:
+        src = await file_source(client)
+    store, opened = KnowledgeStore(engine), {"total": 2, "checked": 0, "rebuilt": 0, "reading": 0, "failed": 0}
+    read, go = asyncio.Event(), asyncio.Event()
+    late_spend = vars(knowledge_store)["_late_spend"]
+
+    async def paused(*args: Any) -> dict[str, int]:
+        found = await late_spend(*args)
+        read.set()
+        await go.wait()
+        return found
+
+    monkeypatch.setattr("ops_kb.store.knowledge._late_spend", paused)
+    with acting_as(DEV_TEAM):
+        run = await store.add_run(
+            {
+                "tenant_id": tenant,
+                "id": "run_late_spend_race",
+                "source_id": src["id"],
+                "trigger": "settings",
+                "started_at": datetime.now(UTC),
+                "duration_sec": 0.0,
+                "status": "running",
+                "counts": opened,
+                "errors": [],
+                "log": [],
+                "started_by": "dev@ops.ai",
+            }
+        )
+        progress = asyncio.create_task(store.update_run(tenant, run["id"], {"counts": {**opened, "checked": 1}}))
+        await asyncio.wait_for(read.wait(), 10)
+        late = asyncio.create_task(store.add_to_run(tenant, src["id"], run["id"], {"modelCalls.card": 1}))
+        await asyncio.sleep(0.3)
+        go.set()
+        await asyncio.wait_for(asyncio.gather(progress, late), 10)
+        (now,) = await store.runs(tenant, run_id=run["id"])
+    assert now.counts.get("modelCalls.card") == 1 and now.counts.get("checked") == 1, now.counts
