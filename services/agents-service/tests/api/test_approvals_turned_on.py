@@ -84,7 +84,7 @@ async def test_a_chat_write_asked_after_approvals_are_turned_on_holds_for_its_ap
     chat: tuple[AsyncClient, Team],
 ) -> None:
     client, team = chat
-    james = person("usr_james", ["team_ops"], role="approver", policies={"requesterMayDecide": True})
+    james = person("usr_james", ["team_ops"], role="approver")
     # No gateway stands behind this chat, so a write that goes out reads "failed"; what matters is that it went out
     # with no approval card drawn.
     _, card, _ = await _ask(client, james)

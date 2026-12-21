@@ -220,8 +220,11 @@ its address tombstoned so a link elsewhere does not bring it back; a person can 
 deletes through `deleted`, with a weekly full listing as a safety net. A removed item leaves search at once; its
 snapshot is released and files-service keeps it 30 days more unless a legal hold keeps it longer.
 
-Health per source: last good sync, days failing, runs failing in a row, needs reconnect, tombstone count; a status
-and reason per item; each run's trigger, counts and model spend. The second failed run in a row writes
+Health per source: last good sync, days failing, runs failing in a row, needs reconnect, tombstone count, and
+degraded while any of its documents failed to index (the base's rule; the state is kept, so a source can be healthy
+and degraded at once); a status and reason per item; each run's trigger, counts and model spend. A reading that ends
+after its sync moves that sync's counts: the item keeps the run that left it reading (`kb_items.reading_run`), so a
+late failure shows Failed 1, Reading 0 on that run and on no other. The second failed run in a row writes
 `knowledge.source.failing`, which reaches agents-service's events so a workflow can notify the source's owner.
 
 ## Source plugin contract

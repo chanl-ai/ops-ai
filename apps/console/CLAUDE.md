@@ -61,6 +61,8 @@ because the route returns it is fixed in the service, never in the hook or compo
 
 ## Known traps
 
+- A commit (or merge) that brings new routes fails the pre-commit typecheck with `does not exist on type 'RawService<operations>'` => the hook reads the built SDK (the dist folder `pnpm --dir sdk/typescript` builds), which `make sdk` does not rebuild; run `pnpm --dir sdk/typescript exec tsc -p tsconfig.json` (or `make up`, which builds it when stale) and commit again
+- A list of tools from several apps logs React's duplicate key warning => a tool's `id` is its name inside its app (two apps can each have `open_case`); key the row on the app and the id, as `src/app/data/tools/page.tsx` does
 - A settings page with no route of its own in `AREAS` (`src/lib/api/index.ts`) falls to the unserved `/settings` entry and shows the sample banner above real data => pass `sample={false}` (or `sample`) on `SettingsPageLayout`; `src/app/settings/live-pages.test.ts` fails otherwise
 - A link built from stored or model-written data => pass it through `safeHref` or `consolePath` (`src/lib/safe-href.ts`); CodeQL does not recognise them as a sanitizer and may still flag the sink, so write no second link check to quiet it and say so on the pull request
 - A chat client call to a `/v1/...` route written as `/threads/...` => the chat client's base is the service root (its `/chat/...` paths carry no prefix), so the call 404s; write the `/v1` in the path as the other area clients do
@@ -68,8 +70,7 @@ because the route returns it is fixed in the service, never in the hook or compo
 - A page for a team's own setting (`team.manage`, `access.manage`) gated with `useCanInTeam` refuses a team admin => use `useCan`, which reads the cell in the acting team; `useCanInTeam` holds only Security-team cells and workspace-wide roles
 - `next dev` exits on an agent-detection security nudge when `AI_AGENT`, `CLAUDECODE` or `CLAUDE_CODE_ENTRYPOINT` are set => unset them for the dev server
 - A record page split into tabs that are routes, with `LeaveGuard` on its form => pass `within` the record's path, or every tab link with unsaved text asks to leave
-- In a worktree, `tsc` or the commit hook misses a field the regenerated SDK has, and the console's node_modules folder is one link to the main checkout => the console reads the main checkout's SDK; remove the node_modules links and run `bash scripts/lane.sh --link <worktree>`, then `sh scripts/ensure-sdk-ts-built.sh`
-- In a linked worktree, the commit hook's `tsc` fails in `components/ui/chart.tsx` on `TooltipContentProps` => the links point at the main checkout's older packages (recharts 2, develop pins 3); run `CI=true pnpm install --frozen-lockfile` in the worktree
+- In a worktree, `tsc` or the commit hook misses a field the regenerated SDK has, or fails in `components/ui/chart.tsx` on `TooltipContentProps` => node_modules links point at the main checkout's SDK and older packages (recharts 2, develop pins 3); run `CI=true pnpm install --frozen-lockfile` in the worktree, or `bash scripts/lane.sh --link <worktree>`, then `sh scripts/ensure-sdk-ts-built.sh`
 - A `RichTextEditor` inside a disabled `<fieldset>` still takes typing, because a fieldset does not lock a contenteditable, and the text is lost on save => pass the editor `readOnly` from the page's own lock (`FieldSourceContext` in the step sheet, `editable` on the agent page)
 - Items in a bounded flex column that are `overflow-hidden` (the viewer's page places) shrink to fit the frame, so a 300-page column renders blank => give each `shrink-0`; and a `h-full` frame whose parent has no height of its own is auto, so cap it (`max-h-[85vh]`) or every page of a long document counts as in view
 

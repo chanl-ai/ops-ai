@@ -1,0 +1,215 @@
+# Six videos of one agent, built and used by a wealth advisor on the Wealth Advisory Desk team (make video-seed):
+# create it, give it the firm's guide, try it, give it tools, publish it, then the whole agent in one take.
+# Video N runs what videos 1..N-1 leave behind unfilmed (their `leaves`: captions, outlines and pauses dropped), then the
+# mark, then its own `film`, so each video opens where the one before it ended. A string written /like this/ is a pattern.
+# Steps: scripts/videos/record.mjs. The agent it builds, rehearsed on the real model before a take: this file's `agent`
+# section, client-meeting-prep.instructions.txt and client-meeting-prep.chat.yaml.
+series: client-meeting-prep
+team: Wealth Advisory Desk
+as: advisor
+betweenSteps: 350
+start: {url: /build/agents, waitTestId: create-agent-button}
+
+agent:
+  name: Client Meeting Prep
+  role: "Prepares advisors for client meetings. Staff only. Reads the calendar first and asks which meeting when there are several. Client facts come only from its tools; firm rules come from the knowledge base."
+  instructionsFile: client-meeting-prep.instructions.txt
+  tools:
+    - list_meetings
+    - get_meeting
+    - search_mail
+    - salesforce_search
+    - salesforce_query
+    - salesforce_account_cases
+    - search_portfolios
+    - get_portfolio
+  knowledge: [Wealth Advisory Guide]
+
+# What clean may delete from the team after a take; the seed's own rows are never in this list.
+creates:
+  - {kind: agent, name: Client Meeting Prep}
+
+blocks:
+  create:
+    - {kind: caption, text: "Create a new agent and give it a name.", keep: true, ms: 1800}
+    - {kind: click, testid: create-agent-button}
+    - {kind: waitTestId, testid: builder-blank, timeout: 60000}
+    - {kind: click, testid: builder-blank}
+    - {kind: type, label: Name, value: "@agent.name"}
+    - {kind: type, label: Role, value: "@agent.role", delay: 18}
+    - {kind: click, testid: blank-create}
+    - {kind: remember, key: agent, pattern: "/build/agents/(ag_[^/?#]+)", timeout: 60000}
+    - {kind: waitTestId, testid: agent-knowledge-tab-trigger, timeout: 60000}
+    - {kind: clearCaption}
+    - {kind: caption, text: "The agent is saved. Nobody else can use it yet.", ms: 2600}
+
+  knowledge:
+    - {kind: caption, text: "Add the firm's advisory guide as knowledge.", keep: true, ms: 1800}
+    - {kind: click, testid: agent-knowledge-tab-trigger}
+    - {kind: click, testid: agent-knowledge-picker, timeout: 60000}
+    - {kind: type, testid: knowledge-picker-search, value: Wealth, delay: 80}
+    - {kind: click, testid: knowledge-picker-row, timeout: 30000}
+    - {kind: click, testid: knowledge-picker-add}
+    - {kind: waitTestId, testid: knowledge-picker, state: hidden}
+    - {kind: waitText, text: Wealth Advisory Guide}
+    - {kind: wait, css: '[data-testid="save-state"][data-state="saved"]', timeout: 30000}
+    - {kind: clearCaption}
+    - {kind: highlight, css: '[data-testid="agent-knowledge-rows"] > li', hasText: Wealth Advisory Guide, ms: 1400}
+    - {kind: caption, text: "The guide is added and saved.", ms: 2200}
+
+  # The panel asks while the agent is still a draft; a reply is done when its "Good answer" button is on the page.
+  ask-in-panel:
+    - {kind: type, label: Message, within: {testid: agent-test-panel}, value: "{{question}}", delay: 35}
+    - {kind: press, key: Enter, label: Message, within: {testid: agent-test-panel}}
+    - {kind: wait, role: button, name: Good answer, within: {testid: agent-test-panel}, nth: "{{nth}}", state: attached, timeout: 120000}
+
+  # Tool calls run in chat, as the signed-in person: the agent's test route cannot sign in to Salesforce.
+  ask-in-chat:
+    - {kind: type, label: Message, value: "{{question}}", delay: 35}
+    - {kind: click, css: 'button[aria-label="Send"]'}
+    - {kind: wait, role: button, name: Good answer, nth: "{{nth}}", state: attached, timeout: 180000}
+
+  try:
+    - {kind: caption, text: "Ask it a question before anyone else can use it.", keep: true, ms: 1800}
+    - {kind: highlight, testid: agent-test-panel, ms: 1200}
+    - use: ask-in-panel
+      args: {question: "When should I rebalance a Balanced portfolio, and where should excess cash go first?", nth: 0}
+    - {kind: clearCaption}
+    - {kind: caption, text: "It answers from the advisory guide.", keep: true, ms: 1800}
+    - {kind: hover, role: button, name: "/^Citation 1:/", within: {testid: agent-test-panel}, ms: 800}
+    - {kind: click, role: button, name: "/^Citation 1:/", within: {testid: agent-test-panel}}
+    - {kind: waitTestId, testid: citation-location, timeout: 15000}
+    - {kind: clearCaption}
+    - {kind: caption, text: "The source shows which document the answer came from.", ms: 3200}
+    - {kind: press, key: Escape}
+
+  # The full instructions go in unfilmed after video 3: typing them takes a minute, and video 3's policy question would
+  # meet "ask which client first, and nothing else" if they were already there.
+  set-instructions:
+    - {kind: click, testid: agent-instructions-tab-trigger}
+    # How to answer starts as the generated "You are ..." line: select that paragraph and paste over it.
+    - {kind: click, text: '/^You are Client Meeting Prep\./', within: {testid: agent-brief}, clickCount: 3}
+    - {kind: paste, value: "@agent.instructions"}
+    - {kind: waitText, text: Never invent a client fact.}
+    - {kind: wait, css: '[data-testid="save-state"][data-state="saved"]', timeout: 30000}
+
+  # A search lists at most five matching tools under each app, so each tool is searched by its own name. A click on a
+  # match ticks it and the ticks stay across searches; nothing is granted until the footer's Add is clicked.
+  pick:
+    - {kind: type, testid: tools-picker-search, value: "{{id}}", delay: 40}
+    - {kind: click, testid: "tools-match-{{id}}", within: {testid: tools-picker-apps}, timeout: 30000}
+
+  add-tools:
+    - {kind: click, testid: agent-tools-tab-trigger}
+    - {kind: click, testid: agent-tools-picker, timeout: 60000}
+    - {use: pick, args: {id: list_meetings}}
+    - {use: pick, args: {id: get_meeting}}
+    - {use: pick, args: {id: search_mail}}
+    - {use: pick, args: {id: salesforce_search}}
+    - {use: pick, args: {id: salesforce_query}}
+    - {use: pick, args: {id: salesforce_account_cases}}
+    - {use: pick, args: {id: search_portfolios}}
+    - {use: pick, args: {id: get_portfolio}}
+    - {kind: click, testid: tools-app-add}
+    - {kind: waitTestId, testid: tools-picker-dialog, state: detached}
+    - {kind: wait, css: '[data-testid="save-state"][data-state="saved"]', timeout: 30000}
+
+  tool:
+    - {kind: caption, text: "Let it read the calendar, mail, Salesforce and the portfolio service.", keep: true, ms: 2400}
+    - add-tools
+    - {kind: clearCaption}
+    - {kind: highlight, css: '#agent-tools', ms: 1600}
+    - {kind: caption, text: "Ask it for a meeting brief.", keep: true, ms: 1400}
+    - use: ask-in-panel
+      args: {question: "Prep me for my meeting tomorrow.", nth: 0}
+    - {kind: clearCaption}
+    - {kind: caption, text: "It checks the calendar and asks which meeting before it looks anything else up.", ms: 3800}
+
+  publish:
+    - {kind: click, testid: request-agent-publish}
+    - {kind: type, label: What changed, value: "Prepares client meeting briefs from the calendar, mail, Salesforce, the portfolio and the guide", delay: 30}
+    - {kind: click, role: button, name: "/^(Request publish|Publish)$/", within: {role: dialog, name: "/^(Request publish of|Publish) v/"}}
+    - {kind: waitTestId, testid: request-agent-publish, state: detached, timeout: 60000}
+
+  # The team reviews a publish that changes instructions: a second publisher approves it off screen, and the page is
+  # reloaded to show the agent live.
+  approve:
+    - {kind: approve, as: publisher, agent: "${agent}"}
+    - {kind: goto, url: "/build/agents/${agent}", waitTestId: agent-tools-tab-trigger, timeout: 60000}
+
+  # Chat lists published agents only; a draft id falls back to the default assistant. The header check makes that
+  # fallback fail the take instead of filming the wrong agent.
+  open-chat:
+    - {kind: goto, url: "/chat?agent=${agent}"}
+    - {kind: wait, label: Message, timeout: 60000}
+    - {kind: waitText, text: Ask Client Meeting Prep anything, timeout: 30000}
+
+  # The advisor asks without naming a meeting; the agent reads the calendar and asks which of tomorrow's two, then reads
+  # the client's email, Salesforce and the portfolio and applies the guide. Ends hovering the guide citation.
+  brief-in-chat:
+    - {kind: caption, text: "An advisor asks it to prepare for a meeting.", keep: true, ms: 1600}
+    - use: ask-in-chat
+      args: {question: "Prep me for my meeting tomorrow.", nth: 0}
+    - {kind: clearCaption}
+    - {kind: caption, text: "It checks the calendar and asks which meeting.", ms: 2600}
+    # Chat may offer to remember a preference after a turn; decline it so it does not sit in the shot.
+    - {kind: click, role: button, name: "No", exact: true, optional: true, timeout: 4000}
+    # The second caption stays up while the second turn runs, so the viewer reads it as the lookups happen.
+    - {kind: caption, text: "It reads the email, Salesforce and the portfolio, then applies the guide.", keep: true, ms: 3200}
+    - use: ask-in-chat
+      args: {question: "The Okafor review.", nth: 1}
+    - {kind: click, role: button, name: "No", exact: true, optional: true, timeout: 3000}
+    - {kind: hover, role: button, name: "/^Citation 1:/", nth: -1, ms: 2400}
+    - {kind: clearCaption}
+
+  whole-agent:
+    - {kind: caption, text: "One agent: instructions, tools and knowledge.", keep: true, ms: 1600}
+    - {kind: click, testid: agent-instructions-tab-trigger}
+    - {kind: waitTestId, testid: agent-brief, timeout: 30000}
+    # The whole brief is taller than the window once the instructions are in; its How to answer section fits.
+    - {kind: highlight, css: '[data-testid="agent-brief"] section[aria-label="How to answer"]', ms: 1600}
+    - {kind: click, testid: agent-tools-tab-trigger}
+    - {kind: wait, css: '#agent-tools [data-testid="agent-tools-rows"]', timeout: 30000}
+    - {kind: highlight, css: '#agent-tools', ms: 1600}
+    - {kind: click, testid: agent-knowledge-tab-trigger}
+    - {kind: waitTestId, testid: agent-knowledge-rows, timeout: 30000}
+    - {kind: highlight, css: '[data-testid="agent-knowledge-rows"] > li', hasText: Wealth Advisory Guide, ms: 1600}
+    - {kind: clearCaption}
+    - open-chat
+    - brief-in-chat
+    - {kind: caption, text: "Its instructions, tools and guide work together.", ms: 4200}
+
+videos:
+  - n: 1
+    name: create
+    film: [create]
+    leaves: [create]
+  - n: 2
+    name: knowledge
+    film: [knowledge]
+    leaves: [knowledge]
+  - n: 3
+    name: try
+    film: [try]
+    leaves: [set-instructions]
+  - n: 4
+    name: tool
+    film: [tool]
+    leaves: [add-tools]
+  - n: 5
+    name: publish
+    film:
+      - {kind: caption, text: "Publish it so advisors can use it.", keep: true, ms: 1800}
+      - publish
+      - {kind: clearCaption}
+      - {kind: caption, text: "A second publisher approves it, then advisors can use it.", keep: true, ms: 2400}
+      - approve
+      - {kind: clearCaption}
+      - {kind: caption, text: "It is live. Advisors can now chat with it.", ms: 2200}
+      - open-chat
+      - brief-in-chat
+      - {kind: caption, text: "Client facts come from the tools. Firm rules come from the guide.", ms: 4200}
+    leaves: [publish, approve]
+  - n: 6
+    name: whole-agent
+    film: [whole-agent]

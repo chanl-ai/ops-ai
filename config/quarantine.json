@@ -314,6 +314,13 @@
       "reason": "nightly red on develop 2026-12-18: step 12, Return on a publish request times out; owner to fix or remove",
       "issue": 805,
       "added": "2026-12-18"
+    },
+    {
+      "id": "uc-567",
+      "owner": "ops-release",
+      "expires": "2026-12-28",
+      "reason": "flaky on CI (issue 807): step 12, a run waiting on a tools-service outage stays queued after tools-service is back; owner to fix or remove",
+      "added": "2026-12-21"
     }
   ]
 }

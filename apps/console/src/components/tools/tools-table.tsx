@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import type { ColumnDef } from '@tanstack/react-table';
 
 import { Badge } from '@/components/ui/badge';
@@ -10,7 +9,6 @@ import { AccessBadge } from '@/components/status-badges';
 import { UsedByCell } from '@/components/tools/used-by';
 import { facetFilterFn } from '@/hooks/use-list-params';
 import type { ToolKind, ToolRow, ToolStatus } from '@/lib/types/tool-directory';
-import { appPageHref } from '@/lib/app-links';
 
 export const TOOL_KIND: Record<ToolKind, string> = { app: 'App tool', custom: 'Custom tool', workflow: 'Workflow', agent: 'Agent' };
 export const TOOL_STATUS: Record<ToolStatus, { label: string; className: string }> = {
@@ -53,11 +51,8 @@ export function toolColumns<T extends ToolTableRow>({ app = false, kind = false,
       meta: { kind: 'status' },
       cell: ({ row }) =>
         row.original.app ? (
-          <StopRowClick align="start">
-            <Link href={appPageHref(row.original.app.id)} className="inline-flex min-h-6 items-center text-sm underline-offset-4 hover:underline">
-              {row.original.app.name}
-            </Link>
-          </StopRowClick>
+          // The app's page is an item of the row's menu: a row keeps one stop for the tool, one for who uses it and one for the menu.
+          <span className="inline-flex min-h-6 items-center text-sm">{row.original.app.name}</span>
         ) : (
           <span className="text-xs text-muted-foreground">Built in</span>
         ),

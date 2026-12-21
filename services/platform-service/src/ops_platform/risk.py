@@ -26,7 +26,7 @@ from ops_service_kit.settings import Settings
 from .store.risk_projects import RiskProjectRecord, RiskProjects
 
 Source = Literal["sample", "stored"]
-Level = Literal["high", "medium", "low"]
+Level = Literal["critical", "high", "medium", "low"]
 ProjectStatus = Literal["scoping", "drafting", "in_review", "evidence_gaps", "mitigation_overdue", "approved"]
 # What a project assesses: one of the team's agents or workflows (kept by id), an outside system, a vendor's feature
 # or a model. None reads as Other.
@@ -51,6 +51,8 @@ class RiskSummary(Out):
 
 
 class LevelMix(Out):
+    # Only an assessment or a level set by hand gives critical; the sample file names none.
+    critical: int = 0
     high: int
     medium: int
     low: int
@@ -311,7 +313,7 @@ class _SampleFile(_Seed):
     drafts: list[_SeedDraft]
 
 
-_RESIDUAL_ORDER: dict[str, int] = {"high": 0, "medium": 1, "low": 2}
+_RESIDUAL_ORDER: dict[str, int] = {"critical": 0, "high": 1, "medium": 2, "low": 3}
 
 
 def _residual_rank(level: str | None) -> int:
@@ -433,7 +435,9 @@ class StoredRiskSource:
                 open_questions=0,
                 questions_older_than_a_week=0,
             ),
-            residual_mix=LevelMix(high=mix["high"], medium=mix["medium"], low=mix["low"], total=len(rows)),
+            residual_mix=LevelMix(
+                critical=mix["critical"], high=mix["high"], medium=mix["medium"], low=mix["low"], total=len(rows)
+            ),
             origin=OriginMix(internal=0, third_party=0, total=0),
             weeks=[],
             business_lines=[

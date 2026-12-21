@@ -33,9 +33,8 @@ from ops_policy.approval import Binding, mint_approval
 from ops_service_kit.errors import Conflict, Forbidden, ServiceUnavailable, Unprocessable
 from ops_service_kit.http import In, Json, Out
 
-from .gateway_calls import ACCESS, Allowed, CallRequest, Decided, GatewayCalls, Outcome, Refused
+from .gateway_calls import Allowed, CallRequest, Decided, GatewayCalls, Outcome, Refused
 from .modules.directory import Sees
-from .modules.policy import asker_refusal
 from .store import CallLog
 
 APPROVE_SCOPE = "tools:approve"
@@ -248,11 +247,12 @@ class ApprovalMint:
         assert isinstance(decided, Allowed)
         confirms = decided.decided is not None and decided.decided.asker_confirms
         if acting is not None and not confirms:
-            may_decide = await self.calls.asker_may_decide(caller.tenant_id, acting)
-            # can()'s own_request refusal, through the team's requesterMayDecide (reviews.decide).
-            if (
-                own := asker_refusal(ACCESS, acting, caller.tenant_id, body.approvers, may_decide=may_decide)
-            ) is not None:
+            # can()'s own_request refusal: the asker decides their own write only while they hold Approvals · decide
+            # in their team, asked of platform-service now.
+            own = await self.calls.own_requests.refusal(
+                caller.tenant_id, acting.team_id, acting.email, body.approvers, what="this write"
+            )
+            if own is not None:
                 raise own
         now = self.clock()
         binding = Binding(

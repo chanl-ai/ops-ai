@@ -372,7 +372,7 @@ async def bank_module(args: argparse.Namespace, builder: dict[str, str]) -> None
     except httpx.HTTPError as e:
         sys.exit(f"bank module: {args.tools} or {args.agents} did not answer ({e!r}); no agent was saved")
     except SystemExit as e:
-        # Whether the asker may approve their own request is the server's requesterMayDecide policy.
+        # Only someone holding Approvals · decide (Admin by default) may approve their own request.
         hint = f"; pass another --bank-decide-as than {args.bank_decide_as}" if "own_request" in str(e.code) else ""
         sys.exit(f"bank module: {e.code}{hint}; no agent was saved")
     print(f"bank module {module['id']}: {len(module['operations'])} operations, version {module['version']}")

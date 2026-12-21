@@ -464,8 +464,12 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-997 | documents-service | Split a loan packet and move a page | api | draft |
 | uc-998 | documents-service | One notice of a packet is read apart from its neighbours | api, sdk, ui | draft |
 | uc-999 | documents-service | A read the model could not finish goes to a person who must fill the required fields | api, sdk, ui | draft |
-| uc-1000 | platform-service | A risk admin creates a project, makes the Policy library and asks both | api | draft |
+| uc-1000 | platform-service | A risk admin creates a project, makes the Policy library and asks both | api, sdk, cli, ui | current |
+| uc-1001 | platform-service | A risk admin assesses a project and sets its level by hand | api, sdk, cli, ui | current |
 | uc-1002 | documents-service | A filled-in form is read without asking the model | api, sdk, ui | draft |
 | uc-1003 | kb-service | The demo knowledge seed wires the advisor to the bank tools on a fresh stack | cli | passing |
 | uc-1004 | documents-service | Correct a split loan packet through the SDK | sdk | draft |
+| uc-1005 | platform-service | A risk admin downloads a project's evidence file | api, sdk, cli, ui | current |
 | uc-1006 | agents-service | A document read lists every field in its order with a mark for how it was read, and shows lists and groups in place | ui | draft |
+| uc-1007 | platform-service | Record what each kind of API key reaches | api | draft |
+| uc-1008 | kb-service | A source whose document failed to read says Degraded with the count | api | draft |

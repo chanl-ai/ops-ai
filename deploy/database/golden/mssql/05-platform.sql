@@ -1,6 +1,6 @@
 -- Ops AI schema for SQL Server, compiled from the store models by deploy/database/mssql.py; do not edit.
 -- For review; apply bundle.sql, not these.
--- platform-service, stamped at 20261215_1200_refresh_grace
+-- platform-service, stamped at 20261220_1300_self_approve_reset
 CREATE TABLE tenants (
 	id VARCHAR(64) NOT NULL, 
 	name VARCHAR(200) NOT NULL, 
@@ -265,6 +265,8 @@ CREATE TABLE audit_entries (
 GO
 CREATE INDEX ix_audit_entries_at ON audit_entries (tenant_id, at);
 GO
+CREATE INDEX ix_audit_entries_target ON audit_entries (tenant_id, target_kind, target_id, at);
+GO
 CREATE INDEX ix_audit_entries_team_id ON audit_entries (team_id);
 GO
 CREATE INDEX ix_audit_entries_tenant_id ON audit_entries (tenant_id);
@@ -399,6 +401,11 @@ CREATE TABLE risk_projects (
 	uses_ai BIT NOT NULL, 
 	status VARCHAR(24) NOT NULL, 
 	residual VARCHAR(8) NULL, 
+	provider VARCHAR(80) NULL, 
+	model VARCHAR(120) NULL, 
+	version VARCHAR(40) NULL, 
+	level_source VARCHAR(16) NULL, 
+	level_reason VARCHAR(500) NULL, 
 	kb_id VARCHAR(64) NOT NULL, 
 	revision INTEGER NOT NULL, 
 	created_by VARCHAR(64) NOT NULL, 
@@ -410,6 +417,10 @@ CREATE TABLE risk_projects (
 	CONSTRAINT uq_risk_projects_kb UNIQUE (tenant_id, kb_id), 
 	CONSTRAINT risk_projects_tenant_id_fkey FOREIGN KEY(tenant_id) REFERENCES tenants (id)
 );
+GO
+CREATE INDEX ix_risk_projects_kind ON risk_projects (tenant_id, team_id, kind);
+GO
+CREATE INDEX ix_risk_projects_provider ON risk_projects (tenant_id, team_id, provider);
 GO
 CREATE INDEX ix_risk_projects_team ON risk_projects (tenant_id, team_id, residual);
 GO
@@ -514,6 +525,24 @@ GO
 CREATE INDEX ix_signin_flows_tenant_id ON signin_flows (tenant_id);
 GO
 CREATE UNIQUE INDEX signin_flows_handoff_hash_key ON signin_flows (handoff_hash) WHERE handoff_hash IS NOT NULL;
+GO
+CREATE TABLE risk_assessments (
+	tenant_id VARCHAR(64) NOT NULL, 
+	id VARCHAR(64) NOT NULL, 
+	team_id VARCHAR(64) NOT NULL, 
+	project_id VARCHAR(64) NOT NULL, 
+	answers NVARCHAR(max) NOT NULL, 
+	points INTEGER NOT NULL, 
+	level VARCHAR(8) NOT NULL, 
+	reviews NVARCHAR(max) NOT NULL, 
+	created_by VARCHAR(64) NOT NULL, 
+	created_at VARCHAR(40) NOT NULL, 
+	CONSTRAINT risk_assessments_pkey PRIMARY KEY (tenant_id, id), 
+	CONSTRAINT fk_risk_assessments_project FOREIGN KEY(tenant_id, project_id) REFERENCES risk_projects (tenant_id, id) ON DELETE CASCADE, 
+	CONSTRAINT risk_assessments_tenant_id_fkey FOREIGN KEY(tenant_id) REFERENCES tenants (id)
+);
+GO
+CREATE INDEX ix_risk_assessments_project ON risk_assessments (tenant_id, project_id, created_at);
 GO
 CREATE TABLE signin_grants (
 	id VARCHAR(64) NOT NULL, 
@@ -703,6 +732,12 @@ CREATE SECURITY POLICY ops_security.signin_flows_tenant
     ADD BLOCK PREDICATE ops_security.platform_tenant_write(tenant_id) ON dbo.signin_flows AFTER UPDATE
     WITH (STATE = ON, SCHEMABINDING = ON);
 GO
+CREATE SECURITY POLICY ops_security.risk_assessments_isolation
+    ADD FILTER PREDICATE ops_security.platform_team_read(tenant_id, team_id) ON dbo.risk_assessments,
+    ADD BLOCK PREDICATE ops_security.platform_team_write(tenant_id, team_id) ON dbo.risk_assessments AFTER INSERT,
+    ADD BLOCK PREDICATE ops_security.platform_team_write(tenant_id, team_id) ON dbo.risk_assessments AFTER UPDATE
+    WITH (STATE = ON, SCHEMABINDING = ON);
+GO
 CREATE SECURITY POLICY ops_security.signin_grants_tenant
     ADD FILTER PREDICATE ops_security.platform_tenant_read(tenant_id) ON dbo.signin_grants,
     ADD BLOCK PREDICATE ops_security.platform_tenant_write(tenant_id) ON dbo.signin_grants AFTER INSERT,
@@ -810,5 +845,5 @@ CREATE TABLE alembic_version_platform (
     CONSTRAINT alembic_version_platform_pkc PRIMARY KEY (version_num)
 );
 GO
-INSERT INTO alembic_version_platform (version_num) VALUES ('20261215_1200_refresh_grace');
+INSERT INTO alembic_version_platform (version_num) VALUES ('20261220_1300_self_approve_reset');
 GO

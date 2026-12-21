@@ -85,7 +85,7 @@ export function KbOverview({
                 leading={<SourceKindIcon kind={l.source.kind} />}
                 title={l.source.name}
                 description={`${plural(l.itemsContributed, 'item')}${l.rules.length ? ` · ${plural(l.rules.length, 'rule')}` : ''} · synced ${relativeTime(l.source.lastSyncAt)}`}
-                trailing={<SourceHealthText health={l.source.health} />}
+                trailing={<SourceHealthText health={l.source.health} failed={l.source.itemsFailed} />}
               />
             ))}
             {kb.attached.length === 0 && <li className="px-4 py-6 text-sm text-muted-foreground">This knowledge base reads no sources. Attach one on the Sources tab.</li>}

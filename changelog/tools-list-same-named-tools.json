@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-20",
+  "title": "Tools with the same name in two apps both show",
+  "description": "The Tools list keeps a separate row for each app's tool when two apps name a tool the same way.",
+  "tag": "fix"
+}

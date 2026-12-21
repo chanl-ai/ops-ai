@@ -265,9 +265,21 @@ export async function inspect(page, url, { settleMs = 800, member = false, narro
   // no finding about the page.
   const devTiming = /Failed to execute 'measure' on 'Performance'.*negative time stamp/;
   const onErr = (e) => devTiming.test(e.message) || errors.push(e.message.slice(0, 160));
+  // React logs its warnings as a format string with %s placeholders; the values (a duplicate key, a component name)
+  // are the later arguments, so they are filled in here or the finding cannot name what to fix.
   const onConsole = (m) => {
-    if (m.type() === 'error') consoleErrors.push(m.text().slice(0, 160));
+    if (m.type() !== 'error') return;
+    const at = consoleErrors.push(m.text().slice(0, 160)) - 1;
+    const [, ...args] = m.args();
+    if (!/%[sdoO]/.test(m.text()) || !args.length) return;
+    pending.push(
+      Promise.all(args.map((a) => a.jsonValue().catch(() => '?'))).then((vals) => {
+        let i = 0;
+        consoleErrors[at] = m.text().replace(/%[sdoO]/g, () => String(vals[i++] ?? '')).slice(0, 240);
+      }),
+    );
   };
+  const pending = [];
   const seen = []; // every response, so a 401 that the console renews and retries is not a finding
   const onResp = (r) => {
     const path = new URL(r.url()).pathname;
@@ -331,6 +343,7 @@ export async function inspect(page, url, { settleMs = 800, member = false, narro
   page.off('console', onConsole);
   page.off('response', onResp);
   page.off('requestfailed', onReqFailed);
+  await Promise.all(pending);
   const renewed = (entry) => {
     const m = /^401 (.+)$/.exec(entry);
     return m && seen.some((s) => s.path === m[1] && s.status < 400);

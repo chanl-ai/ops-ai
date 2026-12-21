@@ -20,6 +20,7 @@ services/agents-service/src/ops_agents/api/engine_reviews.py refusal not_decided
 services/agents-service/src/ops_agents/api/routers/reviews.py refusal forbidden 1 E10  # keep agents: separation of duties on a step's decision
 services/agents-service/src/ops_agents/api/routers/widgets.py conflict seeded_widget 1 E38  # convert agents: the seeded lock goes; a seeded widget is edited through can()
 services/agents-service/src/ops_agents/api/tool_module_reviews.py refusal service_required 1 E08  # delete agents: with the import route
+services/documents-service/src/ops_documents/app.py refusal entered_by_service_only 1 E63  # keep platform: who typed is named only by a service token
 services/documents-service/src/ops_documents/app.py refusal role_required 1 E13  # keep pilot: a typed refusal raised from a can() answer computed earlier
 services/documents-service/src/ops_documents/document_types.py refusal role_required 2 E13  # keep pilot: a typed refusal raised from a can() answer computed earlier
 services/files-service/src/ops_files/tenant_files.py refusal forbidden 1 E13  # keep pilot: a typed refusal raised from a can() answer computed earlier
@@ -33,6 +34,7 @@ services/tools-service/src/ops_tools/approvals.py refusal asker_required 1 E60  
 services/tools-service/src/ops_tools/approvals.py refusal asker_mismatch 1 E60  # keep tools: the person named must be the recorded asker
 services/tools-service/src/ops_tools/modules/service.py refusal plugin_module 1 E45  # keep tools: a plugin's module is changed by its plugin
 services/platform-service/src/ops_platform/teams.py refusal domain_not_allowed 1 E18  # keep platform: the workspace's allowed email domains, a setting
+services/platform-service/src/ops_platform/policies.py conflict policy_retired 1 E62  # keep platform: an older console saving the retired switch is told where it went
 services/platform-service/src/ops_platform/policies.py conflict approval_floor 1 E55  # keep platform: a team's approval rule stays at or above the Security team's floor
 services/platform-service/src/ops_platform/roles.py conflict privileged_for_group 1 E56  # keep platform: a privileged role goes to people only, never to a group
 services/platform-service/src/ops_platform/workspace_lifecycle.py conflict last_admin 1 E43  # keep platform: a team keeps one active admin
@@ -73,7 +75,7 @@ packages/ops_access/src/ops_access/policies.py policy-default mcpConnectionHours
 packages/ops_access/src/ops_access/policies.py policy-default pageImages={} 1 E03  # keep platform: holds something back by decision, read through policy()
 packages/ops_access/src/ops_access/policies.py policy-default publishReview={} 1 E01  # keep platform: holds something back by decision, read through policy()
 packages/ops_access/src/ops_access/policies.py policy-default readingTier={} 1 open  # keep platform: an open default, read through policy(); no team default, so reads follow pageImages
-packages/ops_access/src/ops_access/policies.py policy-default requesterMayDecide=true 1 open  # keep platform: an open default, read through policy()
+packages/ops_access/src/ops_access/policies.py policy-default requesterMayDecide=false 1 E62  # keep platform: retired, declared off for an older service
 packages/ops_access/src/ops_access/policies.py policy-default reviewSlaHours=8 1 open  # keep platform: an open default, read through policy()
 packages/ops_access/src/ops_access/policies.py policy-default securityStepsAlways=false 1 open  # keep platform: an open default (a lone first user meets no security step), read live by tools-service
 packages/ops_access/src/ops_access/policies.py policy-default securityTeamAddsSecrets=false 1 open  # keep platform: an open default, read through policy()
@@ -222,6 +224,7 @@ packages/ops_access/src/ops_access/policies.py policy-default confirmNeedsRequir
 * conflict turn_unfinished 0 state
 * conflict update_changed 0 state
 * conflict update_stale 0 state
+* conflict watch_in_use 0 state
 * conflict widget_paused 0 state
 * conflict widget_retired 0 state
 * conflict widget_taken 0 state

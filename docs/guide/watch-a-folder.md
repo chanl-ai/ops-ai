@@ -60,6 +60,39 @@ folder is long. The next check carries on from there.
 Stopping is in the folder's row menu. Files never deletes a brought-in file because you stopped watching; delete a file
 from **All files** if you want it gone.
 
+## Open a check's batch
+
+A workflow starts from a watched folder when its first step is **Files changed**. Set **Watched folder** to the
+folder's id (it starts with `wat_`; a picker is planned). Within a few seconds of each check, every new or changed
+file becomes one row of a batch and starts one run. The run's input is the file's id, version, name and path. A file
+removed at the source, or one too large to bring in, is listed on the batch and starts nothing. A rename starts
+nothing, as the file's content is the same version.
+
+**Group by** splits a check's files into one batch per group, named by it: `{batch}/*` makes one batch per subfolder,
+`{year}/{client}/*` one per year and client. A later check that finds more files of a group adds them to that group's
+batch. **Ready when** says when a group's batch starts: at each check (the default), when a marker file such as
+`_READY` is in the group (`{"kind": "marker", "pattern": "_READY"}`; the marker starts no run), or after no change
+for a number of minutes (`{"kind": "quiet", "minutes": 30}`). A group that is not ready yet is listed under
+**Waiting** on the Batches tab with how many files it holds. A Group by formula, and Ready when by a manifest's count
+or a formula, are not built yet.
+
+Open the workflow and choose **Batches**, between Canvas and Versions. Each line is one batch, newest first: a
+spreadsheet's rows, or the new and changed files of one check. It counts the files read, waiting for a person, failed
+and removed. Open a line to see its files, failed first. A failed file shows its reason under its name; a file removed
+at the source shows "Removed at the source".
+
+**Download as CSV** gives one line per file: file, path, version, previous version, status and reason, then one
+column per field the runs returned, in the order first seen. A list stays one cell, as JSON. A value starting with
+`=`, `+`, `-` or `@` is written as text, so a spreadsheet does not run it as a formula.
+
+**Retry failed files** starts again each file whose run failed. A file that never ran (too large, removed) has no run
+to start again; the reply says how many were left. Retry shows only to people who may edit workflows: Admin and
+Builder by default. A retry starts runs and their writes, so a Reviewer, who decides on runs but does not start them,
+does not see it ([Teams and access](teams-and-access.md)).
+
+**Use from a script** shows the batch's address and `opsai batches get <batch> --json`. `opsai batches retry <batch>`
+and `opsai batches csv <batch> --out results.csv` do the rest.
+
 ## Permissions
 
 | Who | Can |

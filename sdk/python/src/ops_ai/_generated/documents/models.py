@@ -473,6 +473,12 @@ class TierPage(TypedDict, closed=True):
     reader: Literal["model", "text", "ocr"]
 
 
+class TypedValue(TypedDict, closed=True):
+    field: str
+    record: NotRequired[int | None]
+    value: Any
+
+
 class UpdateExpect(TypedDict, closed=True):
     digest: NotRequired[str | None]
     recordDigest: NotRequired[str | None]
@@ -487,6 +493,12 @@ class UpdateInput(TypedDict, closed=True):
 
 class BackgroundHealthOut(TypedDict, closed=True):
     processes: list[BackgroundProcessOut]
+
+
+class CorrectionsIn(TypedDict, closed=True):
+    checked: NotRequired[bool]
+    corrections: list[TypedValue]
+    enteredBy: NotRequired[str | None]
 
 
 class DocumentTypeExample(TypedDict, closed=True):
@@ -807,6 +819,7 @@ class FileReading(TypedDict, closed=True):
     error: NotRequired[ReadingError | None]
     facts: NotRequired[FileFacts | None]
     fileId: str
+    markdownWithheld: NotRequired[str | None]
     pages: NotRequired[list[ReadingPage] | None]
     pagesDone: int
     pagesTotal: int | None

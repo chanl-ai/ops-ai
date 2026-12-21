@@ -21,8 +21,10 @@ from .conftest import alembic_config
 
 BEFORE = "20261122_2022_list_sort_indexes"
 # The tables the chain from BEFORE to head writes: this migration, the next (members) and the watches and install cells;
-# and teams, which risk_projects' foreign key references (REFERENCES is the owner's).
+# and teams, which risk_projects' foreign key references (REFERENCES is the owner's); and policies, whose row policy
+# the self-approve reset sets aside while it rewrites every tenant's value.
 OWNED = (
+    "policies",
     "teams",
     "signin_identities",
     "sessions",

@@ -1296,10 +1296,9 @@ async def _check_decider(
     rt: Runtime, approver: Principal, run: Json, calls: list[Json], paused: ReviewPayload | None = None
 ) -> None:
     """Who may decide a run's review: a reviewer or admin of the run's team, whatever the writes it decides (`calls`)
-    are, and not who started the run or whom the step names in requestedBy while requesterMayDecide is off. A step that
-    names its reviewerRole is decided only by who holds that role in the run's team, by `can(role=)`.
-    Anyone the step names in notDecidedBy is refused whatever the policy, such as whoever saved the version it
-    approves."""
+    are, and not who started the run or whom the step names in requestedBy unless they hold Approvals decide in the
+    run's team. Anyone the step names in notDecidedBy is refused whatever their roles, such as whoever saved the
+    version it approves."""
     del calls
     # `paused`: the step a decision was recorded on, once the run no longer waits on it.
     if paused is None:
@@ -1415,7 +1414,8 @@ async def decide(
     amount: float | None = None,
 ) -> EngineReview:
     """Records the decision as the run's resume work row; a repeat of the same decision returns the review, a
-    different one is refused. The person who started the run decides its review only while requesterMayDecide is on.
+    different one is refused. The person who started the run decides its review only while they hold Approvals decide
+    in the run's team.
 
     A decision that approves a write (an option's call, or Approve on a step that `approves` a tool node) follows the
     v1 levy rule (hitl_facade.decide): the reviewer's inputs are validated against the option's declaration, the

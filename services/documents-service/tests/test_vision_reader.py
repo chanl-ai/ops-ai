@@ -63,7 +63,7 @@ class Models:
         self, system: str, user: str, schema: dict[str, Any], *, run: str, step: str, tenant: str, usage: Any = None,
         images: Any = (),
     ) -> Any:  # fmt: skip
-        self.calls.append({"step": step, "user": user, "images": list(images)})
+        self.calls.append({"step": step, "system": system, "user": user, "images": list(images)})
         if step == "read:markdown":
             page = images[0].page
             if page in self.fail_once:

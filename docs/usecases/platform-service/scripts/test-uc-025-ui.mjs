@@ -74,9 +74,25 @@ await withUiStack(
         check('2 Access changes counts and lists member entries only', n >= 2 && body.data.viewCounts.access === n && [...actions].every((a) => a === 'member' || a === 'key'), { label, actions: [...actions] });
       });
 
-      // 3. James, a builder, reads the log as Priya does: a builder holds audit.view, so the service answers 200 and
+      // 3. Export downloads the file platform-service writes for the view on screen: one request, one CSV.
+      await step('3 Export downloads the audit log as a CSV file', async () => {
+        const asked = priya.waitForRequest((r) => r.url().startsWith(`${platform}/v1/audit/export?`), { timeout: 60_000 });
+        const saved = priya.waitForEvent('download', { timeout: 60_000 });
+        await priya.getByRole('button', { name: /^Export/ }).click();
+        const url = new URL((await asked).url());
+        const file = await saved;
+        const path = await file.path();
+        const text = path ? (await import('node:fs')).readFileSync(path, 'utf8') : '';
+        check(
+          '3 Export downloads the audit log as a CSV file',
+          url.searchParams.get('format') === 'csv' && url.searchParams.get('view') === 'access' && /^audit-log-\d{4}-\d{2}-\d{2}\.csv$/.test(file.suggestedFilename()) && text.startsWith('at,actorName,actorEmail') && text.includes(NEWCOMER),
+          { asked: url.search, name: file.suggestedFilename(), head: text.slice(0, 200) },
+        );
+      });
+
+      // 4. James, a builder, reads the log as Priya does: a builder holds audit.view, so the service answers 200 and
       // the page lists the entries and offers Export.
-      await step('3 a builder reads the audit log', async () => {
+      await step('4 a builder reads the audit log', async () => {
         const james = await signIn(browser, consoleUrl, 'j.richardson@harborpine.example', errors);
         const read = james.waitForResponse((r) => r.url().startsWith(`${platform}/v1/audit?`), { timeout: 60_000 });
         await james.goto(`${consoleUrl}/logs/audit`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
@@ -84,11 +100,11 @@ await withUiStack(
         await james.getByRole('row', { name: new RegExp(`Invited ${literal(NEWCOMER)} as viewer`) }).waitFor({ timeout: 60_000 });
         const told = await james.getByTestId('audit-admin-only').count();
         const exportOffered = await james.getByRole('button', { name: /^Export/ }).count();
-        check('3 a builder reads the audit log', res.status() === 200 && told === 0 && exportOffered === 1, { status: res.status(), told, exportOffered });
+        check('4 a builder reads the audit log', res.status() === 200 && told === 0 && exportOffered === 1, { status: res.status(), told, exportOffered });
       });
 
-      // 4. Maya, an approver, does not hold audit.view: she is told the log is for admins, and platform-service refuses her.
-      await step('4 an approver is told only an admin reads the log', async () => {
+      // 5. Maya, an approver, does not hold audit.view: she is told the log is for admins, and platform-service refuses her.
+      await step('5 an approver is told only an admin reads the log', async () => {
         const maya = await signIn(browser, consoleUrl, 'm.okafor@harborpine.example', errors);
         await maya.goto(`${consoleUrl}/logs/audit`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
         const said = await maya.getByTestId('audit-admin-only').waitFor({ timeout: 60_000 }).then(() => true, () => false);
@@ -96,7 +112,7 @@ await withUiStack(
         const r = await fetch(`${platform}/v1/audit`, { headers: { Authorization: `Bearer ${t}`, 'X-Team-Id': 'team_ops' } });
         // An export of the log is offered to the people who may read it, not to a person told they may not.
         const exportOffered = await maya.getByRole('button', { name: /^Export/ }).count();
-        check('4 an approver is told only an admin reads the log', said && r.status === 403 && exportOffered === 0, { said, status: r.status, exportOffered });
+        check('5 an approver is told only an admin reads the log', said && r.status === 403 && exportOffered === 0, { said, status: r.status, exportOffered });
       });
 
       check('no page errors', errors.length === 0, errors);

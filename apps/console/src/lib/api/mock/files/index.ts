@@ -113,8 +113,6 @@ export interface FilesDeps {
   modelEntry: (entryId: string) => { name: string; owner: string; version: number } | undefined;
   /** Publish request or validation review, with the team that owns its workflow. */
   review: (reviewId: string) => { id: string; kind: string; workflowName: string; toVersion?: number; owner: string } | undefined;
-  /** Rows the audit export would write. */
-  auditCount: () => number;
 }
 
 /** What other mocks use to attach files to their records. */
@@ -611,17 +609,6 @@ export function createFilesMock(deps: FilesDeps): { api: FilesApi; links: FileLi
           { field: 'Retention', after: classOf(f.retentionClass)?.name },
           { field: 'Lock', after: lock.backend === 's3' ? 'S3 Object Lock, compliance mode' : 'Azure immutability policy, locked' },
         ]);
-        return row(f);
-      }),
-
-    exportAudit: () =>
-      respond(() => {
-        const n = deps.auditCount();
-        if (!n) throw new ApiError('No audit entries in this view to export.', 400);
-        const at = new Date().toISOString();
-        const f = makeFile({ name: `audit-log-${ymd(at)}.csv`, size: n * 180, purpose: 'export', team: teamOwner() ?? 'Platform', by: me, digest: fakeDigest(`audit:${at}`), scanned: 'clean', content: `at,actor,action,target,summary\n${at},${me},exported,audit,Exported ${n} entries` });
-        files.unshift(f);
-        auditLog(f, 'created', `Exported ${n} audit entries`);
         return row(f);
       }),
 

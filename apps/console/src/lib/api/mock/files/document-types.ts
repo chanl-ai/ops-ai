@@ -30,6 +30,7 @@ const FIELD_TYPES: DocumentFieldType[] = [
   "text",
   "number",
   "money",
+  "rate",
   "date",
   "boolean",
   "enum",
@@ -128,11 +129,11 @@ const fold = (v: unknown) =>
     .replace(/[‘’“”]/g, "'")
     .replace(/\s+/g, " ")
     .trim();
-/** Numbers and money compare by value, so "12,850.00" read for an expected 12850 is a match; text compares folded. */
+/** Numbers, money and rates compare by value, so "12,850.00" read for an expected 12850 is a match; text compares folded. */
 const matches = (f: DocumentField, expected: unknown, got: unknown) =>
   got == null
     ? expected == null
-    : f.type === "number" || f.type === "money"
+    : f.type === "number" || f.type === "money" || f.type === "rate"
       ? num(expected) === num(got)
       : fold(expected) === fold(got);
 

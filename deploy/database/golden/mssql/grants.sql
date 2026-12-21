@@ -96,6 +96,7 @@ GRANT SELECT, INSERT, UPDATE ON dbo.template_copies TO ops_agents_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.tool_catalog TO ops_agents_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.tool_catalog_operations TO ops_agents_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.tool_team_state TO ops_agents_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.batch_waiting_files TO ops_agents_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.registry_widgets TO ops_agents_runtime;
 REVOKE DELETE ON dbo.timers FROM ops_agents_runtime;
 GRANT SELECT, INSERT, UPDATE ON dbo.timers TO ops_agents_runtime;
@@ -258,13 +259,14 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.signin_break_glass TO ops_platform_r
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.password_credentials TO ops_platform_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.password_resets TO ops_platform_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.signin_lockouts TO ops_platform_runtime;
-REVOKE DELETE ON dbo.risk_projects FROM ops_platform_runtime;
-GRANT SELECT, INSERT, UPDATE ON dbo.risk_projects TO ops_platform_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.risk_projects TO ops_platform_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.signin_domains TO ops_platform_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.signin_certificates TO ops_platform_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.signin_group_rules TO ops_platform_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.signin_identities TO ops_platform_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.signin_flows TO ops_platform_runtime;
+REVOKE UPDATE, DELETE ON dbo.risk_assessments FROM ops_platform_runtime;
+GRANT SELECT, INSERT ON dbo.risk_assessments TO ops_platform_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.signin_grants TO ops_platform_runtime;
 GRANT SELECT ON dbo.alembic_version_platform TO ops_platform_runtime;
 GO

@@ -264,6 +264,12 @@ class DocumentsPort(Protocol):
         """Removes what documents-service read from a deleted file, as the run's team: {extractions, samples}."""
         ...
 
+    async def correct(self, run_id: str, extraction_id: str, corrections: list[Json], *, entered_by: str) -> Json:
+        """Saves what a person typed over a read ([{field, record?, value}]) on its extraction, as the run's team,
+        shown as corrections by `entered_by`, with the whole read checked. A refusal a second try cannot change is
+        raised as DocumentsRefusedError; documents-service down is raised as it is, so the wrapper retries."""
+        ...
+
 
 class DocumentTypesPort(Protocol):
     async def fields(self, run_id: str, type_id: str, version: int | None) -> list[Json]:

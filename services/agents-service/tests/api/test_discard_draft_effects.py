@@ -26,9 +26,7 @@ CASE = {"name": "greets", "input": "Hello", "checks": [{"type": "reply_contains"
 @asynccontextmanager
 async def _reviewed_app(tmp_path: Path) -> AsyncGenerator[AsyncClient]:
     """Every publish waits for a second person, so a request stays open until Kim decides it."""
-    async with _app(
-        str(tmp_path / "db.sqlite"), registry_auto_approve=False, dev_policies={"requesterMayDecide": False}
-    ) as c:
+    async with _app(str(tmp_path / "db.sqlite"), registry_auto_approve=False) as c:
         # Without this a change after the first publish is approved on the spot and no request is left to decide.
         _runtime(c).policies = _EveryChangeWaits()
         yield c

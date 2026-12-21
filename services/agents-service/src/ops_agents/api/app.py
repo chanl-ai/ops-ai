@@ -421,7 +421,9 @@ async def open_runtime(
                 replies,
                 settings.model_alias,
                 files=ReadingText(
-                    DocumentsClient.from_settings(settings, service="agents", scopes=["documents:run"]),
+                    DocumentsClient.from_settings(
+                        settings, service="agents", scopes=["documents:view", "documents:run"]
+                    ),
                     ocr=settings.attachments_ocr,
                 )
                 if settings.documents_url
@@ -621,6 +623,7 @@ def create_app(
     mount(tool_uses_routes.router, "agents")
     mount(team_assistant_routes.router, "agents")
     mount(tool_uses_routes.document_type_router, "workflows")
+    mount(tool_uses_routes.watch_uses_router, "workflows")
     mount(tool_uses_routes.account_router, "workflows")
     mount(tool_uses_routes.model_alias_router, "agents")
     mount(tool_uses_routes.review_approvals_router, "agents")

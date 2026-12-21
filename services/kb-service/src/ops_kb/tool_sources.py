@@ -316,6 +316,8 @@ async def sync_tool_source(
     cfg = SOURCE_CONFIG(s.config or {})
     tenant, team, source_id = who.tenant_id, str(s.team_id), str(s.id)
     act = f"kb-sync:{source_id}"
+    # Named now, so an item this run leaves reading keeps it and its late outcome is counted on this run.
+    run_id = new_id("run")
     place = _place(cfg)
     known = {i.path: i for i in await service.store.items(tenant, source_ids=[source_id])}
     state = _KnowledgeState(service, tenant, source_id, cfg, known)
@@ -349,10 +351,32 @@ async def sync_tool_source(
 
         async def listed(r: Json, item: Json) -> None:
             # An item the listing already read (a crawl following links) is not fetched again.
-            await _put(service, who, s, known, item, marker=str(r["marker"]), parent=None, counts=counts, errors=errors)
+            await _put(
+                service,
+                who,
+                s,
+                known,
+                item,
+                marker=str(r["marker"]),
+                parent=None,
+                counts=counts,
+                errors=errors,
+                run_id=run_id,
+            )
 
         async def fetched(r: Json, item: Json) -> None:
-            await _put(service, who, s, known, item, marker=str(r["marker"]), parent=None, counts=counts, errors=errors)
+            await _put(
+                service,
+                who,
+                s,
+                known,
+                item,
+                marker=str(r["marker"]),
+                parent=None,
+                counts=counts,
+                errors=errors,
+                run_id=run_id,
+            )
             children = item.get("children")
             for child in (an_object(c, "child item") for c in (a_list(children, "children") if children else [])):
                 kid_id = str(child["id"])
@@ -375,6 +399,7 @@ async def sync_tool_source(
                         parent=str(item["id"]),
                         counts=counts,
                         errors=errors,
+                        run_id=run_id,
                     )
                 else:
                     counts["failed"] += 1
@@ -440,7 +465,7 @@ async def sync_tool_source(
     spent_on(counts, log)
     run: RunWrite = {
         "tenant_id": tenant,
-        "id": new_id("run"),
+        "id": run_id,
         "source_id": source_id,
         "trigger": trigger,
         "started_at": started,
@@ -451,8 +476,7 @@ async def sync_tool_source(
         "log": log,
         "started_by": who.email,
     }
-    await service.store.add_run(run)
-    return run
+    return await service.store.add_run(run)
 
 
 async def _put(
@@ -466,6 +490,7 @@ async def _put(
     parent: str | None,
     counts: dict[str, int],
     errors: list[RunError],
+    run_id: str,
 ) -> None:
     """One fetched item, kept as a knowledge snapshot in files-service before it is read, so a rebuild never fetches
     it again and a citation opens the copy used. Unchanged when files-service's digest of its bytes is the stored one
@@ -507,7 +532,9 @@ async def _put(
         extra["parent_id"] = parent_row.id if parent_row else None
     found = Stored(stored.file_id, name, stored.mime, stored.size, stored.digest, stored.deduplicated)
     origin = Origin(item_id, str(item.get("title") or item_id), extra, allowed=access_list(item) or None)
-    done = await service._read_file(who, s, ex, name=name, found=found, rebuild=False, origin=origin)  # pyright: ignore[reportPrivateUsage]
+    done = await service._read_file(  # pyright: ignore[reportPrivateUsage]
+        who, s, ex, name=name, found=found, rebuild=False, origin=origin, run=run_id
+    )
     # The row as written, so a later look at this item in the run (its attachments, gone or removed) reads it.
     known[item_id] = (await service.store.items(tenant, item_id=done.id))[0]
     if ex is not None and ex.file_id and ex.file_id != stored.file_id:

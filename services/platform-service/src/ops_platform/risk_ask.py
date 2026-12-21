@@ -13,18 +13,27 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 from pydantic import Field
 
 from ops_identity.client import ServiceCallError, ServiceUnreachable
-from ops_service_kit.errors import Conflict, NotFound, ServiceUnavailable
+from ops_service_kit.errors import Conflict, NotFound, ServiceUnavailable, TooManyRequests
 from ops_service_kit.http import In, Out
 
 from .as_person import KbAnswer, KbCitation, Person, PersonCalls
 from .risk_corpus import NO_VIEW, TeamCorpus
 from .store.members import Actor
 from .store.risk_projects import RiskProjects
+
+HOUR = timedelta(hours=1)
+
+
+def iso(t: datetime) -> str:
+    """The audit log's time format (ops_service_kit.ids.now_iso), so stored times compare as strings in time order."""
+    return t.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
 
 CitationRole = Literal["project", "corpus"]
 LABELS: dict[CitationRole, str] = {"project": "Project documents", "corpus": "Policy library"}
@@ -111,6 +120,31 @@ def _out(answer: KbAnswer, corpus: str | None, notice: str | None) -> RiskAnswer
 class Asking:
     projects: RiskProjects
     corpus: TeamCorpus
+    asks_per_hour: int
+
+    async def _counted(self, actor: Actor, target: tuple[str, str]) -> None:
+        """Writes the Ask's audit entry, or refuses with 429 `ask_limit` once the person has asked `asks_per_hour`
+        questions in the last hour; either way before Knowledge is asked. The entry names the base asked, never the
+        question, which may hold a customer's details."""
+        now = datetime.now(UTC)
+        oldest = await self.projects.note_ask(
+            actor.tenant_id,
+            actor.team_id,
+            actor=actor.user_id,
+            target=target,
+            since=iso(now - HOUR),
+            most=self.asks_per_hour,
+            request_id=actor.request_id,
+        )
+        if oldest is None:
+            return
+        wait = max(1, int((datetime.fromisoformat(oldest) + HOUR - now).total_seconds()) + 1)
+        raise TooManyRequests(
+            f"You have asked {self.asks_per_hour} questions in the last hour, the most one person may ask. "
+            f"Try again in {-(-wait // 60)} minutes.",
+            code="ask_limit",
+            retry_after_s=wait,
+        )
 
     async def project(
         self, actor: Actor, person: Person, calls_of: Callable[[], PersonCalls], project_id: str, question: str
@@ -120,6 +154,7 @@ class Asking:
         found = await self.projects.one(actor.tenant_id, actor.team_id, project_id)
         if found is None:
             raise NotFound("No risk project with that id in this team.")
+        await self._counted(actor, ("risk_project", project_id))
         corpus = await self.corpus.held(actor)
         try:
             answer = await self._ask(person, calls_of(), [found.kb_id, *([corpus] if corpus else [])], question)
@@ -144,6 +179,7 @@ class Asking:
                 "No Policy library yet. Add your policies first: a team admin sets it up in Settings, AI Risk.",
                 code="corpus_not_set",
             )
+        await self._counted(actor, ("risk_library", actor.team_id))
         try:
             answer = await self._ask(person, calls_of(), [corpus], question)
         except ServiceCallError as e:

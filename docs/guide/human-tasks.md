@@ -58,7 +58,17 @@ Each decision is tied to exactly what the reviewer saw, and it counts only once.
 - **Actions**: Approve, Reject
   - Approve runs the write once, even if it is decided twice. Reject makes no change. Both keep who decided, when and why.
 
-Here is when a task is opened, and who can open one:
+- Writes run at once until a team turns approvals on. Reads never wait.
+- The approval is bound to the exact input the reviewer saw. If one character changes after approval, the approval no
+  longer counts and the write is refused. An approval is good for 15 minutes.
+- The person who asked does not decide their own request, unless they are an Admin or hold a role with **Approve own
+  requests** ticked.
+- A decision is recorded with who made it, when and why, then the paused run resumes from where it stopped. Deciding the
+  same task twice resumes it once.
+- A waiting run uses no worker. It can wait a minute or a week.
+- A deadline that passes marks the task overdue or sends the run down its timeout path. A timeout never approves.
+- A workflow asks a person with a **Human review** step, or an **Ask** step for a free-text answer. Another system can open
+  a task through the API and read the decision back.
 
 - **Reads never wait.** An agent that only reads data is never paused. Until a team turns approvals on, writes run at
   once as well.
@@ -86,9 +96,9 @@ can take. Ops AI comes with five types. A builder can copy one to make a more sp
 | Per app | Settings › Govern › Policies › Approvals | A different answer for the apps you pick | The team setting |
 | Per tool | The tool's page, **Access and approval** | A different answer for one tool; the most specific level wins | The app's setting |
 | Who answers | Each level above | Don't ask, ask the person in the chat, or ask a reviewer with a role you choose | Don't ask |
-| Two-person rule | Settings › Govern › Policies › Approvals › Advanced | When on, someone other than the person who asked must decide. Team admins can still decide their own requests | Off, so the person who asked may decide |
-| Test runs on live accounts ask first | Settings › Govern › Policies › Approvals | A test run that has no sandbox account asks before each write | On |
-| Step-up | Governance › Policies, or a tool's approval policy | The approver signs in again (within five minutes) before the decision counts | Off |
+| Who may approve their own requests | Govern › Access › Roles, the **Approve own requests** row | The holders of a ticked role may decide a request they asked for | Admin only |
+| Test runs on live accounts ask first | Settings › Approvals | A test run that has no sandbox account asks before each write | On |
+| Step-up | Govern › Policies, or a tool's approval policy | The approver signs in again (within five minutes) before the decision counts | Off |
 | Two approvers | A tool's approval policy | Two different people must approve; the same person twice is refused. Use it for anything that moves money | Off |
 | Task assist | Governance › Policies | A model summarises the task and suggests an action, marked as AI | Off |
 
