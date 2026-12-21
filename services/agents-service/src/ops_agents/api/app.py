@@ -421,7 +421,9 @@ async def open_runtime(
                 replies,
                 settings.model_alias,
                 files=ReadingText(
-                    DocumentsClient.from_settings(settings, service="agents", scopes=["documents:run"]),
+                    DocumentsClient.from_settings(
+                        settings, service="agents", scopes=["documents:view", "documents:run"]
+                    ),
                     ocr=settings.attachments_ocr,
                 )
                 if settings.documents_url

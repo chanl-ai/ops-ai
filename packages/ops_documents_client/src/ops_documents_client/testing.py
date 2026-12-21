@@ -6,9 +6,11 @@ is 409)."""
 
 from __future__ import annotations
 
+import base64
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import TypedDict
+from typing import TypedDict, cast
 
 import httpx
 
@@ -156,6 +158,9 @@ class FakeDocumentsService:
                 return httpx.Response(202, json={"data": {"id": held["id"], "status": "running"}})
             return httpx.Response(200, json={"data": self._answer(held["id"], body["fileId"])})
         if request.method == "POST" and path.startswith("/v1/documents/extractions/") and path.endswith("/corrections"):
+            # documents-service opens this route only to a token holding documents:edit (service_scope("edit")).
+            if "documents:edit" not in _token_scopes(request):
+                return _error(403, "scope_required", "This service token does not hold the documents:edit scope.")
             extraction_id = path.split("/")[-2]
             self.corrections.setdefault(extraction_id, []).append(json.loads(request.content))
             return httpx.Response(200, json={"data": {"id": extraction_id, "status": "done"}})
@@ -181,6 +186,21 @@ class FakeDocumentsService:
             return httpx.Response(200, json={"data": self._split(found[0])})
         return _error(404, "no_route", f"{request.method} {path} is not faked")
 
-    def client(self, *, service: str = "agents") -> DocumentsClient:
+    def client(self, *, service: str = "agents", scopes: Sequence[str] = ("documents:run",)) -> DocumentsClient:
+        """A client signing its calls as `service` holding `scopes`; give the caller's real scopes to see a route
+        refuse what the caller lacks."""
         http = httpx.AsyncClient(transport=httpx.MockTransport(self.handle), base_url="http://documents")
-        return DocumentsClient(ServiceClient(http, dev_service_signer(), service, "documents", ["documents:run"]))
+        return DocumentsClient(ServiceClient(http, dev_service_signer(), service, "documents", list(scopes)))
+
+
+def _token_scopes(request: httpx.Request) -> list[str]:
+    """The scopes the request's service token carries, read from its claims (the fake trusts its own signer)."""
+    token = request.headers.get("Authorization", "").partition(" ")[2]
+    parts = token.split(".")
+    if len(parts) < 2:
+        return []
+    claims: dict[str, object] = json.loads(base64.urlsafe_b64decode(parts[1] + "=" * (-len(parts[1]) % 4)))
+    found: object = claims.get("scopes") or claims.get("scope") or []
+    if isinstance(found, str):
+        return found.split()
+    return [str(s) for s in cast(list[object], found)] if isinstance(found, list) else []

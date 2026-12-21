@@ -19,6 +19,7 @@ from ops_agents import task_types as tt
 from ops_agents.api import engine_reviews
 from ops_agents.api.engine_documents import DocumentsExtractions
 from ops_agents.api.task_type_seeds import seeded_store
+from ops_agents.api.worker import DOCUMENTS_SCOPES
 from ops_agents.store.engine import EngineTransactions
 from ops_agents.store.tenancy import tenant_scope
 from ops_documents_client.testing import FakeDocumentsService
@@ -225,7 +226,9 @@ async def test_values_typed_on_approve_reach_the_read_as_corrections_by_the_deci
     tenant, run_id, rt, w = await paused(engine, saved_review())
     rt.policies = Policies(None)
     documents = FakeDocumentsService()
-    w.host.ports.documents = DocumentsExtractions(documents.client(), EngineTransactions(engine))
+    # The worker's own scopes: the corrections route refuses a token without documents:edit.
+    client = documents.client(scopes=DOCUMENTS_SCOPES)
+    w.host.ports.documents = DocumentsExtractions(client, EngineTransactions(engine))
     typed: Any = [{"values": {"invoice": "NWF-88213", "total": "1,940.00"}}]
     with tenant_scope(tenant):
         await engine_reviews.decide(rt, M, run_id, decision="approve", reason=None, inputs={"edited": typed})

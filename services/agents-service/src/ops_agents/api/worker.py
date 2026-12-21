@@ -87,6 +87,9 @@ MIGRATIONS = Path(__file__).resolve().parents[3] / "migrations"
 GATEWAY_TIMEOUT_S = 600.0
 
 log = get_logger("ops_agents.api.worker")
+# What the workflow worker's documents steps call: Extract from file and text (run), the read and its type (view),
+# Purge (delete), Save typed values (edit, the corrections route).
+DOCUMENTS_SCOPES = ("documents:view", "documents:run", "documents:delete", "documents:edit")
 
 
 async def serve(settings: Settings, stop: asyncio.Event) -> None:
@@ -155,9 +158,7 @@ async def serve(settings: Settings, stop: asyncio.Event) -> None:
         if settings.documents_url:
             # Extract from file asks documents-service's extraction API as the run's team.
             # Purge steps remove what was read from a deleted file.
-            documents = DocumentsClient.from_settings(
-                settings, service="agents", scopes=["documents:view", "documents:run", "documents:delete"]
-            )
+            documents = DocumentsClient.from_settings(settings, service="agents", scopes=list(DOCUMENTS_SCOPES))
             stack.push_async_callback(documents.aclose)
             ports.documents = DocumentsExtractions(documents, EngineTransactions(db))
             # Extract from text reads a document type's fields from the same service.
