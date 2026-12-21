@@ -142,7 +142,6 @@ await withUiStack(async (consoleUrl, stack) => {
         return (await answered).json();
       };
       const first = await run();
-      held = { id, body: runs[0] };
       check('7 the first run is held for the person, nothing sent', first.data?.denyReason === 'approval_token_missing', first.data);
       const card = panel.getByTestId('ask-first-card');
       await card.waitFor({ timeout: 15_000 }).catch(async (e) => {

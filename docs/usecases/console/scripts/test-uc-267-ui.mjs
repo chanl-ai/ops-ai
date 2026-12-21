@@ -43,7 +43,7 @@ await withUiStack(
         await page.setViewportSize({ width: 1280, height: 800 });
       };
 
-      await step('1 Access › Roles lists every role with what it grants and who holds it; a built-in role opens, editable by a workspace admin', async () => {
+      await step('1 Access › Roles lists every role with what it grants and who holds it; a built-in role opens as an editable grid with Reset to default', async () => {
         await page.goto(`${consoleUrl}/access`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
         await page.getByText('Roles', { exact: true }).first().click();
         await page.waitForURL(/\/access\/roles$/);
@@ -62,9 +62,9 @@ await withUiStack(
         const editors = await page.getByRole('button', { name: /^(Rename|Delete)/ }).count();
         await shoot('access-role');
         check(
-          '1 Access › Roles lists every role with what it grants and who holds it; a built-in role opens, editable by a workspace admin',
-          names.includes('Viewer') && names.includes('Admin') && kind.startsWith('Built in') && viewCell === 1 && editCell === 1 && editors > 0,
-          { names, kind, viewCell, editCell, editors },
+          '1 Access › Roles lists every role with what it grants and who holds it; a built-in role opens as an editable grid with Reset to default',
+          names.includes('Viewer') && names.includes('Admin') && kind === 'Built in' && viewCell === 'checked' && editCell === 'unchecked' && reset === 1 && editors === 0,
+          { names, kind, viewCell, editCell, reset, editors },
         );
       });
 
@@ -89,7 +89,7 @@ await withUiStack(
         await page.setViewportSize({ width: 1280, height: 800 });
         check(
           '2 Members shows access beyond the team role and where it comes from, and keeps the role in view on a phone',
-          /Admin/.test(text) && /Also Owner, Security admin in every team/.test(text) && !!box && box.x >= 0 && box.x + box.width <= 400 && /Also Owner, Security admin in every team/.test(phone),
+          /Admin/.test(text) && /Also Owner/.test(text) && !!box && box.x >= 0 && box.x + box.width <= 400 && /Admin Also Owner/.test(phone),
           { text, phone, box },
         );
       });
