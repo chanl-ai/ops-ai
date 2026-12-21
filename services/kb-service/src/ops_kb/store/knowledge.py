@@ -1906,7 +1906,7 @@ class KnowledgeStore(Store):
 
     async def add_to_run(self, tenant: str, source_id: str, run_id: str, added: Mapping[str, int]) -> None:
         """Adds `added` to a run's counts: the model spend of a reading that ended after the run, made on a client of
-        its own. A run still running writes its counts whole when it ends, so what is added to it meanwhile is lost."""
+        its own. On a run still running, update_run carries it into the run's own later writes."""
         if not added:
             return
         r = kb_runs
@@ -2048,6 +2048,12 @@ class KnowledgeStore(Store):
         r = kb_runs
         async with self.tx() as c:
             open_counts = values.get("counts")
+            if open_counts is not None:
+                late = await _late_spend(c, tenant, run_id)
+                if late:
+                    open_counts = {**open_counts, **{k: open_counts.get(k, 0) + n for k, n in late.items()}}
+                    values = RunChanges(**values)  # a copy: the caller's dict keeps what it sent
+                    values["counts"] = open_counts
             if open_counts and open_counts.get("reading"):
                 q = sa.select(r.c.source_id, r.c.trigger, r.c.status).where(r.c.tenant_id == tenant, r.c.id == run_id)
                 run = (await c.execute(q)).one()
@@ -2335,6 +2341,23 @@ async def _hold_source(c: AsyncConnection, tenant: str, source_id: str) -> None:
     at once each count."""
     s = kb_sources
     await c.execute(locked(sa.select(s.c.id).where(s.c.tenant_id == tenant, s.c.id == source_id), s))
+
+
+def _is_spend(key: str) -> bool:
+    return key in ("modelCalls", "inputTokens", "outputTokens") or key.startswith("modelCalls.")
+
+
+async def _late_spend(c: AsyncConnection, tenant: str, run_id: str) -> dict[str, int]:
+    """The model spend stored on a run still running. A run writes its own spend only with its end, so what a running
+    row holds came from readings that ended meanwhile (add_to_run), and the run's next write would drop it."""
+    r = kb_runs
+    q = sa.select(r.c.status, r.c.counts).where(r.c.tenant_id == tenant, r.c.id == run_id)
+    row = (await c.execute(q)).one_or_none()
+    if row is None or row.status != "running":
+        return {}
+    held = _whole_counts(row.counts)
+    stored = cast(dict[str, int], held) if isinstance(held, dict) else {}
+    return {k: n for k, n in stored.items() if _is_spend(k) and n}
 
 
 async def _ended_readings(c: AsyncConnection, tenant: str, run_id: str) -> dict[str, int]:
