@@ -969,10 +969,22 @@ QUEUE_RUN_BRANCH = f"gh-readonly-queue/develop/pr-12-{QUEUE_HEAD}"
 RETRY_WORKFLOW = REPO / ".github/workflows/queue-retry.yml"
 
 
-def queue_failure(monkeypatch: pytest.MonkeyPatch, github: QueueGitHub, token: str | None = QUEUE_SECRET) -> None:
+def review_holds(monkeypatch: pytest.MonkeyPatch, reasons: list[str] | None = None) -> None:
+    """Stand in for the review gate a put-back asks (pr_flow.review_reasons_of, whose own rules the verdict tests above
+    judge): it gives `reasons`, none when the review holds."""
+    monkeypatch.setattr(pr_flow, "review_reasons_of", lambda _number, _develop: reasons or [], raising=False)
+
+
+def queue_failure(
+    monkeypatch: pytest.MonkeyPatch,
+    github: QueueGitHub,
+    token: str | None = QUEUE_SECRET,
+    reasons: list[str] | None = None,
+) -> None:
     """cmd_queue_failure on the queue run of pull request 12 with `gh` faked whole; `token` is the QUEUE_TOKEN secret
     (None: the repository has none). Which token each call carries is judged by `run_queue_failure` instead."""
     monkeypatch.delenv("QUEUE_TOKEN", raising=False)
+    review_holds(monkeypatch, reasons)
     if token is not None:
         monkeypatch.setenv("QUEUE_TOKEN", token)
     monkeypatch.setattr(pr_flow, "gh", github)
@@ -1001,6 +1013,29 @@ def test_a_second_red_on_the_same_head_drops_it_and_names_the_pull_request_ahead
     drop = next(w[-1] for w in github.writes if w[:2] == ("pr", "comment"))
     assert "#640" in drop, drop
     assert any(w[0] == "api" and "labels[]=queue-failed" in w for w in github.writes), github.writes
+
+
+def test_a_first_red_is_not_put_back_while_its_review_does_not_hold(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The put-back enqueues with auto-merge, which asks no review question: thirteen heads whose label or verdict no
+    longer held went back into the queue and failed `ready` alone. The review gate `make queue` applies runs first, and
+    a head that fails it goes to a person with the reason."""
+    github = QueueGitHub(comments=[])
+    queue_failure(monkeypatch, github, reasons=["#12: no review verdict covers the head"])
+    assert ("pr", "merge", "12", "--auto", "--merge") not in github.writes, github.writes
+    said = [w[-1] for w in github.writes if w[:2] == ("pr", "comment")]
+    assert len(said) == 1 and "no review verdict covers the head" in said[0], said
+    assert "queue-put-back" not in said[0], said
+    assert any(w[0] == "api" and "labels[]=queue-failed" in w for w in github.writes), github.writes
+
+
+def test_the_retry_job_fetches_develop_for_the_review_gate_it_asks() -> None:
+    """The job checks out the default branch, which holds no develop: the gate reads the strong-path list and compares
+    diffs against develop's tip, so the job fetches it and names it to the one step that runs the script."""
+    _workflow, job = retry_workflow()
+    fetches = [s for s in job["steps"] if "git fetch" in s.get("run", "") and "develop" in s.get("run", "")]
+    assert fetches, "no step fetches develop"
+    runner = next(s for s in job["steps"] if "pr_flow.py queue-failure" in s.get("run", ""))
+    assert runner["env"].get("QUEUE_BASE") == "origin/develop"
 
 
 def test_a_red_after_a_new_push_puts_the_new_head_back_once_more(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1067,6 +1102,7 @@ def run_queue_failure(
     monkeypatch.delenv("QUEUE_TOKEN", raising=False)
     monkeypatch.delenv("QUEUE_APP_SET", raising=False)
     monkeypatch.setenv("GITHUB_REPOSITORY", "o/r")
+    review_holds(monkeypatch)
     if token is not None:
         monkeypatch.setenv("QUEUE_TOKEN", token)
     if app_set is not None:
