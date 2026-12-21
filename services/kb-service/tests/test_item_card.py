@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 
@@ -404,3 +405,36 @@ async def test_a_card_written_when_a_late_reading_ends_counts_on_the_run_that_le
         after = data(await client.get(f"/v1/sync-runs/{run['id']}"))
     assert run["counts"].get("reading") == 1 and done.json()["data"]["items"] == 1, (run["counts"], done.text)
     assert after["counts"].get("modelCalls.card") == 1, after["counts"]
+
+
+async def test_a_late_reading_s_spend_on_a_run_still_running_survives_the_run_s_own_writes(
+    engine: AsyncEngine, tenant: str, tmp_path: Path
+) -> None:
+    """A reading can end while the run that left it reading is still going: that run then writes its progress and
+    its end from its own counts, which never saw the late spend."""
+    files = KnowledgeFiles(tmp_path)
+    async with kb_client(engine, tenant, files=files, readings=LocalReadings(files)) as client:
+        src = await file_source(client)
+    store, opened = KnowledgeStore(engine), {"total": 2, "checked": 0, "rebuilt": 0, "reading": 0, "failed": 0}
+    with acting_as(DEV_TEAM):
+        run = await store.add_run(
+            {
+                "tenant_id": tenant,
+                "id": "run_late_spend",
+                "source_id": src["id"],
+                "trigger": "settings",
+                "started_at": datetime.now(UTC),
+                "duration_sec": 0.0,
+                "status": "running",
+                "counts": opened,
+                "errors": [],
+                "log": [],
+                "started_by": "dev@ops.ai",
+            }
+        )
+        await store.add_to_run(tenant, src["id"], run["id"], {"modelCalls": 1, "modelCalls.card": 1})
+        await store.update_run(tenant, run["id"], {"counts": {**opened, "checked": 1, "rebuilt": 1}})
+        own = {**opened, "checked": 2, "rebuilt": 2, "modelCalls": 3, "modelCalls.questions": 3}
+        await store.update_run(tenant, run["id"], {"status": "success", "counts": own})
+        (ended,) = await store.runs(tenant, run_id=run["id"])
+    assert ended.counts.get("modelCalls") == 4 and ended.counts.get("modelCalls.card") == 1, ended.counts
