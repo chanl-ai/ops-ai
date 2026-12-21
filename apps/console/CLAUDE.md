@@ -61,7 +61,7 @@ because the route returns it is fixed in the service, never in the hook or compo
 
 ## Known traps
 
-- A commit (or merge) that brings new routes fails the pre-commit typecheck with `does not exist on type 'RawService<operations>'` => the hook reads the built `sdk/typescript/dist`, which `make sdk` does not rebuild; run `pnpm --dir sdk/typescript exec tsc -p tsconfig.json` (or `make up`, which builds it when stale) and commit again
+- A commit (or merge) that brings new routes fails the pre-commit typecheck with `does not exist on type 'RawService<operations>'` => the hook reads the built SDK (the dist folder `pnpm --dir sdk/typescript` builds), which `make sdk` does not rebuild; run `pnpm --dir sdk/typescript exec tsc -p tsconfig.json` (or `make up`, which builds it when stale) and commit again
 - A list of tools from several apps logs React's duplicate key warning => a tool's `id` is its name inside its app (two apps can each have `open_case`); key the row on the app and the id, as `src/app/data/tools/page.tsx` does
 - A settings page with no route of its own in `AREAS` (`src/lib/api/index.ts`) falls to the unserved `/settings` entry and shows the sample banner above real data => pass `sample={false}` (or `sample`) on `SettingsPageLayout`; `src/app/settings/live-pages.test.ts` fails otherwise
 - A link built from stored or model-written data => pass it through `safeHref` or `consolePath` (`src/lib/safe-href.ts`); CodeQL does not recognise them as a sanitizer and may still flag the sink, so write no second link check to quiet it and say so on the pull request
