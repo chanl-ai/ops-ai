@@ -69,6 +69,7 @@ from .engine_host import (
 from .engine_resume import resume_link
 from .engine_runs import WorkflowStarts
 from .fencing import ToolsFence
+from .files_trigger import KEY as FILES_KEY
 from .files_trigger import collect_forever as collect_files_forever
 from .mailbox_gateway import mailbox_client, mailbox_source
 from .platform_policies import PlatformPolicies
@@ -224,6 +225,12 @@ async def serve(settings: Settings, stop: asyncio.Event) -> None:
         stack.push_async_callback(lambda: asyncio.wait_for(starting, None))
         # The API key copy's resync reads platform-service's keys as this service (settings:view).
         key_reader = service_client(settings, platform_http, "platform") if platform_http is not None else None
+        # Made before the supervisor, so its client closes after the collector on it is cancelled.
+        watches = (
+            FilesClient.from_settings(settings, service="agents", scopes=["files:view"]) if settings.files_url else None
+        )
+        if watches is not None:
+            stack.push_async_callback(watches.aclose)
         # The lifespan's supervisor: every loop started below runs on it, its failure on /health/background.
         await stack.enter_async_context(background.supervisor())
         if tools is not None:
@@ -258,12 +265,9 @@ async def serve(settings: Settings, stop: asyncio.Event) -> None:
                 key="agents_relay",
                 store=heartbeats(db),
             )
-        if settings.files_url:
+        if watches is not None:
             # The Files changed trigger: each live workflow's watched folder, read after its cursor every 5 s.
-            watches = FilesClient.from_settings(settings, service="agents", scopes=["files:view"])
-            stack.push_async_callback(watches.aclose)
-            collecting = asyncio.create_task(collect_files_forever(db, watches, stop))
-            stack.push_async_callback(lambda: asyncio.wait_for(collecting, None))
+            await background.start(collect_files_forever(db, watches, stop), key=FILES_KEY, store=heartbeats(db))
         listener = email_listener(settings, db, owner, stack)
         if listener is not None:
             listening = asyncio.create_task(keep_mail_listening(listener, stop, settings.email_poll_seconds))
