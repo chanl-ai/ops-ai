@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Pull request and merge queue status for release, QA and builder sessions (make/pr.mk).
 
-Read-only except `queue` and `relabel`; each call checks once and never waits. Every
+Read-only except `queue`, `relabel` and `review-gate` (which may give the `reviewed` label again); each call checks once
+and never waits. Every
 subcommand shares one GraphQL query shape (PR_FIELDS), so one call reads the PRs it needs in one round trip.
 Needs `gh` signed in with read access to the repository; `PR_REPO` overrides the default repository.
 """
@@ -229,6 +230,33 @@ def cmd_queue(args: list[str]) -> None:
     print(f"queue: #{n} enqueued at {full[:9]} and labelled reviewed: pos {entry['position']} {entry['state']}")
 
 
+def cmd_review_gate(args: list[str]) -> None:
+    """The review checks `make queue` makes, for a caller that enqueues another way (`make requeue` enables auto-merge,
+    which asks no review question): exits with the refusal when the head's review verdict or `reviewed` label does not
+    hold, and gives a label older than the head again when a verdict names the head. Enqueues nothing."""
+    if len(args) != 1:
+        sys.exit("review-gate: set PR=<number>")
+    n = number(args[0])
+    pr = prs([n])[n]
+    why = None
+    if pr["state"] != "OPEN":
+        why = f"PR is {'merged' if pr['mergedAt'] else pr['state'].lower()}"
+    elif "hold" in labels(pr):
+        why = "hold label is set"
+    elif verdict := review_verdict(n):
+        why = verdict
+    if why:
+        sys.exit(f"review-gate: refused #{n}: {why}")
+    stale, why = stale_label(n, pr)
+    if why:
+        sys.exit(f"review-gate: refused #{n}: {why}")
+    if stale:
+        lifted = remove_label(n, "reviewed")
+        give_label(n)
+        print(f"review-gate: #{n} reviewed was older than the head; {lifted}, then given again")
+    print(f"review-gate: #{n} review holds at {pr['headRefOid'][:9]}")
+
+
 def give_label(n: int) -> None:
     """Add `reviewed`. A label that is already on makes no new `labeled` event, so this cannot refresh a stale one."""
     run("gh", "api", "-X", "POST", f"repos/{REPO}/issues/{n}/labels", "-f", "labels[]=reviewed")
@@ -443,6 +471,7 @@ COMMANDS = {
     "gate": cmd_gate,
     "queue-why": cmd_queue_why,
     "queue": cmd_queue,
+    "review-gate": cmd_review_gate,
     "relabel": cmd_relabel,
     "same-patch": cmd_same_patch,
     "prs-since": cmd_prs_since,

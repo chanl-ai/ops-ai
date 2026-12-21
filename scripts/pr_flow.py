@@ -800,17 +800,13 @@ def review_facts(number: int) -> tuple[dict, list[dict], str]:
     return pr, events, pushed_at(log, info["head"]["sha"])
 
 
-def queue_review_reasons() -> list[str]:
-    """In a queue entry's run, the pull request that entry is (named by its branch, gh-readonly-queue/develop/pr-N-sha)
-    must hold a valid review. Every entry of a group has its own run and the queue merges only when each is green, so
-    judging only the named pull request covers the group. A failure to read any of it fails. A pull request's own run
-    cannot judge this: a label starts no run, so it would stay red until a push."""
+def review_reasons_of(number: int, develop: str) -> list[str]:
+    """Why pull request `number` does not hold a valid review for the merge queue: its `reviewed` label (given after the
+    last push, or carried over it) and a review verdict that clears its paths, judged against `develop`. Empty when it
+    holds. The queue's run asks it for each entry, and the put-back after a red queue run asks it before it enqueues, so
+    the two never disagree. A failure to read any of it is a reason."""
     try:
-        number = queue_pr(os.environ.get("GROUP_REF", "").removeprefix("refs/heads/"))
-        if number is None:
-            return ["the queue branch names no pull request"]
         pr, events, pushed = review_facts(number)
-        develop = os.environ.get("QUEUE_BASE") or "origin/develop"
         strong = strong_paths(develop)
 
         def carried(label_at: str) -> tuple[bool, str]:
@@ -823,8 +819,19 @@ def queue_review_reasons() -> list[str]:
         reasons += review_problems(pr, events, pushed, permission_of, carried)
         reasons += verdict_reasons(pr, events, develop)
         return [f"#{number}: {why}" for why in reasons]
-    except (SystemExit, KeyError, ValueError, TypeError) as err:
-        return [f"the review could not be checked ({err}); the queue run fails closed"]
+    except (SystemExit, KeyError, ValueError, TypeError, subprocess.CalledProcessError, OSError) as err:
+        return [f"#{number}: the review could not be checked ({err}); it fails closed"]
+
+
+def queue_review_reasons() -> list[str]:
+    """In a queue entry's run, the pull request that entry is (named by its branch, gh-readonly-queue/develop/pr-N-sha)
+    must hold a valid review. Every entry of a group has its own run and the queue merges only when each is green, so
+    judging only the named pull request covers the group. A failure to read any of it fails. A pull request's own run
+    cannot judge this: a label starts no run, so it would stay red until a push."""
+    number = queue_pr(os.environ.get("GROUP_REF", "").removeprefix("refs/heads/"))
+    if number is None:
+        return ["the queue branch names no pull request"]
+    return review_reasons_of(number, os.environ.get("QUEUE_BASE") or "origin/develop")
 
 
 def codeql_runs(sha: str, wait: int, poll: int = 20) -> dict[str, str]:
@@ -987,6 +994,20 @@ def cmd_queue_failure(run: str, attempt: int, conclusion: str, *, branch: str, u
     if dry:
         return 0
     if step == "putback":
+        # Auto-merge enqueues with no review check, so a head whose label or verdict no longer holds would go back in
+        # and fail `ready` alone, over and over. The gate `make queue` applies runs first; a head that fails it is a
+        # person's.
+        broken = review_reasons_of(pr, os.environ.get("QUEUE_BASE") or "origin/develop")
+        if broken:
+            hand_off(
+                pr,
+                run,
+                url,
+                branch,
+                f"The merge queue run failed ({url}). This pull request was not put back in the queue: its review does"
+                f" not hold ({'; '.join(broken)[:600]}).",
+            )
+            return 0
         if not token:
             no_token = NO_TOKEN_MINT_FAILED if app_set else NO_TOKEN_UNSET
             hand_off(
