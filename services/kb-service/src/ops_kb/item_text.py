@@ -7,6 +7,7 @@ read, since a piece keeps only its page."""
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 
 from ops_kb.source_settings import Cleaning
@@ -18,6 +19,9 @@ from ops_service_kit.narrow import json_list, json_object
 NO_FILE = "This document has no file, so only what was indexed can be shown."
 NOT_READ_YET = "The file is still being read; its text appears here when the reading ends."
 NO_READING = "The file's reading could not be had just now; try again in a minute."
+
+# A paragraph ending without one of these runs on into the next page's first paragraph; a reading has no mark for it.
+_FINISHED = re.compile(r"[.!?:;][\"'\u201d\u2019)\]]*$")
 
 
 def dropped_by(cleaning: Cleaning, pages: list[Json]) -> Callable[[Json], bool]:
@@ -51,6 +55,11 @@ def _boxes(page: int | None, block: Json) -> JsonList:
         return [*lines]
     whole = _box(page, block.get("box"))
     return [whole] if whole else []
+
+
+def _on_page(block: Json, page: int) -> bool:
+    """A block is on the page it starts on and on any page one of its boxes is on (a paragraph over a page break)."""
+    return block.get("page") == page or any(json_object(b).get("page") == page for b in json_list(block.get("boxes")))
 
 
 def _notes(pages: list[Json]) -> list[str]:
@@ -119,7 +128,9 @@ def item_text(
     if answer.get("status") != "done":
         return {**empty, "status": "reading", "notes": [NOT_READ_YET]}
     pages = [json_object(p) for p in json_list(answer.get("pages"))]
-    paged = bool(json_object(answer.get("facts")).get("paged", True))
+    facts = json_object(answer.get("facts"))
+    # A reading that does not say is paged only when it counts pages, as documents-service decides it (parsed.py).
+    paged = bool(facts["paged"]) if "paged" in facts else bool(facts.get("pageCount"))
     dropped = dropped_by(cleaning, pages)
     sections: JsonList = []
     stack: list[tuple[int, str]] = []
@@ -129,6 +140,7 @@ def item_text(
         at = number if paged else None
         headings: list[tuple[Json, list[str]]] = []
         body = False
+        first_on_page = True
         for b in (json_object(x) for x in json_list(p.get("blocks"))):
             if dropped(b):
                 continue
@@ -142,6 +154,21 @@ def item_text(
                 current = None
                 continue
             body = True
+            last: Json | None = None
+            if first_on_page and paged and current is not None and kind == "paragraph":
+                so_far = json_list(current["blocks"])
+                last = json_object(so_far[-1]) if so_far else None
+            first_on_page = False
+            if (
+                last is not None
+                and last.get("kind") == "paragraph"
+                and last.get("page") == number - 1
+                and not _FINISHED.search(str(last.get("text") or "").rstrip())
+            ):
+                # One paragraph over a page break is one block with boxes on both pages, so selecting it selects all.
+                last["text"] = f"{str(last.get('text') or '').rstrip()} {text.lstrip()}"
+                last["boxes"] = [*json_list(last.get("boxes")), *_boxes(at, b)]
+                continue
             if current is None:
                 current = {
                     "id": f"s{len(sections) + 1}",
@@ -190,7 +217,7 @@ def item_text(
         shown = min(max(page or 1, 1), len(pages))
         kept: JsonList = []
         for sec in (json_object(x) for x in sections):
-            on = [b for b in json_list(sec.get("blocks")) if json_object(b).get("page") == shown]
+            on = [b for b in json_list(sec.get("blocks")) if _on_page(json_object(b), shown)]
             if on:
                 # A section that runs on from an earlier page is shown at this one, under the same headings.
                 kept.append({**sec, "page": shown, "blocks": on})
