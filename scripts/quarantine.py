@@ -66,6 +66,8 @@ def problems(data: dict[str, Any], today: dt.date, dates: bool = False) -> list[
         since = dt.date.fromisoformat(added) if re.fullmatch(r"\d{4}-\d{2}-\d{2}", added) else today
         if (until - since).days > MAX_DAYS:
             out.append(f"{uid}: expires {until} is more than {MAX_DAYS} days after {since}")
+        if e.get("keep_when_touched") and not str(e.get("card", "")).strip():
+            out.append(f"{uid}: keep_when_touched needs the card (its title) that fixes the test")
         if dates and until < today:
             out.append(f"{uid}: expired {until} (owner {e.get('owner')}); fix the test and remove the entry")
     return out
@@ -87,6 +89,12 @@ def due_soon(data: dict[str, Any], today: dt.date) -> list[str]:
 def active(data: dict[str, Any]) -> set[str]:
     """Ids that do not gate a run. Every listed entry counts, past its date or not: the nightly reports the date."""
     return {e["id"] for e in data.get("entries", [])}
+
+
+def kept_when_touched(data: dict[str, Any]) -> set[str]:
+    """Ids that stay held even when a pull request touches their use case: a known red whose fix has its own card,
+    so an unrelated edit to the script does not make every pull request that touches it red."""
+    return {norm(str(e["id"])) for e in data.get("entries", []) if e.get("keep_when_touched")}
 
 
 def norm(item: str) -> str:

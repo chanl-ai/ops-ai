@@ -201,13 +201,17 @@ def shard(items: list[str], spec: str) -> list[str]:
 
 
 def without_own(
-    held: set[str], own: list[str] | dict[str, set[str] | None], layers: dict[str, list[str]] | None = None
+    held: set[str],
+    own: list[str] | dict[str, set[str] | None],
+    layers: dict[str, list[str]] | None = None,
+    keep: set[str] | None = None,
 ) -> set[str]:
     """The quarantine minus what the diff itself touched.
 
     A pull request's own use case gates it even while the nightly's red list holds it, but only on the layers the
     diff touched: an id it touched as a whole (a list names whole ids) loses every entry, and an id it touched on some
-    layers loses those layers' entries while a bare entry becomes one per untouched layer of `layers`."""
+    layers loses those layers' entries while a bare entry becomes one per untouched layer of `layers`. An entry in
+    `keep` (keep_when_touched) stays held whatever the diff touched."""
     mine = (
         {quarantine.norm(uc): None for uc in own}
         if isinstance(own, list)
@@ -216,7 +220,7 @@ def without_own(
     kept: set[str] = set()
     for h in held:
         base, _, layer = quarantine.norm(h).partition(":")
-        if base not in mine:
+        if base not in mine or quarantine.norm(h) in (keep or set()):
             kept.add(h)
             continue
         lifted = mine[base]
@@ -619,13 +623,14 @@ def main(argv: list[str]) -> int:
         print("ci_usecases: no use cases to run")
         write_results(args.out, [])
         return 0
-    held = quarantine.active(quarantine_data(args.quarantine_ref))
+    listed = quarantine_data(args.quarantine_ref)
+    held = quarantine.active(listed)
     if args.base:
         layers = layers_of(REGISTRY.read_text(encoding="utf-8"))
         own = merge_own(
             own_layers(git_changed(args.base, "HEAD"), known), reopened_between(args.base, "HEAD", known)[0]
         )
-        held = without_own(held, own, layers)
+        held = without_own(held, own, layers, quarantine.kept_when_touched(listed))
         ids = by_layer(ids, held, own, layers)
     results = run_ids(ids, args.slots, args.timeout, held=held, out=args.out)
     failed = [x for x in results if x["status"] == "failed"]
