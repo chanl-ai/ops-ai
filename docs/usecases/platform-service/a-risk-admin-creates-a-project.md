@@ -35,6 +35,7 @@ returns the matching passages without writing an answer.
 | S6 | An admin reaches every risk read, and a member none of them | api | 9-10 | 10 |
 | S7 | Priya gives a new project to James, picked by name in New project, and the hub names him as owner | ui | 16 | 16 |
 | S8 | Priya makes James the owner through the API; owning it opens nothing to him, and an owner outside the team is refused | api | 11-13 | 13 |
+| S9 | Priya renames the project and gives it to James; a save from an old revision is refused; each save is in the audit log; a builder cannot edit | api | 18-22 | 21 |
 
 ## Preconditions
 
@@ -60,6 +61,13 @@ returns the matching passages without writing an answer.
 | 11 | Priya searches the owner options for James and creates a project with him as owner | 200 with James's user id; 201 with `ownerUserId` his |
 | 12 | James opens that project's page | 403: the owner is a label and grants no access |
 | 13 | Priya creates a project with an owner who is not in the team | 400, field `ownerUserId` |
+| 18 | Priya renames the project of step 1, sending the revision she read | 200; the saved project at revision 1, with the same knowledge base |
+| 19 | Priya gives it to James, sending revision 1 | 200; `ownerUserId` is James's, revision 2 |
+| 20 | Priya saves a name again from revision 0 | 409 `stale_revision`, `details.revision` 2; the project still has the name of step 18 |
+| 21 | Priya reads the audit log for `risk_project.updated` on the project | One entry for each save of steps 18 and 19, holding the old and the new name |
+| 22 | James edits the project | 403; the project reads back as step 19 left it |
+
+Steps 14 to 17 are in the console script of this use case.
 
 The run deletes the policy page it added at the end, since the corpus is the team's and outlives the run.
 

@@ -7,6 +7,7 @@ the policy page stay; their names carry the run's prefix."""
 
 from __future__ import annotations
 
+import json
 import secrets
 
 from usecase_harness import check, client, data, finish, scratch
@@ -113,6 +114,53 @@ with scratch() as run, client("platform", "admin") as admin, client("kb", "admin
         "13 an owner who is not in the team is refused on the ownerUserId field (400)",
         (serr.get("details") or {}).get("field") == "ownerUserId",
         stranger.text[:300],
+    )
+
+    # Editing the project of step 1. Numbers 14 to 17 belong to the console steps of this use case.
+    edit_path = f"/v1/risk/projects/{body['id']}"
+    # A name that does not contain the first one, so step 21 can tell the old name in the log from the new.
+    renamed = run.name("treasury-forecast-model")
+    saved = admin.patch(edit_path, json={"revision": project.get("revision"), "name": renamed})
+    after = data(saved) if saved.status_code == 200 else {}
+    check(
+        "18 the admin renames the project; the answer is the saved project at the next revision (200)",
+        after.get("name") == renamed and after.get("revision") == 1 and after.get("kbId") == project.get("kbId"),
+        saved.text[:300],
+    )
+
+    given = admin.patch(edit_path, json={"revision": 1, "ownerUserId": james}) if james else None
+    handed = data(given) if given is not None and given.status_code == 200 else {}
+    check(
+        "19 the admin gives the project to James with the revision the rename answered (200, revision 2)",
+        bool(james) and handed.get("ownerUserId") == james and handed.get("revision") == 2,
+        given.text[:300] if given is not None else "no James among the owner options",
+    )
+
+    stale = admin.patch(edit_path, json={"revision": 0, "name": run.name("written-over")})
+    stale_err = stale.json().get("error", {}) if stale.status_code == 409 else {}
+    kept = admin.get(edit_path)
+    check(
+        "20 a save from a revision that is no longer the saved one is refused with stale_revision and changes nothing (409)",
+        (stale_err.get("code"), (stale_err.get("details") or {}).get("revision"), (data(kept) or {}).get("name")) == ("stale_revision", 2, renamed),
+        {"save": stale.text[:200], "read": kept.text[:200]},
+    )
+
+    log = admin.get("/v1/audit", params={"action": "risk_project.updated", "targetKind": "risk_project"})
+    entries = [e for e in (data(log).get("data", []) if log.status_code == 200 else []) if e.get("targetId") == body["id"]]
+    said = json.dumps([e.get("detail") for e in entries])
+    check(
+        "21 the audit log holds one risk_project.updated entry for each of the two saves, naming the old and the new name",
+        len(entries) == 2 and name in said and renamed in said,
+        {"status": log.status_code, "entries": len(entries), "said": said[:300]},
+    )
+
+    refused_edit = member.patch(edit_path, json={"revision": 2, "name": run.name("by-a-builder")})
+    unchanged = admin.get(edit_path)
+    read_back = data(unchanged) or {}
+    check(
+        "22 a builder of the team, without access.manage, is refused the edit (403) and the project reads back as saved",
+        (refused_edit.status_code, read_back.get("name"), read_back.get("revision")) == (403, renamed, 2),
+        {"edit": refused_edit.text[:200], "read": unchanged.text[:200]},
     )
 
     # The corpus is the team's own and outlives the run, so the page this run added is removed from it.
