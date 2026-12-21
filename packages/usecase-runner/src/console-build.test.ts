@@ -77,7 +77,6 @@ test('a build lock whose owner is alive is never taken over, however long since 
   const dead = join(dir, 'console-build-dead.lock');
   mkdirSync(dead);
   writeFileSync(join(dead, 'owner'), `${gone.pid}\n`);
-  utimesSync(dead, tenMinutesAgo, tenMinutesAgo);
   assert.equal(claimLock(dead), true);
   assert.equal(readFileSync(join(dead, 'owner'), 'utf8').trim(), String(process.pid));
   rmSync(dir, { recursive: true, force: true });

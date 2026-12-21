@@ -625,6 +625,33 @@ test('a check the harness makes for itself prints HOUSE, never counts as the scr
   assert.equal(broken.status, 1);
 });
 
+// An error page also draws more than 5 KB and a recording of it also fits in 2 MB, so a ui script whose only checks are
+// the harness's screenshot and clip lines would pass on a page that never worked.
+test('the harness\'s screenshot and clip checks print HOUSE, so a script with no check of its own still fails', () => {
+  const harness = new URL('./harness.ts', import.meta.url).href;
+  const dir = mkdtempSync(join(tmpdir(), 'house-media-'));
+  mkdirSync(join(dir, 'bin'));
+  mkdirSync(join(dir, 'video'));
+  writeFileSync(join(dir, 'video', 'run.webm'), 'webm');
+  // The last argument ffmpeg gets is the gif it must write.
+  writeFileSync(join(dir, 'bin', 'ffmpeg'), '#!/bin/sh\nfor last; do :; done\nhead -c 3000 /dev/zero > "$last"\n', { mode: 0o755 });
+  const body = `const h = await import(${JSON.stringify(harness)});
+    const page = { setViewportSize: async () => {}, screenshot: async ({ path }) => { (await import('node:fs')).writeFileSync(path, Buffer.alloc(6000)); } };
+    await h.shootBothWidths(page, 'house-media', 'home', async () => {});
+    h.videoToGif(${JSON.stringify(join(dir, 'video'))}, 'house-media', 'clip', 0, 5000);
+    h.finish();`;
+  const run = spawnSync(process.execPath, ['--input-type=module', '-e', body], {
+    encoding: 'utf8',
+    env: { ...process.env, PATH: `${join(dir, 'bin')}:${process.env.PATH}`, OPS_EVIDENCE_DIR: join(dir, 'evidence'), OPS_USECASE_MEDIA: '' },
+  });
+  assert.match(run.stdout, /^HOUSE screenshot home at 1440$/m, run.stderr);
+  assert.match(run.stdout, /^HOUSE screenshot home at 390$/m);
+  assert.match(run.stdout, /^HOUSE clip clip is under 15 s and 2 MB$/m);
+  assert.doesNotMatch(run.stdout, /^PASS /m);
+  assert.match(run.stdout, /^FAIL no checks ran$/m);
+  assert.equal(run.status, 1);
+});
+
 test('an absence check fails unless the page drew first, and a wait that times out is a failed check', async () => {
   const { absentAfter, waitOrFail } = await import('./harness.ts');
   const log = mock.method(console, 'log', () => {});
@@ -659,6 +686,19 @@ test('a SKIP line fails the run unless the layer may skip, and the verdict says 
   assert.equal(refused.pass, false);
   assert.match(refused.pass ? '' : refused.reason, /2 steps? skipped/);
   assert.equal(verdict(0, checks, { skippable: true }).pass, true);
+});
+
+// A script's own SKIP (a second team's account that staging lacks, a real model the demo stack lacks) is a step that did
+// not run. It fails the run unless the use case's doc names the layer in its `Skippable layers` row, as a page's does.
+test('a script\'s own SKIP line fails the run unless the use case doc marks the layer skippable', async () => {
+  const skipping = "console.log('PASS 1 chat answers'); console.log('SKIP 2 the role is not judged: needs a real model');";
+  const unmarked = await runAndRead('api', apiScript(skipping));
+  assert.match(unmarked.printed, /^FAIL\s+uc-001 api\s+1 step skipped, not checked/m, unmarked.printed);
+  const marked = await runAndRead('api', (root) => {
+    apiScript(skipping)(root);
+    writeFileSync(join(root, 'docs/usecases/agents-service/chat.md'), `${CHAT_DOC}\n## Skipped steps\n\n| Run | |\n|---|---|\n| Skippable layers | api |\n`);
+  });
+  assert.match(marked.printed, /^PASS\s+uc-001 api\s+1 checks passed, 1 skipped/m, marked.printed);
 });
 
 test('PASS beside an UNAVAILABLE layer exits non-zero, so a layer that did not run is never reported as a pass', () => {
