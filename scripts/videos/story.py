@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 from pathlib import Path
 from typing import Any
@@ -24,7 +25,25 @@ SHOW_ONLY = {"caption", "clearCaption", "highlight", "pause", "screenshot"}
 SLOT = re.compile(r"\{\{(\w+)\}\}")
 REF = re.compile(r"^@agent\.(name|role|instructions)$")
 STORIES = Path(__file__).resolve().parent / "stories"
+TEAMS = Path(__file__).resolve().parent / "teams"
 REQUIRED = ("series", "team", "as")  # what `plan` hands the recorder besides the steps
+
+
+def team_dirs() -> list[Path]:
+    """Where team files are read from: the folder VIDEO_TEAMS_DIR names, when set, then teams/. A private folder lets a
+    team's file stay out of the repository."""
+    extra = os.environ.get("VIDEO_TEAMS_DIR")
+    return [*([Path(extra)] if extra else []), TEAMS]
+
+
+def team_file(story: dict[str, Any]) -> str:
+    """The team file (<name>.json, named without .json) whose team the story's `team` names. Each team keeps
+    its own seed, so a story reads the seed of the team it films and never the last one seeded."""
+    for folder in team_dirs():
+        for path in sorted(folder.glob("*.json")):
+            if json.loads(path.read_text())["team"]["name"] == story["team"]:
+                return path.stem
+    raise SystemExit(f"{story.get('_path', story.get('series'))}: no team file under teams/ is named {story['team']!r}")
 
 
 def path_of(story: str | Path) -> Path:
@@ -191,6 +210,7 @@ def _plan(story: dict[str, Any], n: int) -> dict[str, Any]:
         "name": own["name"],
         "title": f"{story['series']}-{n}-{own['name']}",
         "team": story["team"],
+        "teamFile": team_file(story),
         "as": story["as"],
         "betweenSteps": story.get("betweenSteps"),
         "start": story.get("start"),

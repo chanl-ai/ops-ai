@@ -228,7 +228,8 @@ def seeded(folder: Path, fake: Stack) -> tuple[Path, Path]:
         "knowledge": {"Wealth Advisory Guide": "kb_1"},
         "baseline": [{"kind": "kb", "name": "Wealth Advisory Guide"}, {"kind": "module", "name": "wealth-portfolios"}],
     }
-    (run / "seed.json").write_text(json.dumps(seed))
+    (run / "seeds").mkdir(exist_ok=True)
+    (run / "seeds" / "wealth-desk.json").write_text(json.dumps(seed))
     env = folder / "admin.env"
     env.write_text("OPS_DEMO_ADMIN_EMAIL=admin@desk.example\nOPS_DEMO_ADMIN_PASSWORD=not-a-real-password\n")
     return run, env
@@ -434,6 +435,51 @@ def test_clean_deletes_only_what_the_story_made_on_its_own_team(tmp_path: Path, 
     code, out = cli(demo_team, *args, greedy, "--confirm")
     assert code != 0 and "which the seed makes" in out, out
     assert len(stack.deleted()) == 3 and [r["id"] for r in stack.rows["knowledge-bases"]] == ["kb_1"]
+
+
+def test_clean_reads_the_seed_of_the_storys_own_team_when_two_teams_are_seeded(
+    tmp_path: Path, stack: Stack, cli: Cli
+) -> None:
+    """Seeding a second team once overwrote the first team's seed, so a clean for the first team's story deleted on the
+    second team. Each team keeps its own seed file, and a story names its team."""
+    run, env = seeded(tmp_path, stack)
+    claims = json.loads((run / "seeds" / "wealth-desk.json").read_text())
+    claims["team"] = {"id": OTHER_TEAM, "name": "Claims Operations"}
+    claims["baseline"] = []
+    (run / "seeds" / "claims-ops.json").write_text(json.dumps(claims))
+    stack.rows["agents"] = [
+        {"id": "ag_1", "name": "Client Meeting Prep", "teamId": TEAM},
+        {"id": "ag_2", "name": "Client Meeting Prep", "teamId": OTHER_TEAM},
+    ]
+    args = ("--run-dir", run, "--admin-env", env, "clean")
+    code, out = cli(demo_team, *args, write_story(tmp_path), "--confirm")
+    assert code == 0 and stack.deleted() == ["/api/agents/v1/agents/ag_1"], f"wealth clean: {out!r}, {stack.deleted()}"
+    code, out = cli(demo_team, *args, write_story(tmp_path, "claims", team="Claims Operations"), "--confirm")
+    assert code == 0 and stack.deleted()[1:] == ["/api/agents/v1/agents/ag_2"], f"claims clean: {out!r}"
+    code, out = cli(demo_team, *args, write_story(tmp_path, "nowhere", team="No Such Team"), "--confirm")
+    assert code != 0 and "no team file under teams/ is named 'No Such Team'" in out, out
+
+
+def test_a_team_file_in_the_folder_video_teams_dir_names_is_found_and_without_it_is_not(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A private team file (kept out of the repository) seeds, cleans and films like a shipped one.
+
+    Without the variable the file is not found.
+    """
+    private = tmp_path / "private-teams"
+    private.mkdir()
+    (private / "private-desk.json").write_text(json.dumps({"team": {"name": "Private Desk"}, "people": []}))
+    story = stories.load(write_story(tmp_path, "private", team="Private Desk"))
+    monkeypatch.delenv("VIDEO_TEAMS_DIR", raising=False)
+    with pytest.raises(SystemExit, match="no team file under teams/ is named 'Private Desk'"):
+        stories.team_file(story)
+    with pytest.raises(SystemExit, match=r"no team file private-desk\.json"):
+        demo_team.manifest("private-desk")
+    monkeypatch.setenv("VIDEO_TEAMS_DIR", str(private))
+    assert stories.team_file(story) == "private-desk"
+    assert demo_team.manifest("private-desk")["team"]["name"] == "Private Desk"
+    assert demo_team.manifest("wealth-desk")["team"]["name"] == "Wealth Advisory Desk", "the shipped teams still load"
 
 
 def test_clean_and_scrub_use_the_origin_given_on_the_command_line_not_the_one_the_seed_recorded(
