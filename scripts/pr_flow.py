@@ -71,6 +71,9 @@ VERDICT_LINE = re.compile(
     r"\s*:\s*(pass|changes)\b",
     re.IGNORECASE,
 )
+# The commit a verdict line names, however the rest of it reads: a delta looks at the newest line about its commit, and
+# a line it cannot read as a verdict is still about that commit.
+VERDICT_NAMES = re.compile(rf"{VERDICT_START}\s+([0-9a-f]{{7,40}})", re.IGNORECASE)
 FILE_LIST_CAP = 3000  # GitHub lists at most this many files of a pull request
 # The timeline events the gate reads, as gh prints them (one array per page): label changes, comments and formal
 # reviews. A comment's author is `user` on a comment and `actor` on a label change; a review has `user`, `submitted_at`,
@@ -85,7 +88,8 @@ TIMELINE_JQ = (
 # layer. A change to only these leaves a verdict standing, unless the path is also a strong one
 # (config/review-levels.txt).
 GENERATED = (
-    re.compile(r"^services/[^/]+/openapi\.json$"),
+    # \Z, not $: git names a path exactly, and `$` also matches before a final newline in the name.
+    re.compile(r"^services/[^/]+/openapi\.json\Z"),
     re.compile(r"^sdk/typescript/src/generated/"),
     re.compile(r"^sdk/python/src/ops_ai/_generated/"),
 )
@@ -645,13 +649,18 @@ def verdict_problems(
         # The newest verdict that names `since` is the one a delta builds on: a pass that a later `changes` on the same
         # commit refused is not covered, and a delta of its own is followed down to the full review under it.
         for j in range(i - 1, -1, -1):
+            named = VERDICT_NAMES.match(lines[j][1])
+            if named is None or not writer(lines[j][0]["actor"]):
+                continue
+            about = named.group(1).lower()
+            if not (about.startswith(since) or since.startswith(about)):
+                continue
             earlier = VERDICT_LINE.match(lines[j][1])
-            if earlier and writer(lines[j][0]["actor"]):
-                named = earlier.group(1).lower()
-                if named.startswith(since) or since.startswith(named):
-                    if earlier.group(4).lower() != "pass":
-                        return "", f"the newest verdict on {since} says {earlier.group(4).lower()}, not pass"
-                    return basis(j)
+            if earlier is None:
+                return "", f"the newest verdict on {since} is malformed ({lines[j][1][:60]!r})"
+            if earlier.group(4).lower() != "pass":
+                return "", f"the newest verdict on {since} says {earlier.group(4).lower()}, not pass"
+            return basis(j)
         return "", f"it builds on {since}, which has no earlier pass"
 
     elsewhere = ""
