@@ -502,7 +502,8 @@ EOF
     [ "$(linked "$dir" fix/card-lane-tree)" = c-TESTB ] && [ "$(linked "$m" fix/card-lane-tree)" = c-TESTB ] && return 0
     echo "  the link reads '$(linked "$dir" fix/card-lane-tree)' from the lane tree and '$(linked "$m" fix/card-lane-tree)' from the main checkout"; return 1
   }
-  # The gate looks the link up under the local branch name (push_gate.py card_for), so a refusal says to link that name.
+  # The gate looks the link up under the local branch name (push_gate.py card_for), so its no-card warning, and --set-card
+  # for a branch this clone lacks, say to link that name.
   card_for_missing_branch() {
     local out rc
     out=$(cd "$m" && bash "$m/scripts/lane.sh" --set-card fix/card-missing c-TESTC 2>&1); rc=$?
