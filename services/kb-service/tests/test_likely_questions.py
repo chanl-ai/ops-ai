@@ -106,7 +106,7 @@ async def test_no_question_is_written_until_the_owner_approves_and_the_run_recor
 ) -> None:
     src = await file_source(client)
     kb, unapproved = await questions_on(client, src)
-    assert ai.asked == [] and "modelCalls" not in unapproved["counts"], unapproved
+    assert ai.asked == [] and not any(k.startswith("modelCalls") for k in unapproved["counts"]), unapproved
     estimate = data(await client.get(f"/v1/sources/{src['id']}/ai-estimate"))
     assert ai.asked == [], "an estimate calls no model"
     assert (estimate["steps"], estimate["sampledItems"], estimate["totalItems"]) == (["faq"], 1, 1), estimate

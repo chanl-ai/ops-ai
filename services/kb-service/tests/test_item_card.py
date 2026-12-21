@@ -30,6 +30,7 @@ from .pdfs import policy_pdf
 from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
 from .test_likely_questions import SECTIONS, FakeAi, finished, questions_on
+from .test_readings import documents
 from .test_sync import file_source, upload
 
 CARD = {
@@ -345,6 +346,22 @@ async def test_a_card_call_is_billed_under_its_own_step_on_the_sync_s_run(
             200, json={"choices": [{"message": {"content": words.complete(prompt, alias="m", max_tokens=9)}}]}
         )
 
+    files = KnowledgeFiles(tmp_path)
+    clients = _models_on(answer)
+    async with kb_client(engine, tenant, files=files, readings=LocalReadings(files), ai_clients=clients) as client:
+        src = await file_source(client)
+        await cards_on(client, src)
+        approved = data(await client.post(f"/v1/sources/{src['id']}/ai-approval", json={"decision": "approve"}))
+        rebuild = await finished(client, approved["rebuild"]["id"])
+    assert {(step, card) for step, card, _ in sent} == {("kb:questions", False), ("kb:card", True)}, sent
+    assert len({run for _, _, run in sent}) == 1, sent
+    # The run says how many calls each step made, so a card's calls are read apart from likely questions.
+    by_step = {k: v for k, v in rebuild["counts"].items() if k.startswith("modelCalls.")}
+    assert by_step == {"modelCalls.card": 1, "modelCalls.questions": len(SECTIONS)}, rebuild["counts"]
+
+
+def _models_on(answer: Any) -> Any:
+    """The real models client per run, its HTTP answered by `answer`."""
     make = models_clients(Endpoint(url=HttpUrl("http://models")), "mk")
 
     def clients(tenant: str, run_id: str, ceiling: float) -> AiClient:
@@ -354,11 +371,36 @@ async def test_a_card_call_is_billed_under_its_own_step_on_the_sync_s_run(
         )
         return run
 
+    return clients
+
+
+async def test_a_card_written_when_a_late_reading_ends_counts_on_the_run_that_left_it_reading(
+    engine: AsyncEngine, tenant: str, tmp_path: Path
+) -> None:
+    """A reading that ends after its sync writes the card in a run of its own, whose spend was never saved: the
+    card's call then showed on no run at all."""
+    words = CardAi([], False, 5.0, 0.01)
+
+    def answer(r: httpx.Request) -> httpx.Response:
+        prompt = str(json.loads(r.content)["messages"][0]["content"])
+        reply = words.complete(prompt, alias="m", max_tokens=9)
+        return httpx.Response(200, json={"choices": [{"message": {"content": reply}}]})
+
     files = KnowledgeFiles(tmp_path)
-    async with kb_client(engine, tenant, files=files, readings=LocalReadings(files), ai_clients=clients) as client:
+    readings = LocalReadings(files)
+    async with kb_client(engine, tenant, files=files, readings=readings, ai_clients=_models_on(answer)) as client:
         src = await file_source(client)
         await cards_on(client, src)
         approved = data(await client.post(f"/v1/sources/{src['id']}/ai-approval", json={"decision": "approve"}))
         await finished(client, approved["rebuild"]["id"])
-    assert {(step, card) for step, card, _ in sent} == {("kb:questions", False), ("kb:card", True)}, sent
-    assert len({run for _, _, run in sent}) == 1, sent
+        before = set(data(await client.get(f"/v1/sources/{src['id']}"))["config"]["fileIds"])
+        changed = [*SECTIONS[:2], ("International wires", "Wires abroad now also need the purpose of the payment.")]
+        await upload(client, src["id"], "wires.pdf", policy_pdf("Wire handbook", changed))
+        (fid,) = set(data(await client.get(f"/v1/sources/{src['id']}"))["config"]["fileIds"]) - before
+        readings.pending[fid] = 1
+        run = data(await client.post(f"/v1/sources/{src['id']}/sync"))
+        event = {"name": "reading.finished", "key": f"reading.finished:{fid}", "teamId": DEV_TEAM}
+        done = await client.post("/v1/events", json={**event, "payload": {"fileId": fid}}, headers=documents(tenant))
+        after = data(await client.get(f"/v1/sync-runs/{run['id']}"))
+    assert run["counts"].get("reading") == 1 and done.json()["data"]["items"] == 1, (run["counts"], done.text)
+    assert after["counts"].get("modelCalls.card") == 1, after["counts"]
