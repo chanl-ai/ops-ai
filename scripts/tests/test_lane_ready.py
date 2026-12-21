@@ -90,7 +90,7 @@ def assert_refused_and_unlinked(main: Path, out: subprocess.CompletedProcess[str
     link = subprocess.run(
         ["git", "-C", str(main), "config", "branch.fix/ci-ready.card"], capture_output=True, text=True, check=False
     )
-    assert link.stdout.strip() == "", "a lane that was not made keeps no card link"
+    assert link.stdout.strip() == "", "no lane, so no link: " + out.stdout + out.stderr
 
 
 def test_a_failed_uv_sync_fails_the_lane_and_leaves_no_link(tmp_path: Path) -> None:
