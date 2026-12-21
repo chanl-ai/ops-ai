@@ -66,7 +66,7 @@ const newDraftId = () => `rd_${Array.from(crypto.getRandomValues(new Uint8Array(
  * second press after a failure repeats the first make instead of asking Knowledge again. */
 function NoDraftYet({ assessmentId }: { assessmentId: string }) {
   const make = useMakeRiskDraft(assessmentId);
-  const canMake = useCan('access', 'manage') === true;
+  const canMake = useCan('risk', 'manage') === true;
   const draftId = React.useRef<string | null>(null);
   const onMake = async () => {
     draftId.current ??= newDraftId();
