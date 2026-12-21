@@ -542,6 +542,14 @@ EOF
   return "$fail"
 }
 
+# The planning checkout's ready check (decided 2026-12-20), before any tree or card link: a card with gaps, or whose
+# files another open lane plans, gets neither. It is found the way known_lanes finds the lane list, so no path is built in.
+ready_or_refuse() {
+  local plat=${LANE_PLATFORM:-$(git -C "$2" config --get ops.planning || true)}
+  [ -f "$plat/scripts/pm/ready-check.py" ] || { echo "lane: no ready check at $plat/scripts/pm/ready-check.py (LANE_PLATFORM or git config ops.planning names the planning checkout); nothing was made" >&2; exit 2; }
+  python3 "$plat/scripts/pm/ready-check.py" "$1" --repo "$(main_checkout "$2")" || { echo "lane: $1 is not ready to build (above); nothing was made or linked" >&2; exit 2; }
+}
+
 case "${1:-}" in
   --self-test) self_test ;;
   --link) link_envs "${2:?usage: lane.sh --link <worktree>}" ;;
@@ -556,6 +564,7 @@ case "${1:-}" in
       echo "lane: no local branch $branch in $(main_checkout "$own"); nothing linked. The push gate reads the link under the local branch name, so link that name (git branch --show-current in the tree that pushes)" >&2
       exit 2
     }
+    ready_or_refuse "$card" "$own"
     git -C "$own" config "branch.$branch.card" "$card"
     ;;
   # A new lane is made from the caller's folder, so from another repo it would land there while the link goes to this
@@ -567,13 +576,16 @@ case "${1:-}" in
       echo "lane: --card runs from the clone that holds this script ($(main_checkout "$own")); this folder is another repo, so nothing was made" >&2
       exit 2
     fi
-    # The planning checkout's ready check (decided 2026-12-20): a card with gaps, or whose files another open lane plans,
-    # gets no tree. It is found the way known_lanes finds the lane list, so no path is built in.
-    plat=${LANE_PLATFORM:-$(git -C "$own" config --get ops.planning || true)}
-    [ -f "$plat/scripts/pm/ready-check.py" ] || { echo "lane: no ready check at $plat/scripts/pm/ready-check.py (LANE_PLATFORM or git config ops.planning names the planning checkout); nothing was made" >&2; exit 2; }
-    python3 "$plat/scripts/pm/ready-check.py" "$card" --repo "$(main_checkout "$own")" || { echo "lane: $card is not ready to build (above); nothing was made" >&2; exit 2; }
-    create "${3:?usage: lane.sh --card <card id> <lane> <branch>}" "${4:?usage: lane.sh --card <card id> <lane> <branch>}"
+    : "${3:?usage: lane.sh --card <card id> <lane> <branch>}" "${4:?usage: lane.sh --card <card id> <lane> <branch>}"
+    ready_or_refuse "$card" "$own"
+    # Linked before the tree, the venv sync and the install: another lane's ready check reads open lanes' cards for
+    # overlap, and the install takes minutes. If the tree is not made, the branch's earlier link (or none) is put back.
+    before=$(git -C "$own" config --get "branch.$4.card" || true)
     git -C "$own" config "branch.$4.card" "$card"
+    ( create "$3" "$4" ) || {
+      if [ -n "$before" ]; then git -C "$own" config "branch.$4.card" "$before"; else git -C "$own" config --unset "branch.$4.card" || true; fi
+      exit 2
+    }
     ;;
   venv) venv_cmd "${2:-}" ;;
   "" | -*) echo "usage: lane.sh [--card <id>] <lane> <branch> | venv <lane> | --set-card <branch> <id> | --link <worktree> | --self-test"; exit 2 ;;
