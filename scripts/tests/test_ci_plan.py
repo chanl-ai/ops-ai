@@ -177,8 +177,9 @@ def test_a_merge_queue_run_is_planned_like_a_pull_request_from_the_queue_base() 
     assert "github.event.merge_group.base_sha" in ci["env"]["BASE_SHA"], ci["env"]["BASE_SHA"]
     # The last-green plan belongs to a push only; a queue run taking it would be planned from an old commit.
     assert 'GITHUB_EVENT_NAME" = push' in _plan_step()["run"]
-    # ci-ok runs always and waits on every job, so it reports on the queue's run.
-    assert ci["jobs"]["ci-ok"]["if"] == "always()" and "plan" in ci["jobs"]["ci-ok"]["needs"]
+    # ci-ok runs on every run but a draft's (a queue run has no pull request) and waits on every job, so it reports on
+    # the queue's run.
+    assert ci["jobs"]["ci-ok"]["if"].startswith("always()") and "plan" in ci["jobs"]["ci-ok"]["needs"]
 
 
 def test_the_plan_of_a_main_push_starts_from_the_last_green_commit_not_the_event_before() -> None:
