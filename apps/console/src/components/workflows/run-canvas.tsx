@@ -11,7 +11,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { type DefinitionFlowNode, definitionNodeTypes } from '@/components/workflows/definition-editor/definition-node';
 import { type RunMark, runMarkFor } from '@/lib/run-mark';
 import { CanvasControls } from '@/components/workflows/canvas-controls';
-import { MIN_ZOOM, readableFit } from '@/components/workflows/definition-editor/canvas-view';
+import { MIN_ZOOM, readableFit, useCanvasColorMode } from '@/components/workflows/definition-editor/canvas-view';
 import type { EngineDefinition, EngineNodeType, EngineRunStep } from '@/lib/types/engine';
 
 /** What one node did in a run, from its last step (a node run in a loop shows its latest iteration). */
@@ -89,6 +89,7 @@ function Canvas({ definition, types, steps, runStatus, onOpenStep }: RunCanvasPr
   // Opens as the editor does: fitted when the steps stay readable, else at a readable zoom from the trigger. Fitting
   // waits for React Flow to measure the nodes.
   const flow = useReactFlow();
+  const colorMode = useCanvasColorMode();
   const canvasRef = React.useRef<HTMLDivElement>(null);
   const measured = useNodesInitialized();
   const triggerId = laid.nodes.find((n) => typeIndex.get(typeKey(n.type, n.typeVersion))?.group === 'trigger')?.id;
@@ -116,6 +117,7 @@ function Canvas({ definition, types, steps, runStatus, onOpenStep }: RunCanvasPr
         deleteKeyCode={null}
         minZoom={MIN_ZOOM}
         maxZoom={1.5}
+        forceColorMode={colorMode}
         proOptions={{ hideAttribution: true }}
         className="bg-muted/30"
         onNodeClick={(_, n) => {

@@ -16,6 +16,7 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { CanvasControls } from '@/components/workflows/canvas-controls';
+import { useCanvasColorMode } from '@/components/workflows/definition-editor/canvas-view';
 import { ChecksPanel } from '@/components/workflows/definition-editor/checks-panel';
 import { connectionId, indexTypes, inPorts, outPorts, paletteGroups, typeKey } from '@/components/workflows/definition-editor/graph';
 import { NodeSettingsForm, type StepRef, type StepRefs } from '@/components/workflows/definition-editor/node-form';
@@ -285,6 +286,7 @@ function Canvas({ initial, types, scene }: { initial: EngineDefinition; types: E
   const [validation, setValidation] = React.useState<DefinitionValidation | null>(null);
   const { mutateAsync: validate, isPending: checking } = useValidateDefinition();
   const flow = useReactFlow();
+  const colorMode = useCanvasColorMode();
   const typeIndex = React.useMemo(() => indexTypes(types), [types]);
   const typeOf = React.useCallback((n: EngineNode) => typeIndex.get(typeKey(n.type, n.typeVersion)), [typeIndex]);
 
@@ -335,7 +337,7 @@ function Canvas({ initial, types, scene }: { initial: EngineDefinition; types: E
       if (e.key === 'n' || e.key === 'N') (e.preventDefault(), setSelectorOpen(true));
       else if (e.key === 'f' || e.key === 'F') setFullscreen((f) => !f);
       else if (e.key === 'Escape') setFullscreen(false);
-      else if (e.key === '1') void flow.fitView({ padding: 0.12 });
+      else if (e.key === '1') void flow.fitView({ padding: '5.4%' });
       else if (e.key === '0') void flow.zoomTo(1);
       else if (e.key === 's' || e.key === 'S') goToTrigger();
     };
@@ -370,6 +372,7 @@ function Canvas({ initial, types, scene }: { initial: EngineDefinition; types: E
         fitViewOptions={{ padding: { top: '64px', right: '48px', bottom: '64px', left: selectorOpen ? '330px' : '48px' } }}
         minZoom={0.1}
         maxZoom={1.5}
+        forceColorMode={colorMode}
         proOptions={{ hideAttribution: true }}
       >
         <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="var(--border)" />

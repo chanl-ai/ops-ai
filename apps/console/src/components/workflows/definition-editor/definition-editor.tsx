@@ -30,7 +30,7 @@ import { cn } from '@/lib/utils';
 import type { DefinitionValidation, EngineDefinition, EngineNode, EngineNodeType } from '@/lib/types/engine';
 
 import { CanvasControls } from '../canvas-controls';
-import { MIN_ZOOM, readableFit, wholeFit } from './canvas-view';
+import { MIN_ZOOM, readableFit, useCanvasColorMode, wholeFit } from './canvas-view';
 import { type DefinitionFlowNode, definitionNodeTypes } from './definition-node';
 import { attachAfter, connectionId, definitionNodeData, inPorts, indexTypes, outPorts, typeKey, uniqueNodeId } from './graph';
 import { RoutedLines, routedEdgeTypes } from './routed-edge';
@@ -166,6 +166,7 @@ function EditorBody({ definition: initial, types, validation, validateError = nu
   const [fullscreen, setFullscreen] = React.useState(false);
   const canvasRef = React.useRef<HTMLDivElement>(null);
   const flow = useReactFlow();
+  const colorMode = useCanvasColorMode();
 
   const typeIndex = React.useMemo(() => indexTypes(types), [types]);
   const typeOf = React.useCallback((n: EngineNode) => typeIndex.get(typeKey(n.type, n.typeVersion)), [typeIndex]);
@@ -470,6 +471,7 @@ function EditorBody({ definition: initial, types, validation, validateError = nu
         defaultEdgeOptions={{ type: 'routed', style: { stroke: 'var(--muted-foreground)', strokeWidth: 1.5 } }}
         minZoom={MIN_ZOOM}
         maxZoom={1.5}
+        forceColorMode={colorMode}
         proOptions={{ hideAttribution: true }}
       >
         <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="var(--border)" />

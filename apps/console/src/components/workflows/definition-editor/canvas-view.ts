@@ -1,4 +1,15 @@
-import { getNodesBounds, type Node, type ReactFlowInstance } from '@xyflow/react';
+import { type ColorMode, getNodesBounds, type Node, type ReactFlowInstance } from '@xyflow/react';
+import { useTheme } from 'next-themes';
+
+/**
+ * The colour scheme a canvas is forced to: the console's own light or dark choice, so the browser's system setting cannot
+ * override it. Undefined until next-themes has resolved the choice; the page's `light` or `dark` class already styles the
+ * canvas until then.
+ */
+export function useCanvasColorMode(): ColorMode | undefined {
+  const { resolvedTheme } = useTheme();
+  return resolvedTheme === 'dark' || resolvedTheme === 'light' ? resolvedTheme : undefined;
+}
 
 /** The smallest zoom at which a step's title and ports can still be read; fit never goes below it. */
 export const READABLE_ZOOM = 0.65;
@@ -9,7 +20,8 @@ const PAD = 48;
 
 /** Fit to view (the button and the 1 key): every step on screen, however small that makes them. */
 export function wholeFit(flow: Pick<ReactFlowInstance, 'fitView'>) {
-  void flow.fitView({ padding: 0.08, minZoom: MIN_ZOOM, maxZoom: 1 });
+  // React Flow 13 reads a number as pixels, so the margin is a percentage of each side: 3.7% is the margin a ratio of 0.08 meant.
+  void flow.fitView({ padding: '3.7%', minZoom: MIN_ZOOM, maxZoom: 1 });
 }
 
 /**
