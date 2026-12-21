@@ -1,5 +1,6 @@
-"""scripts/push_gate.py and the pre-push hook's call to it: a branch is pushed only when its card has an approved plan
-and an architecture review. cl is a fake program printing a canned card."""
+"""scripts/push_gate.py and the pre-push hook's call to it: a branch whose card lacks an approved plan or an
+architecture review, or whose card cl cannot read, is pushed with a `warning:` line per problem; a branch the gate
+does not check prints none. cl is a fake program printing a canned card."""
 
 from __future__ import annotations
 
@@ -66,24 +67,63 @@ def run_gate(repo: Path, env: dict[str, str]) -> subprocess.CompletedProcess[str
 APPROVED = {"plan": {"approvedBy": "agent-1"}, "events": [{"action": "review-approve"}]}
 
 
-def test_an_unapproved_plan_refuses_the_push(tmp_path: Path) -> None:
+def warned(done: subprocess.CompletedProcess[str]) -> bool:
+    """The push goes on (exit 0) and the gate printed a `warning:` line: the branch was checked against cl."""
+    return done.returncode == 0 and any(ln.startswith("warning: push_gate") for ln in done.stderr.splitlines())
+
+
+def silent(done: subprocess.CompletedProcess[str]) -> bool:
+    """The push goes on (exit 0) and the gate printed no warning: the branch passed, or the gate did not check it."""
+    return done.returncode == 0 and "warning: push_gate" not in done.stderr
+
+
+def last_decision(env: dict[str, str]) -> list[str]:
+    """The newest line of the gate's decision log without its time: branch, card and outcome."""
+    return Path(env["OPS_GATE_LOG"]).read_text().splitlines()[-1].split()[1:]
+
+
+def test_an_unapproved_plan_warns_and_the_push_goes_on(tmp_path: Path) -> None:
     repo, env = repo_with_card(tmp_path, {"plan": {"approvedBy": None}, "events": [{"action": "review-approve"}]})
     done = run_gate(repo, env)
-    assert done.returncode == 1 and "plan is not approved" in done.stderr, done.stderr
+    assert warned(done) and "plan is not approved" in done.stderr, done.stderr
+    # The decision is still logged, and not as "allowed": the flow score counts a first push that was not allowed.
+    assert Path(env["OPS_GATE_LOG"]).read_text().split()[-3:] == ["feat/x-thing", "c-1", "warned"]
 
 
-def test_a_plan_with_no_approving_architecture_review_refuses_the_push(tmp_path: Path) -> None:
-    # A design reviewer's changes verdict blocks until a later approval; a card that never had one is allowed.
+def test_a_plan_with_no_approving_architecture_review_warns_and_the_push_goes_on(tmp_path: Path) -> None:
+    # A design reviewer's changes verdict warns until a later approval; a card that never had one passes.
     reviewers = {"agent-dr": "design-reviewer-c-1 (abc123)"}
     changes = {"action": "review-changes", "actor": "agent-dr"}
     story = {"plan": {"approvedBy": "agent-1"}, "events": [{"action": "review-approve"}, changes]}
     repo, env = repo_with_card(tmp_path, story, agents=reviewers)
     done = run_gate(repo, env)
-    assert done.returncode == 1 and "architecture review" in done.stderr, done.stderr
+    assert warned(done) and "architecture review" in done.stderr, done.stderr
     later = {**story, "events": [*story["events"], {"action": "review-approve"}]}
-    assert run_gate(*repo_with_card(tmp_path / "later", later, agents=reviewers)).returncode == 0
-    assert run_gate(*repo_with_card(tmp_path / "ok", APPROVED)).returncode == 0
-    assert run_gate(*repo_with_card(tmp_path / "down", None)).returncode == 1  # cl unreachable fails closed
+    assert silent(run_gate(*repo_with_card(tmp_path / "later", later, agents=reviewers)))
+    assert silent(run_gate(*repo_with_card(tmp_path / "ok", APPROVED)))
+
+
+def test_a_cl_outage_warns_and_the_push_goes_on(tmp_path: Path) -> None:
+    # cl is a helper, never a blocker: cl_story raises whether cl fails or cannot start, and the push still goes on.
+    for name in ("fails", "cannot-start"):
+        repo, env = repo_with_card(tmp_path / name, None)  # the fake cl exits 1
+        if name == "cannot-start":
+            env["OPS_CL"] = str(tmp_path / "no-such-cl")
+        done = run_gate(repo, env)
+        assert warned(done) and "card c-1" in done.stderr and "not checked" in done.stderr, (name, done.stderr)
+        assert Path(env["OPS_GATE_LOG"]).read_text().split()[-3:] == ["feat/x-thing", "c-1", "cl-down"], name
+
+
+def test_a_cl_that_answers_something_unreadable_warns_and_the_push_goes_on(tmp_path: Path) -> None:
+    # Bytes that are not UTF-8, and a card of an unexpected shape, each raised out of the gate and refused the push.
+    odd_shape = {"plan": "not a plan", "events": ["not an event"]}
+    for name, story in (("bytes", None), ("shape", odd_shape)):
+        repo, env = repo_with_card(tmp_path / name, story)
+        if name == "bytes":
+            (tmp_path / name / "cl").write_text("#!/bin/sh\nprintf '\\377\\376'\n")
+        done = run_gate(repo, env)
+        assert warned(done) and "not checked" in done.stderr and "Traceback" not in done.stderr, (name, done.stderr)
+        assert last_decision(env) == ["feat/x-thing", "c-1", "cl-down"], name
 
 
 def walked(repo: Path, sha: str) -> None:
@@ -111,17 +151,18 @@ def test_the_hook_gates_a_feature_branch_and_lets_develop_through(tmp_path: Path
             check=False,
         )
 
-    blocked = push("refs/heads/feat/x-thing")
-    assert blocked.returncode == 1 and "push_gate" in blocked.stderr, blocked.stdout + blocked.stderr
-    assert push("refs/heads/develop").returncode == 0
+    checked = push("refs/heads/feat/x-thing")
+    assert warned(checked), checked.stdout + checked.stderr
+    assert silent(push("refs/heads/develop"))
 
 
 def test_a_plan_touching_no_shared_part_needs_no_owner_approval(tmp_path: Path) -> None:
     # cl records such a plan as claimable with the owner reviewing the result; a plan held for the owner is not.
     story = {"plan": {"gated": []}, "wait": None, "events": [{"action": "review-approve"}]}
-    assert run_gate(*repo_with_card(tmp_path / "free", story)).returncode == 0
+    assert silent(run_gate(*repo_with_card(tmp_path / "free", story)))
     held = {"plan": {"gated": ["deploy/x"]}, "wait": "plan", "events": [{"action": "review-approve"}]}
-    assert run_gate(*repo_with_card(tmp_path / "held", held)).returncode == 1
+    done = run_gate(*repo_with_card(tmp_path / "held", held))
+    assert warned(done) and "plan is not approved" in done.stderr, done.stderr
 
 
 def git_in(repo: Path, *args: str) -> str:
@@ -164,11 +205,11 @@ def test_a_docs_only_branch_needs_no_card_but_an_agent_guide_does(tmp_path: Path
     (repo / "docs/page.md").write_text("x")
     git_in(repo, "add", ".")
     git_in(repo, "commit", "-qm", "docs")
-    assert gate_head(repo, env).returncode == 0
+    assert silent(gate_head(repo, env))
     (repo / "CLAUDE.md").write_text("rule\n" * 100)
     git_in(repo, "add", ".")
     git_in(repo, "commit", "-qm", "guide")
-    assert gate_head(repo, env).returncode == 1
+    assert warned(gate_head(repo, env))  # checked against the card; cl is down in this repository, so it warns
 
 
 def test_a_branch_that_only_merges_develop_needs_no_card(tmp_path: Path) -> None:
@@ -180,11 +221,11 @@ def test_a_branch_that_only_merges_develop_needs_no_card(tmp_path: Path) -> None
     git_in(repo, "update-ref", "refs/remotes/origin/develop", "HEAD")
     git_in(repo, "checkout", "-q", "feat/x-thing")
     git_in(repo, "merge", "-q", "--no-ff", "-m", "merge develop", "origin/develop")
-    assert gate_head(repo, env).returncode == 0
+    assert silent(gate_head(repo, env))
     (repo / "c.py").write_text("print(2)\n" * 100)
     git_in(repo, "add", ".")
     git_in(repo, "commit", "-qm", "code")
-    assert gate_head(repo, env).returncode == 1
+    assert warned(gate_head(repo, env))
 
 
 def test_a_code_file_renamed_to_a_document_still_counts_as_code(tmp_path: Path) -> None:
@@ -209,7 +250,7 @@ def test_a_code_file_renamed_to_a_document_still_counts_as_code(tmp_path: Path) 
         text=True,
         check=False,
     )
-    assert done.returncode == 1, done.stderr
+    assert warned(done), done.stderr
 
 
 def test_a_merge_commit_that_adds_a_file_is_not_a_plain_develop_merge(tmp_path: Path) -> None:
@@ -223,7 +264,7 @@ def test_a_merge_commit_that_adds_a_file_is_not_a_plain_develop_merge(tmp_path: 
     (repo / "b.py").write_text("print(1)\n" * 100)
     git_in(repo, "add", ".")
     git_in(repo, "commit", "-qm", "merge that adds code")
-    assert gate_head(repo, env).returncode == 1
+    assert warned(gate_head(repo, env))
 
 
 def commit_files(repo: Path, files: dict[str, str]) -> None:
@@ -238,9 +279,9 @@ def test_housekeeping_needs_no_card_but_one_code_file_brings_the_gate_back(tmp_p
     repo, env = repo_on_develop(tmp_path)
     commit_files(repo, {"scripts/x.py": "print(1)\n", ".github/y.yml": "x\n", "make/z.mk": "a:\n", "Makefile": "b:\n"})
     done = gate_head(repo, env)
-    assert done.returncode == 0 and "housekeeping: no card needed" in done.stderr, done.stderr
+    assert silent(done) and "housekeeping: no card needed" in done.stderr, done.stderr
     commit_files(repo, {"packages/p.py": "print(2)\n" * 100})
-    assert gate_head(repo, env).returncode == 1
+    assert warned(gate_head(repo, env))
 
 
 def test_the_gates_own_files_are_never_housekeeping(tmp_path: Path) -> None:
@@ -249,30 +290,32 @@ def test_the_gates_own_files_are_never_housekeeping(tmp_path: Path) -> None:
         old = (repo / name).read_text() if (repo / name).exists() else ""  # the gate's own file stays runnable
         commit_files(repo, {name: old + "x = 1\n", "docs/page.md": "x\n"})
         done = gate_head(repo, env)
-        assert done.returncode == 1 and "housekeeping" not in done.stderr, (name, done.stderr)
+        assert warned(done) and "housekeeping" not in done.stderr, (name, done.stderr)
 
 
 def test_a_small_fix_with_a_card_skips_plan_approval_but_not_a_sensitive_path(tmp_path: Path) -> None:
     card = {"plan": {}, "events": []}  # a card with no plan: only the small-fix rule can allow it
     repo, env = repo_on_develop(tmp_path, card)
     commit_files(repo, {"svc.py": "print(1)\n" * 5, "tests/fixtures/big.json": "{}\n" * 500})
-    assert gate_head(repo, env).returncode == 0  # the fixture's 500 lines are not counted
+    assert silent(gate_head(repo, env))  # the fixture's 500 lines are not counted
     commit_files(repo, {"services/a/migrations/001.py": "x = 1\n"})
-    assert gate_head(repo, env).returncode == 1
+    assert warned(gate_head(repo, env))
     repo2, env2 = repo_on_develop(tmp_path / "big", card)
     commit_files(repo2, {"svc.py": "print(1)\n" * 100})
-    assert gate_head(repo2, env2).returncode == 1  # 100 lines is not under 100
+    assert warned(gate_head(repo2, env2))  # 100 lines is not under 100
     repo3, env3 = repo_on_develop(tmp_path / "nocard", card)
     git_in(repo3, "config", "--unset", "branch.feat/x-thing.card")
     commit_files(repo3, {"svc.py": "print(1)\n"})
-    assert gate_head(repo3, env3).returncode == 1  # a small fix still needs the card link
-    repo4, env4 = repo_on_develop(tmp_path / "nosuchcard")  # cl cannot read the card: refused, not allowed
+    done = gate_head(repo3, env3)
+    assert warned(done) and "no card link" in done.stderr, done.stderr  # a small fix is still told to link its card
+    assert last_decision(env3) == ["feat/x-thing", "-", "no-card"]
+    repo4, env4 = repo_on_develop(tmp_path / "nosuchcard")  # cl cannot read the card: warned, not checked
     commit_files(repo4, {"svc.py": "print(1)\n"})
     done = gate_head(repo4, env4)
-    assert done.returncode == 1 and "refused, cl failed" in done.stderr, done.stderr
+    assert warned(done) and "cl failed" in done.stderr, done.stderr
     repo5, env5 = repo_on_develop(tmp_path / "src", card)  # code in a folder named fixtures is counted
     commit_files(repo5, {"services/a/src/fixtures/m.py": "x = 1\n" * 100})
-    assert gate_head(repo5, env5).returncode == 1
+    assert warned(gate_head(repo5, env5))
 
 
 def test_a_push_over_400_changed_lines_only_warns(tmp_path: Path) -> None:
@@ -294,17 +337,17 @@ def test_the_gates_rule_files_keep_the_gate_whatever_else_is_pushed(tmp_path: Pa
     for i, names in enumerate(cases):
         repo, env = repo_on_develop(tmp_path / str(i), card)  # a card with no plan: a small locked edit must not pass
         commit_files(repo, dict.fromkeys(names, "x\n"))
-        assert gate_head(repo, env).returncode == 1, names
+        assert warned(gate_head(repo, env)), names
     repo, env = repo_on_develop(tmp_path / "hotfix", card)
     commit_files(repo, {"scripts/push_gate.py": (repo / "scripts/push_gate.py").read_text() + "# x\n"})
     head = git_in(repo, "rev-parse", "HEAD")
     args = ["python3", "scripts/push_gate.py", "--no-card", "chore/deps-bump", "feat/x-thing", head]
-    assert subprocess.run(args, cwd=repo, env=env, capture_output=True, text=True, check=False).returncode == 1
+    assert warned(subprocess.run(args, cwd=repo, env=env, capture_output=True, text=True, check=False))
     commit_files(repo, {"svc.py": "x\n"})  # a hotfix with no rule file needs no card
     repo2, env2 = repo_on_develop(tmp_path / "hotfix2")
     commit_files(repo2, {"svc.py": "x\n"})
     args = ["python3", "scripts/push_gate.py", "--no-card", "hotfix/x", "hotfix/x", git_in(repo2, "rev-parse", "HEAD")]
-    assert subprocess.run(args, cwd=repo2, env=env2, capture_output=True, text=True, check=False).returncode == 0
+    assert silent(subprocess.run(args, cwd=repo2, env=env2, capture_output=True, text=True, check=False))
 
 
 def test_a_hotfix_and_a_dependency_bot_branch_are_never_gated_but_a_lookalike_name_is(tmp_path: Path) -> None:
@@ -314,29 +357,32 @@ def test_a_hotfix_and_a_dependency_bot_branch_are_never_gated_but_a_lookalike_na
     commit_files(repo, {"scripts/push_gate.py": (repo / "scripts/push_gate.py").read_text() + "# x\n"})
     head = git_in(repo, "rev-parse", "HEAD")
 
-    def pushed_as(branch: str, *flags: str) -> int:
+    def pushed_as(branch: str, *flags: str) -> subprocess.CompletedProcess[str]:
         args = ["python3", "scripts/push_gate.py", *flags, branch, "feat/x-thing", head]
-        return subprocess.run(args, cwd=repo, env=env, capture_output=True, text=True, check=False).returncode
+        return subprocess.run(args, cwd=repo, env=env, capture_output=True, text=True, check=False)
 
     for name in ("hotfix/login-loop", "hotfix/1.2.2", "dependabot/npm_and_yarn/vite-7.1.0", "dependabot/uv/ruff-0.9.0"):
-        assert pushed_as(name) == 0 and pushed_as(name, "--no-card") == 0, name
+        assert silent(pushed_as(name)) and silent(pushed_as(name, "--no-card")), name
     for name in ("hotfixes/login", "feat/hotfix-login", "dependabot-bump", "feat/dependabot-bump"):
-        assert pushed_as(name) == 1, name
+        assert warned(pushed_as(name)), name
 
 
-def test_a_closed_card_a_stale_base_and_an_unknown_pusher_refuse(tmp_path: Path) -> None:
+def test_a_closed_card_and_the_pushers_own_review_warn_but_a_stale_base_still_refuses(tmp_path: Path) -> None:
     repo, env = repo_on_develop(tmp_path, {**APPROVED, "bucket": "done"})
     commit_files(repo, {"svc.py": "x\n"})
     done = gate_head(repo, env)
-    assert done.returncode == 1 and "is done" in done.stderr, done.stderr
+    assert warned(done) and "is done" in done.stderr, done.stderr
+    assert last_decision(env) == ["feat/x-thing", "c-1", "closed"]
+    # A stale origin/develop is not about cl: the diff is empty because the local ref is old, so nothing was checked.
     git_in(repo, "update-ref", "refs/remotes/origin/develop", "HEAD")
     done = gate_head(repo, env)
     assert done.returncode == 1 and "stale" in done.stderr, done.stderr
-    # whoami and the board unreadable: the pusher's own review-approve counts for nothing
+    # The pusher's own review-approve counts for nothing
     own = {"plan": PLAN, "events": [{"action": "plan", "actor": "me"}, {"action": "review-approve", "actor": "me"}]}
     repo2, env2 = repo_on_develop(tmp_path / "id", own, agents={"me": "x"}, me="x")
     commit_files(repo2, {"svc.py": "print(1)\n" * 100})
-    assert gate_head(repo2, env2).returncode == 1
+    done = gate_head(repo2, env2)
+    assert warned(done) and "no architecture review" in done.stderr, done.stderr
 
 
 def test_the_hook_runs_the_gate_on_origin_develop_and_ignores_stand_ins_on_a_real_push(tmp_path: Path) -> None:
@@ -360,12 +406,22 @@ def test_the_hook_runs_the_gate_on_origin_develop_and_ignores_stand_ins_on_a_rea
             check=False,
         )
 
-    blocked = push({})
-    assert blocked.returncode == 1 and "push_gate" in blocked.stderr, blocked.stdout + blocked.stderr
-    # A real push ignores OPS_GATE_LOG too and logs under the home folder, so this one gets a home of its own.
+    # The branch's stand-in exits 0 and prints nothing, so a warning line can only come from develop's copy. OPS_RUFF
+    # stands in for the lint step, which would otherwise look for a .venv in this temporary repository.
+    checked = push({"OPS_RUFF": "true"})
+    assert warned(checked), checked.stdout + checked.stderr
+    # A real push ignores OPS_GATE_LOG too and logs under the home folder, so this one gets a home of its own. It also
+    # ignores OPS_CL, so a `cl` that fails stands first on PATH and the test never reads the owner's board.
     home = str(tmp_path / "home")
-    real = push({"PUSH_GATE_TEST": "0", "OPS_GH": fake_gh(tmp_path, "2020-01-01T00:00:00Z"), "HOME": home})
-    assert real.returncode == 1, real.stderr  # OPS_GH is ignored without PUSH_GATE_TEST=1
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "cl").write_text("#!/bin/sh\nexit 1\n")
+    (bin_dir / "cl").chmod(0o755)
+    path = f"{bin_dir}:{os.environ['PATH']}"
+    extra = {"PUSH_GATE_TEST": "0", "OPS_GH": fake_gh(tmp_path, "2020-01-01T00:00:00Z"), "HOME": home, "PATH": path}
+    real = push({**extra, "OPS_RUFF": "true"})
+    # OPS_GH is ignored without PUSH_GATE_TEST=1: honoured, a pull request opened in 2020 would exempt the branch.
+    assert warned(real) and "cl failed" in real.stderr, real.stderr
 
 
 def test_a_branch_cut_before_the_gate_existed_is_refused_not_let_through_unchecked(tmp_path: Path) -> None:
@@ -455,7 +511,7 @@ def test_a_branch_whose_own_hook_has_no_gate_call_is_still_gated_by_develops_hoo
     repo, env = launcher_repo(tmp_path)
     done = launcher_push(repo, env, branch_commit(repo, hook_rc=0))
     out = done.stdout + done.stderr
-    assert done.returncode == 1 and "push_gate" in out and "branch hook ran" not in out, out
+    assert warned(done) and "branch hook ran" not in out, out
 
 
 def test_a_push_is_refused_when_develops_hook_cannot_be_read_and_never_runs_the_branchs_copy(tmp_path: Path) -> None:
@@ -536,7 +592,7 @@ def test_a_develop_that_lost_the_walk_script_is_refused_not_replaced_by_the_bran
     assert done.returncode == 1 and "walk_log" in out, out
 
 
-def test_a_module_planted_beside_the_temporary_gate_cannot_pass_a_push_the_gate_refuses(tmp_path: Path) -> None:
+def test_a_module_planted_beside_the_temporary_gate_cannot_stand_in_for_the_gate(tmp_path: Path) -> None:
     # The gate is run from a temporary file, so python puts that folder first on its import path: a json.py there
     # that exits 0 would stand in for the gate's own import of json.
     repo, env = repo_on_develop(tmp_path / "repo", {"plan": {}, "events": []})
@@ -554,7 +610,7 @@ def test_a_module_planted_beside_the_temporary_gate_cannot_pass_a_push_the_gate_
         text=True,
         check=False,
     )
-    assert done.returncode == 1 and "push_gate" in done.stderr, done.stdout + done.stderr
+    assert warned(done), done.stdout + done.stderr  # a planted json.py that exits 0 would end the gate before it warned
 
 
 PLAN = {"approvedBy": "agent-owner", "gated": []}
@@ -564,14 +620,14 @@ NAMES = {"agent-dr": "design-reviewer-c-1 (abc123)", "agent-b": "templates-build
 
 def test_a_design_reviewer_note_is_the_architecture_review(tmp_path: Path) -> None:
     story = {"plan": PLAN, "events": [{"action": "plan", "actor": "agent-b"}, NOTE]}
-    assert run_gate(*repo_with_card(tmp_path, story, agents=NAMES, me="templates-builder")).returncode == 0
+    assert silent(run_gate(*repo_with_card(tmp_path, story, agents=NAMES, me="templates-builder")))
 
 
 def test_the_builders_own_note_is_no_architecture_review(tmp_path: Path) -> None:
     own = {"action": "comment", "actor": "agent-b", "note": "reviewed it myself"}
     story = {"plan": PLAN, "events": [{"action": "plan", "actor": "agent-b"}, own]}
     done = run_gate(*repo_with_card(tmp_path, story, agents=NAMES, me="templates-builder"))
-    assert done.returncode == 1 and "no architecture review" in done.stderr, done.stderr
+    assert warned(done) and "no architecture review" in done.stderr, done.stderr
 
 
 def test_a_code_reviewers_changes_verdict_does_not_block_the_push_of_its_fix(tmp_path: Path) -> None:
@@ -581,30 +637,30 @@ def test_a_code_reviewers_changes_verdict_does_not_block_the_push_of_its_fix(tmp
     story = {"plan": PLAN, "events": [{"action": "plan", "actor": "agent-b"}, NOTE, code]}
     names = {**NAMES, "agent-cr": "ops-reviewer-590"}
     done = run_gate(*repo_with_card(tmp_path, story, agents=names, me="templates-builder"))
-    assert done.returncode == 0, done.stderr
+    assert silent(done), done.stderr
 
 
-def test_a_cl_design_reviewers_changes_verdict_blocks_the_push_until_it_is_answered(tmp_path: Path) -> None:
+def test_a_cl_design_reviewers_changes_verdict_warns_until_it_is_answered(tmp_path: Path) -> None:
     # The cl-design-reviewer agent records its verdict under its own name, cl-design-reviewer-<card>.
     changes = {"action": "review-changes", "actor": "agent-cdr", "note": "Changes needed"}
     story = {"plan": PLAN, "events": [{"action": "plan", "actor": "agent-b"}, NOTE, changes]}
     names = {**NAMES, "agent-cdr": "cl-design-reviewer-c-1"}
     done = run_gate(*repo_with_card(tmp_path, story, agents=names, me="templates-builder"))
-    assert done.returncode == 1 and "asked for changes" in done.stderr, done.stderr
+    assert warned(done) and "asked for changes" in done.stderr, done.stderr
 
 
-def test_a_changes_verdict_from_an_actor_the_board_does_not_list_still_blocks_the_push(tmp_path: Path) -> None:
+def test_a_changes_verdict_from_an_actor_the_board_does_not_list_still_warns(tmp_path: Path) -> None:
     # An actor missing from the board's agents list has no name to check, so its verdict cannot be told from a design
-    # reviewer's and counts; dropping it would let the push of an unanswered review through.
+    # reviewer's and counts; dropping it would hide the warning for an unanswered review.
     changes = {"action": "review-changes", "actor": "design-reviewer-x", "note": "Changes needed"}
     story = {"plan": PLAN, "events": [{"action": "plan", "actor": "agent-b"}, NOTE, changes]}
     done = run_gate(*repo_with_card(tmp_path, story, agents=NAMES, me="templates-builder"))
-    assert done.returncode == 1 and "asked for changes" in done.stderr, done.stderr
+    assert warned(done) and "asked for changes" in done.stderr, done.stderr
 
 
 def test_when_the_board_cannot_be_read_every_changes_verdict_counts(tmp_path: Path) -> None:
     # Without agent names a code reviewer cannot be told from a design reviewer, so a changes verdict after the
-    # approval blocks whoever wrote it. The refusal also says who is pushing cannot be told; only the second line proves
+    # approval warns whoever wrote it. The warning also says who is pushing cannot be told; only the second line proves
     # the verdict was counted.
     approve = {"action": "review-approve", "actor": "agent-rv"}
     changes = {"action": "review-changes", "actor": "agent-cr"}
@@ -614,21 +670,24 @@ def test_when_the_board_cannot_be_read_every_changes_verdict_counts(tmp_path: Pa
         f"#!/bin/sh\ncase \"$*\" in\n*board*|*whoami*) exit 1 ;;\n*) echo '{json.dumps({'data': story})}' ;;\nesac\n"
     )
     done = run_gate(repo, env)
-    assert done.returncode == 1 and "asked for changes" in done.stderr, done.stderr
+    assert warned(done) and "asked for changes" in done.stderr and "cannot tell who is pushing" in done.stderr, (
+        done.stderr
+    )
 
 
 def test_a_design_reviewer_name_on_the_pusher_does_not_review_its_own_card(tmp_path: Path) -> None:
     story = {"plan": PLAN, "events": [{"action": "plan", "actor": "agent-b"}, NOTE]}
-    assert run_gate(*repo_with_card(tmp_path, story, agents=NAMES, me="design-reviewer-c-1")).returncode == 1
+    done = run_gate(*repo_with_card(tmp_path, story, agents=NAMES, me="design-reviewer-c-1"))
+    assert warned(done) and "no architecture review" in done.stderr, done.stderr
 
 
-def test_a_plan_held_for_the_owner_and_approved_by_its_pusher_refuses(tmp_path: Path) -> None:
+def test_a_plan_held_for_the_owner_and_approved_by_its_pusher_warns(tmp_path: Path) -> None:
     held = {"approvedBy": "agent-b", "gated": ["deploy/x"]}
     story = {"plan": held, "events": [{"action": "plan", "actor": "agent-b"}, NOTE]}
     done = run_gate(*repo_with_card(tmp_path, story, agents=NAMES, me="templates-builder"))
-    assert done.returncode == 1 and "approved by the identity" in done.stderr, done.stderr
+    assert warned(done) and "approved by the identity" in done.stderr, done.stderr
     story["plan"] = {**held, "approvedBy": "agent-owner"}
-    assert run_gate(*repo_with_card(tmp_path / "ok", story, agents=NAMES, me="templates-builder")).returncode == 0
+    assert silent(run_gate(*repo_with_card(tmp_path / "ok", story, agents=NAMES, me="templates-builder")))
 
 
 def fake_gh(tmp_path: Path, created: str) -> str:
@@ -641,8 +700,8 @@ def fake_gh(tmp_path: Path, created: str) -> str:
 def test_a_pull_request_opened_before_the_gate_is_exempt_and_a_later_one_is_not(tmp_path: Path) -> None:
     repo, env = repo_with_card(tmp_path, {"plan": {}, "events": []})
     env["OPS_GH"] = fake_gh(tmp_path, "2026-12-04T04:40:00Z")
-    assert run_gate(repo, env).returncode == 0
+    assert silent(run_gate(repo, env))
     env["OPS_GH"] = fake_gh(tmp_path, "2026-12-06T13:00:00Z")
-    assert run_gate(repo, env).returncode == 1
+    assert warned(run_gate(repo, env))
     env["OPS_GH"] = str(tmp_path / "missing-gh")  # gh unreachable: no exemption
-    assert run_gate(repo, env).returncode == 1
+    assert warned(run_gate(repo, env))

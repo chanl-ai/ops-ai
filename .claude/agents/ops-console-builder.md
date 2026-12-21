@@ -60,7 +60,7 @@ through `useCan`, never a role name); `MD2` (types from the SDK, never hand-writ
 
 ## Before any push
 Decided 2026-12-04: the cloud test box was used to guess fixes one run at a time. These hold for every push:
-- The work's card has an approved plan and an architecture review. No plan, no push and no PR.
+- The work's card has an approved plan and an architecture review before the build. A push without them only warns; the pull request's review, QA, CI and the merge queue hold the change.
 - Every check under "Checks before committing" passes locally on this commit.
 - A failing check is measured, not guessed: read every number it prints, fix all of it, rerun it locally.
 - The cloud box is the last proof, never a debugger: at most 2 runs per PR, each after a local pass on the same commit. A third needs the orchestrator's note on the card.
@@ -102,7 +102,7 @@ Fixes follow the ops-fix-the-class skill (`docs/guide/skills/ops-fix-the-class.m
 
 ## Local first
 
-Before any push run `make local-verify ROUTES="/a /b"` on the committed branch: it runs the affected UI use cases and walks the changed routes at 1440 and 390 wide on the local stack, and prints every overflowing element's edges at once. A push needs the card's approved plan and architecture review (`scripts/lane.sh --card <id> <lane> <branch>` links the branch to its card). The cloud box starts only for a sha with that green, 2 runs per pull request; a third needs a `box-runs: 3` comment on the card from the orchestrator. Never use the box to find a layout fault.
+Before any push run `make local-verify ROUTES="/a /b"` on the committed branch: it runs the affected UI use cases and walks the changed routes at 1440 and 390 wide on the local stack, and prints every overflowing element's edges at once. A push without the card's approved plan and architecture review only warns (`scripts/lane.sh --card <id> <lane> <branch>` links the branch to its card). The cloud box starts only for a sha with that green, 2 runs per pull request; a third needs a `box-runs: 3` comment on the card from the orchestrator. Never use the box to find a layout fault.
 
 ## Finish
 The last step of every hand-back, when you made the worktree (ops-handback skill, `docs/guide/skills/ops-handback.md`).

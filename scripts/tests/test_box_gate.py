@@ -275,3 +275,48 @@ def test_a_note_from_an_agent_that_only_shares_a_raisers_name_is_ignored_and_nam
     shown = capsys.readouterr()
     assert shown.out.strip() == "2", shown
     assert ORCHESTRATOR_SEAT in shown.err and "housekeeper" in shown.err and "owner" in shown.err, shown.err
+
+
+def test_a_branch_with_no_card_gets_the_default_limit_and_a_warning_but_still_needs_its_green(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """cl is a helper, never a blocker: no card link means no `box-runs:` note to read, so the default limit applies.
+    The green for the exact commit is the real gate and stays."""
+    repo, head = lane(tmp_path, monkeypatch)
+    stand_ins(tmp_path, monkeypatch)
+    git(repo, "config", "--unset", f"branch.{BRANCH}.card")
+    assert gate() == 1  # no green yet
+    assert "box_gate: no green" in capsys.readouterr().err
+    logged(repo, f"ci-local {head[:9]} pass\n")
+    assert gate() == 0
+    shown = capsys.readouterr()
+    assert shown.out.strip() == "2", shown
+    assert shown.err.startswith("warning: box_gate:") and "no card link" in shown.err, shown.err
+
+
+def test_a_cl_that_answers_something_unreadable_gets_the_default_limit_and_a_warning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Bytes that are not UTF-8, and a card whose events are not objects, each raised out of the gate and refused."""
+    repo, head = lane(tmp_path, monkeypatch)
+    stand_ins(tmp_path, monkeypatch)
+    logged(repo, f"ci-local {head[:9]} pass\n")
+    answers = {"bytes": "printf '\\377\\376'", "shape": 'echo \'{"data": {"events": ["not an event"]}}\''}
+    for name, answer in answers.items():
+        (tmp_path / "cl").write_text(f"#!/bin/sh\n{answer}\n")
+        assert gate() == 0, name
+        shown = capsys.readouterr()
+        assert shown.out.strip() == "2" and shown.err.startswith("warning: box_gate:"), (name, shown)
+
+
+def test_a_cl_that_cannot_be_read_gets_the_default_limit_and_a_warning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, head = lane(tmp_path, monkeypatch)
+    stand_ins(tmp_path, monkeypatch)
+    logged(repo, f"ci-local {head[:9]} pass\n")
+    (tmp_path / "cl").write_text("#!/bin/sh\nexit 1\n")
+    assert gate() == 0
+    shown = capsys.readouterr()
+    assert shown.out.strip() == "2", shown
+    assert shown.err.startswith("warning: box_gate:") and "cl failed" in shown.err, shown.err

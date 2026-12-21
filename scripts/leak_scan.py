@@ -27,6 +27,9 @@ SKIP = re.compile(r"(^|/)(pnpm-lock\.yaml|uv\.lock|openapi\.json)$|\.(png|jpe?g|
 TITLE_ALLOWS = {"tracker-id"}
 CARD_ID = re.compile(r"\bc-\d+\b")
 TITLE_FORMAT = re.compile(r"^(feat|fix|chore|docs|refactor|perf|test|ci)\([a-z0-9-]+\), c-[0-9]+: \S+( \S+){4,6}$")
+# Gherkin needs a `Feature:` line at the top of every .feature file; there it names the story, not a card. A `Card:`
+# line in the same file is still caught, and every other class still scans .feature files.
+GHERKIN_FEATURE = re.compile(r"^Feature:\s")
 SELF = {PATTERNS, BASELINE, "scripts/leak_scan.py", "scripts/tests/test_leak_scan.py"}
 
 
@@ -69,6 +72,8 @@ def scan_tree(root: Path, patterns: dict[str, re.Pattern[str]]) -> tuple[Counter
         except UnicodeDecodeError:
             continue
         for name, number, line in scan_text(text, patterns):
+            if name == "card-trailer" and path.endswith(".feature") and GHERKIN_FEATURE.match(line):
+                continue
             counts[name] += 1
             where.setdefault(path, []).append(f"{path}:{number}: [{name}] {line[:160]}")
     return counts, where
