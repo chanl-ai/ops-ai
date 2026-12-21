@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
-# `make lane LANE=l BRANCH=x`: the one tree of lane l, at ops-ai-worktrees/<lane> beside the main checkout, on branch x. A
-# lane has one tree for all its slices: a later slice switches branch in that tree, after the previous slice is pushed and
-# the tree is clean. This script is the only way a lane tree is made (the machine guard refuses a raw `git worktree add`).
+# `make lane LANE=l BRANCH=x`: one tree per item, at ops-ai-worktrees/<branch, slashes as dashes> beside the main checkout,
+# on branch x; LANE names the lane for the lane gate. The tree is closed with `make lane-close` when its pull request
+# merges, never reused for the next item, and a branch another tree holds is refused. At most LANE_CAP (6) trees are open,
+# scratch and hand-made trees included, the main checkout and the standing trees (`git config ops.standingTree`) not.
+# This script is the only way a lane tree is made (the machine guard refuses a raw `git worktree add`).
 # A new branch starts from origin/develop. Each tree gets its own Python environment: `uv sync --frozen` run in the tree with
 # UV_PROJECT_ENVIRONMENT set to <tree>/.venv (uv links from its cache, so it takes seconds and little disk). The lane is
 # written to <git common dir>/lanes.tsv (time, branch, path), which `git worktree list` cannot tell apart from a review or
 # throwaway tree.
-#   lane.sh <lane> <branch>  create the lane's tree on a new branch, or switch the existing tree to the branch
+#   lane.sh <lane> <branch>  create the tree of branch (new off origin/develop, or an existing local branch)
 #   lane.sh --card <id> <lane> <branch>  the same, and link the branch to its card; --set-card <branch> <id> links an existing
 #                           local branch. Both write the link in the clone that holds this script; --card refuses from another repo
-#   lane.sh venv <lane>     give an existing lane its own .venv: a lane made before this has a link to the main checkout's,
+#   lane.sh venv <branch>   give an existing lane tree its own .venv: a lane made before this has a link to the main checkout's,
 #                           and a `uv sync` or `uv run` in it re-points every editable install of that shared .venv at the lane
 #   lane.sh --link <dir>    link the main checkout's .venv into a worktree that has none and is not a lane (verify-staged.sh
 #                           calls this); it installs nothing, because a pnpm install in a commit hook rewrites the shared git
@@ -196,21 +198,18 @@ install_modules() {
   lock_id "$dir" > "$(stamp_file "$dir")"
 }
 
-# The most working copies of this repo, wherever they sit (owner decision 2026-12-08). The main checkout and throwaway
-# copies (a path with /.cl/tmp/ or /scratchpad/) do not count. The machine guard's own cap (25) is a looser backstop.
+# The most open trees of this repo, wherever they sit, scratch trees and hand-made ones included (decided 2026-12-20).
+# Only the main checkout and the standing trees do not count: the shared console's tree and the QA tree, named by
+# `git config --add ops.standingTree <path>` in the clone (no path is built in). A listed tree whose folder is gone
+# (prunable) does not count either.
 LANE_CAP=${LANE_CAP:-6}
 
-LANE_CAP_SINCE=${LANE_CAP_SINCE:-2026-12-08}
-
-# `make lane` marks each copy it creates with lane-created (UTC time) in the copy's git folder. A copy counts only if the
-# marker exists and is dated on or after LANE_CAP_SINCE; older copies and unmarked ones never count. Folder mtimes are not
-# used: any git operation in the admin folder moves them.
 copy_paths() {
-  local p admin made
-  git -C "$1" worktree list --porcelain | awk '/^worktree /{n++; if (n > 1) print substr($0, 10)}' | grep -v -e '/\.cl/tmp/' -e '/scratchpad/' | while IFS= read -r p; do
-    admin=$(git -C "$p" rev-parse --absolute-git-dir 2>/dev/null) || continue
-    made=$(head -c 10 "$admin/lane-created" 2>/dev/null) || continue
-    [ -n "$made" ] && [ "$made" \> "$LANE_CAP_SINCE" -o "$made" = "$LANE_CAP_SINCE" ] && printf '%s\n' "$p"
+  local p real standing
+  standing=$(git -C "$1" config --get-all ops.standingTree 2>/dev/null | while IFS= read -r p; do (cd -P "$p" 2>/dev/null && pwd -P) || true; done)
+  git -C "$1" worktree list --porcelain | awk '/^worktree /{n++; if (n > 1) print substr($0, 10)}' | while IFS= read -r p; do
+    real=$(cd -P "$p" 2>/dev/null && pwd -P) || continue
+    printf '%s\n' "$standing" | grep -qxF -- "$real" || printf '%s\n' "$p"
   done || true
 }
 
@@ -237,44 +236,40 @@ create() {
   main=$(main_checkout .)
   names=$(known_lanes "$main") || exit 2
   echo "$names" | grep -qxF -- "$lane" || { echo "lane: '$lane' is not a known lane; known lanes: $(echo "$names" | paste -sd, - | sed 's/,/, /g'). A new lane starts with a row 'epic lane $lane' in the planning checkout's config/pm/lanes.tsv" >&2; exit 2; }
-  dir="${LANE_DIR:-$(dirname "$main")/ops-ai-worktrees}/${lane//\//-}"
+  # One tree per item, named after its branch (decided 2026-12-20): a name never goes stale, because the tree is closed
+  # with `make lane-close` when its pull request merges instead of being reused for the next item.
+  dir="${LANE_DIR:-$(dirname "$main")/ops-ai-worktrees}/${branch//\//-}"
   base=${LANE_BASE:-origin/develop}
   [ -n "${LANE_BASE:-}" ] || git -C "$main" fetch -q origin develop
+  held=$(git -C "$main" worktree list --porcelain | awk -v b="refs/heads/$branch" '/^worktree /{w = substr($0, 10)} $0 == "branch " b {print w}')
+  if [ -n "$held" ] && [ "$(cd -P "$held" 2>/dev/null && pwd -P)" != "$(cd -P "$dir" 2>/dev/null && pwd -P)" ]; then
+    echo "lane: $branch is already checked out in $held; work there, or close it with make lane-close BRANCH=$branch" >&2; exit 2
+  fi
   if [ -e "$dir/.git" ]; then
-    # A later slice of the lane: the tree is reused so the count follows the lanes, not the open pull requests.
-    [ -z "$(git -C "$dir" status --porcelain)" ] || { echo "lane: $dir has uncommitted changes; commit or drop them before the next slice"; exit 2; }
-    # The tree is clean here, and the slice check below proves it is pushed, so an older lane's link to the shared .venv is converted
-    # now; a sync that fails keeps the link and only warns. A first sync that failed left no .venv: this run builds it.
+    # The same item again (a reinstall): the tree is its branch's, so nothing switches.
+    cur=$(git -C "$dir" branch --show-current)
+    [ "$cur" = "$branch" ] || { echo "lane: $dir holds ${cur:-a detached HEAD}, not $branch; close it with make lane-close first" >&2; exit 2; }
+    # An older lane's link to the shared .venv is converted now; a sync that fails keeps the link and only warns. A first
+    # sync that failed left no .venv: this run builds it.
     if [ -L "$dir/.venv" ]; then
       sync_venv "$dir" || echo "lane: $dir/.venv stays linked to the shared one; run scripts/lane.sh venv <lane> once uv works and nothing runs in the tree" >&2
     elif [ ! -e "$dir/.venv" ]; then
       sync_venv "$dir"
     fi
-    cur=$(git -C "$dir" branch --show-current)
-    if [ "$cur" = "$branch" ]; then echo "lane: $dir is already on $branch"; install_modules "$dir"; return 0; fi
-    # Pushed means the slice's head is on origin under its own name, or already in develop; switching away from anything
-    # else leaves commits that only a branch name in this clone points at.
-    if ! git -C "$dir" merge-base --is-ancestor HEAD origin/develop 2>/dev/null; then
-      [ -n "${LANE_BASE:-}" ] || { [ -z "$cur" ] || git -C "$main" fetch -q origin "$cur" 2>/dev/null || true; }
-      [ -n "$cur" ] && git -C "$dir" merge-base --is-ancestor HEAD "origin/$cur" 2>/dev/null \
-        || { echo "lane: ${cur:-detached HEAD} in $dir has commits that are not pushed; push the previous slice first"; exit 2; }
-    fi
-    if git -C "$dir" show-ref -q --verify "refs/heads/$branch"; then
-      git -C "$dir" switch -q "$branch"
-    else
-      git -C "$dir" switch -q --no-track -c "$branch" "$base"
-    fi
   else
     [ ! -e "$dir" ] || { echo "lane: $dir exists and is not a worktree"; exit 2; }
-    # git prints physical paths, so the folder is resolved the same way before matching.
     copies=$(copy_paths "$main"); n=$(printf '%s' "$copies" | grep -c . || true)
     if [ "$n" -ge "$LANE_CAP" ]; then
-      echo "lane: $n working copies of this repo (limit $LANE_CAP, decided 2026-12-08):"; printf '%s\n' "$copies" | sed 's/^/  /'
-      echo "lane: free one: finish its pull request and run scripts/pm/worktree-cleanup.sh --sweep --apply in the planning checkout (removes only merged or idle, clean, pushed copies), or git worktree remove a copy of yours"
+      echo "lane: $n open trees of this repo (limit $LANE_CAP, scratch trees included, decided 2026-12-20):"; printf '%s\n' "$copies" | sed 's/^/  /'
+      echo "lane: free one: make lane-close BRANCH=<branch> for a merged item of yours, or the cleanup crew's list (scripts/pm/worktree-cleanup.sh in the planning checkout)"
       exit 2
     fi
-    # --no-track: the branch's upstream is its own name on origin once pushed, never develop.
-    git -C "$main" worktree add -q --no-track -b "$branch" "$dir" "$base"
+    if git -C "$main" show-ref -q --verify "refs/heads/$branch"; then
+      git -C "$main" worktree add -q "$dir" "$branch"
+    else
+      # --no-track: the branch's upstream is its own name on origin once pushed, never develop.
+      git -C "$main" worktree add -q --no-track -b "$branch" "$dir" "$base"
+    fi
     date -u +%Y-%m-%dT%H:%M:%SZ > "$(git -C "$dir" rev-parse --absolute-git-dir)/lane-created"
     # The row is written before the sync, so a lane whose sync fails is still recorded.
     note_lane "$main" "$branch" "$dir"
@@ -334,7 +329,7 @@ EOF
   # Stand-in for the planning checkout's gate: one lane name per line, as `lane-gate.py --names` prints; PLAT_MODE sets a failure.
   printf 'import os, sys\nif sys.argv[1:] != ["--names"]: sys.exit(2)\nif os.environ.get("PLAT_MODE") == "old": print("lane-gate: no lane \x27--names\x27 in lanes.tsv", file=sys.stderr); sys.exit(2)\nsys.stdout.write(open(os.environ.get("PLAT_NAMES", os.path.dirname(__file__) + "/../../names.txt")).read())\n' > "$tmp/plat/scripts/pm/lane-gate.py"
   (cd "$tmp/main" && LANE_BASE=HEAD LANE_DIR="$tmp/wt" bash "$self" console fix/console-thing >/dev/null)
-  local dir="$tmp/wt/console" dp mp
+  local dir="$tmp/wt/fix-console-thing" dp mp
   dp=$(cd -P "$dir" && pwd -P); mp=$(cd -P "$m" && pwd -P)
   local cases=0
   check() { cases=$((cases + 1)); if ! eval "$2"; then echo "lane self-test FAILED: $1"; fail=1; fi; }
@@ -357,44 +352,41 @@ EOF
   # A lane made before the change has the link. A sync that fails after it made a folder, or an interrupt, puts the link back; one that
   # works swaps it for the lane's own folder, and the shared .venv keeps its files either way.
   ln -s "$m/.venv" "$dir/.venv"
-  check "lane.sh venv with a sync that fails after it made a folder fails, says so, and leaves the older lane's link and no folder" 'out=$(cd "$tmp/main" && UV_FAIL=partial LANE_DIR="$tmp/wt" bash "$self" venv console 2>&1); [ $? -ne 0 ] && echo "$out" | grep -q "uv sync failed" && [ -L "$dir/.venv" ] && [ "$(readlink "$dir/.venv")" = "$m/.venv" ]'
+  check "lane.sh venv with a sync that fails after it made a folder fails, says so, and leaves the older lane's link and no folder" 'out=$(cd "$tmp/main" && UV_FAIL=partial LANE_DIR="$tmp/wt" bash "$self" venv fix/console-thing 2>&1); [ $? -ne 0 ] && echo "$out" | grep -q "uv sync failed" && [ -L "$dir/.venv" ] && [ "$(readlink "$dir/.venv")" = "$m/.venv" ]'
   interrupted() {
     local sp i
     # The whole process group gets the signal, as an interrupt from a terminal does: the sync dies and the script's trap restores the link.
     # The subshell's own exit ends the wait before the script has finished that, so the link is waited for.
-    set -m; (cd "$tmp/main" && UV_FAIL=hang LANE_DIR="$tmp/wt" bash "$self" venv console >/dev/null 2>&1) & sp=$!; set +m
+    set -m; (cd "$tmp/main" && UV_FAIL=hang LANE_DIR="$tmp/wt" bash "$self" venv fix/console-thing >/dev/null 2>&1) & sp=$!; set +m
     for i in $(seq 1 50); do [ ! -L "$dir/.venv" ] && [ -d "$dir/.venv/bin" ] && break; sleep 0.2; done
     kill -TERM -- "-$sp"; { wait "$sp"; } 2>/dev/null || true
     for i in $(seq 1 50); do [ -L "$dir/.venv" ] && break; sleep 0.1; done
     [ -L "$dir/.venv" ] && [ "$(readlink "$dir/.venv")" = "$m/.venv" ]
   }
   check "an interrupt during the sync leaves the older lane's link and no folder" 'interrupted'
-  check "lane.sh venv swaps the older lane's link for its own .venv and leaves the shared one's files" '(cd "$tmp/main" && LANE_DIR="$tmp/wt" bash "$self" venv console >/dev/null) && [ -d "$dir/.venv" ] && [ ! -L "$dir/.venv" ] && [ "$(cat "$dir/.venv/$pth")" = "$dp" ] && cmp -s "$shared" "$tmp/pth.main" && [ -e "$m/.venv/bin/python" ]'
+  check "lane.sh venv swaps the older lane's link for its own .venv and leaves the shared one's files" '(cd "$tmp/main" && LANE_DIR="$tmp/wt" bash "$self" venv fix/console-thing >/dev/null) && [ -d "$dir/.venv" ] && [ ! -L "$dir/.venv" ] && [ "$(cat "$dir/.venv/$pth")" = "$dp" ] && cmp -s "$shared" "$tmp/pth.main" && [ -e "$m/.venv/bin/python" ]'
   check "lane.sh venv for a lane with no tree is refused and says so" 'out=$(cd "$tmp/main" && LANE_DIR="$tmp/wt" bash "$self" venv nosuch 2>&1); [ $? -ne 0 ] && echo "$out" | grep -q "no tree"'
   local cap='' run='(cd "$tmp/main" && LANE_BASE=HEAD LANE_DIR="$tmp/wt" env $cap bash "$self"'
-  git -C "$dir" -c user.name=t -c user.email=t@t commit -q --allow-empty -m slice1
-  check "a second slice is refused while the first is not pushed" '! eval "$run console fix/console-next >/dev/null 2>&1)"'
   git init -q --bare "$tmp/origin"; git -C "$m" remote add origin "$tmp/origin"; git -C "$dir" push -q origin fix/console-thing
-  echo dirt > "$dir/stray.txt"
-  check "a dirty tree is refused" '! eval "$run console fix/console-next >/dev/null 2>&1)"'
-  rm "$dir/stray.txt"
-  check "the next slice switches branch in the same tree" 'eval "$run console fix/console-next >/dev/null)" && [ "$(git -C "$dir" branch --show-current)" = fix/console-next ] && [ ! -e "$tmp/wt/fix-console-next" ]'
-  check "the next slice leaves a tree that has its own next alone" '[ "$(wc -l < "$PNPM_LOG" | tr -d " ")" = 1 ]'
-  check "the next make lane converts an older lane's link; a sync that fails keeps the link and only warns" 'rm -rf "$dir/.venv"; ln -s "$m/.venv" "$dir/.venv"; cap=UV_FAIL=partial; out=$(eval "$run console fix/console-next 2>&1)"); rc=$?; cap=; [ "$rc" -eq 0 ] && echo "$out" | grep -q "stays linked" && [ -L "$dir/.venv" ] && eval "$run console fix/console-next >/dev/null 2>&1)" && [ -d "$dir/.venv" ] && [ ! -L "$dir/.venv" ] && cmp -s "$shared" "$tmp/pth.main"'
-  check "a lane with no .venv at all gets its own at the next make lane" 'rm -rf "$dir/.venv"; eval "$run console fix/console-next >/dev/null 2>&1)"; [ -d "$dir/.venv" ] && [ ! -L "$dir/.venv" ]'
+  check "the same item again keeps its tree and branch" 'eval "$run console fix/console-thing >/dev/null)" && [ "$(git -C "$dir" branch --show-current)" = fix/console-thing ]'
+  cp "$PNPM_LOG" "$tmp/pnpm.keep"; check "a second item of the lane gets its own tree named after its branch" 'eval "$run console fix/console-next >/dev/null 2>&1)" && [ "$(git -C "$tmp/wt/fix-console-next" branch --show-current)" = fix/console-next ] && [ "$(git -C "$dir" branch --show-current)" = fix/console-thing ]'
+  git -C "$m" worktree remove --force "$tmp/wt/fix-console-next"; cp "$tmp/pnpm.keep" "$PNPM_LOG"
+  check "the same item again leaves a tree that has its own next alone" '[ "$(wc -l < "$PNPM_LOG" | tr -d " ")" = 1 ]'
+  check "the next make lane converts an older lane's link; a sync that fails keeps the link and only warns" 'rm -rf "$dir/.venv"; ln -s "$m/.venv" "$dir/.venv"; cap=UV_FAIL=partial; out=$(eval "$run console fix/console-thing 2>&1)"); rc=$?; cap=; [ "$rc" -eq 0 ] && echo "$out" | grep -q "stays linked" && [ -L "$dir/.venv" ] && eval "$run console fix/console-thing >/dev/null 2>&1)" && [ -d "$dir/.venv" ] && [ ! -L "$dir/.venv" ] && cmp -s "$shared" "$tmp/pth.main"'
+  check "a lane with no .venv at all gets its own at the next make lane" 'rm -rf "$dir/.venv"; eval "$run console fix/console-thing >/dev/null 2>&1)"; [ -d "$dir/.venv" ] && [ ! -L "$dir/.venv" ]'
   mkdir -p "$dir/apps/embed/node_modules"; rm -f "$dir/apps/embed/node_modules/next"; ln -s "$mp/node_modules/left-pad" "$dir/apps/embed/node_modules/next"
-  eval "$run console fix/console-next >/dev/null 2>&1)"
+  eval "$run console fix/console-thing >/dev/null 2>&1)"
   check "a tree whose next leads out of it is installed again" '[ "$(wc -l < "$PNPM_LOG" | tr -d " ")" = 2 ] && [ "$(cd -P "$dir/apps/embed/node_modules/next" && pwd -P)" = "$dp/node_modules/.pnpm/next@1/node_modules/next" ]'
   rm -f "$dir/apps/embed/node_modules/next"
-  check "a failing install fails the command and says so" 'cap=PNPM_FAIL=1; out=$(eval "$run console fix/console-next 2>&1)"); rc=$?; cap=; [ "$rc" -ne 0 ] && echo "$out" | grep -q "pnpm install failed"'
+  check "a failing install fails the command and says so" 'cap=PNPM_FAIL=1; out=$(eval "$run console fix/console-thing 2>&1)"); rc=$?; cap=; [ "$rc" -ne 0 ] && echo "$out" | grep -q "pnpm install failed"'
   # An install that fails after it has linked next, the same command again, then a branch with another lockfile.
   reinstalled() {
     local n
-    cap=PNPM_FAIL=late; ! eval "$run console fix/console-next >/dev/null 2>&1)" || return 1; cap=
+    cap=PNPM_FAIL=late; ! eval "$run console fix/console-thing >/dev/null 2>&1)" || return 1; cap=
     n=$(wc -l < "$PNPM_LOG" | tr -d " ")
-    eval "$run console fix/console-next >/dev/null 2>&1)" && [ "$(wc -l < "$PNPM_LOG" | tr -d " ")" = $((n + 1)) ] || return 1
+    eval "$run console fix/console-thing >/dev/null 2>&1)" && [ "$(wc -l < "$PNPM_LOG" | tr -d " ")" = $((n + 1)) ] || return 1
     echo 2 > "$dir/pnpm-lock.yaml"; git -C "$dir" add pnpm-lock.yaml; git -C "$dir" -c user.name=t -c user.email=t@t commit -q -m lock
-    eval "$run console fix/console-next >/dev/null 2>&1)" && [ "$(wc -l < "$PNPM_LOG" | tr -d " ")" = $((n + 2)) ]
+    eval "$run console fix/console-thing >/dev/null 2>&1)" && [ "$(wc -l < "$PNPM_LOG" | tr -d " ")" = $((n + 2)) ]
   }
   check "an install that failed after next was linked, and one for another lockfile, are run again by the next command" 'reinstalled'
   # A tree that needs an install with something running in it: first a process whose working directory is the tree, then a
@@ -403,17 +395,17 @@ EOF
     local sp out rc n
     n=$(wc -l < "$PNPM_LOG" | tr -d " "); rm -f "$dir/apps/embed/node_modules/next"
     set -m; (cd "$dir" && exec sleep 60) & sp=$!; set +m; sleep 1
-    out=$(eval "$run console fix/console-next 2>&1)"); rc=$?
+    out=$(eval "$run console fix/console-thing 2>&1)"); rc=$?
     kill "$sp"; { wait "$sp"; } 2>/dev/null
     [ "$rc" -ne 0 ] && echo "$out" | grep -q "pid $sp " || return 1
     (cd "$tmp" && exec sleep 60) & sp=$!
     mkdir -p "$m/.run"; echo "$sp" > "$m/.run/console.pid"; echo "$dir abc" > "$m/.run/console.rev"
-    out=$(eval "$run console fix/console-next 2>&1)"); rc=$?
+    out=$(eval "$run console fix/console-thing 2>&1)"); rc=$?
     kill "$sp"; { wait "$sp"; } 2>/dev/null; rm -rf "$m/.run"
     [ "$rc" -ne 0 ] && echo "$out" | grep -q "console service" && [ "$(wc -l < "$PNPM_LOG" | tr -d " ")" = "$n" ] || return 1
     # The command run from inside the tree with its output piped (job control on, so the pipeline is its own process group)
     # has a shell above it and a cat beside it in the tree; neither stops it.
-    out=$(cd "$dir" && set -m && LANE_BASE=HEAD LANE_DIR="$tmp/wt" bash "$self" console fix/console-next 2>&1 | cat); rc=$?
+    out=$(cd "$dir" && set -m && LANE_BASE=HEAD LANE_DIR="$tmp/wt" bash "$self" console fix/console-thing 2>&1 | cat); rc=$?
     [ "$rc" -eq 0 ] && [ "$(wc -l < "$PNPM_LOG" | tr -d " ")" = $((n + 1)) ]
   }
   check "a process or stack service in a tree refuses its install and is named; the command's own shell and pipeline do not" 'busy_refused'
@@ -423,59 +415,32 @@ EOF
     local sp out rc
     rm -rf "$dir/.venv"; ln -s "$m/.venv" "$dir/.venv"
     set -m; (cd "$dir" && exec sleep 60) & sp=$!; set +m; sleep 1
-    out=$(cd "$tmp/main" && LANE_DIR="$tmp/wt" bash "$self" venv console 2>&1); rc=$?
+    out=$(cd "$tmp/main" && LANE_DIR="$tmp/wt" bash "$self" venv fix/console-thing 2>&1); rc=$?
     if [ "$rc" -ne 0 ] && echo "$out" | grep -q "pid $sp " && [ -L "$dir/.venv" ]; then
-      out=$(eval "$run console fix/console-next 2>&1)"); rc=$?
+      out=$(eval "$run console fix/console-thing 2>&1)"); rc=$?
       [ "$rc" -eq 0 ] && echo "$out" | grep -q "pid $sp " && echo "$out" | grep -q "stays linked" && [ -L "$dir/.venv" ] || rc=1
     else rc=1; fi
     kill "$sp"; { wait "$sp"; } 2>/dev/null
     [ "$rc" -eq 0 ] && cmp -s "$shared" "$tmp/pth.main" || return 1
-    (cd "$tmp/main" && LANE_DIR="$tmp/wt" bash "$self" venv console >/dev/null 2>&1) && [ -d "$dir/.venv" ] && [ ! -L "$dir/.venv" ]
+    (cd "$tmp/main" && LANE_DIR="$tmp/wt" bash "$self" venv fix/console-thing >/dev/null 2>&1) && [ -d "$dir/.venv" ] && [ ! -L "$dir/.venv" ]
   }
   check "an older lane's link is kept, and the process named, while something runs in the tree; the conversion goes through once it is gone" 'busy_link_kept'
-  check "the links that lead out of a tree are dropped before its install, and the main checkout stays as it was" 'rm -rf "$dir/node_modules"; ln -s "$mp/node_modules" "$dir/node_modules"; eval "$run console fix/console-next >/dev/null 2>&1)"; [ ! -L "$dir/node_modules" ] && [ -d "$dir/node_modules/.pnpm/next@1" ] && [ ! -e "$m/node_modules/.pnpm/next@1" ]'
+  check "the links that lead out of a tree are dropped before its install, and the main checkout stays as it was" 'rm -rf "$dir/node_modules"; ln -s "$mp/node_modules" "$dir/node_modules"; eval "$run console fix/console-thing >/dev/null 2>&1)"; [ ! -L "$dir/node_modules" ] && [ -d "$dir/node_modules/.pnpm/next@1" ] && [ ! -e "$m/node_modules/.pnpm/next@1" ]'
   check "the lane has one tree" '[ "$(git -C "$m" worktree list | wc -l | tr -d " ")" = 2 ]'
   # A first sync that fails after it made a folder: the lane is recorded, no half-built .venv stays, and the next make lane builds it.
   firstfail() {
     local out rc
     out=$(cd "$tmp/main" && UV_FAIL=partial LANE_BASE=HEAD LANE_DIR="$tmp/wtfail" bash "$self" models fix/models-uvfail 2>&1); rc=$?
-    [ "$rc" -ne 0 ] && echo "$out" | grep -q "uv sync failed" && [ ! -e "$tmp/wtfail/models/.venv" ] && grep -q "fix/models-uvfail" "$tmp/main/.git/lanes.tsv" || return 1
-    (cd "$tmp/main" && LANE_BASE=HEAD LANE_DIR="$tmp/wtfail" bash "$self" models fix/models-uvfail >/dev/null 2>&1) && [ -d "$tmp/wtfail/models/.venv" ] && [ ! -L "$tmp/wtfail/models/.venv" ]
+    [ "$rc" -ne 0 ] && echo "$out" | grep -q "uv sync failed" && [ ! -e "$tmp/wtfail/fix-models-uvfail/.venv" ] && grep -q "fix/models-uvfail" "$tmp/main/.git/lanes.tsv" || return 1
+    (cd "$tmp/main" && LANE_BASE=HEAD LANE_DIR="$tmp/wtfail" bash "$self" models fix/models-uvfail >/dev/null 2>&1) && [ -d "$tmp/wtfail/fix-models-uvfail/.venv" ] && [ ! -L "$tmp/wtfail/fix-models-uvfail/.venv" ]
   }
   check "a first sync that fails leaves the lane recorded and no half-built .venv, and the next make lane builds it" 'firstfail'
-  git -C "$tmp/main" worktree remove --force "$tmp/wtfail/models"
+  git -C "$tmp/main" worktree remove --force "$tmp/wtfail/fix-models-uvfail"
   check "a full folder refuses a new lane" 'cap=LANE_CAP=1; ! eval "$run models fix/models-x >/dev/null 2>&1)"'
-  # Copies are counted across the whole repo, 6 at most; a throwaway under .cl/tmp or a scratchpad does not count. Five real
-  # copies plus one throwaway of each kind: the new lane is the sixth only if both kinds are left out, so dropping either
-  # exemption makes it the seventh and it is refused. Only a copy with a creation marker counts, so the copies this test makes
-  # by hand are marked as `make lane` marks its own: the file lane-created in the copy's git folder, holding the UTC time of
-  # creation (2026-12-08T17:05:09Z); a copy without one counts as made before 2026-12-08.
-  mark() { date -u +%Y-%m-%dT%H:%M:%SZ > "$(git -C "$1" rev-parse --absolute-git-dir)/lane-created"; }
-  addcopy() { git -C "$tmp/main" worktree add -q --detach "$1" HEAD; [ "${2:-}" = old ] || mark "$1"; }
-  nreal=$(( $(git -C "$tmp/main" worktree list --porcelain | grep -c '^worktree ') - 1 ))
-  for i in $(seq 1 $((5 - nreal))); do addcopy "$tmp/wtcap/fill$i"; done
-  addcopy "$tmp/wtcap/.cl/tmp/throwaway"
-  addcopy "$tmp/wtcap/scratchpad/throwaway2"
-  check "throwaways under .cl/tmp and a scratchpad do not count: with five real copies a sixth lane still starts" 'env -u LANE_CAP bash -c "cd \"$tmp/main\" && LANE_BASE=HEAD LANE_DIR=\"$tmp/wtcap\" bash \"$self\" console fix/console-cap >/dev/null 2>&1" && [ -d "$tmp/wtcap/console" ]'
-  addcopy "$tmp/wtcap/fill9"
-  check "the default limit refuses a seventh copy, lists the copies and says how to free one" 'out=$(env -u LANE_CAP bash -c "cd \"$tmp/main\" && LANE_BASE=HEAD LANE_DIR=\"$tmp/wtcap\" bash \"$self\" models fix/models-cap 2>&1"); [ $? -ne 0 ] && echo "$out" | grep -q "fill9" && echo "$out" | grep -q "worktree-cleanup" && [ ! -e "$tmp/wtcap/models" ]'
-  for d in "$tmp"/wtcap/fill* "$tmp/wtcap/console" "$tmp/wtcap/.cl/tmp/throwaway" "$tmp/wtcap/scratchpad/throwaway2"; do git -C "$tmp/main" worktree remove --force "$d" 2>/dev/null || true; done
-  # Copies with no marker (made before 2026-12-08) never count: eight of them, over the limit, and a new lane still starts.
-  # A commit made inside an old copy leaves it old: with all eight committed in, a new lane still starts. Only marked copies
-  # count: with six of them (the first lane's tree, the new lane, four more) the next lane is refused.
-  for i in 1 2 3 4 5 6 7 8; do addcopy "$tmp/wtold/old$i" old; done
-  lanerun() { env -u LANE_CAP bash -c "cd \"$tmp/main\" && LANE_BASE=HEAD LANE_DIR=\"$tmp/wtold\" bash \"$self\" $1 >/dev/null 2>&1"; }
-  check "with eight copies that have no creation marker, a new lane still starts" 'lanerun "models fix/models-old" && [ -d "$tmp/wtold/models" ]'
-  git -C "$tmp/main" worktree remove --force "$tmp/wtold/models" 2>/dev/null || true
-  for i in 1 2 3 4 5 6 7 8; do git -C "$tmp/wtold/old$i" -c user.name=t -c user.email=t@t commit -q --allow-empty -m edit; done
-  check "an old copy with a fresh commit in it still does not count" 'lanerun "models fix/models-old2" && [ -d "$tmp/wtold/models" ]'
-  for i in 1 2 3 4; do addcopy "$tmp/wtold/new$i"; done
-  check "the limit still counts marked copies: six of them refuse the next lane" 'out=$(env -u LANE_CAP bash -c "cd \"$tmp/main\" && LANE_BASE=HEAD LANE_DIR=\"$tmp/wtold\" bash \"$self\" console fix/console-old 2>&1"); [ $? -ne 0 ] && echo "$out" | grep -q "worktree-cleanup" && [ ! -e "$tmp/wtold/console" ]'
-  for d in "$tmp"/wtold/*; do git -C "$tmp/main" worktree remove --force "$d"; done
   check "an unlisted lane name is refused and the known lanes are named" 'out=$(cd "$tmp/main" && LANE_PLATFORM="$tmp/plat" LANE_BASE=HEAD LANE_DIR="$tmp/wt" bash "$self" nosuch fix/x-y 2>&1); [ $? -ne 0 ] && echo "$out" | grep -q "console, models" && [ ! -e "$tmp/wt/nosuch" ]'
   check "a missing lanes list refuses" '! (cd "$tmp/main" && LANE_PLATFORM="$tmp/none" LANE_BASE=HEAD LANE_DIR="$tmp/wt" bash "$self" console fix/x-z >/dev/null 2>&1)'
   git -C "$tmp/main" config ops.planning "$tmp/plat"
-  check "the planning checkout is found through git config ops.planning" 'env -u LANE_PLATFORM bash -c "cd \"$tmp/main\" && LANE_BASE=HEAD LANE_DIR=\"$tmp/wt\" bash \"$self\" models fix/models-cfg >/dev/null 2>&1" && [ -d "$tmp/wt/models" ]'
+  check "the planning checkout is found through git config ops.planning" 'env -u LANE_PLATFORM bash -c "cd \"$tmp/main\" && LANE_BASE=HEAD LANE_DIR=\"$tmp/wt\" bash \"$self\" models fix/models-cfg >/dev/null 2>&1" && [ -d "$tmp/wt/fix-models-cfg" ]'
   git -C "$tmp/main" config --unset ops.planning
   check "with neither LANE_PLATFORM nor ops.planning set the lane is refused and both are named" 'out=$(env -u LANE_PLATFORM bash -c "cd \"$tmp/main\" && LANE_BASE=HEAD LANE_DIR=\"$tmp/wt2\" bash \"$self\" console fix/x-q 2>&1"); [ $? -ne 0 ] && echo "$out" | grep -q LANE_PLATFORM && echo "$out" | grep -q ops.planning && [ ! -e "$tmp/wt2" ]'
   : > "$tmp/none-names"
@@ -525,7 +490,7 @@ EOF
     echo "  exit $rc, written:${made:- nothing}, output: $out"; return 1
   }
   card_with_new_lane() {
-    local tree="$tmp/wtcard/cardlane" out rc
+    local tree="$tmp/wtcard/fix-card-lane" out rc
     printf 'cardlane\n' > "$tmp/card-names"
     out=$(cd "$m" && PLAT_NAMES="$tmp/card-names" LANE_BASE=HEAD LANE_DIR="$tmp/wtcard" bash "$m/scripts/lane.sh" --card c-TESTD cardlane fix/card-lane 2>&1); rc=$?
     [ "$rc" -eq 0 ] && [ "$(git -C "$tree" branch --show-current)" = fix/card-lane ] && [ "$(linked "$tree" fix/card-lane)" = c-TESTD ] && [ "$(linked "$m" fix/card-lane)" = c-TESTD ] && return 0
