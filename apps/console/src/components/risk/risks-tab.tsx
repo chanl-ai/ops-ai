@@ -76,27 +76,34 @@ export function RisksTab({ projectId, source }: { projectId: string; source: 'sa
         ),
         enableHiding: false,
       },
+      // The shared table shows five data columns by default and this tab hides its View control, so the two scores share
+      // one column and the due date sits under the status; a sixth column would be hidden with no way to show it.
       {
-        id: 'inherent',
+        id: 'rating',
         accessorFn: (e) => e.inherentScore,
-        header: ({ column }) => <DataTableColumnHeader column={column} title="Before controls" />,
-        cell: ({ row }) => <span className="tabular-nums">{row.original.inherentScore}</span>,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Before → after controls" />,
+        cell: ({ row }) => (
+          <span className="whitespace-nowrap tabular-nums" data-testid={`risk-row-rating-${row.original.id}`}>
+            {row.original.inherentScore} →{' '}
+            {row.original.residualScore == null ? <span className="text-muted-foreground">Not rated</span> : row.original.residualScore}
+          </span>
+        ),
+        enableHiding: false,
       },
-      {
-        id: 'residual',
-        accessorFn: (e) => e.residualScore ?? -1,
-        header: ({ column }) => <DataTableColumnHeader column={column} title="After controls" />,
-        cell: ({ row }) => (row.original.residualScore == null ? <span className="text-muted-foreground">Not rated</span> : <span className="tabular-nums">{row.original.residualScore}</span>),
-      },
-      { id: 'band', accessorFn: (e) => e.band, header: 'Band', cell: ({ row }) => <RiskBadge risk={row.original.band} />, enableSorting: false },
-      { id: 'owner', accessorFn: (e) => e.ownerName, header: 'Owner', cell: ({ row }) => <span className="block max-w-40 truncate text-xs">{row.original.ownerName}</span>, enableSorting: false },
-      { id: 'due', accessorFn: (e) => e.dueOn ?? '', header: 'Due', cell: ({ row }) => <span className="whitespace-nowrap text-xs tabular-nums">{row.original.dueOn ?? '—'}</span> },
+      { id: 'band', accessorFn: (e) => e.band, header: 'Band', cell: ({ row }) => <RiskBadge risk={row.original.band} />, enableSorting: false, enableHiding: false },
+      { id: 'owner', accessorFn: (e) => e.ownerName, header: 'Owner', cell: ({ row }) => <span className="block max-w-40 truncate text-xs">{row.original.ownerName}</span>, enableSorting: false, enableHiding: false },
       {
         id: 'status',
         accessorFn: (e) => e.status,
         header: 'Status',
-        cell: ({ row }) => <Badge variant={row.original.status === 'open' ? 'secondary' : 'outline'}>{STATUS_WORDS[row.original.status]}</Badge>,
+        cell: ({ row }) => (
+          <div className="space-y-1" data-testid={`risk-row-status-${row.original.id}`}>
+            <Badge variant={row.original.status === 'open' ? 'secondary' : 'outline'}>{STATUS_WORDS[row.original.status]}</Badge>
+            {row.original.status === 'open' && <div className="whitespace-nowrap text-xs text-muted-foreground tabular-nums">Due {row.original.dueOn ?? '—'}</div>}
+          </div>
+        ),
         enableSorting: false,
+        enableHiding: false,
       },
       ...(mayWrite
         ? [
