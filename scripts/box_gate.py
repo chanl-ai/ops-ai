@@ -14,8 +14,8 @@ shared .venv at its own sources to get through the gate:
 - a pull request gets 2 counted runs; the limit rises to N when the branch's card has a comment `box-runs: N` written
   by the orchestrator seat's agent id (ORCHESTRATOR_SEATS, and only with "Decided YYYY-MM-DD" in it) or the owner;
   a builder's own note counts for nothing, even
-  from an agent that carries the seat's name, and the gate says on stderr that it ignored one. A branch with no card
-  is refused.
+  from an agent that carries the seat's name, and the gate says on stderr that it ignored one. A branch with no card,
+  or a cl that cannot be read, gets the default limit and a `warning:` line (cl is a helper, never a blocker).
   The count itself is kept on the box by scripts/box-lock.sh, which sprite-lane.sh calls next.
 The gate does not ask where origin/<branch> is: sprite-lane.sh gives the box this sha and the box fetches exactly it, so
 the green belongs to what runs even when the branch on origin has moved on (the generated-commit job pushes to a pull
@@ -149,10 +149,17 @@ def main(argv: list[str]) -> int:
             file=sys.stderr,
         )
         return 1
+    # cl is a helper, never a blocker (decided 2026-12-21): with no card link, or a cl that cannot be read, there is no
+    # `box-runs:` note to read, so the default limit applies and a warning says why. The green above stays the gate.
     card = push_gate.card_for(branch)
     if not card:
-        print(push_gate.EXIT_NO_CARD.format(b=branch), file=sys.stderr)
-        return 1
+        print(DEFAULT_LIMIT)
+        print(
+            f"warning: box_gate: branch {branch} has no card link, so the run limit is {DEFAULT_LIMIT}; "
+            f"run `scripts/lane.sh --set-card {branch} <card id>` to read a `box-runs:` note",
+            file=sys.stderr,
+        )
+        return 0
     try:
         story = push_gate.cl_story(card)
         # The board (large) is read only when a `box-runs:` comment exists to check the author of.
@@ -167,8 +174,10 @@ def main(argv: list[str]) -> int:
                 file=sys.stderr,
             )
     except RuntimeError as e:
-        print(f"box_gate: refused, {e}; the run limit comes from the card", file=sys.stderr)
-        return 1
+        print(DEFAULT_LIMIT)
+        print(
+            f"warning: box_gate: {e}; the run limit is {DEFAULT_LIMIT}, the default, until cl answers", file=sys.stderr
+        )
     return 0
 
 
