@@ -42,8 +42,14 @@ class AssessmentIn(TypedDict, closed=True):
 
 
 class AssessmentReview(TypedDict, closed=True):
-    kind: Literal["privacy", "vendor"]
-    status: Literal["waiting"]
+    decidedAt: NotRequired[str | None]
+    decidedBy: NotRequired[str | None]
+    id: NotRequired[str | None]
+    kind: Literal["privacy", "vendor", "sign_off", "question"]
+    reason: NotRequired[str | None]
+    requestedAt: NotRequired[str | None]
+    requestedBy: NotRequired[str | None]
+    status: Literal["waiting", "approved", "rejected", "ended", "asked_again"]
 
 
 class AssessmentRow(TypedDict, closed=True):
@@ -202,6 +208,18 @@ class ConsentTeam(TypedDict, closed=True):
     name: str
 
 
+class DecisionIn(TypedDict, closed=True):
+    assessmentId: str
+    decider: str
+    decision: Literal["approved", "rejected"]
+    projectId: str
+    reason: NotRequired[str | None]
+
+
+class DecisionOut(TypedDict, closed=True):
+    outcome: Literal["applied", "not_needed"]
+
+
 Id: TypeAlias = str
 
 
@@ -215,10 +233,29 @@ class DocumentGroup(TypedDict, closed=True):
     trigger: str
 
 
+class DraftAcceptIn(TypedDict, closed=True):
+    category: str
+    impact: int
+    likelihood: int
+    origin: NotRequired[Literal["internal", "third_party"]]
+
+
+class DraftAskIn(TypedDict, closed=True):
+    question: str
+
+
+class DraftMakeIn(TypedDict, closed=True):
+    id: str
+
+
 class DraftQuestion(TypedDict, closed=True):
     id: str
     status: Literal["not_started", "drafting", "in_review", "approved"]
     title: str
+
+
+class DraftRewriteIn(TypedDict, closed=True):
+    text: str
 
 
 class DraftRisk(TypedDict, closed=True):
@@ -242,6 +279,16 @@ class EnvelopeBusinessLinesOut(TypedDict, closed=True):
 
 class EnvelopeConsentDecided(TypedDict, closed=True):
     data: ConsentDecided
+    success: Literal[True]
+
+
+class EnvelopeDecisionOut(TypedDict, closed=True):
+    data: DecisionOut
+    success: Literal[True]
+
+
+class EnvelopeDraftRisk(TypedDict, closed=True):
+    data: DraftRisk
     success: Literal[True]
 
 
@@ -543,6 +590,21 @@ class Pagination(TypedDict, closed=True):
     totalPages: int
 
 
+class PastAssessment(TypedDict, closed=True):
+    answers: dict[str, str]
+    createdAt: str
+    createdBy: str
+    id: str
+    points: int
+    projectId: str
+    reviews: list[AssessmentReview]
+    riskLevel: Literal["critical", "high", "medium", "low"]
+
+
+class PastAssessments(TypedDict, closed=True):
+    data: list[PastAssessment]
+
+
 class PeopleCountOut(TypedDict, closed=True):
     count: int
 
@@ -599,10 +661,20 @@ class PolicyOut(TypedDict, closed=True):
     value: bool | int | float | str | dict[str, Any] | list[str] | None
 
 
+class ProjectActivity(TypedDict, closed=True):
+    data: list[dict[str, JsonValue]]
+
+
 class ProjectCategory(TypedDict, closed=True):
     name: str
     residual: Literal["critical", "high", "medium", "low"]
     risks: int
+
+
+class ProjectEditIn(TypedDict, closed=True):
+    name: NotRequired[str | None]
+    owner: NotRequired[str | None]
+    revision: int
 
 
 class ProjectRow(TypedDict, closed=True):
@@ -622,6 +694,7 @@ class ProjectRow(TypedDict, closed=True):
         "evidence_gaps",
         "mitigation_overdue",
         "approved",
+        "changes_needed",
     ]
     thirdPartyRisks: int
     usesAi: bool
@@ -706,6 +779,10 @@ class RiskCitation(TypedDict, closed=True):
     version: str
 
 
+class RiskCloseIn(TypedDict, closed=True):
+    revision: int
+
+
 class RiskCorpus(TypedDict, closed=True):
     documents: int | None
     kbId: str | None
@@ -715,6 +792,64 @@ class RiskCorpus(TypedDict, closed=True):
 
 class RiskCorpusIn(TypedDict, closed=True):
     requestId: str
+
+
+class RiskEntry(TypedDict, closed=True):
+    band: Literal["high", "medium", "low"]
+    category: str
+    cause: str | None
+    closedAt: str | None
+    consequence: str | None
+    createdAt: str
+    createdBy: str
+    dueOn: str | None
+    fromDraft: bool
+    id: str
+    impact: int
+    inherentScore: int
+    likelihood: int
+    mitigation: str | None
+    origin: Literal["internal", "third_party"]
+    owner: str | None
+    projectId: str
+    residualImpact: int | None
+    residualLikelihood: int | None
+    residualScore: int | None
+    revision: int
+    status: Literal["open", "closed"]
+    title: str
+    updatedAt: str
+
+
+class RiskEntryIn(TypedDict, closed=True):
+    category: str
+    cause: NotRequired[str | None]
+    consequence: NotRequired[str | None]
+    dueOn: NotRequired[str | None]
+    id: str
+    impact: int
+    likelihood: int
+    mitigation: NotRequired[str | None]
+    origin: Literal["internal", "third_party"]
+    owner: NotRequired[str | None]
+    residualImpact: NotRequired[int | None]
+    residualLikelihood: NotRequired[int | None]
+    title: str
+
+
+class RiskEntryPatch(TypedDict, closed=True):
+    category: NotRequired[str | None]
+    cause: NotRequired[str | None]
+    consequence: NotRequired[str | None]
+    dueOn: NotRequired[str | None]
+    impact: NotRequired[int | None]
+    likelihood: NotRequired[int | None]
+    mitigation: NotRequired[str | None]
+    owner: NotRequired[str | None]
+    residualImpact: NotRequired[int | None]
+    residualLikelihood: NotRequired[int | None]
+    revision: int
+    title: NotRequired[str | None]
 
 
 class RiskLevelIn(TypedDict, closed=True):
@@ -728,6 +863,10 @@ class RiskLevelOut(TypedDict, closed=True):
     projectId: str
     reason: str
     riskLevel: Literal["critical", "high", "medium", "low"]
+
+
+class RiskRegister(TypedDict, closed=True):
+    data: list[RiskEntry]
 
 
 class RiskSubject(TypedDict, closed=True):
@@ -927,6 +1066,10 @@ class SignInTestOut(TypedDict, closed=True):
 class SignInTestStartOut(TypedDict, closed=True):
     flowId: str
     redirectUrl: str
+
+
+class SignOffIn(TypedDict, closed=True):
+    id: str
 
 
 class Skip(TypedDict, closed=True):
@@ -1231,6 +1374,11 @@ class EnvelopeOptionsPage(TypedDict, closed=True):
     success: Literal[True]
 
 
+class EnvelopePastAssessments(TypedDict, closed=True):
+    data: PastAssessments
+    success: Literal[True]
+
+
 class EnvelopePeopleCountOut(TypedDict, closed=True):
     data: PeopleCountOut
     success: Literal[True]
@@ -1243,6 +1391,11 @@ class EnvelopePermissionVersionOut(TypedDict, closed=True):
 
 class EnvelopePolicyOut(TypedDict, closed=True):
     data: PolicyOut
+    success: Literal[True]
+
+
+class EnvelopeProjectActivity(TypedDict, closed=True):
+    data: ProjectActivity
     success: Literal[True]
 
 
@@ -1261,8 +1414,18 @@ class EnvelopeRiskCorpus(TypedDict, closed=True):
     success: Literal[True]
 
 
+class EnvelopeRiskEntry(TypedDict, closed=True):
+    data: RiskEntry
+    success: Literal[True]
+
+
 class EnvelopeRiskLevelOut(TypedDict, closed=True):
     data: RiskLevelOut
+    success: Literal[True]
+
+
+class EnvelopeRiskRegister(TypedDict, closed=True):
+    data: RiskRegister
     success: Literal[True]
 
 
@@ -1570,6 +1733,7 @@ class RiskProject(TypedDict, closed=True):
         "evidence_gaps",
         "mitigation_overdue",
         "approved",
+        "changes_needed",
     ]
     subject: RiskSubjectRef | None
     usesAi: bool

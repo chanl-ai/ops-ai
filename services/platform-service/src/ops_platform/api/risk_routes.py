@@ -272,7 +272,7 @@ def install_risk_routes(
 
     @app.get(
         "/v1/risk/projects/{project_id}/risks",
-        name="list_risks",
+        name="register",
         tags=["risk"],
         response_model=Envelope[RiskRegister],
         responses=ERRORS,
@@ -288,7 +288,7 @@ def install_risk_routes(
 
     @app.post(
         "/v1/risk/projects/{project_id}/risks",
-        name="create_risk",
+        name="add_entry",
         tags=["risk"],
         status_code=201,
         response_model=Envelope[RiskEntry],
@@ -311,7 +311,7 @@ def install_risk_routes(
 
     @app.patch(
         "/v1/risk/projects/{project_id}/risks/{risk_id}",
-        name="edit_risk",
+        name="edit_entry",
         tags=["risk"],
         response_model=Envelope[RiskEntry],
         responses=ERRORS,
@@ -328,7 +328,7 @@ def install_risk_routes(
 
     @app.post(
         "/v1/risk/projects/{project_id}/risks/{risk_id}/close",
-        name="close_risk",
+        name="close_entry",
         tags=["risk"],
         response_model=Envelope[RiskEntry],
         responses=ERRORS,
@@ -718,7 +718,7 @@ def install_risk_routes(
 
     @app.post(
         "/v1/risk/assessments/{assessment_id}/draft/items/{item_id}/accept",
-        name="accept_drafted_risk",
+        name="accept_item",
         tags=["risk"],
         status_code=201,
         response_model=Envelope[RiskEntry],
@@ -740,7 +740,7 @@ def install_risk_routes(
 
     @app.post(
         "/v1/risk/assessments/{assessment_id}/draft/items/{item_id}/rewrite",
-        name="rewrite_drafted_risk",
+        name="rewrite_item",
         tags=["risk"],
         response_model=Envelope[DraftRisk],
         responses=ERRORS,
@@ -756,7 +756,7 @@ def install_risk_routes(
 
     @app.post(
         "/v1/risk/assessments/{assessment_id}/draft/items/{item_id}/regenerate",
-        name="regenerate_drafted_risk",
+        name="regenerate_item",
         tags=["risk"],
         response_model=Envelope[DraftRisk],
         responses=ERRORS,
@@ -773,7 +773,7 @@ def install_risk_routes(
 
     @app.post(
         "/v1/risk/assessments/{assessment_id}/draft/items/{item_id}/ask",
-        name="ask_about_drafted_risk",
+        name="ask_item",
         tags=["risk"],
         response_model=Envelope[DraftRisk],
         responses=ERRORS,
@@ -926,7 +926,7 @@ def install_risk_decision_route(
 
     @app.post(
         "/v1/risk/reviews/{review_id}/decision",
-        name="decide_risk_review",
+        name="decide_review",
         tags=["risk"],
         response_model=Envelope[DecisionOut],
         responses=ERRORS,
