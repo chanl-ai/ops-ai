@@ -831,10 +831,11 @@ def open_pause() -> int | None:
     return int(listing[0]["number"]) if listing else None
 
 
-def repeated_jobs(run: str, names: set[str]) -> set[str]:
+def repeated_jobs(run: str, names: set[str], batch: set[int]) -> set[str]:
     """The jobs of the failed queue run `run` that also failed in the queue run before it: the newest earlier merge
     group run of ci.yml that ended green or red (a cancelled one is the queue rebuilding its group, a running one has no
-    result). One job red in two groups in a row is not one pull request's red."""
+    result). One job red in two groups in a row is not one pull request's red. `batch` is the pull request of `run`
+    and the ones ahead of it in its batch: their runs carry the same red once per entry, not another group's."""
     if not names:
         return set()
     try:
@@ -851,7 +852,7 @@ def repeated_jobs(run: str, names: set[str]) -> set[str]:
                 "--limit",
                 "20",
                 "--json",
-                "databaseId,conclusion",
+                "databaseId,conclusion,headBranch",
                 check=False,
             )
             or "[]"
@@ -861,7 +862,9 @@ def repeated_jobs(run: str, names: set[str]) -> set[str]:
     before = [
         r
         for r in listing
-        if int(r["databaseId"]) < int(run) and r.get("conclusion") in ("success", "failure", "timed_out")
+        if int(r["databaseId"]) < int(run)
+        and r.get("conclusion") in ("success", "failure", "timed_out")
+        and queue_pr(r.get("headBranch", "")) not in batch
     ]
     if not before:
         return set()
@@ -935,7 +938,8 @@ def cmd_queue_failure(run: str, attempt: int, conclusion: str, *, branch: str, u
     head = state["headRefOid"]
     failed = failures(run)
     paused = open_pause()
-    repeat = set() if paused else repeated_jobs(run, {name for name, _ in failed})
+    batch = {pr, *ahead_of(run, branch, pr)}
+    repeat = set() if paused else repeated_jobs(run, {name for name, _ in failed}, batch)
     step = queue_step(
         conclusion,
         head,
