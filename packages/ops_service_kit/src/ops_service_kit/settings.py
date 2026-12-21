@@ -559,8 +559,9 @@ class Settings(BaseSettings):
     platform_seed_file: Path = _PLATFORM_SEED
     # Where the Risk area's reads come from (flag risk_area): "sample" serves the fictional portfolio in
     # risk_sample_file to every team and refuses writes; "stored" serves each team's saved projects
-    # (ops_platform.risk.source_for) and needs the kb and agents endpoints.
-    risk_source: Literal["sample", "stored"] = "sample"
+    # (ops_platform.risk.source_for) and needs the kb and agents endpoints. Saved projects are the default; the sample
+    # stays for a demo install, set by OPS_RISK_SOURCE=sample.
+    risk_source: Literal["sample", "stored"] = "stored"
     # How many AI Risk questions one person may ask in an hour, counted from their `risk.ask` audit entries; past it
     # an Ask is refused 429 `ask_limit` before Knowledge is asked, so one person cannot run up the model's cost.
     risk_asks_per_hour: int = Field(default=60, ge=1)

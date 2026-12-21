@@ -1,6 +1,6 @@
 -- Ops AI schema for SQL Server, compiled from the store models by deploy/database/mssql.py; do not edit.
 -- For review; apply bundle.sql, not these.
--- platform-service, stamped at 20261220_1300_self_approve_reset
+-- platform-service, stamped at 20261222_0100_risk_register
 CREATE TABLE tenants (
 	id VARCHAR(64) NOT NULL, 
 	name VARCHAR(200) NOT NULL, 
@@ -406,6 +406,8 @@ CREATE TABLE risk_projects (
 	version VARCHAR(40) NULL, 
 	level_source VARCHAR(16) NULL, 
 	level_reason VARCHAR(500) NULL, 
+	sign_off_requested_at VARCHAR(40) NULL, 
+	approved_at VARCHAR(40) NULL, 
 	kb_id VARCHAR(64) NOT NULL, 
 	revision INTEGER NOT NULL, 
 	created_by VARCHAR(64) NOT NULL, 
@@ -544,6 +546,44 @@ CREATE TABLE risk_assessments (
 GO
 CREATE INDEX ix_risk_assessments_project ON risk_assessments (tenant_id, project_id, created_at);
 GO
+CREATE TABLE risk_entries (
+	tenant_id VARCHAR(64) NOT NULL, 
+	id VARCHAR(64) NOT NULL, 
+	team_id VARCHAR(64) NOT NULL, 
+	project_id VARCHAR(64) NOT NULL, 
+	title VARCHAR(200) NOT NULL, 
+	category VARCHAR(80) NOT NULL, 
+	likelihood INTEGER NOT NULL, 
+	impact INTEGER NOT NULL, 
+	residual_likelihood INTEGER NULL, 
+	residual_impact INTEGER NULL, 
+	inherent_score INTEGER NOT NULL, 
+	residual_score INTEGER NULL, 
+	owner_user_id VARCHAR(64) NULL, 
+	mitigation VARCHAR(2000) NULL, 
+	due_on VARCHAR(10) NULL, 
+	status VARCHAR(16) NOT NULL, 
+	cause VARCHAR(1000) NULL, 
+	consequence VARCHAR(1000) NULL, 
+	origin VARCHAR(16) NOT NULL, 
+	draft_item_id VARCHAR(64) NULL, 
+	revision INTEGER NOT NULL, 
+	created_by VARCHAR(64) NOT NULL, 
+	created_at VARCHAR(40) NOT NULL, 
+	updated_at VARCHAR(40) NOT NULL, 
+	closed_at VARCHAR(40) NULL, 
+	closed_by VARCHAR(64) NULL, 
+	CONSTRAINT risk_entries_pkey PRIMARY KEY (tenant_id, id), 
+	CONSTRAINT fk_risk_entries_project FOREIGN KEY(tenant_id, project_id) REFERENCES risk_projects (tenant_id, id) ON DELETE CASCADE, 
+	CONSTRAINT risk_entries_tenant_id_fkey FOREIGN KEY(tenant_id) REFERENCES tenants (id)
+);
+GO
+CREATE INDEX ix_risk_entries_category ON risk_entries (tenant_id, team_id, status, category);
+GO
+CREATE INDEX ix_risk_entries_project ON risk_entries (tenant_id, team_id, project_id, status, created_at);
+GO
+CREATE UNIQUE INDEX ux_risk_entries_draft_item ON risk_entries (tenant_id, team_id, draft_item_id) WHERE draft_item_id IS NOT NULL;
+GO
 CREATE TABLE signin_grants (
 	id VARCHAR(64) NOT NULL, 
 	tenant_id VARCHAR(64) NOT NULL, 
@@ -561,6 +601,21 @@ GO
 CREATE INDEX ix_signin_grants_member_id ON signin_grants (member_id);
 GO
 CREATE INDEX ix_signin_grants_tenant_id ON signin_grants (tenant_id);
+GO
+CREATE TABLE risk_drafts (
+	tenant_id VARCHAR(64) NOT NULL, 
+	id VARCHAR(64) NOT NULL, 
+	team_id VARCHAR(64) NOT NULL, 
+	project_id VARCHAR(64) NOT NULL, 
+	assessment_id VARCHAR(64) NOT NULL, 
+	items NVARCHAR(max) NOT NULL, 
+	created_by VARCHAR(64) NOT NULL, 
+	created_at VARCHAR(40) NOT NULL, 
+	CONSTRAINT risk_drafts_pkey PRIMARY KEY (tenant_id, id), 
+	CONSTRAINT fk_risk_drafts_assessment FOREIGN KEY(tenant_id, assessment_id) REFERENCES risk_assessments (tenant_id, id) ON DELETE CASCADE, 
+	CONSTRAINT uq_risk_drafts_assessment UNIQUE (tenant_id, team_id, assessment_id), 
+	CONSTRAINT risk_drafts_tenant_id_fkey FOREIGN KEY(tenant_id) REFERENCES tenants (id)
+);
 GO
 IF USER_ID(N'ops_platform_system') IS NULL CREATE USER ops_platform_system WITHOUT LOGIN;
 GO
@@ -738,10 +793,22 @@ CREATE SECURITY POLICY ops_security.risk_assessments_isolation
     ADD BLOCK PREDICATE ops_security.platform_team_write(tenant_id, team_id) ON dbo.risk_assessments AFTER UPDATE
     WITH (STATE = ON, SCHEMABINDING = ON);
 GO
+CREATE SECURITY POLICY ops_security.risk_entries_isolation
+    ADD FILTER PREDICATE ops_security.platform_team_read(tenant_id, team_id) ON dbo.risk_entries,
+    ADD BLOCK PREDICATE ops_security.platform_team_write(tenant_id, team_id) ON dbo.risk_entries AFTER INSERT,
+    ADD BLOCK PREDICATE ops_security.platform_team_write(tenant_id, team_id) ON dbo.risk_entries AFTER UPDATE
+    WITH (STATE = ON, SCHEMABINDING = ON);
+GO
 CREATE SECURITY POLICY ops_security.signin_grants_tenant
     ADD FILTER PREDICATE ops_security.platform_tenant_read(tenant_id) ON dbo.signin_grants,
     ADD BLOCK PREDICATE ops_security.platform_tenant_write(tenant_id) ON dbo.signin_grants AFTER INSERT,
     ADD BLOCK PREDICATE ops_security.platform_tenant_write(tenant_id) ON dbo.signin_grants AFTER UPDATE
+    WITH (STATE = ON, SCHEMABINDING = ON);
+GO
+CREATE SECURITY POLICY ops_security.risk_drafts_isolation
+    ADD FILTER PREDICATE ops_security.platform_team_read(tenant_id, team_id) ON dbo.risk_drafts,
+    ADD BLOCK PREDICATE ops_security.platform_team_write(tenant_id, team_id) ON dbo.risk_drafts AFTER INSERT,
+    ADD BLOCK PREDICATE ops_security.platform_team_write(tenant_id, team_id) ON dbo.risk_drafts AFTER UPDATE
     WITH (STATE = ON, SCHEMABINDING = ON);
 GO
 CREATE FUNCTION dbo.platform_users_by_email (@email VARCHAR(8000))
@@ -845,5 +912,5 @@ CREATE TABLE alembic_version_platform (
     CONSTRAINT alembic_version_platform_pkc PRIMARY KEY (version_num)
 );
 GO
-INSERT INTO alembic_version_platform (version_num) VALUES ('20261220_1300_self_approve_reset');
+INSERT INTO alembic_version_platform (version_num) VALUES ('20261222_0100_risk_register');
 GO

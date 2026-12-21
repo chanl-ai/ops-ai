@@ -17,8 +17,8 @@ from fastapi import Depends, FastAPI, Header, Path, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
 
-from ops_access import ACTIONS, ANY_TEAM, AREAS, SECURITY_TEAM_ACTIONS
-from ops_access.catalogue import ADMIN, FIXED_ROLES, Grant
+from ops_access import ANY_TEAM, SECURITY_TEAM_ACTIONS
+from ops_access.catalogue import ADMIN, FIXED_ROLES, Grant, in_catalogue
 from ops_identity import KEY_SCOPES, ServiceAuth, ServiceClient, service_verifiers
 from ops_identity import Principal as Caller
 from ops_identity.acting_for import person_of as acting_person_of
@@ -915,7 +915,7 @@ def create_public_app(
         other than the caller: what a "View only" notice names. The team is `team`, the record's, when the page shows
         another team's record, else the one the request acts in; a member of that team, or a workspace admin, may ask,
         holding access.view where the request acts (a Chat user does not: 403 `admin_required`)."""
-        if area not in AREAS or action not in ACTIONS:
+        if not in_catalogue(area, action):
             raise ValidationFailed(f"{area}.{action} is not in the catalogue.", code="unknown_cell")
         await people.require_admin(actor, "access", "view")
         named: list[Any] = claims.get("team_ids") or []
@@ -947,7 +947,7 @@ def create_public_app(
     ) -> Any:
         """Whether the caller may take `area.action` in the team they act in, and if not why, which roles grant it
         and who in the team can give roles: the reason a locked button gives."""
-        if area not in AREAS or action not in ACTIONS:
+        if not in_catalogue(area, action):
             raise ValidationFailed(f"{area}.{action} is not in the catalogue.", code="unknown_cell")
         return ok(await checker.why(actor, area, action))
 
@@ -966,7 +966,7 @@ def create_public_app(
         person caller needs access.view there and each check is audited as access.check. A service token needs the
         `access:view` scope and a team, and names the person by `email`: tools-service asks whether an asker may
         decide their own request at the moment it is decided."""
-        if body.area not in AREAS or body.action not in ACTIONS:
+        if not in_catalogue(body.area, body.action):
             raise ValidationFailed(f"{body.area}.{body.action} is not in the catalogue.", code="unknown_cell")
         if readers.signs(token):
             svc = await service_of(token)

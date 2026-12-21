@@ -98,7 +98,7 @@ def stored(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture
 def sample(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("OPS_FLAGS", '["risk_area"]')
-    monkeypatch.delenv("OPS_RISK_SOURCE", raising=False)
+    monkeypatch.setenv("OPS_RISK_SOURCE", "sample")
 
 
 @pytest.fixture

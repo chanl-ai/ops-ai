@@ -182,7 +182,7 @@ def area_off(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture
 def sample_on(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("OPS_FLAGS", '["risk_area"]')
-    monkeypatch.delenv("OPS_RISK_SOURCE", raising=False)
+    monkeypatch.setenv("OPS_RISK_SOURCE", "sample")
 
 
 async def test_a_write_with_the_area_off_is_not_found(area_off: None, signin: SignInRig) -> None:

@@ -662,6 +662,10 @@ risk_projects = sa.Table(
     # reason). None on a project rated at create or not rated.
     sa.Column("level_source", sa.String(16)),
     sa.Column("level_reason", sa.String(500)),
+    # When the newest sign-off was asked for and when the project was approved, for the sign-off time on the
+    # Portfolio (migration 20261222_0100); None until each happens.
+    sa.Column("sign_off_requested_at", sa.String(40)),
+    sa.Column("approved_at", sa.String(40)),
     sa.Column("kb_id", sa.String(64), nullable=False),
     sa.Column("revision", sa.Integer, nullable=False),
     sa.Column("created_by", sa.String(64), nullable=False),
@@ -716,6 +720,84 @@ risk_assessments = sa.Table(
         ondelete="CASCADE",
     ),
     sa.Index("ix_risk_assessments_project", "tenant_id", "project_id", "created_at"),
+    info={**TENANT_SCOPED, **TEAM_OWNED},
+)
+
+# A project's risk register (migration 20261222_0100). Scores and bands are worked out by the server from likelihood
+# and impact, never taken from the client. A risk accepted from a draft carries the draft item's id, unique per team, so
+# a retried accept adds one entry. Like assessments, it leaves with its project and has no foreign key to teams.
+risk_entries = sa.Table(
+    "risk_entries",
+    metadata,
+    sa.Column("tenant_id", sa.String(64), sa.ForeignKey("tenants.id"), primary_key=True),
+    sa.Column("id", sa.String(64), primary_key=True),
+    sa.Column("team_id", sa.String(64), nullable=False),
+    sa.Column("project_id", sa.String(64), nullable=False),
+    sa.Column("title", sa.String(200), nullable=False),
+    sa.Column("category", sa.String(80), nullable=False),
+    sa.Column("likelihood", sa.Integer, nullable=False),
+    sa.Column("impact", sa.Integer, nullable=False),
+    sa.Column("residual_likelihood", sa.Integer),
+    sa.Column("residual_impact", sa.Integer),
+    sa.Column("inherent_score", sa.Integer, nullable=False),
+    sa.Column("residual_score", sa.Integer),
+    sa.Column("owner_user_id", sa.String(64)),
+    sa.Column("mitigation", sa.String(2000)),
+    sa.Column("due_on", sa.String(10)),
+    sa.Column("status", sa.String(16), nullable=False),
+    sa.Column("cause", sa.String(1000)),
+    sa.Column("consequence", sa.String(1000)),
+    sa.Column("origin", sa.String(16), nullable=False),
+    sa.Column("draft_item_id", sa.String(64)),
+    sa.Column("revision", sa.Integer, nullable=False),
+    sa.Column("created_by", sa.String(64), nullable=False),
+    sa.Column("created_at", sa.String(40), nullable=False),
+    sa.Column("updated_at", sa.String(40), nullable=False),
+    sa.Column("closed_at", sa.String(40)),
+    sa.Column("closed_by", sa.String(64)),
+    sa.ForeignKeyConstraint(
+        ["tenant_id", "project_id"],
+        ["risk_projects.tenant_id", "risk_projects.id"],
+        name="fk_risk_entries_project",
+        ondelete="CASCADE",
+    ),
+    sa.Index("ix_risk_entries_project", "tenant_id", "team_id", "project_id", "status", "created_at"),
+    sa.Index("ix_risk_entries_category", "tenant_id", "team_id", "status", "category"),
+    info={**TENANT_SCOPED, **TEAM_OWNED},
+)
+_DRAFTED = risk_entries.c.draft_item_id.isnot(None)
+sa.Index(
+    "ux_risk_entries_draft_item",
+    risk_entries.c.tenant_id,
+    risk_entries.c.team_id,
+    risk_entries.c.draft_item_id,
+    unique=True,
+    postgresql_where=_DRAFTED,
+    mssql_where=_DRAFTED,
+    sqlite_where=_DRAFTED,
+)
+
+# The draft of risks made from one assessment's answers (migration 20261222_0100), one per assessment. `items` holds
+# each drafted risk with its own id, its citations and its verdict (open, accepted, rewritten, sent); the draft's status
+# is worked out from them on read. It leaves with its assessment, its only link, so SQL Server sees one cascade path.
+risk_drafts = sa.Table(
+    "risk_drafts",
+    metadata,
+    sa.Column("tenant_id", sa.String(64), sa.ForeignKey("tenants.id"), primary_key=True),
+    sa.Column("id", sa.String(64), primary_key=True),
+    sa.Column("team_id", sa.String(64), nullable=False),
+    sa.Column("project_id", sa.String(64), nullable=False),
+    sa.Column("assessment_id", sa.String(64), nullable=False),
+    sa.Column("items", sa.JSON(none_as_null=False), nullable=False),
+    sa.Column("created_by", sa.String(64), nullable=False),
+    sa.Column("created_at", sa.String(40), nullable=False),
+    sa.ForeignKeyConstraint(
+        ["tenant_id", "assessment_id"],
+        ["risk_assessments.tenant_id", "risk_assessments.id"],
+        name="fk_risk_drafts_assessment",
+        ondelete="CASCADE",
+    ),
+    sa.UniqueConstraint("tenant_id", "team_id", "assessment_id", name="uq_risk_drafts_assessment"),
     info={**TENANT_SCOPED, **TEAM_OWNED},
 )
 
