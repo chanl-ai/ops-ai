@@ -32,6 +32,10 @@ class ProjectConflict(Exception):
         self.held = held
 
 
+# A value an edit writes to one of a project's columns.
+ColumnValue = str | bool | None
+
+
 class StaleRevision(Exception):
     """The project was saved since the revision the edit was made on; `saved` is the revision it holds now."""
 
@@ -189,7 +193,7 @@ class RiskProjects(TenantDb):
         tenant_id: str,
         team_id: str,
         project_id: str,
-        changes: dict[str, object],
+        changes: Mapping[str, ColumnValue],
         *,
         revision: int,
         actor: str,

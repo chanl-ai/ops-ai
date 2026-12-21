@@ -42,7 +42,7 @@ from .risk import Level, ProjectKind, ProjectStatus
 from .risk_lines import BusinessLines, team_lines
 from .store.members import Actor
 from .store.policies import PolicyStore
-from .store.risk_projects import ProjectConflict, RiskProjectRecord, RiskProjects, StaleRevision
+from .store.risk_projects import ColumnValue, ProjectConflict, RiskProjectRecord, RiskProjects, StaleRevision
 from .teams import Members
 
 log = get_logger(__name__)
@@ -398,6 +398,9 @@ _EDITABLE = {
     "owner_user_id": "ownerUserId",
 }
 
+# One editable field's value: the subject is a pair, every other field a column value.
+FieldValue = SubjectIn | ColumnValue
+
 
 def _subject_of(p: RiskProjectRecord) -> SubjectIn | None:
     if not (p.subject_kind and p.subject_id):
@@ -457,7 +460,7 @@ class ProjectEdit:
             raise NotFound("Risk project not found.")
         if body.revision != held.revision:
             raise _stale(held.revision)
-        was: dict[str, object] = {
+        was: dict[str, FieldValue] = {
             "name": held.name,
             "kind": held.kind,
             "subject": _subject_of(held),
@@ -497,14 +500,15 @@ class ProjectEdit:
         await self._free(actor, person, calls_of, project_id, probe=probe, changed=changed)
         if new_line:
             await c.lines.add(actor, new_line)
-        columns: dict[str, object] = {}
+        columns: dict[str, ColumnValue] = {}
         for f in changed:
-            if f == "subject":
-                s = asked["subject"]
-                columns["subject_kind"] = s.kind if isinstance(s, SubjectIn) else None
-                columns["subject_id"] = s.id if isinstance(s, SubjectIn) else None
+            v = asked[f]
+            if isinstance(v, SubjectIn):
+                columns["subject_kind"], columns["subject_id"] = v.kind, v.id
+            elif f == "subject":
+                columns["subject_kind"] = columns["subject_id"] = None
             else:
-                columns[f] = asked[f]
+                columns[f] = v
         detail: dict[str, JsonValue] = {
             _EDITABLE[f]: {"from": _shown(was[f]), "to": _shown(asked[f])} for f in sorted(changed)
         }
