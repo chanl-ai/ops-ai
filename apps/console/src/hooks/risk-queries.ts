@@ -246,6 +246,51 @@ export function useSetRiskLevel(projectId: string) {
   });
 }
 
+export type RiskEntry = Data<'risk_add_entry'>;
+export type NewRiskEntry = NonNullable<NonNullable<Parameters<Platform['risk_add_entry']>[0]>['body']>;
+export type RiskEntryChange = NonNullable<NonNullable<Parameters<Platform['risk_edit_entry']>[0]>['body']>;
+
+/** One project's register, newest first, open and closed, in one page. */
+export const useRiskRegister = (projectId: string) => {
+  const on = useFlag('risk_area');
+  return useTeamQuery({
+    queryKey: [...RISK, 'project', projectId, 'register'],
+    queryFn: () => sdk((ops) => ops.raw.platform.risk_register({ path: { project_id: projectId } })),
+    enabled: on && Boolean(projectId),
+  });
+};
+
+/**
+ * Adding, changing or closing a risk refreshes every risk read, since a change to an approved project moves its status.
+ * The add body's `id` is kept by the caller until a save succeeds, so pressing Save again after a lost reply returns the
+ * saved risk instead of adding a second.
+ */
+export function useAddRisk(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: NewRiskEntry) => sdk((ops) => ops.raw.platform.risk_add_entry({ path: { project_id: projectId }, body })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: RISK }),
+  });
+}
+
+export function useEditRisk(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ riskId, body }: { riskId: string; body: RiskEntryChange }) =>
+      sdk((ops) => ops.raw.platform.risk_edit_entry({ path: { project_id: projectId, risk_id: riskId }, body })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: RISK }),
+  });
+}
+
+export function useCloseRisk(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ riskId, revision }: { riskId: string; revision: number }) =>
+      sdk((ops) => ops.raw.platform.risk_close_entry({ path: { project_id: projectId, risk_id: riskId }, body: { revision } })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: RISK }),
+  });
+}
+
 /** Asks the team corpus from the Risk home, with no project. Nothing is saved. */
 export function useAskRiskCorpus() {
   return useMutation({

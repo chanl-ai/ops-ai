@@ -1,0 +1,227 @@
+'use client';
+
+import * as React from 'react';
+import type { ColumnDef } from '@tanstack/react-table';
+import { ListChecks, MoreHorizontal, Plus } from 'lucide-react';
+import { toast } from 'sonner';
+
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { DataTableColumnHeader } from '@/components/data-table-column-header';
+import { DataTableWithViews } from '@/components/data-table-with-views';
+import { EmptyState } from '@/components/shared/empty-state';
+import { PageSkeleton } from '@/components/shared/page-skeleton';
+import { QueryError } from '@/components/shared/query-states';
+import { SaveProblem } from '@/components/shared/save-problem';
+import { RiskBadge } from '@/components/status-badges';
+import { useCan } from '@/hooks/me-queries';
+import { riskOwnerOptions, useOptionLabels } from '@/hooks/options-queries';
+import { type RiskEntry, useCloseRisk, useRiskRegister } from '@/hooks/risk-queries';
+
+import { SampleSourceBadge } from './risk-parts';
+import { BAND_SCALE, RiskEditSheet } from './risk-edit-sheet';
+
+const ORIGIN_WORDS: Record<RiskEntry['origin'], string> = { internal: 'Internal', third_party: 'Third party' };
+const STATUS_WORDS: Record<RiskEntry['status'], string> = { open: 'Open', closed: 'Closed' };
+
+type Row = RiskEntry & { ownerName: string };
+
+/**
+ * A stored project's risk register: each risk with its rating before and after controls, its owner and due date, open
+ * ones first. A person holding AI Risk's manage cell adds, changes and closes risks; while AI Risk shows sample data
+ * nothing is saved, so the writes are not offered.
+ */
+export function RisksTab({ projectId, source }: { projectId: string; source: 'sample' | 'stored' }) {
+  const q = useRiskRegister(projectId);
+  const mayWrite = useCan('risk', 'manage') === true && source === 'stored';
+  const entries = React.useMemo(() => q.data?.data ?? [], [q.data]);
+  const owners = useOptionLabels(riskOwnerOptions, [...new Set(entries.flatMap((e) => (e.owner ? [e.owner] : [])))]);
+  const ownerName = React.useCallback((id: string | null) => (id ? owners.data?.data.find((o) => o.id === id)?.label ?? 'Former member' : '—'), [owners.data]);
+  const [editing, setEditing] = React.useState<{ id?: string } | null>(null);
+  const [closing, setClosing] = React.useState<RiskEntry | null>(null);
+  const close = useCloseRisk(projectId);
+
+  // Open risks first; the server already orders each group newest first.
+  const rows: Row[] = React.useMemo(
+    () => [...entries].sort((a, b) => Number(a.status === 'closed') - Number(b.status === 'closed')).map((e) => ({ ...e, ownerName: ownerName(e.owner) })),
+    [entries, ownerName],
+  );
+  // The sheet reads the risk from the register so a reload after a stale save shows the other person's change.
+  const entry = editing?.id ? entries.find((e) => e.id === editing.id) : undefined;
+
+  const columns = React.useMemo<ColumnDef<Row>[]>(
+    () => [
+      {
+        id: 'title',
+        accessorFn: (e) => e.title,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Risk" />,
+        cell: ({ row }) => (
+          <div className="w-56 max-w-56" title={row.original.title}>
+            <div className="truncate font-medium">{row.original.title}</div>
+            <div className="truncate text-xs text-muted-foreground">
+              {row.original.category} · {ORIGIN_WORDS[row.original.origin]}
+            </div>
+          </div>
+        ),
+        enableHiding: false,
+      },
+      {
+        id: 'inherent',
+        accessorFn: (e) => e.inherentScore,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Before controls" />,
+        cell: ({ row }) => <span className="tabular-nums">{row.original.inherentScore}</span>,
+      },
+      {
+        id: 'residual',
+        accessorFn: (e) => e.residualScore ?? -1,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="After controls" />,
+        cell: ({ row }) => (row.original.residualScore == null ? <span className="text-muted-foreground">Not rated</span> : <span className="tabular-nums">{row.original.residualScore}</span>),
+      },
+      { id: 'band', accessorFn: (e) => e.band, header: 'Band', cell: ({ row }) => <RiskBadge risk={row.original.band} />, enableSorting: false },
+      { id: 'owner', accessorFn: (e) => e.ownerName, header: 'Owner', cell: ({ row }) => <span className="block max-w-40 truncate text-xs">{row.original.ownerName}</span>, enableSorting: false },
+      { id: 'due', accessorFn: (e) => e.dueOn ?? '', header: 'Due', cell: ({ row }) => <span className="whitespace-nowrap text-xs tabular-nums">{row.original.dueOn ?? '—'}</span> },
+      {
+        id: 'status',
+        accessorFn: (e) => e.status,
+        header: 'Status',
+        cell: ({ row }) => <Badge variant={row.original.status === 'open' ? 'secondary' : 'outline'}>{STATUS_WORDS[row.original.status]}</Badge>,
+        enableSorting: false,
+      },
+      ...(mayWrite
+        ? [
+            {
+              id: 'actions',
+              header: () => <span className="sr-only">Actions</span>,
+              cell: ({ row }) =>
+                row.original.status === 'open' ? (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="ghost" size="icon" aria-label={`Actions for ${row.original.title}`} data-testid={`risk-row-actions-${row.original.id}`}>
+                        <MoreHorizontal className="size-4" aria-hidden />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuItem onSelect={() => setEditing({ id: row.original.id })} data-testid={`risk-row-change-${row.original.id}`}>
+                        Change
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onSelect={() => setClosing(row.original)} data-testid={`risk-row-close-${row.original.id}`}>
+                        Close risk
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                ) : null,
+              enableSorting: false,
+              enableHiding: false,
+            } satisfies ColumnDef<Row>,
+          ]
+        : []),
+    ],
+    [mayWrite],
+  );
+
+  if (q.isPending) return <PageSkeleton statCards={0} tableRows={5} showToolbar={false} />;
+  if (q.isError && !q.data)
+    return <QueryError what="this project’s risk register" error={q.error} onRetry={() => void q.refetch()} retrying={q.isFetching} testId="risk-register-error" />;
+
+  const addButton = mayWrite ? (
+    <Button onClick={() => setEditing({})} data-testid="risk-add-button">
+      <Plus className="size-4" aria-hidden /> Add risk
+    </Button>
+  ) : null;
+
+  const doClose = async () => {
+    if (!closing) return;
+    try {
+      await close.mutateAsync({ riskId: closing.id, revision: closing.revision });
+      toast.success(`Closed ${closing.title}`);
+      setClosing(null);
+    } catch {
+      // SaveProblem in the dialog says why; the risk stays open.
+    }
+  };
+
+  return (
+    <div className="space-y-4" data-testid="risk-register">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0 space-y-1">
+          <p className="flex items-center gap-2 text-sm" data-testid="risk-register-summary">
+            Open risks first, then closed ones, newest first in each.
+            <SampleSourceBadge source={source} />
+          </p>
+          <p className="text-xs text-muted-foreground">{BAND_SCALE}</p>
+        </div>
+        {entries.length > 0 && addButton}
+      </div>
+      {entries.length === 0 ? (
+        <EmptyState
+          icon={ListChecks}
+          title="No risks recorded"
+          description={
+            source === 'sample'
+              ? 'Risks are saved once your install switches AI Risk to saved data.'
+              : mayWrite
+                ? 'Add each risk this project carries, with how likely it is and how much harm it would do.'
+                : 'Risks this project carries show here once someone on the team adds them.'
+          }
+          action={mayWrite ? { label: 'Add risk', onClick: () => setEditing({}) } : undefined}
+          testId="risk-register-empty"
+        />
+      ) : (
+        <DataTableWithViews columns={columns} data={rows} getRowId={(r) => r.id} hideToolbar hideViewSwitcher hidePaginationOnOnePage rowNoun="risk" />
+      )}
+
+      {mayWrite && (
+        <RiskEditSheet
+          open={editing !== null}
+          onOpenChange={(o) => !o && setEditing(null)}
+          projectId={projectId}
+          entry={entry}
+          ownerLabel={entry?.owner ? ownerName(entry.owner) : undefined}
+          onReload={() => q.refetch()}
+        />
+      )}
+
+      <AlertDialog
+        open={closing !== null}
+        onOpenChange={(o) => {
+          if (!o && !close.isPending) {
+            setClosing(null);
+            close.reset();
+          }
+        }}
+      >
+        <AlertDialogContent data-testid="risk-close-dialog">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Close {closing?.title}?</AlertDialogTitle>
+            <AlertDialogDescription>The risk stays in the register as closed, with your name and the time. A closed risk cannot be reopened; add it again if it returns.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <SaveProblem error={close.error} />
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={close.isPending}>Keep open</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(e) => {
+                e.preventDefault();
+                void doClose();
+              }}
+              disabled={close.isPending}
+              data-testid="risk-close-confirm"
+            >
+              {close.isPending ? 'Closing' : 'Close risk'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+}

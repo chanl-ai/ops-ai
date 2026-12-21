@@ -22,6 +22,9 @@ On an install that shows sample data, adding a risk is refused with `sample_sour
 
 ## Add a risk
 
+In the console, open the project from **AI Risk**, choose the **Risks** tab, then **Add risk**. The steps below use
+the CLI; the SDK and API take the same fields.
+
 Each risk is rated 1 to 5 for likelihood and 1 to 5 for impact. The score is the two multiplied together.
 
 ```bash
@@ -98,7 +101,7 @@ Some decisions are refused, and the review is asked again under a new id so that
 |---|---|
 | `decider_lacks_risk` | The person who decided does not hold AI Risk's permission |
 | `asker_may_not_decide` | The person who asked for the review decided it, and they cannot decide approvals |
-| `decider_unknown` | The person who decided is no longer an active member of the team |
+| `decider_unknown` | The person who decided is no longer an active member of the workspace |
 
 ## Decide again
 
@@ -141,4 +144,4 @@ with OpsAI.sign_in(email, password) as ops:
 | Likelihood, impact and residual ratings | 1 to 5 |
 | Risk origin | `internal` or `third_party` |
 | Who reads and changes the register | People who hold AI Risk's permission |
-| The console | Shows reviews and their status on a project's assessment; the register itself is kept from the CLI, SDK or API in this release |
+| The console | A saved project's **Risks** tab lists its register and lets you add, change and close risks; reviews and their status show on its assessment |
