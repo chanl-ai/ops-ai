@@ -374,3 +374,16 @@ def test_a_question_left_out_of_one_run_counts_in_neither() -> None:
 def test_a_run_with_no_spend_reading_exits_3_and_never_counts_as_a_pass_or_zero_cost() -> None:
     code, line = proof.verdict(_good(), _good(), spent=None, documents=48)
     assert code == 3 and "cost not measured" in line, (code, line)
+
+
+@pytest.mark.parametrize(("team", "cold"), [(None, False), ("t_ops", True)])
+def test_staging_without_a_team_or_with_cold_is_refused_before_any_sign_in(
+    monkeypatch: pytest.MonkeyPatch, team: str | None, cold: bool
+) -> None:
+    def no_sign_in(name: str) -> Any:
+        raise AssertionError(f"signed in through {name} before refusing")
+
+    monkeypatch.setattr(proof.importlib, "import_module", no_sign_in)
+    a = SimpleNamespace(env="staging", team=team, cold=cold, who="james", inspect_as="james")
+    with pytest.raises(proof.table_eval.Refused):
+        proof._stack(a)
