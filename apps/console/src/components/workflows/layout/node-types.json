@@ -2880,6 +2880,94 @@
     "version": 1
   },
   {
+    "description": "Saves what a person typed in a Human Task over an Extract from file read on its extraction, recorded as the person who decided the task, with the read checked. Nothing typed saves nothing.",
+    "effects": "write",
+    "executor": "documents.correct",
+    "extraOutputs": [],
+    "fails": "It goes on by the Error path, so the steps you join to it decide what happens next.",
+    "group": "action",
+    "how": "It compares the task's corrected read with what was read and saves each changed value, so the read shows who typed it. Values that did not change are skipped, so a retry saves nothing more. A refusal goes on to the Error path.",
+    "id": "ops.documents.correct",
+    "inputs": [
+      {
+        "connection": "main",
+        "label": "In",
+        "name": "in"
+      }
+    ],
+    "label": "Save typed values",
+    "limit": "",
+    "optionalOutputs": [],
+    "outputs": [
+      {
+        "connection": "main",
+        "label": "Ok",
+        "name": "ok"
+      },
+      {
+        "connection": "main",
+        "label": "Error",
+        "name": "error"
+      }
+    ],
+    "outputsFrom": null,
+    "outputsUnless": [],
+    "parameters": {
+      "properties": {
+        "by": {
+          "description": "Who decided the task, such as $.nodes.check.out.by"
+        },
+        "edited": {
+          "description": "The Human Task's corrected read, such as $.nodes.check.out.edited"
+        },
+        "read": {
+          "description": "The Extract from file step's output: A value, or a path into the run: `$.input.<field>` or `$.nodes.<node id>.out.<field>`; in a text, paths in braces are filled in: `Levy notice: {$.input.record.name}`"
+        }
+      },
+      "required": [
+        "read",
+        "edited",
+        "by"
+      ],
+      "type": "object"
+    },
+    "retry": {
+      "attempts": 3,
+      "backoffSeconds": [
+        1.0,
+        30.0
+      ]
+    },
+    "summary": "Saves what a person typed in a task on the read, as corrections by that person.",
+    "timeoutSeconds": 30.0,
+    "tries": "",
+    "ui": {
+      "fields": {
+        "by": {
+          "help": "Who decided the task, such as $.nodes.check.out.by",
+          "label": "Typed by",
+          "widget": "mapping"
+        },
+        "edited": {
+          "help": "The task's corrected read, such as $.nodes.check.out.edited",
+          "label": "Typed values",
+          "widget": "mapping"
+        },
+        "read": {
+          "help": "The Extract from file step's output, such as $.nodes.read.out",
+          "label": "Read",
+          "widget": "mapping"
+        }
+      },
+      "order": [
+        "read",
+        "edited",
+        "by"
+      ]
+    },
+    "version": 1
+  },
+  {
     "description": "Removes the extractions and document type samples documents-service holds for a file that was deleted. Repeating it removes nothing more.",
     "effects": "write",
     "executor": "documents.purge",
@@ -4612,6 +4700,106 @@
       "order": [
         "event",
         "inputSchema"
+      ]
+    },
+    "version": 1
+  },
+  {
+    "description": "Starts one run per new or changed file a watched folder's check found, as rows of a batch; the run's input is the file's id, version, name and path, and its group.",
+    "effects": "none",
+    "executor": "trigger.payload",
+    "extraOutputs": [],
+    "fails": "If the cause can pass, such as an app not answering, the run is tried again later and then waits as Stuck for your team to retry it. Otherwise the run stops as Failed.",
+    "group": "trigger",
+    "how": "After each check of the folder, every new or changed file becomes one row of a batch, and each row starts one run. A removed file, or one too large to bring in, is listed on the batch and starts nothing. With Group by, files are split into one batch per group, and Ready when says when a group's batch starts.",
+    "id": "ops.trigger.files",
+    "inputs": [],
+    "label": "Files changed",
+    "limit": "",
+    "optionalOutputs": [],
+    "outputs": [
+      {
+        "connection": "main",
+        "label": "Payload",
+        "name": "payload"
+      }
+    ],
+    "outputsFrom": null,
+    "outputsUnless": [],
+    "parameters": {
+      "properties": {
+        "groupBy": {
+          "description": "A path pattern with named parts, such as {batch}/* or {year}/{client}/*",
+          "pattern": "^[^=]",
+          "type": "string",
+          "x-problem": "must be a path pattern such as {batch}/*; a formula is not supported yet"
+        },
+        "readyWhen": {
+          "description": "each_check, marker (a file such as _READY) or quiet (no change for minutes)",
+          "properties": {
+            "kind": {
+              "enum": [
+                "each_check",
+                "marker",
+                "quiet"
+              ],
+              "type": "string"
+            },
+            "minutes": {
+              "maximum": 1440,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "pattern": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "watch": {
+          "description": "The id of a watched folder of the team",
+          "type": "string"
+        }
+      },
+      "required": [
+        "watch"
+      ],
+      "type": "object"
+    },
+    "retry": {
+      "attempts": 3,
+      "backoffSeconds": [
+        0.0,
+        0.0
+      ]
+    },
+    "summary": "Starts the workflow for each new or changed file in a watched folder.",
+    "timeoutSeconds": 30.0,
+    "tries": "",
+    "ui": {
+      "fields": {
+        "groupBy": {
+          "help": "Empty: each check is one batch",
+          "label": "Group by",
+          "placeholder": "{batch}/*",
+          "widget": "text"
+        },
+        "readyWhen": {
+          "help": "Empty: a group starts at each check",
+          "label": "Ready when",
+          "widget": "json"
+        },
+        "watch": {
+          "help": "The id of a folder on Files > Watched folders",
+          "label": "Watched folder",
+          "placeholder": "wat_",
+          "widget": "text"
+        }
+      },
+      "order": [
+        "watch",
+        "groupBy",
+        "readyWhen"
       ]
     },
     "version": 1
