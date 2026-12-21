@@ -268,9 +268,9 @@ operator reads the cost from the models service's call log
 ([Model calls](../security/model-calls.md)), where likely questions appear under the step `kb:questions` and cards under
 `kb:card`.
 
-Each sync's run sheet shows its **Model use**: the number of calls and the tokens in and out. The run's counts in the
-API split the calls by step, with `modelCalls.card` for cards and `modelCalls.questions` for likely questions and FAQ
-drafts. When a file is still being read at the end of its sync, the calls made once its reading finishes are added to
+Each sync's run sheet shows its **Model use**: the number of calls and the tokens in and out, and under it the calls
+of each step, **Cards** and **Likely questions**. The run's counts in the API hold the same split, with
+`modelCalls.card` for cards and `modelCalls.questions` for likely questions and FAQ drafts. When a file is still being read at the end of its sync, the calls made once its reading finishes are added to
 that sync's run.
 
 ## Delete one document

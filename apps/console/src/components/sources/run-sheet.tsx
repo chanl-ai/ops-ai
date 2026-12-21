@@ -23,6 +23,17 @@ export function runModelUse(r: SyncRun) {
   return `${count(modelCalls)} ${modelCalls === 1 ? 'call' : 'calls'}${tokens}`;
 }
 
+const STEP_LABEL: Record<string, string> = { card: 'Cards', questions: 'Likely questions', index: 'Indexing', query: 'Answers' };
+
+/** Each AI step's calls, as the run records them under `modelCalls.<step>`, in the order the run wrote them. */
+export function runModelSteps(r: SyncRun): [string, string][] {
+  return Object.entries(r.counts).flatMap(([k, v]) => {
+    if (!k.startsWith('modelCalls.') || typeof v !== 'number' || v <= 0) return [];
+    const step = k.slice('modelCalls.'.length);
+    return [[STEP_LABEL[step] ?? step, `${count(v)} ${v === 1 ? 'call' : 'calls'}`]];
+  });
+}
+
 const COUNT_LABEL: [keyof RunCounts, string][] = [
   ['listed', 'Listed'],
   ['total', 'To rebuild'],
@@ -102,6 +113,10 @@ export function RunSheet({
             <FieldRow label="Duration" value={running ? 'Running' : duration(run.durationSec)} />
             {run.cancelledBy && <FieldRow label="Cancelled by" value={run.cancelledBy} />}
             <FieldRow label="Model use" value={model ?? 'None'} />
+            {model &&
+              runModelSteps(run).map(([label, calls]) => (
+                <FieldRow key={label} label={label} value={calls} className="pl-4" testId="run-model-step" />
+              ))}
           </div>
 
           {shown.length > 0 && (

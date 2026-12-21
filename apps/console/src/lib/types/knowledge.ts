@@ -241,6 +241,8 @@ export interface RunCounts {
   modelCalls?: number;
   inputTokens?: number;
   outputTokens?: number;
+  /** Each AI step's share of modelCalls, keyed by step: `modelCalls.card`, `modelCalls.questions`. */
+  [step: `modelCalls.${string}`]: number | undefined;
 }
 
 export type SyncRun = Narrow<Reply<'sources_get_run'>, { trigger: RunTrigger; status: RunStatus; counts: RunCounts; errors: RunError[] }>;
