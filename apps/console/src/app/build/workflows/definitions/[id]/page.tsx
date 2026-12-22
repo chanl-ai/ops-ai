@@ -50,7 +50,7 @@ export default function WorkflowDefinitionPage() {
 }
 
 /**
- * The canvas over the workflow's working copy: every change saves itself a second later without making a version,
+ * The canvas over the workflow's working copy: every change saves itself without making a version,
  * the header says where the save stands and how many problems remain, and leaving with a change not yet saved asks
  * first. Publish makes the version.
  */

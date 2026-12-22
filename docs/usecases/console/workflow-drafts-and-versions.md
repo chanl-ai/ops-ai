@@ -2,7 +2,8 @@
 
 Status: current. Id: `uc-761`. Service: `console`. Layers: sdk, cli, ui.
 
-The workflow editor saves a working copy a second after each change and makes no version until Publish. The header
+The workflow editor saves a working copy when a person leaves a field, or after 3 seconds with no change, and makes no
+version until Publish. A change put back to what is stored saves nothing. The header
 says where the save stands and how many problems remain; leaving with a change not yet saved asks first. A second
 person's save made on an older copy is refused with who saved first. Publish lists what changed and every problem
 that stops it, and sends nothing while one remains; a change of step positions alone goes live with no review. The
