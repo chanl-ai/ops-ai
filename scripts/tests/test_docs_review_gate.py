@@ -238,3 +238,14 @@ def test_the_real_list_of_public_pages_holds_the_guide_the_nav_and_the_changelog
     assert all(match(p) for p in ("docs/guide/quickstart.md", "apps/docs/src/lib/nav.mjs", "changelog/x.json"))
     assert not any(match(p) for p in ("docs/architecture/data.md", "changelog/releases/2.0.0.json", "app.py"))
     assert all(isinstance(p, re.Pattern) for p in pages)
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["docs/deploy/upgrade.md", "docs/security/model-calls.md", "docs/reference/cli.md", "docs/welcome.md"],
+)
+def test_a_page_of_any_reader_tab_needs_a_docs_review_not_only_the_guide(path: str) -> None:
+    pages = pr_flow.read_page_paths((ROOT / "config/docs-public-paths.txt").read_text())
+    pr = {"files": [path], "changed_files": 1, "added": [], "body": ""}
+    problems = pr_flow.docs_review_problems(pr, [], lambda _a: "write", pages, lambda _s: (True, ""))
+    assert any("docs review" in p for p in problems), (path, problems)

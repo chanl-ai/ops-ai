@@ -55,6 +55,15 @@ test('a page that follows the rules has no offence', () => {
   assert.deepEqual(found(page('Open **Teams** in the console, then choose **Add a team**.')), {});
 });
 
+test('the list of pages that need a docs review follows the reader tabs: a missing or a stale page is a problem', () => {
+  const pages = ['docs/deploy/upgrade.md', 'docs/guide/quickstart.md'];
+  const list = (...lines) => `# static\npage ^changelog/x\\.json$\n${check.LIST_MARK}\n${lines.join('\n')}\n`;
+  const fine = list(...check.pagePathLines(pages));
+  assert.deepEqual(check.pageListProblems(fine, pages), []);
+  assert.match(check.pageListProblems(fine, [...pages, 'docs/security/model-calls.md']).join(' '), /model-calls/);
+  assert.match(check.pageListProblems(fine, pages.slice(1)).join(' '), /upgrade/);
+});
+
 test('Deploy and operate is a reader tab, so its pages are held to the same rules', () => {
   const tabs = Object.fromEntries(SITE.map((t) => [t.tab, Boolean(t.public)]));
   assert.deepEqual(tabs, { Docs: true, 'Deploy and operate': true, Security: true, Reference: true, Contributing: false });
