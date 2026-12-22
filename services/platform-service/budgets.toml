@@ -113,6 +113,11 @@ queries = 7   # the session check plus the caller's live roles for the access.ma
 transactions = 3   # listed: a saved corpus is read from knowledge-service with no transaction open, so the route takes no Tx; the session and workspace-open checks run in their own, the gate in a third
 connections = 3
 
+["GET /v1/risk/assessment-form"]
+queries = 7   # the session check plus the caller's live roles for the risk.manage decision; the form is a fixed table and reads no row
+transactions = 3   # listed: the route takes no Tx; the session and workspace-open checks run in their own, the gate in a third
+connections = 3
+
 ["GET /v1/risk/inventory"]
 queries = 13
 
