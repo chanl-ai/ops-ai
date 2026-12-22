@@ -36,6 +36,7 @@ from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
 from .test_ownership import PLATFORM, _jwks, _no_keys  # pyright: ignore[reportPrivateUsage]
 from .test_query_answer import FACT, ScriptedChat
+from .test_readings import documents
 from .vectors_fake import ConceptEmbedder
 
 TEAM = "team_lending"
@@ -101,6 +102,17 @@ class Library:
         return Answer(True, item)
 
 
+class BusyReadings(LocalReadings):
+    """documents-service with a full queue: the first ask for each file is answered `reading`, and the file is read
+    once an event (or the schedule) comes for it, as in test_readings."""
+
+    async def reading(
+        self, tenant: str, team: str, file_id: str, *, ocr: str, pictures: str | None = None
+    ) -> dict[str, Any]:
+        self.pending.setdefault(file_id, 1)
+        return await super().reading(tenant, team, file_id, ocr=ocr, pictures=pictures)
+
+
 class Base:
     def __init__(self, kb_id: str, source_id: str) -> None:
         self.kb_id, self.source_id = kb_id, source_id
@@ -115,19 +127,24 @@ class Stack:
     ) -> None:
         self.engine, self.tenant, self.files, self.embedder = engine, tenant, files, embedder
         self.library = Library()
+        # One documents-service for every person's app, so a reading a sync waits on is the one an event settles.
+        self.readings: LocalReadings = LocalReadings(files)
         self.chat = ScriptedChat(says="Wire fees are in the fee schedule.")
         self.models = httpx.AsyncClient(transport=httpx.MockTransport(self.chat.answer), base_url="http://models")
         self.people: dict[str, httpx.AsyncClient] = {}
 
     def _person(self, email: str, role: str) -> httpx.AsyncClient:
+        # The service tokens documents-service sends its events with are checked as in the dev app.
+        services = ServiceAuth(
+            audience="kb", verifiers=service_verifiers(Settings(), "kb"), scopes=Settings().service_scopes
+        )
         auth = Auth(
-            Identity(audience="kb", jwks=_jwks, introspect=_no_keys, key_cache_s=0),
-            ServiceAuth(audience="kb", verifiers=service_verifiers(Settings(), "kb")),
+            Identity(audience="kb", jwks=_jwks, introspect=_no_keys, key_cache_s=0, services=services), services
         )
         app = create_kb_app(
             self.engine, auth=auth, files=self.files, agents=StaticAgents(),
             tools=self.library,  # type: ignore[arg-type]
-            readings=LocalReadings(self.files), embedder=self.embedder, schedule=False,
+            readings=self.readings, embedder=self.embedder, schedule=False,
             query_model=ModelsQuery(ModelCalls(self.models, "kb-key")),
         )  # fmt: skip
         claims = {
@@ -279,3 +296,25 @@ async def test_a_person_removed_at_the_source_loses_the_document_though_its_text
     assert [v["allowed"] for v in versions] == [[BEN]], versions
     assert await stack.titles(ANA, base) == set()
     assert await stack.titles(BEN, base) == {"Escrow memo"}
+
+
+async def test_a_restricted_page_read_late_is_still_restricted_when_its_reading_settles(stack: Stack) -> None:
+    stack.readings = BusyReadings(stack.files)
+    stack.library.put("waiver", "Rate waiver memo", page("Rate waiver memo", "Waivers need a second signature."), [ANA])
+    stack.library.put("handbook", "Branch handbook", page("Branch handbook", "Opening hours are posted."))
+    base = await stack.base(KEYWORD)
+    james = stack.as_(JAMES)
+    waiting = data(await james.get(f"/v1/sources/{base.source_id}/items"))["data"]
+    assert [i["status"] for i in waiting] == ["processing", "processing"], waiting
+    # documents-service finishes both readings after the sync has ended; each page is indexed by its event.
+    for item in waiting:
+        event = {
+            "name": "reading.finished",
+            "key": f"reading.finished:{item['fileId']}",
+            "teamId": TEAM,
+            "payload": {"fileId": item["fileId"]},
+        }
+        done = await james.post("/v1/events", json=event, headers=documents(stack.tenant, TEAM))
+        assert done.status_code == 202 and done.json()["data"]["items"] == 1, done.text
+    assert await stack.titles(ANA, base) == {"Rate waiver memo", "Branch handbook"}
+    assert await stack.titles(BEN, base) == {"Branch handbook"}
