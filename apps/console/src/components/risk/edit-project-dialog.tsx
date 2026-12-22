@@ -212,6 +212,8 @@ export function EditProjectDialog({
                 )}
               />
             </FormField>
+            {/* Naming the owner is a team admin's call; for anyone else the saved owner is sent back unchanged. */}
+            {canSettings && (
             <FormField id="risk-edit-owner" label="Owner" hint="The person answerable for this project. Naming them gives them no access to it." error={formState.errors.owner?.message}>
               <Controller
                 control={control}
@@ -232,6 +234,7 @@ export function EditProjectDialog({
                 )}
               />
             </FormField>
+            )}
             <div className="flex items-center gap-2">
               <Switch id="risk-edit-uses-ai" checked={watch('usesAi') ?? true} onCheckedChange={(on) => setValue('usesAi', on, { shouldDirty: true })} disabled={!project} />
               <label htmlFor="risk-edit-uses-ai" className="text-sm font-medium">

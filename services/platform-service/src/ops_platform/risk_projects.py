@@ -581,6 +581,9 @@ class ProjectEdit:
         }
         if not changed:
             return project_out(held)
+        # Naming who answers for a project is a team admin's call; the rest of the edit needs only risk.manage.
+        if "owner_user_id" in changed:
+            await c.people.require_admin(actor, "team", "manage", in_team=True)
         # The project as it would be saved, through the create's own checks. An unchanged owner or line is not checked
         # again, so a project whose owner has since left the team can still be renamed.
         probe = RiskProjectIn(

@@ -1275,7 +1275,8 @@ export interface paths {
          *     to. A body that changes nothing answers the project as it is and writes nothing. `revision` is the one the
          *     form was filled from: 409 `stale_revision` (with the saved `revision`) when the project was saved since. The
          *     create's checks apply to what changes: 409 `name_taken` and `subject_taken` (with `projectId`), 400
-         *     `validation_failed` on `ownerUserId`, `subject` or `businessLine`. The knowledge base keeps the name it was
+         *     `validation_failed` on `ownerUserId`, `subject` or `businessLine`. A changed owner also needs `team.manage` (403
+         *     `admin_required`). The knowledge base keeps the name it was
          *     made with. 404 when the acting team has no such project; 409 `sample_source` on an install that shows sample
          *     data.
          */

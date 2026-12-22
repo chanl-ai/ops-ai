@@ -80,7 +80,7 @@ export function RiskProjectHubPage({ projectId }: { projectId: string }) {
   const [asking, setAsking] = React.useState(false);
   const [editing, setEditing] = React.useState(false);
   // The same people who may create a project may change one; a saved project is the only kind that can be edited.
-  const canEdit = useCan('access', 'manage') === true && q.data?.source === 'stored';
+  const canEdit = useCan('risk', 'manage') === true && q.data?.source === 'stored';
   const ask = useAskRiskProject(projectId);
   useReopenAsk(() => setAsking(true), projectId);
   const back = { backHref: '/risk' };
