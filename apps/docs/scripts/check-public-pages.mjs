@@ -12,6 +12,8 @@
 // `--seed` raises them to what the pages hold now, once, in the change that adds a rule, so a backlog the rule finds is
 // listed instead of failing the build; the rise shows in that change's diff of the file, and nothing else reads it.
 // `--report` prints the offences per rule over every reader page and fails nothing; `--list` prints the reader pages.
+// `--write-paths` rewrites the generated lines of config/docs-public-paths.txt (the pages that need a docs review) from
+// the reader tabs; without it the check fails when the file and the tabs differ.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -52,6 +54,33 @@ const INVERSION = /\b(?:is|are)\s+(?:a|an)\s+[^.!?;|\n]{1,80}?,\s*not\s+(?:a|an|
 const PROSE_MAKE = /(?:^|[\s(])make\s+[a-z]+-[a-z][\w-]*/g;
 const STATUS_OK = /^Status: (?:current|draft for review|superseded by [^.]+)\.$/;
 const PRODUCT_WORDS = new Set(['Ops']);
+
+// config/docs-public-paths.txt names the pages whose change needs a docs review (scripts/pr_flow.py). Its lines under
+// LIST_MARK are written from the reader tabs, so the review list follows the sidebar: a page that joins or leaves a tab
+// changes the list in the same pull request, and the check below fails until `--write-paths` has run.
+const LIST_FILE = path.join(ROOT, 'config/docs-public-paths.txt');
+export const LIST_MARK =
+  '# written from the tabs marked public in apps/docs/src/lib/nav.mjs by: node apps/docs/scripts/check-public-pages.mjs --write-paths';
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** The review list's lines for these pages (repository paths, such as docs/deploy/upgrade.md). */
+export function pagePathLines(pages) {
+  return pages.map((p) => `page ^${escapeRe(p)}$`);
+}
+
+/** What is wrong with the list file's text next to the reader pages; empty when it follows the tabs. */
+export function pageListProblems(text, pages) {
+  const lines = text.split('\n');
+  const at = lines.indexOf(LIST_MARK);
+  if (at < 0) return [`config/docs-public-paths.txt lacks the line "${LIST_MARK}"`];
+  const have = new Set(lines.slice(at + 1).filter(Boolean));
+  const want = pagePathLines(pages);
+  const fix = 'run node apps/docs/scripts/check-public-pages.mjs --write-paths';
+  return [
+    ...want.filter((l) => !have.has(l)).map((l) => `config/docs-public-paths.txt lacks \`${l}\` for a reader page; ${fix}`),
+    ...[...have].filter((l) => !want.includes(l)).map((l) => `config/docs-public-paths.txt holds \`${l}\`, which no reader tab shows; ${fix}`),
+  ];
+}
 
 const plain = (node) => (node.value ?? '') + (node.children ?? []).map(plain).join('');
 const textOnly = (node) => (node.type === 'text' ? node.value : (node.children ?? []).map(textOnly).join(''));
@@ -118,6 +147,15 @@ function main() {
     return;
   }
 
+  if (process.argv.includes('--write-paths')) {
+    const lines = fs.readFileSync(LIST_FILE, 'utf8').split('\n');
+    const at = lines.indexOf(LIST_MARK);
+    const kept = (at < 0 ? lines.filter((l, i) => i < lines.length - 1 || l) : lines.slice(0, at)).join('\n').replace(/\n*$/, '\n');
+    fs.writeFileSync(LIST_FILE, `${kept}${LIST_MARK}\n${pagePathLines(pages.map((p) => `docs/${p}`)).join('\n')}\n`);
+    console.log(`check-public-pages: ${LIST_FILE} now lists ${pages.length} reader pages`);
+    return;
+  }
+
   if (process.argv.includes('--report')) {
     const byRule = {};
     for (const o of Object.values(counts)) {
@@ -164,6 +202,7 @@ function main() {
     else if (total(counts[page]) === 0) errors.push(`docs/${page}: clean now; remove it from the allowlist`);
     else if (total(counts[page]) < listed) console.log(`check-public-pages: docs/${page} has ${total(counts[page])}, listed ${listed}; run with --shrink`);
   }
+  errors.push(...pageListProblems(fs.readFileSync(LIST_FILE, 'utf8'), pages.map((p) => `docs/${p}`)));
   if (errors.length) {
     console.error(`check-public-pages: ${errors.length} problem(s), see apps/docs/scripts/check-public-pages.mjs\n  ${errors.join('\n  ')}`);
     process.exit(1);
