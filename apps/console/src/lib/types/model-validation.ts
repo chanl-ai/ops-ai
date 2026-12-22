@@ -2,8 +2,8 @@ import type { Risk, ValidationSummary } from './domain';
 import type { EvalVersionSummary } from './evals';
 
 /**
- * Model risk management: every agent and workflow is a model in the inventory, with a risk tier, independent
- * validation by Model Risk (the second line), conditions on its use, findings and monitoring.
+ * Model validation: the second-line review of an agent or workflow (a `model_validation` review and the validation
+ * status a publish request shows), and the entry shape the mock's inventory keeps for it.
  */
 
 export type ModelType = 'agent' | 'workflow';
@@ -35,16 +35,6 @@ export interface ModelEntry {
 }
 
 export type ModelRiskView = 'all' | 'needs_validation' | 'due_30d' | 'open_findings' | 'expired';
-export type ModelRiskFilters = { type?: string[]; tier?: string[]; validationStatus?: string[]; ownerTeam?: string[]; provider?: string[] };
-export type ModelRiskViewCounts = Record<ModelRiskView, number>;
-
-export interface ModelRiskStats {
-  total: number;
-  highOrCritical: number;
-  notValidated: number;
-  dueIn30d: number;
-  openFindings: number;
-}
 
 export type ValidationOutcome = 'approved' | 'approved_with_conditions' | 'rejected';
 
@@ -125,11 +115,6 @@ export interface ModelEntryDetail extends ModelEntry {
   pendingReview?: { id: string; scope: ValidationScope; toTier?: Risk };
 }
 
-export interface TierChangeInput {
-  tier: Risk;
-  reason: string;
-}
-
 export type ValidationScope = 'initial' | 'periodic' | 'tier_change';
 
 /** Body of a `model_validation` review in the Reviews queue. */
@@ -157,9 +142,4 @@ export interface PublishModelEntry {
   validationStatus: ValidationStatus;
   /** Medium or above and not validated: shown to the approver. */
   needsValidation: boolean;
-}
-
-export interface ModelRiskOptions {
-  owners: string[];
-  validators: string[];
 }
