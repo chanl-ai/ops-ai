@@ -186,6 +186,18 @@ def check(name: str, ok: bool, detail: Any = "") -> bool:
     return ok
 
 
+def house_check(name: str, ok: bool, detail: Any = "") -> bool:
+    """A check the harness makes for itself (what the run made is deleted, what earlier runs left is swept). A pass prints
+    HOUSE, which the runner does not count as one of the script's checks and finish() does not count either, so a script
+    whose own checks never ran cannot pass on the harness's. A failure prints FAIL and fails the run."""
+    if ok:
+        print(f"HOUSE {name}", flush=True)
+    else:
+        _tally["failed"] += 1
+        print(f"FAIL {name}: {detail}", flush=True)
+    return ok
+
+
 def service_headers(
     audience: str,
     *,
@@ -1570,7 +1582,7 @@ class Scratch:
                 self.left.append(self._line(client, path))
         if mine:
             self._write()
-            check("everything the run made is deleted", not left, left)
+            house_check("everything the run made is deleted", not left, left)
 
     def sweep_left(self) -> None:
         """Deletes what earlier runs of this use case left on the deployed host: a killed run never reached cleanup,
@@ -1606,7 +1618,7 @@ class Scratch:
             else:
                 ledger.unlink()
         if swept:
-            check("what earlier runs left is deleted before this run starts", not kept_all, kept_all)
+            house_check("what earlier runs left is deleted before this run starts", not kept_all, kept_all)
 
     @staticmethod
     def _delete(url: str, prefix: str) -> str:

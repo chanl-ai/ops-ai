@@ -1,6 +1,0 @@
-{
-  "date": "2026-12-13",
-  "tag": "fix",
-  "title": "Page steps appear only for documents with real pages",
-  "description": "Long plain text documents stay one scrolled view; PDFs, decks and converted Word files keep their page-by-page stepper."
-}

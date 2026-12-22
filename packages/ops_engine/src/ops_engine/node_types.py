@@ -337,7 +337,7 @@ _OPERATORS = (
     ("empty", "Is empty"),
 )
 _COMBINE = (("all", "All of these"), ("any", "Any of these"))
-_FIELD_TYPES = (("text", "Text"), ("number", "Number"), ("money", "Money"), ("date", "Date"))
+_FIELD_TYPES = (("text", "Text"), ("number", "Number"), ("money", "Money"), ("rate", "Rate"), ("date", "Date"))
 _TIMEOUT_WAYS = (("error", "Take the Error way out"), ("port", "Take a Timeout way out"))
 
 
@@ -387,6 +387,8 @@ _MATCH_RULE_FORM = _form(
 )
 # A service event's name: dotted lower-case words, the subject first, e.g. tool_access.requested.
 EVENT_NAME = r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$"
+# The Files changed trigger: agents-service's collector (ops_agents.api.files_trigger) reads its watch's events.
+FILES_TRIGGER = "ops.trigger.files"
 # A Start workflow step's limits: how many children one step may start, and its default.
 MAX_ITEMS, DEFAULT_MAX_ITEMS = 500, 50
 _TIMEOUT = ("timeoutSeconds", _f("Time limit (seconds)", "number", "Per attempt; the type's default when empty"))
@@ -665,6 +667,56 @@ BASIC_TYPES: tuple[NodeType, ...] = (
         schedulable=True,
     ),
     NodeType(
+        id=FILES_TRIGGER,
+        version=1,
+        group="trigger",
+        label="Files changed",
+        summary="Starts the workflow for each new or changed file in a watched folder.",
+        how=(
+            "After each check of the folder, every new or changed file becomes one row of a batch, and each row starts "
+            "one run. A removed file, or one too large to bring in, is listed on the batch and starts nothing. With "
+            "Group by, files are split into one batch per group, and Ready when says when a group's batch starts."
+        ),
+        description=(
+            "Starts one run per new or changed file a watched folder's check found, as rows of a batch; the run's "
+            "input is the file's id, version, name and path, and its group."
+        ),
+        executor="trigger.payload",
+        effects="none",
+        outputs=(Port("payload"),),
+        parameters={
+            "type": "object",
+            "properties": {
+                "watch": {"type": "string", "description": "The id of a watched folder of the team"},
+                "groupBy": {
+                    "type": "string",
+                    # A formula Group by (=...) needs the expressions port in the collector; not built yet.
+                    "pattern": r"^[^=]",
+                    "x-problem": "must be a path pattern such as {batch}/*; a formula is not supported yet",
+                    "description": "A path pattern with named parts, such as {batch}/* or {year}/{client}/*",
+                },
+                "readyWhen": {
+                    "type": "object",
+                    "properties": {
+                        "kind": {"type": "string", "enum": ["each_check", "marker", "quiet"]},
+                        "pattern": {"type": "string"},
+                        "minutes": {"type": "integer", "minimum": 1, "maximum": 1440},
+                    },
+                    "description": "each_check, marker (a file such as _READY) or quiet (no change for minutes)",
+                },
+            },
+            "required": ["watch"],
+        },
+        ui=_form(
+            (
+                "watch",
+                _f("Watched folder", "text", "The id of a folder on Files > Watched folders", placeholder="wat_"),
+            ),
+            ("groupBy", _f("Group by", "text", "Empty: each check is one batch", placeholder="{batch}/*")),
+            ("readyWhen", _f("Ready when", "json", "Empty: a group starts at each check")),
+        ),
+    ),
+    NodeType(
         id="ops.data.combine",
         version=1,
         group="data",
@@ -702,7 +754,7 @@ BASIC_TYPES: tuple[NodeType, ...] = (
                     },
                 },
                 # A field's sources in order (a field not listed takes the sources' order), and its type: digits are
-                # compared as numbers only in a number or money field, so case number 00123 is not 123.
+                # compared as numbers only in a number, money or rate field, so case number 00123 is not 123.
                 "fields": {
                     "type": "array",
                     "items": {
@@ -741,7 +793,7 @@ BASIC_TYPES: tuple[NodeType, ...] = (
                 _f(
                     "Fields",
                     "list",
-                    "A field that should trust another source first, or is a number or money",
+                    "A field that should trust another source first, or is a number, money or rate",
                     item=_form(
                         ("field", _f("Field", "text")),
                         ("from", _f("Sources in order", "json")),
@@ -1693,13 +1745,14 @@ BASIC_TYPES: tuple[NodeType, ...] = (
                     "description": "Hours a person has to decide; the workspace's review deadline when empty",
                 },
                 # People who may not decide this review whatever their role, such as whoever saved the version it
-                # approves. Only ever adds refusals; the run's starter is refused separately by policy.
+                # approves. Only ever adds refusals; the run's starter is refused separately unless they hold
+                # Approvals decide in the deciding team.
                 # The role that decides it (a role id, such as `reviewer` or a compliance group's), held in the run's
                 # team; checked by can(role=) as a chat review naming its reviewer is. Empty: any role that decides.
                 "reviewerRole": {"type": "string", "maxLength": 64, "pattern": "^[a-z][a-z0-9_-]*$"},
                 "notDecidedBy": {"description": "Emails who may not decide it: " + _MAPPING},
                 # Who asked for the decision when the run's starter is not them (an event a service reported for a
-                # person): refused as the starter is, only while the tenant's requesterMayDecide is off.
+                # person): refused as the starter is, unless they hold Approvals decide in the deciding team.
                 "requestedBy": {"description": "Emails who asked for it: " + _MAPPING},
                 # A reminder while the review still waits: a task.reminder service event every N hours, which a
                 # system workflow the team configures may act on; the review keeps waiting.
@@ -1894,6 +1947,42 @@ BASIC_TYPES: tuple[NodeType, ...] = (
             "properties": {"file": {"format": "file", "description": "The deleted file's id: " + _MAPPING}},
         },
         ui=_form(("file", _f("File", "mapping", "The file that was deleted"))),
+    ),
+    NodeType(
+        id="ops.documents.correct",
+        version=1,
+        group="action",
+        label="Save typed values",
+        summary="Saves what a person typed in a task on the read, as corrections by that person.",
+        how=(
+            "It compares the task's corrected read with what was read and saves each changed value, so the read shows "
+            "who typed it. Values that did not change are skipped, so a retry saves nothing more. A refusal goes on "
+            "to the Error path."
+        ),
+        description=(
+            "Saves what a person typed in a Human Task over an Extract from file read on its extraction, recorded as "
+            "the person who decided the task, with the read checked. Nothing typed saves nothing."
+        ),
+        executor="documents.correct",
+        effects="write",
+        idempotent=True,
+        retry=Retry(3, (1.0, 30.0)),
+        inputs=MAIN_IN,
+        outputs=(Port("ok"), Port("error")),
+        parameters={
+            "type": "object",
+            "required": ["read", "edited", "by"],
+            "properties": {
+                "read": {"description": "The Extract from file step's output: " + _MAPPING},
+                "edited": {"description": "The Human Task's corrected read, such as $.nodes.check.out.edited"},
+                "by": {"description": "Who decided the task, such as $.nodes.check.out.by"},
+            },
+        },
+        ui=_form(
+            ("read", _f("Read", "mapping", "The Extract from file step's output, such as $.nodes.read.out")),
+            ("edited", _f("Typed values", "mapping", "The task's corrected read, such as $.nodes.check.out.edited")),
+            ("by", _f("Typed by", "mapping", "Who decided the task, such as $.nodes.check.out.by")),
+        ),
     ),
     NodeType(
         id="ops.action.workflow",

@@ -16,14 +16,23 @@
                         line in its place (a rebase, an amend, a bot's regenerate commit: same_reviewed_diff, which
                         compares git's own trees and needs 2.38 only where develop changed a file the pull request also
                         changes)
-  queue-failure         queue-retry.yml: a failed merge queue run queues its head again once, on a fresh batch built
-                        on develop's tip, with the token the workflow makes from the GitHub App secrets QUEUE_APP_ID and
-                        QUEUE_APP_KEY, passed in QUEUE_TOKEN (an enqueue made with the workflow's own token starts no
-                        run); with no token, or one GitHub refuses, it comments the failed jobs and
-                        `make requeue PR=<n>`, labels the pull request queue-failed, and a refused token fails the run.
-                        A second failure of the same head comments each failed job, its first error line and the pull
-                        requests ahead in the batch, and drops it. A failed push run on develop (a full run every time)
-                        reruns its failed jobs once, nothing else
+  queue-failure         queue-retry.yml: a failed merge queue run whose every failed job shows a runner or network
+                        fault (INFRA_SIGNS, never a line of a test's own output and never a job's timeout) queues its
+                        head again once, on a fresh batch built on develop's tip, with
+                        the token the workflow makes from the GitHub App secrets QUEUE_APP_ID and QUEUE_APP_KEY, passed
+                        in QUEUE_TOKEN (an enqueue made with the workflow's own token starts no run); with no token, or
+                        one GitHub refuses, it comments the failed jobs and `make requeue PR=<n>`, labels the pull
+                        request queue-failed, and a refused token fails the run. A red the code carries is handed to a
+                        person at once the same way, since a retry lands on the same red, and so is a head whose review
+                        no longer holds (review_reasons_of, with the reason). A second failure of the same
+                        head comments each failed job, its first error line and the pull requests ahead in the batch,
+                        and drops it. A job that failed in this queue run and in the one before it opens one issue
+                        labelled `queue-paused`, and while one is open nothing is put back (close it once the cause is
+                        fixed, which starts the count again: only queue runs that started after the newest closed one
+                        was closed are compared; `queue-paused` prints it and exits 1). When gh cannot open that issue
+                        or read the run before, the pull request is still handed to a person and nothing is put back.
+                        A failed push run on develop (a full run every time) reruns its failed jobs once, nothing else
+  queue-paused          prints the open `queue-paused` issue and exits 1, or exits 0 with none
   overlap --pr N        ci.yml job `plan`, pull requests only: warns when an older open pull request changes the same
                         shared CI file (SHARED_CI); never fails
   --self-test           every decision below on planted input
@@ -45,6 +54,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable
+from datetime import datetime
 
 WORKFLOW = "verify-full.yml"
 RED = ("failure", "cancelled", "timed_out")
@@ -54,6 +64,23 @@ WRITERS = ("admin", "maintain", "write")
 # login prompt on a closed terminal) would otherwise hold a push or a gate for ever. Not for `gh run watch`.
 GH_TIMEOUT = 30
 QUEUE_BRANCH = re.compile(r"^gh-readonly-queue/[^/]+(?:/.+)?/pr-(\d+)-[0-9a-f]+$")
+# What a red from the runner or the network looks like, as an annotation or a log line, against a red the code carries.
+# Only the first is worth a retry: a retry of the second lands on the same red. A job's timeout is not here: every job
+# sets timeout-minutes, so a timeout is a hang the code carries (a deadlock, a wait that never returns) and a retry
+# lands on the same hang. A line of a test's own output never counts either (runner_fault): the service under test
+# answering 5xx, or a test that resolves a bad host, prints the same words.
+INFRA_SIGNS = re.compile(
+    r"runner has received a shutdown signal|lost communication with the server|received request to deprovision"
+    r"|the job was not acquired|no space left on device"
+    r"|tls handshake timeout|temporary failure in name resolution|could not resolve host|toomanyrequests"
+    r"|\b(?:http|status)[ :]+(?:429|5\d\d)\b|api rate limit exceeded",
+    re.IGNORECASE,
+)
+# The lines of a pytest log that are a test's own: a FAILED or ERROR line naming a test, and the `E` lines under it.
+TEST_FAILED = re.compile(r"(?:FAILED|ERROR) \S+(?:::| - )")
+TEST_DETAIL = "E   "
+# The label of the issue that holds the queue: while one is open nothing is put back (queue_paused).
+PAUSE_LABEL = "queue-paused"
 # The files every pull request's checks run through: two pull requests that change one of them conflict late.
 SHARED_CI = re.compile(r"^(\.github/workflows/[^/]+|scripts/ci-plan\.sh|make/checks\.mk|scripts/pr_flow\.py)$")
 # The review verdict: the first line of a comment from someone with write access. The paths that need a strong review
@@ -105,10 +132,10 @@ def first_error(log: str) -> str:
     lines = [ln for ln in lines if ln.strip() and "Process completed with exit code" not in ln]
     listed = [lines[k + 1] for k, ln in enumerate(lines[:-1]) if "check(s) failed:" in ln]
     picks = (
-        [ln for ln in lines if re.match(r"(FAILED|ERROR) \S+(::| - )", ln)],
+        [ln for ln in lines if TEST_FAILED.match(ln)],
         listed,
         [ln for ln in lines if "##[error]" in ln],
-        [ln for ln in lines if ln.startswith("E   ")],
+        [ln for ln in lines if ln.startswith(TEST_DETAIL)],
         [ln for ln in lines if ln.startswith("make: ***")],
         lines[-1:],
     )
@@ -130,14 +157,33 @@ def put_back_mark(head: str) -> str:
     return f"<!-- queue-put-back {head} -->"
 
 
-def queue_step(conclusion: str, head: str, comments: list[str]) -> str:
-    """What a red merge queue run asks for: putback (the head's first red: queue it again, so it lands on a fresh batch
-    built on develop's tip), drop (that head was already put back once), or nothing. A rerun of the old batch repeated
-    a red carried by a pull request ahead of this one, on the same base, and then dropped this one."""
+def queue_step(conclusion: str, head: str, comments: list[str], *, infra: bool = True, paused: bool = False) -> str:
+    """What a red merge queue run asks for: putback (the head's first red, and a fault of the runner or the network:
+    queue it again, so it lands on a fresh batch built on develop's tip), drop (that head was already put back once),
+    handoff (a red the code carries, which a retry would repeat, or a queue that is paused: a person decides), or
+    nothing. A rerun of the old batch repeated a red carried by a pull request ahead of this one, on the same base, and
+    then dropped this one."""
     # A cancelled run is the queue rebuilding its group, not a failure of this pull request.
     if conclusion not in ("failure", "timed_out"):
         return "nothing"
-    return "drop" if any(put_back_mark(head) in body for body in comments) else "putback"
+    if paused:
+        return "handoff"
+    if any(put_back_mark(head) in body for body in comments):
+        return "drop"
+    return "putback" if infra else "handoff"
+
+
+def runner_fault(line: str) -> bool:
+    """True when a failed job's first error is a fault of the runner or the network (INFRA_SIGNS) and not a line of a
+    test's own output (a pytest FAILED or ERROR line, or an `E` line under it): a test sees any status or host failure
+    the code can cause, so such a line says nothing about the runner."""
+    return not (TEST_FAILED.match(line) or line.startswith(TEST_DETAIL)) and bool(INFRA_SIGNS.search(line))
+
+
+def infrastructure_failure(failed: list[tuple[str, str]]) -> bool:
+    """True when every failed job's first error is a runner or network fault (runner_fault). A run whose failed jobs
+    could not be read is not one: nothing says a retry would end differently."""
+    return bool(failed) and all(runner_fault(line) for _, line in failed)
 
 
 def ahead_of(run: str, branch: str, pr: int) -> list[int]:
@@ -236,15 +282,48 @@ def ci_ok(sha: str, slug: str = "{owner}/{repo}", gh_bin: str = "gh") -> str:
     return str(runs[-1].get("conclusion") or runs[-1].get("status") or "") if runs else "none"
 
 
-def failures(run: str) -> list[tuple[str, str]]:
-    """Each failed job with the first error of its failed steps (`gh run view --log-failed`: job, step, line)."""
+def failure_annotation(job_id: int | str) -> str:
+    """The first failure annotation of a job's check run (a job id is its check run's id), as one line, or "" when it
+    has none or GitHub cannot say. The runner's own failures (a shutdown, a lost connection, a timeout) and the checks
+    keep_going.sh names are annotations, and `gh run view --log-failed` printed nothing for 2 of 2 failed queue runs
+    tried. The runner's bare "Process completed with exit code N" says nothing and is skipped."""
+    try:
+        raw = gh("api", f"repos/{repo()}/check-runs/{job_id}/annotations?per_page=50", timeout=GH_TIMEOUT)
+        notes = json.loads(raw)
+    except (SystemExit, ValueError, OSError, subprocess.TimeoutExpired):
+        return ""
+    for note in notes if isinstance(notes, list) else []:
+        text = first_line(str(note.get("message") or ""))
+        if note.get("annotation_level") == "failure" and text and "Process completed with exit code" not in text:
+            return text[:300]
+    return ""
+
+
+def red_jobs(run: str) -> list[tuple[str, int | None]]:
+    """Each failed job of a run, by name and id. ci-ok and ready only repeat that another job failed."""
     jobs = json.loads(gh("run", "view", run, "--json", "jobs"))["jobs"]
-    # ci-ok and ready only repeat that another job failed.
-    red = [job["name"] for job in jobs if job.get("conclusion") in RED and job["name"] not in ("ci-ok", "ready")]
+    return [
+        (job["name"], job.get("databaseId"))
+        for job in jobs
+        if job.get("conclusion") in RED and job["name"] not in ("ci-ok", "ready")
+    ]
+
+
+def failures(run: str) -> list[tuple[str, str]]:
+    """Each failed job with the first error of its failed steps (`gh run view --log-failed`: job, step, line). A job
+    whose log gh cannot read, or whose failure annotation is a runner or network fault, is named by that annotation."""
+    red = red_jobs(run)
     logs: dict[str, list[str]] = {}
     for raw in gh("run", "view", run, "--log-failed", check=False).splitlines():
         logs.setdefault(raw.split("\t", 1)[0], []).append(raw)
-    return [(name, first_error("\n".join(logs[name])) if name in logs else "no log of a failed step") for name in red]
+    out = []
+    for name, job_id in red:
+        line = first_error("\n".join(logs[name])) if name in logs else ""
+        note = failure_annotation(job_id) if job_id else ""
+        if note and (not line or runner_fault(note)):
+            line = note
+        out.append((name, line or "no log of a failed step"))
+    return out
 
 
 def print_failures(run: str) -> int:
@@ -977,12 +1056,157 @@ def merge_env(token: str) -> dict[str, str]:
     return {**{k: v for k, v in os.environ.items() if k != "GITHUB_TOKEN"}, "GH_TOKEN": token}
 
 
-def hand_off(pr: int, run: str, url: str, branch: str, why: str) -> None:
+def open_pause() -> int | None:
+    """The number of the open issue that holds the queue (labelled PAUSE_LABEL), or None. A listing gh cannot give
+    reads as no pause, so a GitHub outage never holds every pull request."""
+    try:
+        listing = json.loads(
+            gh(
+                "issue",
+                "list",
+                "--label",
+                PAUSE_LABEL,
+                "--state",
+                "open",
+                "--json",
+                "number",
+                "--limit",
+                "1",
+                check=False,
+            )
+            or "[]"
+        )
+    except ValueError:
+        return None
+    return int(listing[0]["number"]) if listing else None
+
+
+def instant(text: str) -> datetime | None:
+    """A timestamp as GitHub prints it (`2026-12-21T09:00:00Z`), or None when it is not one."""
+    try:
+        return datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def pause_closed_at() -> datetime | None:
+    """When the newest closed PAUSE_LABEL issue was closed, or None when none was. Raises ValueError when gh cannot give
+    the listing, which is not the same as none. The newest of the 20 most recently opened, because gh lists by when an
+    issue was opened and a pause opened first may have been closed last."""
+    try:
+        listing = json.loads(
+            gh(
+                "issue",
+                "list",
+                "--label",
+                PAUSE_LABEL,
+                "--state",
+                "closed",
+                "--json",
+                "closedAt",
+                "--limit",
+                "20",
+                timeout=GH_TIMEOUT,
+            )
+            or "[]"
+        )
+    except (SystemExit, subprocess.TimeoutExpired) as err:
+        raise ValueError(f"the closed pause issues could not be listed: {err}") from err
+    closed = [instant(str(item.get("closedAt") or "")) for item in listing if isinstance(item, dict)]
+    return max((t for t in closed if t), default=None)
+
+
+def repeated_jobs(run: str, names: set[str], batch: set[int]) -> set[str] | None:
+    """The jobs of the failed queue run `run` that also failed in the queue run before it: the newest earlier merge
+    group run of ci.yml that ended green or red (a cancelled one is the queue rebuilding its group, a running one has no
+    result) and started after the newest pause issue was closed, so that closing the issue starts the count again.
+    One job red in two groups in a row is not one pull request's red. `batch` is the pull request of `run` and the ones
+    ahead of it in its batch: their runs carry the same red once per entry, not another group's. None when gh cannot
+    give the listing, the closed pause or the earlier run's jobs: the caller does not know whether the red repeats."""
+    if not names:
+        return set()
+    try:
+        since = pause_closed_at()
+        listing = json.loads(
+            gh(
+                "run",
+                "list",
+                "--workflow",
+                "ci.yml",
+                "--event",
+                "merge_group",
+                "--status",
+                "completed",
+                "--limit",
+                "20",
+                "--json",
+                "databaseId,conclusion,headBranch,startedAt",
+                timeout=GH_TIMEOUT,
+            )
+            or "[]"
+        )
+
+        def after_the_pause(r: dict) -> bool:
+            started = instant(str(r.get("startedAt") or ""))
+            return since is None or (started is not None and started > since)
+
+        before = [
+            r
+            for r in listing
+            if int(r["databaseId"]) < int(run)
+            and r.get("conclusion") in ("success", "failure", "timed_out")
+            and queue_pr(r.get("headBranch", "")) not in batch
+            and after_the_pause(r)
+        ]
+        if not before:
+            return set()
+        last = max(before, key=lambda r: int(r["databaseId"]))
+        if last["conclusion"] == "success":
+            return set()
+        return names & {name for name, _ in red_jobs(str(last["databaseId"]))}
+    except (SystemExit, ValueError, KeyError, TypeError, subprocess.TimeoutExpired):
+        return None
+
+
+def open_pause_issue(run: str, url: str, names: set[str]) -> int | None:
+    """Opens the issue that holds the queue and returns its number (None when GitHub gave none back, or refused: the
+    caller still hands the pull request to a person, so a gh error here never leaves it unsaid)."""
+    jobs = ", ".join(sorted(names))
+    body = (
+        f"{jobs} failed in the merge queue run before this one and again in {url}, so the cause is not one pull"
+        " request's. While this issue is open the queue retry puts nothing back, and"
+        " `python3 scripts/pr_flow.py queue-paused` says the queue is held. Find the cause, fix it on develop or in the"
+        " runner, then close this issue."
+    )
+    make_label = ("label", "create", PAUSE_LABEL, "--description", "The merge queue is held", "--color", "B60205")
+    gh(*make_label, "--force", check=False)
+    title = f"Merge queue paused: {jobs} failed in two queue groups in a row"
+    try:
+        made = gh("issue", "create", "--title", title, "--label", PAUSE_LABEL, "--body", body, timeout=GH_TIMEOUT)
+    except (SystemExit, subprocess.TimeoutExpired) as err:
+        print(f"::warning title=Queue pause not opened::{first_line(str(err))[:200]}")
+        return None
+    found = re.search(r"/(\d+)\s*$", made)
+    return int(found.group(1)) if found else None
+
+
+def cmd_queue_paused() -> int:
+    number = open_pause()
+    if number is None:
+        print("queue: not paused")
+        return 0
+    print(f"queue: paused by issue #{number}; close it once the cause is fixed")
+    return 1
+
+
+def hand_off(
+    pr: int, run: str, url: str, branch: str, why: str, *, failed: list[tuple[str, str]] | None = None
+) -> None:
     """Leaves the pull request to a person: the failed jobs and the command that queues it again, with no put-back mark
     (the head was not put back, so a person's `make requeue` that fails again is still its second try), and the
     queue-failed label."""
     note = failure_comment(
-        failures(run),
+        failures(run) if failed is None else failed,
         url,
         ahead_of(run, branch, pr),
         pr=pr,
@@ -1011,9 +1235,43 @@ def cmd_queue_failure(run: str, attempt: int, conclusion: str, *, branch: str, u
         print(f"#{pr} is {state['state']}; nothing to do")
         return 0
     head = state["headRefOid"]
-    step = queue_step(conclusion, head, [c.get("body", "") for c in state.get("comments", [])])
+    failed = failures(run)
+    paused = open_pause()
+    batch = {pr, *ahead_of(run, branch, pr)}
+    # None: the run before could not be read, so whether the red repeats is not known and the head is not put back.
+    repeat = set() if paused else repeated_jobs(run, {name for name, _ in failed}, batch)
+    infra = infrastructure_failure(failed)
+    step = queue_step(
+        conclusion,
+        head,
+        [c.get("body", "") for c in state.get("comments", [])],
+        infra=infra,
+        paused=bool(paused or repeat or repeat is None),
+    )
     print(f"queue run {run} on {branch}: {conclusion}, so {step} #{pr} at {head[:9]}")
     if dry:
+        return 0
+    if step == "handoff":
+        if repeat:
+            paused = open_pause_issue(run, url, repeat)
+            held = f"issue #{paused}" if paused else "its issue could not be opened: open one labelled queue-paused"
+            why = (
+                f"The merge queue run failed ({url}), and {', '.join(sorted(repeat))} also failed in the queue run"
+                f" before it, so the queue is paused ({held}) and nothing is put back until it is closed."
+            )
+        elif repeat is None and infra:
+            why = (
+                f"The merge queue run failed ({url}), and the queue run before it could not be read to tell whether the"
+                " red repeats, so this pull request was not put back."
+            )
+        elif paused:
+            why = f"The merge queue run failed ({url}) while the queue is paused (#{paused}): nothing is put back."
+        else:
+            why = (
+                f"The merge queue run failed ({url}) on a red the code carries, not the runner, so this pull request"
+                " was not put back: a retry would repeat it."
+            )
+        hand_off(pr, run, url, branch, why, failed=failed)
         return 0
     if step == "putback":
         # Auto-merge enqueues with no review check, so a head whose label or verdict no longer holds would go back in
@@ -1028,6 +1286,7 @@ def cmd_queue_failure(run: str, attempt: int, conclusion: str, *, branch: str, u
                 branch,
                 f"The merge queue run failed ({url}). This pull request was not put back in the queue: its review does"
                 f" not hold ({'; '.join(broken)[:600]}).",
+                failed=failed,
             )
             return 0
         if not token:
@@ -1064,7 +1323,7 @@ def cmd_queue_failure(run: str, attempt: int, conclusion: str, *, branch: str, u
         note = f"The merge queue run failed ({url}); this head goes back in the queue once, on a fresh batch."
         gh("pr", "comment", str(pr), "--body", f"{note}\n\n{put_back_mark(head)}")
     elif step == "drop":
-        gh("pr", "comment", str(pr), "--body", failure_comment(failures(run), url, ahead_of(run, branch, pr), pr=pr))
+        gh("pr", "comment", str(pr), "--body", failure_comment(failed, url, ahead_of(run, branch, pr), pr=pr))
         label_add(pr, "queue-failed")
     return 0
 
@@ -1233,6 +1492,31 @@ def self_test() -> int:
         ("a first queue failure puts the head back", queue_step("failure", "a1", []), "putback"),
         ("a second failure of that head drops it", queue_step("failure", "a1", [put_back_mark("a1")]), "drop"),
         ("a new head is put back again", queue_step("timed_out", "b2", [put_back_mark("a1")]), "putback"),
+        ("a red the code carries is handed to a person", queue_step("failure", "a1", [], infra=False), "handoff"),
+        ("a paused queue puts nothing back", queue_step("failure", "a1", [], paused=True), "handoff"),
+        (
+            "a runner shutdown is an infrastructure red",
+            infrastructure_failure([("checks", "The runner has received a shutdown signal.")]),
+            True,
+        ),
+        (
+            "one red job from the code makes the run no infrastructure red",
+            infrastructure_failure(
+                [("a", "The runner has received a shutdown signal."), ("b", "FAILED t.py::x - boom")]
+            ),
+            False,
+        ),
+        ("a run with no readable failed job is no infrastructure red", infrastructure_failure([]), False),
+        (
+            "a test that sees a 5xx is no infrastructure red",
+            infrastructure_failure([("checks", "FAILED t.py::test_x - AssertionError: expected 201, got status 500")]),
+            False,
+        ),
+        (
+            "a job timeout is no infrastructure red",
+            infrastructure_failure([("checks", "The job has exceeded the maximum execution time of 60m0s")]),
+            False,
+        ),
         (
             "a first failure of a develop push reruns the failed jobs",
             develop_push_step("develop", 1, "failure"),
@@ -1282,7 +1566,8 @@ def self_test() -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("command", nargs="?", choices=["verify", "failures", "ready", "queue-failure", "overlap"])
+    commands = ["verify", "failures", "ready", "queue-failure", "queue-paused", "overlap"]
+    ap.add_argument("command", nargs="?", choices=commands)
     ap.add_argument("--self-test", action="store_true")
     ap.add_argument("--pr", type=int, default=0)
     ap.add_argument("--branch", default="")
@@ -1304,6 +1589,8 @@ def main() -> int:
         return cmd_overlap(a.pr or sys.exit("usage: pr_flow.py overlap --pr <number>"))
     if a.command == "queue-failure":
         return cmd_queue_failure(a.run, a.attempt, a.conclusion, branch=a.branch, url=a.url, dry=a.dry_run)
+    if a.command == "queue-paused":
+        return cmd_queue_paused()
     ap.print_help()
     return 2
 

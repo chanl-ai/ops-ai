@@ -851,3 +851,42 @@ async def test_16e_a_page_that_cannot_be_drawn_keeps_its_answer_and_stops_the_ot
     assert got == answer, r.text
     # A page already drawing may finish; the other pages are never drawn and no page reaches the model.
     assert len(drawn) < 4 and models.seen("read:markdown") == [], (drawn, models.seen("read:markdown"))
+
+
+async def test_17_a_list_reply_with_a_blank_key_or_its_cells_in_a_one_item_list_is_read(make: Make) -> None:
+    """Two slips a model makes in list rows (measured on the structured set): a stray blank key beside quote, page
+    and cells, and a row's cells wrapped in a one-item list. Both still give every cell, so the read keeps the rows
+    instead of failing the whole document as schema_error."""
+    slipped: dict[str, Any] = {
+        "invoice": leaf("INV-77", "Invoice INV-77"),
+        "line_items": {
+            "rows": [
+                {**row("Bolts 4.50", 1, description="Bolts", amount="4.50"), " ": ""},
+                {"quote": "Nuts 4.50", "page": 1, "cells": [{"description": "Nuts", "amount": "4.50"}]},
+            ]
+        },
+        "total": leaf("9.00", "Total 9.00"),
+    }
+    models = Models(extract=slipped, extract_second=slipped)
+    s = service(make, models)
+    fid = await s.stored(b"Invoice INV-77\nBolts 4.50\nNuts 4.50\nTotal 9.00", name="invoice.txt")
+    body = await extract(s, fid, INVOICE)
+    assert body["status"] == "done", body.get("error")
+    assert [r["description"] for r in body["fields"]["line_items"]["value"]] == ["Bolts", "Nuts"], body["fields"]
+
+
+async def test_18_every_reader_and_the_judge_are_told_a_value_leaves_out_its_printed_label(make: Make) -> None:
+    """Reader 2 and the judge kept printed labels with values ("Tel (555) 0149-9650", "Receipt ZZ-RC-3180179") on
+    every receipt of the structured set while reader 1 did not; the rule must reach all three."""
+    models = Models(
+        extract={"invoice": leaf("INV-77", "Invoice INV-77")},
+        extract_second={"invoice": leaf("Invoice INV-77", "Invoice INV-77")},
+        extract_judge={"invoice": leaf("INV-77", "Invoice INV-77")},
+    )
+    s = service(make, models)
+    fid = await s.stored(b"Invoice INV-77", name="invoice.txt")
+    body = await extract(s, fid, INVOICE[:1])
+    assert body["fields"]["invoice"]["value"] == "INV-77", body["fields"]
+    for step in ("extract", "extract:second", "extract:judge"):
+        [call] = models.seen(step)
+        assert "without its printed label" in call["system"], (step, call["system"])

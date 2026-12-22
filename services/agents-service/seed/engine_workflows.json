@@ -1185,8 +1185,23 @@
           "editable": "$.nodes.read.out.records"
         },
         "position": {
+          "x": 0,
+          "y": -250
+        }
+      },
+      {
+        "id": "save_typed",
+        "type": "ops.documents.correct",
+        "typeVersion": 1,
+        "name": "Save typed values",
+        "parameters": {
+          "read": "$.nodes.read.out",
+          "edited": "$.nodes.check.out.edited",
+          "by": "$.nodes.check.out.by"
+        },
+        "position": {
           "x": 384,
-          "y": 322
+          "y": -274
         }
       },
       {
@@ -1206,7 +1221,7 @@
         },
         "position": {
           "x": 768,
-          "y": 236
+          "y": -294
         }
       },
       {
@@ -1233,7 +1248,7 @@
         },
         "position": {
           "x": 1152,
-          "y": 236
+          "y": -341
         }
       },
       {
@@ -1276,7 +1291,7 @@
         },
         "position": {
           "x": 1536,
-          "y": 308
+          "y": -270
         }
       },
       {
@@ -1296,7 +1311,7 @@
         },
         "position": {
           "x": 1920,
-          "y": 248
+          "y": -329
         }
       },
       {
@@ -1310,7 +1325,7 @@
         },
         "position": {
           "x": 2304,
-          "y": 129
+          "y": -448
         }
       },
       {
@@ -1323,7 +1338,7 @@
         },
         "position": {
           "x": 1920,
-          "y": 439
+          "y": -138
         }
       },
       {
@@ -1338,7 +1353,7 @@
         },
         "position": {
           "x": 2304,
-          "y": 272
+          "y": -305
         }
       },
       {
@@ -1366,7 +1381,7 @@
         },
         "position": {
           "x": 1152,
-          "y": 403
+          "y": -174
         }
       },
       {
@@ -1396,7 +1411,7 @@
         },
         "position": {
           "x": 768,
-          "y": 423
+          "y": 224
         }
       },
       {
@@ -1413,7 +1428,7 @@
         },
         "position": {
           "x": 1536,
-          "y": 165
+          "y": -413
         }
       }
     ],
@@ -1474,7 +1489,27 @@
           "port": "approve"
         },
         "to": {
+          "node": "save_typed",
+          "port": "in"
+        }
+      },
+      {
+        "from": {
+          "node": "save_typed",
+          "port": "ok"
+        },
+        "to": {
           "node": "open",
+          "port": "in"
+        }
+      },
+      {
+        "from": {
+          "node": "save_typed",
+          "port": "error"
+        },
+        "to": {
+          "node": "manual",
           "port": "in"
         }
       },
@@ -1801,8 +1836,23 @@
           "editable": "$.nodes.read.out.fields"
         },
         "position": {
+          "x": -384,
+          "y": -139
+        }
+      },
+      {
+        "id": "save_typed",
+        "type": "ops.documents.correct",
+        "typeVersion": 1,
+        "name": "Save typed values",
+        "parameters": {
+          "read": "$.nodes.read.out",
+          "edited": "$.nodes.check.out.edited",
+          "by": "$.nodes.check.out.by"
+        },
+        "position": {
           "x": 0,
-          "y": -175
+          "y": -283
         }
       },
       {
@@ -1818,7 +1868,7 @@
         },
         "position": {
           "x": 384,
-          "y": -202
+          "y": -409
         }
       },
       {
@@ -1862,7 +1912,7 @@
         },
         "position": {
           "x": 768,
-          "y": -453
+          "y": -409
         }
       },
       {
@@ -1880,7 +1930,7 @@
         },
         "position": {
           "x": 1152,
-          "y": -16
+          "y": -119
         }
       },
       {
@@ -1899,7 +1949,7 @@
         },
         "position": {
           "x": 1152,
-          "y": -756
+          "y": -713
         }
       },
       {
@@ -1918,7 +1968,7 @@
         },
         "position": {
           "x": 1152,
-          "y": -541
+          "y": -497
         }
       },
       {
@@ -1944,7 +1994,7 @@
         },
         "position": {
           "x": 1536,
-          "y": -756
+          "y": -713
         }
       },
       {
@@ -1971,7 +2021,7 @@
         },
         "position": {
           "x": 1536,
-          "y": -541
+          "y": -497
         }
       },
       {
@@ -1997,7 +2047,7 @@
         },
         "position": {
           "x": 1920,
-          "y": -797
+          "y": -744
         }
       },
       {
@@ -2023,7 +2073,7 @@
         },
         "position": {
           "x": 1920,
-          "y": -565
+          "y": -521
         }
       },
       {
@@ -2037,7 +2087,7 @@
         },
         "position": {
           "x": 2304,
-          "y": -715
+          "y": -744
         }
       },
       {
@@ -2051,7 +2101,7 @@
         },
         "position": {
           "x": 2304,
-          "y": -511
+          "y": -541
         }
       },
       {
@@ -2071,7 +2121,7 @@
         },
         "position": {
           "x": 1152,
-          "y": -374
+          "y": -330
         }
       },
       {
@@ -2084,7 +2134,7 @@
         },
         "position": {
           "x": 1536,
-          "y": -337
+          "y": -294
         }
       },
       {
@@ -2097,7 +2147,7 @@
         },
         "position": {
           "x": 1536,
-          "y": -16
+          "y": -119
         }
       },
       {
@@ -2111,7 +2161,7 @@
         },
         "position": {
           "x": 2304,
-          "y": -368
+          "y": -398
         }
       },
       {
@@ -2126,7 +2176,7 @@
         },
         "position": {
           "x": 768,
-          "y": -226
+          "y": -576
         }
       },
       {
@@ -2141,7 +2191,7 @@
         },
         "position": {
           "x": 768,
-          "y": 38
+          "y": 249
         }
       }
     ],
@@ -2202,7 +2252,27 @@
           "port": "approve"
         },
         "to": {
+          "node": "save_typed",
+          "port": "in"
+        }
+      },
+      {
+        "from": {
+          "node": "save_typed",
+          "port": "ok"
+        },
+        "to": {
           "node": "facts",
+          "port": "in"
+        }
+      },
+      {
+        "from": {
+          "node": "save_typed",
+          "port": "error"
+        },
+        "to": {
+          "node": "person",
           "port": "in"
         }
       },

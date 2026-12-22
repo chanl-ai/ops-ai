@@ -63,6 +63,7 @@ when someone reports that work is slow.
 | Model spend against budgets | A key that has reached its cap stops new work | Below each key's cap |
 | Database size and write load | Saved run state grows with open work | Steady, with vacuum running on a schedule |
 | Sign-in refusals (429 `signin_locked`) | Several people refused at once from one network means the address limit counts a shared address, or your load balancer is missing from `OPS_FORMS_TRUSTED_PROXIES` ([Sign-in behind a load balancer](../security/identity-and-sign-in.md#sign-in-behind-a-load-balancer)) | A few, each for one email |
+| Refused renewals (audit `auth.refresh_refused`, 429 `refresh_locked`) | A renewal sent a secret that matches nothing its live session holds: a guess under a session id, or a browser tab left holding an old token. They fail alone and never end the session; at most five are audited per session in 15 minutes, then the session answers 429 | Rare; a run of them under one session names a person aiming at it |
 | Clock | Leases and timers use the database's clock | Hosts within a few seconds of it |
 
 ## Add capacity

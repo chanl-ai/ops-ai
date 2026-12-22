@@ -1,0 +1,6 @@
+{
+  "date": "2026-11-24",
+  "title": "Read files from Amazon S3 buckets",
+  "description": "Connect Amazon S3, or any store that speaks its API, with an access key and pick buckets or folders as a file source.",
+  "tag": "new"
+}

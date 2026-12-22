@@ -70,6 +70,10 @@ EMAIL = closed(
 )
 
 
+# The Files changed trigger's payload, one file version of a check (ops_agents files_trigger: fileId to group).
+FILES = closed(("fileId", "version", "name", "path", "change", "watchId", "group"))
+
+
 def _keys(value: Any) -> tuple[str, ...]:
     return tuple(str(k) for k in cast(Mapping[str, JsonValue], value)) if isinstance(value, Mapping) else ()
 
@@ -77,6 +81,8 @@ def _keys(value: Any) -> tuple[str, ...]:
 async def _trigger(node: NodeInstance, t: NodeType, lookups: Lookups) -> Ports:
     if t.id == "ops.trigger.email":
         return {"payload": EMAIL}
+    if t.id == "ops.trigger.files":
+        return {"payload": FILES}
     schema = node.parameters.get("inputSchema")
     return {"payload": cast(Shape, schema) if isinstance(schema, Mapping) and schema else ANY}
 
@@ -212,6 +218,10 @@ async def _purge(node: NodeInstance, t: NodeType, lookups: Lookups) -> Ports:
     return {"ok": closed(("extractions", "samples"))}
 
 
+async def _correct(node: NodeInstance, t: NodeType, lookups: Lookups) -> Ports:
+    return {"ok": closed(("saved",), ("extractionId",)), "error": ERROR}
+
+
 async def _start(node: NodeInstance, t: NodeType, lookups: Lookups) -> Ports:
     collected = ("workflowId", "count", "children", "counts")
     ports = {
@@ -269,6 +279,7 @@ BUILDERS: dict[str, Builder] = {
     "ai.split": _split,
     "files.setData": _set_file_data,
     "documents.purge": _purge,
+    "documents.correct": _correct,
     "workflow.start": _start,
     "case.open": _case_open,
     "case.add": _case_add,

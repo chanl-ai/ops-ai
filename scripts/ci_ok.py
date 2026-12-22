@@ -44,7 +44,9 @@ def problems(needs: dict[str, Any], jobs: list[dict[str, Any]], *, plan_may_skip
         # With the plan skipped every job it gates skips too, which would read as green.
         out.append(f"needs plan: {plan}, so no check ran")
     out += [
-        f"job {j['name']}: {j.get('conclusion')}" for j in jobs if j.get("name") != SELF and j.get("conclusion") in RED
+        f"job {j['name']}: {j.get('conclusion')}" + (f" ({j['why']})" if j.get("why") else "")
+        for j in jobs
+        if j.get("name") != SELF and j.get("conclusion") in RED
     ]
     return out
 
@@ -94,7 +96,7 @@ def fetch_jobs(repo: str, run_id: str) -> list[dict[str, Any]]:
     ]
     if not runs:
         raise RuntimeError(f"no check runs in suite {suite}")
-    return [{"name": c["name"], "conclusion": c.get("conclusion")} for c in runs]
+    return [{"id": c.get("id"), "name": c["name"], "conclusion": c.get("conclusion")} for c in runs]
 
 
 # CodeQL findings that block: high or critical security severity (rule.security_severity_level; rule.severity is the
@@ -184,6 +186,11 @@ def fetch(out_path: str) -> int:
     except (RuntimeError, ValueError, KeyError) as exc:
         print(f"ci-ok: could not read this run's jobs or check runs: {exc}")
         return 1
+    for job in jobs:
+        # Which entry of the check list failed is in the job's annotation (keep_going.sh writes one per failed check);
+        # the job's log is not always readable. An annotation that cannot be read changes no verdict.
+        if job.get("name") != SELF and job.get("conclusion") in RED and job.get("id"):
+            job["why"] = pr_flow.failure_annotation(job["id"])
     with open(out_path, "w") as f:
         json.dump({"jobs": jobs}, f)
     return 0
@@ -193,7 +200,10 @@ def fetch_self_test() -> list[str]:
     """Runs --fetch against a fake gh on PATH. JOBS=502 makes the jobs list fail; CHECKS=fail fails the check runs."""
     fake = r"""#!/usr/bin/env bash
 case "$2" in
+  */annotations*) echo '[{"annotation_level":"failure","title":"Check failed",
+"message":"make docs-verify (exit 1) [in /w]"},{"annotation_level":"notice","message":"noise"}]' ;;
   */jobs*) [ "$JOBS" = ok ] && echo '{"jobs":[{"name":"checks","conclusion":"success"}]}' && exit 0
+           [ "$JOBS" = red ] && echo '{"jobs":[{"id":5,"name":"checks","conclusion":"failure"}]}' && exit 0
            [ "$JOBS" = empty ] && echo '{"total_count":0,"jobs":[]}' && exit 0
            echo "gh: Server Error (HTTP 502)" >&2; exit 1 ;;
   */check-runs*) [ "$CHECKS" = fail ] && { echo "gh: Server Error (HTTP 502)" >&2; exit 1; }
@@ -234,6 +244,20 @@ esac
             )
             if done.returncode != want_code or red != want_red:
                 bad.append(f"{name}: exit {done.returncode}, red {red}")
+        # The log of 44 of the 60 failed queue runs could not be read, so a red `checks` job named no entry of the list;
+        # its failure annotation (keep_going.sh writes one per failed check) is read through the API instead.
+        out.unlink(missing_ok=True)
+        subprocess.run(
+            [sys.executable, __file__, "--fetch", str(out)],
+            env={**base, "JOBS": "red"},
+            capture_output=True,
+            check=False,
+        )
+        found = problems({}, json.loads(out.read_text())["jobs"]) if out.exists() else []
+        named = any("make docs-verify (exit 1)" in line for line in found)
+        print(f"  a red job's failure annotation names the failing check: {'named' if named else 'not named'}")
+        if not named:
+            bad.append(f"a red job does not name its failing check: {found}")
     return bad
 
 
@@ -332,7 +356,7 @@ def self_test() -> int:
     # A shard exits red when a use case fails that the quarantine does not cover (ci_usecases.classify), so its job
     # conclusion follows that list: uc-040 and uc-390 are covered, a new red uc-999 is not. The list is a fixture, not
     # config/quarantine.json: unparking a use case there must not change what this self-test proves.
-    fixture = {"entries": [{"id": uid, "expires": "2026-12-26"} for uid in ("uc-040", "uc-390", "uc-723")]}
+    fixture = {"entries": [{"id": uid, "expires": "2999-01-01"} for uid in ("uc-040", "uc-390", "uc-723")]}
     held = quarantine.active(fixture)
     own = {"uc-723"}  # a pull request's own use case, held by the quarantine list too
     own_red = any(
@@ -401,6 +425,9 @@ def main(argv: list[str]) -> int:
     )
     for line in found:
         print(f"ci-ok: {line}")
+    if found and os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+            summary.write("### ci-ok failed\n" + "".join(f"- {line}\n" for line in found))
     return 1 if found else 0
 
 

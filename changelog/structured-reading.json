@@ -1,0 +1,1 @@
+{"date": "2026-12-12", "title": "Read tables and fields more reliably", "description": "A table whose rows the model wraps oddly is still read, and field values no longer carry their printed label.", "tag": "fix"}

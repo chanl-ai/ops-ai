@@ -16,6 +16,7 @@ works. Step 5 checks the classifier on a real model, with no hint.
 | Id | `uc-988` |
 | Area | Workflows |
 | Runs | Python, TypeScript |
+| Skippable layers | sdk |
 | Run it | `make usecase-test UC=uc-988 LAYER=sdk` |
 
 ## Who is in it
@@ -220,7 +221,7 @@ if (process.env.APPROVED_REAL_CALLS) {
 }
 ```
 
-Expected: on a real model, with no hint, the sort step chooses billing and the draft names invoice INV-5521. Without an approved real call the runner reports the step as skipped, not passed, and does not count it.
+Expected: on a real model, with no hint, the sort step chooses billing and the draft names invoice INV-5521. Without an approved real call the runner reports the step as skipped, not passed, and does not count it; the table's Skippable layers row is what lets the run pass with that step skipped.
 
 ## Gaps
 

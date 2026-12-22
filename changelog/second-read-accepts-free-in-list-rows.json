@@ -1,1 +1,0 @@
-{"date": "2026-12-16", "title": "Free in a list row is no longer doubted", "description": "A list row that prints Free, Included or Waived for an amount no longer counts as a value that does not parse as money.", "tag": "fix"}

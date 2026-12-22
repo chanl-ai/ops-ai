@@ -6,7 +6,7 @@ import time
 from collections.abc import AsyncIterator, Generator
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import httpx
 import pytest
@@ -27,7 +27,7 @@ from ops_service_kit.ids import input_hash, new_id
 from ops_service_kit.settings import Settings
 from ops_tools.app import create_gateway_app
 from ops_tools.approvals import RecordedReview
-from ops_tools.modules.policy import WriteApprovals
+from ops_tools.modules.policy import OwnRequests, WriteApprovals
 from ops_tools.opa import OpaClient
 from ops_tools.registry import ToolRegistry
 from ops_tools.store import CallLog
@@ -50,6 +50,15 @@ def service_token(service: str = "agents") -> str:
     # another name claims none, so the gateway judges the identity alone.
     scopes = PUBLIC_SCOPES["tools"] if service == "agents" else []
     return mint_service_token(dev_service_signer(), service=service, audience="tools", tenant_id="local", scopes=scopes)
+
+
+class EveryoneDecides:
+    """platform-service's access check for the dev caller, who holds every cell and so Approvals decide: an asker
+    deciding their own request is allowed. Without one the in-process gateway refuses every asker's own approval."""
+
+    async def post(self, path: str, json: Any = None, *, tenant: str, team: str | None = None) -> Any:
+        assert path == "/v1/access/check", path
+        return {"allowed": True, "refusedBy": None}
 
 
 class ServiceAuthHeader(httpx.Auth):
@@ -198,6 +207,7 @@ async def gateway(engine: AsyncEngine) -> AsyncIterator[Gateway]:
             review_key=REVIEW_KEY,
             write_approvals=write_approvals(),
             review_approvals=reviews,
+            own_requests=OwnRequests(cast(Any, EveryoneDecides())),
         )
         async with (
             app.router.lifespan_context(app),

@@ -13,9 +13,9 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any, NotRequired, TypedDict, cast
 
-from ops_access import Access, policy, requester_may_decide
+from ops_access import Access
 from ops_agent_kernel.ports import ToolOutcome
-from ops_identity import ActingForPerson, Principal, principal_of
+from ops_identity import ActingForPerson, Principal
 from ops_policy import input_hash
 from ops_service_kit.errors import ApiError, Forbidden
 from ops_service_kit.http import Json, JsonValue
@@ -27,7 +27,7 @@ from .environments import TEST
 from .executor import ConsoleRan, ConsoleRefused, Executor, Trial, invalid_fields
 from .limits import amount_refusal
 from .modules.directory import Sees
-from .modules.policy import WriteApprovals, asker_refusal
+from .modules.policy import OwnRequests, WriteApprovals
 from .modules.review_events import SYSTEM_TOOLS
 from .opa import OpaClient
 from .registry import Resolved, ToolRegistry
@@ -320,14 +320,14 @@ class GatewayCalls:
         clock: Callable[[], float] = time.time,
         approvals: WriteApprovals | None = None,
         approver: Callable[[Principal], bool] | None = None,
-        requester_may_decide: Callable[[str, str | None], Awaitable[bool]] | None = None,
+        own_requests: OwnRequests | None = None,
         caller_rate_per_min: int = 30,
     ) -> None:
         self.registry = registry
         # Calls one person or API key may make to one operation in a minute (Settings.tools_rate_per_caller_per_min).
         self.caller_rate_per_min = caller_rate_per_min
-        # The tenant's requesterMayDecide, read live at each call; without it the policy's default (off) holds.
-        self.requester_may_decide = requester_may_decide
+        # Whether a write's asker may approve it themselves, read live from platform-service at each call.
+        self.own_requests = own_requests or OwnRequests(None)
         self.log = log
         self.opa = opa
         self.executor = executor
@@ -406,33 +406,15 @@ class GatewayCalls:
             ran["replayOf"] = out.replay_of
         return ran
 
-    async def _with_live_policy(self, caller: Principal, team: str | None) -> Principal:
-        """`caller` carrying `team`'s requesterMayDecide as read at this call, in place of the token's copy. `team` is
-        the team the call asks in: a caller with no team of its own would otherwise read the workspace's value where
-        the team turned it off."""
-        if self.requester_may_decide is None:
-            return caller
-        may_decide = await self.requester_may_decide(caller.tenant_id, team)
-        return caller.model_copy(update={"policies": {**caller.policies, "requesterMayDecide": may_decide}})
-
     async def _asker_refusal(self, tenant_id: str, req: CallRequest) -> Forbidden | None:
-        """`can`'s own_request refusal when the call's approval names the person it acts for and the tenant's
-        requesterMayDecide, read now, does not let an asker decide; the token alone cannot say, since the policy may
-        have changed after it was minted."""
+        """403 `own_request` when the call's approval names the person it acts for and they may not decide their own
+        request in their team now; the token alone cannot say, since the cell may have been unticked after it was
+        minted."""
         if req.acting_for is None:
             return None
-        may_decide = await self.asker_may_decide(tenant_id, req.acting_for)
         approvers = _approvers(req.approval_token)
-        return asker_refusal(ACCESS, req.acting_for, tenant_id, approvers, may_decide=may_decide)
-
-    async def asker_may_decide(self, tenant_id: str, asker: ActingForPerson) -> bool:
-        """The tenant's requesterMayDecide for the asker's team, read now. With no live reader (dev sign-in) the
-        asker's own token decides, as `can` reads it everywhere else."""
-        if self.requester_may_decide is not None:
-            return await self.requester_may_decide(tenant_id, asker.team_id)
-        held = principal_of(asker, tenant_id)
-        return requester_may_decide(
-            policy(held, "requesterMayDecide"), asker.team_id, "reviews", policy(held, "approvalsFloor")
+        return await self.own_requests.refusal(
+            tenant_id, req.acting_for.team_id, req.acting_for.email, approvers, what="this write"
         )
 
     async def call(
@@ -647,19 +629,16 @@ class GatewayCalls:
         # When a reviewer's approval is asked, roles decide: a person holding the approver role in the team is not
         # asked, and the log names them as the write's approver; anyone else needs an approval token. An answer of
         # "ask the person" (a live-account test run, a chat) is the person's own yes, never a review, so holding the
-        # approver role does not stand in for it.
-        # requesterMayDecide is read now: the token's copy dates from when it was minted and may since be off.
+        # approver role does not stand in for it. The token says whether the caller holds the cells; Approvals decide
+        # is confirmed now, since the token's copy dates from when it was minted and the cell may since be unticked.
         self_approved = bool(
-            needs
-            and not confirmed_by_asker
-            and req.approval_token is None
-            and self.approver
-            and self.approver(
-                await self._with_live_policy(
-                    caller, caller.team_id or (req.acting_for.team_id if req.acting_for else None) or row["team_id"]
-                )
-            )
+            needs and not confirmed_by_asker and req.approval_token is None and self.approver and self.approver(caller)
         )
+        if self_approved:
+            team = caller.team_id or (req.acting_for.team_id if req.acting_for else None) or row["team_id"]
+            self_approved = (
+                await self.own_requests.refusal(caller.tenant_id, team, caller.email, [caller.email]) is None
+            )
         if (
             needs
             and confirmed_by_asker

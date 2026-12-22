@@ -1,1 +1,0 @@
-{"date": "2026-12-15", "title": "opsai finds a local stack without port variables", "description": "Outside make, opsai --as now uses the default ports and OPS_PORT_OFFSET, so a healthy local stack answers without naming every service port.", "tag": "fix"}

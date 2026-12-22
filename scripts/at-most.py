@@ -5,6 +5,11 @@ Several builders start browser use-case stacks (a console, eight services, Postg
 load reached 35 with ten consoles and nine pytest runs, and every run slowed past its timeouts. A slot is an fcntl
 lock on /tmp/ops-ai-slots/<kind>-<i>.lock, held for the command's life and freed by the kernel if it dies.
   python3 scripts/at-most.py <N> <kind> -- <command>...
+
+N is the cap only for the first caller of a kind on a machine: it is written to /tmp/ops-ai-slots/<kind>.cap, and every
+later caller reads that number and ignores its own, so one caller asking for more (a make target passing its own count)
+cannot raise the cap for the runs already going. To change a machine's cap, write the number into that file; a runner
+with no file (CI, a rebooted Mac) takes the first caller's N.
 """
 
 from __future__ import annotations
@@ -66,6 +71,31 @@ def run_in_group(cmd: list[str]) -> int:
         proc.poll()
 
 
+def cap_for(kind: str, asked: int) -> int:
+    """The cap of `kind` on this machine: the number in <dir>/<kind>.cap, written by the first caller from its own N.
+    The file is linked into place whole, so two first callers never read a half-written number and one of them wins."""
+    path = f"{DIR}/{kind}.cap"
+
+    def read() -> int | None:
+        try:
+            return max(1, int(open(path).read().strip()))
+        except (OSError, ValueError):
+            return None
+
+    if (found := read()) is not None:
+        return found
+    tmp = f"{path}.{os.getpid()}"
+    with open(tmp, "w") as f:
+        f.write(f"{max(1, asked)}\n")
+    try:
+        os.link(tmp, path)
+    except FileExistsError:
+        pass
+    finally:
+        os.unlink(tmp)
+    return read() or max(1, asked)
+
+
 def main() -> int:
     if len(sys.argv) < 5 or sys.argv[3] != "--":
         print("usage: at-most.py <N> <kind> -- <command>...", file=sys.stderr)
@@ -78,6 +108,7 @@ def main() -> int:
         return run_in_group(cmd)
     os.environ["OPS_SLOT_HELD"] = ",".join([*filter(None, held), kind])
     os.makedirs(DIR, exist_ok=True)
+    n = cap_for(kind, n)
     said = False
     while True:
         for i in range(n):

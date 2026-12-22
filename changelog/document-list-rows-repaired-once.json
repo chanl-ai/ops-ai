@@ -1,1 +1,0 @@
-{"date": "2026-12-15", "title": "Bad list rows are read again, good rows kept", "description": "A list row with text in an amount column is sent back once to be read again, and the other rows are kept.", "tag": "improved"}

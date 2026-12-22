@@ -276,6 +276,10 @@ SEEDED_ROLES = (ADMIN, BUILDER, REVIEWER, VIEWER, CHAT_USER)
 # hide what the seed still grants. Reset still puts any of them back to its seed.
 FIXED_ROLES = frozenset({ADMIN.id, SECURITY_ADMIN.id, OWNER.id})
 
+# "Approve own requests": a person holding this cell in the deciding team may decide a request they asked for. Admin
+# holds it; any other role only where someone ticked it, never by copying a role or through a sign-in group.
+SELF_APPROVAL: tuple[str, str] = ("approvals", "decide")
+
 # Cells a group's assignment never carries, so editing a group at the identity provider never makes anyone an admin:
 # changing who may do what (every `access` action but reading it, which every member holds), the workspace itself, and
 # what every team may reach (the Security team's actions).
@@ -286,6 +290,7 @@ PRIVILEGED = frozenset(
         *(("access", action) for action in ACTIONS if action != "view"),
         *OWNER_CELLS,
         *SECURITY_TEAM_ACTIONS,
+        SELF_APPROVAL,
     }
 )
 _ONLY_IN_SECURITY_TEAM = frozenset({("secrets_egress", "decide")})
@@ -295,6 +300,11 @@ _ONLY_IN_SECURITY_TEAM = frozenset({("secrets_egress", "decide")})
 # a role `<role>@group` (`access_role`), which holds the role's cells everywhere but these in the Security team.
 SECRET_WRITES = frozenset(("secrets_egress", action) for action in ("create", "edit", "delete"))
 GROUP_SUFFIX = "@group"
+
+# Cells an API key may never hold, whatever its maker holds: the privileged cells above (making, revoking or widening
+# keys and inviting people, the workspace, the install, the Security team's actions), managing the team, and writing a
+# team's secrets. Data only until keys carry cells; the register's KEY_NEVER row records it.
+KEY_NEVER = frozenset({*PRIVILEGED, ("team", "manage"), *SECRET_WRITES})
 
 
 def access_role(role_id: str, via: str) -> str:

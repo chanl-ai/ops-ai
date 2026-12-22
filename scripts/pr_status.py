@@ -196,7 +196,7 @@ def cmd_queue(args: list[str]) -> None:
         sys.exit("queue: set PR=<number> SHA=<head sha you reviewed>")
     n, sha = number(args[0]), hexsha(args[1])
     pr = prs([n])[n]
-    why = None
+    why, stale = None, False
     if pr["state"] != "OPEN":
         why = f"PR is {'merged' if pr['mergedAt'] else pr['state'].lower()}"
     elif pr["isDraft"]:
@@ -207,14 +207,13 @@ def cmd_queue(args: list[str]) -> None:
         why = "hold label is set"
     elif (ok := ci_ok(pr["headRefOid"])) != "success":
         why = f"ci-ok on {sha[:9]} is {ok}"
-    elif verdict := review_verdict(n):
-        why = verdict
+    else:
+        # The label's age is judged before the verdict, so a refusal for both says what the queue's ready job would say.
+        stale, why = stale_label(n, pr)
+        why = why or review_verdict(n)
     if why:
         sys.exit(f"queue: refused #{n}: {why}")
     full = pr["headRefOid"]
-    stale, why = stale_label(n, pr)
-    if why:
-        sys.exit(f"queue: refused #{n}: {why}")
     if stale:
         lifted = remove_label(n, "reviewed")
         give_label(n)
@@ -324,12 +323,18 @@ def review_verdict(n: int) -> str:
         return f"the review verdict could not be read ({err})"
 
 
+STALE_LABEL_FIX = (
+    "a person re-adds `reviewed` after the last push, once a review passes at the head "
+    "(make queue does this itself when a pass names the head)"
+)
+
+
 def stale_label(n: int, pr: dict) -> tuple[bool, str]:
     """(whether the queue would drop pull request `n` for a `reviewed` label older than its head, why the label may not
     be given again). The age rule is the queue's own (pr_flow.review_problems, which lets a label stand across a push
-    that only merged develop in). A label is given again only on a verdict line that names the head itself: the
-    queue's verdict rule also stretches an earlier commit's pass over a develop merge, but the label, given before
-    that commit was reviewed, is not stretched with it. Anything unreadable refuses."""
+    that only merged develop in), and a refusal repeats its words. A label is given again only on a verdict line that
+    names the head itself: the queue's verdict rule also stretches an earlier commit's pass over a develop merge, but
+    the label, given before that commit was reviewed, is not stretched with it. Anything unreadable refuses."""
     try:
         with merge_queue_gate() as gate:
             facts, events, pushed = gate.review_facts(n)
@@ -340,7 +345,8 @@ def stale_label(n: int, pr: dict) -> tuple[bool, str]:
 
             # With the head's push time blanked no label is too old, so the reasons left are all the others.
             others = gate.review_problems(facts, events, "", who, carried)
-            if all(why in others for why in gate.review_problems(facts, events, pushed, who, carried)):
+            aged = [why for why in gate.review_problems(facts, events, pushed, who, carried) if why not in others]
+            if not aged:
                 return False, ""
 
             def names_head(sha: str) -> tuple[bool, str]:
@@ -348,9 +354,8 @@ def stale_label(n: int, pr: dict) -> tuple[bool, str]:
 
             problems = gate.verdict_reasons(facts, events, "origin/develop", cwd=str(ROOT), covers=names_head)
             if problems:
-                head = facts["head_sha"][:9]
-                said = f"the reviewed label is older than the head, and no review verdict names the head {head}"
-                return True, f"{said}: " + "; ".join(problems)
+                said = "; ".join([*aged, f"no review verdict names the head {facts['head_sha'][:9]}", *problems])
+                return True, f"{said}. Fix: {STALE_LABEL_FIX}"
             return True, ""
     except (SystemExit, ValueError, KeyError, TypeError, OSError, subprocess.CalledProcessError) as err:
         return True, f"the reviewed label could not be checked against the head ({err})"

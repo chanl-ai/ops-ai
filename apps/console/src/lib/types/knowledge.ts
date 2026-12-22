@@ -66,6 +66,8 @@ export interface SourceHealth {
   failedRuns: number;
   /** Addresses removed for answering gone twice. */
   tombstoned: number;
+  /** Any of the source's documents failed to index; `state` stays as it was, so a source can be healthy and degraded at once. */
+  degraded?: boolean;
 }
 
 export interface Rule {

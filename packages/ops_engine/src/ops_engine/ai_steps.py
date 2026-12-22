@@ -26,6 +26,7 @@ FIELD_TYPES: dict[str, str] = {
     "enum": "string",
     "number": "number",
     "money": "number",
+    "rate": "number",
     # A string answer such as "No" is truthy, so a false box has to come back as a JSON boolean.
     "boolean": "boolean",
 }

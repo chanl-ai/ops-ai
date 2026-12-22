@@ -6,7 +6,6 @@ process takes the workflow run to its review. No model call is made."""
 
 from __future__ import annotations
 
-import os
 import signal
 import subprocess
 import time
@@ -16,15 +15,12 @@ from typing import Any
 
 import httpx
 from usecase_harness import (  # pyright: ignore[reportPrivateUsage]
-    in_team,
-    dev_user,
     AGENTS_DIR,
     LOG_DIR,
     PLATFORM_INTERNAL_PORT,
     PLATFORM_PORT,
     TOOLS_PORT,
     _env,
-    agents,
     bearer,
     check,
     data,
@@ -36,12 +32,10 @@ from usecase_harness import (  # pyright: ignore[reportPrivateUsage]
     tools,
 )
 
-# The two-person rule on (requesterMayDecide off): who asked for a write, or started a run, may not decide its review.
-os.environ["OPS_DEV_POLICIES"] = '{"requesterMayDecide": false}'
-OPS = in_team("team_ops")
-DANA = {**OPS, **dev_user("dana@harborpine.example")}
-LEE = {**OPS, **dev_user("lee@harborpine.example")}
-MAYA = {**OPS, **dev_user("m.okafor@harborpine.example")}
+# Signed-in people with the dev seed's roles: only an Admin approves their own request, so Joe (a Builder), who asks
+# for the write and starts the run, may not decide either; Maya (an Approver) may. Set inside the stack below.
+JAMES: dict[str, str] = {}
+MAYA: dict[str, str] = {}
 DEFINITION = """
 schemaVersion: 2
 id: uc782_one_review
@@ -91,7 +85,7 @@ def until(what: Callable[[], Any], timeout: float = 60) -> Any:
 
 
 def resumes(api: httpx.Client, thread: str) -> int:
-    runs = data(api.get(f"/v1/threads/{thread}/runs", headers=DANA)) or []
+    runs = data(api.get(f"/v1/threads/{thread}/runs", headers=JAMES)) or []
     return sum(1 for r in runs if r.get("kind") == "resume")
 
 
@@ -99,65 +93,68 @@ def step_up(api: httpx.Client, who: dict[str, str]) -> str:
     return str(data(api.post("/v1/auth/step-up", json={"password": "northfield-demo"}, headers=who))["token"])
 
 
-with agents() as api:
-    # 1. Dana's chat write waits for a reviewer.
-    thread = data(api.post("/chat/threads", json={"agentId": "ag_fraud", "kbIds": ["kb_people"]}, headers=DANA))["id"]
+with people_stack() as (accounts, api):
+    PRIYA = bearer(signed_in(accounts, "p.shah@harborpine.example"), "team_ops")
+    JAMES.update(bearer(signed_in(accounts, "j.richardson@harborpine.example"), "team_ops"))
+    MAYA.update(bearer(signed_in(accounts, "m.okafor@harborpine.example"), "team_ops"))
+    # 1. Joe's chat write waits for a reviewer.
+    thread = data(api.post("/chat/threads", json={"agentId": "ag_fraud", "kbIds": ["kb_people"]}, headers=JAMES))["id"]
     res = api.post(
         f"/chat/threads/{thread}/messages",
         json={"content": "Place a 24-hour hold on wire W-88213"},
-        headers={**DANA, "Accept": "text/event-stream"},
+        headers={**JAMES, "Accept": "text/event-stream"},
     )
     events = sse(res.text)
     widget = next((e["widget"] for e in events if e["type"] == "widget" and e["widget"]["kind"] == "approval"), None)
-    check("1 Dana's write waits on an approval", widget is not None and widget["state"] == "pending", widget)
+    check("1 Joe's write waits on an approval", widget is not None and widget["state"] == "pending", widget)
     assert widget is not None
     widget_url = f"/chat/threads/{thread}/messages/{events[0]['messageId']}/widgets/{widget['id']}/actions"
 
-    # 2-4. Dana may not decide her own write, on any route that decides it.
-    own = api.post(f"/reviews/{thread}/decision", json={"decision": "approved"}, headers=DANA)
-    check("2 Dana's decision in Reviews is refused (403)", own.status_code == 403, own.text[:300])
-    card = api.post(widget_url, json={"type": "approve"}, headers=DANA)
-    check("3 Dana's approve on the chat card is refused (403)", card.status_code == 403, card.text[:300])
-    bulk = api.post("/reviews/bulk-decision", json={"ids": [thread], "decision": "approved"}, headers=DANA)
+    # 2-4. Joe may not decide his own write, on any route that decides it.
+    own = api.post(f"/reviews/{thread}/decision", json={"decision": "approved"}, headers=JAMES)
+    check("2 Joe's decision in Reviews is refused (403)", own.status_code == 403, own.text[:300])
+    card = api.post(widget_url, json={"type": "approve"}, headers=JAMES)
+    check("3 Joe's approve on the chat card is refused (403)", card.status_code == 403, card.text[:300])
+    bulk = api.post("/reviews/bulk-decision", json={"ids": [thread], "decision": "approved"}, headers=JAMES)
     skipped = (data(bulk) or {}).get("skipped") or []
     check(
-        "4 Dana's bulk decision decides nothing: her task is skipped with the refusal",
+        "4 Joe's bulk decision decides nothing: his task is skipped with the refusal",
         bulk.status_code == 200 and (data(bulk) or {}).get("updated") == [] and [s["id"] for s in skipped] == [thread],
         bulk.text[:300],
     )
 
-    # 5. Lee, a reviewer, approves; the chat goes on once.
-    lee = api.post(
-        f"/reviews/{thread}/decision", json={"decision": "approved", "stepUpToken": step_up(api, LEE)}, headers=LEE
+    # 5. Maya, an Approver, approves; the chat goes on once.
+    first = api.post(
+        f"/reviews/{thread}/decision", json={"decision": "approved", "stepUpToken": step_up(accounts, MAYA)}, headers=MAYA
     )
-    check("5 Lee approves and the chat resumes once", lee.status_code == 200 and resumes(api, thread) == 1, lee.text[:300])
+    check("5 Maya approves and the chat resumes once", first.status_code == 200 and resumes(api, thread) == 1, first.text[:300])
 
-    # 6-7. The same decision posted again: refused to Dana, answered to Lee, and nothing resumes again.
-    replay = api.post(f"/reviews/{thread}/decision", json={"decision": "approved"}, headers=DANA)
-    check("6 Dana's repeat of the decision is refused (403)", replay.status_code == 403, replay.text[:300])
-    again = api.post(f"/reviews/{thread}/decision", json={"decision": "approved"}, headers=LEE)
+    # 6-7. The same decision posted again: refused to Joe, answered to Maya, and nothing resumes again.
+    replay = api.post(f"/reviews/{thread}/decision", json={"decision": "approved"}, headers=JAMES)
+    check("6 Joe's repeat of the decision is refused (403)", replay.status_code == 403, replay.text[:300])
+    again = api.post(f"/reviews/{thread}/decision", json={"decision": "approved"}, headers=MAYA)
     check(
-        "7 Lee's repeat answers with the approved review and resumes nothing more",
+        "7 Maya's repeat answers with the approved review and resumes nothing more",
         again.status_code == 200 and data(again)["status"] == "approved" and resumes(api, thread) == 1,
         again.text[:300],
     )
 
     # 8-11. A workflow's Human Task: Maya decides, then whoever started the run repeats her decision.
-    created = api.post("/v1/workflows/definitions", json={"yaml": DEFINITION}, headers=OPS)
-    live = api.post("/v1/workflows/definitions/uc782_one_review/publish-requests", json={}, headers=OPS)
+    created = api.post("/v1/workflows/definitions", json={"yaml": DEFINITION}, headers=PRIYA)
+    live = api.post("/v1/workflows/definitions/uc782_one_review/publish-requests", json={}, headers=PRIYA)
     check("8 the workflow is live", created.status_code == 201 and data(live)["status"] == "approved", live.text[:300])
     started = api.post(
-        "/v1/runs", json={"workflowId": "uc782_one_review", "input": {"note": "Refund"}, "runKey": "uc782"}, headers=DANA
+        "/v1/runs", json={"workflowId": "uc782_one_review", "input": {"note": "Refund"}, "runKey": "uc782"}, headers=JAMES
     )
     run_id = str((data(started) or {}).get("runId"))
     with worker():
-        waiting = until(lambda: (data(api.get(f"/v1/runs/{run_id}", headers=OPS)) or {}).get("status") == "waiting")
-    check("9 Dana's run waits on its review", bool(waiting), api.get(f"/v1/runs/{run_id}", headers=OPS).text[:300])
+        waiting = until(lambda: (data(api.get(f"/v1/runs/{run_id}", headers=PRIYA)) or {}).get("status") == "waiting")
+    check("9 Joe's run waits on its review", bool(waiting), api.get(f"/v1/runs/{run_id}", headers=PRIYA).text[:300])
     maya = api.post(f"/reviews/{run_id}/decision", json={"decision": "approved"}, headers=MAYA)
     check("10 Maya approves the task", maya.status_code == 200, maya.text[:300])
     for decision in ("approved", "rejected"):
-        late = api.post(f"/reviews/{run_id}/decision", json={"decision": decision}, headers=DANA)
-        check(f"11 Dana's {decision} after Maya's decision is refused (403)", late.status_code == 403, late.text[:300])
+        late = api.post(f"/reviews/{run_id}/decision", json={"decision": decision}, headers=JAMES)
+        check(f"11 Joe's {decision} after Maya's decision is refused (403)", late.status_code == 403, late.text[:300])
     same = api.post(f"/reviews/{run_id}/decision", json={"decision": "approved"}, headers=MAYA)
     check(
         "12 Maya's repeat answers with the approved task",

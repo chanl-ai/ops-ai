@@ -3,12 +3,16 @@ card). Their yes is a flag on the run; without it, or for any answer but "ask th
 
 from __future__ import annotations
 
-from typing import Any
+from collections.abc import AsyncIterator
+from typing import Any, cast
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from .test_calls import Gateway, gateway  # noqa: F401  # pyright: ignore[reportUnusedImport]
+from ops_tools.modules.policy import OwnRequests
+
+from .test_apply_tool_access import Platform
+from .test_calls import Gateway, serve_gateway
 from .test_test_run_writes import BASE, HOLD, _on_accounts, approver  # pyright: ignore[reportPrivateUsage]
 from .test_write_approval_gateway import TeamAsksReviewer
 
@@ -19,15 +23,19 @@ async def _team_saved_nothing(self: Any, tenant_id: str, team_id: str | None) ->
 
 @pytest.fixture(autouse=True)
 def nobody_approves_their_own(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The workspace default: an approver does not approve their own write, so only the person's yes can let it run;
-    the team has saved nothing, so the test-run rule alone asks the person."""
-    monkeypatch.setenv("OPS_DEV_POLICIES", '{"requesterMayDecide": false}')
+    """The team has saved nothing, so the test-run rule alone asks the person."""
     monkeypatch.setattr(TeamAsksReviewer, "levels", _team_saved_nothing)
 
 
 @pytest.fixture
-async def g(gateway: Gateway) -> Gateway:  # noqa: F811
-    return gateway
+async def g(
+    engine: AsyncEngine, seed: dict[str, Any], tenant: str, catalog_tools: list[dict[str, Any]]
+) -> AsyncIterator[Gateway]:
+    """The person who pressed Run does not hold Approvals decide, as platform-service's access check answers, so only
+    their yes can let the write run."""
+    own = OwnRequests(cast(Any, Platform(set())))
+    async with serve_gateway(engine, seed, tenant, catalog_tools, own_requests=own) as gw:
+        yield gw
 
 
 async def _run(g: Gateway, **extra: Any) -> dict[str, Any]:
@@ -60,16 +68,10 @@ async def test_a_reviewer_answer_is_not_let_through_by_the_persons_yes(
     assert g.received == [], "the asker's yes sent a write the team gave to a reviewer"
 
 
-@pytest.fixture
-def requester_may_decide(monkeypatch: pytest.MonkeyPatch) -> None:
-    """requesterMayDecide on, as a team that saved nothing has it: the caller, who holds the approver role, may
-    approve their own review request. Requested before `g` so the gateway is built with it."""
-    monkeypatch.setenv("OPS_DEV_POLICIES", '{"requesterMayDecide": true}')
-
-
 async def test_a_tester_who_decides_reviews_is_still_asked_on_a_live_account_test_run(
-    requester_may_decide: None, g: Gateway, engine: AsyncEngine
+    g: Gateway, engine: AsyncEngine
 ) -> None:
+    """The dev caller holds Approvals · decide, so may approve their own review request; the test run still asks."""
     await _on_accounts(g, engine, test_account=False)
     asked = await _run(g)
     assert (asked["decision"], asked.get("denyReason")) == ("deny", "approval_token_missing"), asked

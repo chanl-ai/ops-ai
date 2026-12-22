@@ -119,6 +119,14 @@ PROCESSES: list[Process] = [
         "Pending rows can belong to any team; each row's run starts in its own team.",
     ),
     Process(
+        "files_trigger",
+        "agents",
+        "Files changed trigger",
+        "Reads each watched folder a live workflow starts from, and writes its new and changed files as batch rows.",
+        5.0,
+        "Live workflows of every team are read; each folder's events are read and written in its own team.",
+    ),
+    Process(
         "timer_poller",
         "agents",
         "Timer poller",
