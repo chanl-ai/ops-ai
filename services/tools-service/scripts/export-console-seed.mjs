@@ -31,10 +31,11 @@ const withoutTraffic = ({ calls24h, errorRate, p95Ms, ...rest }) => rest;
 // owned-scope teams, so the approval names its workflow and team here; without it the Card Services module is not
 // Operations' to call, and the use cases that publish a waive_fee step as an Operations person are refused.
 // The stack's agents (agents-service seed/chat_agents.json) live in Operations too, so each tool they name needs an
-// approval here, or their pages show it as no longer offered.
+// approval here, or their pages show it as no longer offered. An approval opens its operations to the workflow's whole
+// team, agents included, and must name a workflow: this is one Operations owns in agents-service's engine_workflows.json.
 const agentTools = (operations, justification) => ({
-  workflowId: 'agents_operations',
-  workflowName: 'Operations agents',
+  workflowId: 'customer_hold',
+  workflowName: "Hold on a customer's account",
   workflowTeamId: 'team_ops',
   operations,
   expiresIn: 365,

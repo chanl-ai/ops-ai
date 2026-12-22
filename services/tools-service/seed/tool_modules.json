@@ -447,8 +447,8 @@
      "workflowTeamId": "team_cards"
     },
     {
-     "workflowId": "agents_operations",
-     "workflowName": "Operations agents",
+     "workflowId": "customer_hold",
+     "workflowName": "Hold on a customer's account",
      "workflowTeamId": "team_ops",
      "operations": [
       "get_customer_profile",
@@ -688,8 +688,8 @@
      "workflowTeamId": "team_ops"
     },
     {
-     "workflowId": "agents_operations",
-     "workflowName": "Operations agents",
+     "workflowId": "customer_hold",
+     "workflowName": "Hold on a customer's account",
      "workflowTeamId": "team_ops",
      "operations": [
       "get_transactions",
@@ -1436,8 +1436,8 @@
      "workflowTeamId": "team_fraud"
     },
     {
-     "workflowId": "agents_operations",
-     "workflowName": "Operations agents",
+     "workflowId": "customer_hold",
+     "workflowName": "Hold on a customer's account",
      "workflowTeamId": "team_ops",
      "operations": [
       "get_wire_history",
@@ -1944,8 +1944,8 @@
      "workflowTeamId": "team_retail"
     },
     {
-     "workflowId": "agents_operations",
-     "workflowName": "Operations agents",
+     "workflowId": "customer_hold",
+     "workflowName": "Hold on a customer's account",
      "workflowTeamId": "team_ops",
      "operations": [
       "book_appointment"

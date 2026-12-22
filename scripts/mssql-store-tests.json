@@ -95,6 +95,7 @@
       "tests/test_registry_store.py",
       "tests/test_background_two_tenants.py",
       "tests/test_gateway_fences.py",
+      "tests/test_seed_agent_approvals.py",
       "tests/test_statement_budget.py"
     ]
   }

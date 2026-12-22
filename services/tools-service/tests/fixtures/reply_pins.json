@@ -2593,8 +2593,8 @@
        "requestedAt": "<datetime>",
        "requestedBy": "Priya Shah",
        "status": "approved",
-       "workflowId": "agents_operations",
-       "workflowName": "Operations agents"
+       "workflowId": "customer_hold",
+       "workflowName": "Hold on a customer's account"
       },
       {
        "decidedAt": "<datetime>",
@@ -2812,8 +2812,8 @@
        "requestedAt": "<datetime>",
        "requestedBy": "Maya Okafor",
        "status": "approved",
-       "workflowId": "agents_operations",
-       "workflowName": "Operations agents"
+       "workflowId": "customer_hold",
+       "workflowName": "Hold on a customer's account"
       }
      ],
      "facets": {
@@ -3009,8 +3009,8 @@
          "name": "Outbound wire review"
         },
         {
-         "id": "agents_operations",
-         "name": "Operations agents"
+         "id": "customer_hold",
+         "name": "Hold on a customer's account"
         }
        ]
       }
@@ -3110,8 +3110,8 @@
          "name": "Branch chat"
         },
         {
-         "id": "agents_operations",
-         "name": "Operations agents"
+         "id": "customer_hold",
+         "name": "Hold on a customer's account"
         }
        ]
       },
@@ -3170,8 +3170,8 @@
          "name": "Fee disputes"
         },
         {
-         "id": "agents_operations",
-         "name": "Operations agents"
+         "id": "customer_hold",
+         "name": "Hold on a customer's account"
         }
        ]
       },
@@ -3374,8 +3374,8 @@
          "name": "Card services inbox"
         },
         {
-         "id": "agents_operations",
-         "name": "Operations agents"
+         "id": "customer_hold",
+         "name": "Hold on a customer's account"
         }
        ]
       },
@@ -3516,8 +3516,8 @@
          "name": "Fee disputes"
         },
         {
-         "id": "agents_operations",
-         "name": "Operations agents"
+         "id": "customer_hold",
+         "name": "Hold on a customer's account"
         }
        ]
       }
@@ -3705,8 +3705,8 @@
          "name": "Outbound wire review"
         },
         {
-         "id": "agents_operations",
-         "name": "Operations agents"
+         "id": "customer_hold",
+         "name": "Hold on a customer's account"
         }
        ]
       }
@@ -3949,8 +3949,8 @@
          "name": "Card services inbox"
         },
         {
-         "id": "agents_operations",
-         "name": "Operations agents"
+         "id": "customer_hold",
+         "name": "Hold on a customer's account"
         }
        ]
       }
@@ -4546,8 +4546,8 @@
          "name": "Branch chat"
         },
         {
-         "id": "agents_operations",
-         "name": "Operations agents"
+         "id": "customer_hold",
+         "name": "Hold on a customer's account"
         }
        ]
       },
@@ -4606,8 +4606,8 @@
          "name": "Fee disputes"
         },
         {
-         "id": "agents_operations",
-         "name": "Operations agents"
+         "id": "customer_hold",
+         "name": "Hold on a customer's account"
         }
        ]
       },
@@ -4658,8 +4658,8 @@
          "name": "Outbound wire review"
         },
         {
-         "id": "agents_operations",
-         "name": "Operations agents"
+         "id": "customer_hold",
+         "name": "Hold on a customer's account"
         }
        ]
       },
@@ -4714,8 +4714,8 @@
          "name": "Card services inbox"
         },
         {
-         "id": "agents_operations",
-         "name": "Operations agents"
+         "id": "customer_hold",
+         "name": "Hold on a customer's account"
         }
        ]
       }
@@ -4868,8 +4868,8 @@
          "name": "Branch chat"
         },
         {
-         "id": "agents_operations",
-         "name": "Operations agents"
+         "id": "customer_hold",
+         "name": "Hold on a customer's account"
         }
        ]
       },
@@ -4928,8 +4928,8 @@
          "name": "Fee disputes"
         },
         {
-         "id": "agents_operations",
-         "name": "Operations agents"
+         "id": "customer_hold",
+         "name": "Hold on a customer's account"
         }
        ]
       },
@@ -4980,8 +4980,8 @@
          "name": "Outbound wire review"
         },
         {
-         "id": "agents_operations",
-         "name": "Operations agents"
+         "id": "customer_hold",
+         "name": "Hold on a customer's account"
         }
        ]
       },
@@ -5036,8 +5036,8 @@
          "name": "Card services inbox"
         },
         {
-         "id": "agents_operations",
-         "name": "Operations agents"
+         "id": "customer_hold",
+         "name": "Hold on a customer's account"
         }
        ]
       }
@@ -5289,8 +5289,8 @@
          "name": "Card services inbox"
         },
         {
-         "id": "agents_operations",
-         "name": "Operations agents"
+         "id": "customer_hold",
+         "name": "Hold on a customer's account"
         }
        ]
       }
