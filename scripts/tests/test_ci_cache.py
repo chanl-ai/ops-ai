@@ -221,7 +221,7 @@ def test_no_step_of_ci_yml_stores_a_result_on_a_pull_request_or_after_a_red_step
         )
 
 
-def test_only_a_pull_request_reads_and_it_reads_only_develops_entries(tmp_path: Path) -> None:
+def test_a_pull_request_reads_only_develops_entries_and_a_release_or_ci_full_run_reads_nothing(tmp_path: Path) -> None:
     asked: list[list[str]] = []
 
     def gh(args: list[str]) -> str:
@@ -245,9 +245,6 @@ def test_only_a_pull_request_reads_and_it_reads_only_develops_entries(tmp_path: 
     key = ci_cache.plan_jobs(SHARDS[:1], {}, None, root, {})[0].key
     held = ci_cache.DirStore(tmp_path / "store")
     ci_cache.record(held, key, "success", DEVELOP_PUSH)
-    for env in (
-        DEVELOP_PUSH,
-        QUEUE,
-        {"GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "push", "GITHUB_REF": "refs/heads/rc/1.0.0"},
-    ):
+    release = {"GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "push", "GITHUB_REF": "refs/heads/rc/1.0.0"}
+    for env in (release, {**PULL_REQUEST, "CI_FULL": "true"}):
         assert not ci_cache.plan_jobs(SHARDS[:1], {}, held, root, env)[0].reuse, f"{env['GITHUB_EVENT_NAME']} read"
