@@ -240,15 +240,15 @@ deletes and the schedule; a plugin owns only how to talk to its system.
 | Fetch | `get` | Bytes, type, metadata and allowed principals; or `unchanged` when the version tag matches | Yes |
 | Changes since | `changes` | Items added or changed since a cursor, and the next cursor | No; without it each sync lists everything |
 | Deleted | `deleted` | Ids removed since a cursor | No; without it the weekly full listing finds deletes |
-| Who can see | `allowed` on each fetched item | User and group ids from the source system | No; stored per item version, not enforced while access is team-wide |
+| Who can see | `allowed` on each fetched item, left out when the system names no one (an empty list means nobody) | User and group ids from the source system | No; stored per item version, applied to search and the item reads only for a source in `source` permission mode (the default is `workspace`: stored, not applied) |
 | Pickers | `scopes` | Sites and libraries, or spaces, searched by name, for Add source | No |
 | Preview | `preview` | What a source would take in; nothing stored | No |
 
 | Plugin | Lists | Changes since | Who can see |
 |---|---|---|---|
 | `opsai.web` | Sitemaps, start URLs and links, after rules and robots.txt | Sitemap lastmod and conditional requests | None (public, or one sign-in) |
-| SharePoint and OneDrive | Picked sites, libraries and folders through Microsoft Graph | Graph delta query per drive | Item permissions from Graph |
-| Confluence Cloud and Data Center | Picked spaces' pages and attachments | CQL lastmodified after the cursor | Space and page restrictions |
+| SharePoint and OneDrive | Picked sites, libraries and folders through Microsoft Graph | Graph delta query per drive | Item permissions from Graph; a first fetch whose permission read Graph refuses sends nobody (`[]`), so a `source`-mode source keeps the file hidden until a read succeeds, and a file already held sends no list and keeps the stored one |
+| Confluence Cloud and Data Center | Picked spaces' pages and attachments | CQL lastmodified after the cursor | Page read restrictions; a page with none sends no list (an empty list would say nobody), and attachments send none |
 
 ## Retrieval
 

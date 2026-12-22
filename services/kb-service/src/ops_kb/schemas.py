@@ -1216,6 +1216,13 @@ class SourcePreview(Out):
     capped: bool
 
 
+class SourcePermissionsIn(In):
+    """`workspace`: every reader of a base reads every document of the source (the lists a source gives are kept, not
+    applied). `source`: a document is read by the people its list names."""
+
+    mode: Literal["workspace", "source"]
+
+
 class SourcePatch(In):
     name: Name | None = None
     # A source read through an app: its own settings (a site's start, include and exclude, depth, pace), merged over
@@ -1234,6 +1241,8 @@ class SourcePatch(In):
     metadata_mapping: list[Json] | None = None
     # The most one sync may spend on model calls for its AI steps ($5 by default).
     ai_ceiling: float | None = Field(default=None, ge=0.1, le=500.0)
+    # Whether the access lists of the source's documents apply to who may read them.
+    permissions: SourcePermissionsIn | None = None
 
 
 class FileIdsIn(In):

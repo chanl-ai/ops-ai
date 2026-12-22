@@ -200,14 +200,16 @@ def _label(who: dict[str, Any]) -> str | None:
     return str(found) if found else None
 
 
-def _allowed(page: dict[str, Any]) -> list[str]:
+def _allowed(page: dict[str, Any]) -> list[str] | None:
+    """Who the page restricts reading to, or None when it names no one. A page with no read restriction is open to
+    everyone who can see its space; `[]` would tell the knowledge base the page is listed for nobody."""
     read = ((page.get("restrictions") or {}).get("read") or {}).get("restrictions") or {}
     out: list[str] = []
     for kind in ("user", "group"):
         for who in (read.get(kind) or {}).get("results", []):
             if (label := _label(who)) and label not in out:
                 out.append(label)
-    return out
+    return out or None
 
 
 def _attachments(ctx: Context, page_id: str) -> list[dict[str, Any]]:
@@ -320,9 +322,10 @@ def get_page(ctx: Context, source: dict[str, Any], id: str, tag: str | None = No
             "modified_by": ((page.get("version") or {}).get("by") or {}).get("displayName"),
             "version": version,
         },
-        "allowed": _allowed(page),
         "marker": version,
     }
+    if (allowed := _allowed(page)) is not None:
+        out["allowed"] = allowed
     if "url" in row:
         out["url"] = row["url"]
     if source.get("attachments") is True:

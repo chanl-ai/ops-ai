@@ -738,7 +738,7 @@ class KnowledgeService:
             "waitingHosts": list(json_list(cfg.get("waitingHosts"))) if tool else [],
             "tags": s.tags,
             "titleFrom": "heading",
-            "permissions": {"mode": "workspace"},
+            "permissions": {"mode": s.permission_mode},
             "schedule": (schedule := self.schedule_of(s)),
             **(
                 SourceParts(nextSyncAt=_iso(n))
@@ -3136,6 +3136,11 @@ class KnowledgeService:
             values["tags"] = tags
         if (own := patch.get("values")) is not None:
             values["config"] = await self._values_changed(who, s, json_object(own))
+        # A column of its own, not a setting: no rebuild follows, since the lists are read when a person reads.
+        if (permissions := patch.get("permissions")) is not None and (
+            mode := str(json_object(permissions).get("mode"))
+        ) != s.permission_mode:
+            values["permission_mode"] = mode
         given = {k: v for k in SETTINGS_KEYS if (v := patch.get(k)) is not None}
         before = self.settings_of(s)
         if given:
@@ -3850,6 +3855,7 @@ class KnowledgeService:
         """What was read from the item's file, section by section with each block's place on its page: the text half
         of the document view. The item is read in one transaction, then documents-service's reading with none open."""
         async with isolation.request_transaction():
+            await self._open(who, item_id)
             found = await self.store.items(who.tenant_id, item_id=item_id)
             if not found:
                 raise NotFound("No item with that id.")
@@ -3867,8 +3873,10 @@ class KnowledgeService:
         return item_text(item_id, i.file_id or None, i.mime or None, answer, settings.cleaning, page=page)
 
     async def item_card(self, who: Who, item_id: str) -> Json:
-        """The item's card, or why it has none. Another team's item is not found, as for the item itself."""
+        """The item's card, or why it has none. Another team's item is not found, as for the item itself, and a
+        document the access list leaves the caller out of answers as a missing one, before any card or reason."""
         async with isolation.request_transaction():
+            await self._open(who, item_id)
             found = await self.store.items(who.tenant_id, item_id=item_id)
             if not found:
                 raise NotFound("No item with that id.")
@@ -3934,12 +3942,19 @@ class KnowledgeService:
                 shown.append((narrow.field(b, "page", int, 0) or None, str(b.get("text") or "")))
         return shown
 
+    async def _open(self, who: Who, item_id: str) -> None:
+        """Raises NotFound unless the item exists and the caller may read it. One check for the four item reads (detail,
+        pieces, text, card), made before any of them reads the item: a document the source's list leaves the caller out
+        of answers as a missing one does, so the reply does not say it is there."""
+        access = await self.store.item_access(who.tenant_id, item_id)
+        if access is None or not who.reader().allows(access.permission_mode, access.allowed):
+            raise NotFound("No item with that id.")
+
     async def item_chunks(self, who: Who, item_id: str, params: ListParams) -> ListPage:
         """A page of the item's pieces, searched by text in SQL, each with what search matches it as: the pieces tab of
         a document, which a long document cannot load whole."""
         async with isolation.request_transaction():
-            if not await self.store.items(who.tenant_id, item_id=item_id):
-                raise NotFound("No item with that id.")
+            await self._open(who, item_id)
             page, chunks = await self.store.chunk_page(who.tenant_id, item_id, params)
             units = await self.store.units(who.tenant_id, item_id, [c.id for c in chunks])
         searched: dict[str, list[SearchedAs]] = {}
@@ -3951,6 +3966,7 @@ class KnowledgeService:
         """The item, its source, pieces, versions and copy read in one transaction; then, with none open,
         documents-service's reading of its file."""
         async with isolation.request_transaction():
+            await self._open(who, item_id)
             found = await self.store.items(who.tenant_id, item_id=item_id)
             if not found:
                 raise NotFound("No item with that id.")
@@ -3990,7 +4006,7 @@ class KnowledgeService:
                         "status": v.status,
                         "digest": v.digest,
                         "sourceName": s.name,
-                        # Who the source system lets see this version; stored, not yet enforced.
+                        # Who the source system lets see this version; applied in source mode (`_open`).
                         **cast(Allowed, {"allowed": v.allowed} if v.allowed is not None else {}),
                     }
                     for v in versions
@@ -4835,6 +4851,7 @@ class SourcePatchInput(TypedDict, total=False):
     rules: list[Json]
     metadataMapping: list[Json]
     aiCeiling: float
+    permissions: Json
 
 
 class ItemInput(TypedDict, total=False):

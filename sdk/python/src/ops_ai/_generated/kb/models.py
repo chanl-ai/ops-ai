@@ -681,24 +681,12 @@ class SourceParsing(TypedDict, closed=True):
     vision: bool
 
 
-class SourcePatch(TypedDict, closed=True):
-    aiCeiling: NotRequired[float | None]
-    cleaning: NotRequired[dict[str, JsonValue] | None]
-    collection: NotRequired[str | None]
-    ingest: NotRequired[dict[str, JsonValue] | None]
-    metadataMapping: NotRequired[list[dict[str, JsonValue]] | None]
-    name: NotRequired[str | None]
-    owner: NotRequired[str | None]
-    parsing: NotRequired[dict[str, JsonValue] | None]
-    rules: NotRequired[list[dict[str, JsonValue]] | None]
-    schedule: NotRequired[dict[str, JsonValue] | None]
-    sensitivity: NotRequired[str | None]
-    tags: NotRequired[list[str] | None]
-    values: NotRequired[dict[str, JsonValue] | None]
-
-
 class SourcePermissions(TypedDict, closed=True):
     mode: str
+
+
+class SourcePermissionsIn(TypedDict, closed=True):
+    mode: Literal["workspace", "source"]
 
 
 class SourcePreview(TypedDict, closed=True):
@@ -1276,6 +1264,23 @@ class SourceKindDefaults(TypedDict, closed=True):
     parsing: SourceParsing
     rules: list[SourceRule]
     schedule: ScheduleManual | ScheduleHourly | ScheduleDaily | ScheduleWeekly
+
+
+class SourcePatch(TypedDict, closed=True):
+    aiCeiling: NotRequired[float | None]
+    cleaning: NotRequired[dict[str, JsonValue] | None]
+    collection: NotRequired[str | None]
+    ingest: NotRequired[dict[str, JsonValue] | None]
+    metadataMapping: NotRequired[list[dict[str, JsonValue]] | None]
+    name: NotRequired[str | None]
+    owner: NotRequired[str | None]
+    parsing: NotRequired[dict[str, JsonValue] | None]
+    permissions: NotRequired[SourcePermissionsIn | None]
+    rules: NotRequired[list[dict[str, JsonValue]] | None]
+    schedule: NotRequired[dict[str, JsonValue] | None]
+    sensitivity: NotRequired[str | None]
+    tags: NotRequired[list[str] | None]
+    values: NotRequired[dict[str, JsonValue] | None]
 
 
 class SourceRow(TypedDict, closed=True):

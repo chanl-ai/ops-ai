@@ -137,6 +137,10 @@ kb_sources = sa.Table(
     sa.Column("last_good_sync_at", sa.DateTime(timezone=True)),
     sa.Column("failing_since", sa.DateTime(timezone=True)),
     sa.Column("failures_in_row", sa.Integer, nullable=False, server_default="0"),
+    # Whether the access lists of its documents apply: `workspace` (every reader of the base reads every document) or
+    # `source` (a document is read by the people its list names). NOT NULL: a null would make the search rule null and
+    # hide every document.
+    sa.Column("permission_mode", sa.String(16), nullable=False, server_default="workspace"),
     info={**TENANT_SCOPED, **TEAM_OWNED},
 )
 
@@ -673,6 +677,13 @@ class VersionRow(Out):
     created_at: datetime
 
 
+class ItemAccess(Out):
+    """What decides who may open one item: its source's permission mode and the access list in force for it."""
+
+    permission_mode: str
+    allowed: list[JsonValue] | None
+
+
 class ChangeRow(Out):
     """A change in the Changes queue: a version a sync applied or holds for review, or a drafted FAQ pair."""
 
@@ -766,6 +777,7 @@ class SourceRow(Out):
     last_good_sync_at: datetime | None
     failing_since: datetime | None
     failures_in_row: int
+    permission_mode: str = "workspace"
     db_now: datetime
     item_counts: dict[str, int]
 
@@ -1041,6 +1053,7 @@ class SourceChanges(TypedDict, total=False):
     settings: dict[str, JsonValue]
     status: str
     type: str
+    permission_mode: str
 
 
 class ItemFetched(TypedDict, total=False):
@@ -1525,6 +1538,34 @@ class KnowledgeStore(Store):
             q = q.where(kb_items.c.id == item_id)
         async with self.tx() as c:
             return await rows(c, q.order_by(kb_items.c.created_at, kb_items.c.id), ItemRow)
+
+    async def item_access(self, tenant: str, item_id: str) -> ItemAccess | None:
+        """The item's source's permission mode and the access list in force for it, in one statement, or None when
+        there is no such item. The list in force is the current version's; an item still waiting for its reading has
+        no version yet and holds the list its source gave in `reading_allowed`. The same rule as the search's
+        (`store/fulltext.py` `_may_read`), read here as data because the item routes run on every database."""
+        i, v, s = kb_items.c, kb_item_versions.c, kb_sources.c
+        q = (
+            sa.select(
+                s.permission_mode,
+                v.version.label("version"),
+                v.allowed.label("version_allowed"),
+                i.reading_allowed.label("waiting_allowed"),
+            )
+            .select_from(
+                kb_items.join(kb_sources, sa.and_(s.tenant_id == i.tenant_id, s.id == i.source_id)).outerjoin(
+                    kb_item_versions,
+                    sa.and_(v.tenant_id == i.tenant_id, v.item_id == i.id, v.version == i.version),
+                )
+            )
+            .where(i.tenant_id == tenant, i.id == item_id, team_visible(kb_items))
+        )
+        async with self.tx() as c:
+            r = (await c.execute(q)).mappings().first()
+        if r is None:
+            return None
+        allowed = r["version_allowed"] if r["version"] is not None else r["waiting_allowed"]
+        return ItemAccess(permission_mode=r["permission_mode"], allowed=allowed)
 
     async def versions(self, tenant: str, item_id: str) -> list[VersionRow]:
         v = kb_item_versions.c

@@ -7866,6 +7866,16 @@
             ],
             "title": "Parsing"
           },
+          "permissions": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourcePermissionsIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "rules": {
             "anyOf": [
               {
@@ -7952,6 +7962,25 @@
           "mode"
         ],
         "title": "SourcePermissions",
+        "type": "object"
+      },
+      "SourcePermissionsIn": {
+        "additionalProperties": false,
+        "description": "`workspace`: every reader of a base reads every document of the source (the lists a source gives are kept, not\napplied). `source`: a document is read by the people its list names.",
+        "properties": {
+          "mode": {
+            "enum": [
+              "workspace",
+              "source"
+            ],
+            "title": "Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "title": "SourcePermissionsIn",
         "type": "object"
       },
       "SourcePreview": {

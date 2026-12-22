@@ -3525,6 +3525,7 @@ export interface components {
             parsing?: {
                 [key: string]: components["schemas"]["JsonValue"];
             } | null;
+            permissions?: components["schemas"]["SourcePermissionsIn"] | null;
             /** Rules */
             rules?: {
                 [key: string]: components["schemas"]["JsonValue"];
@@ -3546,6 +3547,18 @@ export interface components {
         SourcePermissions: {
             /** Mode */
             mode: string;
+        };
+        /**
+         * SourcePermissionsIn
+         * @description `workspace`: every reader of a base reads every document of the source (the lists a source gives are kept, not
+         *     applied). `source`: a document is read by the people its list names.
+         */
+        SourcePermissionsIn: {
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "workspace" | "source";
         };
         /** SourcePreview */
         SourcePreview: {

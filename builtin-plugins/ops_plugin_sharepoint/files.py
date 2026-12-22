@@ -384,7 +384,13 @@ def get_file(ctx: Context, source: dict[str, Any], id: str, tag: str | None = No
         out |= {"encoding": "base64", "content": base64.b64encode(body.content).decode()}
     if etag:
         out["marker"] = etag
-    if (allowed := _allowed(ctx, drive, item)) is not None:
+    allowed = _allowed(ctx, drive, item)
+    if allowed is None and not tag:
+        # A file seen for the first time whose permissions Graph refused: send nobody, so a source that applies lists
+        # keeps it hidden until a read succeeds. Sent no list, it would be open to everyone. A file already held
+        # sends no list on a refusal, and the list stored from an earlier read stays.
+        allowed = []
+    if allowed is not None:
         out["allowed"] = allowed
     return out
 

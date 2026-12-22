@@ -22,6 +22,15 @@ class Reader:
 
     ids: tuple[str, ...] = ()
 
+    def allows(self, permission_mode: str, allowed: Sequence[object] | None) -> bool:
+        """Whether this reader may open a document whose source is in `permission_mode` and whose list in force is
+        `allowed`. The same rule as `_may_read`, for the reads that run on every database: a list applies only in
+        source mode; no list leaves the document to every reader; a list, an empty one included, is read by the people
+        it names."""
+        if permission_mode != "source" or allowed is None:
+            return True
+        return any(i in allowed for i in self.ids)
+
 
 class NarrowedScope(Protocol):
     """What the lanes read of one base's scope (retrieval.Scope)."""
@@ -119,13 +128,15 @@ def scope_sql(kb_ids: list[str], how: Narrowing | None) -> tuple[str, dict[str, 
 
 
 def _may_read(ids: Sequence[str], bind: Callable[[str], str], listed: Callable[[list[str]], str]) -> str:
-    """No restricted version of the item is current for the reader. A version is restricted when the source gave it a
-    list, an empty one (nobody) included; `allowed` holds SQL NULL or JSON null when the source said nothing, which
-    leaves the document to every reader of the base. The list names the person by one of `ids`; with none, every
-    restricted document is out."""
+    """No restricted version of the item is current for the reader. Lists apply only to a source in source mode
+    (`s.permission_mode`); in workspace mode every reader of the base reads every document. A version is restricted
+    when the source gave it a list, an empty one (nobody) included; `allowed` holds SQL NULL or JSON null when the
+    source said nothing, which leaves the document to every reader of the base. The list names the person by one of
+    `ids`; with none, every restricted document is out. `Reader.allows` states the same rule for the item routes."""
     version = (
         "SELECT 1 FROM kb_item_versions ver"
         " WHERE ver.tenant_id = i.tenant_id AND ver.item_id = i.id AND ver.version = i.version"
+        " AND s.permission_mode = 'source'"
         " AND jsonb_typeof(CAST(ver.allowed AS jsonb)) = 'array'"
     )
     if ids:

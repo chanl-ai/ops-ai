@@ -8,20 +8,22 @@ queries = 0
 ["GET /health/background"]
 queries = 0
 
-# The item, its source, pieces, versions and copy in one transaction; documents-service is asked with none open.
+# The access check (the source's permission mode and the list in force), the item, its source, pieces, versions and
+# copy in one transaction; documents-service is asked with none open.
 ["GET /v1/items/{item_id}"]
-queries = 6
+queries = 7
 
-# The item, its source, its reading reference, and its index units with their line boxes, in one transaction;
-# documents-service is asked for the reading with none open.
+# The access check, the item, its source, its reading reference, and its index units with their line boxes, in one
+# transaction; documents-service is asked for the reading with none open.
 ["GET /v1/items/{item_id}/text"]
-queries = 4
+queries = 5
 
-# The item, its source and its card, four statements in one transaction; documents-service is asked for the reading with none open.
+# The access check, the item, its source and its card, five statements in one transaction; documents-service is asked
+# for the reading with none open.
 ["GET /v1/items/{item_id}/card"]
-queries = 4
+queries = 5
 
-# The item, the page's count, the page, and the page's index units.
+# The access check (which also finds a missing item), the page's count, the page, and the page's index units.
 ["GET /v1/items/{item_id}/chunks"]
 queries = 4
 
