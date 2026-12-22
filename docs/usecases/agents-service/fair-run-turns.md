@@ -61,6 +61,7 @@ Steps 3 and 5 are not part of this use case.
 
 ## Non-vacuous check
 
-Step 2 is the check. On develop, Security's single run starts after every row queued ahead of it, about a hundred
-seconds later; the saved output is under the fix card's evidence. On the build with fair turns it starts at the next
-free place.
+Step 2 is the check. On develop, Security's single run starts after every row queued ahead of it: 298 seconds in the
+run that failed it (`FAIL 2 team B's single run reaches its first step within 10 s ...: 'seconds': 297.66`). The same
+run showed step 7 refusing a reply with `team_at_capacity` and a reply's workflow still queued after 90 seconds. On
+the build with fair turns the run starts at the next free place.

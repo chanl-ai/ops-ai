@@ -173,7 +173,8 @@ def first_step_wait(api: httpx.Client, run_id: str, who: dict[str, str], timeout
     def seen() -> float | None:
         run = got(api.get(f"/v1/runs/{run_id}", headers=who)) or {}
         steps = run.get("steps") or []
-        return min(moment(s["startedAt"]) for s in steps) - moment(run["createdAt"]) if steps else None
+        begun = [moment(a["startedAt"]) for s in steps for a in s.get("attempts") or []]
+        return min(begun) - moment(run["createdAt"]) if begun else None
 
     found = until(lambda: seen() is not None, timeout, 0.3)
     return seen() if found else None
@@ -278,7 +279,8 @@ def beside_a_batch(api: httpx.Client, files_url: str, slow: str, quick: str) -> 
     status, code, events = reply(api, PLAIN_QUESTION)
     check(
         "7 with no team cap, a team A chat reply starts while team A's batch runs",
-        status == 200 and any(e.get("type") == "done" for e in events),
+        # The reply is accepted and its stream starts; what the scripted model then answers is not under test.
+        status == 200 and any(e.get("type") == "start" for e in events),
         {"status": status, "code": code},
     )
 
@@ -330,7 +332,9 @@ def beside_a_batch(api: httpx.Client, files_url: str, slow: str, quick: str) -> 
     # 6. Everything finishes, and each row ran exactly once.
     def drained() -> dict[str, Any] | None:
         b = batch_state(api, bid)
-        return b if b.get("total") and int(b.get("finished") or 0) + int(b.get("failed") or 0) == b["total"] else None
+        done = int(b.get("finished") or 0) + int(b.get("failed") or 0) == b.get("total")
+        # The singles queue beside the rows, so the last of them can end after the batch does.
+        return b if b.get("total") and done and all(r.get("status") in SETTLED for r in runs_of(api, slow)) else None
 
     last = until(drained, 600, 2) or batch_state(api, bid)
     every = runs_of(api, slow)
@@ -357,7 +361,8 @@ def at_the_cap(api: httpx.Client, files_url: str, slow: str) -> None:
     status, code, events = reply(api, PLAIN_QUESTION)
     check(
         "7 with the cap of 1 filled by team A's batch, a new team A chat reply starts",
-        status == 200 and any(e.get("type") == "done" for e in events),
+        # The reply is accepted and its stream starts; what the scripted model then answers is not under test.
+        status == 200 and any(e.get("type") == "start" for e in events),
         {"status": status, "code": code},
     )
 
@@ -404,7 +409,11 @@ def main() -> None:
                     models_url=models_url,
                     models_key="mk_dev_agents",
                     kb_url=kb_url,
-                    env={"OPS_AGENTS_SEED_FILE": "seed/chat_agents.json"},
+                    env={
+                        "OPS_AGENTS_SEED_FILE": "seed/chat_agents.json",
+                        "OPS_FILES_URL": files_url,
+                        "OPS_DOCUMENTS_URL": kb_client.documents_url,
+                    },
                 )
             )
             inner.enter_context(worker())
