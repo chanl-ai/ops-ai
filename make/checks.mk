@@ -241,9 +241,10 @@ check-run.network-retries = $(PY) scripts/check_network_retries.py
 check-paths.network-retries = ^\.github/.*\.ya?ml$$|^scripts/(check_network_retries\.py|retry-network\.sh)$$
 
 # A service that reads a setting by name which config/ci-cache-settings.json does not list: the result cache could not
-# put its value in the job's hash, so that job would run with no stored result (scripts/ci_cache.py).
+# put its value in the job's hash, so that job would run with no stored result; or code that names a path the cache leaves
+# out of every key (UNREAD), which a suite may then read without a change to it missing the cache (scripts/ci_cache.py).
 check-run.ci-cache-settings = $(PY) scripts/ci_cache.py check
-check-paths.ci-cache-settings = ^(services|packages|sdk)/.*\.py$$|^config/ci-cache-settings\.json$$|^scripts/(ci_cache|dependants)\.py$$
+check-paths.ci-cache-settings = ^(services|packages|sdk)/.*(\.py|\.sh|\.mk|/Makefile)$$|^config/ci-cache-settings\.json$$|^scripts/(ci_cache|dependants)\.py$$
 
 # The jobs CI would run for this change (scripts/ci-plan.sh + ci.yml), side by side, each on its own database and ports.
 check-run.staging-hold-tests = $(PYTEST) scripts/tests/test_staging_hold.py

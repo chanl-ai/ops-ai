@@ -1,14 +1,15 @@
 """The result cache: a job whose inputs are the same as in a run that passed does not run again.
 
-The input hash of a job covers every file of each workspace member it tests and of each member those depend on
-(scripts/dependants.py --hash lists them, tests included), uv.lock, pyproject.toml, the files that say how a job runs
-(RECIPE: ci.yml, the setup action, the make files, the scripts) and the value of each setting the job declares in
-config/ci-cache-settings.json. Anything else cannot change the job's result, so a change in one package changes the hash
-of every job that depends on it and of no other. The key is `ci-result-<job>-<hash>`, where the job names the part of a
-service it runs, so the checks and each test shard of one service keep separate results.
+The input hash of a job covers the whole tree (every tracked file and every untracked one a .gitignore does not hide)
+except the few paths in UNREAD that no job reads, and the value of each setting the job declares in
+config/ci-cache-settings.json. A suite reads more than its own member (builtin-plugins, deploy/compose,
+docs/usecases/lib), and two lists of what a job reads would disagree, so a file nobody listed misses the cache and the
+job runs, rather than replaying a pass. A change anywhere outside UNREAD therefore changes every job's hash; the saving
+is the run that repeats a tree already tested, develop's after the queue's. The key is `ci-result-<job>-<hash>`, where
+the job names the part of a service it runs, so the checks and each test shard of one service keep separate results.
 
   python3 scripts/ci_cache.py jobs '<the plan's service_jobs>'    prints service_jobs=, cache_keys=, reused=
-  python3 scripts/ci_cache.py check                                fails when a service reads an undeclared setting
+  python3 scripts/ci_cache.py check            fails when a service reads an undeclared setting or names an UNREAD path
   python3 scripts/ci_cache.py decide <member dir> --store <dir>    prints `reuse <key>` or `run <key>` (--env NAME ...)
   python3 scripts/ci_cache.py record <key> <conclusion> --store <dir>   stores a green result (CI only)
 
@@ -48,10 +49,9 @@ from typing import Protocol
 from dependants import ROOT, input_set, members  # pyright: ignore[reportMissingImports]
 
 SKIP_DIRS = {"__pycache__", ".venv", "node_modules", ".pytest_cache", ".ruff_cache", ".mypy_cache", ".git"}
-# What says how a job runs, outside the member it tests: the workflow (its settings and containers), the setup action,
-# the make files a job calls (a change to the Makefiles or make/ runs the full suite, scripts/verify-changed.sh) and the
-# scripts and import contracts the checks read.
-RECIPE = (".github/workflows/ci.yml", ".github/actions/setup", "Makefile", "make", ".importlinter", "scripts")
+# The only paths left out of every key: no service job reads them (`check` fails when a member's code names one). Every
+# other file is in every key, so a file a suite reads that nobody listed misses the cache instead of replaying a pass.
+UNREAD = ("docs/guide", "apps/docs", "changelog")
 SETTINGS_FILE = ROOT / "config" / "ci-cache-settings.json"
 DEVELOP = "refs/heads/develop"
 QUEUE_REF = "refs/heads/gh-readonly-queue/develop/"
@@ -182,19 +182,92 @@ def _sources(member: str | list[str], root: Path) -> list[str]:
     return sorted({e for m in listed for e in input_set(m, root)})
 
 
-def input_hash(
-    member: str | list[str], env_names: list[str], root: Path = ROOT, env: Mapping[str, str] = os.environ
-) -> str:
-    """The hash of everything the job of workspace member directory `member` (or of several, a shared job) reads, the
-    files that say how it runs, and the declared settings."""
+def _listed_by_git(root: Path) -> list[str] | None:
+    """Every tracked file and every untracked one a .gitignore does not hide, so build output and caches left by the
+    setup step are not inputs. None when `root` is no git work tree."""
+    clean = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}  # a hook's GIT_DIR names another repo
+    try:
+        done = subprocess.run(
+            ["git", "-C", str(root), "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+            capture_output=True,
+            check=True,
+            timeout=60,
+            env=clean,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return [p for p in done.stdout.decode("utf-8", "surrogateescape").split("\0") if p]
+
+
+def _walked(root: Path) -> list[str]:
+    out: list[str] = []
+    for folder, dirs, names in os.walk(root):
+        here = Path(folder)
+        links = [d for d in dirs if (here / d).is_symlink()]  # os.walk lists a link to a folder but does not enter it
+        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and d not in links)
+        out += [str((here / n).relative_to(root)) for n in [*names, *links]]
+    return out
+
+
+def _left_out(path: str) -> bool:
+    return (
+        path.endswith(".pyc")
+        or any(part in SKIP_DIRS for part in path.split("/"))
+        or any(path == u or path.startswith(f"{u}/") for u in UNREAD)
+    )
+
+
+def tree_digest(root: Path = ROOT) -> str:
+    """One hash over every file of the tree but the UNREAD paths: each file's path, whether it is executable, and its
+    bytes. A file deleted from a tracked tree is absent from it, as it is from the job's checkout."""
+    listed = _listed_by_git(root)
     digest = hashlib.sha256()
-    for entry in sorted(set(_sources(member, root)) | set(RECIPE)):
-        for file in _files(root / entry):
-            digest.update(f"file {file.relative_to(root)}\0".encode())
-            digest.update(hashlib.sha256(file.read_bytes()).digest())
+    for rel in sorted(p for p in (listed if listed is not None else _walked(root)) if not _left_out(p)):
+        file = root / rel
+        if file.is_symlink():
+            kind, body = "link", os.readlink(file).encode()
+        elif file.is_file():
+            kind, body = ("exec" if file.stat().st_mode & 0o111 else "file"), file.read_bytes()
+        else:
+            continue
+        digest.update(f"{kind} {rel}\0".encode())
+        digest.update(hashlib.sha256(body).digest())
+    return digest.hexdigest()
+
+
+def input_hash(
+    env_names: list[str], root: Path = ROOT, env: Mapping[str, str] = os.environ, tree: str | None = None
+) -> str:
+    """What a job's result depends on: the tree (computed once per plan and passed as `tree`) and the value of each
+    setting the job declares."""
+    digest = hashlib.sha256()
+    digest.update(f"tree {tree or tree_digest(root)}\0".encode())
     for name in sorted(env_names):
         digest.update(f"env {name}={env.get(name, '<unset>')}\0".encode())
     return digest.hexdigest()
+
+
+def _unread_pattern(path: str) -> re.Pattern[str]:
+    """A quote or a slash, then the path's parts joined by a slash or by quotes around a slash or comma: it matches
+    'docs/guide', 'docs' / 'guide' and ../docs/guide, and not a path named in prose after a space."""
+    joined = r"""["']?\s*[/,]\s*["']?""".join(re.escape(part) for part in path.split("/"))
+    return re.compile(r"""["'/]""" + joined + r"""(?=["'/\s,)\]]|$)""")
+
+
+def reads_of_unread_paths(member: str | list[str], root: Path = ROOT) -> list[str]:
+    """One `file:line reads <path>` for each line of a member's input set (code, scripts and make files, line by line)
+    that names an UNREAD path: the declaration is wrong for it, since a suite may read what it names."""
+    patterns = [(path, _unread_pattern(path)) for path in UNREAD]
+    found: list[str] = []
+    for entry in _sources(member, root):
+        for file in _files(root / entry):
+            if file.suffix not in (".py", ".sh", ".mk") and file.name != "Makefile":
+                continue
+            for number, line in enumerate(file.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+                found += [
+                    f"{file.relative_to(root)}:{number} reads {p}" for p, pattern in patterns if pattern.search(line)
+                ]
+    return found
 
 
 def undeclared_env_reads(member: str | list[str], declared: list[str], root: Path = ROOT) -> list[str]:
@@ -226,7 +299,7 @@ def decide(
     bad = undeclared_env_reads(member, declared, root)
     if bad:
         raise UndeclaredSetting("reads a setting the job does not declare: " + "; ".join(bad))
-    key = f"ci-result-{_slug(member)}-{input_hash(member, declared, root, env)}"
+    key = f"ci-result-{_slug(member)}-{input_hash(declared, root, env)}"
     stored = store.get(key)
     return Decision(key, bool(stored) and stored.get("conclusion") == "success")
 
@@ -279,6 +352,10 @@ def plan_jobs(
     """For each planned service job ({"service": names split by spaces, "part": ...}): its key, and whether a green
     result for it exists on develop. A job that reads an undeclared setting gets no key and runs."""
     reading = store is not None and may_read(env)
+    try:
+        tree, tree_why = tree_digest(root), ""
+    except OSError as error:
+        tree, tree_why = "", f"the tree could not be read: {error}"
     # By members and declared settings: the checks and each test shard of one service share one hash. (hash, "") or
     # ("", why the job cannot be cached). A fault in the cache never fails the plan: the job runs, and says why.
     memo: dict[tuple[tuple[str, ...], tuple[str, ...]], tuple[str, str]] = {}
@@ -290,11 +367,12 @@ def plan_jobs(
         if (dirs, declared) not in memo:
             try:
                 bad = undeclared_env_reads(list(dirs), list(declared), root)
-                memo[(dirs, declared)] = (
-                    ("", "reads a setting the job does not declare: " + "; ".join(bad))
-                    if bad
-                    else (input_hash(list(dirs), list(declared), root, env), "")
-                )
+                if bad:
+                    memo[(dirs, declared)] = ("", "reads a setting the job does not declare: " + "; ".join(bad))
+                elif not tree:
+                    memo[(dirs, declared)] = ("", tree_why)
+                else:
+                    memo[(dirs, declared)] = (input_hash(list(declared), root, env, tree), "")
             except KeyError as error:
                 memo[(dirs, declared)] = ("", f"{error.args[0]} is no workspace member")
             except (OSError, ValueError) as error:
@@ -345,7 +423,8 @@ def cmd_jobs(raw: str) -> int:
 
 
 def cmd_check() -> int:
-    """Every service declares each setting its input set reads: the failure `plan_jobs` would only warn about."""
+    """Every service declares each setting its input set reads, and none of them names an UNREAD path: the failures
+    `plan_jobs` would only warn about, and the one it cannot see (a suite that reads a path left out of every key)."""
     settings = load_settings()
     failed = 0
     for directory in sorted(d for d, _ in members().values() if d.startswith("services/")):
@@ -354,6 +433,11 @@ def cmd_check() -> int:
             failed += 1
             print(f"{directory} reads settings it does not declare in config/ci-cache-settings.json:")
             print("".join(f"  {line}\n" for line in bad), end="")
+        named = reads_of_unread_paths(directory)
+        if named:
+            failed += 1
+            print(f"{directory} names a path scripts/ci_cache.py declares no job reads (UNREAD); remove it from there:")
+            print("".join(f"  {line}\n" for line in named), end="")
     return 1 if failed else 0
 
 
