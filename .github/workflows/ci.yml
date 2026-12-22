@@ -86,6 +86,8 @@ jobs:
       repo_jobs: ${{ steps.plan.outputs.repo_jobs }}
       trivial: ${{ steps.plan.outputs.trivial }}
       usecases: ${{ steps.plan.outputs.usecases }}
+      cache_keys: ${{ steps.plan.outputs.cache_keys }}
+      reused: ${{ steps.plan.outputs.reused }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -106,6 +108,12 @@ jobs:
           # [ci full] in the pull request's title, or its ci:full label, runs every job whatever changed.
           CI_FULL: ${{ contains(github.event.pull_request.title, '[ci full]') || contains(github.event.pull_request.labels.*.name, 'ci:full') }}
           GH_TOKEN: ${{ github.token }}
+          # A pull request, the merge queue and a push to develop ask the Actions cache list whether a service job's input
+          # hash passed (scripts/ci_cache.py), and drop that job from service_jobs: a pull request looks at develop's
+          # entries, develop and the queue at the queue's too. An entry counts when the workflow's run list (actions: read)
+          # shows the successful run that made it, and the notice names that run. A release branch and a [ci full] pull
+          # request read nothing.
+          CI_CACHE_LOOKUP: gh
         run: |
           # A push to develop is a full plan whatever changed (scripts/ci-plan.sh), so it needs no base. A push to main is
           # planned from the last commit whose run passed ci-ok, so a merge whose run was lost or failed is checked with
@@ -271,6 +279,26 @@ jobs:
             test\ *) make -C "services/$SERVICE" test T="$(python3 scripts/test_shard.py "services/$SERVICE/tests" "${PART#test }")" ;;
             *) echo "unknown part $PART"; exit 1 ;;
           esac
+      # The result cache (scripts/ci_cache.py): a job that passed in the merge queue or on a push to develop stores its
+      # result under the key the plan printed. Develop's run after a merge skips the job when the queue stored that key
+      # for the same tree, and a later pull request skips it when the key exists on develop.
+      # Both steps run only after every step before them passed and never on a pull request: a failure is never stored
+      # (an Actions cache key cannot be written twice, so it would also keep the green result out).
+      - id: result
+        name: Record this job's result for pull requests
+        if: ${{ success() && (github.event_name == 'merge_group' || (github.event_name == 'push' && github.ref == 'refs/heads/develop')) }}
+        env:
+          CACHE_KEY: ${{ fromJSON(needs.plan.outputs.cache_keys)[format('{0} {1}', matrix.service, matrix.part)] }}
+        run: |
+          if [ -z "$CACHE_KEY" ]; then echo "no result key for this job: it reads a setting it does not declare"; exit 0; fi
+          python3 scripts/ci_cache.py record "$CACHE_KEY" success --store "$RUNNER_TEMP/ci-result"
+          echo "key=$CACHE_KEY" >> "$GITHUB_OUTPUT"
+      - name: Save the result
+        if: ${{ success() && (github.event_name == 'merge_group' || (github.event_name == 'push' && github.ref == 'refs/heads/develop')) && steps.result.outputs.key != '' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/ci-result
+          key: ${{ steps.result.outputs.key }}
 
   package:
     # Every changed package's suite in one job, one after the other: a suite takes 15 to 30 seconds and the checkout, setup
@@ -336,11 +364,11 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # The workspace's Python: the examples check reads YAML through it (make/docs.mk).
+      # The workspace's Python (the examples check reads YAML through it, make/docs.mk) and its node packages, which the
+      # docs app's checks (check:links) read pages through (remark).
       - uses: ./.github/actions/setup
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          node: "true"
       - run: make -s docs-verify
 
   repo:
@@ -797,9 +825,9 @@ jobs:
           # In the merge queue, the pull request of this entry must carry a valid `reviewed` label (pr_flow.py review_problems)
           # and a review verdict comment that clears its paths (pr_flow.py verdict_reasons, config/review-levels.txt).
           GROUP_REF: ${{ github.event.merge_group.head_ref }}
-          # Develop's tip under the entry: a review given before a push that only merged develop in still holds when the
-          # head's files are exactly what `git merge-tree` (git 2.38; the runner has it) makes of the reviewed commit
-          # and develop (pr_flow.py carried_over).
+          # Develop's tip under the entry: a review given before a push still holds when it is bound to the same diff
+          # (pr_flow.py kept_over): the head's files are exactly what `git merge-tree` (git 2.38; the runner has it)
+          # makes of the reviewed commit and develop, or the pull request's own diff in its reviewed paths is unchanged.
           QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
         # -I: no script folder, no working folder and no PYTHON* variable on the import path, so a scripts/json.py of the
         # pull request is not the gate's json.

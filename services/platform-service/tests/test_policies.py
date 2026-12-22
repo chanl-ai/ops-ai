@@ -348,6 +348,7 @@ async def test_every_policy_says_how_it_is_drawn_and_what_it_is_called(signin: S
 @pytest.fixture
 def risk_on(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("OPS_FLAGS", '["risk_area"]')
+    monkeypatch.setenv("OPS_RISK_SOURCE", "sample")
 
 
 async def test_business_lines_are_listed_with_risk_on_and_take_names_of_80(risk_on: None, signin: SignInRig) -> None:

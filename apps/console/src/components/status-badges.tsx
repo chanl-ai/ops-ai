@@ -222,7 +222,7 @@ export function AgentAvailabilityBadge({ availability }: { availability: AgentAv
 }
 
 // A risk project's or assessment's place in review (platform-service /v1/risk). Gaps and overdue work read as warnings.
-type RiskReviewStatus = 'scoping' | 'drafting' | 'in_review' | 'evidence_gaps' | 'mitigation_overdue' | 'approved' | 'not_started';
+type RiskReviewStatus = 'scoping' | 'drafting' | 'in_review' | 'evidence_gaps' | 'mitigation_overdue' | 'changes_needed' | 'approved' | 'not_started';
 const RISK_REVIEW: Record<RiskReviewStatus, { label: string; cls: string }> = {
   not_started: { label: 'Not started', cls: 'border-border bg-muted text-muted-foreground' },
   scoping: { label: 'Scoping', cls: 'border-border bg-muted text-muted-foreground' },
@@ -230,6 +230,7 @@ const RISK_REVIEW: Record<RiskReviewStatus, { label: string; cls: string }> = {
   in_review: { label: 'In review', cls: 'border-border bg-card' },
   evidence_gaps: { label: 'Evidence gaps', cls: 'border-warning/40 bg-warning/10 text-warning-text' },
   mitigation_overdue: { label: 'Mitigation overdue', cls: 'border-warning/40 bg-warning/10 text-warning-text' },
+  changes_needed: { label: 'Changes needed', cls: 'border-warning/40 bg-warning/10 text-warning-text' },
   approved: { label: 'Approved', cls: 'border-success/40 bg-success/10 text-success-text' },
 };
 

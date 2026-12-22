@@ -103,7 +103,7 @@ export function InventoryPage() {
   // The filter keys are the route's query keys; the server reads each repeated value as any-of.
   const params = { ...paging, ...filters } as RiskInventoryParams;
   const query = useRiskInventory(params);
-  const canAdd = useCan('access', 'manage') === true;
+  const canAdd = useCan('risk', 'manage') === true;
   const [adding, setAdding] = React.useState(false);
   const created = useCreatedRows<Row>();
   const toRow = React.useCallback(

@@ -133,6 +133,27 @@ PLATFORM_TOOLS: list[ToolDeclaration] = [
             },
         },
     },
+    # Hands an AI Risk review's decision back to platform-service. Only the risk_review system workflow calls it,
+    # after its review, as for apply_tool_access. The limit covers its own retries of an AI Risk that did not answer.
+    {
+        "name": "apply_risk_review",
+        "timeout_ms": 20_000,
+        "description": "Hand an AI Risk review's decision back to AI Risk, under the person who decided it.",
+        "access": "write",
+        "requires_approval": True,
+        "system": True,
+        "input_schema": {
+            "type": "object",
+            "required": ["reviewId", "projectId", "assessmentId", "decision"],
+            "properties": {
+                "reviewId": {"type": "string"},
+                "projectId": {"type": "string"},
+                "assessmentId": {"type": "string"},
+                "decision": {"type": "string", "enum": ["approved", "rejected"]},
+                "reason": {"type": "string", "description": "Why it was rejected"},
+            },
+        },
+    },
 ]
 # The built-in Files and Document types tools, in the Platform tools module of every install. Reads: no
 # approval, each call in the call log.

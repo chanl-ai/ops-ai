@@ -67,6 +67,23 @@ def test_queue_enqueues_on_the_full_head_then_labels(monkeypatch):
     assert "labels[]=reviewed" in calls[1]
 
 
+def test_review_gate_refuses_a_head_with_no_review_verdict_and_writes_nothing(monkeypatch):
+    calls = fake(monkeypatch, verdict="it has no review verdict on its head")
+    with pytest.raises(SystemExit, match="no review verdict"):
+        pr_status.cmd_review_gate(["5"])
+    assert calls == []
+
+
+def test_review_gate_gives_a_label_older_than_the_head_again_once_a_verdict_names_the_head(monkeypatch):
+    calls = fake(monkeypatch)
+    removed = []
+    monkeypatch.setattr(pr_status, "stale_label", lambda n, pr: (True, ""))
+    monkeypatch.setattr(pr_status, "remove_label", lambda n, name: removed.append(name) or f"removed {name}")
+    pr_status.cmd_review_gate(["5"])
+    assert removed == ["reviewed"]
+    assert "labels[]=reviewed" in calls[0]
+
+
 def test_a_shell_word_is_not_a_pr_number():
     with pytest.raises(SystemExit, match="not a PR number"):
         pr_status.number("5; echo hi")

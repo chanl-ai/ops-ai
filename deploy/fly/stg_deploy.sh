@@ -6,7 +6,8 @@
 #   1 build   the runtime image on Fly's remote builder, pushed as registry.fly.io/<app>:<sha>
 #   2 deploy  the release command migrates every chain as the superuser, then the machine is replaced in place
 #   3 grants  grants.sql from `make db-ddl` at REF (a throwaway local PostgreSQL), applied through `fly proxy`, so a table
-#             the migrations just added reaches its service's runtime login
+#             the migrations just added reaches its service's runtime login; then forget_replaced_instances.sql removes the
+#             heartbeat rows of the instance just replaced, which would otherwise read as a stopped server for an hour
 #   4 health  every process the host runs (ops_host.py --check on the machine), then OCR (check_ocr.py), the plugins, and that
 #             models-service knows each OPS_MODELS_KEY_* secret (stg_model_keys.sh check; repair: make stg-model-keys).
 #             STG_SKIP_MODEL_KEY_CHECK=1 leaves out only that check; stg_db_reset.sh sets it for its own deploy and nothing else should
@@ -19,8 +20,10 @@
 #             (STG_ROLE_ADMIN in staging-roles.env) in STG_ROLES_TEAM, and removes them, ending on one `smoke:` line; SKIP_SMOKE=1 leaves out only this step. A failed
 #             smoke check fails the deploy, and the GitHub job then rolls the machine back (deploy-staging.yml)
 # STG_ROLLBACK=1 (make stg-rollback) is a different run: REF's image is already pushed, so it only replaces the machine
-# with it (step 2, `fly machine update`, so the release command does not run) and waits for every process (step 4). No grants, OCR, plugin, sign-in or walk step: migrations only
-# add, so the older image runs on the newer schema, and grants for an older ref are already applied.
+# with it (step 2, `fly machine update`, so the release command does not run) and waits for every process (step 4). No grants, OCR, plugin, sign-in or walk step: grants for an older ref are already applied. Migrations do not roll back and
+# an older image refuses to start on a database whose revisions it does not know (ops_store.schema_version), so only
+# a ref that has every migration the running build has can be rolled back to. deploy-staging.yml checks that with
+# rollback_safe.sh before it rolls back by itself; `make stg-rollback` by hand does not.
 # Each step prints its seconds; any failure exits non-zero. App names come from ~/.config/ops-ai/staging.env
 # (template deploy/fly/staging.env.example); secrets are read from the same directory and never printed.
 # Runbook: docs/deploy/fly-staging.md.
@@ -125,6 +128,7 @@ if [ "${SKIP_BUILD:-0}" != 1 ] && [ "$rollback" != 1 ]; then
 fi
 
 # From here the running machine changes; deploy-staging.yml reads this line to decide whether a failure needs a rollback.
+replaced=$(date +%s)
 echo "stg-deploy: replacing the machine with $image"
 if [ "$rollback" = 1 ]; then
   # A machine-level update keeps each machine's config and never runs the release command: migrate on an older image
@@ -151,9 +155,12 @@ if [ "$rollback" != 1 ]; then
   open_db_proxy
   psql -q -v ON_ERROR_STOP=1 "$superuser" -f "$work/ddl/grants.sql" >"$work/grants.log" 2>&1 \
     || { tail -20 "$work/grants.log"; exit 1; }
+  # The replaced instance's heartbeat rows would read as a stopped server for an hour and fail the health step below.
+  psql -q -v ON_ERROR_STOP=1 -v replaced="$replaced" "$superuser" -f "$root/deploy/fly/forget_replaced_instances.sql" \
+    >"$work/forget.log" 2>&1 || { tail -20 "$work/forget.log"; exit 1; }
   kill "$proxy" 2>/dev/null || true
   proxy=""
-  step grants
+  step "grants, and the replaced instance's heartbeats forgotten"
 fi
 
 # `fly deploy` returns once the machine starts; the host then starts each process in turn. Wait for all of them.

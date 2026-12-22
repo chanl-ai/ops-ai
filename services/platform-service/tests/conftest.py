@@ -110,6 +110,9 @@ BOTH_DATABASES = frozenset(
         "test_api_keys.py",
         "test_step_up.py",
         "test_role_assignments.py",
+        "test_risk_register.py",
+        "test_risk_reviews.py",
+        "test_risk_list_paging.py",
     }
 )
 
