@@ -5,12 +5,17 @@
   failures --run ID     each failed job of a run with its first error line
   ready                 ci.yml job `ready`: fails when CodeQL or a job is red; in the merge queue also when a pull
                         request of the group has no valid `reviewed` label (review_problems), or its newest review
-                        verdict (a comment line `Code review at <sha>, level <standard|strong>: pass`) is missing,
-                        malformed, says changes or is weaker than its paths need (verdict_problems; the paths that
-                        need strong are in config/review-levels.txt). A label older than the head's push still holds
-                        when the push only merged develop in: head's files are exactly what merging develop into the
-                        reviewed commit gives (carried_over; needs git 2.38, so every call runs the newest git found on
-                        PATH and in GIT_DIRS, and with none that new the label is dropped)
+                        verdict (a comment line `Code review at <sha>, level <standard|strong>: pass`, a formal GitHub
+                        review, or a delta line `..., since <sha>: pass` for the commits added after a reviewed one)
+                        is missing, malformed, says changes or is weaker than its paths need (verdict_problems; the
+                        paths that need strong are in config/review-levels.txt). A verdict and a `reviewed` label older
+                        than the head's push still hold when the review is bound to the same diff (kept_over): the
+                        push only merged develop in (head's files are exactly what merging develop into the reviewed
+                        commit gives, carried_over; needs git 2.38, so every call runs the newest git found on PATH and
+                        in GIT_DIRS), or the pull request's own diff in its reviewed paths is unchanged, every changed
+                        line in its place (a rebase, an amend, a bot's regenerate commit: same_reviewed_diff, which
+                        compares git's own trees and needs 2.38 only where develop changed a file the pull request also
+                        changes)
   queue-failure         queue-retry.yml: a failed merge queue run whose every failed job shows a runner or network
                         fault (INFRA_SIGNS, never a line of a test's own output and never a job's timeout) queues its
                         head again once, on a fresh batch built on develop's tip, with
@@ -18,7 +23,8 @@
                         in QUEUE_TOKEN (an enqueue made with the workflow's own token starts no run); with no token, or
                         one GitHub refuses, it comments the failed jobs and `make requeue PR=<n>`, labels the pull
                         request queue-failed, and a refused token fails the run. A red the code carries is handed to a
-                        person at once the same way, since a retry lands on the same red. A second failure of the same
+                        person at once the same way, since a retry lands on the same red, and so is a head whose review
+                        no longer holds (review_reasons_of, with the reason). A second failure of the same
                         head comments each failed job, its first error line and the pull requests ahead in the batch,
                         and drops it. A job that failed in this queue run and in the one before it opens one issue
                         labelled `queue-paused`, and while one is open nothing is put back (close it once the cause is
@@ -83,19 +89,36 @@ SHARED_CI = re.compile(r"^(\.github/workflows/[^/]+|scripts/ci-plan\.sh|make/che
 LEVELS_FILE = "config/review-levels.txt"
 REVIEW_LEVELS = ("standard", "strong")  # weakest first
 VERDICT_START = "code review at"
-# `Code review at <sha>, level <word>: pass|changes` in any case, then whatever follows the result (a full stop, or
-# `, looks fine`). The level word is checked against REVIEW_LEVELS afterwards. A line from before the levels has no
-# `, level X` and is a standard verdict, so pull requests reviewed then keep it.
+# `Code review at <sha>, level <word>[, since <sha>]: pass|changes` in any case, then whatever follows the result (a
+# full stop, or `, looks fine`). The level word is checked against REVIEW_LEVELS afterwards. A line from before the
+# levels has no `, level X` and is a standard verdict, so pull requests reviewed then keep it. `since <sha>` marks a
+# delta verdict: the reviewer read only the commits added after <sha>, and an earlier pass at <sha> covers the rest.
 VERDICT_LINE = re.compile(
-    rf"{VERDICT_START}\s+([0-9a-f]{{7,40}})(?:\s*,\s*level\s+(\w+))?\s*:\s*(pass|changes)\b", re.IGNORECASE
+    rf"{VERDICT_START}\s+([0-9a-f]{{7,40}})(?:\s*,\s*level\s+(\w+))?(?:\s*,\s*since\s+([0-9a-f]{{7,40}}))?"
+    r"\s*:\s*(pass|changes)\b",
+    re.IGNORECASE,
 )
+# The commit a verdict line names, however the rest of it reads: a delta looks at the newest line about its commit, and
+# a line it cannot read as a verdict is still about that commit.
+VERDICT_NAMES = re.compile(rf"{VERDICT_START}\s+([0-9a-f]{{7,40}})", re.IGNORECASE)
 FILE_LIST_CAP = 3000  # GitHub lists at most this many files of a pull request
-# The timeline events the gate reads, as gh prints them (one array per page): label changes and comments. A comment's
-# author is `user` on a comment and `actor` on a label change.
+# The timeline events the gate reads, as gh prints them (one array per page): label changes, comments and formal
+# reviews. A comment's author is `user` on a comment and `actor` on a label change; a review has `user`, `submitted_at`,
+# `state` and the commit it was given on (`commit_id`).
 TIMELINE_JQ = (
-    '[.[] | select(.event | IN("labeled","unlabeled","commented"))'
+    '[.[] | select(.event | IN("labeled","unlabeled","commented","reviewed"))'
     ' | {event, label: (.label.name // ""), actor: (.actor.login // .user.login // ""),'
-    ' at: (.created_at // ""), body: (.body // "")}]'
+    ' at: (.created_at // .submitted_at // ""), body: (.body // ""),'
+    ' state: ((.state // "") | ascii_downcase), commit: (.commit_id // "")}]'
+)
+# Files a bot rebuilds from reviewed code (ci.yml job `generated-commit`): the OpenAPI documents and the SDKs' generated
+# layer. A change to only these leaves a verdict standing, unless the path is also a strong one
+# (config/review-levels.txt).
+GENERATED = (
+    # \Z, not $: git names a path exactly, and `$` also matches before a final newline in the name.
+    re.compile(r"^services/[^/]+/openapi\.json\Z"),
+    re.compile(r"^sdk/typescript/src/generated/"),
+    re.compile(r"^sdk/python/src/ops_ai/_generated/"),
 )
 
 
@@ -450,16 +473,117 @@ def carried_over(reviewed: str, head: str, develop: str, cwd: str | None = None)
     request, a conflict fix rewrote a line of it, or a changed line moved. Anything that cannot be compared says no, and
     git older than 2.38 cannot merge this way: it says no and never compares another way. The second value is why."""
     try:
-        version = tuple(int(n) for n in re.findall(r"\d+", git("version", cwd=cwd))[:2])
-        if version < MERGE_TREE_GIT:
-            return False, f"git {version[0]}.{version[1]} is older than 2.38, which the carry-over needs; review again"
+        merge_tree_ready(cwd)
         fetch_missing([reviewed, head, develop], cwd)
         merged = merged_tree(reviewed, git("merge-base", head, develop, cwd=cwd).strip(), cwd)
         same = merged is not None and merged == git("rev-parse", f"{head}^{{tree}}", cwd=cwd).strip()
+    except ValueError as err:
+        return False, str(err)
     except (subprocess.CalledProcessError, OSError) as err:
         detail = (getattr(err, "stderr", "") or str(err)).strip().splitlines()
         return False, f"the diffs could not be compared: {detail[0] if detail else err.__class__.__name__}"
     return (True, "") if same else (False, "the pull request's own diff changed since the review")
+
+
+def merge_tree_ready(cwd: str | None = None) -> None:
+    """Raises ValueError, saying why, when the git the gate runs cannot merge two commits into a tree: a comparison that
+    needs the merge never falls back to another way of reading it."""
+    version = tuple(int(n) for n in re.findall(r"\d+", git("version", cwd=cwd))[:2])
+    if version < MERGE_TREE_GIT:
+        raise ValueError(f"git {version[0]}.{version[1]} is older than 2.38, which the carry-over needs; review again")
+
+
+def tree_paths(left: str, right: str, cwd: str | None = None) -> set[str]:
+    """The paths whose content or mode differs between two commits or trees, as git names them (`--name-only -z`: NUL
+    separated bytes, each decoded without loss). Nothing here reads patch text, where a lone carriage return or a
+    line that looks like a header can move content under another path."""
+    show = ("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--ignore-submodules=none", "--name-only", "-z")
+    done = subprocess.run(git_cmd(*show, left, right), capture_output=True, cwd=cwd, check=True)
+    return {raw.decode("utf-8", "surrogateescape") for raw in done.stdout.split(b"\0") if raw}
+
+
+def own_changes(
+    reviewed: str, head: str, develop: str, relevant: Callable[[str], bool], cwd: str | None = None
+) -> set[str]:
+    """The relevant paths where the pull request's own change in `head` is not the one in `reviewed`, compared on git's
+    trees with every line in its place. A path develop left alone between the two commits' merge bases must be the same
+    file in both. A path develop changed is compared with what merging develop into `reviewed` gives (the carry-over's
+    merge, git 2.38), because the same lines can land in another function there. A path neither commit changes against
+    develop is not the pull request's. Raises ValueError when the merge is needed and git is too old, and
+    CalledProcessError or OSError when a commit cannot be read: the caller says no."""
+    fetch_missing([reviewed, head, develop], cwd)
+    base_before = git("merge-base", develop, reviewed, cwd=cwd).strip()
+    base_after = git("merge-base", develop, head, cwd=cwd).strip()
+    own = {p for p in tree_paths(base_before, reviewed, cwd) | tree_paths(base_after, head, cwd) if relevant(p)}
+    by_develop = tree_paths(base_before, base_after, cwd)
+    differ = tree_paths(reviewed, head, cwd)
+    changed = {p for p in own if p in differ and p not in by_develop}
+    merged_in = own & by_develop
+    if merged_in:
+        merge_tree_ready(cwd)
+        merged = merged_tree(reviewed, base_after, cwd)
+        changed |= merged_in if merged is None else merged_in & tree_paths(merged, head, cwd)
+    return changed
+
+
+def reviewed_path(path: str, strong: list[re.Pattern[str]]) -> bool:
+    """Whether a change to `path` is part of what a reviewer reads: every path but the generated ones, and a generated
+    path that is also a strong path (a strong match is never split off)."""
+    return not any(g.search(path) for g in GENERATED) or any(s.search(path) for s in strong)
+
+
+def same_reviewed_diff(
+    reviewed: str, head: str, develop: str, strong: list[re.Pattern[str]], cwd: str | None = None
+) -> tuple[bool, str]:
+    """Whether the commit `reviewed` and `head` carry the same diff against develop in every reviewed path, with each
+    changed line in the same place (own_changes). A rebase, an amend, a develop merge or a bot's regenerate commit
+    leaves it alone; a changed hunk that moved, even to a function with the same lines, does not. A merge is only
+    needed where develop changed a file the pull request also changes. Anything that cannot be compared says no."""
+    try:
+        moved = sorted(own_changes(reviewed, head, develop, lambda p: reviewed_path(p, strong), cwd))
+    except ValueError as err:
+        return False, f"the diffs could not be compared: {err}"
+    except (subprocess.CalledProcessError, OSError) as err:
+        detail = (getattr(err, "stderr", "") or str(err)).strip().splitlines()
+        return False, f"the diffs could not be compared: {detail[0] if detail else err.__class__.__name__}"
+    if moved:
+        more = f" and {len(moved) - 1} more" if len(moved) > 1 else ""
+        return False, f"the pull request's own diff changed since the review ({moved[0]}{more})"
+    return True, ""
+
+
+def kept_over(
+    reviewed: str, head: str, develop: str, strong: list[re.Pattern[str]], cwd: str | None = None
+) -> tuple[bool, str]:
+    """Whether a review given at `reviewed` still covers `head`: develop was merged in cleanly (carried_over), or the
+    pull request's own diff in its reviewed paths is the one reviewed, in the same place (same_reviewed_diff; it needs
+    git 2.38 only where develop changed a file the pull request also changes). The reason is carried_over's when
+    neither holds."""
+    carried, why = carried_over(reviewed, head, develop, cwd)
+    if carried:
+        return True, ""
+    same, why_same = same_reviewed_diff(reviewed, head, develop, strong, cwd)
+    if same:
+        return True, ""
+    return False, (why if why_same.startswith("the diffs could not") else why_same)
+
+
+def delta_reaches(
+    since: str, sha: str, develop: str, strong: list[re.Pattern[str]], cwd: str | None = None
+) -> tuple[bool, str]:
+    """Whether the commits added after `since`, up to `sha`, leave every strong path alone, so a delta verdict may speak
+    for them: a change under a strong path needs a full review. A strong path is always a reviewed one (a generated path
+    that is also strong is not split off)."""
+    try:
+        moved = sorted(own_changes(since, sha, develop, lambda p: any(s.search(p) for s in strong), cwd))
+    except ValueError as err:
+        return False, f"the added commits could not be compared: {err}"
+    except (subprocess.CalledProcessError, OSError) as err:
+        detail = (getattr(err, "stderr", "") or str(err)).strip().splitlines()
+        return False, f"the added commits could not be compared: {detail[0] if detail else err.__class__.__name__}"
+    if moved:
+        return False, f"the added commits change {moved[0]}, a strong path, which needs a full review"
+    return True, ""
 
 
 def reviewed_head(log: list[dict], label_at: str) -> str | None:
@@ -539,47 +663,106 @@ def first_line(body: str) -> str:
     return next(iter(body.strip().splitlines()), "").strip()
 
 
+def verdict_text(event: dict) -> str:
+    """The verdict line an event holds, or "". A comment holds one when its first line starts `Code review at`. A formal
+    GitHub review holds the first line of its body when that starts so; with no such line, an approval is a standard
+    pass and a request for changes a standard `changes`, both at the commit the review was given on. A dismissed review,
+    or one that only comments, holds none."""
+    if event["event"] not in ("commented", "reviewed") or event.get("state") == "dismissed":
+        return ""
+    first = first_line(event["body"])
+    if first.lower().startswith(VERDICT_START):
+        return first
+    sha = event.get("commit", "")
+    wording = {"approved": "pass", "changes_requested": "changes"}.get(event.get("state", ""))
+    return f"{VERDICT_START.capitalize()} {sha}, level standard: {wording}" if sha and wording else ""
+
+
 def verdict_problems(
     pr: dict,
     events: list[dict],
     permission: Callable[[str], str],
     strong: list[re.Pattern[str]],
     covers: Callable[[str], tuple[bool, str]],
+    *,
+    delta: Callable[[str, str], tuple[bool, str]] | None = None,
 ) -> list[str]:
     """Why a pull request's review verdicts do not clear it for the queue; empty when they do. A verdict is the first
-    line of a comment, `Code review at <sha>, level <standard|strong>: pass|changes` in any case with anything after
-    the result, from someone with write access; later lines of a comment are not read. It speaks for the head when
-    `covers(sha)` says so (the sha is the head, or a pushed commit whose review carried over). The newest such line
-    decides: `changes` refuses; `pass` refuses when its level is below what the changed paths need (level_needed),
-    and a strong pass clears a standard path; a line without `, level X` (written before the levels) is a standard
-    verdict; a first line that starts `Code review at` but does not read that way (an unknown level, a result that is
-    neither word) refuses; no verdict refuses. A comment from anyone without write access is not read."""
+    line of a comment or of a formal review's body, `Code review at <sha>, level <standard|strong>: pass|changes` in any
+    case with anything after the result, or a formal approval or request for changes (verdict_text), from someone with
+    write access; later lines are not read. It speaks for the head when `covers(sha)` says so (the sha is the head, or a
+    commit whose review carried over, or whose diff is the head's). The newest such line decides: `changes` refuses;
+    `pass` refuses when its level is below what the changed paths need (level_needed), and a strong pass clears a
+    standard path; a line without `, level X` (written before the levels) is a standard verdict; a first line that
+    starts `Code review at` but does not read that way (an unknown level, a result that is neither word) refuses; no
+    verdict refuses. A delta verdict, `..., since <sha>: pass`, says the reviewer read only the commits added after
+    <sha>: it holds when `delta(sha, since)` finds them clear of strong paths and the newest earlier verdict that names
+    <sha> is a pass (a `changes` after the pass refuses), and then stands at the level of the full review it builds on.
+    Anyone without write access is not read."""
     need, because = level_needed(pr, strong)
     lines = [
-        (e, first)
-        for e in sorted((x for x in events if x["event"] == "commented"), key=lambda x: x["at"])
-        if (first := first_line(e["body"])).lower().startswith(VERDICT_START)
+        (e, text)
+        for e in sorted((x for x in events if x["event"] in ("commented", "reviewed")), key=lambda x: x["at"])
+        if (text := verdict_text(e))
     ]
     writes: dict[str, bool] = {}
-    elsewhere = ""
-    for e, line in reversed(lines):
-        who = e["actor"]
+
+    def writer(who: str) -> bool:
         if who not in writes:
             writes[who] = permission(who) in WRITERS
-        if not writes[who]:
+        return writes[who]
+
+    def basis(i: int) -> tuple[str, str]:
+        """The level the verdict `lines[i]` speaks for, or "" and why it cannot stand: its own when it is a full
+        review; a delta verdict's is the level of the pass it builds on, once the added commits are clear."""
+        found = VERDICT_LINE.match(lines[i][1])
+        level = ((found.group(2) if found else "") or "standard").lower()
+        since = (found.group(3) or "").lower() if found else ""
+        if level not in REVIEW_LEVELS:
+            return "", f"the verdict it builds on has an unknown level ({level})"
+        if not since:
+            return level, ""
+        ok, why = delta(found.group(1).lower(), since) if delta else (False, "this check cannot read a delta verdict")
+        if not ok:
+            return "", why
+        # The newest verdict that names `since` is the one a delta builds on: a pass that a later `changes` on the same
+        # commit refused is not covered, and a delta of its own is followed down to the full review under it.
+        for j in range(i - 1, -1, -1):
+            named = VERDICT_NAMES.match(lines[j][1])
+            if named is None or not writer(lines[j][0]["actor"]):
+                continue
+            about = named.group(1).lower()
+            if not (about.startswith(since) or since.startswith(about)):
+                continue
+            earlier = VERDICT_LINE.match(lines[j][1])
+            if earlier is None:
+                return "", f"the newest verdict on {since} is malformed ({lines[j][1][:60]!r})"
+            if earlier.group(4).lower() != "pass":
+                return "", f"the newest verdict on {since} says {earlier.group(4).lower()}, not pass"
+            return basis(j)
+        return "", f"it builds on {since}, which has no earlier pass"
+
+    elsewhere = ""
+    for i in range(len(lines) - 1, -1, -1):
+        e, line = lines[i]
+        who = e["actor"]
+        if not writer(who):
             continue
         found = VERDICT_LINE.match(line)
         level = ((found.group(2) if found else "") or "standard").lower()
         if not found or level not in REVIEW_LEVELS:
             shape = "`Code review at <sha>, level <standard|strong>: pass`"
             return [f"the newest review verdict line is malformed ({line[:80]!r}); it reads {shape}"]
-        sha, result = found.group(1).lower(), found.group(3).lower()
+        sha, result = found.group(1).lower(), found.group(4).lower()
         covered, why = covers(sha)
         if not covered:
             elsewhere = elsewhere or f"the newest verdict is for {sha}, not the head: {why}"
             continue
         if result == "changes":
             return [f"the newest review verdict on its head says changes ({who} at {e['at']})"]
+        level, why = basis(i)
+        if not level:
+            return [f"the newest review verdict on its head is a delta that cannot stand: {why}"]
         if REVIEW_LEVELS.index(level) < REVIEW_LEVELS.index(need):
             return [f"its paths need a {need} review ({because}); the newest pass is {level} ({who} at {e['at']})"]
         return []
@@ -587,19 +770,63 @@ def verdict_problems(
     return [f"it has no review verdict on its head ({shape})" + (f"; {elsewhere}" if elsewhere else "")]
 
 
-def verdict_covers(pr: dict, develop: str, cwd: str | None = None) -> Callable[[str], tuple[bool, str]]:
-    """The `covers` of verdict_problems: a sha speaks for the head when it is the head's, or when it names one commit
-    pushed to the branch and carried_over keeps that review (only develop was merged in since)."""
+def full_sha(pr: dict, sha: str, cwd: str | None = None) -> str | None:
+    """The full commit id a verdict's sha names: the head or a commit pushed to the branch, else a commit the checkout
+    holds. None when it names none, or two."""
+    known = {c for c in [pr["head_sha"], *(p["after"] for p in pr["pushes"])] if c.startswith(sha)}
+    if known:
+        return known.pop() if len(known) == 1 else None
+    done = subprocess.run(
+        git_cmd("rev-parse", "--verify", "-q", f"{sha}^{{commit}}"),
+        capture_output=True,
+        text=True,
+        cwd=cwd,
+        check=False,
+    )
+    return done.stdout.strip() or None
+
+
+def verdict_covers(
+    pr: dict, develop: str, cwd: str | None = None, strong: list[re.Pattern[str]] | None = None
+) -> Callable[[str], tuple[bool, str]]:
+    """The `covers` of verdict_problems: a sha speaks for the head when it is the head's, or when it names a commit of
+    this pull request whose review kept_over holds (develop was merged in, or the diff in the reviewed paths is the
+    same: a rebase, an amend, a bot's regenerate commit). A sha the gate cannot name as one commit says no."""
 
     def covers(sha: str) -> tuple[bool, str]:
         if pr["head_sha"].startswith(sha):
             return True, ""
-        pushed = {p["after"] for p in pr["pushes"] if p["after"].startswith(sha)}
-        if len(pushed) != 1:
-            return False, f"{sha} is not one commit pushed to the branch"
-        return carried_over(pushed.pop(), pr["head_sha"], develop, cwd)
+        full = full_sha(pr, sha, cwd)
+        if full is None:
+            return False, f"{sha} is not one commit of this pull request that the gate can find"
+        return kept_over(full, pr["head_sha"], develop, strong or [], cwd)
 
     return covers
+
+
+def verdict_delta(
+    pr: dict, develop: str, cwd: str | None = None, strong: list[re.Pattern[str]] | None = None
+) -> Callable[[str, str], tuple[bool, str]]:
+    """The `delta` of verdict_problems: the added commits are those between two commits of this pull request, named by
+    a delta verdict; delta_reaches judges them."""
+
+    def delta(sha: str, since: str) -> tuple[bool, str]:
+        added, earlier = full_sha(pr, sha, cwd), full_sha(pr, since, cwd)
+        if added is None or earlier is None:
+            return False, f"{since} or {sha} is not one commit of this pull request that the gate can find"
+        return delta_reaches(earlier, added, develop, strong or [], cwd)
+
+    return delta
+
+
+def strong_paths(develop: str, cwd: str | None = None) -> list[re.Pattern[str]]:
+    """The strong-path patterns from `develop`'s copy of the list: a pull request cannot loosen the list it is judged
+    by. Raises ValueError when the list cannot be read or is damaged, so every caller fails closed."""
+    try:
+        text = git("show", f"{develop}:{LEVELS_FILE}", cwd=cwd)
+    except (subprocess.CalledProcessError, OSError) as err:
+        raise ValueError(f"{LEVELS_FILE} could not be read from {develop}") from err
+    return read_levels(text)
 
 
 def verdict_reasons(
@@ -610,14 +837,12 @@ def verdict_reasons(
     covers: Callable[[str], tuple[bool, str]] | None = None,
 ) -> list[str]:
     """verdict_problems with its inputs read: the strong paths from `develop`'s copy of the list, git for the
-    carry-over and GitHub for who may write. Used by the queue run and by `make queue`, so they never disagree.
-    `covers` stands in for verdict_covers when a caller needs a narrower rule (`make queue` asks which verdict names
-    the head itself)."""
-    try:
-        text = git("show", f"{develop}:{LEVELS_FILE}", cwd=cwd)
-    except (subprocess.CalledProcessError, OSError) as err:
-        raise ValueError(f"{LEVELS_FILE} could not be read from {develop}") from err
-    return verdict_problems(pr, events, permission_of, read_levels(text), covers or verdict_covers(pr, develop, cwd))
+    carry-over and the diffs, and GitHub for who may write. Used by the queue run and by `make queue`, so they never
+    disagree. `covers` stands in for verdict_covers when a caller needs a narrower rule (`make queue` asks which verdict
+    names the head itself)."""
+    strong = strong_paths(develop, cwd)
+    covering = covers or verdict_covers(pr, develop, cwd, strong)
+    return verdict_problems(pr, events, permission_of, strong, covering, delta=verdict_delta(pr, develop, cwd, strong))
 
 
 def permission_of(actor: str) -> str:
@@ -676,30 +901,38 @@ def review_facts(number: int) -> tuple[dict, list[dict], str]:
     return pr, events, pushed_at(log, info["head"]["sha"])
 
 
-def queue_review_reasons() -> list[str]:
-    """In a queue entry's run, the pull request that entry is (named by its branch, gh-readonly-queue/develop/pr-N-sha)
-    must hold a valid review. Every entry of a group has its own run and the queue merges only when each is green, so
-    judging only the named pull request covers the group. A failure to read any of it fails. A pull request's own run
-    cannot judge this: a label starts no run, so it would stay red until a push."""
+def review_reasons_of(number: int, develop: str) -> list[str]:
+    """Why pull request `number` does not hold a valid review for the merge queue: its `reviewed` label (given after the
+    last push, or carried over it) and a review verdict that clears its paths, judged against `develop`. Empty when it
+    holds. The queue's run asks it for each entry, and the put-back after a red queue run asks it before it enqueues, so
+    the two never disagree. A failure to read any of it is a reason."""
     try:
-        number = queue_pr(os.environ.get("GROUP_REF", "").removeprefix("refs/heads/"))
-        if number is None:
-            return ["the queue branch names no pull request"]
         pr, events, pushed = review_facts(number)
-        develop = os.environ.get("QUEUE_BASE") or "origin/develop"
+        strong = strong_paths(develop)
 
         def carried(label_at: str) -> tuple[bool, str]:
             reviewed = reviewed_head(pr["pushes"], label_at)
             if reviewed is None:
                 return False, "no push of the branch is known from before the label"
-            return carried_over(reviewed, pr["head_sha"], develop)
+            return kept_over(reviewed, pr["head_sha"], develop, strong)
 
         reasons = [] if pr["base"] == "develop" else [f"its base is {pr['base']}, not develop"]
         reasons += review_problems(pr, events, pushed, permission_of, carried)
         reasons += verdict_reasons(pr, events, develop)
         return [f"#{number}: {why}" for why in reasons]
-    except (SystemExit, KeyError, ValueError, TypeError) as err:
-        return [f"the review could not be checked ({err}); the queue run fails closed"]
+    except (SystemExit, KeyError, ValueError, TypeError, subprocess.CalledProcessError, OSError) as err:
+        return [f"#{number}: the review could not be checked ({err}); it fails closed"]
+
+
+def queue_review_reasons() -> list[str]:
+    """In a queue entry's run, the pull request that entry is (named by its branch, gh-readonly-queue/develop/pr-N-sha)
+    must hold a valid review. Every entry of a group has its own run and the queue merges only when each is green, so
+    judging only the named pull request covers the group. A failure to read any of it fails. A pull request's own run
+    cannot judge this: a label starts no run, so it would stay red until a push."""
+    number = queue_pr(os.environ.get("GROUP_REF", "").removeprefix("refs/heads/"))
+    if number is None:
+        return ["the queue branch names no pull request"]
+    return review_reasons_of(number, os.environ.get("QUEUE_BASE") or "origin/develop")
 
 
 def codeql_runs(sha: str, wait: int, poll: int = 20) -> dict[str, str]:
@@ -1041,6 +1274,21 @@ def cmd_queue_failure(run: str, attempt: int, conclusion: str, *, branch: str, u
         hand_off(pr, run, url, branch, why, failed=failed)
         return 0
     if step == "putback":
+        # Auto-merge enqueues with no review check, so a head whose label or verdict no longer holds would go back in
+        # and fail `ready` alone, over and over. The gate `make queue` applies runs first; a head that fails it is a
+        # person's.
+        broken = review_reasons_of(pr, os.environ.get("QUEUE_BASE") or "origin/develop")
+        if broken:
+            hand_off(
+                pr,
+                run,
+                url,
+                branch,
+                f"The merge queue run failed ({url}). This pull request was not put back in the queue: its review does"
+                f" not hold ({'; '.join(broken)[:600]}).",
+                failed=failed,
+            )
+            return 0
         if not token:
             no_token = NO_TOKEN_MINT_FAILED if app_set else NO_TOKEN_UNSET
             hand_off(
@@ -1167,6 +1415,29 @@ def self_test() -> int:
             True,
         ),
         ("a pass from someone without write access does not count", refused([pass_at("strong", who="stranger")]), True),
+        (
+            "an approving GitHub review of the head is a standard pass",
+            refused([{**say("", "10:05"), "event": "reviewed", "state": "approved", "commit": head}]),
+            False,
+        ),
+        (
+            "a GitHub review that requests changes, newer than a pass, refuses",
+            refused(
+                [
+                    pass_at("strong", "10:05"),
+                    {**say("", "10:20"), "event": "reviewed", "state": "changes_requested", "commit": head},
+                ]
+            ),
+            True,
+        ),
+        (
+            "a delta line reads: the added commits, and the pass they build on",
+            [
+                VERDICT_LINE.match(f"Code review at {head[:9]}, level standard, since b2b2b2b: pass").group(i)
+                for i in (3, 4)
+            ],
+            ["b2b2b2b", "pass"],
+        ),
         (
             "one strong path among others needs strong",
             refused([pass_at("standard")], files=("a.py", "secure/b.py")),

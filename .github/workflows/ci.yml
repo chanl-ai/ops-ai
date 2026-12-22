@@ -821,9 +821,9 @@ jobs:
           # In the merge queue, the pull request of this entry must carry a valid `reviewed` label (pr_flow.py review_problems)
           # and a review verdict comment that clears its paths (pr_flow.py verdict_reasons, config/review-levels.txt).
           GROUP_REF: ${{ github.event.merge_group.head_ref }}
-          # Develop's tip under the entry: a review given before a push that only merged develop in still holds when the
-          # head's files are exactly what `git merge-tree` (git 2.38; the runner has it) makes of the reviewed commit
-          # and develop (pr_flow.py carried_over).
+          # Develop's tip under the entry: a review given before a push still holds when it is bound to the same diff
+          # (pr_flow.py kept_over): the head's files are exactly what `git merge-tree` (git 2.38; the runner has it)
+          # makes of the reviewed commit and develop, or the pull request's own diff in its reviewed paths is unchanged.
           QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
         # -I: no script folder, no working folder and no PYTHON* variable on the import path, so a scripts/json.py of the
         # pull request is not the gate's json.

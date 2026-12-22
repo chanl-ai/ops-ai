@@ -24,5 +24,8 @@ else
   echo "requeue: #$pr was not in the queue"
 fi
 [ "$draft" = false ] || { echo "requeue: #$pr is a draft, which the queue refuses; mark it ready (gh pr ready $pr) and run this again"; exit 1; }
+# Auto-merge enqueues with no review check, so the gate `make queue` applies runs first: a head whose `reviewed` label or
+# review verdict no longer holds is refused here, not put in the queue to fail `ready` there.
+python3 "$(dirname "$0")/pr_status.py" review-gate "$pr" || { echo "requeue: #$pr is out of the queue until its review holds"; exit 1; }
 gh pr merge "$pr" --auto --merge
 echo "requeue: #$pr joins the queue when its checks pass"
