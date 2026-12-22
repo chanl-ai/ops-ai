@@ -322,6 +322,8 @@ WRITTEN_TYPES = ("text", "push")
 # The mime an item written as text is stored under unless the caller names another text type.
 WRITTEN_TEXT_MIMES = {"text/markdown": ".md", "text/plain": ".txt", "text/html": ".html"}
 SENSITIVITIES = ("internal", "confidential", "restricted")
+# Who reads a source's documents: everyone on the team that uses the base. The only value a source takes.
+SOURCE_ACCESS = "team"
 MAX_PAGE_SIZE = 100
 # A sync or rebuild holds its source's lease this long at a time and renews it every third of that while it runs, so
 # a run that stops (its process gone) frees the source within LEASE, and a long one never loses it.
@@ -730,6 +732,7 @@ class KnowledgeService:
             "tags": s.tags,
             "titleFrom": "heading",
             "permissions": {"mode": "workspace"},
+            "access": s.access,
             "schedule": (schedule := self.schedule_of(s)),
             **(
                 SourceParts(nextSyncAt=_iso(n))
@@ -1256,6 +1259,12 @@ class KnowledgeService:
         sensitivity = str(i.get("sensitivity") or "internal")
         if sensitivity not in SENSITIVITIES:
             raise ValidationFailed(f"Sensitivity is one of {', '.join(SENSITIVITIES)}.")
+        access = i.get("access")
+        if access is not None and access != SOURCE_ACCESS:
+            raise ValidationFailed(
+                "Only team access is available: everyone on the team that uses the base reads its documents.",
+                code="access_unavailable",
+            )
         kb_ids = list(dict.fromkeys(i.get("kbIds") or []))
         # Linking a source changes what each base cites, so it takes the right to change every base named.
         for kb_id in kb_ids:
@@ -1271,6 +1280,7 @@ class KnowledgeService:
             collection=str(i.get("collection") or ""),
             owner=str(i.get("owner") or who.email),
             sensitivity=sensitivity,
+            access=SOURCE_ACCESS,
             status="draft" if i.get("status") == "draft" else "active",
             tags=list(i.get("tags") or []),
             file_ids=[],
@@ -4044,6 +4054,7 @@ def new_source(row: SourceRow, tenant: str) -> NewSource:
         collection=row.collection,
         owner=row.owner,
         sensitivity=row.sensitivity,
+        access=row.access,
         status=row.status,
         tags=row.tags,
         file_ids=row.file_ids,
@@ -4627,6 +4638,7 @@ class SourceView(SourceParts, ItemCounts):
     tags: list[str]
     titleFrom: str
     permissions: Json
+    access: str
     schedule: Json
     health: Json
     deletedAtSource: str
@@ -4765,6 +4777,7 @@ class SourceInput(TypedDict, total=False):
     collection: str
     owner: str | None
     sensitivity: str
+    access: str | None
     status: str | None
     tags: list[str]
     fileIds: list[str]

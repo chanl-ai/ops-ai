@@ -6506,6 +6506,10 @@
       "Source": {
         "additionalProperties": false,
         "properties": {
+          "access": {
+            "title": "Access",
+            "type": "string"
+          },
           "aiCeiling": {
             "default": 5.0,
             "title": "Aiceiling",
@@ -6739,6 +6743,7 @@
           "tags",
           "titleFrom",
           "permissions",
+          "access",
           "schedule",
           "deletedAtSource",
           "staleAfterDays",
@@ -6834,6 +6839,10 @@
       "SourceDetail": {
         "additionalProperties": false,
         "properties": {
+          "access": {
+            "title": "Access",
+            "type": "string"
+          },
           "aiCeiling": {
             "default": 5.0,
             "title": "Aiceiling",
@@ -7160,6 +7169,7 @@
           "tags",
           "titleFrom",
           "permissions",
+          "access",
           "schedule",
           "deletedAtSource",
           "staleAfterDays",
@@ -7250,6 +7260,11 @@
       "SourceIn": {
         "additionalProperties": false,
         "properties": {
+          "access": {
+            "default": "team",
+            "title": "Access",
+            "type": "string"
+          },
           "aiCeiling": {
             "anyOf": [
               {
@@ -7989,6 +8004,10 @@
       "SourceRow": {
         "additionalProperties": false,
         "properties": {
+          "access": {
+            "title": "Access",
+            "type": "string"
+          },
           "aiCeiling": {
             "default": 5.0,
             "title": "Aiceiling",
@@ -8233,6 +8252,7 @@
           "tags",
           "titleFrom",
           "permissions",
+          "access",
           "schedule",
           "deletedAtSource",
           "staleAfterDays",

@@ -302,6 +302,9 @@ class SourceIn(In):
     collection: str = ""
     owner: str | None = None
     sensitivity: str = "internal"
+    # Who reads the source's documents. `team` (everyone on the team that uses the base) is the only value; any other
+    # is refused 400 by the service, which a `Literal` here would answer 422.
+    access: str = "team"
     status: str | None = None
     tags: list[str] = Field(default=[])
     file_ids: list[str] = Field(default=[])
@@ -486,6 +489,8 @@ class Source(Out):
     tags: list[str]
     title_from: str
     permissions: SourcePermissions
+    # Who reads the source's documents: `team`, everyone on the team that uses the base.
+    access: str
     schedule: SourceSchedule
     deleted_at_source: str
     stale_after_days: int

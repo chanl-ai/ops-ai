@@ -1,6 +1,6 @@
 -- Ops AI schema for SQL Server, compiled from the store models by deploy/database/mssql.py; do not edit.
 -- For review; apply bundle.sql, not these.
--- kb-service, stamped at 20261220_0400_item_reading_run
+-- kb-service, stamped at 20261222_0900_source_access
 -- not on SQL Server yet: table kb_unit_vectors (PostgreSQL only)
 -- not on SQL Server yet: kb_units.tsv (TSVECTOR)
 CREATE TABLE kb_bases (
@@ -38,6 +38,7 @@ CREATE TABLE kb_sources (
 	collection VARCHAR(120) NOT NULL, 
 	owner VARCHAR(200) NOT NULL, 
 	sensitivity VARCHAR(16) NOT NULL, 
+	access VARCHAR(16) NOT NULL DEFAULT 'team', 
 	status VARCHAR(16) NOT NULL, 
 	tags NVARCHAR(max) NOT NULL, 
 	file_ids NVARCHAR(max) NOT NULL, 
@@ -377,5 +378,5 @@ CREATE TABLE alembic_version_kb (
     CONSTRAINT alembic_version_kb_pkc PRIMARY KEY (version_num)
 );
 GO
-INSERT INTO alembic_version_kb (version_num) VALUES ('20261220_0400_item_reading_run');
+INSERT INTO alembic_version_kb (version_num) VALUES ('20261222_0900_source_access');
 GO

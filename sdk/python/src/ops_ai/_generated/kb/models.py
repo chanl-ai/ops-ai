@@ -633,6 +633,7 @@ class SourceHealth(TypedDict, closed=True):
 
 
 class SourceIn(TypedDict, closed=True):
+    access: NotRequired[str]
     aiCeiling: NotRequired[float | None]
     cleaning: NotRequired[dict[str, JsonValue] | None]
     collection: NotRequired[str]
@@ -1179,6 +1180,7 @@ class SearchOut(TypedDict, closed=True):
 
 
 class Source(TypedDict, closed=True):
+    access: str
     aiCeiling: NotRequired[float]
     aiStepsWaiting: list[str]
     cleaning: SourceCleaning
@@ -1218,6 +1220,7 @@ class Source(TypedDict, closed=True):
 
 
 class SourceDetail(TypedDict, closed=True):
+    access: str
     aiCeiling: NotRequired[float]
     aiStepsWaiting: list[str]
     canDelete: NotRequired[bool | None]
@@ -1279,6 +1282,7 @@ class SourceKindDefaults(TypedDict, closed=True):
 
 
 class SourceRow(TypedDict, closed=True):
+    access: str
     aiCeiling: NotRequired[float]
     aiStepsWaiting: list[str]
     cleaning: SourceCleaning
