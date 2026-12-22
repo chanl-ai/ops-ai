@@ -210,13 +210,132 @@ await withUiStack(
           if (!(await priya.getByTestId('definition-node-parameters').isVisible())) await priya.getByTestId('definition-node-all-settings').click();
           const val = await priya.getByTestId('definition-node-parameters').inputValue();
           // Long enough for an autosave to land, were one going to.
-          await priya.waitForTimeout(1500);
+          await priya.waitForTimeout(3600);
           const after = JSON.stringify((await view(P)).workingCopy?.definition.nodes.find((x) => x.id === 'note').parameters);
           shown.push({ n, put: put.status, val: val.includes(`james${n}`), kept: after.includes(`james${n}`) && !after.includes(`priya${n}`) });
         }
         check('12 Reload shows the newest saved copy every time, five times in a row', shown.every((r) => r.put === 200 && r.val && r.kept), shown);
         await priya.close();
       });
+      // A calm autosave: a save follows a person leaving a field, or 3 seconds with no change, and never a draft equal to
+      // the stored copy. Each step restores the stored copy through the API, opens the page afresh and counts only the
+      // saves the page sent. These checks carry no step number: the doc's table has no row for them.
+      await page.setViewportSize({ width: 1440, height: 1000 });
+      const IDLE_MS = 3600;
+      const stored = async () => {
+        const v = await view(J);
+        return JSON.parse(JSON.stringify(v.workingCopy?.definition ?? v.definition));
+      };
+      const baseline = await stored();
+      const restore = async (definition) => {
+        const read = await view(J);
+        const r = await fetch(`${agents}${path}/working-copy`, { method: 'PUT', headers: J, body: JSON.stringify({ definition, baseVersion: read.saveBase.version, baseDigest: read.saveBase.digest }) });
+        if (!r.ok) throw new Error(`the stored copy could not be put back: ${r.status} ${await r.text()}`);
+      };
+      const settle = async () => {
+        await page.waitForTimeout(IDLE_MS);
+        await saved();
+      };
+      const nameField = () => page.locator('#definition-node-name');
+      const stepCard = (text) => page.locator('[data-testid="definition-node"]', { hasText: text });
+      const openNameOf = async (text) => {
+        await restore(baseline);
+        await open();
+        await stepCard(text).click();
+        await page.getByTestId('step-sheet').waitFor();
+        await nameField().click();
+      };
+
+      await step('calm 1 a change put back to what is stored saves nothing', async () => {
+        await openNameOf('Note the new limit');
+        const before = saves.length;
+        await nameField().fill('Note the new limit, changed');
+        await nameField().fill('Note the new limit');
+        await nameField().blur();
+        await page.waitForTimeout(IDLE_MS);
+        check('calm 1 a change put back to what is stored saves nothing', saves.length === before, { sent: saves.length - before });
+        await settle();
+      });
+
+      await step('calm 2 leaving a field saves it at once', async () => {
+        await openNameOf('Note the new limit');
+        const before = saves.length;
+        await nameField().fill('Note the new limit, edited');
+        await nameField().blur();
+        await page.waitForTimeout(700);
+        check('calm 2 leaving a field saves it at once', saves.length - before === 1, { sentWithin700ms: saves.length - before });
+        await settle();
+      });
+
+      await step('calm 3 typing with short pauses saves nothing until the field is left', async () => {
+        await openNameOf('Note the new limit');
+        const before = saves.length;
+        await nameField().fill('');
+        for (const ch of 'abcdef') {
+          await page.keyboard.type(ch);
+          await page.waitForTimeout(1300);
+        }
+        const during = saves.length - before;
+        await nameField().blur();
+        check('calm 3 typing with short pauses saves nothing until the field is left', during === 0, { savesWhileTyping: during });
+        await settle();
+      });
+
+      await step('calm 4 a slip of 2 px opens the step and saves nothing', async () => {
+        await restore(baseline);
+        await open();
+        const box = await stepCard('Done').boundingBox();
+        const press = async (dx, dy) => {
+          await page.mouse.move(box.x + 40, box.y + 12);
+          await page.mouse.down();
+          if (dx || dy) await page.mouse.move(box.x + 40 + dx, box.y + 12 + dy, { steps: 2 });
+          await page.mouse.up();
+        };
+        // A press that does not move opens the step: the control the slip is judged against.
+        await press(0, 0);
+        await page.getByTestId('step-sheet').waitFor({ timeout: 10_000 });
+        await page.keyboard.press('Escape');
+        await page.getByTestId('step-sheet').waitFor({ state: 'hidden' });
+        const before = saves.length;
+        await press(2, 1);
+        const opened = await page.getByTestId('step-sheet').waitFor({ timeout: 3_000 }).then(() => true, () => false);
+        await page.waitForTimeout(IDLE_MS);
+        check('calm 4 a slip of 2 px opens the step and saves nothing', opened && saves.length === before, { opened, saved: saves.length - before });
+        await page.keyboard.press('Escape');
+        await settle();
+      });
+
+      await step('calm 5 undoing Tidy up leaves the layout on screen stored', async () => {
+        const scattered = JSON.parse(JSON.stringify(baseline));
+        const spots = { start: { x: 0, y: 0 }, note: { x: 640, y: 380 }, done: { x: 60, y: -320 } };
+        for (const n of scattered.nodes) if (spots[n.id]) n.position = spots[n.id];
+        await restore(scattered);
+        const at = (d) => JSON.stringify(d.nodes.map((n) => [n.id, n.position.x, n.position.y]));
+        if (at(await stored()) !== at(scattered)) throw new Error(`the scattered layout was not stored: ${at(await stored())}`);
+        await open();
+        const before = saves.length;
+        await page.getByTestId('canvas-tidy').click();
+        await page.getByRole('button', { name: 'Undo', exact: true }).click();
+        await page.waitForTimeout(IDLE_MS);
+        check('calm 5 undoing Tidy up leaves the layout on screen stored', at(await stored()) === at(scattered), { stored: at(await stored()), onScreen: at(scattered), saved: saves.length - before, header: await state().getAttribute('data-state') });
+        await settle();
+      });
+
+      await step('calm 6 one undo takes back a deleted step', async () => {
+        await restore(baseline);
+        await open();
+        await stepCard('Done').click();
+        await page.getByTestId('step-sheet').waitFor();
+        await page.getByTestId('definition-node-delete').click();
+        await page.getByTestId('step-sheet').waitFor({ state: 'hidden' });
+        if ((await stepCard('Done').count()) !== 0) throw new Error('the step was not deleted');
+        await page.getByTestId('definition-canvas').focus();
+        await page.keyboard.press('Control+z');
+        await page.waitForTimeout(700);
+        check('calm 6 one undo takes back a deleted step', (await stepCard('Done').count()) === 1, { stepsNamedDone: await stepCard('Done').count() });
+        await settle();
+      });
+
       check('no page errors', errors.length === 0, errors);
     } finally {
       await browser.close();
