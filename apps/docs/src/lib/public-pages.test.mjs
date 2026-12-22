@@ -76,7 +76,7 @@ test('the list of pages that need a docs review follows the reader tabs: a missi
   assert.deepEqual(check.pageListProblems(fine, pages, media), []);
   assert.match(check.pageListProblems(fine, [...pages, 'docs/security/model-calls.md'], media).join(' '), /model-calls/);
   assert.match(check.pageListProblems(fine, pages.slice(1), media).join(' '), /upgrade/);
-  assert.match(check.pageListProblems(fine, pages, [...media, 'docs/media/new.mp4']).join(' '), /new\.mp4/);
+  assert.match(check.pageListProblems(fine, pages, [...media, 'docs/media/new.mp4']).join(' '), /new\\\.mp4/);
   assert.match(check.reviewListLines(pages).join('\n'), /^newpage \^docs\/deploy\/\[\^\/\]\+\\\.md\$$/m);
 });
 
