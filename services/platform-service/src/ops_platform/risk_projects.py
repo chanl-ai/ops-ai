@@ -39,6 +39,7 @@ from ops_service_kit.names import Name120
 
 from .as_person import NewBase, Person, PersonCalls
 from .risk import Level, ProjectKind, ProjectStatus
+from .risk_intake import StartLevel
 from .risk_lines import BusinessLines, team_lines
 from .store.members import Actor
 from .store.policies import PolicyStore
@@ -75,7 +76,7 @@ class RiskProjectIn(In):
     uses_ai: bool
     # None: not rated until the project is assessed. Critical only comes from an assessment or from a team admin's
     # level set with a reason (PUT .../risk-level), so a create cannot start there.
-    residual: Literal["high", "medium", "low"] | None = None
+    residual: StartLevel | None = None
     # The AI inventory's fields for the system the project stands for: who makes it (GET /v1/risk/provider-options
     # offers the team's; any other is added by naming it), which of their models or products, and the version in use.
     provider: str | None = Field(default=None, min_length=1, max_length=80)
@@ -160,6 +161,8 @@ class InventoryEntry(Out):
     model: str | None
     version: str | None
     risk_level: Level | None
+    status: ProjectStatus
+    uses_ai: bool
     subject: RiskSubjectRef | None
     created_at: str
 

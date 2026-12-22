@@ -10,7 +10,8 @@ app, its store and its database are real. A project's own edit (stale copy, owne
 
 Pinned here, because the plan does not fix them: request and reply field names (`id` is the client's record id,
 `revision`, `likelihood`, `impact`, `residualLikelihood`, `residualImpact`, `dueOn`, `origin`), the error codes
-`stale_revision`, `already_created`, `no_assessment`, `sign_off_waiting`, and the permission cell `risk.manage`. Not covered here: the review decision route and the workflow (T3, T8, T9's decision legs, T14, T15)."""
+`stale_revision`, `already_created`, `no_assessment`, `sign_off_waiting`, and the permission cell `risk.manage`.
+Not covered here: the review decision route and the workflow (T3, T8, T9's decision legs, T14, T15)."""
 
 from __future__ import annotations
 
@@ -368,9 +369,7 @@ async def test_another_team_or_another_project_reaches_none_of_a_projects_risks_
 
 
 # T5
-async def test_a_risk_changed_from_a_stale_copy_is_refused_with_the_reload_words(
-    rig: Rig, signin: SignInRig
-) -> None:
+async def test_a_risk_changed_from_a_stale_copy_is_refused_with_the_reload_words(rig: Rig, signin: SignInRig) -> None:
     project = await _project(signin, "Claims triage")
     risk = await _add(signin, project["id"])
     path = f"{PROJECTS}/{project['id']}/risks/{risk['id']}"

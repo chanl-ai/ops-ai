@@ -8,9 +8,11 @@ import { Badge } from '@/components/ui/badge';
 import { PageLayout } from '@/components/page-layout';
 import { PageSkeleton } from '@/components/shared/page-skeleton';
 import { NoAccess } from '@/components/shared/query-states';
+import { ResidualBadge } from '@/components/status-badges';
 import { useFlagState } from '@/hooks/flag-queries';
 import { useSeesRiskBase } from '@/hooks/knowledge-queries';
 import { useCan, useNavAllows } from '@/hooks/me-queries';
+import { type RiskLevel, useRiskAssessmentForm } from '@/hooks/risk-queries';
 import { navMatch } from '@/lib/nav';
 import { riskAreaView } from '@/lib/risk-gate';
 
@@ -65,6 +67,19 @@ export function SampleSourceBadge({ source }: { source: 'sample' | 'stored' }) {
 }
 
 /** A count out of a total, as "3 of 5". */
+/** A project's risk level, or the assessment form's words for a project with no level. */
+export function ProjectLevelBadge({ level }: { level: RiskLevel | null | undefined }) {
+  const form = useRiskAssessmentForm();
+  return <ResidualBadge level={level ?? null} unrated={form.data?.unrated.label ?? '—'} />;
+}
+
+/** The words for a project's level on a stat card: the level, or the assessment form's words when it has none. */
+export function useLevelWords() {
+  const form = useRiskAssessmentForm();
+  return (level: RiskLevel | null | undefined) =>
+    (level && form.data?.levels.find((l) => l.value === level)?.label) || (level ? level : (form.data?.unrated.label ?? '—'));
+}
+
 export const outOf = (n: number, total: number) => `${n} of ${total}`;
 
 /** A change against last quarter, signed, for a StatCard footer. */

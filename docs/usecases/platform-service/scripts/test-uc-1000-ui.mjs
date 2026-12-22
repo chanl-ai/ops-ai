@@ -755,6 +755,69 @@ await run(
         check('20 the AI inventory adds an outside system, lists it Not assessed with its provider and version, and opens it', ok, seen);
       }, page);
 
+      // The one list of questions and levels, as the server hands it out: the screens below must show these words and no
+      // copy of their own.
+      const readForm = async () => {
+        const priya = uiTarget('admin', { email: ADMIN, password: PASSWORD });
+        const res = await fetch(`${priya.platform}/v1/risk/assessment-form`, { headers: await priya.headers() });
+        if (res.status !== 200) throw new Error(`GET /v1/risk/assessment-form answered ${res.status}: ${(await res.text()).slice(0, 200)}`);
+        return (await res.json()).data;
+      };
+
+      await step('20b the Assessment tab, the project page and the Portfolio use the server’s questions and say Not assessed for a project with no level', async () => {
+        await page.unrouteAll({ behavior: 'ignoreErrors' });
+        const form = await readForm();
+        const seen = { unrated: form.unrated, differ: [], serverSays: form.unrated.label === 'Not assessed' };
+        // The card project was saved with no level and nothing here assesses it, so its tab asks the questions.
+        await page.goto(`${consoleUrl}/risk/hub/${CARD_PROJECT.id}?tab=assessment`, { waitUntil: 'domcontentloaded' });
+        await page.getByTestId('risk-assessment-questions').waitFor({ timeout: 60_000 });
+        for (const q of form.questions) {
+          const legend = (await page.getByTestId(`risk-question-${q.key}`).locator('legend').innerText().catch(() => '')).trim();
+          const options = [];
+          for (const o of q.options) options.push((await page.locator(`label[for="risk-${q.key}-${o.value}"]`).innerText().catch(() => '')).trim());
+          if (legend !== q.label || options.join('|') !== q.options.map((o) => o.label).join('|')) seen.differ.push({ key: q.key, legend, options });
+        }
+        await page.screenshot({ path: join(SHOTS, 'assessment-questions-1440.png'), fullPage: true });
+        // The project page and the Portfolio row read the same words, and neither keeps the older ones, and the server sends the same label.
+        await page.goto(`${consoleUrl}/risk/hub/${CARD_PROJECT.id}?tab=overview`, { waitUntil: 'domcontentloaded' });
+        await page.locator('main h1').first().waitFor({ timeout: 60_000 });
+        await page.waitForLoadState('networkidle').catch(() => {});
+        const overview = await page.locator('main').innerText();
+        seen.overview = { says: overview.includes('Not assessed'), old: overview.includes('Not rated') };
+        await page.goto(`${consoleUrl}/risk`, { waitUntil: 'domcontentloaded' });
+        const row = page.locator('tr', { has: page.getByTestId(`risk-project-link-${CARD_PROJECT.id}`) });
+        const rowText = await row.innerText({ timeout: 60_000 }).catch(() => '');
+        seen.row = { says: rowText.includes('Not assessed'), old: rowText.includes('Not rated') };
+        await page.screenshot({ path: join(SHOTS, 'not-rated-1440.png') });
+        const ok = seen.differ.length === 0 && seen.serverSays && seen.overview.says && !seen.overview.old && seen.row.says && !seen.row.old;
+        check('20b the Assessment tab, the project page and the Portfolio use the server’s questions and say Not assessed for a project with no level', ok, seen);
+      }, page);
+
+      await step('20c the Portfolio filters its projects on the server and offers the server’s levels', async () => {
+        await page.unrouteAll({ behavior: 'ignoreErrors' });
+        const form = await readForm();
+        const seen = {};
+        await page.goto(`${consoleUrl}/risk`, { waitUntil: 'domcontentloaded' });
+        await page.getByTestId('risk-projects').waitFor({ timeout: 60_000 });
+        await page.getByRole('button', { name: /Risk level/ }).first().click();
+        const offered = (await page.getByRole('option').allInnerTexts()).map((t) => t.split('\n')[0].trim()).sort();
+        const wanted = [...form.levels.map((l) => l.label), form.unrated.label].sort();
+        seen.choices = { offered, wanted };
+        // Picking Not rated sends the filter to the inventory route, which the list pages and filters on the server.
+        const asked = page
+          .waitForRequest((r) => /\/v1\/risk\/inventory\?/.test(r.url()) && new URL(r.url()).searchParams.getAll('riskLevel').includes(form.unrated.value), { timeout: 30_000 })
+          .then(() => true, () => false);
+        await page.getByRole('option', { name: new RegExp(form.unrated.label) }).click();
+        seen.asked = await asked;
+        await page.waitForLoadState('networkidle').catch(() => {});
+        const rows = await page.locator('[data-testid="risk-projects"] tbody tr').allInnerTexts();
+        seen.rows = rows.length;
+        seen.others = rows.filter((t) => !t.includes(form.unrated.label)).length;
+        await page.screenshot({ path: join(SHOTS, 'portfolio-filtered-1440.png') });
+        const ok = offered.join('|') === wanted.join('|') && seen.asked && seen.rows > 0 && seen.others === 0;
+        check('20c the Portfolio filters its projects on the server and offers the server’s levels', ok, seen);
+      }, page);
+
       check('21 no page error', errors.length === 0, errors.slice(0, 3));
     } finally {
       await browser.close();

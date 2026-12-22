@@ -600,6 +600,15 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "risk_assessment_form": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/risk/assessment-form",
+        "pathParams": [],
+        "query": [],
+        "stream": False,
+    },
     "risk_business_lines": {
         "body": None,
         "headers": [],
@@ -1588,6 +1597,10 @@ class Operations:
     def risk_ask_portfolio(self, body: RiskAskIn) -> RiskAnswer:
         "Ask Portfolio"
         return self._t.call(SERVICE, OPERATIONS["risk_ask_portfolio"], {}, {}, {}, body)  # type: ignore[no-any-return]
+
+    def risk_assessment_form(self) -> AssessmentForm:
+        "Assessment Form"
+        return self._t.call(SERVICE, OPERATIONS["risk_assessment_form"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
     def risk_assessment_draft(self, assessment_id: str) -> RiskAssessmentDraft:
         "Assessment Draft"
@@ -2596,6 +2609,10 @@ class AsyncOperations:
     async def risk_ask_portfolio(self, body: RiskAskIn) -> RiskAnswer:
         "Ask Portfolio"
         return await self._t.call(SERVICE, OPERATIONS["risk_ask_portfolio"], {}, {}, {}, body)  # type: ignore[no-any-return]
+
+    async def risk_assessment_form(self) -> AssessmentForm:
+        "Assessment Form"
+        return await self._t.call(SERVICE, OPERATIONS["risk_assessment_form"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
     async def risk_assessment_draft(self, assessment_id: str) -> RiskAssessmentDraft:
         "Assessment Draft"

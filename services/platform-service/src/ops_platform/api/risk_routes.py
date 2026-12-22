@@ -16,7 +16,7 @@ transaction is open. Creating the corpus also needs `team.manage` in the acting 
 """
 
 from collections.abc import Awaitable, Callable
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, Header, Path, Query, Request
 from fastapi.responses import JSONResponse, Response
@@ -56,14 +56,17 @@ from ..risk_ask import Asking, RiskAnswer, RiskAskIn
 from ..risk_corpus import KNOWLEDGE_UNREACHABLE, RiskCorpus, RiskCorpusIn, TeamCorpus
 from ..risk_drafts import DraftAcceptIn, DraftAskIn, DraftMakeIn, DraftRewriteIn, Drafts
 from ..risk_intake import (
+    AssessmentForm,
     AssessmentIn,
     EvidenceCounts,
     Intake,
+    LevelFilter,
     PastAssessment,
     RiskAssessment,
     RiskEvidence,
     RiskLevelIn,
     RiskLevelOut,
+    assessment_form,
 )
 from ..risk_lines import BusinessLineIn, BusinessLines, BusinessLinesOut
 from ..risk_projects import (
@@ -432,14 +435,12 @@ def install_risk_routes(
         *,
         kind: Annotated[list[ProjectKind] | None, Query()] = None,
         provider: Annotated[list[str] | None, Query()] = None,
-        risk_level: Annotated[
-            list[Literal["critical", "high", "medium", "low", "not_rated"]] | None, Query(alias="riskLevel")
-        ] = None,
+        risk_level: Annotated[list[LevelFilter] | None, Query(alias="riskLevel")] = None,
         source: Annotated[list[InventorySource] | None, Query()] = None,
     ) -> Any:
         """The acting team's AI systems: each saved risk project with its provider, model, version, owner and risk
         level, on the shared list contract, by name unless sorted. Filters and facets: `kind`, `provider`, `riskLevel`
-        (`not_rated` is the Not assessed view) and `source` (`built_here` for an agent or workflow of this install,
+        (`not_rated` is the Not rated view) and `source` (`built_here` for an agent or workflow of this install,
         else `added`), each given once per value with any value matching. The filters are declared here so a bad value
         is refused; ListQuery reads the same keys."""
         del kind, provider, risk_level, source
@@ -636,18 +637,21 @@ def install_risk_routes(
         "/v1/risk/projects/{project_id}/evidence",
         name="project_evidence",
         tags=["risk"],
-        response_model=RiskEvidence,
-        responses={**ERRORS, 200: {"description": "The evidence file, as an attachment"}},
+        response_model=Envelope[RiskEvidence],
+        responses={
+            **ERRORS,
+            200: {"model": Envelope[RiskEvidence], "description": "The evidence file, as an attachment"},
+        },
         dependencies=[key, Depends(area_flag)],
     )
     async def project_evidence(  # pyright: ignore[reportUnusedFunction]
         request: Request,
-        response: Response,
         actor: Annotated[Actor, Depends(acting)],
         source: Source,
         project_id: RecordId,
-    ) -> RiskEvidence:
-        """One project's evidence as a JSON file to keep: the project as its hub shows it, its documents as Knowledge
+    ) -> JSONResponse:
+        """One project's evidence as a JSON file to keep, wrapped as every other answer is: the project as its hub
+        shows it, its documents as Knowledge
         lists them to the caller, its newest assessment and the team's audit entries about it. Needs the risk area
         and audit view, the same as the Audit page (403 `admin_required`). 409 `sample_source` on an install that
         shows sample data; 404 for a project the team does not hold; 422 `export_too_large` past
@@ -689,8 +693,9 @@ def install_risk_routes(
         }  # fmt: skip
         async with isolation.request_transaction():
             await audit.record_about(actor, "risk_project.evidence_exported", "risk_project", project_id, detail)
-        response.headers["Content-Disposition"] = f'attachment; filename="{project_id}-evidence-{at[:10]}.json"'
-        return made
+        file = ok(made.model_dump(by_alias=True, mode="json"))
+        file.headers["Content-Disposition"] = f'attachment; filename="{project_id}-evidence-{at[:10]}.json"'
+        return file
 
     @app.get(
         "/v1/risk/assessments/{assessment_id}/draft",
@@ -815,19 +820,38 @@ def install_risk_routes(
         tags=["risk"],
         status_code=201,
         response_model=Envelope[RiskAssessment],
-        responses=ERRORS,
+        responses={
+            **ERRORS,
+            200: {"model": Envelope[RiskAssessment], "description": "The same intake again: the saved assessment."},
+        },
         dependencies=[key, Depends(area_on)],
     )
     async def submit_assessment(  # pyright: ignore[reportUnusedFunction]
         _: Tx, actor: Annotated[Actor, Depends(acting)], project_id: RecordId, body: AssessmentIn
     ) -> JSONResponse:
-        """Saves the five answers of a project's assessment intake and sets the project's risk level from their points
-        (low 0-3, medium 4-6, high 7-10, critical 11 and over), so the Portfolio and the AI inventory read it. Personal
-        data answered yes adds a privacy review, a vendor model answered yes a vendor review, each waiting. 400
-        `validation_failed` naming a missing or unknown answer; 404 for a project the team does not hold; 409
-        `sample_source` on an install that shows sample data."""
-        made = await intake.submit(actor, project_id, body)
-        return ok(made.model_dump(by_alias=True, mode="json"), 201)
+        """Saves the five answers of a project's assessment intake and sets the project's risk level from their points,
+        on the bands the assessment form lists, so the Portfolio and the AI inventory read it. Personal data answered
+        yes adds a privacy review, a vendor model answered yes a vendor review, each waiting. A client that sends its
+        own `id` may retry: the same answers again answer 200 with the saved assessment, other answers 409
+        `already_created`. 400 `validation_failed` naming a missing or unknown answer; 404 for a project the team
+        does not hold; 409 `sample_source` on an install that shows sample data."""
+        status, made = await intake.submit(actor, project_id, body)
+        return ok(made.model_dump(by_alias=True, mode="json"), status)
+
+    @app.get(
+        "/v1/risk/assessment-form",
+        name="assessment_form",
+        tags=["risk"],
+        response_model=Envelope[AssessmentForm],
+        responses=ERRORS,
+        dependencies=[key, Depends(area_on_no_tx)],
+    )
+    async def get_assessment_form() -> Any:  # pyright: ignore[reportUnusedFunction]
+        """The assessment's questions in the order they are asked, each answer with its words and points; the risk
+        levels highest first with the lowest points of each band and whether a new project may start at it; and the
+        words for a project with no level. Every screen and the command line read this list, so none offers an answer
+        the intake refuses."""
+        return ok(assessment_form().model_dump(by_alias=True, mode="json"))
 
     @app.get(
         "/v1/risk/projects/{project_id}/assessments",

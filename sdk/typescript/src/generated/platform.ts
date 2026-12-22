@@ -946,6 +946,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/risk/assessment-form": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Assessment Form
+         * @description The assessment's questions in the order they are asked, each answer with its words and points; the risk
+         *     levels highest first with the lowest points of each band and whether a new project may start at it; and the
+         *     words for a project with no level. Every screen and the command line read this list, so none offers an answer
+         *     the intake refuses.
+         */
+        get: operations["risk_assessment_form"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/risk/assessments/{assessment_id}/draft": {
         parameters: {
             query?: never;
@@ -1135,7 +1158,7 @@ export interface paths {
          * Inventory
          * @description The acting team's AI systems: each saved risk project with its provider, model, version, owner and risk
          *     level, on the shared list contract, by name unless sorted. Filters and facets: `kind`, `provider`, `riskLevel`
-         *     (`not_rated` is the Not assessed view) and `source` (`built_here` for an agent or workflow of this install,
+         *     (`not_rated` is the Not rated view) and `source` (`built_here` for an agent or workflow of this install,
          *     else `added`), each given once per value with any value matching. The filters are declared here so a bad value
          *     is refused; ListQuery reads the same keys.
          */
@@ -1368,11 +1391,12 @@ export interface paths {
         put?: never;
         /**
          * Submit Assessment
-         * @description Saves the five answers of a project's assessment intake and sets the project's risk level from their points
-         *     (low 0-3, medium 4-6, high 7-10, critical 11 and over), so the Portfolio and the AI inventory read it. Personal
-         *     data answered yes adds a privacy review, a vendor model answered yes a vendor review, each waiting. 400
-         *     `validation_failed` naming a missing or unknown answer; 404 for a project the team does not hold; 409
-         *     `sample_source` on an install that shows sample data.
+         * @description Saves the five answers of a project's assessment intake and sets the project's risk level from their points,
+         *     on the bands the assessment form lists, so the Portfolio and the AI inventory read it. Personal data answered
+         *     yes adds a privacy review, a vendor model answered yes a vendor review, each waiting. A client that sends its
+         *     own `id` may retry: the same answers again answer 200 with the saved assessment, other answers 409
+         *     `already_created`. 400 `validation_failed` naming a missing or unknown answer; 404 for a project the team
+         *     does not hold; 409 `sample_source` on an install that shows sample data.
          */
         post: operations["risk_submit_assessment"];
         delete?: never;
@@ -1411,7 +1435,8 @@ export interface paths {
         };
         /**
          * Project Evidence
-         * @description One project's evidence as a JSON file to keep: the project as its hub shows it, its documents as Knowledge
+         * @description One project's evidence as a JSON file to keep, wrapped as every other answer is: the project as its hub
+         *     shows it, its documents as Knowledge
          *     lists them to the caller, its newest assessment and the team's audit entries about it. Needs the risk area
          *     and audit view, the same as the Audit page (403 `admin_required`). 409 `sample_source` on an install that
          *     shows sample data; 404 for a project the team does not hold; 422 `export_too_large` past
@@ -2696,9 +2721,22 @@ export interface components {
              */
             vendorModel: "no" | "yes";
         };
+        /**
+         * AssessmentForm
+         * @description The questions in the order they are asked, the levels highest first, and the words for a project with none.
+         */
+        AssessmentForm: {
+            /** Levels */
+            levels: components["schemas"]["FormLevel"][];
+            /** Questions */
+            questions: components["schemas"]["FormQuestion"][];
+            unrated: components["schemas"]["FormUnrated"];
+        };
         /** AssessmentIn */
         AssessmentIn: {
             answers: components["schemas"]["AssessmentAnswers"];
+            /** Id */
+            id?: string | null;
         };
         /** AssessmentReview */
         AssessmentReview: {
@@ -3212,6 +3250,15 @@ export interface components {
              */
             success: true;
         };
+        /** Envelope[AssessmentForm] */
+        Envelope_AssessmentForm_: {
+            data: components["schemas"]["AssessmentForm"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
         /** Envelope[AuditEventOut] */
         Envelope_AuditEventOut_: {
             data: components["schemas"]["AuditEventOut"];
@@ -3557,6 +3604,15 @@ export interface components {
         /** Envelope[RiskEntry] */
         Envelope_RiskEntry_: {
             data: components["schemas"]["RiskEntry"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
+        /** Envelope[RiskEvidence] */
+        Envelope_RiskEvidence_: {
+            data: components["schemas"]["RiskEvidence"];
             /**
              * Success
              * @constant
@@ -3944,6 +4000,48 @@ export interface components {
             /** Email */
             email: string;
         };
+        /** FormLevel */
+        FormLevel: {
+            /** Label */
+            label: string;
+            /** Minpoints */
+            minPoints: number;
+            /** Oncreate */
+            onCreate: boolean;
+            /**
+             * Value
+             * @enum {string}
+             */
+            value: "critical" | "high" | "medium" | "low";
+        };
+        /** FormOption */
+        FormOption: {
+            /** Label */
+            label: string;
+            /** Points */
+            points: number;
+            /** Value */
+            value: string;
+        };
+        /** FormQuestion */
+        FormQuestion: {
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /** Options */
+            options: components["schemas"]["FormOption"][];
+        };
+        /** FormUnrated */
+        FormUnrated: {
+            /** Label */
+            label: string;
+            /**
+             * Value
+             * @constant
+             */
+            value: "not_rated";
+        };
         /** GrantOut */
         GrantOut: {
             /** Clientid */
@@ -4096,7 +4194,14 @@ export interface components {
              * @enum {string}
              */
             source: "built_here" | "added";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "scoping" | "drafting" | "in_review" | "evidence_gaps" | "mitigation_overdue" | "approved" | "changes_needed";
             subject: components["schemas"]["RiskSubjectRef"] | null;
+            /** Usesai */
+            usesAi: boolean;
             /** Version */
             version: string | null;
         };
@@ -11036,6 +11141,107 @@ export interface operations {
             };
         };
     };
+    risk_assessment_form: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_AssessmentForm_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     risk_assessment_draft: {
         parameters: {
             query?: never;
@@ -13414,6 +13620,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description The same intake again: the saved assessment. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_RiskAssessment_"];
+                };
+            };
             /** @description Successful Response */
             201: {
                 headers: {
@@ -13627,7 +13842,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RiskEvidence"];
+                    "application/json": components["schemas"]["Envelope_RiskEvidence_"];
                 };
             };
             /** @description Invalid request */

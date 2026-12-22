@@ -22,7 +22,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@/components/ui/switch';
 import { useCan, useHolders, useWorkspaceIdentity } from '@/hooks/me-queries';
 import { fixedOptions, riskOwnerOptions, riskSubjectOptions } from '@/hooks/options-queries';
-import { useCreateRiskProject, useRiskBusinessLines } from '@/hooks/risk-queries';
+import { useCreateRiskProject, useRiskAssessmentForm, useRiskBusinessLines } from '@/hooks/risk-queries';
 import { type CreateRefusal, idSpent, KIND_CHOICES, needsSubject, newProjectBody, placeRefusal, projectFields } from '@/lib/risk-new-project';
 
 const schema = z.object({ ...projectFields, residual: z.enum(['unrated', 'high', 'medium', 'low']) }).superRefine(needsSubject);
@@ -40,6 +40,7 @@ const newProjectId = () => `rp_${Array.from(crypto.getRandomValues(new Uint8Arra
 export function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const router = useRouter();
   const create = useCreateRiskProject();
+  const assessmentForm = useRiskAssessmentForm();
   const { lines, known } = useRiskBusinessLines();
   const canSettings = useCan('team', 'manage') === true;
   const lineHolders = useHolders('team', 'manage', known && lines.length === 0 && !canSettings);
@@ -240,10 +241,15 @@ export function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpen
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="unrated">Not rated</SelectItem>
-                      <SelectItem value="high">High</SelectItem>
-                      <SelectItem value="medium">Medium</SelectItem>
-                      <SelectItem value="low">Low</SelectItem>
+                      <SelectItem value="unrated">{assessmentForm.data?.unrated.label ?? '—'}</SelectItem>
+                      {/* A new project starts at one of the levels the form allows on create; critical comes only from an assessment. */}
+                      {assessmentForm.data?.levels
+                        .filter((l) => l.onCreate)
+                        .map((l) => (
+                          <SelectItem key={l.value} value={l.value}>
+                            {l.label}
+                          </SelectItem>
+                        ))}
                     </SelectContent>
                   </Select>
                 )}

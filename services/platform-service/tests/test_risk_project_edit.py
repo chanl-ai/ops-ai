@@ -303,7 +303,11 @@ async def test_an_owner_who_is_not_an_active_member_of_the_team_is_refused_and_n
         r = await _save(signin, project, ownerUserId=owner)
         assert (r.status_code, r.json()["error"]["code"]) == (400, "validation_failed"), (who, r.text)
         assert r.json()["error"]["details"]["field"] == "ownerUserId", (who, r.text)
-        assert "in this team" in r.json()["error"]["message"], (who, "the words say to pick someone in the team", r.text)
+        assert "in this team" in r.json()["error"]["message"], (
+            who,
+            "the words say to pick someone in the team",
+            r.text,
+        )
     await _unchanged(signin, project)
     assert await _updates(signin) == []
     assert _ok(await _save(signin, project, ownerUserId=mate))["ownerUserId"] == mate
@@ -326,7 +330,9 @@ async def test_a_risk_manager_without_team_manage_renames_a_project_but_cannot_n
     await _unchanged(signin, project)
     assert await _updates(signin) == []
     # The same person's other edits go through, the owner they send back as it is included.
-    renamed = _ok(await _save(signin, project, manager, name="Collections scoring v2", ownerUserId=project["ownerUserId"]))
+    renamed = _ok(
+        await _save(signin, project, manager, name="Collections scoring v2", ownerUserId=project["ownerUserId"])
+    )
     assert (renamed["name"], renamed["revision"], renamed["ownerUserId"]) == (
         "Collections scoring v2",
         1,
