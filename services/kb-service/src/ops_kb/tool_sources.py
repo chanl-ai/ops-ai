@@ -498,8 +498,9 @@ async def _put(
     of the one stored under the system's id. The snapshot an older version used is let go."""
     data = _content(item)
     item_id = str(item["id"])
-    # `[]` (the source lists nobody) stays apart from None (the source said nothing): the first hides the document from
-    # every reader, the second leaves it to all of them.
+    # `[]` (the source lists nobody) hides the document from every reader and replaces the stored list. None (the source
+    # said nothing, or its permission read failed) is "not known": a document seen for the first time is open, one
+    # already stored keeps its list.
     allowed = access_list(item)
     ex = known.get(item_id)
     tenant, team, source_id = who.tenant_id, source_team(s), str(s.id)
@@ -518,7 +519,9 @@ async def _put(
     if ex is not None and ex.digest == stored.digest and ex.status == "indexed":
         await service.store.update_item(tenant, ex.id, {"marker": marker})
         # The text is the same but the source's list of readers may not be: a person removed there loses the document.
-        await service.store.set_allowed(tenant, ex.id, ex.version, allowed)
+        # No list in the answer is "not known" (the permission read may have failed), so the stored list stays.
+        if allowed is not None:
+            await service.store.set_allowed(tenant, ex.id, ex.version, allowed)
         counts["unchanged"] += 1
         return
     extra: ItemFetched = {
@@ -551,9 +554,10 @@ async def _put(
         counts.setdefault("reading", 0)
         counts["reading"] += 1
     elif done.unchanged:
-        # Other bytes, the same text after cleaning: no new version, so the list the source just gave is written to the
-        # current one (`_index` has no list to hand when it settles a reading later).
-        await service.store.set_allowed(tenant, done.id, known[item_id].version, allowed)
+        # Other bytes, the same text after cleaning: no new version, so a list the source just gave is written to the
+        # current one.
+        if allowed is not None:
+            await service.store.set_allowed(tenant, done.id, known[item_id].version, allowed)
         counts["unchanged"] += 1
     else:
         counts["upserted"] += 1

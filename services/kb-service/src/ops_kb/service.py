@@ -2389,6 +2389,9 @@ class KnowledgeService:
             }
             if run is not None:
                 values["reading_run"] = run
+            # Only a fetch that knows the list sets it: the schedule or a rebuild carries none and keeps the one kept.
+            if origin.allowed is not None:
+                values["reading_allowed"] = origin.allowed
             await self.store.update_item(who.tenant_id, existing.id, values)
             return settled_row(existing, values)
         item = self._placeholder(who, s, name, found, origin)
@@ -2426,12 +2429,15 @@ class KnowledgeService:
 
     def _placeholder(self, who: Who, s: SourceRow, name: str, found: Stored, origin: Origin) -> ItemWrite:
         """An item with no version yet: its first indexed version is 1."""
-        return {
+        item: ItemWrite = {
             "tenant_id": who.tenant_id, "id": new_id("itm"), "source_id": s.id, "path": origin.path,
             "title": origin.title or name, "mime": found.mime, "size": found.size, "file_id": found.file_id,
             "digest": found.digest, "version": 0, "status": "reading", "chunk_count": 0, "owner": s.owner,
             "created_at": datetime.now(UTC), **origin.extra,
         }  # fmt: skip
+        if origin.allowed is not None:
+            item["reading_allowed"] = origin.allowed
+        return item
 
     async def finish_reading(self, who: Who, file_id: str, *, redescribed: tuple[str, str] | None = None) -> int:
         """Indexes, or fails with the reader's reason, the source items waiting on this file's reading, once
@@ -2508,6 +2514,7 @@ class KnowledgeService:
                 kept["gone_count"] = fetched["gone_count"]
             await self.store.update_item(who.tenant_id, existing.id, kept)
             return settled_row(existing, kept, unchanged=True)
+        allowed = await self._list_in_force(who, s, existing, allowed)
         item_id = existing.id if existing else new_id("itm")
         version = (existing.version + 1) if existing else 1
         chunks: list[PieceWrite] = []
@@ -2545,6 +2552,7 @@ class KnowledgeService:
             "indexed_with": None if error else self.key_of(s),
             "content_digest": None if error else document_digest(doc, split_settings(settings)),
             "duplicate_of": None,
+            "reading_allowed": None,
             **(extra or {}),
         }
         version_row: VersionWrite = {
@@ -2588,6 +2596,21 @@ class KnowledgeService:
                 who, s, item_id, version=version, digest=item["content_digest"], title=title, chunks=chunks
             )
         return await self._duplicates(who, s, settled_new(item))
+
+    async def _list_in_force(
+        self, who: Who, s: SourceRow, existing: ItemRow | None, given: list[str] | None
+    ) -> list[str] | None:
+        """The access list the item's next version carries. The source's answer when it gave one (`[]` included);
+        else the one kept while the item waited for its reading; else the current version's. A fetch whose permission
+        read failed, a reading settling after its sync and a rebuild carry no list: that is "not known", so the list
+        in force stays instead of opening the document."""
+        if given is not None or existing is None or s.type != "tool":
+            return given
+        if existing.reading_allowed is not None:
+            return existing.reading_allowed
+        current = [v for v in await self.store.versions(who.tenant_id, existing.id) if v.status == "current"]
+        kept = current[0].allowed if current else None
+        return None if kept is None else [str(i) for i in kept]
 
     async def _write_card(
         self,
@@ -3968,7 +3991,7 @@ class KnowledgeService:
                         "digest": v.digest,
                         "sourceName": s.name,
                         # Who the source system lets see this version; stored, not yet enforced.
-                        **cast(Allowed, {"allowed": v.allowed} if v.allowed else {}),
+                        **cast(Allowed, {"allowed": v.allowed} if v.allowed is not None else {}),
                     }
                     for v in versions
                 ],

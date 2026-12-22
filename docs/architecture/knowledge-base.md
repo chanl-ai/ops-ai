@@ -224,7 +224,9 @@ Health per source: last good sync, days failing, runs failing in a row, needs re
 degraded while any of its documents failed to index (the base's rule; the state is kept, so a source can be healthy
 and degraded at once); a status and reason per item; each run's trigger, counts and model spend. A reading that ends
 after its sync moves that sync's counts: the item keeps the run that left it reading (`kb_items.reading_run`), so a
-late failure shows Failed 1, Reading 0 on that run and on no other. The second failed run in a row writes
+late failure shows Failed 1, Reading 0 on that run and on no other. The item also keeps the access list the source gave
+for the version it waits on (`kb_items.reading_allowed`, null when the source gave none), so the version written when
+the reading settles carries it and the page is never open to every reader in between. The second failed run in a row writes
 `knowledge.source.failing`, which reaches agents-service's events so a workflow can notify the source's owner.
 
 ## Source plugin contract

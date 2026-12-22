@@ -274,6 +274,9 @@ kb_items = sa.Table(
     # The run that counted the item as reading: a reading that ends after that run moves the count on it and on no
     # other. Null for a read never left waiting, and for one left waiting before this column existed.
     sa.Column("reading_run", sa.String(64)),
+    # The access list the source gave for the version this item waits for (`[]` is nobody; null when it gave none),
+    # written to that version when its reading settles and cleared then. Search never reads it.
+    sa.Column("reading_allowed", sa.JSON),
     sa.ForeignKeyConstraint(
         ["tenant_id", "source_id"],
         ["kb_sources.tenant_id", "kb_sources.id"],
@@ -849,6 +852,7 @@ class ItemRow(Out):
     tag: str | None
     lines: list[JsonValue] | None
     reading_run: str | None = None
+    reading_allowed: list[str] | None = None
     gone_count: int
 
 
@@ -1080,6 +1084,7 @@ class ItemWrite(ItemFetched):
     content_digest: NotRequired[str | None]
     duplicate_of: NotRequired[str | None]
     reading_run: NotRequired[str | None]
+    reading_allowed: NotRequired[list[str] | None]
 
 
 class ItemChanges(ItemFetched, total=False):
@@ -1108,6 +1113,7 @@ class ItemChanges(ItemFetched, total=False):
     content_digest: str | None
     duplicate_of: str | None
     reading_run: str | None
+    reading_allowed: list[str] | None
 
 
 class VersionWrite(TypedDict):

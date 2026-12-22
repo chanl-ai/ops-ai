@@ -1,6 +1,6 @@
 -- Ops AI schema for SQL Server, compiled from the store models by deploy/database/mssql.py; do not edit.
 -- For review; apply bundle.sql, not these.
--- kb-service, stamped at 20261220_0400_item_reading_run
+-- kb-service, stamped at 20261221_0900_item_read_list
 -- not on SQL Server yet: table kb_unit_vectors (PostgreSQL only)
 -- not on SQL Server yet: kb_units.tsv (TSVECTOR)
 CREATE TABLE kb_bases (
@@ -187,6 +187,7 @@ CREATE TABLE kb_items (
 	lines NVARCHAR(max) NULL, 
 	gone_count INTEGER NOT NULL DEFAULT '0', 
 	reading_run VARCHAR(64) NULL, 
+	reading_allowed NVARCHAR(max) NULL, 
 	CONSTRAINT kb_items_pkey PRIMARY KEY (tenant_id, id), 
 	CONSTRAINT fk_kb_item_source FOREIGN KEY(tenant_id, source_id) REFERENCES kb_sources (tenant_id, id) ON DELETE CASCADE, 
 	CONSTRAINT uq_kb_items_path UNIQUE (tenant_id, source_id, path)
@@ -377,5 +378,5 @@ CREATE TABLE alembic_version_kb (
     CONSTRAINT alembic_version_kb_pkc PRIMARY KEY (version_num)
 );
 GO
-INSERT INTO alembic_version_kb (version_num) VALUES ('20261220_0400_item_reading_run');
+INSERT INTO alembic_version_kb (version_num) VALUES ('20261221_0900_item_read_list');
 GO
