@@ -336,11 +336,11 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # The workspace's Python: the examples check reads YAML through it (make/docs.mk).
+      # The workspace's Python (the examples check reads YAML through it, make/docs.mk) and its node packages, which the
+      # docs app's checks (check:links) read pages through (remark).
       - uses: ./.github/actions/setup
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          node: "true"
       - run: make -s docs-verify
 
   repo:
