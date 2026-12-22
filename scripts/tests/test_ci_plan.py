@@ -27,6 +27,12 @@ ROOT = Path(__file__).resolve().parents[2]
 CLEAN_MAKE_ENV = {k: v for k, v in os.environ.items() if k not in ("MAKEFLAGS", "MFLAGS", "MAKELEVEL")}
 
 
+class PlanOutput(dict[str, str]):
+    """The key=value lines ci-plan.sh prints, and in `stderr` its notices and warnings (the plan job's log)."""
+
+    stderr: str = ""
+
+
 def plan(
     tmp_path: Path,
     *changed: str,
@@ -35,7 +41,7 @@ def plan(
     event: str = "",
     trivial: str = "",
     extra_env: dict[str, str] | None = None,
-) -> dict[str, str]:
+) -> PlanOutput:
     listed = tmp_path / "changed.txt"
     listed.write_text("\n".join(changed) + "\n", encoding="utf-8")
     out = subprocess.run(
@@ -53,7 +59,9 @@ def plan(
         text=True,
         check=True,
     )
-    return {**dict(line.split("=", 1) for line in out.stdout.splitlines() if "=" in line), "stderr": out.stderr}
+    printed = PlanOutput(line.split("=", 1) for line in out.stdout.splitlines() if "=" in line)
+    printed.stderr = out.stderr
+    return printed
 
 
 def verify_pool() -> set[str]:
@@ -911,8 +919,8 @@ def test_develops_plan_after_a_merge_reuses_the_queues_entry_and_a_pull_request_
     assert json.loads(warm["service_jobs"]) == [], warm["service_jobs"]
     assert json.loads(warm["reused"]) == dict.fromkeys(json.loads(cold["cache_keys"]), QUEUE_RUN_URL), warm
     # The log of a plan that skipped a job says which run holds its result and where it came from.
-    assert "kb-service verify reused" in warm["stderr"] and "queue" in warm["stderr"], warm["stderr"]
-    assert "7001" in warm["stderr"] and QUEUE_RUN_URL in warm["stderr"], warm["stderr"]
+    assert "kb-service verify reused" in warm.stderr and "queue" in warm.stderr, warm.stderr
+    assert "7001" in warm.stderr and QUEUE_RUN_URL in warm.stderr, warm.stderr
     # A pull request reads develop's entries only, so an entry the queue made is not one it may reuse.
     pr = plan(tmp_path, change, event="pull_request", extra_env=env)
     assert pr["reused"] == "{}" and "kb-service" in pr["service_jobs"], pr
@@ -938,4 +946,4 @@ def test_a_cache_list_that_fails_leaves_every_job_running_and_the_warning_names_
     assert failing["service_jobs"] == without["service_jobs"] != "[]", "a job was dropped because the list failed"
     assert not json.loads(failing["reused"]), failing["reused"]
     assert json.loads(failing["cache_keys"]) == json.loads(without["cache_keys"]), "the jobs still store their result"
-    assert "::warning" in failing["stderr"] and "API rate limit exceeded" in failing["stderr"], failing["stderr"]
+    assert "::warning" in failing.stderr and "API rate limit exceeded" in failing.stderr, failing.stderr
