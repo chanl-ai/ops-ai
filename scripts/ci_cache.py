@@ -20,12 +20,15 @@ Ways the cache could replay a wrong pass, each refused here:
     cannot be written twice, keep the green one for the same inputs from being stored;
   - a result stored from a laptop or a pull request run, whose settings and merge state are not the ones that gate a
     merge: `record` writes only in CI, on a push to develop or in the merge queue;
-  - a result read from anywhere but develop: only a pull request reads, and only entries made on refs/heads/develop. A
-    push to develop, the merge queue and a release branch always run what they are asked and write what passed.
+  - a result read from where it was not made by a gate: a pull request reads only entries made on refs/heads/develop;
+    a push to develop and the merge queue read those and the queue's (refs/heads/gh-readonly-queue/develop/...), since
+    the queue ran the same tree; a push to a release branch and a [ci full] pull request read nothing. A pull request
+    never stores one.
 
 The store is a folder with one JSON file per key. In CI that folder is what actions/cache/save stores under the same
-key, and a pull request finds a result by asking the Actions cache list for that key on develop (ActionsCacheStore), so
-a hit is the entry existing. A store of our own can replace both behind `Store` (get, put) later.
+key. A run finds a result by asking the Actions cache list for that key (ActionsCacheStore), which shows entries of
+every ref, so a hit is the entry existing and no restore, with its ref rules, is needed. A store of our own can replace
+both behind `Store` (get, put) later.
 """
 
 from __future__ import annotations
@@ -51,6 +54,7 @@ SKIP_DIRS = {"__pycache__", ".venv", "node_modules", ".pytest_cache", ".ruff_cac
 RECIPE = (".github/workflows/ci.yml", ".github/actions/setup", "Makefile", "make", ".importlinter", "scripts")
 SETTINGS_FILE = ROOT / "config" / "ci-cache-settings.json"
 DEVELOP = "refs/heads/develop"
+QUEUE_REF = "refs/heads/gh-readonly-queue/develop/"
 # Settings of the machine, not of the job: every runner and laptop has them and no job's result depends on their value.
 NOT_SETTINGS = {"HOME", "PATH", "USER", "TMPDIR", "TEMP", "TMP", "LANG", "LC_ALL", "PWD", "SHELL", "TERM"}
 # A read of a setting by a literal name: os.environ["X"], os.environ.get("X"), environ["X"], os.getenv("X").
@@ -117,21 +121,30 @@ def _gh(args: list[str]) -> str:
 
 
 class ActionsCacheStore:
-    """The read side of the Actions cache: a result exists when an entry with the key was made on develop. Only a green
-    result is ever saved, so the entry existing is the whole record. It cannot write: actions/cache/save does."""
+    """The read side of the Actions cache: a result exists when an entry with the key was made on develop, or, with
+    `queue_entries`, in the merge queue. Only a green result is ever saved, so the entry existing is the whole record.
+    It asks the cache list, which shows every ref's entries; a restore would see only its own ref's and the default
+    branch's, and a queue ref's entries are neither develop's nor main's. It cannot write: actions/cache/save does."""
 
-    def __init__(self, repo: str, run: Callable[[list[str]], str] = _gh) -> None:
+    def __init__(self, repo: str, run: Callable[[list[str]], str] = _gh, queue_entries: bool = False) -> None:
         self.repo = repo
         self.run = run
+        self.queue_entries = queue_entries
+
+    def _trusted(self, ref: object) -> bool:
+        return ref == DEVELOP or (self.queue_entries and isinstance(ref, str) and ref.startswith(QUEUE_REF))
 
     def get(self, key: str) -> dict[str, str] | None:
-        asked = ["-f", f"key={key}", "-f", f"ref={DEVELOP}", "-f", "per_page=20"]
+        # The list filters by one exact ref, and a queue ref carries the pull request number and a sha.
+        asked = ["-f", f"key={key}", "-f", "per_page=100"]
+        if not self.queue_entries:
+            asked += ["-f", f"ref={DEVELOP}"]
         out = self.run(["api", "-X", "GET", f"repos/{self.repo}/actions/caches", *asked])
         try:
             entries = json.loads(out)["actions_caches"]
         except (ValueError, KeyError, TypeError) as error:
             raise StoreUnavailable(f"the cache list was not the expected JSON: {error}") from error
-        found = any(isinstance(e, dict) and e.get("key") == key and e.get("ref") == DEVELOP for e in entries)
+        found = any(isinstance(e, dict) and e.get("key") == key and self._trusted(e.get("ref")) for e in entries)
         return {"conclusion": "success"} if found else None
 
     def put(self, key: str, record: dict[str, str]) -> None:
@@ -226,10 +239,19 @@ def may_store(env: Mapping[str, str]) -> bool:
 
 
 def may_read(env: Mapping[str, str]) -> bool:
-    """Only a pull request reads, and not one titled [ci full] or labelled ci:full (CI_FULL=true): that is how a person
-    forces every suite for a change outside every input set. The queue and a push always run: the log of a passing test
-    at the merge commit is what the pm hub proves a criterion from, and a result that replayed would leave none."""
-    return env.get("GITHUB_EVENT_NAME") == "pull_request" and env.get("CI_FULL") != "true"
+    """A pull request, the merge queue and a push to develop read; a push to a release branch never does, and nothing
+    reads under CI_FULL=true (a pull request titled [ci full] or labelled ci:full), which is how a person forces every
+    suite for a change outside every input set."""
+    if env.get("CI_FULL") == "true":
+        return False
+    event = env.get("GITHUB_EVENT_NAME")
+    return event in ("pull_request", "merge_group") or (event == "push" and env.get("GITHUB_REF") == DEVELOP)
+
+
+def reads_queue_entries(env: Mapping[str, str]) -> bool:
+    """Develop and the queue trust what the queue passed on the same inputs; a pull request reads develop's entries
+    only."""
+    return env.get("GITHUB_EVENT_NAME") != "pull_request"
 
 
 def record(store: Store, key: str, conclusion: str, env: Mapping[str, str] = os.environ) -> None:
@@ -298,7 +320,7 @@ def _store_from_env(env: Mapping[str, str]) -> Store | None:
     if env.get("CI_CACHE_DIR"):
         return DirStore(env["CI_CACHE_DIR"])
     if env.get("CI_CACHE_LOOKUP") == "gh" and env.get("GITHUB_REPOSITORY"):
-        return ActionsCacheStore(env["GITHUB_REPOSITORY"])
+        return ActionsCacheStore(env["GITHUB_REPOSITORY"], queue_entries=reads_queue_entries(env))
     return None
 
 

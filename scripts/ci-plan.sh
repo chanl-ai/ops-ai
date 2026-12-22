@@ -147,8 +147,9 @@ if [ "$mssql" = true ]; then echo "mssql_jobs=$(python3 scripts/mssql_store_test
 # checkpointer's tables, which agents-service's chain migrates). Add a path here when HOSTED gains a package.
 echo "store=$(flag '^services/[^/]+/(.+/)?store/|(^|/)migrations/|^packages/ops_store/|^deploy/database/|^deploy/images/chains$|^packages/ops_engine/src/ops_engine/store/|^packages/ops_checkpointer/src/ops_checkpointer/tables\.py$')"
 # The result cache (scripts/ci_cache.py) prints service_jobs, cache_keys (the key each job stores its result under when it
-# passes in the queue or on develop) and reused. A pull request drops a service job whose input hash has a green result on
-# develop (CI_CACHE_LOOKUP=gh in ci.yml, CI_CACHE_DIR in the tests); a push and a queue group read nothing, so they run every
-# job planned. A job reading a setting it does not declare in config/ci-cache-settings.json runs with no key.
+# passes in the queue or on develop) and reused. A pull request, a queue group and a push to develop drop a service job whose
+# input hash has a green result (CI_CACHE_LOOKUP=gh in ci.yml, CI_CACHE_DIR in the tests): a pull request on develop's,
+# the others on develop's and the queue's. A release branch and CI_FULL=true read nothing and run every job planned. A job
+# reading a setting it does not declare in config/ci-cache-settings.json runs with no key.
 if [ "${#jobs_json[@]}" -eq 0 ]; then service_json='[]'; else service_json="[$(IFS=,; echo "${jobs_json[*]}")]"; fi
 python3 scripts/ci_cache.py jobs "$service_json"
