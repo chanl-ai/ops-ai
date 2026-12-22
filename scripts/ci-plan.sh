@@ -2,7 +2,8 @@
 # Prints what ci.yml runs for the changes since <base sha>, as key=value lines; the suites come from verify-changed.sh's
 # plan so CI and a local run pick the same ones. Keys: full, services, packages (JSON lists), console, docs, scripts, code, usecases, mssql,
 # service_jobs (the service matrix: one job per service, or per test shard and its checks for the long suites), release,
-# cache_keys and reused (the result cache, scripts/ci_cache.py: the key each service job stores its result under, and the jobs a pull request dropped).
+# cache_keys and reused (the result cache, scripts/ci_cache.py: the key each service job stores its result under, and the jobs
+# dropped because a green result exists, each with the URL of the run that stored it).
 # A push to rc/* or hotfix/* (GITHUB_REF) is always a full plan with release=true: the impact plan once skipped
 # jobs on such a push and let a failure reach develop untested. ci.yml then also runs `checks` and release-proof.
 # A push to develop is always a full plan (release=false), whatever its paths and whether or not the merge queue's run
@@ -25,8 +26,9 @@ trivial=false
 case "${GITHUB_EVENT_NAME:-}" in pull_request | merge_group) [ "${CI_TRIVIAL:-}" = true ] && trivial=true ;; esac
 if [ "$trivial" = true ] && [ "${CI_FULL:-}" != true ]; then
   for k in full heavy release console docs scripts code checklist mssql store usecases; do echo "$k=false"; done
-  for k in repo_jobs services packages service_jobs mssql_jobs reused; do echo "$k=[]"; done
+  for k in repo_jobs services packages service_jobs mssql_jobs; do echo "$k=[]"; done
   echo "cache_keys={}"
+  echo "reused={}"
   echo "repo_pool="
   exit 0
 fi

@@ -8,7 +8,7 @@ job runs, rather than replaying a pass. A change anywhere outside UNREAD therefo
 is the run that repeats a tree already tested, develop's after the queue's. The key is `ci-result-<job>-<hash>`, where
 the job names the part of a service it runs, so the checks and each test shard of one service keep separate results.
 
-  python3 scripts/ci_cache.py jobs '<the plan's service_jobs>'    prints service_jobs=, cache_keys=, reused=
+  python3 scripts/ci_cache.py jobs '<the plan's service_jobs>'    prints service_jobs=, cache_keys=, reused={label: url}
   python3 scripts/ci_cache.py check            fails when a service reads an undeclared setting or names an UNREAD path
   python3 scripts/ci_cache.py decide <member dir> --store <dir>    prints `reuse <key>` or `run <key>` (--env NAME ...)
   python3 scripts/ci_cache.py record <key> <conclusion> --store <dir>   stores a green result (CI only)
@@ -24,12 +24,18 @@ Ways the cache could replay a wrong pass, each refused here:
   - a result read from where it was not made by a gate: a pull request reads only entries made on refs/heads/develop;
     a push to develop and the merge queue read those and the queue's (refs/heads/gh-readonly-queue/develop/...), since
     the queue ran the same tree; a push to a release branch and a [ci full] pull request read nothing. A pull request
-    never stores one.
+    never stores one. A ref name is not proof, since anyone with write access can push gh-readonly-queue/...: an entry
+    counts only when the API shows a successful ci.yml run, a merge_group run on that ref or a push to develop, that was
+    running when the entry was made, and the job's log names that run;
+  - a list or a run lookup that fails, times out or returns something else: the job runs, and the warning says why.
 
 The store is a folder with one JSON file per key. In CI that folder is what actions/cache/save stores under the same
 key. A run finds a result by asking the Actions cache list for that key (ActionsCacheStore), which shows entries of
 every ref, so a hit is the entry existing and no restore, with its ref rules, is needed. A store of our own can replace
 both behind `Store` (get, put) later.
+
+Not refused: any step of a develop or queue run can call actions/cache/save with any key, and a queue run executes the
+queued pull request's own ci.yml and scripts before it merges. The review of those paths is the guard.
 """
 
 from __future__ import annotations
@@ -43,8 +49,9 @@ import subprocess
 import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 from dependants import ROOT, input_set, members  # pyright: ignore[reportMissingImports]
 
@@ -55,6 +62,7 @@ UNREAD = ("docs/guide", "apps/docs", "changelog")
 SETTINGS_FILE = ROOT / "config" / "ci-cache-settings.json"
 DEVELOP = "refs/heads/develop"
 QUEUE_REF = "refs/heads/gh-readonly-queue/develop/"
+WORKFLOW = "ci.yml"  # the workflow whose runs make the entries
 # Settings of the machine, not of the job: every runner and laptop has them and no job's result depends on their value.
 NOT_SETTINGS = {"HOME", "PATH", "USER", "TMPDIR", "TEMP", "TMP", "LANG", "LC_ALL", "PWD", "SHELL", "TERM"}
 # A read of a setting by a literal name: os.environ["X"], os.environ.get("X"), environ["X"], os.getenv("X").
@@ -111,8 +119,10 @@ class DirStore:
 
 
 def _gh(args: list[str]) -> str:
+    # A full plan asks about 12 keys one after the other, and the plan job stops at 10 minutes: a slow API must cost a
+    # job's saving, not the run.
     try:
-        done = subprocess.run(["gh", *args], capture_output=True, text=True, check=False, timeout=60)
+        done = subprocess.run(["gh", *args], capture_output=True, text=True, check=False, timeout=20)
     except (OSError, subprocess.TimeoutExpired) as error:
         raise StoreUnavailable(str(error)) from error
     if done.returncode != 0:
@@ -120,34 +130,81 @@ def _gh(args: list[str]) -> str:
     return done.stdout
 
 
+def _when(text: object) -> datetime | None:
+    try:
+        return datetime.fromisoformat(text.replace("Z", "+00:00")) if isinstance(text, str) else None
+    except ValueError:
+        return None
+
+
 class ActionsCacheStore:
     """The read side of the Actions cache: a result exists when an entry with the key was made on develop, or, with
-    `queue_entries`, in the merge queue. Only a green result is ever saved, so the entry existing is the whole record.
-    It asks the cache list, which shows every ref's entries; a restore would see only its own ref's and the default
-    branch's, and a queue ref's entries are neither develop's nor main's. It cannot write: actions/cache/save does."""
+    `queue_entries`, in the merge queue, and the CI run that made it was a gate that passed. Only a green result is ever
+    saved, so the entry existing is the whole record, and a ref name proves nothing: anyone with write access can push
+    gh-readonly-queue/... and save an entry from a workflow of their own. So an entry counts when the CI workflow's
+    run on that ref is a successful merge_group run (a push to develop, for develop's entries) that was running when the
+    entry was made, which also names the run that holds the result. It asks the cache list, which shows every ref's
+    entries; a restore would see only its own ref's and the default branch's, and a queue ref's entries are neither
+    develop's nor main's. It cannot write: actions/cache/save does."""
 
     def __init__(self, repo: str, run: Callable[[list[str]], str] = _gh, queue_entries: bool = False) -> None:
         self.repo = repo
         self.run = run
         self.queue_entries = queue_entries
+        self._runs: dict[tuple[str, str, str], list[Any]] = {}
 
     def _trusted(self, ref: object) -> bool:
         return ref == DEVELOP or (self.queue_entries and isinstance(ref, str) and ref.startswith(QUEUE_REF))
+
+    def _list(self, endpoint: str, field: str, *asked: str) -> list[Any]:
+        out = self.run(["api", "-X", "GET", f"repos/{self.repo}/{endpoint}", *asked])
+        try:
+            found = json.loads(out)[field]
+        except (ValueError, KeyError, TypeError) as error:
+            raise StoreUnavailable(f"{endpoint} was not the expected JSON: {error}") from error
+        if not isinstance(found, list):
+            raise StoreUnavailable(f"{endpoint} was not the expected JSON: {field} is {found!r}")
+        return found
+
+    def _writer(self, entry: dict[str, Any]) -> dict[str, str] | None:
+        """The run that made `entry`: its id, URL and where it came from, or None when no run of the gate did."""
+        ref = str(entry["ref"])
+        branch = ref.removeprefix("refs/heads/")
+        event = "push" if ref == DEVELOP else "merge_group"
+        made = _when(entry.get("created_at"))
+        if made is None:
+            return None
+        # The run began no later than the entry was made, and may have begun the day before it.
+        window = f"{made.date() - timedelta(days=1)}..{made.date()}"
+        asked = (branch, event, window)
+        if asked not in self._runs:
+            self._runs[asked] = self._list(
+                f"actions/workflows/{WORKFLOW}/runs",
+                "workflow_runs",
+                *("-f", f"branch={branch}", "-f", f"event={event}", "-f", "status=success"),
+                *("-f", f"created={window}", "-f", "per_page=100"),
+            )
+        for run in self._runs[asked]:
+            if not isinstance(run, dict) or run.get("id") is None or not run.get("html_url"):
+                continue
+            began, ended = _when(run.get("created_at")), _when(run.get("updated_at"))
+            gate = (run.get("event"), run.get("head_branch"), run.get("status"), run.get("conclusion"))
+            if gate == (event, branch, "completed", "success") and began and ended and began <= made <= ended:
+                source = "develop" if event == "push" else "queue"
+                return {"run": str(run["id"]), "url": str(run["html_url"]), "source": source}
+        return None
 
     def get(self, key: str) -> dict[str, str] | None:
         # The list filters by one exact ref, and a queue ref carries the pull request number and a sha.
         asked = ["-f", f"key={key}", "-f", "per_page=100"]
         if not self.queue_entries:
             asked += ["-f", f"ref={DEVELOP}"]
-        out = self.run(["api", "-X", "GET", f"repos/{self.repo}/actions/caches", *asked])
-        try:
-            entries = json.loads(out)["actions_caches"]
-        except (ValueError, KeyError, TypeError) as error:
-            raise StoreUnavailable(f"the cache list was not the expected JSON: {error}") from error
-        if not isinstance(entries, list):
-            raise StoreUnavailable(f"the cache list was not the expected JSON: actions_caches is {entries!r}")
-        found = any(isinstance(e, dict) and e.get("key") == key and self._trusted(e.get("ref")) for e in entries)
-        return {"conclusion": "success"} if found else None
+        for entry in self._list("actions/caches", "actions_caches", *asked):
+            if isinstance(entry, dict) and entry.get("key") == key and self._trusted(entry.get("ref")):
+                writer = self._writer(entry)
+                if writer:
+                    return {"conclusion": "success", **writer}
+        return None
 
     def put(self, key: str, record: dict[str, str]) -> None:
         raise NotCI(
@@ -167,6 +224,10 @@ class JobResult:
     key: str  # empty when the job cannot be cached: nothing is read or recorded for it
     reuse: bool
     reason: str = ""
+    # When reused: the run that stored the result, as an id and URL, and whether it was develop's or the queue's.
+    run: str = ""
+    url: str = ""
+    source: str = ""
 
 
 def _files(path: Path) -> list[Path]:
@@ -384,7 +445,7 @@ def plan_jobs(
             out.append(JobResult(label, "", False, why))
             continue
         key = f"ci-result-{_slug(label)}-{found}"
-        reuse, reason = False, ""
+        reuse, reason, stored = False, "", None
         if reading:
             assert store is not None
             try:
@@ -392,7 +453,12 @@ def plan_jobs(
                 reuse = bool(stored) and stored.get("conclusion") == "success"
             except StoreUnavailable as error:
                 reason = f"the cache could not be asked: {error}"
-        out.append(JobResult(label, key, reuse, reason))
+        found_in = stored if reuse and stored else {}
+        out.append(
+            JobResult(
+                label, key, reuse, reason, found_in.get("run", ""), found_in.get("url", ""), found_in.get("source", "")
+            )
+        )
     return out
 
 
@@ -410,17 +476,17 @@ def cmd_jobs(raw: str) -> int:
     kept = [e for e, r in zip(entries, results, strict=True) if not r.reuse]
     for result in results:
         if result.reuse:
+            made = f"in the {result.source} run {result.run} ({result.url})" if result.run else "earlier"
             print(
-                f"::notice title=result cache::{result.label} reused: green on develop at {result.key}", file=sys.stderr
+                f"::notice title=result cache::{result.label} reused: it passed on this tree {made}: {result.key}",
+                file=sys.stderr,
             )
         elif result.reason:
-            print(
-                f"::warning title=result cache::{result.label} runs and is not stored: {result.reason}", file=sys.stderr
-            )
+            print(f"::warning title=result cache::{result.label} runs: {result.reason}", file=sys.stderr)
     compact = (",", ":")
     print(f"service_jobs={json.dumps(kept, separators=compact)}")
     print(f"cache_keys={json.dumps({r.label: r.key for r in results if r.key}, separators=compact)}")
-    print(f"reused={json.dumps([r.label for r in results if r.reuse], separators=compact)}")
+    print(f"reused={json.dumps({r.label: r.url for r in results if r.reuse}, separators=compact)}")
     return 0
 
 

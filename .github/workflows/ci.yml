@@ -110,7 +110,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           # A pull request, the merge queue and a push to develop ask the Actions cache list whether a service job's input
           # hash passed (scripts/ci_cache.py), and drop that job from service_jobs: a pull request looks at develop's
-          # entries, develop and the queue at the queue's too. A release branch and a [ci full] pull request read nothing.
+          # entries, develop and the queue at the queue's too. An entry counts when the workflow's run list (actions: read)
+          # shows the successful run that made it, and the notice names that run. A release branch and a [ci full] pull
+          # request read nothing.
           CI_CACHE_LOOKUP: gh
         run: |
           # A push to develop is a full plan whatever changed (scripts/ci-plan.sh), so it needs no base. A push to main is
