@@ -51,6 +51,16 @@ in its detail. With a real model the run costs two short replies.
 | 14 | Leave the agent's page for the Agents list, publish the agent and add a chat embed named Help site through the API, open Settings, then More actions | More actions shows Delete agent off with the reason "Answers a chat embed". The Danger zone says "The chat embed Help site answers from it. Retire it on Channels first." and its Delete is off. At 390 the same Danger zone text shows inside the page with Delete still off. The agent's own workflow, `agent:<id>`, exists |
 | 15 | Retire the embed through the API, then More actions, Delete agent, type the agent's name, Delete | The page returns to the Agents list, which has no row for the agent; the service's list does not hold it and its `agent:<id>` workflow is gone |
 
+## Skipped steps
+
+Step 2 prints SKIP when the run has no real model: the demo stack and every hosted run use the scripted model, so the
+role is never judged there, and the step still checks that the reply finishes with text. A SKIP fails the run unless
+this table names the layer, so the ui layer passes with that one judgement not made.
+
+| Run | |
+|---|---|
+| Skippable layers | ui |
+
 ## What proves it fails when it should
 
 `docs/usecases/agents-service/scripts/prove-agent-walk-red.mjs` runs the same detectors where the fault is real:

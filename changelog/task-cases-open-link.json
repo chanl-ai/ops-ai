@@ -1,6 +1,0 @@
-{
-  "date": "2026-12-14",
-  "tag": "fix",
-  "title": "Cases a task covers open from the task",
-  "description": "Each case listed under Cases this covers on a task is a link that opens the case, where it was plain text."
-}

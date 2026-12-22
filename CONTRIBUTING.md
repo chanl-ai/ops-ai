@@ -95,9 +95,10 @@ without console errors, including the `?mock=slow`, `?mock=error` and `?mock=emp
 promotes a release.
 
 CI (`.github/workflows/ci.yml`) runs only the jobs a change needs, chosen by `scripts/ci-plan.sh`, so most pull
-requests skip some of them. The check that decides a merge is `ci-ok`: it always runs, waits for every other CI job,
-and fails when any of them failed or was cancelled. A skipped job counts as passed. Wait for `ci-ok` to finish rather
-than reading the other checks one by one; a red `ci-ok` names the failed job in its log. The secret scan (`scan`, in
+requests skip some of them. The check that decides a merge is `ci-ok`: it runs on every pull request that is not a draft
+(a draft's is skipped until it is marked ready), waits for every other CI job, and fails when any of them failed or was
+cancelled. A skipped job counts as passed. Wait for `ci-ok` to finish rather than reading the other checks one by one;
+a red `ci-ok` names the failed job and its failed check in the job summary. The secret scan (`scan`, in
 `leak-scan.yml`) is a separate workflow and is also required.
 
 | Step | Command |

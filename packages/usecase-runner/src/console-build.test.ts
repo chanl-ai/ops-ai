@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, w
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { buildKey, claimLock, ensureConsoleBuild, pruneOld } from './console-build.ts';
 
 const DAY = 86_400_000;
@@ -58,6 +58,27 @@ test('a build lock untouched for over 30 seconds is taken over; a fresher one is
   const live = join(dir, 'console-build-live.lock');
   oldLock(live, 10_000);
   assert.equal(claimLock(live), false);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+// A build that runs longer than the stale window while its holder is alive (a slow box, a long page-data step) lost its
+// lock to a second builder, which then built into the same folder and deleted it when it failed.
+test('a build lock whose owner is alive is never taken over, however long since its last beat; a dead owner\'s is', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'build-lock-'));
+  const alive = join(dir, 'console-build-alive.lock');
+  mkdirSync(alive);
+  writeFileSync(join(alive, 'owner'), `${process.ppid}\n`);
+  // Set after the owner file is written: adding a file to a directory moves the directory's own time.
+  const tenMinutesAgo = (Date.now() - 10 * 60_000) / 1000;
+  utimesSync(alive, tenMinutesAgo, tenMinutesAgo);
+  assert.equal(claimLock(alive), false);
+  assert.equal(readFileSync(join(alive, 'owner'), 'utf8').trim(), String(process.ppid));
+  const gone = spawnSync(process.execPath, ['-e', '']);
+  const dead = join(dir, 'console-build-dead.lock');
+  mkdirSync(dead);
+  writeFileSync(join(dead, 'owner'), `${gone.pid}\n`);
+  assert.equal(claimLock(dead), true);
+  assert.equal(readFileSync(join(dead, 'owner'), 'utf8').trim(), String(process.pid));
   rmSync(dir, { recursive: true, force: true });
 });
 

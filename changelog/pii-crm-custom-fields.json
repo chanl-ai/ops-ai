@@ -1,6 +1,0 @@
-{
-  "date": "2026-12-18",
-  "title": "CRM custom fields holding an id are now masked",
-  "description": "Salesforce custom fields such as Tax_ID__c, IBANs and EIN or TIN numbers are masked in keys and text. Lookups keep only real Salesforce record ids.",
-  "tag": "fix"
-}

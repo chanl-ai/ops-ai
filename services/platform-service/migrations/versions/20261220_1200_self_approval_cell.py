@@ -5,7 +5,9 @@ meaning anything: every custom role copied from Admin does, and an edited built-
 roles' holders would approve their own requests the day the cell gains its meaning. This revision deletes the cell
 from every role but Admin's, built-in or custom, writes one `role.self_approval` audit entry per role it clears (actor
 `migration:<revision>`, the cell's scope in `before`), and raises each changed tenant's permission version once. A
-second run finds nothing and writes nothing. The downgrade puts each cleared cell back from its audit entry.
+second run finds nothing and writes nothing. The upgrade is set-based SQL, so it renders as offline SQL for a DBA;
+an audit entry's id is made by the database from the revision, tenant, role and time of the run. The downgrade puts
+each cleared cell back from its audit entry, online only.
 
 Revision ID: 20261220_1200_self_approval_cell
 Revises: 20261218_0100_audit_target_index
@@ -20,7 +22,7 @@ from typing import Any
 import sqlalchemy as sa
 from alembic import op
 
-from ops_service_kit.ids import new_id, now_iso
+from ops_service_kit.ids import now_iso
 from ops_store.schema import TENANT_SCOPED, backfill_ddl
 
 revision = "20261220_1200_self_approval_cell"
@@ -65,50 +67,55 @@ def _every_tenant(c: sa.Connection, work: Callable[[sa.Connection], None]) -> No
         c.execute(sa.text(statement))
 
 
+# The cells this revision clears: Approvals · decide on every role but Admin.
+HELD = "FROM role_permissions p WHERE p.area = 'approvals' AND p.action = 'decide' AND p.role_id <> 'admin'"
+
+
+def audit_id(dialect: str, at: str, *parts: str) -> str:
+    """An audit id the database makes from `parts` (SQL expressions): `aud_` and 24 hex characters of their MD5.
+    With the revision and the run's time, since a downgrade keeps the audit entries and a later upgrade writes
+    new ones."""
+    joined = ", ':', ".join([f"'{revision}'", *parts, f"'{at}'"])
+    if dialect == "mssql":
+        return f"CONCAT('aud_', LOWER(SUBSTRING(CONVERT(VARCHAR(64), HASHBYTES('MD5', CONCAT({joined})), 2), 1, 24)))"
+    return f"CONCAT('aud_', SUBSTRING(md5(CONCAT({joined})) FROM 1 FOR 24))"
+
+
+def statements(dialect: str, at: str) -> list[str]:
+    """The upgrade's writes, in order: an audit entry per cleared cell, each changed tenant's version up once, then
+    the cells deleted."""
+    scope = "REPLACE(REPLACE(p.scope, '\\', '\\\\'), '\"', '\\\"')"
+    detail = (
+        f'CONCAT(\'{{"changed": ["{CELL}"], "before": {{"{CELL}": "\', {scope}, \'"}}, "after": {{"{CELL}": null}}}}\')'
+    )
+    if dialect == "postgresql":
+        detail = f"CAST({detail} AS JSON)"
+    ident = audit_id(dialect, at, "p.tenant_id", "p.role_id")
+    return [
+        "INSERT INTO audit_entries (id, tenant_id, team_id, actor, action, target_kind, target_id, request_id, at,"
+        f" detail) SELECT {ident}, p.tenant_id, NULL, '{ACTOR}', 'role.self_approval', 'role', p.role_id,"
+        f" '{ACTOR[:64]}', '{at}', {detail} {HELD}",
+        f"UPDATE tenants SET permission_version = permission_version + 1 WHERE id IN (SELECT p.tenant_id {HELD})",
+        "DELETE FROM role_permissions WHERE area = 'approvals' AND action = 'decide' AND role_id <> 'admin'",
+    ]
+
+
+def writes(dialect: str, at: str) -> list[str]:
+    """Every role but Admin loses the cell, each with its audit entry; a tenant's version rises once. The writes run
+    with each policed table's isolation set aside (`backfill_ddl`), since a deploy migrates with no tenant context."""
+    before, after = backfill_ddl(_policed(POLICED), dialect, chain="platform", kind="tenant")
+    return [*before, *statements(dialect, at), *after]
+
+
 def clear(c: sa.Connection) -> None:
-    """Every role but Admin loses the cell, each with its audit entry; a tenant's version rises once."""
-    _every_tenant(c, _clear)
-
-
-def _clear(c: sa.Connection) -> None:
-    held = c.execute(
-        sa.text(
-            "SELECT tenant_id, role_id, scope FROM role_permissions "
-            "WHERE area = 'approvals' AND action = 'decide' AND role_id <> 'admin'"
-        )
-    ).all()
-    if not held:
-        return
-    at = now_iso()
-    c.execute(
-        audit_entries.insert(),
-        [
-            {
-                "id": new_id("aud"),
-                "tenant_id": tenant,
-                "team_id": None,
-                "actor": ACTOR,
-                "action": "role.self_approval",
-                "target_kind": "role",
-                "target_id": role,
-                "request_id": ACTOR[:64],
-                "at": at,
-                "detail": {"changed": [CELL], "before": {CELL: scope}, "after": {CELL: None}},
-            }
-            for tenant, role, scope in held
-        ],
-    )
-    c.execute(
-        sa.text("DELETE FROM role_permissions WHERE area = 'approvals' AND action = 'decide' AND role_id <> 'admin'")
-    )
-    for tenant in sorted({t for t, _, _ in held}):
-        c.execute(
-            sa.text("UPDATE tenants SET permission_version = permission_version + 1 WHERE id = :t"), {"t": tenant}
-        )
+    """The upgrade's writes on `c`, for a second run."""
+    for statement in writes(c.dialect.name, now_iso()):
+        c.execute(sa.text(statement))
 
 
 def upgrade() -> None:
-    clear(op.get_bind())
+    for statement in writes(op.get_bind().dialect.name, now_iso()):
+        op.execute(statement)
 
 
 def downgrade() -> None:
