@@ -44,7 +44,12 @@ await withUiStack(
     try {
       const page = await consoleSignIn(browser, consoleUrl, JAMES, PASSWORD, errors);
       const saves = [];
-      page.on('request', (r) => r.url().includes('/working-copy') && r.method() === 'PUT' && saves.push(r.url()));
+      // Saves the page has sent and not yet had an answer to: "settled" below means none in flight and the header says Saved.
+      let inFlight = 0;
+      const isSave = (r) => r.url().includes('/working-copy') && r.method() === 'PUT';
+      page.on('request', (r) => isSave(r) && (saves.push(r.url()), (inFlight += 1)));
+      page.on('requestfinished', (r) => isSave(r) && (inFlight -= 1));
+      page.on('requestfailed', (r) => isSave(r) && (inFlight -= 1));
       const state = () => page.getByTestId('save-state');
       const open = async () => {
         await page.goto(`${consoleUrl}/build/workflows/definitions/${ID}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
@@ -57,6 +62,39 @@ await withUiStack(
         await page.getByTestId('definition-node-parameters').fill(JSON.stringify(parameters));
       };
       const saved = () => state().getByText(/Saved/).waitFor({ timeout: 30_000 });
+      // Waits on what the app exposes, never on a guess at how long a save takes: the poll ends the moment `ok` holds.
+      const until = async (ok, what = 'the condition', ms = 30_000) => {
+        const end = Date.now() + ms;
+        while (Date.now() < end) {
+          if (await ok()) return;
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        throw new Error(`timed out waiting for ${what}`);
+      };
+      // The header says Saved and no save is on its way: what is stored is what is on screen.
+      const stepCard = (text) => page.locator('[data-testid="definition-node"]', { hasText: text });
+      // What the page draws for each step: the stored copy as a person sees it after the page is opened again.
+      const onScreen = () =>
+        page.locator('[data-testid="definition-node"]').evaluateAll((els) =>
+          els.map((e) => {
+            const b = e.getBoundingClientRect();
+            return { name: (e.textContent ?? '').trim(), x: b.x, y: b.y };
+          }),
+        );
+      const drawnShift = async () => {
+        const drawn = await onScreen();
+        return (drawn.find((n) => n.name.includes('Done'))?.y ?? 0) - (drawn.find((n) => n.name.includes('Limit asked'))?.y ?? 0);
+      };
+      // Moving a step leaves no field to blur, so only leaving the page or hiding the tab can make the save come early.
+      const dragStep = async (text, dy) => {
+        const box = await stepCard(text).boundingBox();
+        await page.mouse.move(box.x + 40, box.y + 12);
+        await page.mouse.down();
+        await page.mouse.move(box.x + 40, box.y + 12 + dy, { steps: 8 });
+        await page.mouse.up();
+      };
+      const posOf = (d, id) => JSON.stringify(d.nodes.find((n) => n.id === id)?.position);
+      const settled = () => until(async () => inFlight === 0 && (await state().getAttribute('data-state')) === 'saved', 'the header to say Saved with no save in flight');
       await open();
 
       await step('1 Save is disabled; nothing saved yet; no problems', async () => {
@@ -83,13 +121,21 @@ await withUiStack(
         check('3 a broken step shows in the problems chip and still saves', /^\d+ problems?$/.test(chip) && v.workingCopy.checks.some((c) => c.level === 'error') && v.versions.length === 1, { chip, checks: v.workingCopy.checks });
       });
 
-      await step('4 leaving before the save lands asks first', async () => {
-        await settings({ values: 6 });
+      await step('4 leaving by a link right after a canvas change leaves with the change stored', async () => {
+        const shiftOf = (d) => d.nodes.find((n) => n.id === 'done').position.y - d.nodes.find((n) => n.id === 'start').position.y;
+        const before = shiftOf((await view(J)).workingCopy.definition);
+        await page.keyboard.press('Escape');
+        const drawnBefore = await drawnShift();
+        await dragStep('Done', 160);
+        // Straight away, well inside the 3 s idle wait, with no field to leave: the save has to come from leaving.
         await page.locator('a[href="/build/workflows"]').first().click();
-        await page.getByTestId('leave-guard').waitFor({ timeout: 5_000 });
-        await page.getByTestId('leave-guard-keep').click();
-        await saved();
-        check('4 leaving before the save lands asks first', page.url().includes(ID));
+        const left = await until(async () => new URL(page.url()).pathname === '/build/workflows', 'the page to change', 8_000).then(() => true, () => false);
+        const asked = await page.getByTestId('leave-guard').count();
+        const kept = await until(async () => shiftOf((await view(J)).workingCopy.definition) !== before, 'the move to be stored', 5_000).then(() => true, () => false);
+        // Read back through the page too: opened afresh, the canvas draws the step where it was put.
+        await open();
+        const drawnAfter = await drawnShift();
+        check('4 leaving by a link right after a canvas change leaves with the change stored', left && !asked && kept && Math.abs(drawnAfter - drawnBefore) > 20, { left, asked, kept, drawnBefore, drawnAfter });
       });
 
       await step('5 publish lists the problem and sends nothing', async () => {
@@ -141,7 +187,7 @@ await withUiStack(
         await page.getByTestId('definition-publish-next').getByText(/goes live at once/).waitFor({ timeout: 30_000 });
         const blockers = await page.getByTestId('definition-publish-blockers').count();
         await page.getByTestId('definition-publish-submit').click();
-        await page.waitForTimeout(1500);
+        await until(async () => (await view(J)).liveVersion === 3);
         const v = await view(J);
         check('8 moving a step alone goes live with no review', blockers === 0 && v.liveVersion === 3 && !v.review, { blockers, live: v.liveVersion, review: v.review });
       });
@@ -221,6 +267,8 @@ await withUiStack(
       // the stored copy. Each step restores the stored copy through the API, opens the page afresh and counts only the
       // saves the page sent. These checks carry no step number: the doc's table has no row for them.
       await page.setViewportSize({ width: 1440, height: 1000 });
+      // "Saves nothing" has no event to wait for, so those checks watch for one idle period (3 s) plus a margin. Every
+      // check that expects a save waits on the save itself instead.
       const IDLE_MS = 3600;
       const stored = async () => {
         const v = await view(J);
@@ -232,12 +280,8 @@ await withUiStack(
         const r = await fetch(`${agents}${path}/working-copy`, { method: 'PUT', headers: J, body: JSON.stringify({ definition, baseVersion: read.saveBase.version, baseDigest: read.saveBase.digest }) });
         if (!r.ok) throw new Error(`the stored copy could not be put back: ${r.status} ${await r.text()}`);
       };
-      const settle = async () => {
-        await page.waitForTimeout(IDLE_MS);
-        await saved();
-      };
+      const settle = settled;
       const nameField = () => page.locator('#definition-node-name');
-      const stepCard = (text) => page.locator('[data-testid="definition-node"]', { hasText: text });
       const openNameOf = async (text) => {
         await restore(baseline);
         await open();
@@ -262,9 +306,10 @@ await withUiStack(
         const before = saves.length;
         await nameField().fill('Note the new limit, edited');
         await nameField().blur();
-        await page.waitForTimeout(700);
-        check('calm 2 leaving a field saves it at once', saves.length - before === 1, { sentWithin700ms: saves.length - before });
+        // Well inside the 3 s idle wait: only the field being left can have sent it.
+        const sent = await until(async () => saves.length > before, 'a save after the field was left', 1500).then(() => true, () => false);
         await settle();
+        check('calm 2 leaving a field saves it at once', sent && saves.length - before === 1, { sent, saves: saves.length - before });
       });
 
       await step('calm 3 typing with short pauses saves nothing until the field is left', async () => {
@@ -278,6 +323,7 @@ await withUiStack(
         const during = saves.length - before;
         await nameField().blur();
         check('calm 3 typing with short pauses saves nothing until the field is left', during === 0, { savesWhileTyping: during });
+        await until(async () => saves.length > before, 'the save after the field was left', 5_000);
         await settle();
       });
 
@@ -315,10 +361,26 @@ await withUiStack(
         await open();
         const before = saves.length;
         await page.getByTestId('canvas-tidy').click();
-        await page.getByRole('button', { name: 'Undo', exact: true }).click();
-        await page.waitForTimeout(IDLE_MS);
-        check('calm 5 undoing Tidy up leaves the layout on screen stored', at(await stored()) === at(scattered), { stored: at(await stored()), onScreen: at(scattered), saved: saves.length - before, header: await state().getAttribute('data-state') });
+        // The tidied layout is stored first, so the undo has to be stored as a change of its own.
+        await until(async () => saves.length > before, 'the tidied layout to be sent', 10_000);
         await settle();
+        if (at(await stored()) === at(scattered)) throw new Error('the tidied layout was not stored, so the undo proves nothing');
+        const mid = saves.length;
+        await page.getByRole('button', { name: 'Undo', exact: true }).click();
+        const undoSent = await until(async () => saves.length > mid, 'the undone layout to be sent', 10_000).then(() => true, () => false);
+        await settle();
+        // The stored copy, read back two ways after a reload: the API, and the canvas the page draws from it. Scattered
+        // means the last step sits above and left of the first, and the middle one below and right of both.
+        const sent = { tidy: mid - before, undo: saves.length - mid, undoSent };
+        await open();
+        const drawn = Object.fromEntries((await onScreen()).map((n) => [n.name, n]));
+        const [first, middle, last] = ['Limit asked', 'Note the new limit', 'Done'].map((name) => Object.entries(drawn).find(([k]) => k.includes(name))?.[1]);
+        const scatteredOnScreen = !!(first && middle && last) && last.y < first.y && last.x < middle.x && middle.y > first.y && middle.x > first.x;
+        check(
+          'calm 5 undoing Tidy up leaves the layout on screen stored',
+          at(await stored()) === at(scattered) && scatteredOnScreen,
+          { stored: at(await stored()), expected: at(scattered), drawn, sent },
+        );
       });
 
       await step('calm 6 one undo takes back a deleted step', async () => {
@@ -329,11 +391,99 @@ await withUiStack(
         await page.getByTestId('definition-node-delete').click();
         await page.getByTestId('step-sheet').waitFor({ state: 'hidden' });
         if ((await stepCard('Done').count()) !== 0) throw new Error('the step was not deleted');
+        // The deletion is stored first, so the undo has to be stored as a change of its own.
+        await until(async () => (await stored()).nodes.every((n) => n.id !== 'done'), 'the deletion to be stored', 15_000);
+        await settle();
+        const mid = saves.length;
         await page.getByTestId('definition-canvas').focus();
         await page.keyboard.press('Control+z');
-        await page.waitForTimeout(700);
-        check('calm 6 one undo takes back a deleted step', (await stepCard('Done').count()) === 1, { stepsNamedDone: await stepCard('Done').count() });
+        await until(async () => (await stepCard('Done').count()) === 1, 'the undone step to come back', 5_000).catch(() => undefined);
+        const back = await stepCard('Done').count();
+        await until(async () => saves.length > mid, 'the undo to be sent', 10_000).catch(() => undefined);
         await settle();
+        // The stored copy, read back two ways after a reload: the API still holds the step and its link, and the page draws it.
+        const shape = (d) => JSON.stringify({ nodes: d.nodes.map((n) => n.id).sort(), connections: d.connections.map((c) => `${c.from.node}>${c.to.node}`).sort() });
+        await open();
+        check(
+          'calm 6 one undo takes back a deleted step',
+          back === 1 && (await stepCard('Done').count()) === 1 && shape(await stored()) === shape(baseline),
+          { backBeforeReload: back, drawnAfterReload: await stepCard('Done').count(), stored: shape(await stored()), expected: shape(baseline) },
+        );
+      });
+
+      // Back is its own path: the page's extra history entry answers it, not a link click.
+      await step('calm 7 pressing Back right after a canvas change leaves with the change stored', async () => {
+        await restore(baseline);
+        await page.goto(`${consoleUrl}/build/workflows`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await open();
+        await dragStep('Done', 160);
+        await page.goBack();
+        const left = await until(async () => new URL(page.url()).pathname === '/build/workflows', 'the page to change', 8_000).then(() => true, () => false);
+        const asked = await page.getByTestId('leave-guard').count();
+        const kept = await until(async () => posOf(await stored(), 'done') !== posOf(baseline, 'done'), 'the move to be stored', 5_000).then(() => true, () => false);
+        check('calm 7 pressing Back right after a canvas change leaves with the change stored', left && !asked && kept, { left, asked, kept, url: page.url() });
+        // A page that stayed on, asking, still holds its change: let it land so the next step starts from a quiet page.
+        if (!left) {
+          if (asked) await page.getByTestId('leave-guard-keep').click();
+          await settled();
+        }
+      });
+
+      // A save that cannot go through: the page cannot keep the change, so it asks, and Discard really drops it.
+      await step('calm 8 when the save fails, Back asks to Save and leave or Discard, and Discard drops the change', async () => {
+        await restore(baseline);
+        await page.goto(`${consoleUrl}/build/workflows`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await open();
+        if (posOf(await stored(), 'done') !== posOf(baseline, 'done')) throw new Error(`the stored copy was not put back before the step: ${posOf(await stored(), 'done')}`);
+        await page.route(/\/working-copy/, (route) => (route.request().method() === 'PUT' ? route.abort() : route.continue()));
+        try {
+          await dragStep('Done', 160);
+          await page.goBack();
+          const dialog = page.getByTestId('leave-guard');
+          const asked = await dialog.waitFor({ timeout: 10_000 }).then(() => true, () => false);
+          const offers = asked ? { saveAndLeave: await dialog.getByRole('button', { name: 'Save and leave' }).count(), discard: await dialog.getByTestId('leave-guard-discard').count() } : null;
+          if (asked) await dialog.getByTestId('leave-guard-discard').click();
+          const left = await until(async () => new URL(page.url()).pathname === '/build/workflows', 'the page to change', 8_000).then(() => true, () => false);
+          await page.waitForTimeout(IDLE_MS);
+          const storedDone = posOf(await stored(), 'done');
+          const unchanged = storedDone === posOf(baseline, 'done');
+          check('calm 8 when the save fails, Back asks to Save and leave or Discard, and Discard drops the change', asked && offers.saveAndLeave === 1 && offers.discard === 1 && left && unchanged, { asked, offers, left, unchanged, storedDone, baselineDone: posOf(baseline, 'done') });
+        } finally {
+          await page.unroute(/\/working-copy/);
+        }
+      });
+
+      await step('calm 9 a change made while a save is in flight on a hidden tab is still saved', async () => {
+        await restore(baseline);
+        await open();
+        let held = 0;
+        let release;
+        const gate = new Promise((r) => (release = r));
+        await page.route(/\/working-copy/, async (route) => {
+          if (route.request().method() === 'PUT' && (held += 1) === 1) await gate;
+          await route.continue();
+        });
+        try {
+          await dragStep('Done', 160);
+          await until(async () => held >= 1, 'the first save to be on its way', 10_000);
+          // The newer change, made while the first save is held in flight; then the tab goes to the background.
+          await dragStep('Limit asked', 160);
+          await page.evaluate(() => {
+            Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+            document.dispatchEvent(new Event('visibilitychange'));
+          });
+          const releasedAt = Date.now();
+          release();
+          // The idle wait is 3 s; a hidden tab must not leave the newer change waiting for it.
+          const stored2 = await until(async () => posOf(await stored(), 'start') !== posOf(baseline, 'start'), 'the newer change to be stored', 2_200).then(() => true, () => false);
+          const first = posOf(await stored(), 'done') !== posOf(baseline, 'done');
+          check('calm 9 a change made while a save is in flight on a hidden tab is still saved', stored2 && first, { newerStoredWithin2200ms: stored2, firstStored: first, waitedMs: Date.now() - releasedAt, saves: held });
+        } finally {
+          release();
+          await page.unroute(/\/working-copy/);
+          await page.evaluate(() => delete document.visibilityState);
+          await settle();
+        }
       });
 
       check('no page errors', errors.length === 0, errors);
