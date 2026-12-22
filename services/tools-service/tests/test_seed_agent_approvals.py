@@ -17,11 +17,12 @@ from typing import Any, cast
 import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ops_agents.api.agent_registry import SEED_TEAM
 from ops_tools.modules.directory import grant_reaches
 from ops_tools.modules.seed import load
 from ops_tools.store.modules import Approval, Module, ModuleStore
 
+# The team agents-service seeds its agents under; spelled here because a service's tests may not import another service.
+SEED_TEAM = "team_ops"
 SERVICE = Path(__file__).parents[1]
 STACK_SEED = SERVICE / "seed" / "tool_modules.json"
 STACK_AGENTS = SERVICE.parent / "agents-service" / "seed" / "chat_agents.json"

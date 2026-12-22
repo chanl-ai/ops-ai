@@ -486,6 +486,38 @@ await withUiStack(
         }
       });
 
+      // The same in a visible tab: the newer change waits for the 3 s timer, which must name the first save's copy, not the
+      // one read before it, or the server refuses it as stale and the canvas never sends it again.
+      await step('calm 10 a change made while a save is in flight, sent by the timer, saves on top of the first save', async () => {
+        await restore(baseline);
+        await open();
+        let held = 0;
+        let release;
+        const gate = new Promise((r) => (release = r));
+        const answers = [];
+        const noted = (r) => isSave(r.request()) && answers.push(r.status());
+        page.on('response', noted);
+        await page.route(/\/working-copy/, async (route) => {
+          if (route.request().method() === 'PUT' && (held += 1) === 1) await gate;
+          await route.continue();
+        });
+        try {
+          await dragStep('Done', 160);
+          await until(async () => held >= 1, 'the first save to be on its way', 10_000);
+          await dragStep('Limit asked', 160);
+          release();
+          // The newer change goes with the next idle wait (3 s) after the first save lands.
+          const stored2 = await until(async () => posOf(await stored(), 'start') !== posOf(baseline, 'start'), 'the newer change to be stored', 8_000).then(() => true, () => false);
+          const first = posOf(await stored(), 'done') !== posOf(baseline, 'done');
+          check('calm 10 a change made while a save is in flight, sent by the timer, saves on top of the first save', stored2 && first && answers.every((s) => s === 200) && answers.length === 2, { newerStored: stored2, firstStored: first, answers });
+        } finally {
+          release();
+          page.off('response', noted);
+          await page.unroute(/\/working-copy/);
+          await settle();
+        }
+      });
+
       check('no page errors', errors.length === 0, errors);
     } finally {
       await browser.close();

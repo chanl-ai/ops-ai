@@ -357,6 +357,42 @@ await withUiStack(
         await page.unroute(/\/v1\/agents\/[^/]+\/spec/);
         abortingSpecSave = false;
       }
+
+      // 16c. A save that went through leaves the page looking saved and lets a person leave with no question, even when
+      // the service writes back a value other than the one sent (here, thinking comes back as medium): the page must not
+      // go on counting that as a change it still has to save.
+      await backToAgent();
+      const normalising = /\/v1\/agents\/[^/]+\/spec/;
+      await page.route(normalising, async (route) => {
+        if (route.request().method() !== 'PUT') return route.continue();
+        const res = await route.fetch();
+        const body = await res.json();
+        if (body?.data?.spec?.modelSettings) body.data.spec.modelSettings.thinking = 'medium';
+        return route.fulfill({ response: res, json: body });
+      });
+      try {
+        const sentOnce = armed(page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().endsWith(`/v1/agents/${agent.id}/spec`), { timeout: 60_000 }));
+        await page.locator('#ag-thinking').click();
+        await page.getByRole('option', { name: 'Low' }).click();
+        await sentOnce;
+        const looksSaved = await page.locator('[data-testid="save-state"][data-state="saved"]').waitFor({ timeout: 10_000 }).then(() => true, () => false);
+        const shown = await page.getByTestId('save-state').getAttribute('data-state');
+        const link = page.locator('[data-sidebar="sidebar"] a[href="/build/workflows"]').first();
+        if (!(await link.isVisible())) await page.getByRole('button', { name: /toggle sidebar/i }).first().click();
+        await link.click();
+        const left = await page.waitForURL((u) => u.pathname === '/build/workflows', { timeout: 8_000 }).then(() => true, () => false);
+        const asked = await page.getByTestId('leave-guard').count();
+        check('16 after a good save the page does not look unsaved and leaving asks nothing', looksSaved && left && asked === 0, { looksSaved, shown, left, asked, url: page.url() });
+        if (asked) await page.getByTestId('leave-guard-keep').click();
+      } finally {
+        await page.unroute(normalising);
+      }
+      // The stored copy holds low; put it back to high for the steps below.
+      await backToAgent();
+      await page.locator('#ag-thinking').click();
+      await page.getByRole('option', { name: 'High' }).click();
+      await waitFor(async () => (await thinkingNow()) === 'high', 15_000);
+      await page.locator('[data-testid="save-state"][data-state="saved"]').waitFor({ timeout: 30_000 });
       await page.goto(`${consoleUrl}/build/agents/${agent.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
 
       // 20. Priya saves the agent while James has it open: his next change is not saved over hers, and the page says so.
@@ -914,6 +950,30 @@ await withUiStack(
       const formatted = await savedText();
       await showView(page, 'formatted');
       check('37 Heading and If / else write Markdown a person can read', /^## Second step\./m.test(formatted) && /if …:/.test(formatted) && /otherwise:/.test(formatted), formatted);
+      // The editor's own save must not draw it again: a dialog opened while the save is on its way stays open, with what
+      // was typed in it, and the text typed before it is still on the form.
+      {
+        // Earlier edits on this page have saves of their own; let them land so this save is the only one in flight.
+        await page.locator('[data-testid="save-state"][data-state="saved"]').waitFor({ timeout: 30_000 });
+        await caretAtLineEnd(page, 'Last step.');
+        await page.keyboard.type(' Then close.', { delay: 40 });
+        const ownSave = armed(page.waitForResponse((r) => r.request().method() === 'PUT' && r.url() === `${agents}/v1/skills/${wideSkill.id}/draft`, { timeout: 60_000 }));
+        await page.getByTestId('rte-insert-skill').click();
+        const skillPicker = page.getByTestId('reference-picker');
+        await skillPicker.waitFor({ timeout: 30_000 });
+        await skillPicker.getByLabel('Search skills').fill('zz-kept');
+        const ownRes = await ownSave;
+        await page.locator('[data-testid="save-state"][data-state="saved"]').waitFor({ timeout: 30_000 });
+        // The copy the save returned is read and drawn after the header says Saved; there is no event to wait for when it
+        // does not redraw, so the check watches for a second.
+        await page.waitForTimeout(1000);
+        const stillOpen = await skillPicker.isVisible();
+        const searched = stillOpen ? await skillPicker.getByLabel('Search skills').inputValue().catch(() => null) : null;
+        const onForm = await doc.innerText();
+        check('37 a dialog opened while the editor saves stays open with what was typed, and the text stays on the form', ownRes?.ok() && stillOpen && searched === 'zz-kept' && onForm.includes('Last step. Then close.'), { saved: ownRes?.status(), stillOpen, searched, tail: onForm.slice(-40) });
+        if (stillOpen) await page.keyboard.press('Escape');
+        await skillPicker.waitFor({ state: 'hidden', timeout: 10_000 }).catch(() => undefined);
+      }
       const before = await page.getByTestId('reference-chip').count();
       await page.getByTestId('rte-insert-tool').click();
       const picker = page.getByTestId('reference-picker');
