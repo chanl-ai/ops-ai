@@ -358,34 +358,44 @@ await withUiStack(
         abortingSpecSave = false;
       }
 
-      // 16c. A save that went through leaves the page looking saved and lets a person leave with no question, even when
-      // the service writes back a value other than the one sent (here, thinking comes back as medium): the page must not
-      // go on counting that as a change it still has to save.
+      // 16c. Leaving while a good save is in flight, on a page the service keeps marked unsaved: the service writes thinking
+      // back as medium (the PUT's answer and every read of the agent), so the page still differs from what it stored after
+      // the save. It must wait for the save, ask nothing and go once the save returns 200, whatever the page's own
+      // unsaved mark says.
       await backToAgent();
-      const normalising = /\/v1\/agents\/[^/]+\/spec/;
-      await page.route(normalising, async (route) => {
-        if (route.request().method() !== 'PUT') return route.continue();
+      const normalised = (body) => {
+        for (const holder of [body?.data?.spec?.modelSettings, body?.data?.modelSettings, body?.data?.patterns]) if (holder && 'thinking' in holder) holder.thinking = 'medium';
+        return body;
+      };
+      let heldSaves = 0;
+      let releaseSave;
+      const saveGate = new Promise((r) => (releaseSave = r));
+      const agentRoute = new RegExp(`/v1/agents/${agent.id}(/spec)?$`);
+      await page.route(agentRoute, async (route) => {
+        if (route.request().method() === 'PUT' && (heldSaves += 1) === 1) await saveGate;
         const res = await route.fetch();
-        const body = await res.json();
-        if (body?.data?.spec?.modelSettings) body.data.spec.modelSettings.thinking = 'medium';
-        return route.fulfill({ response: res, json: body });
+        return route.fulfill({ response: res, json: normalised(await res.json()) });
       });
       try {
-        const sentOnce = armed(page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().endsWith(`/v1/agents/${agent.id}/spec`), { timeout: 60_000 }));
         await page.locator('#ag-thinking').click();
         await page.getByRole('option', { name: 'Low' }).click();
-        await sentOnce;
-        const looksSaved = await page.locator('[data-testid="save-state"][data-state="saved"]').waitFor({ timeout: 10_000 }).then(() => true, () => false);
-        const shown = await page.getByTestId('save-state').getAttribute('data-state');
-        const link = page.locator('[data-sidebar="sidebar"] a[href="/build/workflows"]').first();
-        if (!(await link.isVisible())) await page.getByRole('button', { name: /toggle sidebar/i }).first().click();
-        await link.click();
-        const left = await page.waitForURL((u) => u.pathname === '/build/workflows', { timeout: 8_000 }).then(() => true, () => false);
-        const asked = await page.getByTestId('leave-guard').count();
-        check('16 after a good save the page does not look unsaved and leaving asks nothing', looksSaved && left && asked === 0, { looksSaved, shown, left, asked, url: page.url() });
-        if (asked) await page.getByTestId('leave-guard-keep').click();
+        const sidebarGo = page.locator('[data-sidebar="sidebar"] a[href="/build/workflows"]').first();
+        if (!(await sidebarGo.isVisible())) await page.getByRole('button', { name: /toggle sidebar/i }).first().click();
+        await sidebarGo.click();
+        await waitFor(async () => heldSaves >= 1, 10_000);
+        // Absence: while the save has not returned the page neither asks nor goes; there is no event to wait for.
+        await page.waitForTimeout(1500);
+        const askedWhileHeld = await page.getByTestId('leave-guard').count();
+        const wentEarly = new URL(page.url()).pathname === '/build/workflows';
+        releaseSave();
+        const leftAfter = await page.waitForURL((u) => u.pathname === '/build/workflows', { timeout: 8_000 }).then(() => true, () => false);
+        const askedAfter = await page.getByTestId('leave-guard').count();
+        const lowStoredNow = await waitFor(async () => (await thinkingNow()) === 'low', 5_000);
+        check('16 leaving while a good save is in flight waits for it and leaves with no question, on a page still marked unsaved', askedWhileHeld === 0 && !wentEarly && leftAfter && askedAfter === 0 && lowStoredNow, { askedWhileHeld, wentEarly, leftAfter, askedAfter, lowStoredNow });
+        if (askedAfter) await page.getByTestId('leave-guard-keep').click();
       } finally {
-        await page.unroute(normalising);
+        releaseSave();
+        await page.unroute(agentRoute);
       }
       // The stored copy holds low; put it back to high for the steps below.
       await backToAgent();

@@ -518,6 +518,74 @@ await withUiStack(
         }
       });
 
+      // Leaving with the save still on its way: the page waits for the save, asks nothing, and goes once it returns 200.
+      await step('calm 11 leaving while a good save is in flight waits for it and leaves with no question', async () => {
+        await restore(baseline);
+        await page.goto(`${consoleUrl}/build/workflows`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await open();
+        let held = 0;
+        let release;
+        const gate = new Promise((r) => (release = r));
+        const answers = [];
+        const noted = (r) => isSave(r.request()) && answers.push(r.status());
+        page.on('response', noted);
+        const atList = () => new URL(page.url()).pathname === '/build/workflows';
+        await page.route(/\/working-copy/, async (route) => {
+          if (route.request().method() === 'PUT' && (held += 1) === 1) await gate;
+          await route.continue();
+        });
+        try {
+          await dragStep('Done', 160);
+          // The click starts the save; the save is held at the browser's edge, so the page is leaving mid-save.
+          await page.locator('a[href="/build/workflows"]').first().click();
+          await until(async () => held >= 1, 'the save to be on its way', 10_000);
+          // Absence: while the save has not returned, the page neither asks nor goes; there is no event to wait for.
+          await page.waitForTimeout(1500);
+          const askedWhileHeld = await page.getByTestId('leave-guard').count();
+          const wentEarly = atList();
+          release();
+          const left = await until(async () => atList(), 'the page to leave', 8_000).then(() => true, () => false);
+          const asked = await page.getByTestId('leave-guard').count();
+          const kept = await until(async () => posOf(await stored(), 'done') !== posOf(baseline, 'done'), 'the move to be stored', 5_000).then(() => true, () => false);
+          check('calm 11 leaving while a good save is in flight waits for it and leaves with no question', askedWhileHeld === 0 && !wentEarly && left && asked === 0 && kept && answers.join() === '200', { askedWhileHeld, wentEarly, left, asked, kept, answers });
+        } finally {
+          release();
+          page.off('response', noted);
+          await page.unroute(/\/working-copy/);
+          if (!atList()) await settled();
+        }
+      });
+
+      // A save that failed, then a person presses Save and leave: the next save goes through and the page goes.
+      await step('calm 12 after a failed save, Save and leave sends it again and leaves with the change stored', async () => {
+        await restore(baseline);
+        await page.goto(`${consoleUrl}/build/workflows`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await open();
+        let puts = 0;
+        const answers = [];
+        const noted = (r) => isSave(r.request()) && answers.push(r.status());
+        page.on('response', noted);
+        await page.route(/\/working-copy/, async (route) => {
+          if (route.request().method() === 'PUT' && (puts += 1) === 1) return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'internal_error', message: 'The save failed.' } }) });
+          return route.continue();
+        });
+        try {
+          await dragStep('Done', 160);
+          await page.locator('a[href="/build/workflows"]').first().click();
+          const dialog = page.getByTestId('leave-guard');
+          const asked = await dialog.waitFor({ timeout: 10_000 }).then(() => true, () => false);
+          const offered = asked ? await dialog.getByTestId('leave-guard-save').count() : 0;
+          if (offered) await dialog.getByTestId('leave-guard-save').click();
+          const left = await until(async () => new URL(page.url()).pathname === '/build/workflows', 'the page to leave', 8_000).then(() => true, () => false);
+          const kept = await until(async () => posOf(await stored(), 'done') !== posOf(baseline, 'done'), 'the move to be stored', 5_000).then(() => true, () => false);
+          check('calm 12 after a failed save, Save and leave sends it again and leaves with the change stored', asked && offered === 1 && left && kept && answers.join() === '500,200', { asked, offered, left, kept, answers });
+          if (asked && !left) await dialog.getByTestId('leave-guard-keep').click().catch(() => undefined);
+        } finally {
+          page.off('response', noted);
+          await page.unroute(/\/working-copy/);
+        }
+      });
+
       check('no page errors', errors.length === 0, errors);
     } finally {
       await browser.close();
