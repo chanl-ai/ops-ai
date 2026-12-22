@@ -1,6 +1,6 @@
 {
   "date": "2026-12-22",
-  "title": "A large batch no longer holds up other work",
-  "description": "Chat replies go first, teams share the workers, and a batch keeps moving in the background.",
+  "title": "A large batch no longer holds up other runs",
+  "description": "Teams share the workers, single runs start before batch rows, and a batch no longer uses up the team's limit on chat replies.",
   "tag": "improved"
 }
