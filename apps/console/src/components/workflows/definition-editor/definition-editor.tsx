@@ -7,6 +7,7 @@ import {
   type Connection,
   type Edge,
   MiniMap,
+  type NodeChange,
   type OnDelete,
   Panel,
   ReactFlow,
@@ -104,8 +105,11 @@ const SHORTCUTS: [string, string][] = [
   ['Close the sheet or leave fullscreen', 'Esc'],
 ];
 
-/** How far, in pixels, a press may slip and still be a click on the step rather than a move. */
-const SLIP = 4;
+/**
+ * How far, in pixels, a press may slip and still be a click on the step rather than a move. React Flow starts a move only
+ * past this distance, so it sits just under 4 for a drag of exactly 4 px to move the step.
+ */
+const SLIP = 3.99;
 
 /** True while the person types in a field or works in a dialog, when a canvas key must not act. */
 function typing(e: KeyboardEvent): boolean {
@@ -259,10 +263,38 @@ function EditorBody({ definition: initial, types, validation, validateError = nu
     });
   }, [def.connections, ports, setEdges]);
 
+  // React Flow measures a drag from where the pointer passed SLIP, not from the press, so every dragged position is short by
+  // that distance. `lag` is that distance on the canvas while a drag runs; it is added to what is drawn and what is stored.
+  const press = React.useRef({ x: 0, y: 0 });
+  const lag = React.useRef({ x: 0, y: 0 });
+  const onPress = (e: React.PointerEvent) => {
+    if (!e.isPrimary) return;
+    press.current = { x: e.clientX, y: e.clientY };
+    lag.current = { x: 0, y: 0 };
+  };
+  const onNodeDragStart = React.useCallback(
+    (e: MouseEvent | TouchEvent | React.MouseEvent) => {
+      const at = 'touches' in e ? e.touches[0] : e;
+      if (!at) return;
+      const zoom = flow.getZoom();
+      lag.current = { x: (at.clientX - press.current.x) / zoom, y: (at.clientY - press.current.y) / zoom };
+    },
+    [flow],
+  );
+  const onNodesChange = React.useCallback(
+    (changes: NodeChange<DefinitionFlowNode>[]) => {
+      const { x, y } = lag.current;
+      applyNodeChanges(x || y ? changes.map((c) => (c.type === 'position' && c.position ? { ...c, position: { x: c.position.x + x, y: c.position.y + y } } : c)) : changes);
+    },
+    [applyNodeChanges],
+  );
+
   // Positions are written back once a drag ends, for every node the drag moved (a selection drag moves several).
   const onNodeDragStop = React.useCallback(
     (_: unknown, __: unknown, dragged: DefinitionFlowNode[]) => {
-      const moved = new Map(dragged.map((n) => [n.id, { x: n.position.x, y: n.position.y }]));
+      const { x, y } = lag.current;
+      lag.current = { x: 0, y: 0 };
+      const moved = new Map(dragged.map((n) => [n.id, { x: n.position.x + x, y: n.position.y + y }]));
       const still = (n: EngineNode) => {
         const to = moved.get(n.id);
         return !to || (to.x === n.position?.x && to.y === n.position?.y);
@@ -465,6 +497,7 @@ function EditorBody({ definition: initial, types, validation, validateError = nu
     <div
       ref={canvasRef}
       tabIndex={-1}
+      onPointerDownCapture={onPress}
       onMouseDown={(e) => {
         // A click on the canvas gives it focus, so its keys work; a click on a control inside keeps the control's. React
         // also bubbles a mousedown from a portaled panel (the step picker) to this handler; focusing the canvas then
@@ -482,8 +515,9 @@ function EditorBody({ definition: initial, types, validation, validateError = nu
         edges={edges}
         nodeTypes={definitionNodeTypes}
         edgeTypes={routedEdgeTypes}
-        onNodesChange={applyNodeChanges}
+        onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
+        onNodeDragStart={onNodeDragStart}
         onNodeDragStop={onNodeDragStop}
         nodeDragThreshold={SLIP}
         nodeClickDistance={SLIP}
