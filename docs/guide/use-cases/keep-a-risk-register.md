@@ -8,7 +8,8 @@ If your team tracks the risks of its AI projects, you can keep each project's ri
 reviews decided in the Reviews queue. This guide shows you how to record, rate and close risks, and how a privacy,
 vendor or sign-off review reaches the person who decides it.
 
-Your team admin holds AI Risk's permission. A custom role can carry it too, but viewers and builders do not have it.
+Only the Admin role holds AI Risk's permission by default. Your admin can give it to another role, such as Reviewer,
+in the roles grid under **Governance › Access › Roles**.
 The area appears once your install turns it on, and it keeps what you record only when the install uses saved data.
 On an install that shows sample data, adding a risk is refused with `sample_source`.
 
@@ -18,12 +19,14 @@ On an install that shows sample data, adding a risk is refused with `sample_sour
 1. **Add a risk** to a project, rated for likelihood and impact.
 2. **Rate what is left** after the mitigation, then close the risk when it no longer applies.
 3. **Send the intake.** Its answers decide which reviews the project needs.
-4. **Decide each review** in **Reviews**. The project's status follows the decisions.
+4. **Send the project for sign-off.**
+5. **Decide each review** in **Reviews**. The project's status follows the decisions.
 
 ## Add a risk
 
-In the console, open the project from **AI Risk**, choose the **Risks** tab, then **Add risk**. The steps below use
-the CLI; the SDK and API take the same fields.
+In the console, open the project from **AI Risk**, choose the **Risks** tab, then **Add risk**. The same tab lists the
+register and lets you change and close risks, and the project's assessment shows its reviews and their status. The
+steps below use the CLI; the SDK and API take the same fields.
 
 Each risk is rated 1 to 5 for likelihood and 1 to 5 for impact. The score is the two multiplied together.
 
@@ -42,11 +45,11 @@ Added re_7k2m9q4w1x3z  Letters quote a rate the customer was not offered  15  hi
 | 5 to 14 | medium |
 | 1 to 4 | low |
 
-The id is what makes an add safe to repeat. Pass `--id` with an id of your own (`re_` and 12 lowercase letters or
-digits), and sending the same add again returns the saved risk instead of adding a second one. Different values under
+The id is what makes an add safe to repeat. Pass `--id` with an id of your own that starts with `re_`, such as
+`re_7k2m9q4w1x3z`, and sending the same add again returns the saved risk instead of adding a second one. Different values under
 an id that is already saved are refused with `already_created`. Without `--id`, the command makes a new id each time.
 
-Adding a risk to an approved project moves the project back to **Changes needed**.
+Adding, changing or closing a risk on an approved project moves the project back to **Changes needed**.
 
 To see the register, run `opsai risk register list <project>`. It shows every risk, open and closed, with its revision.
 Your teammates see the same register, because it is stored on the server.
@@ -71,15 +74,55 @@ opsai risk register close rp_loanletters01 re_7k2m9q4w1x3z --revision 2
 
 ## Send the intake
 
-The intake asks five questions about the project. Two of the answers add reviews:
+The intake asks five questions about the project. Every flag is required; a missing one sends nothing.
+
+```bash
+opsai risk assess rp_loanletters01 --decides customers --personal-data yes --acts-on-output checked_first \
+  --vendor-model yes --reach up_to_10000
+```
+
+```text
+rp_loanletters01: 7 points, high; privacy review waiting, vendor review waiting
+```
+
+| Flag | Answers |
+|---|---|
+| `--decides` | `internal`, `customers`, `person` |
+| `--personal-data` | `no`, `not_sure`, `yes` |
+| `--acts-on-output` | `advice`, `checked_first`, `unchecked` |
+| `--vendor-model` | `no`, `yes` |
+| `--reach` | `under_100`, `up_to_10000`, `over_10000` |
+
+Two of the answers add reviews:
 
 | Answer | Review it adds |
 |---|---|
-| The project uses personal data: yes | Privacy review |
-| The project uses a vendor's model: yes | Vendor review |
+| `--personal-data yes` | Privacy review |
+| `--vendor-model yes` | Vendor review |
 
-When you send the project for sign-off, a sign-off review is added as well. Each review waits in **Reviews** with its
-own id, and the project shows **In review** while any review is waiting.
+`--personal-data not_sure` adds no review. To see the latest intake again, run `opsai risk assess <project> --show`.
+
+## Send for sign-off
+
+The CLI has no sign-off command yet, and the console has no button for it. Send the project from the SDK, with an id
+of your own that starts with `rr_`. Sending the same id again opens no second review.
+
+```python
+from ops_ai import OpsAI
+
+with OpsAI.sign_in(email, password) as ops:
+    project = ops.raw.platform.risk_request_sign_off("rp_loanletters01", {"id": "rr_loanletters01_signoff1"})
+    print(project["status"])  # in_review
+```
+
+A sign-off review is added to the project's latest intake. Each review waits in **Reviews** with its own id, and the
+project shows **In review** while any review is waiting.
+
+| Refusal | When |
+|---|---|
+| `no_assessment` | The project has no intake yet |
+| `sign_off_waiting` | A sign-off is already waiting |
+| `already_approved` | The project is approved; change a risk or send the intake again first |
 
 ## Decide a review
 
@@ -105,16 +148,11 @@ Some decisions are refused, and the review is asked again under a new id so that
 
 ## Decide again
 
-If AI Risk does not answer when you decide, Ops AI tries twice more over a few seconds. If it still has no answer, the
-item tells you the decision was not recorded and asks you to decide again. Your decision is not lost: deciding again
+The item may read: "Couldn't record the decision in AI Risk because it did not answer. Decide again to try once
+more." Ops AI already tried twice more over a few seconds before showing it. Your decision is not lost: deciding again
 sends it once more.
 
-## Reviews saved before review ids
-
-An install upgraded from a version without review ids may hold reviews that never reached **Reviews**. When AI Risk
-starts, it gives each waiting review on a project's latest intake an id and sends it to **Reviews**. Reviews still
-waiting on an older intake end, because the latest intake replaces them. This runs once per intake, so restarting the
-service, or starting two copies of it together, sends each review only once.
+After an upgrade, waiting reviews from a project's latest intake appear in **Reviews** once; older ones end.
 
 ## From the SDK
 
@@ -142,6 +180,8 @@ with OpsAI.sign_in(email, password) as ops:
 | Limit | Value |
 |---|---|
 | Likelihood, impact and residual ratings | 1 to 5 |
+| Residual likelihood and residual impact | Set both or neither |
+| Risk id | `re_` followed by up to 60 letters, digits, `-` or `_` |
+| Sign-off id | `rr_` followed by up to 60 letters, digits, `-` or `_` |
 | Risk origin | `internal` or `third_party` |
 | Who reads and changes the register | People who hold AI Risk's permission |
-| The console | A saved project's **Risks** tab lists its register and lets you add, change and close risks; reviews and their status show on its assessment |
