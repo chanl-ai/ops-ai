@@ -80,7 +80,9 @@ def test_a_stored_failure_is_never_replayed_as_a_pass(tmp_path: Path) -> None:
     root = workspace(tmp_path)
     store = ci_cache.DirStore(tmp_path / "store")
     key = ci_cache.decide("packages/c", [], store, root, {}).key
-    ci_cache.record(store, key, "failure", DEVELOP_PUSH)
+    store.put(
+        key, {"conclusion": "failure"}
+    )  # `record` refuses a failure; a file planted in the folder must not replay
     assert not ci_cache.decide("packages/c", [], store, root, {}).reuse
     ci_cache.record(store, key, "success", DEVELOP_PUSH)
     assert ci_cache.decide("packages/c", [], store, root, {}).reuse
