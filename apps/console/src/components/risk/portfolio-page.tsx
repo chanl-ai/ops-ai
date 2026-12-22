@@ -98,8 +98,8 @@ export function RiskPortfolioPage() {
   const q = useRiskPortfolio();
   const description = `Risk across ${brand.name ? `${brand.name}'s` : 'the team’s'} AI and change projects`;
   const [creating, setCreating] = React.useState(false);
-  // Projects can be saved only on a stored source; the area gate already needs access.manage, which saving needs too.
-  const canCreate = useCan('access', 'manage') === true && q.data?.source === 'stored';
+  // Projects can be saved only on a stored source; the area gate already needs risk.manage, which saving needs too.
+  const canCreate = useCan('risk', 'manage') === true && q.data?.source === 'stored';
   // Asking reads the team corpus as the person; the route answers why when there is none, so the button stays offered.
   const [asking, setAsking] = React.useState(false);
   const ask = useAskRiskCorpus();

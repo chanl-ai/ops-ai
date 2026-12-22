@@ -46,7 +46,8 @@ const QUESTIONS: { key: Question; label: string; options: Record<string, string>
   { key: 'reach', label: 'How many people does it reach?', options: { under_100: 'Under 100', up_to_10000: 'Up to 10,000', over_10000: 'Over 10,000' } },
 ];
 
-const REVIEW_WORDS = { privacy: 'Privacy review', vendor: 'Vendor review' } as const;
+const REVIEW_WORDS = { privacy: 'Privacy review', vendor: 'Vendor review', sign_off: 'Sign-off', question: 'Question for the project' } as const;
+const REVIEW_STATUS_WORDS = { waiting: 'Waiting', approved: 'Approved', rejected: 'Rejected', ended: 'Ended', asked_again: 'Asked again' } as const;
 const LEVELS: RiskLevel[] = ['critical', 'high', 'medium', 'low'];
 const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1);
 
@@ -176,9 +177,9 @@ function Result({ a, projectId, projectName, onRetake }: { a: RiskAssessment; pr
           ) : (
             <ul className="space-y-2" data-testid="risk-reviews">
               {a.reviews.map((r) => (
-                <li key={r.kind} className="flex items-center justify-between gap-2 text-sm">
+                <li key={r.id ?? r.kind} className="flex items-center justify-between gap-2 text-sm">
                   {REVIEW_WORDS[r.kind]}
-                  <Badge variant="outline">Waiting</Badge>
+                  <Badge variant="outline">{REVIEW_STATUS_WORDS[r.status]}</Badge>
                 </li>
               ))}
             </ul>

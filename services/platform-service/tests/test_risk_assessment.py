@@ -2,7 +2,7 @@
 .../risk-level), by failure mode: points at a band's edge giving the wrong risk level; a submitted assessment leaving
 the Portfolio and the inventory on the old level; a missing answer or an unknown option saved; a review added when its
 answer is No, or missing when it is Yes; a level set by hand with no reason, or without an audit entry naming the
-reason; a person without access.manage or of another team submitting, and a risk user who is not the team's admin
+reason; a person without risk.manage or of another team submitting, and a risk user who is not the team's admin
 setting a level by hand. Knowledge and agents are faked at the HTTP edge; the platform app, its store and its database
 are real."""
 
@@ -231,7 +231,7 @@ async def test_an_assessment_and_a_hand_set_level_read_as_edits_with_a_line_that
     assert exported.status_code == 200 and lines["risk_project.risk_level_set"] in exported.text, exported.text
 
 
-async def test_only_the_projects_team_with_access_manage_submits_and_only_its_admin_sets_a_level(
+async def test_only_the_projects_team_with_risk_manage_submits_and_only_its_admin_sets_a_level(
     edge: Edge, signin: SignInRig
 ) -> None:
     project = await _project(signin, "Kept assessment")
@@ -247,7 +247,7 @@ async def test_only_the_projects_team_with_access_manage_submits_and_only_its_ad
     assert (r.status_code, r.json()["error"]["code"]) == (403, "admin_required"), r.text
 
 
-async def test_a_person_without_access_manage_is_refused_all_three_intake_routes(edge: Edge, signin: SignInRig) -> None:
+async def test_a_person_without_risk_manage_is_refused_all_three_intake_routes(edge: Edge, signin: SignInRig) -> None:
     project = await _project(signin, "Refused intake")
     email = f"assess-viewer@{signin.zone}"
     await signin.person(email, role="viewer")

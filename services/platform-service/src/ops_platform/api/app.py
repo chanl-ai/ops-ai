@@ -6,7 +6,8 @@ introspection behind the service token and is bound to a port the public host ne
 
 import json
 import time
-from collections.abc import Callable
+from collections.abc import AsyncGenerator, Callable
+from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path as FilePath
 from typing import Annotated, Any, Literal, TypedDict
@@ -17,8 +18,8 @@ from fastapi import Depends, FastAPI, Header, Path, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
 
-from ops_access import ACTIONS, ANY_TEAM, AREAS, SECURITY_TEAM_ACTIONS
-from ops_access.catalogue import ADMIN, FIXED_ROLES, Grant
+from ops_access import ANY_TEAM, SECURITY_TEAM_ACTIONS
+from ops_access.catalogue import ADMIN, FIXED_ROLES, Grant, in_catalogue
 from ops_identity import KEY_SCOPES, ServiceAuth, ServiceClient, service_verifiers
 from ops_identity import Principal as Caller
 from ops_identity.acting_for import person_of as acting_person_of
@@ -79,6 +80,9 @@ from ..store.lifecycle import LifecycleStore
 from ..store.me import MeStore
 from ..store.members import Actor, MemberRow, TeamStore
 from ..store.policies import PolicyStore
+from ..store.risk_assessments import RiskAssessments
+from ..store.risk_entries import RiskEntries
+from ..store.risk_handover import RiskHandover, hand_over_reviews
 from ..store.risk_projects import RiskProjects
 from ..store.roles import RoleStore
 from ..store.signin import SignInStore
@@ -90,7 +94,7 @@ from ..team_usage import AgentsUsage, UsageReader, team_usage
 from ..teams import Members
 from ..tenants import install_account
 from ..workspace_lifecycle import WorkspaceLifecycle
-from .risk_routes import install_risk_routes
+from .risk_routes import install_risk_decision_route, install_risk_routes
 from .schemas import (
     DOMAIN,
     AcceptIn,
@@ -355,7 +359,18 @@ def create_public_app(
         sp_certificate=sign.saml_sp_certificate,
         fetch=sign.fetch,
     )
-    app = FastAPI(title="Ops AI platform service", version="0.1.0", generate_unique_id_function=operation_id)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
+        # Reviews saved before they had ids are handed to the Reviews queue once, on a stored install with AI Risk on.
+        now = Settings()
+        if now.feature_flags.on("risk_area") and now.risk_source == "stored":
+            await hand_over_reviews(RiskHandover(store.db), at=now_iso())
+        yield
+
+    app = FastAPI(
+        title="Ops AI platform service", version="0.1.0", generate_unique_id_function=operation_id, lifespan=lifespan
+    )
     install_error_handlers(app)
     mark_public(app)
     if cors_origins:
@@ -630,13 +645,15 @@ def create_public_app(
         return await acting(claims, x_team_id)
 
     risk_projects = RiskProjects(store.db)
-    app.state.risk_source = risk_source_for(settings, risk_projects)
+    risk_entries = RiskEntries(store.db)
+    app.state.risk_source = risk_source_for(settings, risk_projects, risk_entries)
     install_risk_routes(
         app,
         acting,
         settings,
         people,
         projects=risk_projects,
+        entries=risk_entries,
         policy_store=PolicyStore(store.db),
         audit=AuditReader(AuditLog(store.db), team_store, people),
     )
@@ -915,7 +932,7 @@ def create_public_app(
         other than the caller: what a "View only" notice names. The team is `team`, the record's, when the page shows
         another team's record, else the one the request acts in; a member of that team, or a workspace admin, may ask,
         holding access.view where the request acts (a Chat user does not: 403 `admin_required`)."""
-        if area not in AREAS or action not in ACTIONS:
+        if not in_catalogue(area, action):
             raise ValidationFailed(f"{area}.{action} is not in the catalogue.", code="unknown_cell")
         await people.require_admin(actor, "access", "view")
         named: list[Any] = claims.get("team_ids") or []
@@ -937,6 +954,9 @@ def create_public_app(
         return ok(await roles.of_me(str(claims["tenant_id"]), str(claims["sub"])))
 
     checker = AccessCheck(RoleStore(store.db), team_store, store, policy_store, people, holder_store)
+    install_risk_decision_route(
+        app, settings, _bearer, readers.signs, service_of, assessments=RiskAssessments(store.db), checker=checker
+    )
 
     @app.get("/v1/me/why", tags=["me"], response_model=Envelope[WhyOut], responses=ERRORS)
     async def why_not(  # pyright: ignore[reportUnusedFunction]
@@ -947,7 +967,7 @@ def create_public_app(
     ) -> Any:
         """Whether the caller may take `area.action` in the team they act in, and if not why, which roles grant it
         and who in the team can give roles: the reason a locked button gives."""
-        if area not in AREAS or action not in ACTIONS:
+        if not in_catalogue(area, action):
             raise ValidationFailed(f"{area}.{action} is not in the catalogue.", code="unknown_cell")
         return ok(await checker.why(actor, area, action))
 
@@ -966,7 +986,7 @@ def create_public_app(
         person caller needs access.view there and each check is audited as access.check. A service token needs the
         `access:view` scope and a team, and names the person by `email`: tools-service asks whether an asker may
         decide their own request at the moment it is decided."""
-        if body.area not in AREAS or body.action not in ACTIONS:
+        if not in_catalogue(body.area, body.action):
             raise ValidationFailed(f"{body.area}.{body.action} is not in the catalogue.", code="unknown_cell")
         if readers.signs(token):
             svc = await service_of(token)

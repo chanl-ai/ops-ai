@@ -442,6 +442,7 @@ def build_app(
     users: Any = None,
     code: Any = None,
     own_requests: Any = None,
+    platform: Any = None,
 ) -> FastAPI:
     """The gateway app as __main__ builds it, on the tenant's registry. `opa` defaults to an address nothing answers,
     for tests that never reach a decision; `upstream` is what http operations call. `mcp` serves /mcp: its SDK manager
@@ -506,13 +507,16 @@ def build_app(
     )
     registry = ToolRegistry(catalog, store, plugins, connections)
     links = McpLinks(engine)
+    runner = LocalToolRunner(catalog, MemorySender(), cases=cases, decisions=service)
+    # The client the apply_risk_review tool hands a decision back to AI Risk with, set as __main__ wires its own.
+    runner.platform = platform  # pyright: ignore[reportAttributeAccessIssue]
     return create_gateway_app(
         opa=OpaClient(opa or httpx.AsyncClient(base_url="http://opa.invalid")),
         registry=registry,
         links=links,
         plugins=plugins,
         log=calls,
-        runner=LocalToolRunner(catalog, MemorySender(), cases=cases, decisions=service),
+        runner=runner,
         review_key=REVIEW_KEY,
         auth=auth or test_auth(settings, tenant, seed["currentUser"], dev=dev),
         routers=(

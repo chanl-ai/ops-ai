@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import time
-from collections.abc import AsyncIterator, Generator
+from collections.abc import AsyncGenerator, AsyncIterator, Generator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, cast
@@ -190,24 +191,31 @@ class Gateway:
         return mint(binding, key, ttl_s=ttl_s, now=now)
 
 
-@pytest.fixture
-async def gateway(engine: AsyncEngine) -> AsyncIterator[Gateway]:
+@asynccontextmanager
+async def build_gateway(
+    engine: AsyncEngine, *, platform: ServiceClient | None = None, own_requests: Any = None
+) -> AsyncGenerator[Gateway]:
+    """The gateway in process. `platform` is the client the runner's platform tools call (AI Risk faked at its HTTP
+    edge, say); `own_requests` replaces the policy where everyone may decide their own request."""
     async with httpx.AsyncClient(base_url=OPA_URL) as opa_http:
         log = TenantReadLog(engine)
         clock = Clock()
         mail = MemorySender()
         decisions = Decisions()
         reviews = RecordedApprovals(engine)
+        runner = LocalToolRunner(load_catalog(SEED), mail, decisions=decisions)
+        if platform is not None:
+            runner.platform = platform  # pyright: ignore[reportAttributeAccessIssue]
         app = create_gateway_app(
             clock=clock.read,
             opa=OpaClient(opa_http),
             registry=ToolRegistry(load_catalog(SEED)),
             log=log,
-            runner=LocalToolRunner(load_catalog(SEED), mail, decisions=decisions),
+            runner=runner,
             review_key=REVIEW_KEY,
             write_approvals=write_approvals(),
             review_approvals=reviews,
-            own_requests=OwnRequests(cast(Any, EveryoneDecides())),
+            own_requests=own_requests or OwnRequests(cast(Any, EveryoneDecides())),
         )
         async with (
             app.router.lifespan_context(app),
@@ -216,3 +224,9 @@ async def gateway(engine: AsyncEngine) -> AsyncIterator[Gateway]:
             ) as client,
         ):
             yield Gateway(client, log, new_id("gth"), clock, mail, decisions, reviews)
+
+
+@pytest.fixture
+async def gateway(engine: AsyncEngine) -> AsyncIterator[Gateway]:
+    async with build_gateway(engine) as built:
+        yield built
