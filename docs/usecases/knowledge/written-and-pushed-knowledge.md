@@ -267,6 +267,9 @@ grep -q '^access_unavailable: .*Only team access is available' <<<"$closed"
 
 Expected: refused with `access_unavailable`; no source is made.
 
+Per-person access, where a source shows each document only to the people its own system allows, is not built yet. It is
+planned as the next access change.
+
 ## Gaps
 
 No product gap is open for this page's steps: the named knowledge calls, `opsai kb create`, `add-source` and `push`, and the
