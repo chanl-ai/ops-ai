@@ -30,6 +30,17 @@ const withoutTraffic = ({ calls24h, errorRate, p95Ms, ...rest }) => rest;
 // Operations' own fee-dispute workflow may call waive_fee. The mock has no such workflow and teamOfOwner reads only
 // owned-scope teams, so the approval names its workflow and team here; without it the Card Services module is not
 // Operations' to call, and the use cases that publish a waive_fee step as an Operations person are refused.
+// The stack's agents (agents-service seed/chat_agents.json) live in Operations too, so each tool they name needs an
+// approval here, or their pages show it as no longer offered.
+const agentTools = (operations, justification) => ({
+  workflowId: 'agents_operations',
+  workflowName: 'Operations agents',
+  workflowTeamId: 'team_ops',
+  operations,
+  expiresIn: 365,
+  decidedBy: 'Grace Liu',
+  justification,
+});
 const OPERATIONS_APPROVALS = {
   mod_card_platform: [
     {
@@ -42,7 +53,11 @@ const OPERATIONS_APPROVALS = {
       justification: 'Operations settles fee complaints it receives, with a second person approving each waiver',
       constraints: 'Fee reversals up to $100',
     },
+    agentTools(['get_transactions', 'issue_provisional_credit'], 'The dispute agent reads card activity and proposes a provisional credit'),
   ],
+  mod_core_banking: [agentTools(['get_customer_profile', 'update_address'], 'Operations agents look a customer up and propose an address change')],
+  mod_payments_hub: [agentTools(['get_wire_history', 'place_wire_hold'], 'The wire fraud agent reads wires and proposes a hold')],
+  mod_branch_scheduler: [agentTools(['book_appointment'], 'The branch agent books appointments')],
 };
 const modules = s.MODULE_SEEDS.map((m) => ({
   ...m,

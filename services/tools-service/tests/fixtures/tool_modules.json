@@ -445,6 +445,18 @@
      "ageDays": 2,
      "workflowName": "Card dispute resolution",
      "workflowTeamId": "team_cards"
+    },
+    {
+     "workflowId": "agents_operations",
+     "workflowName": "Operations agents",
+     "workflowTeamId": "team_ops",
+     "operations": [
+      "get_customer_profile",
+      "update_address"
+     ],
+     "expiresIn": 365,
+     "decidedBy": "Grace Liu",
+     "justification": "Operations agents look a customer up and propose an address change"
     }
    ]
   },
@@ -674,6 +686,18 @@
      "constraints": "Fee reversals up to $100",
      "workflowName": "Fee disputes",
      "workflowTeamId": "team_ops"
+    },
+    {
+     "workflowId": "agents_operations",
+     "workflowName": "Operations agents",
+     "workflowTeamId": "team_ops",
+     "operations": [
+      "get_transactions",
+      "issue_provisional_credit"
+     ],
+     "expiresIn": 365,
+     "decidedBy": "Grace Liu",
+     "justification": "The dispute agent reads card activity and proposes a provisional credit"
     }
    ]
   },
@@ -1410,6 +1434,18 @@
      "constraints": "Holds up to 72 hours",
      "workflowName": "Outbound wire review",
      "workflowTeamId": "team_fraud"
+    },
+    {
+     "workflowId": "agents_operations",
+     "workflowName": "Operations agents",
+     "workflowTeamId": "team_ops",
+     "operations": [
+      "get_wire_history",
+      "place_wire_hold"
+     ],
+     "expiresIn": 365,
+     "decidedBy": "Grace Liu",
+     "justification": "The wire fraud agent reads wires and proposes a hold"
     }
    ]
   },
@@ -1906,6 +1942,17 @@
      "justification": "Book appointments from chat",
      "workflowName": "Branch chat",
      "workflowTeamId": "team_retail"
+    },
+    {
+     "workflowId": "agents_operations",
+     "workflowName": "Operations agents",
+     "workflowTeamId": "team_ops",
+     "operations": [
+      "book_appointment"
+     ],
+     "expiresIn": 365,
+     "decidedBy": "Grace Liu",
+     "justification": "The branch agent books appointments"
     }
    ]
   },
