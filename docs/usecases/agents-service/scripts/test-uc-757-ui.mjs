@@ -1069,6 +1069,87 @@ await withUiStack(
       const savedTable = await storedOnceHas(TABLE);
       check('39 a table pasted from a spreadsheet saves one row per line with its cells apart by tabs', TABLE.test(savedTable), savedTable);
       }
+      // 40. The skill editor saves a field when it is left, and a change left alone after 3 s with no field left; typing
+      // with pauses sends nothing. (Leaving the page saves nothing on a skill: that is not part of this page yet.)
+      {
+        const autoSkill = await made('/v1/skills', { name: `Autosave walk ${RUN}`, ownerTeam: 'team_ops', useWhen: 'Never, it is a walk.', instructions: 'Say it plainly.' });
+        await page.goto(`${consoleUrl}/build/skills/${autoSkill.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        const useWhen = page.getByTestId('skill-use-when');
+        await useWhen.waitFor({ timeout: 120_000 });
+        await page.locator('[data-testid="save-state"][data-state="saved"]').waitFor({ timeout: 30_000 });
+        const skillPut = (r) => r.request().method() === 'PUT' && r.url() === `${agents}/v1/skills/${autoSkill.id}/draft`;
+        const sent = [];
+        const note = (r) => skillPut(r) && sent.push(r.request().postData() ?? '');
+        page.on('response', note);
+        try {
+          await useWhen.click();
+          await page.keyboard.press('End');
+          await page.keyboard.type(' blurred');
+          await useWhen.blur();
+          const onBlur = await waitFor(async () => sent.some((b) => b.includes(' blurred')), 1500);
+          await page.locator('[data-testid="save-state"][data-state="saved"]').waitFor({ timeout: 30_000 });
+          const afterBlur = sent.length;
+          await useWhen.click();
+          await page.keyboard.press('End');
+          await page.keyboard.type(' idle');
+          // Well inside the 3 s wait the field has been neither left nor idle long enough: nothing goes.
+          await page.waitForTimeout(1200);
+          const early = sent.length - afterBlur;
+          const onIdle = await waitFor(async () => sent.slice(afterBlur).some((b) => b.includes(' idle')), 8_000);
+          check('40 the skill editor saves a field when it is left and a change after 3 s idle, and nothing in between', onBlur && early === 0 && onIdle, { onBlur, early, onIdle, sent: sent.length });
+        } finally {
+          page.off('response', note);
+        }
+      }
+      // 41. Publish waits for the last save: after an edit, Publish opens only once the save has landed, and the publish
+      // request is sent over the draft that holds the edit.
+      {
+        const pubAgent = await made('/v1/agents', { name: `Publish walk ${RUN}`, role: 'Answers statement questions' });
+        await made(`/v1/agents/${pubAgent.id}/spec`, await specBody(agents, J, pubAgent.id, { brief: { purpose: 'Answer statement questions.', goal: 'Every cardholder knows where the statement is.', howToAnswer: 'Keep answers short.', never: ['Promise a refund'], success: ['The cardholder has the statement'] } }), 'PUT');
+        await page.goto(`${consoleUrl}/build/agents/${pubAgent.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await page.getByTestId('agent-uses-link').waitFor({ timeout: 60_000 });
+        await page.locator('[data-testid="save-state"][data-state="saved"]').waitFor({ timeout: 30_000 });
+        const specSave = (r) => r.method() === 'PUT' && r.url().endsWith(`/v1/agents/${pubAgent.id}/spec`);
+        let holdSave;
+        const held = new Promise((r) => (holdSave = r));
+        let saveAnswered = false;
+        await page.route((u) => u.pathname.endsWith(`/v1/agents/${pubAgent.id}/spec`), async (route) => {
+          if (!specSave(route.request())) return route.continue();
+          await held;
+          await route.continue();
+          saveAnswered = true;
+        });
+        let atPublish = null;
+        await page.route((u) => u.pathname.endsWith(`/v1/agents/${pubAgent.id}/publish-requests`), async (route) => {
+          const stored = (await (await fetch(`${agents}/v1/agents/${pubAgent.id}`, { headers: J })).json()).data;
+          atPublish = { answeredFirst: saveAnswered, stored: stored?.brief?.purpose };
+          await route.continue();
+        });
+        try {
+          await page.getByTestId('agent-instructions-tab-trigger').click();
+          await brief.locator('[contenteditable="true"]').first().waitFor({ timeout: 30_000 });
+          await brief.getByRole('group', { name: 'Job' }).getByTestId('rich-text').click();
+          await page.keyboard.press('End');
+          await page.keyboard.insertText(' By secure message.');
+          const publish = page.getByTestId('request-agent-publish');
+          // The edit is on its way and Publish is pressed at once: it must not open over the old draft.
+          const pressed = armed(publish.click({ timeout: 30_000 }));
+          const dialog = page.getByRole('dialog', { name: /^(Request publish of|Publish) v/ });
+          await page.waitForTimeout(1500);
+          const openedEarly = await dialog.count();
+          holdSave();
+          await pressed;
+          await dialog.waitFor({ timeout: 30_000 });
+          await dialog.getByLabel('What changed').fill('Secure message');
+          await dialog.getByRole('button', { name: /^(Request publish|Publish)$/ }).click();
+          await waitFor(async () => atPublish !== null, 30_000);
+          check('41 Publish waits for the last save, and the publish is sent over the draft that holds the edit', openedEarly === 0 && atPublish?.answeredFirst === true && /By secure message\.$/.test(atPublish?.stored ?? ''), { openedEarly, atPublish });
+        } finally {
+          holdSave();
+          await page.unroute((u) => u.pathname.endsWith(`/v1/agents/${pubAgent.id}/spec`)).catch(() => undefined);
+          await page.unroute((u) => u.pathname.endsWith(`/v1/agents/${pubAgent.id}/publish-requests`)).catch(() => undefined);
+        }
+      }
       // A skill publish waiting on Maya, the way the walk made one: the team's skill publishes always need a review.
       const policy = await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/policies/publishReview`, { method: 'PUT', headers: as(await tokenFor(PRIYA)), body: JSON.stringify({ value: { skills: 'always' } }) });
       // A policy change ends the tokens issued before it.

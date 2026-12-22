@@ -586,6 +586,142 @@ await withUiStack(
         }
       });
 
+      await step('calm 13 a drag of 4 px or more moves the step and saves once', async () => {
+        await restore(baseline);
+        await open();
+        await settle();
+        const before = saves.length;
+        const box = await stepCard('Done').boundingBox();
+        const drawnBefore = await onScreen();
+        await page.mouse.move(box.x + 40, box.y + 12);
+        await page.mouse.down();
+        await page.mouse.move(box.x + 40, box.y + 12 + 12, { steps: 3 });
+        await page.mouse.up();
+        const moved = await until(async () => posOf(await stored(), 'done') !== posOf(baseline, 'done'), 'the 12 px move to be stored', 10_000).then(() => true, () => false);
+        await settle();
+        await page.waitForTimeout(IDLE_MS);
+        const opened = await page.getByTestId('step-sheet').count();
+        const drawnAfter = await onScreen();
+        check('calm 13 a drag of 4 px or more moves the step and saves once', moved && saves.length - before === 1 && opened === 0, { moved, saves: saves.length - before, opened, box, stored: posOf(await stored(), 'done'), base: posOf(baseline, 'done'), drawnBefore, drawnAfter });
+      });
+
+      await step('calm 14 undo takes back a move, a connection and an added step, each stored', async () => {
+        await restore(baseline);
+        await open();
+        await settle();
+        const counts = async () => {
+          const d = await stored();
+          return { nodes: d.nodes.length, links: d.connections.length, done: posOf(d, 'done') };
+        };
+        const base = await counts();
+        const undo = async () => {
+          await page.getByTestId('definition-canvas').focus();
+          await page.keyboard.press('Control+z');
+        };
+        // A move.
+        await dragStep('Done', 160);
+        await until(async () => (await counts()).done !== base.done, 'the move to be stored', 10_000);
+        await settle();
+        await undo();
+        await until(async () => (await counts()).done === base.done, 'the undone move to be stored', 10_000).catch(() => undefined);
+        await settle();
+        const afterMove = await counts();
+        // A connection from the first step to the last, which the workflow does not have.
+        const handle = (node, port) => page.locator(`.react-flow__handle[data-nodeid="${node}"][data-handleid="${port}"]`);
+        const from = await handle('start', 'payload').boundingBox();
+        const to = await handle('done', 'in').boundingBox();
+        await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 12 });
+        await page.mouse.up();
+        await until(async () => (await counts()).links === base.links + 1, 'the new connection to be stored', 10_000);
+        await settle();
+        await undo();
+        await until(async () => (await counts()).links === base.links, 'the undone connection to be stored', 10_000).catch(() => undefined);
+        await settle();
+        const afterConnect = await counts();
+        // An added step.
+        await page.keyboard.press('Escape');
+        await page.getByTestId('definition-add-step').click();
+        await page.locator('[data-type="ops.data.set"]').first().click();
+        await until(async () => (await counts()).nodes === base.nodes + 1, 'the added step to be stored', 10_000);
+        await settle();
+        await page.keyboard.press('Escape');
+        await undo();
+        await until(async () => (await counts()).nodes === base.nodes, 'the undone add to be stored', 10_000).catch(() => undefined);
+        await settle();
+        const afterAdd = await counts();
+        // Read back as a person sees it after a reload.
+        await open();
+        const drawn = await page.locator('[data-testid="definition-node"]').count();
+        check(
+          'calm 14 undo takes back a move, a connection and an added step, each stored',
+          afterMove.done === base.done && afterConnect.links === base.links && afterAdd.nodes === base.nodes && drawn === base.nodes,
+          { base, afterMove, afterConnect, afterAdd, drawn },
+        );
+      });
+
+      await step('calm 15 Cmd+Z inside a panel field undoes the field, not the canvas', async () => {
+        await restore(baseline);
+        await open();
+        await settle();
+        // A canvas change to lose by mistake: the last step moved down.
+        await dragStep('Done', 160);
+        await until(async () => posOf(await stored(), 'done') !== posOf(baseline, 'done'), 'the move to be stored', 10_000);
+        await settle();
+        const moved = posOf(await stored(), 'done');
+        await stepCard('Note the new limit').click();
+        await page.getByTestId('step-sheet').waitFor();
+        await nameField().click();
+        await page.keyboard.press('End');
+        await page.keyboard.type(' typed');
+        const typed = await nameField().inputValue();
+        // The field's own undo answers the platform's key: Command on a Mac, Control elsewhere.
+        await page.keyboard.press('ControlOrMeta+z');
+        const after = await nameField().inputValue();
+        await nameField().blur();
+        await settle();
+        const still = posOf(await stored(), 'done');
+        check('calm 15 Cmd+Z inside a panel field undoes the field, not the canvas', typed.endsWith(' typed') && !after.endsWith(' typed') && still === moved && (await stepCard('Done').count()) === 1, { typed, after, moved, still });
+      });
+
+      await step('calm 16 a touch drag at 390 wide moves a step', async () => {
+        const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+        const phone = await context.newPage();
+        phone.on('pageerror', (e) => errors.push(`touch: ${e.message}`));
+        try {
+          await restore(baseline);
+          await phone.goto(`${consoleUrl}/login`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+          await phone.getByLabel('Work email').fill(JAMES);
+          await phone.getByLabel('Password').fill(PASSWORD);
+          await phone.getByTestId('login-submit').click();
+          await phone.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 60_000 });
+          await phone.goto(`${consoleUrl}/build/workflows/definitions/${ID}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+          await phone.locator('[data-testid="definition-node"]').first().waitFor({ timeout: 120_000 });
+          await phone.waitForTimeout(800);
+          // Any step drawn wholly inside the 390 px screen.
+          const spot = await phone.locator('[data-testid="definition-node"]').evaluateAll((els) => {
+            for (const e of els) {
+              const b = e.getBoundingClientRect();
+              if (b.x >= 0 && b.right <= 390 && b.y >= 0 && b.bottom <= 844) return { name: (e.textContent ?? '').trim(), x: b.x + b.width / 2, y: b.y + 10 };
+            }
+            return null;
+          });
+          if (!spot) throw new Error('no step is drawn inside the 390 px screen');
+          const id = (await stored()).nodes.find((n) => spot.name.includes(n.name))?.id;
+          const before = posOf(await stored(), id);
+          const cdp = await context.newCDPSession(phone);
+          const touch = (type, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: spot.x, y }] });
+          await touch('touchStart', spot.y);
+          for (let i = 1; i <= 8; i += 1) await touch('touchMove', spot.y + i * 12);
+          await touch('touchEnd', spot.y + 96);
+          const moved = await until(async () => posOf(await stored(), id) !== before, 'the touch move to be stored', 10_000).then(() => true, () => false);
+          check('calm 16 a touch drag at 390 wide moves a step', moved, { id, before, after: posOf(await stored(), id) });
+        } finally {
+          await context.close();
+        }
+      });
+
       check('no page errors', errors.length === 0, errors);
     } finally {
       await browser.close();
