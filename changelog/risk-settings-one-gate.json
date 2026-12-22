@@ -1,6 +1,0 @@
-{
-  "date": "2026-12-14",
-  "title": "AI Risk settings check access once",
-  "description": "Settings, AI Risk opens only for people who can use AI Risk and manage the team; others see one no-access message.",
-  "tag": "fix"
-}

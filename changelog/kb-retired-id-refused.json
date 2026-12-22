@@ -1,6 +1,0 @@
-{
-  "date": "2026-12-14",
-  "title": "A deleted knowledge base's id is not used again",
-  "description": "Making a knowledge base under the id of a deleted one is refused, so a retried risk project or Policy library gets a new id.",
-  "tag": "fix"
-}

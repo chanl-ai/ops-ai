@@ -13,7 +13,8 @@ import { repoIndex } from './repo.mjs';
  * entry places, keeping its subfolders. Icons are lucide names. Groups with `open` start expanded.
  *
  * Docs, Deploy and operate, Security and Reference are for people using Ops AI; how the code is built goes in
- * Contributing. `public: true` marks the tabs whose pages scripts/check-public-pages.mjs holds to the user-page rules.
+ * Contributing. `public: true` marks the reader tabs, the four for people using Ops AI, whose pages
+ * scripts/check-public-pages.mjs holds to the user-page rules.
  */
 export const SITE = [
   {
@@ -119,6 +120,7 @@ export const SITE = [
     tab: 'Deploy and operate',
     icon: 'server',
     description: 'Install, upgrade and run Ops AI',
+    public: true,
     groups: [
       {
         group: 'Choose a deployment',
@@ -401,12 +403,23 @@ export function docsTabPages() {
  * `pagePaths`. A page another tab places by name stays with that tab.
  */
 export function publicPages(pagePaths) {
+  const named = namedPages();
+  return pagePaths.filter((p) => Boolean(ownerOf(p, named)?.public));
+}
+
+/** The tab that shows a page (relative to docs/), by the rule publicPages uses; undefined when no tab places it. */
+export function tabOfPage(pagePath) {
+  return ownerOf(pagePath, namedPages())?.tab;
+}
+
+function namedPages() {
   const named = new Map();
   for (const t of SITE) for (const g of t.groups) for (const e of walkEntries(g.entries)) if (e.page) named.set(e.page, t);
-  return pagePaths.filter((p) => {
-    const owner = named.get(p) ?? SITE.find((t) => t.groups.some((g) => [...walkEntries(g.entries)].some((e) => (e.folder && under(p, e.folder)) || (e.rest && under(p, e.rest)))));
-    return Boolean(owner?.public);
-  });
+  return named;
+}
+
+function ownerOf(p, named) {
+  return named.get(p) ?? SITE.find((t) => t.groups.some((g) => [...walkEntries(g.entries)].some((e) => (e.folder && under(p, e.folder)) || (e.rest && under(p, e.rest)))));
 }
 
 const allEntries = () => SITE.flatMap((t) => t.groups.flatMap((g) => [...walkEntries(g.entries)]));

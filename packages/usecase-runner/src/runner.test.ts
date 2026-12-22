@@ -1,6 +1,6 @@
 // One test per way the runner could report a use case wrongly.
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -607,4 +607,132 @@ test('a page run that printed its own FAIL line and exited 1 is counted as one f
   assert.match(run.printed, /FAIL CLI stack for/);
   const { summary, saved } = counts(run);
   assert.deepEqual({ summary, saved }, { summary: '0 passed, 1 failed', saved: '0 passed, 1 failed' });
+});
+
+// A green run has to mean the script's own checks passed. The harness checks things for itself (the console's
+// tsconfig is as the run found it); those lines must not stand in for a script's checks.
+test('a check the harness makes for itself prints HOUSE, never counts as the script\'s, and still fails the run when it fails', () => {
+  const harness = new URL('./harness.ts', import.meta.url).href;
+  const run = (body: string) => spawnSync(process.execPath, ['--input-type=module', '-e', `const h = await import(${JSON.stringify(harness)}); ${body}`], { encoding: 'utf8' });
+  const onlyHouse = run("h.houseCheck('apps/console/tsconfig.json is as the run found it', true); h.finish();");
+  assert.match(onlyHouse.stdout, /^HOUSE apps\/console\/tsconfig\.json is as the run found it$/m, onlyHouse.stderr);
+  assert.doesNotMatch(onlyHouse.stdout, /^PASS /m);
+  assert.match(onlyHouse.stdout, /^FAIL no checks ran$/m);
+  assert.equal(onlyHouse.status, 1);
+  const broken = run("h.check('a check of the script', true); h.houseCheck('apps/console/tsconfig.json is as the run found it', false, 'the console server wrote into it'); h.finish();");
+  assert.match(broken.stdout, /^PASS a check of the script$/m, broken.stderr);
+  assert.match(broken.stdout, /^FAIL apps\/console\/tsconfig\.json is as the run found it: the console server wrote into it$/m);
+  assert.equal(broken.status, 1);
+});
+
+// An error page also draws more than 5 KB and a recording of it also fits in 2 MB, so a ui script whose only checks are
+// the harness's screenshot and clip lines would pass on a page that never worked.
+test('the harness\'s screenshot and clip checks print HOUSE, so a script with no check of its own still fails', () => {
+  const harness = new URL('./harness.ts', import.meta.url).href;
+  const dir = mkdtempSync(join(tmpdir(), 'house-media-'));
+  mkdirSync(join(dir, 'bin'));
+  mkdirSync(join(dir, 'video'));
+  writeFileSync(join(dir, 'video', 'run.webm'), 'webm');
+  // The last argument ffmpeg gets is the gif it must write.
+  writeFileSync(join(dir, 'bin', 'ffmpeg'), '#!/bin/sh\nfor last; do :; done\nhead -c 3000 /dev/zero > "$last"\n', { mode: 0o755 });
+  const body = `const h = await import(${JSON.stringify(harness)});
+    const page = { setViewportSize: async () => {}, screenshot: async ({ path }) => { (await import('node:fs')).writeFileSync(path, Buffer.alloc(6000)); } };
+    await h.shootBothWidths(page, 'house-media', 'home', async () => {});
+    h.videoToGif(${JSON.stringify(join(dir, 'video'))}, 'house-media', 'clip', 0, 5000);
+    h.finish();`;
+  const run = spawnSync(process.execPath, ['--input-type=module', '-e', body], {
+    encoding: 'utf8',
+    env: { ...process.env, PATH: `${join(dir, 'bin')}:${process.env.PATH}`, OPS_EVIDENCE_DIR: join(dir, 'evidence'), OPS_USECASE_MEDIA: '' },
+  });
+  assert.match(run.stdout, /^HOUSE screenshot home at 1440$/m, run.stderr);
+  assert.match(run.stdout, /^HOUSE screenshot home at 390$/m);
+  assert.match(run.stdout, /^HOUSE clip clip is under 15 s and 2 MB$/m);
+  assert.doesNotMatch(run.stdout, /^PASS /m);
+  assert.match(run.stdout, /^FAIL no checks ran$/m);
+  assert.equal(run.status, 1);
+});
+
+test('an absence check fails unless the page drew first, and a wait that times out is a failed check', async () => {
+  const { absentAfter, waitOrFail } = await import('./harness.ts');
+  const log = mock.method(console, 'log', () => {});
+  const printed = () => log.mock.calls.map((c) => c.arguments.join(' '));
+  const drew = { waitFor: async () => undefined };
+  const blank = { waitFor: async () => { throw new Error('Timeout 5000ms exceeded'); } };
+  const none = { count: async () => 0 };
+  const some = { count: async () => 2 };
+  try {
+    assert.equal(await absentAfter(drew, none, 'no error banner'), true);
+    assert.equal(await absentAfter(blank, none, 'no error banner on a blank page'), false);
+    assert.equal(await absentAfter(drew, some, 'no error banner when one shows'), false);
+    assert.equal(await waitOrFail('the list loads', async () => undefined), true);
+    assert.equal(await waitOrFail('the list loads in time', async () => { throw new Error('Timeout 5000ms exceeded'); }), false);
+    assert.deepEqual(printed().filter((l) => /^(PASS|FAIL) /.test(l)).map((l) => l.split(':')[0]), [
+      'PASS no error banner',
+      'FAIL no error banner on a blank page',
+      'FAIL no error banner when one shows',
+      'FAIL the list loads in time',
+    ]);
+    assert.match(printed().find((l) => l.startsWith('FAIL no error banner on a blank page')) ?? '', /did not draw/);
+  } finally {
+    mock.restoreAll();
+  }
+});
+
+test('a SKIP line fails the run unless the layer may skip, and the verdict says how many steps did not run', () => {
+  const output = 'PASS step 1\nSKIP step 2: needs a real model\nSKIP step 3: needs a real model\n';
+  const checks = parseChecks(output);
+  assert.deepEqual(checks.skipped, ['step 2: needs a real model', 'step 3: needs a real model']);
+  const refused = verdict(0, checks);
+  assert.equal(refused.pass, false);
+  assert.match(refused.pass ? '' : refused.reason, /2 steps? skipped/);
+  assert.equal(verdict(0, checks, { skippable: true }).pass, true);
+});
+
+// A script's own SKIP (a second team's account that staging lacks, a real model the demo stack lacks) is a step that did
+// not run. It fails the run unless the use case's doc names the layer in its `Skippable layers` row, as a page's does.
+test('a script\'s own SKIP line fails the run unless the use case doc marks the layer skippable', async () => {
+  const skipping = "console.log('PASS 1 chat answers'); console.log('SKIP 2 the role is not judged: needs a real model');";
+  const unmarked = await runAndRead('api', apiScript(skipping));
+  assert.match(unmarked.printed, /^FAIL\s+uc-001 api\s+1 step skipped, not checked/m, unmarked.printed);
+  const marked = await runAndRead('api', (root) => {
+    apiScript(skipping)(root);
+    writeFileSync(join(root, 'docs/usecases/agents-service/chat.md'), `${CHAT_DOC}\n## Skipped steps\n\n| Run | |\n|---|---|\n| Skippable layers | api |\n`);
+  });
+  assert.match(marked.printed, /^PASS\s+uc-001 api\s+1 checks passed, 1 skipped/m, marked.printed);
+});
+
+test('PASS beside an UNAVAILABLE layer exits non-zero, so a layer that did not run is never reported as a pass', () => {
+  const outcomes: { id: string; layer: string; status: 'PASS' | 'UNAVAILABLE'; detail: string }[] = [
+    { id: 'uc-001', layer: 'api', status: 'PASS', detail: '' },
+    { id: 'uc-001', layer: 'cli', status: 'UNAVAILABLE', detail: '' },
+  ];
+  assert.equal(exitFor(outcomes), EXIT.unavailable);
+});
+
+// A warning that lets a broken run go on hides the cause of the next red.
+test('a failed sweep, migration check or database drop fails the run', async () => {
+  for (const [what, deps, pinned] of [
+    ['sweep', { sweep: async () => false }, false],
+    ['migration check', { rebuild: async () => false }, true],
+    ['database drop', { drop: async () => false }, false],
+  ] as const) {
+    const root = repo();
+    writeFileSync(join(root, 'docs/usecases/agents-service/chat.md'), CHAT_DOC);
+    apiScript("console.log('PASS 1 chat answers');")(root);
+    const parent = { ...process.env };
+    for (const k of [...PORT_VARS, DB_VAR, BASE_URL_VAR]) delete parent[k];
+    if (pinned) parent[DB_VAR] = 'ops_usecase_pinned';
+    const evidence = process.env.OPS_EVIDENCE_DIR;
+    process.env.OPS_EVIDENCE_DIR = join(root, '.logs/usecases');
+    mock.method(console, 'log', () => {});
+    mock.method(console, 'error', () => {});
+    try {
+      const code = await runUseCases(root, parseRegistry(TABLE), 'uc-001', 'api', { parent, drop: async () => true, ...deps });
+      assert.equal(code, EXIT.failed, `a failed ${what} printed a warning and the run exited ${code}`);
+    } finally {
+      mock.restoreAll();
+      if (evidence === undefined) delete process.env.OPS_EVIDENCE_DIR;
+      else process.env.OPS_EVIDENCE_DIR = evidence;
+    }
+  }
 });

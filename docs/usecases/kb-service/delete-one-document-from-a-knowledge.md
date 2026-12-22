@@ -66,6 +66,16 @@ Step 2 runs on a local stack only: the staging role accounts all sit in one team
 | api | `kb-service/scripts/test-uc-986-api.py` | written |
 | cli | `kb-service/scripts/test-uc-986-cli.py` | written; fails at step 8 until `opsai kb delete-document` exists |
 
+## Skipped steps
+
+Step 2 prints SKIP on staging, which has no second team's account. A SKIP fails the run unless this table names the
+layer, so the api layer passes on staging with step 2 not run; a local stack runs it. The cli layer prints no SKIP and
+is not named.
+
+| Run | |
+|---|---|
+| Skippable layers | api |
+
 ## Non-vacuous check
 
 Step 4 fails when the delete removes the item but leaves its file in the source: the sync reads the file back and
