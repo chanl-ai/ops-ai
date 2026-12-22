@@ -319,6 +319,7 @@ role holds are left out.
 | team | run | all | no | no | no | no | no | no |
 | team | decide | all | no | no | no | no | no | no |
 | team | manage | all | no | no | no | no | no | no |
+| risk | manage | all | no | no | no | no | no | no |
 
 <!-- roles-matrix:end -->
 
