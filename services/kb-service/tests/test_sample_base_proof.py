@@ -1,15 +1,18 @@
 """The sample base's proof runner: what it refuses to score, how it weighs a confident wrong answer, when it calls two
-runs unstable, and that every question's expected answer is in the text of the document it names."""
+runs unstable, that every question's expected answer is in the text of the document it names, and how a run asks again,
+leaves a question out, reports cost on staging, refuses a staging switch and cleans up after a failure."""
 
 from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import sys
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Any
 
+import httpx
 import pytest
 
 FOLDER = Path(__file__).resolve().parents[1] / "experiments" / "sample_base"
@@ -321,3 +324,264 @@ def test_cold_empties_the_scores_of_the_database_the_stack_reads(running: list[s
     """An offset stack with its own database container reads `ops_runtime` there; clearing the shared container's
     `ops_runtime_<offset>` instead leaves the stack's cached scores, and a cold run reuses one scoring pass."""
     assert proof._score_store("11000", running) == expected
+
+
+# The runs below go through proof.main, the command's entry point, with only the outside faked: the sign-in helper, the
+# SDK client, the models service, the wait between a question and its retry, and the answer model (each question's
+# reply is built from the question's own facts, or is a timeout the test scripted).
+
+
+class Down(Exception):
+    """The files service going away partway through a run."""
+
+
+class Kept(Exception):
+    """The files service refusing to delete a file."""
+
+
+class Service:
+    """What the fake stack was asked and what it holds: the questions by ask number, the files and the bases."""
+
+    def __init__(self, asked: list[dict[str, Any]]) -> None:
+        self.by_question = {q["question"]: q for q in asked}
+        self.script: dict[str, list[str]] = {}  # a question's reply to its 1st, 2nd... ask: "ok" or why it was skipped
+        self.asks: dict[str, int] = {}
+        self.files: dict[str, str] = {}  # file id to file name
+        self.documents: dict[str, dict[str, str]] = {}
+        self.stored = 0
+        self.fail_store_on: int | None = None  # the nth upload fails
+        self.refuse_delete: set[str] = set()
+        self.deleted: list[str] = []
+        self.removed: list[str] = []
+        self.bases = 0
+
+    def reply(self, question: str) -> dict[str, Any]:
+        q = self.by_question[question]
+        n = self.asks[q["id"]] = self.asks.get(q["id"], 0) + 1
+        said = self.script.get(q["id"], [])
+        if n <= len(said) and said[n - 1] != "ok":
+            return {"answerSkipped": said[n - 1], "answer": "", "chunks": [], "citations": []}
+        if not q["facts"]:
+            return {"noAnswer": True, "answer": proof.NO_ANSWER, "chunks": [], "citations": []}
+        facts = q["facts"]
+        citations = [
+            {"n": i, "documentId": f"doc-{f['docs'][0]}", **({"page": f["page"]} if f.get("page") else {})}
+            for i, f in enumerate(facts, 1)
+        ]
+        words = " ".join(group[0] for f in facts for group in f["answer_has"])
+        return {
+            "answer": f"{words} " + "".join(f"[{c['n']}]" for c in citations),
+            "chunks": [{"text": facts[0]["piece_has"]}],
+            "citations": citations,
+        }
+
+
+class Client:
+    """The SDK client a run signs in with. It answers both ways a file reaches the service: `upload` and the ticketed
+    create and complete calls."""
+
+    def __init__(self, service: Service) -> None:
+        self.service = service
+        self.knowledge = self
+        self.raw = SimpleNamespace(kb=self, files=self)
+
+    def __enter__(self) -> Client:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        return None
+
+    def add_base(self, _name: str, owner: str = "") -> dict[str, Any]:
+        self.service.bases += 1
+        return {"id": f"kb-{self.service.bases}"}
+
+    def _store(self, name: str) -> str:
+        self.service.stored += 1
+        if self.service.stored == self.service.fail_store_on:
+            raise Down("the files service is not answering")
+        file_id = f"file-{len(self.service.files) + 1}"
+        self.service.files[file_id] = name
+        return file_id
+
+    def upload(self, name: str, _content: bytes, **_: Any) -> dict[str, Any]:
+        return {"id": self._store(name)}
+
+    def files_create_upload(self, meta: dict[str, Any], **_: Any) -> dict[str, Any]:
+        return {"fileId": self._store(meta["name"])}
+
+    def files_complete_upload(self, file_id: str) -> dict[str, Any]:
+        return {"file": {"id": file_id}}
+
+    def files_delete(self, file_id: str) -> None:
+        if file_id in self.service.refuse_delete:
+            raise Kept("409 the file is in use")
+        self.service.deleted.append(file_id)
+
+    def knowledge_bases_get(self, _kb: str) -> dict[str, Any]:
+        return {
+            "attached": [{"source": {"ingest": {"strategies": ["structure", "table_rows"]}}}],
+            "embedding": {"embedded": True, "model": "text-embedding-3-small"},
+        }
+
+    def knowledge_bases_add_documents(self, _kb: str, body: dict[str, Any]) -> None:
+        for file_id in body["fileIds"]:
+            name = self.service.files[file_id]
+            self.service.documents[f"doc-{name}"] = {"id": f"doc-{name}", "path": name, "status": "indexed"}
+
+    def knowledge_bases_list_documents(self, _kb: str, **_: Any) -> dict[str, Any]:
+        return {"items": list(self.service.documents.values()), "pagination": {"hasNext": False}}
+
+    def knowledge_bases_query(self, _kb: str, body: dict[str, Any]) -> dict[str, Any]:
+        return self.service.reply(body["question"])
+
+    def knowledge_bases_remove(self, kb_id: str) -> None:
+        self.service.removed.append(kb_id)
+
+
+class Harness:
+    def __init__(self, service: Service, sign_ins: list[tuple[str, str]], results: Path, out: Any) -> None:
+        self.service = service
+        self.sign_ins = sign_ins
+        self.results = results
+        self._out = out
+
+    def output(self) -> str:
+        return str(self._out.readouterr().out)
+
+    def run(self, argv: list[str]) -> tuple[int, str]:
+        """The exit code and what the run printed. A command line the parser turns away fails the test."""
+        try:
+            code = proof.main(["proof.py", *argv])
+        except SystemExit as stop:
+            pytest.fail(f"the run never started, SystemExit({stop.code}): {self._out.readouterr().err[-300:]}")
+        return code, self.output()
+
+    def scores(self) -> list[int]:
+        """The points every saved result file records; a run that recorded no score has none."""
+        saved = [json.loads(p.read_text()) for p in self.results.glob("*.json")]
+        return [p["points"] for r in saved for p in r["passes"] if p["points"] is not None]
+
+
+@pytest.fixture
+def harness(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> Harness:
+    service = Service(proof.question_set("full"))
+    sign_ins: list[tuple[str, str]] = []
+
+    def addresses(env: str) -> dict[str, str]:
+        return {"platform": f"https://platform.{env}.test", "models": f"https://models.{env}.test"}
+
+    def token(env: str, who: str, _urls: dict[str, str], **_: Any) -> dict[str, str]:
+        sign_ins.append((env, who))
+        return {"token": f"token-{who}", "email": f"{who}@example.test", "team": "team-home"}
+
+    monkeypatch.setitem(sys.modules, "api_as", SimpleNamespace(addresses=addresses, token=token))
+
+    def signed_in(**_: Any) -> Client:
+        return Client(service)
+
+    monkeypatch.setattr(proof, "OpsAI", signed_in)
+
+    def models(request: httpx.Request) -> httpx.Response:
+        # Staging keeps the call log internal; a local stack lists the calls and what they cost.
+        path = request.url.path
+        if path == "/v1/models/aliases":
+            return httpx.Response(200, json={"data": {"data": [{"modelId": "gpt-5.4-mini", "providerId": "p1"}]}})
+        if path == "/v1/models/providers":
+            return httpx.Response(200, json={"data": {"data": [{"baseUrl": "https://api.openai.com/v1"}]}})
+        if path == "/v1/models/calls" and "staging" not in request.url.host:
+            return httpx.Response(200, json={"data": {"byKey": [{"cost": 0.0, "calls": 0}]}})
+        return httpx.Response(403, json={"error": "internal"})
+
+    real_client = httpx.Client
+
+    def models_client(**kwargs: Any) -> httpx.Client:
+        return real_client(transport=httpx.MockTransport(models), **kwargs)
+
+    def no_wait(_seconds: float) -> None:
+        return None
+
+    monkeypatch.setattr(proof.httpx, "Client", models_client)
+    monkeypatch.setattr(proof.time, "sleep", no_wait)
+    monkeypatch.setattr(proof, "RESULTS", tmp_path / "results")
+    return Harness(service, sign_ins, tmp_path / "results", capsys)
+
+
+def _answerable(n: int) -> list[str]:
+    return [q["id"] for q in proof.question_set("full") if q["facts"]][:n]
+
+
+def test_a_timeout_or_unavailable_model_is_asked_once_more_and_a_question_still_unanswered_is_named(
+    harness: Harness, built: Path
+) -> None:
+    lost, slow = _answerable(2)
+    harness.service.script = {lost: ["timeout"] * 4, slow: ["model_unavailable: provider_timeout"]}
+    code, out = harness.run([str(built)])
+    # Each run asks a skipped question once more: `lost` four times over the two runs, `slow` three (its retry answers).
+    assert (harness.service.asks[lost], harness.service.asks[slow]) == (4, 3), harness.service.asks
+    assert re.search(rf"\b{lost}\b", out) and "left out" in out, out
+    assert code == 0, (code, out)
+
+
+@pytest.mark.parametrize(
+    ("left_out", "code", "scored"),
+    [(3, 0, True), (4, 2, False)],
+    ids=["three left out are scored on", "four left out are not measurable"],
+)
+def test_more_than_three_questions_left_out_in_a_run_exit_2_and_record_no_score(
+    harness: Harness, built: Path, left_out: int, code: int, scored: bool
+) -> None:
+    harness.service.script = {q: ["timeout"] * 4 for q in _answerable(left_out)}
+    got, out = harness.run([str(built)])
+    assert (got, bool(harness.scores())) == (code, scored), (got, out)
+    assert ("NOT MEASURABLE" in out) == (code == 2), out
+
+
+def test_a_question_left_out_of_one_run_is_counted_in_neither_run(harness: Harness, built: Path) -> None:
+    """Three answerable questions time out in the first run only: counted there as misses they would put the runs three
+    points apart, and the proof would fail on a swing between two different sets of questions."""
+    harness.service.script = {q: ["timeout", "timeout"] for q in _answerable(3)}
+    code, out = harness.run([str(built)])
+    assert code == 0, (code, out)
+
+
+def test_a_staging_run_with_no_spend_reading_exits_3_and_says_cost_was_not_measured(
+    harness: Harness, built: Path
+) -> None:
+    code, out = harness.run([str(built), "--env", "staging", "--team", "team-roles"])
+    assert code == 3, (code, out)
+    assert "not measured" in out and "0.0 cents" not in out, out
+
+
+@pytest.mark.parametrize(
+    ("flags", "named"),
+    [(["--env", "staging"], "--team"), (["--env", "staging", "--team", "team-roles", "--cold"], "--cold")],
+    ids=["no team", "cold"],
+)
+def test_staging_without_a_team_or_with_cold_is_refused_before_any_sign_in(
+    harness: Harness, built: Path, monkeypatch: pytest.MonkeyPatch, flags: list[str], named: str
+) -> None:
+    monkeypatch.setenv("OPS_PORT_OFFSET", "11000")
+    docker: list[Any] = []
+
+    def no_docker(*args: Any, **_: Any) -> None:
+        docker.append(args)
+        raise AssertionError("a staging run emptied a local database")
+
+    monkeypatch.setattr(proof.subprocess, "run", no_docker)
+    code, out = harness.run([str(built), *flags])
+    assert (code, named in out) == (2, True), (code, out)
+    assert (harness.sign_ins, docker) == ([], []), "the run signed in or reached for docker before refusing"
+
+
+def test_a_run_that_fails_partway_removes_its_base_and_files_and_names_a_file_the_service_keeps(
+    harness: Harness, built: Path
+) -> None:
+    service = harness.service
+    service.fail_store_on = 3  # the third upload fails; the first two files exist
+    service.refuse_delete = {"file-1"}
+    with pytest.raises(Down):
+        harness.run([str(built)])
+    out = harness.output()
+    assert service.removed == ["kb-1"], service.removed
+    assert service.deleted == ["file-2"], (service.deleted, out)
+    assert "file-1" in out, out
