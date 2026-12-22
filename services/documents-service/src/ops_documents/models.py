@@ -733,6 +733,8 @@ class ReadingPage(Out):
     # The page as the Markdown an extraction kept for these bytes; absent until an extraction has read the file.
     markdown: str | None = None
     unread_reason: str | None = None
+    # A stable code for why the page was not read, for callers to branch on; null when no code names the reason.
+    unread_code: str | None = None
     warnings: list[str] = Field(default_factory=list[str])
     duration_ms: int = 0
 

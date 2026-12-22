@@ -31,7 +31,6 @@ from ops_identity import Principal, ServiceUnreachable
 from ops_ingest import InvalidIngestError, ParsedDocument, SplitResult, split, validate_settings
 from ops_ingest.metadata import Sensitivity, resolve_metadata
 from ops_ingest.models import AI_STEPS, SPLIT_AI_STEPS, IngestApproval, IngestSettings, IngestStrategy
-from ops_ingest.reading.images import NOTHING_FOUND
 from ops_ingest.rules import ItemFacts, evaluate_rules
 from ops_ingest.split import LEGACY_DOCUMENTS_SPLIT, ai_step_allowed, document_digest
 from ops_ingest.strategies.faq import piece_digest
@@ -4301,7 +4300,7 @@ def _drawing(doc: ParsedDocument) -> bool:
     none: a floor plan or a photograph, which no upload could improve, so it is indexed with a warning. A page nobody
     looked at (text recognition off, an image too large to read) is not one: its words may be there."""
     pages = doc.pages_without_text
-    return bool(pages) and {f"Page {p} was not read: {NOTHING_FOUND}." for p in pages} <= set(doc.warnings)
+    return bool(pages) and set(pages) <= set(doc.pages_without_words)
 
 
 def _pages(pages: list[int]) -> str:

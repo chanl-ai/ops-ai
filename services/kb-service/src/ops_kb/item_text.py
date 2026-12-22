@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 
+from ops_ingest.reading.models import NOT_DESCRIBED
 from ops_kb.source_settings import Cleaning
 from ops_service_kit import narrow
 from ops_service_kit.http import Json, JsonList
@@ -84,7 +85,7 @@ def _notes(pages: list[Json]) -> list[str]:
         for p in pages
         if p.get("source") == "ocr"
         for w in (str(x) for x in json_list(p.get("warnings")))
-        if w.startswith("Not described")
+        if w.startswith(NOT_DESCRIBED)
     ]
     return [*unread, *kept]
 

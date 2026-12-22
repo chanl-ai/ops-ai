@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any, Protocol, cast
 from ops_documents.job_runner import busy
 from ops_extract import page_images
 from ops_ingest.reading import Block, Page
+from ops_ingest.reading.models import NOT_DESCRIBED
 from ops_service_kit.http import Json
 from ops_service_kit.logging import get_logger
 from ops_service_kit.model_calls import ModelCallError, ModelCalls
@@ -90,7 +91,6 @@ PICTURE_RETRIES = 3
 POLICY_FRESH_S = 30.0
 # A file's sensitivity, least to most strict. A level outside this list counts as the strictest.
 LEVELS = ("public", "internal", "confidential", "restricted")
-NOT_DESCRIBED = "Not described: "
 
 
 def stricter(*levels: str) -> str:
@@ -209,7 +209,14 @@ class PictureReading:
             return not_described(page, "the model found nothing to describe"), None
         block = Block(id=f"p{page.number}.m0", kind="paragraph", text=text, box=[0.0, 0.0, 1.0, 1.0], read_by="model")
         return page.model_copy(
-            update={"source": "model", "text": text, "blocks": [block], "unread_reason": None, "words": []}
+            update={
+                "source": "model",
+                "text": text,
+                "blocks": [block],
+                "words": [],
+                "unread_reason": None,
+                "unread_code": None,
+            }
         ), None
 
 

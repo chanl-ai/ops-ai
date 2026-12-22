@@ -19,6 +19,7 @@ from PIL import Image, UnidentifiedImageError
 
 from ops_ingest.parsers.ocr import OcrUnavailableError, OcrWord, TesseractEngine, WordOcr
 from ops_ingest.reading.models import (
+    NOTHING_FOUND,
     Block,
     Box,
     FileFacts,
@@ -41,7 +42,6 @@ IMAGE_MIMES = {
 #: A word Tesseract is less sure of than this counts towards a page's low-confidence share.
 LOW_CONFIDENCE = 0.6
 OCR_OFF = "no text layer and OCR is off"
-NOTHING_FOUND = "no text found, even by OCR"
 TOO_LARGE = "the image is too large to read"
 UNDECODABLE = "the image could not be decoded"
 #: The most pixels one image frame may hold before it is decoded: an A4 page at 600 DPI is about 35 million.
