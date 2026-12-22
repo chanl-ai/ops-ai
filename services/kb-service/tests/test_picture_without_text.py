@@ -8,13 +8,12 @@ from __future__ import annotations
 import io
 import re
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 from PIL import Image, ImageDraw
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ops_documents.picture_reading import PictureReading, wants_picture
-from ops_ingest.reading import Page
+from ops_ingest.reading.models import NOT_DESCRIBED
 from ops_kb.files import KnowledgeFiles
 
 from .conftest import kb_client
@@ -35,19 +34,14 @@ class _NoWords:
 
 
 class _PicturesOff(LocalReadings):
-    """The reading as documents-service stores it for a team that does not send page pictures to a model: its own
-    picture reading has been over every page a picture could add text to."""
+    """The reading as documents-service answers it for a team that does not send page pictures to a model: each unread
+    page's reason is rewritten and its code is kept."""
 
     async def _made(self, tenant: str, team: str, file_id: str, *, ocr: str) -> dict[str, Any]:
         answer = await super()._made(tenant, team, file_id, ocr=ocr)
-        _, mime, raw = await self.intake.read(tenant, team, file_id)
-        off = PictureReading(models=cast(Any, None), policy=None)  # no model is reached: the policy says no first
-        for n, page in enumerate(Page.model_validate(p) for p in answer["pages"]):
-            if wants_picture(page, mime):
-                said, _ = await off.describe(
-                    page, data=raw, mime=mime, used=0, sensitivity=None, tenant=tenant, run="reading:test"
-                )
-                answer["pages"][n] = said.model_dump(mode="json", by_alias=True)
+        for page in answer["pages"]:
+            if page["source"] == "none":
+                page["unreadReason"] = f"{NOT_DESCRIBED}this team does not send page pictures to a model."
         return answer
 
 
