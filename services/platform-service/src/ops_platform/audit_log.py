@@ -18,6 +18,7 @@ from ops_service_kit.http import Json, PageJSON
 from ops_service_kit.ids import now_iso
 from ops_service_kit.listing import ListParams
 
+from .risk_intake import UNRATED
 from .store.audit import EVERYTHING_BUT, KIND, VIEWS, AuditEntryRow, AuditLog
 from .store.members import Actor, TeamStore
 from .teams import Members
@@ -92,7 +93,7 @@ def summary(row: AuditEntryRow) -> str:
             + (f"; the level set by hand stays {d['keptLevel']}" if d.get("keptLevel") else "")
         ),
         "risk_project.risk_level_set": lambda: (
-            f"Set the risk level of {d.get('name') or target} from {d.get('from') or 'Not assessed'} to {d.get('to')}"
+            f"Set the risk level of {d.get('name') or target} from {d.get('from') or UNRATED[1]} to {d.get('to')}"
             f" by hand: {d.get('reason')}"
         ),
         "risk.ask": lambda: (

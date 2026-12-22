@@ -440,7 +440,7 @@ def install_risk_routes(
     ) -> Any:
         """The acting team's AI systems: each saved risk project with its provider, model, version, owner and risk
         level, on the shared list contract, by name unless sorted. Filters and facets: `kind`, `provider`, `riskLevel`
-        (`not_rated` is the Not rated view) and `source` (`built_here` for an agent or workflow of this install,
+        (`not_rated` is the Not assessed view) and `source` (`built_here` for an agent or workflow of this install,
         else `added`), each given once per value with any value matching. The filters are declared here so a bad value
         is refused; ListQuery reads the same keys."""
         del kind, provider, risk_level, source
