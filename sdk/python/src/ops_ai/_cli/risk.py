@@ -20,6 +20,8 @@ from pathlib import Path
 from typing import Any
 
 from ops_ai import OpsAI
+from ops_ai._generated.platform.models import RiskAskIn
+from ops_ai._transport import every_page
 
 from .common import client, emit, parser, refuse, verb_options
 
@@ -82,8 +84,8 @@ def _risk_line(e: dict[str, Any]) -> str:
 
 def _register(ns: argparse.Namespace, platform: Any) -> int:
     if ns.verb == "list":
-        found = platform.risk_register(ns.project_id)
-        return emit(ns, found, text="\n".join(_risk_line(e) for e in found["data"]) or "No risks in this register yet.")
+        rows = every_page(lambda **q: platform.risk_register(ns.project_id, **q))
+        return emit(ns, rows, text="\n".join(_risk_line(e) for e in rows) or "No risks in this register yet.")
     if ns.verb == "close":
         done = platform.risk_close_entry(ns.project_id, ns.risk_id, {"revision": ns.revision})
         return emit(ns, done, text=f"Closed {_risk_line(done)}")
@@ -212,7 +214,7 @@ def _dispatch(ns: argparse.Namespace, ops: OpsAI) -> int:
             ns, {"saved": str(out), **counts}, text=f"Saved {out}: {counts['auditEntries']} audit entries, {docs}"
         )
     if ns.area == "ask":
-        body = {"question": ns.question}
+        body: RiskAskIn = {"question": ns.question}
         answered = platform.risk_ask_project(ns.project, body) if ns.project else platform.risk_ask_portfolio(body)
         return emit(ns, answered, text=answered["answer"])
     if ns.area == "projects":

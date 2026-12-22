@@ -15,7 +15,10 @@ import sqlalchemy as sa
 from pydantic import JsonValue
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from ops_service_kit.http import ListPage
+from ops_service_kit.listing import ListParams
 from ops_store.dialect import locked
+from ops_store.listing import list_page
 from ops_store.team_scope import team_visible
 
 from .audit import record
@@ -117,6 +120,27 @@ class RiskEntries(TenantDb):
                 .order_by(_E.created_at.desc(), _E.id.desc())
             )  # fmt: skip
         return [EntryRecord(*r) for r in rows]
+
+    async def page(
+        self, tenant_id: str, team_id: str, project_id: str, params: ListParams
+    ) -> ListPage[EntryRecord] | None:
+        """One page of the project's risks on the shared list contract, newest first, searched by title; None when
+        the team holds no such project."""
+        async with self.team_tx(tenant_id, team_id) as c:
+            held = (await c.execute(sa.select(_P.id).where(*_project_key(tenant_id, team_id, project_id)))).first()
+            if held is None:
+                return None
+            page = await list_page(
+                c,
+                sa.select(*_COLUMNS).where(
+                    _E.tenant_id == tenant_id, _E.team_id == team_id, _E.project_id == project_id,
+                    team_visible(risk_entries),
+                ),
+                params,
+                search=[_E.title],
+                default_sort=_E.created_at.desc(),
+            )  # fmt: skip
+        return {**page, "data": [EntryRecord(**r) for r in page["data"]]}
 
     async def open_of_team(self, tenant_id: str, team_id: str) -> list[OpenEntry]:
         """Every open risk of the team's projects, scored as the register shows it: residual when rated, else

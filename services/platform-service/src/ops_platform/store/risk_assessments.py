@@ -14,8 +14,11 @@ from typing import Any, Literal
 import sqlalchemy as sa
 from pydantic import JsonValue
 
+from ops_service_kit.http import ListPage
 from ops_service_kit.ids import new_id
+from ops_service_kit.listing import ListParams
 from ops_store.dialect import locked
+from ops_store.listing import list_page
 from ops_store.outbox import add as add_event
 from ops_store.team_scope import team_visible
 
@@ -206,17 +209,23 @@ class RiskAssessments(TenantDb):
             )
         return LevelSet(before=before[0])
 
-    async def of_project(self, tenant_id: str, team_id: str, project_id: str) -> list[AssessmentRecord] | None:
-        """The project's assessments, newest first; None when the team holds no such project."""
+    async def page(
+        self, tenant_id: str, team_id: str, project_id: str, params: ListParams
+    ) -> ListPage[AssessmentRecord] | None:
+        """One page of the project's assessments on the shared list contract, newest first; None when the team holds
+        no such project."""
         async with self.team_tx(tenant_id, team_id) as c:
             if (await c.execute(sa.select(_P.id).where(*_key(tenant_id, team_id, project_id)))).first() is None:
                 return None
-            rows = await c.execute(
-                sa.select(*_COLUMNS)
-                .where(_A.tenant_id == tenant_id, _A.project_id == project_id, team_visible(risk_assessments))
-                .order_by(_A.created_at.desc(), _A.id.desc())
+            page = await list_page(
+                c,
+                sa.select(*_COLUMNS).where(
+                    _A.tenant_id == tenant_id, _A.project_id == project_id, team_visible(risk_assessments)
+                ),
+                params,
+                default_sort=_A.created_at.desc(),
             )
-            return [AssessmentRecord(*r) for r in rows.all()]  # pyright: ignore[reportArgumentType]
+        return {**page, "data": [AssessmentRecord(**r) for r in page["data"]]}
 
     async def one(self, tenant_id: str, team_id: str, project_id: str, assessment_id: str) -> LatestAssessment | None:
         """One of the project's assessments with the level the project holds now; None when the team holds no such

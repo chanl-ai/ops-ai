@@ -14,8 +14,9 @@ from typing import Annotated, Literal
 from pydantic import Field, StringConstraints
 
 from ops_service_kit.errors import Conflict, NotFound, ValidationFailed
-from ops_service_kit.http import In, Out
+from ops_service_kit.http import In, ListPage, Out
 from ops_service_kit.ids import now_iso
+from ops_service_kit.listing import ListParams
 
 from .risk_projects import RiskProject, project_out
 from .store.members import Actor
@@ -120,12 +121,6 @@ class RiskEntry(Out):
     closed_at: str | None
 
 
-class RiskRegister(Out):
-    """A project's whole register, newest first; a register is small enough to answer in one page."""
-
-    data: list[RiskEntry]
-
-
 def entry_out(e: EntryRecord) -> RiskEntry:
     return RiskEntry.model_validate(
         {
@@ -166,11 +161,11 @@ class Register:
     people: Members
     stored: bool
 
-    async def list(self, actor: Actor, project_id: str) -> RiskRegister:
-        found = await self.entries.of_project(actor.tenant_id, actor.team_id, project_id)
+    async def page(self, actor: Actor, project_id: str, params: ListParams) -> ListPage[RiskEntry]:
+        found = await self.entries.page(actor.tenant_id, actor.team_id, project_id, params)
         if found is None:
             raise NotFound(_NO_PROJECT)
-        return RiskRegister(data=[entry_out(e) for e in found])
+        return {**found, "data": [entry_out(e) for e in found["data"]]}
 
     async def _owner(self, actor: Actor, owner: str | None) -> None:
         if owner is not None and not await self.people.is_active_member(actor, owner):

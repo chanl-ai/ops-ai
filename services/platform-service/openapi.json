@@ -2202,6 +2202,25 @@
         "title": "Envelope[ListResult[ApiKeyOut]]",
         "type": "object"
       },
+      "Envelope_ListResult_AuditEntryOut__": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ListResult_AuditEntryOut_"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ],
+        "title": "Envelope[ListResult[AuditEntryOut]]",
+        "type": "object"
+      },
       "Envelope_ListResult_InventoryEntry__": {
         "additionalProperties": false,
         "properties": {
@@ -2238,6 +2257,44 @@
           "data"
         ],
         "title": "Envelope[ListResult[MemberOut]]",
+        "type": "object"
+      },
+      "Envelope_ListResult_PastAssessment__": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ListResult_PastAssessment_"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ],
+        "title": "Envelope[ListResult[PastAssessment]]",
+        "type": "object"
+      },
+      "Envelope_ListResult_RiskEntry__": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ListResult_RiskEntry_"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ],
+        "title": "Envelope[ListResult[RiskEntry]]",
         "type": "object"
       },
       "Envelope_ListResult_RoleGrantOut__": {
@@ -2411,25 +2468,6 @@
         "title": "Envelope[OptionsPage]",
         "type": "object"
       },
-      "Envelope_PastAssessments_": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/PastAssessments"
-          },
-          "success": {
-            "const": true,
-            "title": "Success",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "success",
-          "data"
-        ],
-        "title": "Envelope[PastAssessments]",
-        "type": "object"
-      },
       "Envelope_PeopleCountOut_": {
         "additionalProperties": false,
         "properties": {
@@ -2523,25 +2561,6 @@
           "data"
         ],
         "title": "Envelope[Principal]",
-        "type": "object"
-      },
-      "Envelope_ProjectActivity_": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/ProjectActivity"
-          },
-          "success": {
-            "const": true,
-            "title": "Success",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "success",
-          "data"
-        ],
-        "title": "Envelope[ProjectActivity]",
         "type": "object"
       },
       "Envelope_ProviderOut_": {
@@ -2751,25 +2770,6 @@
           "data"
         ],
         "title": "Envelope[RiskProject]",
-        "type": "object"
-      },
-      "Envelope_RiskRegister_": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/RiskRegister"
-          },
-          "success": {
-            "const": true,
-            "title": "Success",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "success",
-          "data"
-        ],
-        "title": "Envelope[RiskRegister]",
         "type": "object"
       },
       "Envelope_RoleCreatedOut_": {
@@ -4528,6 +4528,38 @@
         "title": "ListResult[ApiKeyOut]",
         "type": "object"
       },
+      "ListResult_AuditEntryOut_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/AuditEntryOut"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "facets": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "type": "integer"
+              },
+              "type": "object"
+            },
+            "title": "Facets",
+            "type": "object"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination",
+          "facets"
+        ],
+        "title": "ListResult[AuditEntryOut]",
+        "type": "object"
+      },
       "ListResult_InventoryEntry_": {
         "additionalProperties": false,
         "properties": {
@@ -4590,6 +4622,70 @@
           "facets"
         ],
         "title": "ListResult[MemberOut]",
+        "type": "object"
+      },
+      "ListResult_PastAssessment_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/PastAssessment"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "facets": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "type": "integer"
+              },
+              "type": "object"
+            },
+            "title": "Facets",
+            "type": "object"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination",
+          "facets"
+        ],
+        "title": "ListResult[PastAssessment]",
+        "type": "object"
+      },
+      "ListResult_RiskEntry_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/RiskEntry"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "facets": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "type": "integer"
+              },
+              "type": "object"
+            },
+            "title": "Facets",
+            "type": "object"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination",
+          "facets"
+        ],
+        "title": "ListResult[RiskEntry]",
         "type": "object"
       },
       "ListResult_RoleGrantOut_": {
@@ -5418,23 +5514,6 @@
         "title": "PastAssessment",
         "type": "object"
       },
-      "PastAssessments": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "items": {
-              "$ref": "#/components/schemas/PastAssessment"
-            },
-            "title": "Data",
-            "type": "array"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "title": "PastAssessments",
-        "type": "object"
-      },
       "PeopleCountOut": {
         "additionalProperties": false,
         "properties": {
@@ -5874,26 +5953,6 @@
           "authMethod"
         ],
         "title": "Principal",
-        "type": "object"
-      },
-      "ProjectActivity": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "items": {
-              "additionalProperties": {
-                "$ref": "#/components/schemas/JsonValue"
-              },
-              "type": "object"
-            },
-            "title": "Data",
-            "type": "array"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "title": "ProjectActivity",
         "type": "object"
       },
       "ProjectCategory": {
@@ -8002,24 +8061,6 @@
           "usesAi"
         ],
         "title": "RiskProjectIn",
-        "type": "object"
-      },
-      "RiskRegister": {
-        "additionalProperties": false,
-        "description": "A project's whole register, newest first; a register is small enough to answer in one page.",
-        "properties": {
-          "data": {
-            "items": {
-              "$ref": "#/components/schemas/RiskEntry"
-            },
-            "title": "Data",
-            "type": "array"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "title": "RiskRegister",
         "type": "object"
       },
       "RiskSubject": {
@@ -21076,7 +21117,7 @@
     },
     "/v1/risk/projects/{project_id}/activity": {
       "get": {
-        "description": "The newest audit entries about this project, newest first, at most 50. Needs audit view as well, the same\nas the Audit page (403 `admin_required`); 404 for a project the team does not hold.",
+        "description": "One page of the audit entries about this project on the shared list contract, newest first, in the Audit\npage's shape. Needs audit view as well, the same as the Audit page (403 `admin_required`); 404 for a project\nthe team does not hold.",
         "operationId": "risk_project_activity",
         "parameters": [
           {
@@ -21089,6 +21130,100 @@
               "pattern": "^[A-Za-z0-9_-]+$",
               "title": "Project Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Pagesize"
+            }
+          },
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Search"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sortBy",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sortby"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sortOrder",
+            "required": false,
+            "schema": {
+              "default": "desc",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "title": "Sortorder",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ids",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 1000,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ids"
             }
           },
           {
@@ -21145,7 +21280,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_ProjectActivity_"
+                  "$ref": "#/components/schemas/Envelope_ListResult_AuditEntryOut__"
                 }
               }
             },
@@ -21611,7 +21746,7 @@
     },
     "/v1/risk/projects/{project_id}/assessments": {
       "get": {
-        "description": "The project's assessments, newest first, each with its answers, level and reviews. 404 for a project the\nteam does not hold.",
+        "description": "One page of the project's assessments on the shared list contract, newest first, each with its answers,\nlevel and reviews. 404 for a project the team does not hold.",
         "operationId": "risk_list_assessments",
         "parameters": [
           {
@@ -21624,6 +21759,100 @@
               "pattern": "^[A-Za-z0-9_-]+$",
               "title": "Project Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Pagesize"
+            }
+          },
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Search"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sortBy",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sortby"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sortOrder",
+            "required": false,
+            "schema": {
+              "default": "desc",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "title": "Sortorder",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ids",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 1000,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ids"
             }
           },
           {
@@ -21680,7 +21909,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_PastAssessments_"
+                  "$ref": "#/components/schemas/Envelope_ListResult_PastAssessment__"
                 }
               }
             },
@@ -22691,7 +22920,7 @@
     },
     "/v1/risk/projects/{project_id}/risks": {
       "get": {
-        "description": "The project's register, newest first, open and closed, each with its scores and band worked out here: the\nresidual score when both residual ratings are given, else the inherent one. 404 for a project the team does\nnot hold.",
+        "description": "One page of the project's register on the shared list contract, newest first, searched by title, open and\nclosed, each with its scores and band worked out here: the residual score when both residual ratings are\ngiven, else the inherent one. 404 for a project the team does not hold.",
         "operationId": "risk_register",
         "parameters": [
           {
@@ -22704,6 +22933,100 @@
               "pattern": "^[A-Za-z0-9_-]+$",
               "title": "Project Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Pagesize"
+            }
+          },
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Search"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sortBy",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sortby"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sortOrder",
+            "required": false,
+            "schema": {
+              "default": "desc",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "title": "Sortorder",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ids",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 1000,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ids"
             }
           },
           {
@@ -22760,7 +23083,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_RiskRegister_"
+                  "$ref": "#/components/schemas/Envelope_ListResult_RiskEntry__"
                 }
               }
             },

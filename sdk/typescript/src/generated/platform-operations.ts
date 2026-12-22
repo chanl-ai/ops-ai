@@ -844,7 +844,14 @@ export const platformOperations = {
     "pathParams": [
       "project_id"
     ],
-    "query": [],
+    "query": [
+      "page",
+      "pageSize",
+      "search",
+      "sortBy",
+      "sortOrder",
+      "ids"
+    ],
     "stream": false
   },
   "risk_make_draft": {
@@ -889,7 +896,14 @@ export const platformOperations = {
     "pathParams": [
       "project_id"
     ],
-    "query": [],
+    "query": [
+      "page",
+      "pageSize",
+      "search",
+      "sortBy",
+      "sortOrder",
+      "ids"
+    ],
     "stream": false
   },
   "risk_project_evidence": {
@@ -948,7 +962,14 @@ export const platformOperations = {
     "pathParams": [
       "project_id"
     ],
-    "query": [],
+    "query": [
+      "page",
+      "pageSize",
+      "search",
+      "sortBy",
+      "sortOrder",
+      "ids"
+    ],
     "stream": false
   },
   "risk_request_sign_off": {

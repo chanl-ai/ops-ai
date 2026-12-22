@@ -58,7 +58,7 @@ from ..risk_intake import (
     AssessmentIn,
     EvidenceCounts,
     Intake,
-    PastAssessments,
+    PastAssessment,
     RiskAssessment,
     RiskEvidence,
     RiskLevelIn,
@@ -81,15 +81,12 @@ from ..risk_register import (
     RiskEntry,
     RiskEntryIn,
     RiskEntryPatch,
-    RiskRegister,
 )
 from ..risk_reviews import (
-    ACTIVITY_LIMIT,
     Checker,
     DecisionIn,
     DecisionOut,
     Decisions,
-    ProjectActivity,
     ReviewId,
     SignOffIn,
     SignOffs,
@@ -102,6 +99,7 @@ from ..store.risk_drafts import RiskDrafts
 from ..store.risk_entries import RiskEntries
 from ..store.risk_projects import RiskProjects
 from ..teams import Members
+from .schemas import AuditEntryOut
 
 RecordId = Annotated[str, Path(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9_-]+$")]
 Source = Annotated[RiskSource, Depends(risk_source)]
@@ -274,17 +272,21 @@ def install_risk_routes(
         "/v1/risk/projects/{project_id}/risks",
         name="register",
         tags=["risk"],
-        response_model=Envelope[RiskRegister],
+        response_model=Envelope[ListResult[RiskEntry]],
         responses=ERRORS,
         dependencies=[key, on],
     )
     async def list_risks(  # pyright: ignore[reportUnusedFunction]
-        _: Tx, actor: Annotated[Actor, Depends(acting)], project_id: RecordId
+        _: Tx,
+        q: ListQuery,
+        actor: Annotated[Actor, Depends(acting)],
+        project_id: RecordId,
     ) -> Any:
-        """The project's register, newest first, open and closed, each with its scores and band worked out here: the
-        residual score when both residual ratings are given, else the inherent one. 404 for a project the team does
-        not hold."""
-        return ok((await register.list(actor, project_id)).model_dump(by_alias=True, mode="json"))
+        """One page of the project's register on the shared list contract, newest first, searched by title, open and
+        closed, each with its scores and band worked out here: the residual score when both residual ratings are
+        given, else the inherent one. 404 for a project the team does not hold."""
+        page = await register.page(actor, project_id, q)
+        return ok({**page, "data": [e.model_dump(by_alias=True, mode="json") for e in page["data"]]})
 
     @app.post(
         "/v1/risk/projects/{project_id}/risks",
@@ -811,16 +813,20 @@ def install_risk_routes(
         "/v1/risk/projects/{project_id}/assessments",
         name="list_assessments",
         tags=["risk"],
-        response_model=Envelope[PastAssessments],
+        response_model=Envelope[ListResult[PastAssessment]],
         responses=ERRORS,
         dependencies=[key, on],
     )
     async def list_assessments(  # pyright: ignore[reportUnusedFunction]
-        _: Tx, actor: Annotated[Actor, Depends(acting)], project_id: RecordId
+        _: Tx,
+        q: ListQuery,
+        actor: Annotated[Actor, Depends(acting)],
+        project_id: RecordId,
     ) -> Any:
-        """The project's assessments, newest first, each with its answers, level and reviews. 404 for a project the
-        team does not hold."""
-        return ok((await intake.history(actor, project_id)).model_dump(by_alias=True, mode="json"))
+        """One page of the project's assessments on the shared list contract, newest first, each with its answers,
+        level and reviews. 404 for a project the team does not hold."""
+        page = await intake.history(actor, project_id, q)
+        return ok({**page, "data": [a.model_dump(by_alias=True, mode="json") for a in page["data"]]})
 
     @app.get(
         "/v1/risk/projects/{project_id}/assessments/{assessment_id}",
@@ -859,19 +865,20 @@ def install_risk_routes(
         "/v1/risk/projects/{project_id}/activity",
         name="project_activity",
         tags=["risk"],
-        response_model=Envelope[ProjectActivity],
+        response_model=Envelope[ListResult[AuditEntryOut]],
         responses=ERRORS,
         dependencies=[key, on],
     )
     async def project_activity(  # pyright: ignore[reportUnusedFunction]
-        _: Tx, actor: Annotated[Actor, Depends(acting)], project_id: RecordId
+        _: Tx, q: ListQuery, actor: Annotated[Actor, Depends(acting)], project_id: RecordId
     ) -> Any:
-        """The newest audit entries about this project, newest first, at most 50. Needs audit view as well, the same
-        as the Audit page (403 `admin_required`); 404 for a project the team does not hold."""
+        """One page of the audit entries about this project on the shared list contract, newest first, in the Audit
+        page's shape. Needs audit view as well, the same as the Audit page (403 `admin_required`); 404 for a project
+        the team does not hold."""
         if await projects.one(actor.tenant_id, actor.team_id, project_id) is None:
             raise NotFound("No risk project with that id in this team.")
-        entries = await audit.about(actor, "risk_project", project_id)
-        return ok(ProjectActivity(data=entries[:ACTIVITY_LIMIT]).model_dump(by_alias=True, mode="json"))
+        page = await audit.page(actor, {"target_kind": "risk_project", "target_id": project_id}, q)
+        return ok({"data": page["data"], "pagination": page["pagination"], "facets": {}})
 
     @app.get(
         "/v1/risk/projects/{project_id}/assessment",

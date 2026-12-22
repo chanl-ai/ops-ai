@@ -250,12 +250,19 @@ export type RiskEntry = Data<'risk_add_entry'>;
 export type NewRiskEntry = NonNullable<NonNullable<Parameters<Platform['risk_add_entry']>[0]>['body']>;
 export type RiskEntryChange = NonNullable<NonNullable<Parameters<Platform['risk_edit_entry']>[0]>['body']>;
 
-/** One project's register, newest first, open and closed, in one page. */
+/** One project's whole register, newest first, open and closed: every page, since the tab sorts and counts all of it. */
 export const useRiskRegister = (projectId: string) => {
   const on = useFlag('risk_area');
   return useTeamQuery({
     queryKey: [...RISK, 'project', projectId, 'register'],
-    queryFn: () => sdk((ops) => ops.raw.platform.risk_register({ path: { project_id: projectId } })),
+    queryFn: async () => {
+      const data: RiskEntry[] = [];
+      for (let page = 1; ; page += 1) {
+        const got = await sdk((ops) => ops.raw.platform.risk_register({ path: { project_id: projectId }, query: { page, pageSize: 50 } }));
+        data.push(...got.data);
+        if (!got.pagination.hasNext) return { data, total: got.pagination.total };
+      }
+    },
     enabled: on && Boolean(projectId),
   });
 };

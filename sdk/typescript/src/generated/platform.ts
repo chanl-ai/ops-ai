@@ -1282,8 +1282,9 @@ export interface paths {
         };
         /**
          * Project Activity
-         * @description The newest audit entries about this project, newest first, at most 50. Needs audit view as well, the same
-         *     as the Audit page (403 `admin_required`); 404 for a project the team does not hold.
+         * @description One page of the audit entries about this project on the shared list contract, newest first, in the Audit
+         *     page's shape. Needs audit view as well, the same as the Audit page (403 `admin_required`); 404 for a project
+         *     the team does not hold.
          */
         get: operations["risk_project_activity"];
         put?: never;
@@ -1350,8 +1351,8 @@ export interface paths {
         };
         /**
          * List Assessments
-         * @description The project's assessments, newest first, each with its answers, level and reviews. 404 for a project the
-         *     team does not hold.
+         * @description One page of the project's assessments on the shared list contract, newest first, each with its answers,
+         *     level and reviews. 404 for a project the team does not hold.
          */
         get: operations["risk_list_assessments"];
         put?: never;
@@ -1470,9 +1471,9 @@ export interface paths {
         };
         /**
          * Register
-         * @description The project's register, newest first, open and closed, each with its scores and band worked out here: the
-         *     residual score when both residual ratings are given, else the inherent one. 404 for a project the team does
-         *     not hold.
+         * @description One page of the project's register on the shared list contract, newest first, searched by title, open and
+         *     closed, each with its scores and band worked out here: the residual score when both residual ratings are
+         *     given, else the inherent one. 404 for a project the team does not hold.
          */
         get: operations["risk_register"];
         put?: never;
@@ -3317,6 +3318,15 @@ export interface components {
              */
             success: true;
         };
+        /** Envelope[ListResult[AuditEntryOut]] */
+        Envelope_ListResult_AuditEntryOut__: {
+            data: components["schemas"]["ListResult_AuditEntryOut_"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
         /** Envelope[ListResult[InventoryEntry]] */
         Envelope_ListResult_InventoryEntry__: {
             data: components["schemas"]["ListResult_InventoryEntry_"];
@@ -3329,6 +3339,24 @@ export interface components {
         /** Envelope[ListResult[MemberOut]] */
         Envelope_ListResult_MemberOut__: {
             data: components["schemas"]["ListResult_MemberOut_"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
+        /** Envelope[ListResult[PastAssessment]] */
+        Envelope_ListResult_PastAssessment__: {
+            data: components["schemas"]["ListResult_PastAssessment_"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
+        /** Envelope[ListResult[RiskEntry]] */
+        Envelope_ListResult_RiskEntry__: {
+            data: components["schemas"]["ListResult_RiskEntry_"];
             /**
              * Success
              * @constant
@@ -3416,15 +3444,6 @@ export interface components {
              */
             success: true;
         };
-        /** Envelope[PastAssessments] */
-        Envelope_PastAssessments_: {
-            data: components["schemas"]["PastAssessments"];
-            /**
-             * Success
-             * @constant
-             */
-            success: true;
-        };
         /** Envelope[PeopleCountOut] */
         Envelope_PeopleCountOut_: {
             data: components["schemas"]["PeopleCountOut"];
@@ -3464,15 +3483,6 @@ export interface components {
         /** Envelope[Principal] */
         Envelope_Principal_: {
             data: components["schemas"]["Principal"];
-            /**
-             * Success
-             * @constant
-             */
-            success: true;
-        };
-        /** Envelope[ProjectActivity] */
-        Envelope_ProjectActivity_: {
-            data: components["schemas"]["ProjectActivity"];
             /**
              * Success
              * @constant
@@ -3572,15 +3582,6 @@ export interface components {
         /** Envelope[RiskProject] */
         Envelope_RiskProject_: {
             data: components["schemas"]["RiskProject"];
-            /**
-             * Success
-             * @constant
-             */
-            success: true;
-        };
-        /** Envelope[RiskRegister] */
-        Envelope_RiskRegister_: {
-            data: components["schemas"]["RiskRegister"];
             /**
              * Success
              * @constant
@@ -4261,6 +4262,18 @@ export interface components {
             };
             pagination: components["schemas"]["Pagination"];
         };
+        /** ListResult[AuditEntryOut] */
+        ListResult_AuditEntryOut_: {
+            /** Data */
+            data: components["schemas"]["AuditEntryOut"][];
+            /** Facets */
+            facets: {
+                [key: string]: {
+                    [key: string]: number;
+                };
+            };
+            pagination: components["schemas"]["Pagination"];
+        };
         /** ListResult[InventoryEntry] */
         ListResult_InventoryEntry_: {
             /** Data */
@@ -4277,6 +4290,30 @@ export interface components {
         ListResult_MemberOut_: {
             /** Data */
             data: components["schemas"]["MemberOut"][];
+            /** Facets */
+            facets: {
+                [key: string]: {
+                    [key: string]: number;
+                };
+            };
+            pagination: components["schemas"]["Pagination"];
+        };
+        /** ListResult[PastAssessment] */
+        ListResult_PastAssessment_: {
+            /** Data */
+            data: components["schemas"]["PastAssessment"][];
+            /** Facets */
+            facets: {
+                [key: string]: {
+                    [key: string]: number;
+                };
+            };
+            pagination: components["schemas"]["Pagination"];
+        };
+        /** ListResult[RiskEntry] */
+        ListResult_RiskEntry_: {
+            /** Data */
+            data: components["schemas"]["RiskEntry"][];
             /** Facets */
             facets: {
                 [key: string]: {
@@ -4571,11 +4608,6 @@ export interface components {
              */
             riskLevel: "critical" | "high" | "medium" | "low";
         };
-        /** PastAssessments */
-        PastAssessments: {
-            /** Data */
-            data: components["schemas"]["PastAssessment"][];
-        };
         /** PeopleCountOut */
         PeopleCountOut: {
             /** Count */
@@ -4703,13 +4735,6 @@ export interface components {
             teamIds: string[];
             /** Tenantid */
             tenantId: string;
-        };
-        /** ProjectActivity */
-        ProjectActivity: {
-            /** Data */
-            data: {
-                [key: string]: components["schemas"]["JsonValue"];
-            }[];
         };
         /** ProjectCategory */
         ProjectCategory: {
@@ -5304,14 +5329,6 @@ export interface components {
             usesAi: boolean;
             /** Version */
             version?: string | null;
-        };
-        /**
-         * RiskRegister
-         * @description A project's whole register, newest first; a register is small enough to answer in one page.
-         */
-        RiskRegister: {
-            /** Data */
-            data: components["schemas"]["RiskEntry"][];
         };
         /**
          * RiskSubject
@@ -12798,7 +12815,14 @@ export interface operations {
     };
     risk_project_activity: {
         parameters: {
-            query?: never;
+            query?: {
+                page?: number;
+                pageSize?: number | null;
+                search?: string | null;
+                sortBy?: string | null;
+                sortOrder?: "asc" | "desc";
+                ids?: string[] | null;
+            };
             header?: never;
             path: {
                 project_id: string;
@@ -12813,7 +12837,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_ProjectActivity_"];
+                    "application/json": components["schemas"]["Envelope_ListResult_AuditEntryOut__"];
                 };
             };
             /** @description Invalid request */
@@ -13111,7 +13135,14 @@ export interface operations {
     };
     risk_list_assessments: {
         parameters: {
-            query?: never;
+            query?: {
+                page?: number;
+                pageSize?: number | null;
+                search?: string | null;
+                sortBy?: string | null;
+                sortOrder?: "asc" | "desc";
+                ids?: string[] | null;
+            };
             header?: never;
             path: {
                 project_id: string;
@@ -13126,7 +13157,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_PastAssessments_"];
+                    "application/json": components["schemas"]["Envelope_ListResult_PastAssessment__"];
                 };
             };
             /** @description Invalid request */
@@ -13738,7 +13769,14 @@ export interface operations {
     };
     risk_register: {
         parameters: {
-            query?: never;
+            query?: {
+                page?: number;
+                pageSize?: number | null;
+                search?: string | null;
+                sortBy?: string | null;
+                sortOrder?: "asc" | "desc";
+                ids?: string[] | null;
+            };
             header?: never;
             path: {
                 project_id: string;
@@ -13753,7 +13791,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_RiskRegister_"];
+                    "application/json": components["schemas"]["Envelope_ListResult_RiskEntry__"];
                 };
             };
             /** @description Invalid request */

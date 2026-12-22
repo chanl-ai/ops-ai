@@ -23,8 +23,9 @@ from typing import Annotated, Literal
 from pydantic import StringConstraints
 
 from ops_service_kit.errors import Conflict, NotFound
-from ops_service_kit.http import In, Json, Out
+from ops_service_kit.http import In, Json, ListPage, Out
 from ops_service_kit.ids import new_id, now_iso
+from ops_service_kit.listing import ListParams
 
 from .risk import Level, RiskProjectHub
 from .store.members import Actor
@@ -100,10 +101,6 @@ class PastAssessment(Out):
     reviews: list[AssessmentReview]
     created_by: str
     created_at: str
-
-
-class PastAssessments(Out):
-    data: list[PastAssessment]
 
 
 Reason = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
@@ -227,12 +224,12 @@ class Intake:
             raise NotFound(_NO_PROJECT)
         return _out(saved)
 
-    async def history(self, actor: Actor, project_id: str) -> PastAssessments:
-        """The project's assessments, newest first; 404 when the team holds no such project."""
-        found = await self.store.of_project(actor.tenant_id, actor.team_id, project_id)
+    async def history(self, actor: Actor, project_id: str, params: ListParams) -> ListPage[PastAssessment]:
+        """One page of the project's assessments, newest first; 404 when the team holds no such project."""
+        found = await self.store.page(actor.tenant_id, actor.team_id, project_id, params)
         if found is None:
             raise NotFound(_NO_PROJECT)
-        return PastAssessments(data=[_past(a) for a in found])
+        return {**found, "data": [_past(a) for a in found["data"]]}
 
     async def one(self, actor: Actor, project_id: str, assessment_id: str) -> RiskAssessment:
         """One past assessment in the latest read's shape; 404 when the project holds no such assessment."""

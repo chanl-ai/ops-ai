@@ -601,10 +601,6 @@ class PastAssessment(TypedDict, closed=True):
     riskLevel: Literal["critical", "high", "medium", "low"]
 
 
-class PastAssessments(TypedDict, closed=True):
-    data: list[PastAssessment]
-
-
 class PeopleCountOut(TypedDict, closed=True):
     count: int
 
@@ -659,10 +655,6 @@ class PolicyOut(TypedDict, closed=True):
     shownOn: Literal["policies", "approvals", "risk"]
     title: str
     value: bool | int | float | str | dict[str, Any] | list[str] | None
-
-
-class ProjectActivity(TypedDict, closed=True):
-    data: list[dict[str, JsonValue]]
 
 
 class ProjectCategory(TypedDict, closed=True):
@@ -863,10 +855,6 @@ class RiskLevelOut(TypedDict, closed=True):
     projectId: str
     reason: str
     riskLevel: Literal["critical", "high", "medium", "low"]
-
-
-class RiskRegister(TypedDict, closed=True):
-    data: list[RiskEntry]
 
 
 class RiskSubject(TypedDict, closed=True):
@@ -1374,11 +1362,6 @@ class EnvelopeOptionsPage(TypedDict, closed=True):
     success: Literal[True]
 
 
-class EnvelopePastAssessments(TypedDict, closed=True):
-    data: PastAssessments
-    success: Literal[True]
-
-
 class EnvelopePeopleCountOut(TypedDict, closed=True):
     data: PeopleCountOut
     success: Literal[True]
@@ -1391,11 +1374,6 @@ class EnvelopePermissionVersionOut(TypedDict, closed=True):
 
 class EnvelopePolicyOut(TypedDict, closed=True):
     data: PolicyOut
-    success: Literal[True]
-
-
-class EnvelopeProjectActivity(TypedDict, closed=True):
-    data: ProjectActivity
     success: Literal[True]
 
 
@@ -1421,11 +1399,6 @@ class EnvelopeRiskEntry(TypedDict, closed=True):
 
 class EnvelopeRiskLevelOut(TypedDict, closed=True):
     data: RiskLevelOut
-    success: Literal[True]
-
-
-class EnvelopeRiskRegister(TypedDict, closed=True):
-    data: RiskRegister
     success: Literal[True]
 
 
@@ -1598,6 +1571,12 @@ class ListResultApiKeyOut(TypedDict, closed=True):
     pagination: Pagination
 
 
+class ListResultAuditEntryOut(TypedDict, closed=True):
+    data: list[AuditEntryOut]
+    facets: dict[str, dict[str, int]]
+    pagination: Pagination
+
+
 class ListResultInventoryEntry(TypedDict, closed=True):
     data: list[InventoryEntry]
     facets: dict[str, dict[str, int]]
@@ -1606,6 +1585,18 @@ class ListResultInventoryEntry(TypedDict, closed=True):
 
 class ListResultMemberOut(TypedDict, closed=True):
     data: list[MemberOut]
+    facets: dict[str, dict[str, int]]
+    pagination: Pagination
+
+
+class ListResultPastAssessment(TypedDict, closed=True):
+    data: list[PastAssessment]
+    facets: dict[str, dict[str, int]]
+    pagination: Pagination
+
+
+class ListResultRiskEntry(TypedDict, closed=True):
+    data: list[RiskEntry]
     facets: dict[str, dict[str, int]]
     pagination: Pagination
 
@@ -1811,6 +1802,11 @@ class EnvelopeListResultApiKeyOut(TypedDict, closed=True):
     success: Literal[True]
 
 
+class EnvelopeListResultAuditEntryOut(TypedDict, closed=True):
+    data: ListResultAuditEntryOut
+    success: Literal[True]
+
+
 class EnvelopeListResultInventoryEntry(TypedDict, closed=True):
     data: ListResultInventoryEntry
     success: Literal[True]
@@ -1818,6 +1814,16 @@ class EnvelopeListResultInventoryEntry(TypedDict, closed=True):
 
 class EnvelopeListResultMemberOut(TypedDict, closed=True):
     data: ListResultMemberOut
+    success: Literal[True]
+
+
+class EnvelopeListResultPastAssessment(TypedDict, closed=True):
+    data: ListResultPastAssessment
+    success: Literal[True]
+
+
+class EnvelopeListResultRiskEntry(TypedDict, closed=True):
+    data: ListResultRiskEntry
     success: Literal[True]
 
 

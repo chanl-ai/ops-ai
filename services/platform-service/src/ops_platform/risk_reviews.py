@@ -10,7 +10,7 @@ from typing import Annotated, Any, Literal, Protocol
 from pydantic import StringConstraints
 
 from ops_service_kit.errors import Conflict, Forbidden, NotFound
-from ops_service_kit.http import In, Json, Out
+from ops_service_kit.http import In, Out
 from ops_service_kit.ids import now_iso
 
 from .risk_projects import RiskProject, project_out
@@ -29,14 +29,6 @@ _REFUSED = {
     "approved": "This project is already approved. Change a risk or retake the assessment to send it again.",
 }
 _CODES = {"no_assessment": "no_assessment", "waiting": "sign_off_waiting", "approved": "already_approved"}
-
-
-class ProjectActivity(Out):
-    # The newest audit entries about the project, at most ACTIVITY_LIMIT.
-    data: list[Json]
-
-
-ACTIVITY_LIMIT = 50
 
 
 class SignOffIn(In):

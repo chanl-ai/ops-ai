@@ -734,7 +734,7 @@ OPERATIONS: dict[str, Operation] = {
         "method": "GET",
         "path": "/v1/risk/projects/{project_id}/assessments",
         "pathParams": ["project_id"],
-        "query": [],
+        "query": ["page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
         "stream": False,
     },
     "risk_make_draft": {
@@ -770,7 +770,7 @@ OPERATIONS: dict[str, Operation] = {
         "method": "GET",
         "path": "/v1/risk/projects/{project_id}/activity",
         "pathParams": ["project_id"],
-        "query": [],
+        "query": ["page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
         "stream": False,
     },
     "risk_project_evidence": {
@@ -815,7 +815,7 @@ OPERATIONS: dict[str, Operation] = {
         "method": "GET",
         "path": "/v1/risk/projects/{project_id}/risks",
         "pathParams": ["project_id"],
-        "query": [],
+        "query": ["page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
         "stream": False,
     },
     "risk_request_sign_off": {
@@ -1708,9 +1708,33 @@ class Operations:
         "Delete Project"
         return self._t.call(SERVICE, OPERATIONS["risk_delete_project"], {"project_id": project_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def risk_project_activity(self, project_id: str) -> ProjectActivity:
+    def risk_project_activity(
+        self,
+        project_id: str,
+        *,
+        page: int | None = None,
+        page_size: int | None = None,
+        search: str | None = None,
+        sort_by: str | None = None,
+        sort_order: str | None = None,
+        ids: list[str] | None = None,
+    ) -> ListResultAuditEntryOut:
         "Project Activity"
-        return self._t.call(SERVICE, OPERATIONS["risk_project_activity"], {"project_id": project_id}, {}, {}, None)  # type: ignore[no-any-return]
+        return self._t.call(
+            SERVICE,
+            OPERATIONS["risk_project_activity"],
+            {"project_id": project_id},
+            {
+                "page": page,
+                "pageSize": page_size,
+                "search": search,
+                "sortBy": sort_by,
+                "sortOrder": sort_order,
+                "ids": ids,
+            },
+            {},
+            None,
+        )  # type: ignore[no-any-return]
 
     def risk_ask_project(self, project_id: str, body: RiskAskIn) -> RiskAnswer:
         "Ask Project"
@@ -1720,9 +1744,33 @@ class Operations:
         "Latest Assessment"
         return self._t.call(SERVICE, OPERATIONS["risk_latest_assessment"], {"project_id": project_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def risk_list_assessments(self, project_id: str) -> PastAssessments:
+    def risk_list_assessments(
+        self,
+        project_id: str,
+        *,
+        page: int | None = None,
+        page_size: int | None = None,
+        search: str | None = None,
+        sort_by: str | None = None,
+        sort_order: str | None = None,
+        ids: list[str] | None = None,
+    ) -> ListResultPastAssessment:
         "List Assessments"
-        return self._t.call(SERVICE, OPERATIONS["risk_list_assessments"], {"project_id": project_id}, {}, {}, None)  # type: ignore[no-any-return]
+        return self._t.call(
+            SERVICE,
+            OPERATIONS["risk_list_assessments"],
+            {"project_id": project_id},
+            {
+                "page": page,
+                "pageSize": page_size,
+                "search": search,
+                "sortBy": sort_by,
+                "sortOrder": sort_order,
+                "ids": ids,
+            },
+            {},
+            None,
+        )  # type: ignore[no-any-return]
 
     def risk_submit_assessment(self, project_id: str, body: AssessmentIn) -> RiskAssessment:
         "Submit Assessment"
@@ -1751,9 +1799,33 @@ class Operations:
         "Set Level"
         return self._t.call(SERVICE, OPERATIONS["risk_set_level"], {"project_id": project_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def risk_register(self, project_id: str) -> RiskRegister:
+    def risk_register(
+        self,
+        project_id: str,
+        *,
+        page: int | None = None,
+        page_size: int | None = None,
+        search: str | None = None,
+        sort_by: str | None = None,
+        sort_order: str | None = None,
+        ids: list[str] | None = None,
+    ) -> ListResultRiskEntry:
         "Register"
-        return self._t.call(SERVICE, OPERATIONS["risk_register"], {"project_id": project_id}, {}, {}, None)  # type: ignore[no-any-return]
+        return self._t.call(
+            SERVICE,
+            OPERATIONS["risk_register"],
+            {"project_id": project_id},
+            {
+                "page": page,
+                "pageSize": page_size,
+                "search": search,
+                "sortBy": sort_by,
+                "sortOrder": sort_order,
+                "ids": ids,
+            },
+            {},
+            None,
+        )  # type: ignore[no-any-return]
 
     def risk_add_entry(self, project_id: str, body: RiskEntryIn) -> RiskEntry:
         "Add Entry"
@@ -2642,10 +2714,32 @@ class AsyncOperations:
         "Delete Project"
         return await self._t.call(SERVICE, OPERATIONS["risk_delete_project"], {"project_id": project_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def risk_project_activity(self, project_id: str) -> ProjectActivity:
+    async def risk_project_activity(
+        self,
+        project_id: str,
+        *,
+        page: int | None = None,
+        page_size: int | None = None,
+        search: str | None = None,
+        sort_by: str | None = None,
+        sort_order: str | None = None,
+        ids: list[str] | None = None,
+    ) -> ListResultAuditEntryOut:
         "Project Activity"
         return await self._t.call(
-            SERVICE, OPERATIONS["risk_project_activity"], {"project_id": project_id}, {}, {}, None
+            SERVICE,
+            OPERATIONS["risk_project_activity"],
+            {"project_id": project_id},
+            {
+                "page": page,
+                "pageSize": page_size,
+                "search": search,
+                "sortBy": sort_by,
+                "sortOrder": sort_order,
+                "ids": ids,
+            },
+            {},
+            None,
         )  # type: ignore[no-any-return]
 
     async def risk_ask_project(self, project_id: str, body: RiskAskIn) -> RiskAnswer:
@@ -2658,10 +2752,32 @@ class AsyncOperations:
             SERVICE, OPERATIONS["risk_latest_assessment"], {"project_id": project_id}, {}, {}, None
         )  # type: ignore[no-any-return]
 
-    async def risk_list_assessments(self, project_id: str) -> PastAssessments:
+    async def risk_list_assessments(
+        self,
+        project_id: str,
+        *,
+        page: int | None = None,
+        page_size: int | None = None,
+        search: str | None = None,
+        sort_by: str | None = None,
+        sort_order: str | None = None,
+        ids: list[str] | None = None,
+    ) -> ListResultPastAssessment:
         "List Assessments"
         return await self._t.call(
-            SERVICE, OPERATIONS["risk_list_assessments"], {"project_id": project_id}, {}, {}, None
+            SERVICE,
+            OPERATIONS["risk_list_assessments"],
+            {"project_id": project_id},
+            {
+                "page": page,
+                "pageSize": page_size,
+                "search": search,
+                "sortBy": sort_by,
+                "sortOrder": sort_order,
+                "ids": ids,
+            },
+            {},
+            None,
         )  # type: ignore[no-any-return]
 
     async def risk_submit_assessment(self, project_id: str, body: AssessmentIn) -> RiskAssessment:
@@ -2695,9 +2811,33 @@ class AsyncOperations:
         "Set Level"
         return await self._t.call(SERVICE, OPERATIONS["risk_set_level"], {"project_id": project_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def risk_register(self, project_id: str) -> RiskRegister:
+    async def risk_register(
+        self,
+        project_id: str,
+        *,
+        page: int | None = None,
+        page_size: int | None = None,
+        search: str | None = None,
+        sort_by: str | None = None,
+        sort_order: str | None = None,
+        ids: list[str] | None = None,
+    ) -> ListResultRiskEntry:
         "Register"
-        return await self._t.call(SERVICE, OPERATIONS["risk_register"], {"project_id": project_id}, {}, {}, None)  # type: ignore[no-any-return]
+        return await self._t.call(
+            SERVICE,
+            OPERATIONS["risk_register"],
+            {"project_id": project_id},
+            {
+                "page": page,
+                "pageSize": page_size,
+                "search": search,
+                "sortBy": sort_by,
+                "sortOrder": sort_order,
+                "ids": ids,
+            },
+            {},
+            None,
+        )  # type: ignore[no-any-return]
 
     async def risk_add_entry(self, project_id: str, body: RiskEntryIn) -> RiskEntry:
         "Add Entry"
