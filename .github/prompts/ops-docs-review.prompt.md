@@ -38,7 +38,7 @@ Numbered findings, most important first, at most 12 per page. Each one line:
 Then one line: `verdict: ship | edit | rewrite`. Ship means no finding above writer level. Rewrite means the page does
 the wrong job (a code tour in the Docs tab, two topics on one page).
 
-A pull request that changes a public page (`config/docs-public-paths.txt`) merges only with a comment from the
+A pull request that changes a page of any reader tab (`config/docs-public-paths.txt`, written from the tabs) merges only with a comment from the
 reviewer on its current head, in two lines: `Docs review at <first 9 characters of the head>: pass`, then
 `Reader check: <what a reader can now do, or what was removed>`. The second line is the test the checks cannot run:
 a page that gives a reader nothing new, or text added for its own sake, has no honest second line, so the verdict is
