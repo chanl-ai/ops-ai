@@ -411,7 +411,29 @@ async def test_a_workflow_a_reply_starts_does_not_wait_on_the_replys_own_place(e
     tenant = f"t-{uuid4().hex[:8]}"
     reply = await queue_turn(engine, tenant, "team_a")
     w = turn_worker(engine, Runs(), cap=1)
+    # The claim outlasts the test instead of the worker's 5 s: claim_ours drains the shared queue one claim per round
+    # trip (about 1 s each on the shared SQL Server), so a 5 s claim on the reply lapsed mid-drain and the drain took
+    # the same row again.
+    w.queue.ttl = 600.0
     (holding,) = await claim_ours(w, {reply})
     run = await queue_start(engine, tenant, "team_a")
     assert [x.run_id for x in await claim_ours(w, {run})] == [run], "the workflow's start row is not claimed"
     assert holding.run_id == reply
+
+
+async def test_a_workers_claims_share_its_places_between_teams(engine: AsyncEngine) -> None:
+    """The half-a-worker rule needs the worker to tell its queue how many places it has (host.concurrency)."""
+    tenant, build = f"t-{uuid4().hex[:8]}", f"b-{uuid4().hex[:8]}"
+    w = turn_worker(engine, Runs())
+    w.queue.build = build
+    ids: dict[str, str] = {}
+    with tenant_scope(tenant):
+        for team in ("team_a",) * 5 + ("team_b",):
+            run_id = f"wfrun_{uuid4().hex[:12]}"
+            ids[run_id] = team
+            await WorkQueue(EngineTransactions(engine), "api", 5.0, build=build).enqueue(
+                run_id, "start", f"start:{run_id}", team_id=team
+            )
+    taken = [(await w.queue.claim()) for _ in range(w.host.concurrency)]
+    # team_a's older rows would take every place if the queue knew nothing of them.
+    assert "team_b" in [ids[t.run_id] for t in taken if t is not None]

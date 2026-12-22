@@ -131,6 +131,32 @@ async def test_a_batch_keeps_one_place_while_single_runs_keep_arriving(engine: A
     assert [t.id if t else None for t in taken] == [batch[0], *single[:3]]
 
 
+async def take(q: WorkQueue, n: int) -> list[int | None]:
+    return [(t.id if (t := await q.claim()) else None) for _ in range(n)]
+
+
+async def test_a_waiting_chat_reply_beats_a_batch_row_for_the_last_free_place(engine: AsyncEngine) -> None:
+    tenant, build = ids()
+    runs = await rows(engine, tenant, build, "team_a", "team_b", "team_c")
+    q = four_places(engine, build)
+    assert await take(q, 3) == runs
+    await rows(engine, tenant, build, "team_d", priority=BATCH_PRIORITY)
+    (reply,) = await rows(engine, tenant, build, "team_e", priority=10)
+    # No batch row runs, so the batch's place is free; the reply, queued later, still goes first.
+    assert await take(q, 1) == [reply]
+
+
+async def test_the_batch_place_leaves_half_a_worker_to_another_team(engine: AsyncEngine) -> None:
+    tenant, build = ids()
+    runs = await rows(engine, tenant, build, "team_a", "team_a")
+    q = four_places(engine, build)
+    assert await take(q, 2) == runs
+    (batch,) = await rows(engine, tenant, build, "team_a", priority=BATCH_PRIORITY)
+    (other,) = await rows(engine, tenant, build, "team_b")
+    # team_a holds half the places, so its batch row waits for team_b's run even though the batch place is free.
+    assert await take(q, 2) == [other, batch]
+
+
 async def test_a_run_waiting_for_a_person_takes_no_slot(engine: AsyncEngine) -> None:
     tenant, build = ids()
     await rows(engine, tenant, build, "team_a", status="claimed", lease_s=60)

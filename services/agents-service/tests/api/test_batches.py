@@ -20,8 +20,8 @@ from ops_agents.api.engine_runs import start_run
 from ops_agents.store.batches import Batches, run_key
 from ops_agents.store.engine import EngineTransactions
 from ops_agents.store.tenancy import tenant_scope
-from ops_engine.store import DefinitionStore, RunStore
-from ops_engine.store.tables import engine_runs
+from ops_engine.store import BATCH_PRIORITY, DefinitionStore, RunStore
+from ops_engine.store.tables import engine_runs, engine_work
 from ops_engine.worker import Worker
 from ops_store import isolation
 from tests.api.test_engine_transactions import checkouts
@@ -424,3 +424,18 @@ async def test_a_second_teams_batch_starts_beside_a_longer_one_made_first(stack:
             )  # fmt: skip
     first = await store.pending(6)
     assert sorted((r.team_id, r.row) for r in first) == [(t, n) for t in ("team_cards", "team_ops") for n in (1, 2, 3)]
+
+
+async def test_the_start_rows_of_a_started_batch_queue_at_the_batch_priority(stack: Stack) -> None:  # noqa: F811
+    c, _ = stack
+    rt = await queued_batch(c)
+    async with rt.db.connect() as conn:
+        found = (
+            await conn.execute(
+                sa.select(engine_work.c.priority)
+                .select_from(engine_work.join(engine_runs, engine_runs.c.id == engine_work.c.run_id))
+                .where(engine_runs.c.workflow_id == WID, engine_work.c.kind == "start")
+                .distinct()
+            )
+        ).scalars().all()  # fmt: skip
+    assert list(found) == [BATCH_PRIORITY], found
