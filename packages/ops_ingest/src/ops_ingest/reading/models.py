@@ -17,7 +17,7 @@ from pydantic.alias_generators import to_camel
 
 #: Part of every stored reading's key. Raised whenever the output for the same bytes and settings changes, so an old
 #: reading is read again rather than served.
-READER_VERSION = "reading-8"
+READER_VERSION = "reading-7"
 
 OcrMode = Literal["off", "auto", "always"]
 #: How a page was read: its text layer, OCR of the whole page, its text layer plus OCR of its picture areas, a model
@@ -26,8 +26,9 @@ OcrMode = Literal["off", "auto", "always"]
 PageSource = Literal["text", "ocr", "mixed", "model", "none"]
 BlockKind = Literal["title", "heading", "paragraph", "table"]
 #: Why a page was not read, for code to branch on; `unread_reason` is words for a person and may be rewritten.
-#: `no_words`: the page's picture was read for words and holds none.
-UnreadCode = Literal["no_words"]
+#: `no_words`: the page's picture was read for words and holds none. `other`: any other reason, set where a note
+#: takes the reason's place, so that a page read now never loses why it was not read without saying so.
+UnreadCode = Literal["no_words", "other"]
 NO_WORDS: UnreadCode = "no_words"
 NOTHING_FOUND = "no text found, even by OCR"
 #: Starts the reason, or the warning, of a page whose picture no model described.

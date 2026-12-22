@@ -33,6 +33,7 @@ from ops_documents.picture_reading import (
     PICTURE_RETRIES,
     PictureReading,
     as_read,
+    lost_reason,
     not_described,
     stricter,
     wants_picture,
@@ -317,7 +318,8 @@ class Readings:
                 row = await self._carried(await self.store.get(who.team, digest, READER_VERSION, key))
                 done = row is not None and row.status == "done"
                 pages = await self.store.pages(who.team, digest, READER_VERSION, key) if done else None
-            if row is not None and pages is not None:
+            again = pages is not None and lost_reason(pages)
+            if row is not None and pages is not None and not again:
                 # A drawing tried again reads the whole file again when it works, so no picture retry is wanted too.
                 if not await self._redraw_if_due(who, file, row):
                     await self._retry_if_due(who, file, row)
@@ -349,8 +351,9 @@ class Readings:
         # The queued row commits before the task that reads it starts, so the task finds it.
         async with isolation.request_transaction():
             row = await self.store.queue(
-                digest, READER_VERSION, key, file_id=file.id, team=who.team, actor=who.actor, at=self.clock()
-            )
+                digest, READER_VERSION, key, file_id=file.id, team=who.team, actor=who.actor, at=self.clock(),
+                again=again,
+            )  # fmt: skip
         if row.status in PENDING:
             await self._later(row)
         return 202, answer_of(row, file_id)

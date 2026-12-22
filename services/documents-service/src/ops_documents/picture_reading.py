@@ -223,7 +223,7 @@ class PictureReading:
 def not_described(page: Page, why: str) -> Page:
     reason = f"{NOT_DESCRIBED}{why}."
     if page.source == "none":
-        return page.model_copy(update={"unread_reason": reason})
+        return page.model_copy(update={"unread_reason": reason, "unread_code": page.unread_code or "other"})
     return page.model_copy(update={"warnings": [*page.warnings, reason]})
 
 
@@ -240,6 +240,15 @@ def picture_reading(extractor: Extractor) -> PictureReading | None:
     readable = policy if isinstance(policy, PlatformPageImages) else None  # no policy reader: pictures stay off
     return PictureReading(
         ModelCalls(models.http, models.key, models.alias, margin_s=Settings().models_deadline_margin_s), readable
+    )
+
+
+def lost_reason(pages: Sequence[Page]) -> bool:
+    """A stored reading with no text at all where a note was written over why a page was not read, saved before pages
+    carried a code: whether it holds a drawing cannot be told, so the file is read again. `not_described` now keeps
+    or sets a code, so the new reading is never picked a second time."""
+    return all(p.source == "none" for p in pages) and any(
+        p.unread_code is None and (p.unread_reason or "").startswith(NOT_DESCRIBED) for p in pages
     )
 
 
