@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from typing import Literal, Protocol, TypedDict
 
 from .query_steps import RerankTrace, RewriteTrace
-from .store.fulltext import KeywordHit
+from .store.fulltext import KeywordHit, Reader
 from .store.vectors import MeaningHit
 
 Lane = Literal["keyword", "meaning"]
@@ -103,6 +103,9 @@ class Search:
     scopes: dict[str, Scope] = field(default_factory=dict[str, Scope])
     # One collection for every base, on top of their own scopes (the Test sheet's filter).
     collection: str | None = None
+    # The person searching, as a document's access list names them. The default names no one, so a caller that forgets
+    # to say who is searching reads only the documents that carry no list.
+    reader: Reader = field(default_factory=Reader)
 
 
 class LaneSkipped(TypedDict):

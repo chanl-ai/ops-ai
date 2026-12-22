@@ -498,6 +498,9 @@ async def _put(
     of the one stored under the system's id. The snapshot an older version used is let go."""
     data = _content(item)
     item_id = str(item["id"])
+    # `[]` (the source lists nobody) stays apart from None (the source said nothing): the first hides the document from
+    # every reader, the second leaves it to all of them.
+    allowed = access_list(item)
     ex = known.get(item_id)
     tenant, team, source_id = who.tenant_id, source_team(s), str(s.id)
     name, mime = _filename(item), str(item.get("mime") or "text/plain")
@@ -514,6 +517,8 @@ async def _put(
         return
     if ex is not None and ex.digest == stored.digest and ex.status == "indexed":
         await service.store.update_item(tenant, ex.id, {"marker": marker})
+        # The text is the same but the source's list of readers may not be: a person removed there loses the document.
+        await service.store.set_allowed(tenant, ex.id, ex.version, allowed)
         counts["unchanged"] += 1
         return
     extra: ItemFetched = {
@@ -531,7 +536,7 @@ async def _put(
         )
         extra["parent_id"] = parent_row.id if parent_row else None
     found = Stored(stored.file_id, name, stored.mime, stored.size, stored.digest, stored.deduplicated)
-    origin = Origin(item_id, str(item.get("title") or item_id), extra, allowed=access_list(item) or None)
+    origin = Origin(item_id, str(item.get("title") or item_id), extra, allowed=allowed)
     done = await service._read_file(  # pyright: ignore[reportPrivateUsage]
         who, s, ex, name=name, found=found, rebuild=False, origin=origin, run=run_id
     )
@@ -546,6 +551,9 @@ async def _put(
         counts.setdefault("reading", 0)
         counts["reading"] += 1
     elif done.unchanged:
+        # Other bytes, the same text after cleaning: no new version, so the list the source just gave is written to the
+        # current one (`_index` has no list to hand when it settles a reading later).
+        await service.store.set_allowed(tenant, done.id, known[item_id].version, allowed)
         counts["unchanged"] += 1
     else:
         counts["upserted"] += 1

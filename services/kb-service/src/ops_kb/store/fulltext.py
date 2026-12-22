@@ -4,6 +4,7 @@ full-text index on the units yet (kb_0016), so there the lane is not ready and e
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from typing import Protocol, TypedDict
 
 import sqlalchemy as sa
@@ -12,6 +13,14 @@ from sqlalchemy import RowMapping
 from ops_store.store import Store
 
 from .knowledge import ROLE
+
+
+@dataclass(frozen=True)
+class Reader:
+    """The ids a document's access list can name the person searching by: their email and their sign-in id. A search
+    that names no person (a service, an API key, a link) has none, and reads only the documents that carry no list."""
+
+    ids: tuple[str, ...] = ()
 
 
 class NarrowedScope(Protocol):
@@ -51,6 +60,9 @@ class Narrowing(Protocol):
     @property
     def collection(self) -> str | None: ...
 
+    @property
+    def reader(self) -> Reader: ...
+
 
 # The bases' threshold is the least share of the question's terms a unit holds. At the default, half: "mortgage
 # brokers selling travel insurance" shares two of five terms with a rate sheet and is not answered by it. With at least
@@ -62,9 +74,11 @@ TERM_CAP = 6
 
 
 def scope_sql(kb_ids: list[str], how: Narrowing | None) -> tuple[str, dict[str, str]]:
-    """The SQL each lane adds to keep a base's pieces within its own scope (`Search.scopes`) and the request's
-    collection, with its parameters. It reads the aliases both lanes use: `l` the base's link to a source, `s` the
-    source, `i` the item and `c` the piece. Tags are the source's; metadata is the piece's, compared as text."""
+    """The SQL each lane adds to keep a base's pieces within its own scope (`Search.scopes`), the request's collection
+    and what the person searching may read (`Search.reader`), with its parameters. It reads the aliases both lanes use:
+    `l` the base's link to a source, `s` the source, `i` the item and `c` the piece. Tags are the source's; metadata is
+    the piece's, compared as text. The access rule is in the same WHERE as the rest, so it runs before the lane's LIMIT:
+    restricted pieces never take a place from the ones a person may read, and the hit count shows nothing of them."""
     params: dict[str, str] = {}
 
     def bind(value: str) -> str:
@@ -100,7 +114,23 @@ def scope_sql(kb_ids: list[str], how: Narrowing | None) -> tuple[str, dict[str, 
     clause = "(" + " OR ".join(parts) + ")" if parts else "TRUE"
     if how is not None and how.collection:
         clause += f" AND s.collection = {bind(how.collection)}"
+    clause += " AND " + _may_read((how.reader if how is not None else Reader()).ids, bind, listed)
     return clause, params
+
+
+def _may_read(ids: Sequence[str], bind: Callable[[str], str], listed: Callable[[list[str]], str]) -> str:
+    """No restricted version of the item is current for the reader. A version is restricted when the source gave it a
+    list, an empty one (nobody) included; `allowed` holds SQL NULL or JSON null when the source said nothing, which
+    leaves the document to every reader of the base. The list names the person by one of `ids`; with none, every
+    restricted document is out."""
+    version = (
+        "SELECT 1 FROM kb_item_versions ver"
+        " WHERE ver.tenant_id = i.tenant_id AND ver.item_id = i.id AND ver.version = i.version"
+        " AND jsonb_typeof(CAST(ver.allowed AS jsonb)) = 'array'"
+    )
+    if ids:
+        version += f" AND NOT jsonb_exists_any(CAST(ver.allowed AS jsonb), CAST(ARRAY[{listed(list(ids))}] AS text[]))"
+    return f"NOT EXISTS ({version})"
 
 
 def _condition(field: str, op: str, value: str, bind: Callable[[str], str], listed: Callable[[list[str]], str]) -> str:

@@ -109,6 +109,7 @@ from .source_settings import (
 )
 from .store import DECIDABLE, KnowledgeStore
 from .store.document_list import SHOWN_STATUS, doc_type, document_page
+from .store.fulltext import Reader
 from .store.knowledge import (
     AuditEntry,
     BaseChanges,
@@ -359,6 +360,14 @@ class Who:
         except Forbidden:
             return False
         return True
+
+    def reader(self) -> Reader:
+        """The person a search is for, as a source's access list names them: email and sign-in id. A service, an API
+        key and the seed name no person, so they read only the documents that carry no list."""
+        c = self.caller
+        if c is None or c.kind != "person":
+            return Reader()
+        return Reader(tuple(dict.fromkeys(i for i in (c.email, c.sub) if i)))
 
     def require_provisioner_for(self, body: Provisioned | Mapping[str, JsonValue]) -> None:
         """Only the provisioning service sets `templateId` or `protection`; the seed, with no caller, may."""
@@ -2743,7 +2752,9 @@ class KnowledgeService:
         if missing := [k for k in kb_ids if k not in readable and k not in retired]:
             raise NotFound(f"No knowledge base with id {missing[0]}.")
         live = [k for k in dict.fromkeys(kb_ids) if k in readable]
-        found = await self._retrieve(tenant, [readable[k] for k in live], question, limit=limit, collection=collection)
+        found = await self._retrieve(
+            tenant, [readable[k] for k in live], question, reader=who.reader(), limit=limit, collection=collection
+        )
         out = found_out(found).model_dump(by_alias=True, exclude_unset=True)
         answers: dict[str, Answer] = {k: settings_of(readable[k])["answer"] for k in live}
         out["answers"] = answers
@@ -2755,6 +2766,7 @@ class KnowledgeService:
         bases: list[BaseRow],
         question: str,
         *,
+        reader: Reader,
         limit: int | None = None,
         collection: str | None = None,
         rerank: bool = False,
@@ -2762,8 +2774,10 @@ class KnowledgeService:
         """The one search every caller goes through: the question rewritten when a base asks, the lanes, then the best
         fused pieces reranked when a base asks and the caller allows it. Only the query route allows it: scoring 20
         pieces took 3 to 4 s against a search route whose callers wait 5 s (tools-service), so the search route never
-        reranks. A step that fails leaves the search as it was and says why."""
-        how = search_settings(bases, limit=limit, collection=collection)
+        reranks. A step that fails leaves the search as it was and says why. The lanes return only the documents
+        `reader` may read, so the Playground and a written answer, which are built from the passages, never hold
+        the rest."""
+        how = replace(search_settings(bases, limit=limit, collection=collection), reader=reader)
         steps = steps_for(
             [{**narrow.an_object(DEFAULT_RETRIEVAL, "retrieval"), **b.retrieval} for b in bases], self.query_alias
         )
@@ -2860,7 +2874,9 @@ class KnowledgeService:
         if b.last_refreshed_at is None:
             raise Conflict("This knowledge base has not indexed anything yet; sync a source first.", code="not_indexed")
         started = datetime.now(UTC)
-        found = await self._retrieve(who.tenant_id, [b], question, collection=collection, rerank=True)
+        found = await self._retrieve(
+            who.tenant_id, [b], question, reader=who.reader(), collection=collection, rerank=True
+        )
         passages = found.passages
         sources = {s.id: s for s in await self.store.sources(who.tenant_id)}
         items = {i.id: i for i in await self.store.items(who.tenant_id)}
@@ -2961,7 +2977,7 @@ class KnowledgeService:
             raise NotFound(f"No knowledge base with id {ids[0]}.")
         bases = [readable[k] for k in ids if k in readable]
         started = time.monotonic()
-        found = await self._retrieve(who.tenant_id, bases, question, rerank=True)
+        found = await self._retrieve(who.tenant_id, bases, question, reader=who.reader(), rerank=True)
         passages = found.passages
         retrieval_ms = ms_since(started)
         w = await self._answer_from(who.tenant_id, question, passages, bases[0])

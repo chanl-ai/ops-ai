@@ -300,7 +300,8 @@ kb_item_versions = sa.Table(
     sa.Column("file_id", sa.String(64), nullable=False),
     sa.Column("digest", sa.String(64), nullable=False),
     sa.Column("status", sa.String(16), nullable=False),  # current | superseded
-    # The user and group ids the source system lets see this version; stored, enforced once per-item access ships.
+    # The user and group ids the source system lets see this version: a list (`[]` is nobody), or none when the source
+    # said nothing. Search leaves the version out for a reader no id of the list names (store/fulltext.py `scope_sql`).
     sa.Column("allowed", sa.JSON),
     sa.Column("created_by", sa.String(200), nullable=False),
     sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
@@ -1907,6 +1908,17 @@ class KnowledgeStore(Store):
             if written and late:
                 await _count_late(c, tenant, item_id, str(values.get("status")))
             return written
+
+    async def set_allowed(self, tenant: str, item_id: str, version: int, allowed: list[str] | None) -> None:
+        """Replaces the access list on one version of an item: what a sync read at the source for text it already holds,
+        so no new version is written. `[]` lists nobody; None says the source gave no list."""
+        v = kb_item_versions
+        async with self.tx() as c:
+            await c.execute(
+                sa.update(v)
+                .where(v.c.tenant_id == tenant, v.c.item_id == item_id, v.c.version == version)
+                .values(allowed=allowed)
+            )
 
     async def update_source(
         self, tenant: str, source_id: str, values: SourceChanges, *, audit: AuditEntry | None = None

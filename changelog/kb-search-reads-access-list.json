@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-21",
+  "title": "Search respects who may read each document",
+  "description": "Search and answers leave out documents a source restricts to other people.",
+  "tag": "fix"
+}
