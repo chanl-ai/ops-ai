@@ -4,6 +4,9 @@ Status: current design, 2026-11-11. Code cited at commit 81c9883a. This page cov
 base from many kinds of source, how it is cleaned, split, enriched and embedded, and how agents search it by meaning
 and by words, marking what is built and what is not.
 
+What works, what is broken, what must not break and what is planned, each with its proof, is on the area's
+definition page, [knowledge](definitions/knowledge.md); this page keeps the design.
+
 Service facts (every route, request field and error code) live in [kb-service](../services/kb-service/overview.md),
 and this page links to it instead of repeating them. Table layout is in [data](data.md) and
 [data model](data-model.md); the meaning-lane threshold calibration is in
@@ -28,7 +31,7 @@ and this page links to it instead of repeating them. Table layout is in [data](d
 | Health, tombstones, failing alert event | Built | `store/knowledge.py:197`; `service.py:186`; `app.py:489-497` |
 | Plugin contract: list, get, changes, deleted, scopes, preview, allowed | Built | `packages/ops_plugin_sdk/src/ops_plugin_sdk/manifest.py:343-345`; the loop in `packages/ops_sources`, kb's state in `tool_sources.py` |
 | Contract test any knowledge-source plugin must pass | Built | `packages/ops_plugin_sdk/src/ops_plugin_sdk/testing.py:179` |
-| Website, SharePoint and Confluence plugins | Built, not run against a real tenant | pinned in `deploy/plugins.json` |
+| Website, SharePoint, Confluence, S3 and Salesforce plugins | Built, not run against a real tenant | built in, under `builtin-plugins/`; `deploy/plugins.json` pins no plugin (checked at a2e6a36fe) |
 | An agent searches only its own bases, unless its "all team knowledge bases" option is on; an eval case's bases are cut to the agent's too | Built | `packages/ops_agent_kernel/src/ops_agent_kernel/kernel.py` (`_own_knowledge`), `services/agents-service/src/ops_agents/api/agent_test.py` (`_given`) |
 | A base's settings in five sections, each patched alone and checked whole; presets fill them all | Built | `schemas.py` (`RetrievalSettings` to `SourceDefaults`); `service.py` (`settings_of`, `settled`, `PRESETS`); migration `0024_base_settings.py` |
 | A pushed item's `url`, cited by search | Built | `schemas.py` (`WrittenItemIn.url`); `service.py` (`put_item`) |
@@ -41,7 +44,7 @@ and this page links to it instead of repeating them. Table layout is in [data](d
 | Test sheet: the base's own written answer with its citations, an agent's answer from a kernel turn, the passages used with scores, the search trace, one collection, the base's no-answer message | Built | `apps/console/src/components/knowledge/test-sheet.tsx`; `schemas.py` (`QueryIn.collection`, `PlaygroundAnswer.answer_skipped`); `service.py` (`query`, `_written`), `query_steps.py` (`ModelsQuery.answer`) |
 | Documents table filtered and faceted by source, status, collection, type, freshness, sensitivity and tag | Built | `service.py` (`documents`, `doc_type`, `DOCUMENT_FACETS`); each facet counts over the rows the other filters keep |
 | Refresh one document | Built as a sync of its source | no per-document route; the row's Refresh syncs the source it came from |
-| Retire one document | Designed, not built yet | no route; a source's items leave with the source |
+| Retire one document | Designed, not built yet | deleting one document is built (`DELETE /v1/items/{id}`, `services/kb-service/src/ops_kb/app.py:676`); retire and restore is not |
 | Filters on collection, source, tags and metadata applied to search, each base its own, in both lanes; a per-request collection | Built | `retrieval.py` (`Scope`); `store/fulltext.py` (`scope_sql`); `store/vectors.py` (`nearest`); `schemas.py` (`SearchIn.collection`) |
 | Filters from conversation variables; freshness and trust boosts | Designed, not built yet | |
 | Keyword lane on the shared `ops_store.dialect.full_text` | Designed, not built yet | the lane has its own PostgreSQL query (`store/fulltext.py:1-2`) |
@@ -139,8 +142,8 @@ what runs again.
 
 ### Fetch, for web pages
 
-The website plugin lives in the plugins repository and is pinned in `deploy/plugins.json`; its code is not in this
-repository. Built here means confirmed by the plugin guide (`docs/guide/plugins.md:470-472`) or by kb-service's own
+The website plugin is built in, at `builtin-plugins/ops_plugin_web` (`deploy/plugins.json` pins nothing at
+a2e6a36fe). Built here means confirmed by the plugin guide (`docs/guide/plugins.md:470-472`) or by kb-service's own
 code. Rows marked "In the plugin" are the designed values, which the plugin owns and this page has not checked at
 this commit.
 

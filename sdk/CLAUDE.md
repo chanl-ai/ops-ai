@@ -14,7 +14,7 @@ Guides for users of the SDKs: [docs/sdk/python.md](../docs/sdk/python.md), [docs
 |---|---|---|---|
 | Generated: one method per public operation, request and response types | `python/src/ops_ai/_generated/<service>/` | `typescript/src/generated/<service>.ts`, `<service>-operations.ts` | `generate.py` from each `services/<x>/openapi.json`; never edited by hand |
 | Hand-written: the client, nouns (`runs`, `tasks`, `agents`, `workflows` and the rest), waits, streams, errors | `python/src/ops_ai/_client.py`, `_agents.py`, `_workflows.py`, `_words.py`, `errors.py` | `typescript/src/client.ts`, `agents.ts`, `workflows.ts`, `words.ts`, `errors.ts` | people |
-| Command line `opsai` (`login`, `workflows`, `agents`, `resources`, `plugin`) | `python/src/ops_ai/cli.py`, `_cli/` | none | people; each verb calls the client's methods, never the API directly |
+| Command line `opsai` (one module per area under `_cli/`, listed in `python/CLAUDE.md`) | `python/src/ops_ai/cli.py`, `_cli/` | none | people; each verb calls the client's methods, never the API directly |
 
 Only operations a service marks `x-ops-public: sdk` or `both` are generated, and the auth headers every route declares
 are dropped because the client sends them on each call (`generate.py`, docstring; the marker is described in
