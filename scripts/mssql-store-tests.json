@@ -84,7 +84,11 @@
       "tests/test_risk_corpus.py",
       "tests/test_risk_register.py",
       "tests/test_risk_reviews.py",
-      "tests/test_risk_list_paging.py"
+      "tests/test_risk_list_paging.py",
+      "tests/test_risk_project_edit.py",
+      "tests/test_risk_assessment.py",
+      "tests/test_risk_assessment_form.py",
+      "tests/test_risk_evidence.py"
     ],
     "tools-service": [
       "tests/test_policed_tables.py",
