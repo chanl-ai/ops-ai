@@ -148,7 +148,7 @@ def install_risk_routes(
         if not settings.feature_flags.on("risk_area"):
             raise NotFound("Not found.")
 
-    async def gate(actor: Actor) -> None:
+    async def require_risk(actor: Actor) -> None:
         flag_on()
         await people.require_admin(actor, "risk", "manage")
 
@@ -157,12 +157,12 @@ def install_risk_routes(
         flag_on()
 
     async def area_on(_tx: Tx, actor: Annotated[Actor, Depends(acting)]) -> None:
-        await gate(actor)
+        await require_risk(actor)
 
     # The routes that call another service take no request transaction: the create runs the gate in its own, and the
     # hub runs it in the one short transaction its project read shares, ended before agents-service is asked.
     async def area_on_no_tx(actor: Annotated[Actor, Depends(acting)]) -> None:
-        await gate(actor)
+        await require_risk(actor)
 
     def calls() -> PersonCalls:
         """Built on first use, so an install on sample data needs no kb or agents endpoint."""
@@ -185,8 +185,6 @@ def install_risk_routes(
     sign_offs = SignOffs(RiskAssessments(projects), projects, stored=stored)
     drafting = Drafts(RiskDrafts(projects), entries, asking, stored=stored)
     key = Depends(person_only)
-    on = Depends(area_on)
-    on_no_tx = Depends(area_on_no_tx)
 
     @app.get(
         "/v1/risk/portfolio",
@@ -194,7 +192,7 @@ def install_risk_routes(
         tags=["risk"],
         response_model=Envelope[RiskPortfolio],
         responses=ERRORS,
-        dependencies=[key, on],
+        dependencies=[key, Depends(area_on)],
     )
     async def portfolio(_: Tx, actor: Annotated[Actor, Depends(acting)], source: Source) -> Any:  # pyright: ignore[reportUnusedFunction]
         """Every project the team's second line reviews: the headline numbers, the weekly trend, risk by business line
@@ -211,7 +209,7 @@ def install_risk_routes(
             **ERRORS,
             200: {"model": Envelope[RiskProject], "description": "The same create again: the project it saved."},
         },
-        dependencies=[key, on_no_tx],
+        dependencies=[key, Depends(area_on_no_tx)],
     )
     async def create_project(  # pyright: ignore[reportUnusedFunction]
         request: Request, body: RiskProjectIn, actor: Annotated[Actor, Depends(acting)]
@@ -236,7 +234,7 @@ def install_risk_routes(
         tags=["risk"],
         status_code=204,
         responses=ERRORS,
-        dependencies=[key, on_no_tx],
+        dependencies=[key, Depends(area_on_no_tx)],
     )
     async def delete_project(  # pyright: ignore[reportUnusedFunction]
         request: Request,
@@ -256,7 +254,7 @@ def install_risk_routes(
         tags=["risk"],
         response_model=Envelope[RiskProject],
         responses=ERRORS,
-        dependencies=[key, on],
+        dependencies=[key, Depends(area_on)],
     )
     async def edit_project(  # pyright: ignore[reportUnusedFunction]
         _: Tx, body: ProjectEditIn, actor: Annotated[Actor, Depends(acting)], project_id: RecordId
@@ -274,7 +272,7 @@ def install_risk_routes(
         tags=["risk"],
         response_model=Envelope[ListResult[RiskEntry]],
         responses=ERRORS,
-        dependencies=[key, on],
+        dependencies=[key, Depends(area_on)],
     )
     async def list_risks(  # pyright: ignore[reportUnusedFunction]
         _: Tx,
@@ -298,7 +296,7 @@ def install_risk_routes(
             **ERRORS,
             200: {"model": Envelope[RiskEntry], "description": "The same create again: the saved risk."},
         },
-        dependencies=[key, on],
+        dependencies=[key, Depends(area_on)],
     )
     async def create_risk(  # pyright: ignore[reportUnusedFunction]
         _: Tx, body: RiskEntryIn, actor: Annotated[Actor, Depends(acting)], project_id: RecordId
@@ -317,7 +315,7 @@ def install_risk_routes(
         tags=["risk"],
         response_model=Envelope[RiskEntry],
         responses=ERRORS,
-        dependencies=[key, on],
+        dependencies=[key, Depends(area_on)],
     )
     async def edit_risk(  # pyright: ignore[reportUnusedFunction]
         _: Tx, body: RiskEntryPatch, actor: Annotated[Actor, Depends(acting)], project_id: RecordId, risk_id: RecordId
@@ -334,7 +332,7 @@ def install_risk_routes(
         tags=["risk"],
         response_model=Envelope[RiskEntry],
         responses=ERRORS,
-        dependencies=[key, on],
+        dependencies=[key, Depends(area_on)],
     )
     async def close_risk(  # pyright: ignore[reportUnusedFunction]
         _: Tx, body: RiskCloseIn, actor: Annotated[Actor, Depends(acting)], project_id: RecordId, risk_id: RecordId
@@ -349,7 +347,7 @@ def install_risk_routes(
         tags=["risk"],
         response_model=Envelope[SubjectOptions],
         responses=ERRORS,
-        dependencies=[key, on_no_tx],
+        dependencies=[key, Depends(area_on_no_tx)],
     )
     async def subject_options(  # pyright: ignore[reportUnusedFunction]
         request: Request,
@@ -375,7 +373,7 @@ def install_risk_routes(
         tags=["risk"],
         response_model=Envelope[OptionsPage],
         responses=ERRORS,
-        dependencies=[key, on],
+        dependencies=[key, Depends(area_on)],
     )
     async def owner_options(  # pyright: ignore[reportUnusedFunction]
         _: Tx,
@@ -403,7 +401,7 @@ def install_risk_routes(
         tags=["risk"],
         response_model=Envelope[ListResult[InventoryEntry]],
         responses=ERRORS,
-        dependencies=[key, on],
+        dependencies=[key, Depends(area_on)],
     )
     async def inventory(  # pyright: ignore[reportUnusedFunction]
         _: Tx,
@@ -432,7 +430,7 @@ def install_risk_routes(
         tags=["risk"],
         response_model=Envelope[InventoryEntry],
         responses=ERRORS,
-        dependencies=[key, on],
+        dependencies=[key, Depends(area_on)],
     )
     async def inventory_entry(  # pyright: ignore[reportUnusedFunction]
         _: Tx, actor: Annotated[Actor, Depends(acting)], project_id: RecordId
@@ -449,7 +447,7 @@ def install_risk_routes(
         tags=["risk"],
         response_model=Envelope[OptionsPage],
         responses=ERRORS,
-        dependencies=[key, on],
+        dependencies=[key, Depends(area_on)],
     )
     async def provider_options(  # pyright: ignore[reportUnusedFunction]
         _: Tx,
@@ -474,7 +472,7 @@ def install_risk_routes(
         tags=["risk"],
         response_model=Envelope[BusinessLinesOut],
         responses=ERRORS,
-        dependencies=[key, on_no_tx],
+        dependencies=[key, Depends(area_on_no_tx)],
     )
     async def business_lines(actor: Annotated[Actor, Depends(acting)]) -> Any:  # pyright: ignore[reportUnusedFunction]
         """The acting team's business lines, in the order they were added: the list New project picks from. The same
@@ -494,7 +492,7 @@ def install_risk_routes(
                 "description": "The team already has the line; nothing changed.",
             },
         },
-        dependencies=[key, on_no_tx],
+        dependencies=[key, Depends(area_on_no_tx)],
     )
     async def add_business_line(  # pyright: ignore[reportUnusedFunction]
         body: BusinessLineIn, actor: Annotated[Actor, Depends(acting)]
@@ -510,7 +508,7 @@ def install_risk_routes(
         tags=["risk"],
         response_model=Envelope[RiskCorpus],
         responses=ERRORS,
-        dependencies=[key, on_no_tx],
+        dependencies=[key, Depends(area_on_no_tx)],
     )
     async def read_corpus(request: Request, actor: Annotated[Actor, Depends(acting)]) -> Any:  # pyright: ignore[reportUnusedFunction]
         """Whether the team has a Policy library (its corpus), the knowledge base AI Risk answers from beside each
@@ -529,7 +527,7 @@ def install_risk_routes(
             **ERRORS,
             200: {"model": Envelope[RiskCorpus], "description": "The corpus the team already has, readable."},
         },
-        dependencies=[key, on_no_tx],
+        dependencies=[key, Depends(area_on_no_tx)],
     )
     async def create_corpus(  # pyright: ignore[reportUnusedFunction]
         request: Request, body: RiskCorpusIn, actor: Annotated[Actor, Depends(acting)]
@@ -552,7 +550,7 @@ def install_risk_routes(
         tags=["risk"],
         response_model=Envelope[RiskAnswer],
         responses=ERRORS,
-        dependencies=[key, on_no_tx],
+        dependencies=[key, Depends(area_on_no_tx)],
     )
     async def ask_project(  # pyright: ignore[reportUnusedFunction]
         request: Request, body: RiskAskIn, actor: Annotated[Actor, Depends(acting)], project_id: RecordId
@@ -573,7 +571,7 @@ def install_risk_routes(
         tags=["risk"],
         response_model=Envelope[RiskAnswer],
         responses=ERRORS,
-        dependencies=[key, on_no_tx],
+        dependencies=[key, Depends(area_on_no_tx)],
     )
     async def ask_portfolio(  # pyright: ignore[reportUnusedFunction]
         request: Request, body: RiskAskIn, actor: Annotated[Actor, Depends(acting)]
@@ -602,7 +600,7 @@ def install_risk_routes(
         agent or workflow it stands for, by that one's current name (null when it could not be read in time;
         `removed` when it no longer exists). 404 when the team has no such project."""
         async with isolation.request_transaction():
-            await gate(actor)
+            await require_risk(actor)
             hub = await source.project_hub(actor.tenant_id, actor.team_id, project_id)
         if hub is None:
             raise NotFound("No risk project with that id in this team.")
@@ -634,7 +632,7 @@ def install_risk_routes(
         EVIDENCE_DOCUMENTS documents or the audit export limit; 503 `knowledge_unavailable` when Knowledge did not
         answer. Each download leaves one audit entry, written after the file is read and never when it fails."""
         async with isolation.request_transaction():
-            await gate(actor)
+            await require_risk(actor)
             await audit.require_view(actor)
             if not stored:
                 raise Conflict("Sample data has no evidence to download.", code="sample_source")
@@ -678,7 +676,7 @@ def install_risk_routes(
         tags=["risk"],
         response_model=Envelope[RiskAssessmentDraft],
         responses=ERRORS,
-        dependencies=[key, on],
+        dependencies=[key, Depends(area_on)],
     )
     async def assessment_draft(
         _: Tx, actor: Annotated[Actor, Depends(acting)], source: Source, assessment_id: RecordId
@@ -705,7 +703,7 @@ def install_risk_routes(
             **ERRORS,
             200: {"model": Envelope[RiskAssessmentDraft], "description": "The same make again: the saved draft."},
         },
-        dependencies=[key, on_no_tx],
+        dependencies=[key, Depends(area_on_no_tx)],
     )
     async def make_draft(  # pyright: ignore[reportUnusedFunction]
         request: Request, body: DraftMakeIn, actor: Annotated[Actor, Depends(acting)], assessment_id: RecordId
@@ -728,7 +726,7 @@ def install_risk_routes(
             **ERRORS,
             200: {"model": Envelope[RiskEntry], "description": "A second accept: the first one's entry."},
         },
-        dependencies=[key, on],
+        dependencies=[key, Depends(area_on)],
     )
     async def accept_drafted_risk(  # pyright: ignore[reportUnusedFunction]
         _: Tx, body: DraftAcceptIn, actor: Annotated[Actor, Depends(acting)], assessment_id: RecordId,
@@ -746,7 +744,7 @@ def install_risk_routes(
         tags=["risk"],
         response_model=Envelope[DraftRisk],
         responses=ERRORS,
-        dependencies=[key, on],
+        dependencies=[key, Depends(area_on)],
     )
     async def rewrite_drafted_risk(  # pyright: ignore[reportUnusedFunction]
         _: Tx, body: DraftRewriteIn, actor: Annotated[Actor, Depends(acting)], assessment_id: RecordId,
@@ -762,7 +760,7 @@ def install_risk_routes(
         tags=["risk"],
         response_model=Envelope[DraftRisk],
         responses=ERRORS,
-        dependencies=[key, on_no_tx],
+        dependencies=[key, Depends(area_on_no_tx)],
     )
     async def regenerate_drafted_risk(  # pyright: ignore[reportUnusedFunction]
         request: Request, actor: Annotated[Actor, Depends(acting)], assessment_id: RecordId, item_id: RecordId
@@ -779,7 +777,7 @@ def install_risk_routes(
         tags=["risk"],
         response_model=Envelope[DraftRisk],
         responses=ERRORS,
-        dependencies=[key, on],
+        dependencies=[key, Depends(area_on)],
     )
     async def ask_about_drafted_risk(  # pyright: ignore[reportUnusedFunction]
         _: Tx, body: DraftAskIn, actor: Annotated[Actor, Depends(acting)], assessment_id: RecordId, item_id: RecordId
@@ -796,7 +794,7 @@ def install_risk_routes(
         status_code=201,
         response_model=Envelope[RiskAssessment],
         responses=ERRORS,
-        dependencies=[key, on],
+        dependencies=[key, Depends(area_on)],
     )
     async def submit_assessment(  # pyright: ignore[reportUnusedFunction]
         _: Tx, actor: Annotated[Actor, Depends(acting)], project_id: RecordId, body: AssessmentIn
@@ -815,7 +813,7 @@ def install_risk_routes(
         tags=["risk"],
         response_model=Envelope[ListResult[PastAssessment]],
         responses=ERRORS,
-        dependencies=[key, on],
+        dependencies=[key, Depends(area_on)],
     )
     async def list_assessments(  # pyright: ignore[reportUnusedFunction]
         _: Tx,
@@ -834,7 +832,7 @@ def install_risk_routes(
         tags=["risk"],
         response_model=Envelope[RiskAssessment],
         responses=ERRORS,
-        dependencies=[key, on],
+        dependencies=[key, Depends(area_on)],
     )
     async def get_assessment(  # pyright: ignore[reportUnusedFunction]
         _: Tx, actor: Annotated[Actor, Depends(acting)], project_id: RecordId, assessment_id: RecordId
@@ -849,7 +847,7 @@ def install_risk_routes(
         tags=["risk"],
         response_model=Envelope[RiskProject],
         responses=ERRORS,
-        dependencies=[key, on],
+        dependencies=[key, Depends(area_on)],
     )
     async def request_sign_off(  # pyright: ignore[reportUnusedFunction]
         _: Tx, body: SignOffIn, actor: Annotated[Actor, Depends(acting)], project_id: RecordId
@@ -867,7 +865,7 @@ def install_risk_routes(
         tags=["risk"],
         response_model=Envelope[ListResult[AuditEntryOut]],
         responses=ERRORS,
-        dependencies=[key, on],
+        dependencies=[key, Depends(area_on)],
     )
     async def project_activity(  # pyright: ignore[reportUnusedFunction]
         _: Tx, q: ListQuery, actor: Annotated[Actor, Depends(acting)], project_id: RecordId
@@ -886,7 +884,7 @@ def install_risk_routes(
         tags=["risk"],
         response_model=Envelope[RiskAssessment | None],
         responses=ERRORS,
-        dependencies=[key, on],
+        dependencies=[key, Depends(area_on)],
     )
     async def latest_assessment(  # pyright: ignore[reportUnusedFunction]
         _: Tx, actor: Annotated[Actor, Depends(acting)], project_id: RecordId
@@ -902,7 +900,7 @@ def install_risk_routes(
         tags=["risk"],
         response_model=Envelope[RiskLevelOut],
         responses=ERRORS,
-        dependencies=[key, on],
+        dependencies=[key, Depends(area_on)],
     )
     async def set_level(  # pyright: ignore[reportUnusedFunction]
         _: Tx, actor: Annotated[Actor, Depends(acting)], project_id: RecordId, body: RiskLevelIn

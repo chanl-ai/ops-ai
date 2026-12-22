@@ -52,6 +52,10 @@ def sample_refusal(what: str = "Risks") -> Conflict:
     )
 
 
+# Request fields whose stored column has another name.
+_COLUMN = {"owner": "owner_user_id"}
+
+
 class RiskEntryIn(In):
     id: EntryId = Field(description="The new risk's id (re_...), chosen by the client so a repeat is safe.")
     title: Text
@@ -198,8 +202,7 @@ class Register:
         sent = body.model_dump(exclude={"revision"}, exclude_unset=True)
         await self._owner(actor, sent.get("owner"))
         values: dict[str, Column] = {
-            ("owner_user_id" if k == "owner" else k): (v.isoformat() if isinstance(v, date) else v)
-            for k, v in sent.items()
+            _COLUMN.get(k, k): (v.isoformat() if isinstance(v, date) else v) for k, v in sent.items()
         }
         held = await self.entries.of_project(actor.tenant_id, actor.team_id, project_id)
         current = next((e for e in held or [] if e.id == risk_id), None)
@@ -243,7 +246,7 @@ class Register:
             raise sample_refusal("Projects")
         sent = body.model_dump(exclude={"revision"}, exclude_unset=True, exclude_none=True)
         await self._owner(actor, sent.get("owner"))
-        values = {("owner_user_id" if k == "owner" else k): v for k, v in sent.items()}
+        values = {_COLUMN.get(k, k): v for k, v in sent.items()}
         try:
             outcome = await self.projects.edit(
                 actor.tenant_id, actor.team_id, project_id, revision=body.revision, values=values, at=now_iso(),
