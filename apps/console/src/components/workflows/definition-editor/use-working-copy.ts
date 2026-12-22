@@ -12,11 +12,13 @@ import type { DefinitionCheck, DefinitionView, EngineDefinition } from '@/lib/ty
 
 /**
  * The workflow editor's working copy saves itself (`useAutosave`) and never makes a version. A change put back to what
- * is stored is not sent. Each save
- * names the copy the page read (`saveBase`). One refused because that copy is old is never sent again, even after the
- * person's own save from another tab: the canvas is one field, so a re-sent save would replace that tab's whole canvas
- * (the agent page re-sends because its saves merge field by field). `stale` says who saved and when, and nothing more
- * is sent until `reload`, which shows the newest copy and drops this page's unsaved change.
+ * is stored is not sent. The page may open on a copy read earlier in the visit and read the newest one
+ * after: with nothing changed here the editor moves onto it, and with a change waiting the save is refused as stale.
+ * So each save names the copy on screen, never one that was only read (`saveBase`). One refused because that copy is
+ * old is never sent again, even after the person's own save from another tab: the canvas is one field, so a re-sent
+ * save would replace that tab's whole canvas (the agent page re-sends because its saves merge field by field). `stale`
+ * says who saved and when, and nothing more is sent until `reload`, which shows the newest copy and drops this page's
+ * unsaved change.
  *
  * A save that fails is not sent again until the definition changes or `retry` is pressed. `replacing` names an outdated
  * copy's digest (one made on an older version) the person chose to start over from: the server keeps another person's
@@ -31,6 +33,9 @@ export function useWorkingCopy(view: DefinitionView, enabled: boolean, replacing
   const [edited, setEdited] = React.useState<EngineDefinition | null>(null);
   const [checks, setChecks] = React.useState<DefinitionCheck[] | null>(view.workingCopy?.checks ?? null);
   const [savedAt, setSavedAt] = React.useState<string | null>(view.workingCopy?.updatedAt ?? null);
+  // The copy on screen, and those this page's saves replaced, which a read sent before a save may still bring back.
+  const [shown, setShown] = React.useState(view.saveBase);
+  const [replaced, setReplaced] = React.useState<readonly string[]>([]);
   // The editor is mounted again on a reload, so it opens on the copy just read.
   const [revision, setRevision] = React.useState(0);
   // Compared with the stored copy, never with the one a save in flight holds: a change put back meanwhile must still go.
@@ -43,11 +48,16 @@ export function useWorkingCopy(view: DefinitionView, enabled: boolean, replacing
     await qc.refetchQueries({ queryKey: key }, { throwOnError: true });
     return qc.getQueriesData<DefinitionView>({ queryKey: key }).find(([, v]) => v)?.[1]?.saveBase.digest;
   }, [qc, view.workflowId]);
-  const { reload, reading } = useReloadToRead(view.saveBase.digest, readNewest, () => {
+  const openNewest = () => {
     setEdited(null);
+    setShown(view.saveBase);
     setStored(view.workingCopy?.definition ?? view.definition);
-    auto.clearStale();
+    setSavedAt(view.workingCopy?.updatedAt ?? null);
     setChecks(null);
+  };
+  const { reload, reading } = useReloadToRead(view.saveBase.digest, readNewest, () => {
+    openNewest();
+    auto.clearStale();
     setRevision((r) => r + 1);
   });
 
@@ -55,10 +65,12 @@ export function useWorkingCopy(view: DefinitionView, enabled: boolean, replacing
     waiting: editing,
     enabled,
     paused: reading,
-    settledOn: view.saveBase.digest,
+    settledOn: shown.digest,
     send: () =>
-      save.mutateAsync({ definition: edited as EngineDefinition, base: { ...baseOf(view.saveBase), ...(replacing && !view.workingCopy ? { replacesDigest: replacing } : {}) } }),
+      save.mutateAsync({ definition: edited as EngineDefinition, base: { ...baseOf(shown), ...(replacing && !view.workingCopy ? { replacesDigest: replacing } : {}) } }),
     onSaved: (r, sent) => {
+      setReplaced((was) => [...was.filter((d) => d !== r.saveBase.digest), shown.digest]);
+      setShown(r.saveBase);
       setChecks(r.workingCopy.checks);
       setSavedAt(r.workingCopy.updatedAt);
       setStored(JSON.parse(sent) as EngineDefinition);
@@ -72,6 +84,17 @@ export function useWorkingCopy(view: DefinitionView, enabled: boolean, replacing
       return refused ? { stale: staleNote(refused) } : null;
     },
   });
+
+  const behind = (view.saveBase.digest !== shown.digest || view.saveBase.version !== shown.version) && !replaced.includes(view.saveBase.digest);
+  const follow = behind && !editing && !auto.saving && !auto.stale && !reading;
+  React.useEffect(() => {
+    if (!follow) return;
+    // The same steps under a new version (a publish) keep the editor as it is: its open dialog and undo stay.
+    if (!(stored && sameValue(stored, view.workingCopy?.definition ?? view.definition))) setRevision((r) => r + 1);
+    openNewest();
+    // Runs when a newer copy arrives or the change that held it back has gone.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [follow, view.saveBase.digest, view.saveBase.version]);
 
   return {
     onChange: setEdited,

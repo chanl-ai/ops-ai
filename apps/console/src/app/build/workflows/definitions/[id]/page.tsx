@@ -17,7 +17,7 @@ import { IdleScheduleNotices } from '@/components/workflows/definition-editor/sc
 import { SaveState } from '@/components/shared/save-state';
 import { workflowHeader } from '@/components/workflows/definition-editor/editor-shell';
 import { useWorkingCopy } from '@/components/workflows/definition-editor/use-working-copy';
-import { useCan, useCanBuild, useMe, useWorkspaceIdentity } from '@/hooks/me-queries';
+import { useCan, useCanBuild, useMe, useMyPermissions, useWorkspaceIdentity } from '@/hooks/me-queries';
 import { useDefinition, useDefinitionChecks, useNodeTypes, usePublishWorkingCopy, useSetDefinitionPaused, useStartEngineRun, useStartWorkflow } from '@/hooks/engine-queries';
 import type { DefinitionValidation, DefinitionView, EngineNodeType, OutdatedCopy } from '@/lib/types/engine';
 
@@ -31,19 +31,25 @@ export default function WorkflowDefinitionPage() {
   const { id } = useParams<{ id: string }>();
   const definition = useDefinition(id);
   const nodeTypes = useNodeTypes();
+  // Until the person's rights are read the canvas would be read-only, and a drag on it would do nothing.
+  const mayEdit = useCan('workflows', 'edit');
+  const rightsFailed = useMyPermissions().isError;
+  const rightsPending = mayEdit === undefined && !rightsFailed;
   // The canvas needs the width; the sidebar comes back as it was when the person leaves the page.
   useCollapsedSidebar();
   const header = { ...workflowHeader(id, definition.data), ...layout };
 
-  if (definition.data && nodeTypes.data && !definition.isError) return <CanvasTab view={definition.data} types={nodeTypes.data} />;
+  if (definition.data && nodeTypes.data && !definition.isError && !rightsPending) return <CanvasTab view={definition.data} types={nodeTypes.data} />;
   return (
     <PageLayout {...header}>
       {definition.isPending || nodeTypes.isPending ? (
         <PageSkeleton statCards={0} tableRows={8} showToolbar />
       ) : definition.isError ? (
         <QueryError what="this workflow" error={definition.error} back={{ label: 'Back to workflows', href: '/build/workflows' }} onRetry={() => definition.refetch()} retrying={definition.isFetching} />
+      ) : nodeTypes.isError ? (
+        <QueryError what="step types" error={nodeTypes.error} onRetry={() => nodeTypes.refetch()} retrying={nodeTypes.isFetching} />
       ) : (
-        nodeTypes.isError && <QueryError what="step types" error={nodeTypes.error} onRetry={() => nodeTypes.refetch()} retrying={nodeTypes.isFetching} />
+        <PageSkeleton statCards={0} tableRows={8} showToolbar />
       )}
     </PageLayout>
   );
