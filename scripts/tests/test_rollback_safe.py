@@ -1,13 +1,15 @@
-"""deploy/fly/rollback_safe.sh on a throwaway repository. Failure modes: a rollback offered after a deploy that ran a
-migration, which swaps staging to an image that refuses to start on the migrated database; and a pair of commits that
-cannot be compared, which must not read as safe."""
+"""deploy/fly/rollback_safe.sh on a throwaway repository. Failure modes: a rollback offered after a deploy that added a
+migration, which swaps staging to an image that refuses to start on the migrated database; a rollback refused after a
+deploy of an older commit over a newer one, which is the case that needs the newer image back; and a pair of commits
+that cannot be compared, which must not read as safe."""
 
 from __future__ import annotations
 
 import subprocess
 from pathlib import Path
 
-SCRIPT = Path(__file__).resolve().parents[1] / "rollback_safe.sh"
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPT = ROOT / "deploy/fly/rollback_safe.sh"
 MIGRATION = "services/documents-service/migrations/versions/0026_documents_jobs.py"
 
 
@@ -32,7 +34,7 @@ def start(tmp_path: Path) -> tuple[Path, str]:
     return repo, commit(repo, {"app.py": "1", "services/documents-service/migrations/versions/0025_x.py": "a"})
 
 
-def test_a_deploy_that_changed_no_migration_may_be_rolled_back(tmp_path: Path) -> None:
+def test_a_deploy_that_added_no_migration_may_be_rolled_back(tmp_path: Path) -> None:
     repo, before = start(tmp_path)
     now = commit(repo, {"app.py": "2"})
     assert check(repo, before, now).returncode == 0
@@ -45,6 +47,13 @@ def test_a_deploy_that_added_a_migration_is_not_rolled_back_and_the_file_is_name
     proc = check(repo, before, now)
     assert proc.returncode == 1, proc.stdout + proc.stderr
     assert MIGRATION in proc.stdout
+
+
+def test_an_older_commit_deployed_over_a_newer_one_may_be_rolled_back_to_the_newer_one(tmp_path: Path) -> None:
+    """Fails when the check is symmetric: the newer image is the one that can run on the newer database."""
+    repo, older = start(tmp_path)
+    newer = commit(repo, {MIGRATION: "b"})
+    assert check(repo, newer, older).returncode == 0
 
 
 def test_commits_that_cannot_be_compared_are_not_read_as_safe(tmp_path: Path) -> None:

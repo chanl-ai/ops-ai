@@ -21,7 +21,8 @@
 # STG_ROLLBACK=1 (make stg-rollback) is a different run: REF's image is already pushed, so it only replaces the machine
 # with it (step 2, `fly machine update`, so the release command does not run) and waits for every process (step 4). No grants, OCR, plugin, sign-in or walk step: grants for an older ref are already applied. Migrations do not roll back and
 # an older image refuses to start on a database whose revisions it does not know (ops_store.schema_version), so only
-# a ref with the same migrations as the running build can be rolled back to; deploy-staging.yml checks that with rollback_safe.sh.
+# a ref that has every migration the running build has can be rolled back to. deploy-staging.yml checks that with
+# rollback_safe.sh before it rolls back by itself; `make stg-rollback` by hand does not.
 # Each step prints its seconds; any failure exits non-zero. App names come from ~/.config/ops-ai/staging.env
 # (template deploy/fly/staging.env.example); secrets are read from the same directory and never printed.
 # Runbook: docs/deploy/fly-staging.md.
