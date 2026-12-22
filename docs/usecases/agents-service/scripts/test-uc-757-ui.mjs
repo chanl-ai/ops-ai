@@ -60,7 +60,7 @@ await withUiStack(
       // A reply's stream is closed by the browser when the page is resized or left after the reply ended; that is not a failure.
       // So is a link's prefetch (`_rsc`) the browser drops when the page is left before it answers.
       // Likewise a static chunk or a GET the browser cancels when the walk navigates away; only ERR_ABORTED is excused.
-      const dropped = (r) => (r.method() === 'POST' && /\/(?:chat\/threads\/[^/]+\/messages|v1\/threads\/[^/]+\/runs\/stream)$/.test(r.url())) || ((/[?&]_rsc=/.test(r.url()) || /\/_next\/static\//.test(r.url()) || r.method() === 'GET') && r.failure()?.errorText === 'net::ERR_ABORTED');
+      const dropped = (r) => (r.method() === 'POST' && /\/(?:chat\/threads\/[^/]+\/messages|v1\/threads\/[^/]+\/runs\/stream)$/.test(r.url())) || (r.method() === 'POST' && /\/v1\/skills\/[^/]+\/text$/.test(r.url()) && r.failure()?.errorText === 'net::ERR_ABORTED') || ((/[?&]_rsc=/.test(r.url()) || /\/_next\/static\//.test(r.url()) || r.method() === 'GET') && r.failure()?.errorText === 'net::ERR_ABORTED');
       page.on('requestfailed', (r) => !dropped(r) && !abortedOnPurpose(r) && failed.push(`${who}: ${r.method()} ${r.url()} ${r.failure()?.errorText}`));
       // A save refused because someone else saved first (409) is the step under test, for the agent and the skill draft.
       const stale = (r) => r.status() === 409 && ((r.request().method() === 'PUT' && /\/v1\/agents\/[^/]+\/spec$/.test(r.url())) || (r.request().method() === 'PUT' && /\/v1\/skills\/[^/]+\/draft$/.test(r.url())));
@@ -1096,7 +1096,10 @@ await withUiStack(
           await page.waitForTimeout(1200);
           const early = sent.length - afterBlur;
           const onIdle = await waitFor(async () => sent.slice(afterBlur).some((b) => b.includes(' idle')), 8_000);
-          check('40 the skill editor saves a field when it is left and a change after 3 s idle, and nothing in between', onBlur && early === 0 && onIdle, { onBlur, early, onIdle, sent: sent.length });
+          // Read back through the API before the page is left: both edits are stored, not only sent.
+          const readBack = (await (await fetch(`${agents}/v1/skills/${autoSkill.id}`, { headers: J })).json()).data;
+          const storedUseWhen = readBack?.content?.useWhen ?? readBack?.useWhen ?? '';
+          check('40 the skill editor saves a field when it is left and a change after 3 s idle, and nothing in between', onBlur && early === 0 && onIdle && storedUseWhen.includes(' blurred') && storedUseWhen.includes(' idle'), { onBlur, early, onIdle, sent: sent.length, storedUseWhen });
         } finally {
           page.off('response', note);
         }
