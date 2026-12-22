@@ -84,10 +84,12 @@ def test_every_other_place_that_checks_runs_the_same_list(tmp_path: Path) -> Non
     assert plan(tmp_path, "make/env.mk")["full"] == "true"
     assert "checks) make -k python-lint python-checks" in (ROOT / ".github/workflows/ci.yml").read_text()
     assert "$(KEEP) $(MAKE) -s checks" in (ROOT / "make/python.mk").read_text()
-    # What changed since a base, and the commit being made.
+    # What changed since a base, and the commit being made (and the push, which calls the same script for its names).
     assert "\nmake -s checks\n" in (ROOT / "scripts/verify-changed.sh").read_text()
     staged = (ROOT / "scripts/verify-staged.sh").read_text()
-    assert "checks STAGED=1" in staged
+    assert "scripts/hook-checks.sh" in staged
+    shared = (ROOT / "scripts/hook-checks.sh").read_text()
+    assert "STAGED=1" in shared and 'checks "$@"' in shared
     # The four checks that sat beside the list in pre-commit are on it, so no other place can skip them.
     assert "\ngate " not in staged and "gate()" not in staged
     # No check of the list is still written out beside it.

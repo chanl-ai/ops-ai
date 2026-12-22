@@ -382,3 +382,56 @@ def test_a_hotfix_push_with_no_card_and_no_plan_passes_even_on_a_rule_file(tmp_p
         check=False,
     )
     assert done.returncode == 0, done.stdout + done.stderr
+
+
+# A stand-in for the one list: the hook passes its check names to `make checks CHECKS=...`, and the list the pushed
+# commit holds (`checks-list`) says which names exist. The real list's own rules are proven in test_checks_list.py.
+CHECKS_MAKEFILE = """CHECKS = {names}
+checks-list:
+\t@for c in $(CHECKS); do printf '%s\\tcmd\\n' $$c; done
+checks:
+\t@for c in $(CHECKS); do echo "== $$c"; done
+\t@if grep -q PLANTED $$(cat $(STAGED_FILES)); then echo "known-traps: planted offence"; exit 1; fi
+"""
+
+
+def checks_repo(tmp_path: Path, names: str) -> tuple[Path, str]:
+    repo, _ = make_repo(tmp_path)
+    (repo / "scripts/hook-checks.sh").write_text((ROOT / "scripts/hook-checks.sh").read_text())
+    (repo / "make").mkdir()
+    (repo / "make/checks.mk").write_text("")
+    (repo / "Makefile").write_text(CHECKS_MAKEFILE.format(names=names))
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "the list")
+    base = git(repo, "rev-parse", "HEAD")
+    git(repo, "update-ref", "refs/remotes/origin/develop", base)
+    return repo, base
+
+
+def push_note(repo: Path, base: str, text: str, message: str) -> subprocess.CompletedProcess[str]:
+    (repo / "note.md").write_text(text)
+    git(repo, "add", "note.md")
+    git(repo, "commit", "-qm", message)
+    return push(repo, base, git(repo, "rev-parse", "HEAD"))
+
+
+def test_a_push_that_fails_a_cheap_check_is_refused_and_a_clean_one_goes_through(tmp_path: Path) -> None:
+    repo, base = checks_repo(tmp_path, "known-traps")
+    done = push_note(repo, base, "PLANTED\n", "a note")
+    assert done.returncode != 0, done.stdout + done.stderr
+    assert "known-traps: planted offence" in done.stdout and "a check CI runs failed" in done.stdout, done.stdout
+    assert push_note(repo, git(repo, "rev-parse", "HEAD"), "fine\n", "another note").returncode == 0
+
+
+def test_a_checkpoint_push_reports_a_red_cheap_check_and_goes_on(tmp_path: Path) -> None:
+    repo, base = checks_repo(tmp_path, "known-traps")
+    done = push_note(repo, base, "PLANTED\n", "wip [skip ci]")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "checkpoint push, so it goes on" in done.stdout, done.stdout
+
+
+def test_a_branch_whose_list_lacks_the_cheap_names_still_pushes(tmp_path: Path) -> None:
+    # A branch cut before a check existed: the name is dropped, and with none left nothing runs.
+    repo, base = checks_repo(tmp_path, "something-else")
+    done = push_note(repo, base, "PLANTED\n", "a note")
+    assert done.returncode == 0, done.stdout + done.stderr
