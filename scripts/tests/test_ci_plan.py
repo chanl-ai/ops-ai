@@ -835,3 +835,15 @@ def test_a_pull_request_drops_a_service_job_that_has_a_green_result_and_a_change
 
 def ci_cache_develop_push() -> dict[str, str]:
     return {"GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "push", "GITHUB_REF": "refs/heads/develop"}
+
+
+def test_a_ci_full_pull_request_reads_nothing_so_it_runs_every_service_job(tmp_path: Path) -> None:
+    """[ci full] and the ci:full label are how a person forces the suites for a change outside every input set."""
+    store = tmp_path / "store"
+    pr = {"event": "pull_request", "full": "true", "extra_env": {"CI_CACHE_DIR": str(store)}}
+    cold = plan(tmp_path, "docs/guide/x.md", **pr)
+    for key in json.loads(cold["cache_keys"]).values():
+        ci_cache.record(ci_cache.DirStore(store), key, "success", ci_cache_develop_push())
+    warm = plan(tmp_path, "docs/guide/x.md", **pr)
+    assert warm["reused"] == "[]", warm["reused"]
+    assert warm["service_jobs"] == cold["service_jobs"] != "[]"
