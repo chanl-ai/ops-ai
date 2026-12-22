@@ -267,6 +267,8 @@ async def test_a_team_at_its_cap_is_refused_a_reply_while_another_team_starts_on
     tenant = f"t-{uuid4().hex[:8]}"
     a1 = await queue_turn(engine, tenant, "team_a")
     w = turn_worker(engine, Runs(), cap=1)
+    # The claim must outlive the test: a 5 s claim lapses on the shared SQL Server and stops counting against the cap.
+    w.queue.ttl = 600.0
     (running,) = await claim_ours(w, {a1})
     a2, b1 = await queue_turn(engine, tenant, "team_a"), await queue_turn(engine, tenant, "team_b")
     # Only team_b's turn is claimed while team_a's one slot is busy.
