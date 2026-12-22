@@ -896,6 +896,52 @@ await run(
         await page.screenshot({ path: join(SHOTS, 'sign-off-waiting-1440.png') });
       }, page);
 
+      await step('30 on sample data the project page offers neither Edit project nor Request sign-off', async () => {
+        await page.unrouteAll({ behavior: 'ignoreErrors' });
+        // The page's own reply says sample, in this browser only: the buttons follow the reply, not the install.
+        const HUB = `**/v1/risk/projects/${edited.id}/hub`;
+        await page.route(HUB, async (route) => {
+          const real = await route.fetch();
+          const body = await real.json();
+          if (body?.data && typeof body.data === 'object') body.data.source = 'sample';
+          else body.source = 'sample';
+          await route.fulfill({ response: real, body: JSON.stringify(body) });
+        });
+        await page.goto(`${consoleUrl}/risk/hub/${edited.id}`, { waitUntil: 'domcontentloaded' });
+        // A sample project keeps the single Overview page, marked Sample data; the header is drawn once it is there.
+        const seen = { rendered: await page.getByTestId('risk-hub').waitFor({ timeout: 60_000 }).then(() => true, () => false) };
+        seen.sample = await page.getByText('Sample data', { exact: true }).isVisible();
+        seen.edit = await page.getByTestId('risk-edit-project-open').count();
+        seen.signOff = await signOff.count();
+        await page.screenshot({ path: join(SHOTS, 'sample-no-edit-1440.png') });
+        await page.unroute(HUB);
+        check('30 on sample data the project page offers neither Edit project nor Request sign-off', seen.rendered && seen.sample && seen.edit === 0 && seen.signOff === 0, seen);
+      }, page);
+
+      await step('31 a member of the team without AI Risk sees no Edit project and no Request sign-off, at 1440 and 390', async () => {
+        // Their own sign-in, in a browser of its own; their page errors are not Priya's (step 21).
+        const memberErrors = [];
+        const member = await consoleSignIn(browser, consoleUrl, MEMBER, PASSWORD, memberErrors);
+        const seen = {};
+        try {
+          for (const w of [1440, 390]) {
+            await member.setViewportSize({ width: w, height: w === 390 ? 844 : 1000 });
+            await member.goto(`${consoleUrl}/risk/hub/${edited.id}?tab=overview`, { waitUntil: 'domcontentloaded' });
+            await member.waitForLoadState('networkidle').catch(() => {});
+            seen[w] = {
+              hub: await member.getByTestId('risk-hub').count(),
+              edit: await member.getByTestId('risk-edit-project-open').count(),
+              signOff: await member.getByTestId('risk-send-sign-off').count(),
+            };
+            await member.screenshot({ path: join(SHOTS, `member-no-edit-${w}.png`) });
+          }
+        } finally {
+          await member.context().close();
+        }
+        const ok = [1440, 390].every((w) => seen[w].hub === 0 && seen[w].edit === 0 && seen[w].signOff === 0);
+        check('31 a member of the team without AI Risk sees no Edit project and no Request sign-off, at 1440 and 390', ok, seen);
+      }, page);
+
       check('21 no page error', errors.length === 0, errors.slice(0, 3));
     } finally {
       await browser.close();

@@ -204,6 +204,46 @@ with scratch() as run, client("platform", "admin") as admin, client("kb", "admin
         {"edit": refused_edit.text[:200], "read": unchanged.text[:200]},
     )
 
+    # Refused edits of the same project, each read back at revision 2 with the name of step 18. Numbers 23 to 25 belong
+    # to the console steps.
+    def saved_as_before() -> bool:
+        held = data(admin.get(edit_path)) or {}
+        return (held.get("name"), held.get("revision"), held.get("kind")) == (renamed, 2, "model")
+
+    def refusal(res: httpx.Response) -> tuple[int, str | None, str | None]:
+        e = res.json().get("error", {}) if res.status_code >= 400 else {}
+        return res.status_code, e.get("code"), (e.get("details") or {}).get("field")
+
+    taken = admin.patch(edit_path, json={"revision": 2, "name": owned_body["name"].upper()})
+    check(
+        "26 a rename onto the name of step 11's project in capitals is refused with name_taken (409) and nothing is saved",
+        refusal(taken) == (409, "name_taken", "name") and saved_as_before(),
+        taken.text[:300],
+    )
+
+    outsider = admin.patch(edit_path, json={"revision": 2, "ownerUserId": "usr_not_in_team"})
+    check(
+        "27 an owner who is not in the team is refused on the ownerUserId field (400) and nothing is saved",
+        refusal(outsider)[0::2] == (400, "ownerUserId") and saved_as_before(),
+        outsider.text[:300],
+    )
+
+    no_subject = admin.patch(edit_path, json={"revision": 2, "kind": "agent"})
+    check(
+        "28 a change of kind to agent with no agent named is refused on the subject field (400) and nothing is saved",
+        refusal(no_subject)[0::2] == (400, "subject") and saved_as_before(),
+        no_subject.text[:300],
+    )
+
+    same = admin.patch(edit_path, json={"revision": 2, "name": renamed, "kind": "model", "usesAi": True})
+    log_after = admin.get("/v1/audit", params={"action": "risk_project.updated", "targetKind": "risk_project"})
+    updates = [e for e in (data(log_after).get("data", []) if log_after.status_code == 200 else []) if e.get("targetId") == body["id"]]
+    check(
+        "29 a save that changes nothing answers the project at revision 2 and writes no third audit entry (200)",
+        same.status_code == 200 and (data(same) or {}).get("revision") == 2 and len(updates) == 2,
+        {"save": same.text[:200], "entries": len(updates)},
+    )
+
     # The corpus is the team's own and outlives the run, so the page this run added is removed from it.
     page_id = data(page).get("id") if page.status_code == 201 else None
     gone = kb.delete(f"/v1/items/{page_id}") if page_id else None
