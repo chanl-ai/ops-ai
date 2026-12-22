@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -125,6 +127,7 @@ def test_setup_starts_the_stack_through_box_stack_up(tmp_path: Path) -> None:
         (bin_dir / exe).write_text("#!/bin/sh\nexit 0\n")
         (bin_dir / exe).chmod(0o755)
     head = (
+        f'source "{SCRIPT}"\n'  # the functions box-stack.sh sends in front of box-setup.sh, which the step may call
         "set -euo pipefail\n"
         'step() { :; }; done_step() { echo "step done"; }; die() { echo "died: $*"; exit 1; }\n'
         f'box_stack_up() {{ echo "$*" >> "{calls}"; return "${{STACK_RC:-0}}"; }}\n'
@@ -215,3 +218,236 @@ def test_a_box_whose_loops_are_late_is_checked_and_started_with_background_failu
     assert [c for c in started if c.startswith("make ")] == ["make -s up AUTH=platform DEMO_MODEL=fake bg=warn"], (
         started
     )
+
+
+# The install flags a box walk or branch turns on reach the stack step as OPS_FLAGS and OPS_RISK_SOURCE, the names the
+# console and services read them under, and land in the box's .env under the same names.
+FLAG_INPUTS = ("OPS_FLAGS", "OPS_RISK_SOURCE", "FLAGS", "RISK_SOURCE", "BOX_RESET", "STACK_RC")
+
+
+def gnu_sed(bin_dir: Path) -> None:
+    """The box has GNU sed, whose -i takes no suffix; a Mac's BSD sed wants one. This stands in only for that
+    difference and runs the machine's own sed for everything else."""
+    real_sed = shutil.which("sed")
+    (bin_dir / "sed").write_text(
+        "#!/bin/sh\n"
+        f'if [ "$1" = -i ] && ! {real_sed} --version >/dev/null 2>&1; then shift; exec {real_sed} -i "" "$@"; fi\n'
+        f'exec {real_sed} "$@"\n'
+    )
+    (bin_dir / "sed").chmod(0o755)
+
+
+def stack_step(tmp_path: Path, flags: str | None = None, source: str | None = None) -> list[str]:
+    """The stack step as `run_stack_step` runs it, which must end well. Returns this run's calls in order."""
+    done, calls = run_stack_step(tmp_path, flags, source)
+    assert done.returncode == 0 and "step done" in done.stdout, done.stdout + done.stderr
+    return calls
+
+
+def run_stack_step(
+    tmp_path: Path, flags: str | None = None, source: str | None = None
+) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+    """Runs box-setup.sh's stack step in `tmp_path/repo`, which later calls reuse as the box reuses ~/ops-ai, with
+    box-stack.sh's functions loaded as sprite-lane.sh sends them in front of box-setup.sh. `make` logs each call and
+    the stack start logs `stack-up <mode>`. `flags` and `source` are OPS_FLAGS and OPS_RISK_SOURCE (None: not set at
+    all). Returns the finished run and this run's calls in order. Its `sed` is the machine's real one: see gnu_sed."""
+    repo, calls, bin_dir = tmp_path / "repo", tmp_path / "calls", tmp_path / "bin"
+    (repo / "apps" / "console" / ".next").mkdir(parents=True, exist_ok=True)
+    bin_dir.mkdir(exist_ok=True)
+    calls.write_text("")
+    (bin_dir / "make").write_text(f'#!/bin/sh\necho "make $*" >> "{calls}"\n')
+    (bin_dir / "make").chmod(0o755)
+    gnu_sed(bin_dir)
+    setup = (ROOT / "scripts" / "box-setup.sh").read_text()
+    body = setup[setup.index("# ---- the stack") : setup.index('step "demo data"')]
+    head = (
+        f'source "{SCRIPT}"\n'
+        "set -euo pipefail\n"
+        'step() { :; }; done_step() { echo "step done"; }; die() { echo "died: $*"; exit 1; }\n'
+        f'box_stack_up() {{ echo "stack-up $*" >> "{calls}"; }}\n'
+        f'REPO="{repo}"; BOX="{tmp_path}"; SERVICES_CHANGED=0; OPS_PUBLIC_ORIGIN=https://b.example\n'
+    )
+    # The values go in through the environment, never into the script text, so a test that is wrong cannot run them.
+    env = {k: v for k, v in os.environ.items() if k not in FLAG_INPUTS}
+    env["PATH"] = f"{bin_dir}{os.pathsep}{os.environ['PATH']}"
+    if flags is not None:
+        env["OPS_FLAGS"] = flags
+    if source is not None:
+        env["OPS_RISK_SOURCE"] = source
+    done = subprocess.run(
+        ["bash", "-c", head + body], cwd=tmp_path, env=env, capture_output=True, text=True, check=False
+    )
+    return done, calls.read_text().splitlines()
+
+
+def env_lines(tmp_path: Path) -> list[str]:
+    return (tmp_path / "repo" / ".env").read_text().splitlines()
+
+
+def test_flags_and_risk_source_land_in_env_once_and_a_rerun_does_not_repeat_them(tmp_path: Path) -> None:
+    """The stack step rewrites only the lines it manages, so a second setup of the same box must leave one of each,
+    and the lines of anything else in the file stay."""
+    (tmp_path / "repo").mkdir()
+    (tmp_path / "repo" / ".env").write_text("OPENAI_API_KEY=k\n")
+    for _ in range(2):
+        stack_step(tmp_path, flags="risk_area", source="stored")
+    lines = env_lines(tmp_path)
+    flagged = sorted(line for line in lines if line.startswith(("OPS_FLAGS", "OPS_RISK_SOURCE")))
+    assert flagged == ["OPS_FLAGS=risk_area", "OPS_RISK_SOURCE=stored"], lines
+    assert "OPENAI_API_KEY=k" in lines, lines
+
+
+def test_no_flags_leave_env_and_the_stack_as_they_are_today(tmp_path: Path) -> None:
+    """A walk or branch with no FLAGS= and no RISK_SOURCE= reaches the step with both empty, or not at all (a caller
+    that predates them). Neither writes an OPS_FLAGS line, not even an empty one, and neither restarts the stack."""
+    for n, given in enumerate(({"flags": "", "source": ""}, {})):
+        box = tmp_path / str(n)
+        calls = stack_step(box, **given)
+        lines = env_lines(box)
+        assert not [line for line in lines if line.startswith(("OPS_FLAGS", "OPS_RISK_SOURCE"))], (given, lines)
+        assert "OPS_CONSOLE_MODE=prod" in lines and "OPS_PG_PORT=5432" in lines, (given, lines)
+        assert calls == ["stack-up start"], (given, calls)
+
+
+def test_a_changed_flag_or_risk_source_restarts_the_stack_and_an_unchanged_one_does_not(tmp_path: Path) -> None:
+    """The stack reads .env at start, so a changed value only takes effect once the stack is stopped and started; a
+    restart on every setup would drop the box's open connections for nothing."""
+
+    def restarted(flags: str, source: str) -> bool:
+        calls = stack_step(tmp_path, flags=flags, source=source)
+        assert calls[-1:] == ["stack-up start"], calls
+        return any({"down", "restart"} & set(call.split()) for call in calls)
+
+    assert restarted("risk_area", "stored"), "flags set on a box that had none"
+    assert not restarted("risk_area", "stored"), "the same values again"
+    assert restarted("risk_area", "live"), "only the risk source changed"
+    assert restarted("risk_area,mcp_gateway", "live"), "only the flags changed"
+
+
+def flags_box(
+    tmp_path: Path,
+    flags: str,
+    source: str = "",
+    *,
+    env_text: str | None = None,
+    up_fails: bool = False,
+) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+    """box-stack.sh's `flags` mode as a walk sends it (on stdin, OPS_FLAGS and OPS_RISK_SOURCE in the environment), in a
+    fake box home that later calls reuse: its ~/ops-ai/.env, the stack's state (`stack-state`, up at first) and the
+    make calls stay. `make down` takes the stack down, `make up` brings it up unless `up_fails`, and `make health`
+    answers by the state. Returns the finished run and the make calls of this run."""
+    home, bin_dir, calls, state = tmp_path / "home", tmp_path / "bin", tmp_path / "calls", tmp_path / "stack-state"
+    for d in (home / "ops-ai", home / "box", bin_dir):
+        d.mkdir(parents=True, exist_ok=True)
+    if env_text is not None:
+        (home / "ops-ai" / ".env").write_text(env_text)
+    if not state.exists():
+        state.write_text("up\n")
+    calls.write_text("")
+    (tmp_path / "up-rows").write_text(UP)
+    (tmp_path / "down-rows").write_text(DOWN)
+    fails = tmp_path / "up-fails"
+    if up_fails:
+        fails.touch()
+    else:
+        fails.unlink(missing_ok=True)
+    (bin_dir / "make").write_text(
+        "#!/bin/sh\n"
+        f'printf "%s\\n" "$*" >> "{calls}"\n'
+        'case " $* " in\n'
+        f'  *" down "*) echo down > "{state}" ;;\n'
+        f'  *" up "*) [ -f "{fails}" ] && exit 2; echo up > "{state}" ;;\n'
+        f'  *" health "*) if grep -q up "{state}"; then cat "{tmp_path / "up-rows"}"; '
+        f'else cat "{tmp_path / "down-rows"}"; exit 1; fi ;;\n'
+        "esac\n"
+    )
+    (bin_dir / "make").chmod(0o755)
+    gnu_sed(bin_dir)
+    env = {k: v for k, v in os.environ.items() if k not in FLAG_INPUTS}
+    env.update(HOME=str(home), PATH=f"{bin_dir}{os.pathsep}{SYSTEM_PATH}", BOX_STACK_SETTLE="0")
+    env.update(OPS_FLAGS=flags, OPS_RISK_SOURCE=source)
+    with SCRIPT.open() as script:
+        done = subprocess.run(
+            ["bash", "-s", "flags"], stdin=script, env=env, capture_output=True, text=True, check=False
+        )
+    return done, calls.read_text().splitlines()
+
+
+def make_reads_env(checkout: Path) -> subprocess.CompletedProcess[str]:
+    """The real make on `checkout`'s .env, read through a copy of this tree's make/env.mk as every make run reads it,
+    with a recipe that prints OPS_FLAGS from its environment. The real make, not the fake that stands in on the box's
+    PATH: the fake would let a command in a value go unnoticed."""
+    (checkout / "make").mkdir(exist_ok=True)
+    shutil.copy(ROOT / "make" / "env.mk", checkout / "make" / "env.mk")
+    (checkout / "Makefile").write_text('include make/env.mk\nshow:\n\t@printf "%s" "$$OPS_FLAGS"\n')
+    env = {k: v for k, v in os.environ.items() if not k.startswith("OPS_") and k != "PYTEST_CURRENT_TEST"}
+    return subprocess.run(
+        [shutil.which("make") or "make", "-s", "show"],
+        cwd=checkout,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_a_flag_value_that_is_a_make_function_runs_nothing_when_make_reads_the_boxs_env(tmp_path: Path) -> None:
+    """make/env.mk includes the box's .env, so each line is a make assignment and `$(shell ...)` in a value runs when
+    make exports it to a recipe. A walk's and a branch's FLAGS= value must end up refused or kept as text."""
+    flags = "a$(shell touch ran)"
+    run_stack_step(tmp_path / "branch", flags=flags)  # box-branch: box-setup.sh's stack step
+    flags_box(tmp_path / "walk", flags)  # box-walk: the flags mode
+    for entry, checkout in (("branch", tmp_path / "branch" / "repo"), ("walk", tmp_path / "walk" / "home" / "ops-ai")):
+        seen = make_reads_env(checkout)
+        assert seen.returncode == 0, (entry, seen.stdout, seen.stderr)
+        assert list(tmp_path.rglob("ran")) == [], f"{entry}: make ran the command in the value"
+        assert seen.stdout in ("", flags), (entry, seen.stdout)
+
+
+def test_a_flag_value_with_a_newline_or_a_stray_character_is_refused_and_the_boxs_env_is_left_alone(
+    tmp_path: Path,
+) -> None:
+    """The walk path, where box_env_flags is the only writer of .env: a value holding a newline (a second line of the
+    file, which make reads as another assignment), `#` (make cuts the value there) or `;` is refused with an error that
+    names the setting, the file is byte for byte as it was (an older OPS_FLAGS line included) and the stack is not
+    restarted. A refusal that only returns non-zero from box_env_flags would read as `nothing changed` to its callers.
+    """
+    seed = "OPENAI_API_KEY=k\nOPS_FLAGS=risk_area\n"
+    cases = (
+        ("OPS_FLAGS", "risk_area\nOPS_DATABASE_URL=postgresql://elsewhere/x", r"flags"),
+        ("OPS_FLAGS", "risk_area # rest", r"flags"),
+        ("OPS_RISK_SOURCE", "stored;x", r"risk[_ ]source"),
+    )
+    failures = []
+    for n, (name, bad, says) in enumerate(cases):
+        box = tmp_path / str(n)
+        given = {"OPS_FLAGS": "risk_area", "OPS_RISK_SOURCE": ""}
+        given[name] = bad
+        done, calls = flags_box(box, given["OPS_FLAGS"], given["OPS_RISK_SOURCE"], env_text=seed)
+        said = (done.stdout + done.stderr).lower()
+        problems = [
+            what
+            for what, ok in (
+                ("it exits 0", done.returncode != 0),
+                ("no error names the setting", re.search(says, said) is not None),
+                (".env changed", (box / "home" / "ops-ai" / ".env").read_text() == seed),
+                ("the stack was restarted", calls == []),
+            )
+            if not ok
+        ]
+        if problems:
+            failures.append(f"{name}={bad!r}: {', '.join(problems)}")
+    assert not failures, failures
+
+
+def test_a_walk_whose_flags_restart_fails_ends_failed_and_the_next_walk_does_not_find_the_stack_down(
+    tmp_path: Path,
+) -> None:
+    """The flags are written before the stack is stopped and started. When the start fails, .env already holds them, so
+    the next walk with the same flags saw no change, restarted nothing and walked a stack that was still down."""
+    first, _ = flags_box(tmp_path, "risk_area", up_fails=True)
+    assert first.returncode != 0, first.stdout + first.stderr
+    assert (tmp_path / "stack-state").read_text().strip() == "down", "the failed start should leave the stack down"
+    second, calls = flags_box(tmp_path, "risk_area")
+    assert second.returncode == 0, second.stdout + second.stderr
+    assert (tmp_path / "stack-state").read_text().strip() == "up", ("the second walk found the stack down", calls)
