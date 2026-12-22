@@ -2,8 +2,9 @@
 rollback that repeats the grants (a failed schema dump then fails the rollback too); a normal deploy that reuses a
 pushed image (SKIP_BUILD=1) and so skips the grants; a deploy to an app without the OPENAI_API_KEY secret that goes on
 to build and replace the machine; and a model key check that a value of STG_SKIP_MODEL_KEY_CHECK other than exactly 1
-leaves out, or that 1 does not; a deploy that goes on after the live check finds the page converter unlocked. Nothing
-here reaches Fly or a database."""
+leaves out, or that 1 does not; a deploy that goes on after the live check finds the page converter unlocked; a deploy
+that waits for health with the replaced instance's heartbeat rows still in the database. Nothing here reaches Fly or a
+database."""
 
 from __future__ import annotations
 
@@ -14,6 +15,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -53,7 +55,7 @@ STUBS = {
     "caddy": 'echo "caddy $*" >> "$LOG"\n'
     f'case "$1" in version) echo "v{CADDY_PIN} h1:stub" ;; *) echo "Valid configuration" ;; esac\n',
     "make": 'echo "make $*" >> "$LOG"\n',
-    "psql": 'echo "psql" >> "$LOG"\n',
+    "psql": 'echo "psql $*" >> "$LOG"\n',
     "nc": "exit 0\n",
     # `python3 -c` (the secrets and port checks) runs for real. The two `python3 -` heredocs would call the public
     # origin: the login page check passes, and the signed-in request, the first step after the model key check, fails,
@@ -80,6 +82,7 @@ def run(tmp: Path, lab_migration: bool = False, **env: str) -> tuple[subprocess.
         "processes.toml",
         "env.sh",
         "check_staging_env.py",
+        "forget_replaced_instances.sql",
     ):
         shutil.copy(ROOT / "deploy/fly" / name, repo / "deploy/fly" / name)
     # The staging env check reads processes.toml, fly.toml and env.sh from the commit and loads the host from beside it.
@@ -145,6 +148,18 @@ def test_deploy_of_a_pushed_image_still_applies_grants(tmp_path: Path) -> None:
     assert "--build-only" not in calls
     assert "docker run" in calls and "make -s" in calls and "psql" in calls, calls
     assert proc.returncode != 0  # stops at health: the stub machine never comes up
+
+
+def test_a_deploy_forgets_the_heartbeats_of_the_instance_it_replaced_before_it_waits_for_health(tmp_path: Path) -> None:
+    """Fails when the heartbeat rows of the replaced instance stay: documents-service reads one as a stopped server for
+    an hour, so every deploy within an hour of the machine going idle fails its health step."""
+    before = int(time.time())
+    proc, calls = run(tmp_path, SKIP_BUILD="1", HEALTH="down")
+    forget = [line for line in calls.splitlines() if "forget_replaced_instances.sql" in line]
+    assert len(forget) == 1, calls
+    assert int(re.search(r"-v replaced=(\d+)", forget[0]).group(1)) >= before - 1, forget  # type: ignore[union-attr]
+    assert calls.index("forget_replaced_instances.sql") < calls.index("ssh console"), calls
+    assert proc.returncode != 0  # the stub machine still never comes up
 
 
 def test_a_deploy_without_the_openai_secret_stops_before_the_build_and_the_grants(tmp_path: Path) -> None:
