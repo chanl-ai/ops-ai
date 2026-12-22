@@ -1765,6 +1765,10 @@ class KnowledgeService:
             status = "failed"
             log.append("Stopped when the service stopped; save the settings again or sync to finish.")
             raise
+        except Exception:
+            status = "failed"
+            log.append("Stopped on an error; save the settings again or sync to finish.")
+            raise
         finally:
             spent_on(counts, log)
             ended = datetime.now(UTC)

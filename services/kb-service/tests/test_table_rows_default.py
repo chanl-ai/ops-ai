@@ -156,7 +156,7 @@ def beat_service(
 ) -> KnowledgeService:
     """The service the knowledge schedule runs on, with the environment's switch as it is when this is called. With an
     `embedder` its rebuilds embed the pieces they write, as the running service's do."""
-    return KnowledgeService(
+    service = KnowledgeService(
         OneTenantStore(engine, tenant),
         intake,
         HybridRetriever(engine, embedder),
@@ -165,6 +165,21 @@ def beat_service(
         embedder=embedder,
         vectors=PgVectorStore(engine) if embedder is not None else None,
     )
+    service.rebuilds = Started()
+    return service
+
+
+class Started(set[asyncio.Task[None]]):
+    """The service's running rebuilds, also keeping each one until `settled` reads it: one that ended before then
+    has left the set, and its error would go unread."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.unread: list[asyncio.Task[None]] = []
+
+    def add(self, element: asyncio.Task[None]) -> None:
+        self.unread.append(element)
+        super().add(element)
 
 
 async def one_pass(service: KnowledgeService, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -187,9 +202,12 @@ async def one_pass(service: KnowledgeService, monkeypatch: pytest.MonkeyPatch) -
 
 
 async def settled(service: KnowledgeService) -> None:
-    """The rebuilds a pass started, and any they started in turn, run to their end; one that raised left its run."""
-    while service.rebuilds:
-        await asyncio.gather(*list(service.rebuilds), return_exceptions=True)
+    """The rebuilds a pass started, and any they started in turn, run to their end; one that raised fails the test."""
+    rebuilds = service.rebuilds
+    assert isinstance(rebuilds, Started)
+    while rebuilds.unread:
+        batch, rebuilds.unread = rebuilds.unread, []
+        await asyncio.gather(*batch)
 
 
 async def settings_runs(client: httpx.AsyncClient, source_id: str) -> list[dict[str, Any]]:
@@ -329,7 +347,10 @@ async def test_a_source_whose_items_cannot_be_rebuilt_starts_no_run_on_the_passe
     readings = BrokenReadings(intake)
     readings.broken = frozenset({file_id})
     service = beat_service(engine, tenant, intake, readings)
-    for _ in range(3):
+    await one_pass(service, monkeypatch)
+    with pytest.raises(RuntimeError, match="cannot be split"):
+        await settled(service)
+    for _ in range(2):
         await one_pass(service, monkeypatch)
         await settled(service)
     async with kb_client(engine, tenant, files=intake) as client:
@@ -337,6 +358,7 @@ async def test_a_source_whose_items_cannot_be_rebuilt_starts_no_run_on_the_passe
         no_file_runs = await settings_runs(client, no_file["id"])
         no_file_steps = data(await client.get(f"/v1/sources/{no_file['id']}"))["ingest"]["strategies"]
     assert len(failing_runs) == 1, f"a run on every pass: {failing_runs}"
+    assert failing_runs[0]["status"] == "failed", failing_runs
     assert no_file_runs == [] and no_file_steps == [*WITH_ROWS, "card"], (no_file_runs, no_file_steps)
 
 
@@ -373,8 +395,9 @@ async def test_the_schedule_never_runs_more_than_two_rebuilds_at_once(
             running.append(len(service.rebuilds))
             await settled(service)
         left = [s["id"] for s in mine if data(await client.get(f"/v1/sources/{s['id']}"))["reindexNeeded"]]
+        runs = {i: data(await client.get(f"/v1/sources/{i}/runs"))["data"] for i in left}
     assert running[:2] == [2, 2] and len(stale) >= 1 and max(running) <= 2, (running, stale)
-    assert left == [], "the rebuilds that waited were started by a later pass"
+    assert left == [], f"the rebuilds that waited were started by a later pass; runs of those left: {runs}"
 
 
 async def test_a_card_kept_for_the_same_text_points_its_claims_at_the_rows_that_replaced_the_table(
