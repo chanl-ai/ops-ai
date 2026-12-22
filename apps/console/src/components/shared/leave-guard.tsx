@@ -16,6 +16,8 @@ export interface LeaveSave {
   failed: boolean;
 }
 
+const inside = (within: string | undefined, path: string) => !!within && (path === within || path.startsWith(`${within}/`));
+
 /**
  * Holds a person on a page while it has text a save has not stored. With `autosave`, a link to another console page or
  * Back stores the change first and then leaves, with no question; the dialog opens only when that cannot be done.
@@ -26,7 +28,8 @@ export interface LeaveSave {
  * Back is held with one extra history entry, pushed the first time the page has unsaved text: Back lands on the page's
  * own entry, asks, and either steps on to the page before (saved or discarded) or puts the entry back (keep editing).
  * A button that navigates in code is not held. `within` names a path whose sub-pages share the form (a record's tabs, drawn
- * by one layout), so moving between them keeps the text and is not held.
+ * by one layout), so moving between them keeps the text and is not held. Each tab is a history entry, so Discard after
+ * Back steps past every one of them: stopping on a tab would keep the text the person chose to drop.
  */
 export function LeaveGuard({ unsaved, failed, within, autosave }: { unsaved: boolean; failed?: boolean; within?: string; autosave?: LeaveSave }) {
   const router = useRouter();
@@ -41,6 +44,8 @@ export function LeaveGuard({ unsaved, failed, within, autosave }: { unsaved: boo
   const unsavedNow = React.useRef(unsaved);
   unsavedNow.current = unsaved;
   const entry = React.useRef(false);
+  // Set by Discard after Back until the page before the record is reached.
+  const dropping = React.useRef(false);
   const auto = React.useRef(autosave);
   auto.current = autosave;
 
@@ -72,6 +77,8 @@ export function LeaveGuard({ unsaved, failed, within, autosave }: { unsaved: boo
   }, [unsaved]);
   React.useEffect(() => {
     const onBack = () => {
+      if (dropping.current && inside(within, window.location.pathname)) return window.history.back();
+      dropping.current = false;
       if (!entry.current) return;
       if (unsavedNow.current) return leave(null);
       entry.current = false;
@@ -79,7 +86,7 @@ export function LeaveGuard({ unsaved, failed, within, autosave }: { unsaved: boo
     };
     window.addEventListener('popstate', onBack);
     return () => window.removeEventListener('popstate', onBack);
-  }, [leave]);
+  }, [leave, within]);
 
   React.useEffect(() => {
     if (!unsaved) return;
@@ -91,7 +98,7 @@ export function LeaveGuard({ unsaved, failed, within, autosave }: { unsaved: boo
       const url = new URL(link.href, window.location.href);
       // Another site is the browser's question; the same page (a tab, an anchor) keeps this form mounted.
       if (url.origin !== window.location.origin || url.pathname === window.location.pathname) return;
-      if (within && (url.pathname === within || url.pathname.startsWith(`${within}/`))) return;
+      if (inside(within, url.pathname)) return;
       e.preventDefault();
       e.stopPropagation();
       leave(`${url.pathname}${url.search}${url.hash}`);
@@ -135,6 +142,7 @@ export function LeaveGuard({ unsaved, failed, within, autosave }: { unsaved: boo
             data-testid="leave-guard-discard"
             onClick={() => {
               leaving.current = true;
+              dropping.current = backAsked;
               go(backAsked ? null : to);
             }}
           >
