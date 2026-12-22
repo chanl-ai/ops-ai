@@ -1,23 +1,31 @@
 """The result cache: a job whose inputs are the same as in a run that passed does not run again.
 
-The input hash of a job of workspace member M covers every file of M and of each member M depends on
-(scripts/dependants.py --hash lists them, tests included), uv.lock, pyproject.toml, and the value of each setting the
-job declares. Anything else cannot change the job's result, so a change in one package changes the hash of every member
-that depends on it and of no other. The key is `ci-result-<member>-<hash>`: the same key finds the result of an earlier
-head of a pull request and of develop's tip.
+The input hash of a job covers every file of each workspace member it tests and of each member those depend on
+(scripts/dependants.py --hash lists them, tests included), uv.lock, pyproject.toml, the files that say how a job runs
+(RECIPE: ci.yml, the setup action, the make files, the scripts) and the value of each setting the job declares in
+config/ci-cache-settings.json. Anything else cannot change the job's result, so a change in one package changes the hash
+of every job that depends on it and of no other. The key is `ci-result-<job>-<hash>`, where the job names the part of a
+service it runs, so the checks and each test shard of one service keep separate results.
 
-  python3 scripts/ci_cache.py decide <member dir> --store <dir> [--env NAME ...]   prints `reuse <key>` or `run <key>`
-  python3 scripts/ci_cache.py record <key> <conclusion> --store <dir>              stores the result (CI only)
+  python3 scripts/ci_cache.py jobs '<the plan's service_jobs>'    prints service_jobs=, cache_keys=, reused=
+  python3 scripts/ci_cache.py check                                fails when a service reads an undeclared setting
+  python3 scripts/ci_cache.py decide <member dir> --store <dir>    prints `reuse <key>` or `run <key>` (--env NAME ...)
+  python3 scripts/ci_cache.py record <key> <conclusion> --store <dir>   stores a green result (CI only)
 
-Three ways the cache could replay a wrong pass, each refused here:
-  - a job reads a setting it did not declare: its value is not in the hash, so `decide` stops with exit 2 and names the
-    file and the setting (found by reading the input set's sources for os.environ and os.getenv with a literal name);
-  - a stored failure: only a record whose conclusion is `success` is reused;
+Ways the cache could replay a wrong pass, each refused here:
+  - a job reads a setting it did not declare: its value is not in the hash, so the job runs with no key (`jobs`), or
+    `decide` stops with exit 2, naming the file and the setting (found by reading the input set's sources for
+    os.environ and os.getenv with a literal name);
+  - a stored failure: only `success` is ever stored, so a red result can neither replay nor, since an Actions cache key
+    cannot be written twice, keep the green one for the same inputs from being stored;
   - a result stored from a laptop or a pull request run, whose settings and merge state are not the ones that gate a
-    merge: `record` writes only in CI, on a push to develop or in the merge queue. A pull request reads, never writes.
+    merge: `record` writes only in CI, on a push to develop or in the merge queue;
+  - a result read from anywhere but develop: only a pull request reads, and only entries made on refs/heads/develop. A
+    push to develop, the merge queue and a release branch always run what they are asked and write what passed.
 
-The store is a folder with one JSON file per key. In CI that folder is what the Actions cache restores and saves under
-the same key, so a hit is the file existing; a store of our own can replace it behind `Store` (get, put) later.
+The store is a folder with one JSON file per key. In CI that folder is what actions/cache/save stores under the same
+key, and a pull request finds a result by asking the Actions cache list for that key on develop (ActionsCacheStore), so
+a hit is the entry existing. A store of our own can replace both behind `Store` (get, put) later.
 """
 
 from __future__ import annotations
@@ -27,15 +35,22 @@ import hashlib
 import json
 import os
 import re
+import subprocess
 import sys
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
-from dependants import ROOT, input_set  # pyright: ignore[reportMissingImports]
+from dependants import ROOT, input_set, members  # pyright: ignore[reportMissingImports]
 
 SKIP_DIRS = {"__pycache__", ".venv", "node_modules", ".pytest_cache", ".ruff_cache", ".mypy_cache", ".git"}
+# What says how a job runs, outside the member it tests: the workflow (its settings and containers), the setup action,
+# the make files a job calls (a change to the Makefiles or make/ runs the full suite, scripts/verify-changed.sh) and the
+# scripts and import contracts the checks read.
+RECIPE = (".github/workflows/ci.yml", ".github/actions/setup", "Makefile", "make", ".importlinter", "scripts")
+SETTINGS_FILE = ROOT / "config" / "ci-cache-settings.json"
+DEVELOP = "refs/heads/develop"
 # Settings of the machine, not of the job: every runner and laptop has them and no job's result depends on their value.
 NOT_SETTINGS = {"HOME", "PATH", "USER", "TMPDIR", "TEMP", "TMP", "LANG", "LC_ALL", "PWD", "SHELL", "TERM"}
 # A read of a setting by a literal name: os.environ["X"], os.environ.get("X"), environ["X"], os.getenv("X").
@@ -48,7 +63,15 @@ class UndeclaredSetting(Exception):
 
 
 class NotCI(Exception):
-    """A result was offered for storing outside CI on develop or in the merge queue."""
+    """A result was offered for storing outside CI on develop or in the merge queue, or to a store that only reads."""
+
+
+class NotSuccess(Exception):
+    """A result that is not a success was offered for storing."""
+
+
+class StoreUnavailable(Exception):
+    """The store could not be asked; the job runs rather than guess."""
 
 
 class Store(Protocol):
@@ -58,7 +81,7 @@ class Store(Protocol):
 
 
 class DirStore:
-    """One JSON file per key in a folder. The Actions cache restores and saves the folder under the same key."""
+    """One JSON file per key in a folder. actions/cache/save stores the folder under the same key."""
 
     def __init__(self, path: Path | str) -> None:
         self.path = Path(path)
@@ -83,10 +106,52 @@ class DirStore:
         self._file(key).write_text(json.dumps(record, sort_keys=True), encoding="utf-8")
 
 
+def _gh(args: list[str]) -> str:
+    try:
+        done = subprocess.run(["gh", *args], capture_output=True, text=True, check=False, timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise StoreUnavailable(str(error)) from error
+    if done.returncode != 0:
+        raise StoreUnavailable(done.stderr.strip() or f"gh exited {done.returncode}")
+    return done.stdout
+
+
+class ActionsCacheStore:
+    """The read side of the Actions cache: a result exists when an entry with the key was made on develop. Only a green
+    result is ever saved, so the entry existing is the whole record. It cannot write: actions/cache/save does."""
+
+    def __init__(self, repo: str, run: Callable[[list[str]], str] = _gh) -> None:
+        self.repo = repo
+        self.run = run
+
+    def get(self, key: str) -> dict[str, str] | None:
+        asked = ["-f", f"key={key}", "-f", f"ref={DEVELOP}", "-f", "per_page=20"]
+        out = self.run(["api", "-X", "GET", f"repos/{self.repo}/actions/caches", *asked])
+        try:
+            entries = json.loads(out)["actions_caches"]
+        except (ValueError, KeyError, TypeError) as error:
+            raise StoreUnavailable(f"the cache list was not the expected JSON: {error}") from error
+        found = any(isinstance(e, dict) and e.get("key") == key and e.get("ref") == DEVELOP for e in entries)
+        return {"conclusion": "success"} if found else None
+
+    def put(self, key: str, record: dict[str, str]) -> None:
+        raise NotCI(
+            "a run that reads results cannot write one: actions/cache/save stores them, in a develop or queue job"
+        )
+
+
 @dataclass(frozen=True)
 class Decision:
     key: str
     reuse: bool
+
+
+@dataclass(frozen=True)
+class JobResult:
+    label: str
+    key: str  # empty when the job cannot be cached: nothing is read or recorded for it
+    reuse: bool
+    reason: str = ""
 
 
 def _files(path: Path) -> list[Path]:
@@ -99,10 +164,18 @@ def _files(path: Path) -> list[Path]:
     return out
 
 
-def input_hash(member: str, env_names: list[str], root: Path = ROOT, env: Mapping[str, str] = os.environ) -> str:
-    """The hash of everything the job of workspace member directory `member` reads, and of the declared settings."""
+def _sources(member: str | list[str], root: Path) -> list[str]:
+    listed = [member] if isinstance(member, str) else member
+    return sorted({e for m in listed for e in input_set(m, root)})
+
+
+def input_hash(
+    member: str | list[str], env_names: list[str], root: Path = ROOT, env: Mapping[str, str] = os.environ
+) -> str:
+    """The hash of everything the job of workspace member directory `member` (or of several, a shared job) reads, the
+    files that say how it runs, and the declared settings."""
     digest = hashlib.sha256()
-    for entry in input_set(member, root):
+    for entry in sorted(set(_sources(member, root)) | set(RECIPE)):
         for file in _files(root / entry):
             digest.update(f"file {file.relative_to(root)}\0".encode())
             digest.update(hashlib.sha256(file.read_bytes()).digest())
@@ -111,12 +184,12 @@ def input_hash(member: str, env_names: list[str], root: Path = ROOT, env: Mappin
     return digest.hexdigest()
 
 
-def undeclared_env_reads(member: str, declared: list[str], root: Path = ROOT) -> list[str]:
+def undeclared_env_reads(member: str | list[str], declared: list[str], root: Path = ROOT) -> list[str]:
     """One entry per setting the member's input set reads by a literal name that the job did not declare: its name, the
     first file that reads it and how many more do. Scripts and experiments count too, since a test may run them."""
     allowed = set(declared) | NOT_SETTINGS
     readers: dict[str, list[str]] = {}
-    for entry in input_set(member, root):
+    for entry in _sources(member, root):
         for file in _files(root / entry):
             if file.suffix != ".py":
                 continue
@@ -129,6 +202,10 @@ def undeclared_env_reads(member: str, declared: list[str], root: Path = ROOT) ->
     ]
 
 
+def _slug(text: str) -> str:
+    return re.sub(r"[^A-Za-z0-9._-]+", "-", text).strip("-")
+
+
 def decide(
     member: str, declared: list[str], store: Store, root: Path = ROOT, env: Mapping[str, str] = os.environ
 ) -> Decision:
@@ -136,7 +213,7 @@ def decide(
     bad = undeclared_env_reads(member, declared, root)
     if bad:
         raise UndeclaredSetting("reads a setting the job does not declare: " + "; ".join(bad))
-    key = f"ci-result-{member.strip('/').replace('/', '-')}-{input_hash(member, declared, root, env)}"
+    key = f"ci-result-{_slug(member)}-{input_hash(member, declared, root, env)}"
     stored = store.get(key)
     return Decision(key, bool(stored) and stored.get("conclusion") == "success")
 
@@ -145,31 +222,142 @@ def may_store(env: Mapping[str, str]) -> bool:
     if env.get("GITHUB_ACTIONS") != "true":
         return False
     event = env.get("GITHUB_EVENT_NAME")
-    return event == "merge_group" or (event == "push" and env.get("GITHUB_REF") == "refs/heads/develop")
+    return event == "merge_group" or (event == "push" and env.get("GITHUB_REF") == DEVELOP)
+
+
+def may_read(env: Mapping[str, str]) -> bool:
+    """Only a pull request reads. The queue and a push always run: the log of a passing test at the merge commit is
+    what the pm hub proves a criterion from, and a result that replayed would leave none."""
+    return env.get("GITHUB_EVENT_NAME") == "pull_request"
 
 
 def record(store: Store, key: str, conclusion: str, env: Mapping[str, str] = os.environ) -> None:
-    """Stores a job's conclusion under its key. Refuses outside CI on develop or in the merge queue."""
+    """Stores a green job's result under its key. Refuses outside CI on develop or in the merge queue, and refuses
+    anything but a success: a stored failure would never replay, and its key could not be written again."""
     if not may_store(env):
         raise NotCI("results are stored only by CI, on a push to develop or in the merge queue")
+    if conclusion != "success":
+        raise NotSuccess(f"only a success is stored, not {conclusion!r}")
     store.put(key, {"conclusion": conclusion})
+
+
+def load_settings(path: Path = SETTINGS_FILE) -> dict[str, list[str]]:
+    """The settings each member declares, by member directory (config/ci-cache-settings.json)."""
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def plan_jobs(
+    entries: list[dict[str, str]],
+    settings: Mapping[str, list[str]],
+    store: Store | None,
+    root: Path = ROOT,
+    env: Mapping[str, str] = os.environ,
+) -> list[JobResult]:
+    """For each planned service job ({"service": names split by spaces, "part": ...}): its key, and whether a green
+    result for it exists on develop. A job that reads an undeclared setting gets no key and runs."""
+    reading = store is not None and may_read(env)
+    # By members and declared settings: the checks and each test shard of one service share one hash. (hash, "") or
+    # ("", why the job cannot be cached). A fault in the cache never fails the plan: the job runs, and says why.
+    memo: dict[tuple[tuple[str, ...], tuple[str, ...]], tuple[str, str]] = {}
+    out: list[JobResult] = []
+    for entry in entries:
+        label = f"{entry['service']} {entry['part']}"
+        dirs = tuple(f"services/{name}" for name in entry["service"].split())
+        declared = tuple(sorted({n for d in dirs for n in settings.get(d, [])}))
+        if (dirs, declared) not in memo:
+            try:
+                bad = undeclared_env_reads(list(dirs), list(declared), root)
+                memo[(dirs, declared)] = (
+                    ("", "reads a setting the job does not declare: " + "; ".join(bad))
+                    if bad
+                    else (input_hash(list(dirs), list(declared), root, env), "")
+                )
+            except KeyError as error:
+                memo[(dirs, declared)] = ("", f"{error.args[0]} is no workspace member")
+            except (OSError, ValueError) as error:
+                memo[(dirs, declared)] = ("", f"its input set could not be read: {error}")
+        found, why = memo[(dirs, declared)]
+        if not found:
+            out.append(JobResult(label, "", False, why))
+            continue
+        key = f"ci-result-{_slug(label)}-{found}"
+        reuse, reason = False, ""
+        if reading:
+            assert store is not None
+            try:
+                stored = store.get(key)
+                reuse = bool(stored) and stored.get("conclusion") == "success"
+            except StoreUnavailable as error:
+                reason = f"the cache could not be asked: {error}"
+        out.append(JobResult(label, key, reuse, reason))
+    return out
+
+
+def _store_from_env(env: Mapping[str, str]) -> Store | None:
+    if env.get("CI_CACHE_DIR"):
+        return DirStore(env["CI_CACHE_DIR"])
+    if env.get("CI_CACHE_LOOKUP") == "gh" and env.get("GITHUB_REPOSITORY"):
+        return ActionsCacheStore(env["GITHUB_REPOSITORY"])
+    return None
+
+
+def cmd_jobs(raw: str) -> int:
+    entries: list[dict[str, str]] = json.loads(raw)
+    results = plan_jobs(entries, load_settings(), _store_from_env(os.environ))
+    kept = [e for e, r in zip(entries, results, strict=True) if not r.reuse]
+    for result in results:
+        if result.reuse:
+            print(
+                f"::notice title=result cache::{result.label} reused: green on develop at {result.key}", file=sys.stderr
+            )
+        elif result.reason:
+            print(
+                f"::warning title=result cache::{result.label} runs and is not stored: {result.reason}", file=sys.stderr
+            )
+    compact = (",", ":")
+    print(f"service_jobs={json.dumps(kept, separators=compact)}")
+    print(f"cache_keys={json.dumps({r.label: r.key for r in results if r.key}, separators=compact)}")
+    print(f"reused={json.dumps([r.label for r in results if r.reuse], separators=compact)}")
+    return 0
+
+
+def cmd_check() -> int:
+    """Every service declares each setting its input set reads: the failure `plan_jobs` would only warn about."""
+    settings = load_settings()
+    failed = 0
+    for directory in sorted(d for d, _ in members().values() if d.startswith("services/")):
+        bad = undeclared_env_reads(directory, settings.get(directory, []))
+        if bad:
+            failed += 1
+            print(f"{directory} reads settings it does not declare in config/ci-cache-settings.json:")
+            print("".join(f"  {line}\n" for line in bad), end="")
+    return 1 if failed else 0
 
 
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("command", choices=["decide", "record"])
-    ap.add_argument("target", help="decide: the member directory; record: the key")
-    ap.add_argument("conclusion", nargs="?", help="record: the job's conclusion")
-    ap.add_argument("--store", required=True)
-    ap.add_argument("--env", nargs="*", default=[], help="decide: the settings the job declares")
+    sub = ap.add_subparsers(dest="command", required=True)
+    jobs = sub.add_parser("jobs")
+    jobs.add_argument("service_jobs", help="the plan's service_jobs, a JSON list")
+    sub.add_parser("check")
+    dec = sub.add_parser("decide")
+    dec.add_argument("target", help="the member directory")
+    dec.add_argument("--store", required=True)
+    dec.add_argument("--env", nargs="*", default=[], help="the settings the job declares")
+    rec = sub.add_parser("record")
+    rec.add_argument("target", help="the key")
+    rec.add_argument("conclusion")
+    rec.add_argument("--store", required=True)
     a = ap.parse_args(argv)
+    if a.command == "jobs":
+        return cmd_jobs(a.service_jobs)
+    if a.command == "check":
+        return cmd_check()
     store = DirStore(a.store)
     if a.command == "record":
-        if not a.conclusion:
-            sys.exit("usage: ci_cache.py record <key> <conclusion> --store <dir>")
         try:
             record(store, a.target, a.conclusion)
-        except NotCI as error:
+        except (NotCI, NotSuccess) as error:
             print(f"ci_cache: {error}", file=sys.stderr)
             return 1
         return 0

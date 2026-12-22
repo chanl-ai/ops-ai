@@ -86,6 +86,8 @@ jobs:
       repo_jobs: ${{ steps.plan.outputs.repo_jobs }}
       trivial: ${{ steps.plan.outputs.trivial }}
       usecases: ${{ steps.plan.outputs.usecases }}
+      cache_keys: ${{ steps.plan.outputs.cache_keys }}
+      reused: ${{ steps.plan.outputs.reused }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -106,6 +108,9 @@ jobs:
           # [ci full] in the pull request's title, or its ci:full label, runs every job whatever changed.
           CI_FULL: ${{ contains(github.event.pull_request.title, '[ci full]') || contains(github.event.pull_request.labels.*.name, 'ci:full') }}
           GH_TOKEN: ${{ github.token }}
+          # A pull request asks the Actions cache list whether a service job's input hash passed on develop
+          # (scripts/ci_cache.py), and drops that job from service_jobs. Nothing else reads it.
+          CI_CACHE_LOOKUP: gh
         run: |
           # A push to develop is a full plan whatever changed (scripts/ci-plan.sh), so it needs no base. A push to main is
           # planned from the last commit whose run passed ci-ok, so a merge whose run was lost or failed is checked with
@@ -271,6 +276,25 @@ jobs:
             test\ *) make -C "services/$SERVICE" test T="$(python3 scripts/test_shard.py "services/$SERVICE/tests" "${PART#test }")" ;;
             *) echo "unknown part $PART"; exit 1 ;;
           esac
+      # The result cache (scripts/ci_cache.py): a job that passed in the merge queue or on a push to develop stores its
+      # result under the key the plan printed, and a later pull request skips the same job when the key exists on develop.
+      # Both steps run only after every step before them passed and never on a pull request: a failure is never stored
+      # (an Actions cache key cannot be written twice, so it would also keep the green result out).
+      - id: result
+        name: Record this job's result for pull requests
+        if: ${{ success() && (github.event_name == 'merge_group' || (github.event_name == 'push' && github.ref == 'refs/heads/develop')) }}
+        env:
+          CACHE_KEY: ${{ fromJSON(needs.plan.outputs.cache_keys)[format('{0} {1}', matrix.service, matrix.part)] }}
+        run: |
+          if [ -z "$CACHE_KEY" ]; then echo "no result key for this job: it reads a setting it does not declare"; exit 0; fi
+          python3 scripts/ci_cache.py record "$CACHE_KEY" success --store "$RUNNER_TEMP/ci-result"
+          echo "key=$CACHE_KEY" >> "$GITHUB_OUTPUT"
+      - name: Save the result
+        if: ${{ success() && (github.event_name == 'merge_group' || (github.event_name == 'push' && github.ref == 'refs/heads/develop')) && steps.result.outputs.key != '' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/ci-result
+          key: ${{ steps.result.outputs.key }}
 
   package:
     # Every changed package's suite in one job, one after the other: a suite takes 15 to 30 seconds and the checkout, setup

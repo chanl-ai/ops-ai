@@ -35,7 +35,7 @@ CHECKS = \
   downgrades owner-fills migration-heads migration-parents token-lifetime cross-service standards service-standards service-standards-self-test list-routes gateway-routes \
   release-doctor ci-trivial-self-test ci-ok-self-test ci-steps ci-steps-self-test ci-local-self-test new-migration-self-test builder-watch-self-test usecase-outputs usecase-lint usecase-lint-self-test usecase-deployed \
   staging-hold-tests staging-order-tests staging-batch-tests quarantine quarantine-self-test ci-usecases-self-test pr-flow-self-test pr-flow-tests lane-self-test md-images md-images-self-test usecase-runner risk-lab \
-  network-retries gateway-route
+  network-retries gateway-route ci-cache-settings
 
 # Access decided outside can(), the exceptions each lane may still hold, and the trailer a new line needs.
 CHECK_ACCESS_PATHS = ^(services|packages)/[^/]+/src/.*\.py$$|^apps/(console|embed)/src/|^access-exceptions-allowlist\.txt$$|^docs/architecture/roles-and-permissions\.md$$|^scripts/(check_access_exceptions\.py|access-baselines/)
@@ -239,6 +239,11 @@ check-paths.ci-steps-self-test = ^scripts/ci_steps\.py$$
 # outage of apt or Docker Hub ended the job on the first answer); its test plants each offence and the clean forms.
 check-run.network-retries = $(PY) scripts/check_network_retries.py
 check-paths.network-retries = ^\.github/.*\.ya?ml$$|^scripts/(check_network_retries\.py|retry-network\.sh)$$
+
+# A service that reads a setting by name which config/ci-cache-settings.json does not list: the result cache could not
+# put its value in the job's hash, so that job would run with no stored result (scripts/ci_cache.py).
+check-run.ci-cache-settings = $(PY) scripts/ci_cache.py check
+check-paths.ci-cache-settings = ^(services|packages|sdk)/.*\.py$$|^config/ci-cache-settings\.json$$|^scripts/(ci_cache|dependants)\.py$$
 
 # The jobs CI would run for this change (scripts/ci-plan.sh + ci.yml), side by side, each on its own database and ports.
 check-run.staging-hold-tests = $(PYTEST) scripts/tests/test_staging_hold.py

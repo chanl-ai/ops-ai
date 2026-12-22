@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Prints what ci.yml runs for the changes since <base sha>, as key=value lines; the suites come from verify-changed.sh's
 # plan so CI and a local run pick the same ones. Keys: full, services, packages (JSON lists), console, docs, scripts, code, usecases, mssql,
-# service_jobs (the service matrix: one job per service, or per test shard and its checks for the long suites), release.
+# service_jobs (the service matrix: one job per service, or per test shard and its checks for the long suites), release,
+# cache_keys and reused (the result cache, scripts/ci_cache.py: the key each service job stores its result under, and the jobs a pull request dropped).
 # A push to rc/* or hotfix/* (GITHUB_REF) is always a full plan with release=true: the impact plan once skipped
 # jobs on such a push and let a failure reach develop untested. ci.yml then also runs `checks` and release-proof.
 # A push to develop is always a full plan (release=false), whatever its paths and whether or not the merge queue's run
@@ -24,7 +25,8 @@ trivial=false
 case "${GITHUB_EVENT_NAME:-}" in pull_request | merge_group) [ "${CI_TRIVIAL:-}" = true ] && trivial=true ;; esac
 if [ "$trivial" = true ] && [ "${CI_FULL:-}" != true ]; then
   for k in full heavy release console docs scripts code checklist mssql store usecases; do echo "$k=false"; done
-  for k in repo_jobs services packages service_jobs mssql_jobs; do echo "$k=[]"; done
+  for k in repo_jobs services packages service_jobs mssql_jobs reused; do echo "$k=[]"; done
+  echo "cache_keys={}"
   echo "repo_pool="
   exit 0
 fi
@@ -144,4 +146,9 @@ if [ "$mssql" = true ]; then echo "mssql_jobs=$(python3 scripts/mssql_store_test
 # a chain hosts besides its own service (HOSTED in deploy/database/models.py: the engine's store tables and the
 # checkpointer's tables, which agents-service's chain migrates). Add a path here when HOSTED gains a package.
 echo "store=$(flag '^services/[^/]+/(.+/)?store/|(^|/)migrations/|^packages/ops_store/|^deploy/database/|^deploy/images/chains$|^packages/ops_engine/src/ops_engine/store/|^packages/ops_checkpointer/src/ops_checkpointer/tables\.py$')"
-if [ "${#jobs_json[@]}" -eq 0 ]; then echo "service_jobs=[]"; else echo "service_jobs=[$(IFS=,; echo "${jobs_json[*]}")]"; fi
+# The result cache (scripts/ci_cache.py) prints service_jobs, cache_keys (the key each job stores its result under when it
+# passes in the queue or on develop) and reused. A pull request drops a service job whose input hash has a green result on
+# develop (CI_CACHE_LOOKUP=gh in ci.yml, CI_CACHE_DIR in the tests); a push and a queue group read nothing, so they run every
+# job planned. A job reading a setting it does not declare in config/ci-cache-settings.json runs with no key.
+if [ "${#jobs_json[@]}" -eq 0 ]; then service_json='[]'; else service_json="[$(IFS=,; echo "${jobs_json[*]}")]"; fi
+python3 scripts/ci_cache.py jobs "$service_json"
