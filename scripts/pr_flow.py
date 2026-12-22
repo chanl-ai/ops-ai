@@ -55,6 +55,7 @@ import sys
 import time
 from collections.abc import Callable
 from datetime import datetime
+from pathlib import Path
 
 WORKFLOW = "verify-full.yml"
 RED = ("failure", "cancelled", "timed_out")
@@ -102,6 +103,21 @@ VERDICT_LINE = re.compile(
 # a line it cannot read as a verdict is still about that commit.
 VERDICT_NAMES = re.compile(rf"{VERDICT_START}\s+([0-9a-f]{{7,40}})", re.IGNORECASE)
 FILE_LIST_CAP = 3000  # GitHub lists at most this many files of a pull request
+# The docs review: a pull request that changes a public page (a path in PAGES_FILE, which the gate reads from develop's
+# tip like LEVELS_FILE) needs a comment from someone with write access whose first line is exactly
+# `Docs review at <first 9 of the head>: pass` and whose second line is `Reader check: <what a reader can now do, or
+# what was removed>`. A lint cannot see noise, so the reviewer says what the page now does for a reader. A pull request
+# that adds a page under docs/guide also carries a `New page reason:` line in its body, as a new plan page carries its
+# new-page-reason comment.
+PAGES_FILE = "config/docs-public-paths.txt"
+DOCS_VERDICT_START = "docs review at"
+DOCS_VERDICT = re.compile(r"Docs review at ([0-9a-f]{9}): (pass|changes)\s*")
+READER_LINE = "`Reader check: <what a reader can now do, or what was removed>`"
+DOCS_SHAPE = f"`Docs review at <first 9 of the head>: pass`, then a line {READER_LINE}"
+READER_CHECK = re.compile(r"Reader check: (\S.*)")
+NEW_PAGE = re.compile(r"^docs/guide/.+\.md$")
+NEW_PAGE_REASON = re.compile(r"^New page reason:[ \t]*(.*)$", re.MULTILINE)
+MIN_WORDS = {"reader check": 3, "new page reason": 5}  # fewer words cannot say what changed, or what was checked
 # The timeline events the gate reads, as gh prints them (one array per page): label changes, comments and formal
 # reviews. A comment's author is `user` on a comment and `actor` on a label change; a review has `user`, `submitted_at`,
 # `state` and the commit it was given on (`commit_id`).
@@ -842,7 +858,116 @@ def verdict_reasons(
     names the head itself)."""
     strong = strong_paths(develop, cwd)
     covering = covers or verdict_covers(pr, develop, cwd, strong)
-    return verdict_problems(pr, events, permission_of, strong, covering, delta=verdict_delta(pr, develop, cwd, strong))
+    delta = verdict_delta(pr, develop, cwd, strong)
+    reasons = verdict_problems(pr, events, permission_of, strong, covering, delta=delta)
+    pages, new_pages = page_lists(develop, cwd)
+    return reasons + docs_review_problems(pr, events, permission_of, pages, covering, new_pages=new_pages)
+
+
+def read_page_lists(text: str) -> tuple[list[re.Pattern[str]], list[re.Pattern[str]]]:
+    """The patterns of config/docs-public-paths.txt: `page <regex>` lines (a change to a matching path needs a docs
+    review) and `newpage <regex>` lines (a matching path that is added is a new reader page: it needs the review and a
+    `New page reason:` too; a list with none keeps NEW_PAGE, the guide). Blank lines and `#` comments are skipped. A
+    damaged line, a regex that does not compile or a file with no `page` pattern raises, so a damaged list refuses the
+    queue; an empty one would exempt every pull request from the docs review."""
+    found: dict[str, list[re.Pattern[str]]] = {"page": [], "newpage": []}
+    for number, raw in enumerate(text.splitlines(), 1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        kind, _, pattern = line.partition(" ")
+        if kind not in found or not pattern.strip():
+            raise ValueError(f"{PAGES_FILE} line {number} is not `page <regex>` or `newpage <regex>`")
+        try:
+            found[kind].append(re.compile(pattern.strip()))
+        except re.error as err:
+            raise ValueError(f"{PAGES_FILE} line {number}: {err}") from err
+    if not found["page"]:
+        raise ValueError(f"{PAGES_FILE} lists no path")
+    return found["page"], found["newpage"] or [NEW_PAGE]
+
+
+def read_page_paths(text: str) -> list[re.Pattern[str]]:
+    """The `page` patterns of the list (see read_page_lists)."""
+    return read_page_lists(text)[0]
+
+
+def page_lists(develop: str, cwd: str | None = None) -> tuple[list[re.Pattern[str]], list[re.Pattern[str]]]:
+    """The page and newpage patterns from `develop`'s copy of the list, so a pull request cannot loosen the list it is
+    judged by. The tree's own copy is read only while develop has none (the pull request that adds the list). Raises
+    ValueError when no copy can be read or one is damaged, so every caller fails closed."""
+    try:
+        text = git("show", f"{develop}:{PAGES_FILE}", cwd=cwd)
+    except (subprocess.CalledProcessError, OSError):
+        try:
+            text = (Path(cwd) if cwd else Path.cwd()).joinpath(PAGES_FILE).read_text()
+        except OSError as err:
+            raise ValueError(f"{PAGES_FILE} could not be read from {develop} or the checkout") from err
+    return read_page_lists(text)
+
+
+def docs_review_problems(
+    pr: dict,
+    events: list[dict],
+    permission: Callable[[str], str],
+    pages: list[re.Pattern[str]],
+    covers: Callable[[str], tuple[bool, str]],
+    *,
+    new_pages: list[re.Pattern[str]] | None = None,
+) -> list[str]:
+    """Why a pull request that changes a public page may not enter the queue; empty when it changes none or holds a
+    docs review. The review is the first line of a comment from someone with write access, exactly `Docs review at
+    <sha9>: pass` (or `: changes`), and its second line `Reader check:` with at least MIN_WORDS words. The newest such
+    comment that speaks for the head (`covers`, the code verdict's rule: only develop merged in, or the same diff)
+    decides: `changes` refuses and a malformed newest line refuses. A file added where `new_pages` match (the folders of
+    the reader tabs; docs/guide when none are given) is a new page: it needs the review and a `New page reason:` line in
+    the body. GitHub lists at most FILE_LIST_CAP files, so a pull request with that many may hide a page."""
+    new_pages = [NEW_PAGE] if new_pages is None else new_pages
+    added = [f for f in pr.get("added", []) if any(p.search(f) for p in new_pages)]
+    page = next((f for f in pr["files"] if any(p.search(f) for p in pages)), None) or (added[0] if added else None)
+    capped = pr["changed_files"] >= FILE_LIST_CAP
+    if page is None and not capped:
+        return []
+    because = page or f"it changes {pr['changed_files']} files and GitHub lists at most {FILE_LIST_CAP}"
+    out = []
+    if added:
+        said = [m.group(1).strip() for m in NEW_PAGE_REASON.finditer(pr.get("body") or "")]
+        if not any(len(s.split()) >= MIN_WORDS["new page reason"] for s in said):
+            more = f" and {len(added) - 1} more" if len(added) > 1 else ""
+            out.append(
+                f"it adds {added[0]}{more} and its body has no line `New page reason: <the pages checked and why none "
+                f"fits>` of at least {MIN_WORDS['new page reason']} words"
+            )
+    comments = sorted((e for e in events if e["event"] == "commented"), key=lambda e: e["at"])
+    writes: dict[str, bool] = {}
+    elsewhere = ""
+    for e in reversed(comments):
+        first = first_line(e["body"])
+        who = e["actor"]
+        if not first.lower().startswith(DOCS_VERDICT_START):
+            continue
+        if who not in writes:
+            writes[who] = permission(who) in WRITERS
+        if not writes[who]:
+            continue
+        found = DOCS_VERDICT.fullmatch(first)
+        if not found:
+            return [*out, f"the newest docs review line is malformed ({first[:80]!r}); it reads {DOCS_SHAPE}"]
+        sha, result = found.group(1), found.group(2)
+        covered, why = covers(sha)
+        if not covered:
+            elsewhere = elsewhere or f"the newest docs review is for {sha}, not the head: {why}"
+            continue
+        if result == "changes":
+            return [*out, f"the newest docs review on its head says changes ({who} at {e['at']})"]
+        lines = e["body"].strip().splitlines()
+        check = READER_CHECK.fullmatch(lines[1].strip()) if len(lines) > 1 else None
+        if check is None or len(check.group(1).split()) < MIN_WORDS["reader check"]:
+            words = MIN_WORDS["reader check"]
+            return [*out, f"the docs review on its head has no second line {READER_LINE} of at least {words} words"]
+        return out
+    need = f"it changes {because}, which needs a docs review: a comment {DOCS_SHAPE}, from someone with write access"
+    return [*out, need + (f"; {elsewhere}" if elsewhere else "")]
 
 
 def permission_of(actor: str) -> str:
@@ -897,6 +1022,8 @@ def review_facts(number: int) -> tuple[dict, list[dict], str]:
         "pushes": log,
         "files": changed_files(number),
         "changed_files": info["changed_files"],
+        "added": added_files(number),
+        "body": info.get("body") or "",
     }
     return pr, events, pushed_at(log, info["head"]["sha"])
 
@@ -981,6 +1108,18 @@ def changed_files(number: int) -> list[str]:
         f"repos/{repo()}/pulls/{number}/files?per_page=100",
         "--jq",
         ".[] | .filename, (.previous_filename // empty)",
+    )
+    return raw.splitlines()
+
+
+def added_files(number: int) -> list[str]:
+    """The paths a pull request adds (GitHub's `added` status), one per line: a new page needs its reason."""
+    raw = gh(
+        "api",
+        "--paginate",
+        f"repos/{repo()}/pulls/{number}/files?per_page=100",
+        "--jq",
+        '.[] | select(.status == "added") | .filename',
     )
     return raw.splitlines()
 
