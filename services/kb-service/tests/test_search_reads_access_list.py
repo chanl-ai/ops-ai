@@ -1,8 +1,10 @@
 """Search and the access list a source gives each document, by failure mode: a person the list does not name finds the
 document by keyword, by meaning or by both; the Playground and the written answer quote it to them; the list ranks
 beside the others, so the open documents lose their places to restricted ones before the filter runs; a source that
-lists nobody leaves the document to everybody; and a permission change at the source that arrives with unchanged text
-never lands.
+lists nobody leaves the document to everybody; a permission change at the source that arrives with unchanged text
+never lands; the document's own text is read through its item routes by a person the list leaves out; a source's
+lists apply whatever its permission mode; and the shipped Confluence and SharePoint plugins send lists that close a
+page nobody restricted, or open a file whose permissions could not be read.
 
 Two people on one team sign in as viewers (no role that could see past a list), and a third, a builder, syncs the
 source. A list names a person by email or by sign-in id (`usr_` and the name before the @, as `_person` signs them
@@ -10,7 +12,10 @@ in); a document with no list is visible to every reader of the base."""
 
 from __future__ import annotations
 
+import importlib
 import json
+import os
+import sys
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
@@ -34,6 +39,9 @@ from ops_store import isolation
 
 from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
+from .test_connector_plugins import PluginReader
+from .test_item_card import Ai as CardClients
+from .test_likely_questions import finished
 from .test_ownership import PLATFORM, _jwks, _no_keys  # pyright: ignore[reportPrivateUsage]
 from .test_query_answer import FACT, ScriptedChat
 from .test_readings import documents
@@ -48,6 +56,26 @@ KEYWORD = {"searchMode": "keyword", "rerank": False}
 REPAY = "You can repay all or part of your loan at any time; an early repayment charge may apply."
 QUESTION = "early repayment charge on my loan"
 LANES = {"keyword": ["keyword"], "meaning": ["meaning"], "hybrid": ["keyword", "meaning"]}
+WAIVER = "Waiver approvals rest with the lending desk"
+BUILTIN_PLUGINS = Path(__file__).parents[3] / "builtin-plugins"
+
+
+def shipped_plugin(name: str) -> tuple[Any, Any]:
+    """The plugin this checkout ships (builtin-plugins), with the fake system its own tests run against, which lives in
+    the plugins repository: OPS_PLUGINS_REPO, else the folder beside the checkout or beside the lane trees."""
+    given = os.environ.get("OPS_PLUGINS_REPO")
+    beside = [Path(given)] if given else [Path(__file__).parents[i] / "ops-ai-plugins" for i in (4, 5)]
+    repo = next((r for r in beside if (r / "plugins" / name / "tests").is_dir()), None)
+    if repo is None:
+        pytest.skip(f"no plugins repository with a {name} fake beside this checkout")
+    fakes = str(repo / "plugins" / name / "tests")
+    # The shipped copy must win over a plugins-repository copy another test module put on the path and imported.
+    sys.path[:] = [str(BUILTIN_PLUGINS), fakes, *(p for p in sys.path if p not in (str(BUILTIN_PLUGINS), fakes))]
+    for loaded in [m for m in sys.modules if m == f"ops_plugin_{name}" or m.startswith(f"ops_plugin_{name}.")]:
+        del sys.modules[loaded]
+    return importlib.import_module(f"ops_plugin_{name}").plugin, importlib.import_module(
+        "fake_graph" if name == "sharepoint" else "fake_confluence"
+    )
 
 
 def page(title: str, note: str) -> str:
@@ -125,15 +153,24 @@ class Stack:
     tenant, with a token as platform-service issues it: a name, a team and a role in it."""
 
     def __init__(
-        self, engine: AsyncEngine, tenant: str, files: KnowledgeFiles, embedder: ConceptEmbedder | None
+        self,
+        engine: AsyncEngine,
+        tenant: str,
+        files: KnowledgeFiles,
+        embedder: ConceptEmbedder | None,
+        tools: Any = None,
     ) -> None:
         self.engine, self.tenant, self.files, self.embedder = engine, tenant, files, embedder
         self.library = Library()
+        # The connection's plugins as tools-service runs them: the library fake, or a shipped plugin on its fake system.
+        self.tools: Any = tools if tools is not None else self.library
         # One documents-service for every person's app, so a reading a sync waits on is the one an event settles.
         self.readings: LocalReadings = LocalReadings(files)
         self.chat = ScriptedChat(says="Wire fees are in the fee schedule.")
         self.models = httpx.AsyncClient(transport=httpx.MockTransport(self.chat.answer), base_url="http://models")
         self.people: dict[str, httpx.AsyncClient] = {}
+        # The model a source's AI steps (questions, the document card) call; set before the first person signs in.
+        self.ai_clients: Any = None
 
     def _person(self, email: str, role: str) -> httpx.AsyncClient:
         # The service tokens documents-service sends its events with are checked as in the dev app.
@@ -145,9 +182,9 @@ class Stack:
         )
         app = create_kb_app(
             self.engine, auth=auth, files=self.files, agents=StaticAgents(),
-            tools=self.library,  # type: ignore[arg-type]
+            tools=self.tools,
             readings=self.readings, embedder=self.embedder, schedule=False,
-            query_model=ModelsQuery(ModelCalls(self.models, "kb-key")),
+            query_model=ModelsQuery(ModelCalls(self.models, "kb-key")), ai_clients=self.ai_clients,
         )  # fmt: skip
         claims = {
             "sub": f"usr_{email.split('@', maxsplit=1)[0]}", "email": email, "name": email, "kind": "person",
@@ -172,14 +209,32 @@ class Stack:
         assert run["status"] == "success", run
         return run
 
-    async def base(self, retrieval: dict[str, Any]) -> Base:
-        """One base over the library's pages as they are, synced."""
+    async def set_mode(self, source_id: str, mode: str, *, strict: bool) -> None:
+        """The source's permission mode. A source that stores none applies a connection's lists as `source` does, so
+        its 400 for the unknown field is passed over, unless the test is about the setting itself."""
+        r = await self.as_(JAMES).patch(f"/v1/sources/{source_id}", json={"permissions": {"mode": mode}})
+        if r.status_code == 400 and not strict:
+            return
+        assert data(r)["permissions"]["mode"] == mode
+
+    async def base(
+        self,
+        retrieval: dict[str, Any],
+        *,
+        config: dict[str, Any] | None = None,
+        mode: str = "source",
+        strict: bool = False,
+        synced: bool = True,
+    ) -> Base:
+        """One base over a connection's documents (the library's pages by default), in the given permission mode."""
         james = self.as_(JAMES)
-        config = {"plugin": "opsai.library", "source": "pages"}
+        config = config or {"plugin": "opsai.library", "source": "pages"}
         src = data(await james.post("/v1/sources", json={"type": "tool", "name": "Library", "config": config}), 201)
         body = {"name": "Lending library", "owner": JAMES, "sourceIds": [src["id"]], "retrieval": retrieval}
         kb = data(await james.post("/v1/knowledge-bases", json=body), 201)
-        await self.sync(src["id"])
+        await self.set_mode(src["id"], mode, strict=strict)
+        if synced:
+            await self.sync(src["id"])
         return Base(kb["id"], src["id"])
 
     async def search(self, email: str, base: Base, question: str = QUESTION, **extra: Any) -> dict[str, Any]:
@@ -294,7 +349,8 @@ async def test_a_person_removed_at_the_source_loses_the_document_though_its_text
     [item] = [
         i for i in data(await james.get(f"/v1/sources/{base.source_id}/items"))["data"] if i["title"] == "Escrow memo"
     ]
-    versions = data(await james.get(f"/v1/items/{item['id']}"))["detail"]["versions"]
+    # The list names Ben now, so Ben is who may open the document's versions.
+    versions = data(await stack.as_(BEN).get(f"/v1/items/{item['id']}"))["detail"]["versions"]
     assert [v["allowed"] for v in versions] == [[BEN]], versions
     assert await stack.titles(ANA, base) == set()
     assert await stack.titles(BEN, base) == {"Escrow memo"}
@@ -340,7 +396,7 @@ async def test_a_failed_permission_read_leaves_the_stored_list_in_force(stack: S
     assert run["counts"]["upserted"] == (1 if change == "new text" else 0), run
     james = stack.as_(JAMES)
     [item] = data(await james.get(f"/v1/sources/{base.source_id}/items"))["data"]
-    versions = data(await james.get(f"/v1/items/{item['id']}"))["detail"]["versions"]
+    versions = data(await stack.as_(ANA).get(f"/v1/items/{item['id']}"))["detail"]["versions"]
     assert [v.get("allowed") for v in versions if v["status"] == "current"] == [[ANA]], versions
     assert await stack.titles(ANA, base) == {"Escrow memo"}
     assert await stack.titles(BEN, base) == set()
@@ -351,7 +407,8 @@ async def test_a_version_the_source_listed_nobody_for_says_so_where_a_documents_
 ) -> None:
     stack.library.put("sealed", "Sealed memo", page("Sealed memo", "No one may read this."), [])
     stack.library.put("handbook", "Branch handbook", page("Branch handbook", "Opening hours are posted."))
-    base = await stack.base(KEYWORD)
+    # In source mode nobody may open the sealed memo; in workspace mode its lists are kept and not applied.
+    base = await stack.base(KEYWORD, mode="workspace")
     james = stack.as_(JAMES)
     shown: dict[str, list[dict[str, Any]]] = {}
     for item in data(await james.get(f"/v1/sources/{base.source_id}/items"))["data"]:
@@ -359,3 +416,82 @@ async def test_a_version_the_source_listed_nobody_for_says_so_where_a_documents_
     # A page the source said nothing about has no list to show; one it listed nobody for shows the empty list.
     assert [v.get("allowed") for v in shown["Branch handbook"]] == [None], shown
     assert [v.get("allowed") for v in shown["Sealed memo"]] == [[]], shown
+
+
+ITEM_READS = {"detail": "", "pieces": "/chunks", "text": "/text", "card": "/card"}
+
+
+@pytest.mark.parametrize("route", list(ITEM_READS))
+async def test_a_person_the_list_leaves_out_cannot_open_the_document_through_its_item_routes(
+    stack: Stack, route: str
+) -> None:
+    stack.ai_clients = CardClients()
+    stack.library.put("waiver", "Rate waiver memo", page("Rate waiver memo", WAIVER), [ANA])
+    base = await stack.base(KEYWORD)
+    james = stack.as_(JAMES)
+    # The source's owner chooses the card step and approves its model calls, so the document has a card to read.
+    steps = {"ingest": {"strategies": ["structure", "faq", "card"]}}
+    data(await james.patch(f"/v1/sources/{base.source_id}", json=steps))
+    approved = data(await james.post(f"/v1/sources/{base.source_id}/ai-approval", json={"decision": "approve"}))
+    await finished(james, approved["rebuild"]["id"])
+    [item] = data(await james.get(f"/v1/sources/{base.source_id}/items"))["data"]
+    path = f"/v1/items/{item['id']}{ITEM_READS[route]}"
+    # The Documents list hands Ben the id; the routes behind it are what carry the document's text.
+    ana = await stack.as_(ANA).get(path)
+    assert ana.status_code == 200 and (route == "card" or WAIVER in ana.text), (route, ana.status_code)
+    assert route != "card" or ana.json()["data"]["status"] == "done", ana.text
+    ben = await stack.as_(BEN).get(path)
+    assert ben.status_code in (403, 404) and WAIVER not in ben.text, (route, ben.status_code, ben.text[:300])
+
+
+@pytest.mark.parametrize(("mode", "ben_finds"), [("source", False), ("workspace", True)])
+async def test_a_sources_lists_apply_only_when_its_permission_mode_is_source(
+    stack: Stack, mode: str, ben_finds: bool
+) -> None:
+    stack.library.put("waiver", "Rate waiver memo", page("Rate waiver memo", WAIVER), [ANA])
+    base = await stack.base(KEYWORD, mode=mode, strict=True)
+    assert await stack.titles(ANA, base) == {"Rate waiver memo"}
+    assert (await stack.titles(BEN, base) == {"Rate waiver memo"}) is ben_finds, mode
+
+
+async def test_a_confluence_page_nobody_restricted_is_found_where_a_restricted_one_is_not(
+    engine: AsyncEngine, tenant: str, tmp_path: Path
+) -> None:
+    plugin, fakes = shipped_plugin("confluence")
+    site = fakes.FakeConfluence()
+    # An unrestricted page carries `restrictions` with no user and no group; this one names a user.
+    site.add("ENG", "104", "Pay bands", "<p>Compensation bands for the yearly review.</p>").users = [
+        {"accountId": "acc-dana"}
+    ]
+    reader = PluginReader(plugin, "spaces", {"site_url": site.site_url}, site)
+    stack = Stack(engine, tenant, KnowledgeFiles(tmp_path), None, tools=reader)
+    try:
+        config = {"plugin": plugin.manifest.id, "source": "spaces", "values": {"spaces": ["ENG"]}}
+        base = await stack.base(KEYWORD, config=config)
+        deploys = (await stack.search(BEN, base, "deploy pipeline"))["passages"]
+        assert any("pipeline" in p["text"] for p in deploys), deploys
+        # The list that names someone else is in force, so the unrestricted page is not found for want of a mode.
+        bands = (await stack.search(BEN, base, "compensation bands review"))["passages"]
+        assert not any("Compensation" in p["text"] for p in bands), bands
+    finally:
+        await stack.close()
+
+
+async def test_a_sharepoint_file_whose_first_permission_read_fails_is_not_open_to_everyone(
+    engine: AsyncEngine, tenant: str, tmp_path: Path
+) -> None:
+    plugin, fakes = shipped_plugin("sharepoint")
+    graph = fakes.FakeGraph()
+    graph.forbid_permissions = True  # Graph refuses every permissions call, as it does on files the app may not share
+    reader = PluginReader(plugin, "files", {"sharepoint_url": fakes.SHAREPOINT}, graph)
+    stack = Stack(engine, tenant, KnowledgeFiles(tmp_path), None, tools=reader)
+    try:
+        config = {"plugin": plugin.manifest.id, "source": "files", "values": {"sites": [fakes.SITE_HR]}}
+        base = await stack.base(KEYWORD, config=config, synced=False)
+        data(await stack.as_(JAMES).post(f"/v1/sources/{base.source_id}/sync", json={"full": False}))
+        taken = data(await stack.as_(JAMES).get(f"/v1/sources/{base.source_id}/items?pageSize=100"))["data"]
+        assert any(i["path"].endswith(":p1") for i in taken), taken
+        found = (await stack.search(BEN, base, "leave days a year"))["passages"]
+        assert not any("Twenty days" in p["text"] for p in found), found
+    finally:
+        await stack.close()
