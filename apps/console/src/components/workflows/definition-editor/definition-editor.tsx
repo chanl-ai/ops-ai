@@ -26,6 +26,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { emptyHistory, recorded, redone, revised, undone, type UndoHistory } from '@/lib/undo-history';
 import { cn } from '@/lib/utils';
 import type { DefinitionValidation, EngineDefinition, EngineNode, EngineNodeType } from '@/lib/types/engine';
 
@@ -95,12 +96,16 @@ const SHORTCUTS: [string, string][] = [
   ['Go to the trigger', 'S'],
   ['Fit the workflow', '1'],
   ['Tidy up the steps', 'T'],
-  ['Undo Tidy up', '⌘Z / Ctrl+Z'],
+  ['Undo a change to the steps', '⌘Z / Ctrl+Z'],
+  ['Redo it', '⇧⌘Z / Ctrl+Shift+Z'],
   ['Reset the zoom', '0'],
   ['Zoom in or out', '+ / −'],
   ['Fullscreen', 'F'],
   ['Close the sheet or leave fullscreen', 'Esc'],
 ];
+
+/** How far, in pixels, a press may slip and still be a click on the step rather than a move. */
+const SLIP = 4;
 
 /** True while the person types in a field or works in a dialog, when a canvas key must not act. */
 function typing(e: KeyboardEvent): boolean {
@@ -170,14 +175,32 @@ function EditorBody({ definition: initial, types, validation, validateError = nu
   const typeIndex = React.useMemo(() => indexTypes(types), [types]);
   const typeOf = React.useCallback((n: EngineNode) => typeIndex.get(typeKey(n.type, n.typeVersion)), [typeIndex]);
 
-  // Tidy up keeps the positions it replaced and whether the workflow was changed before, so Undo puts every step back
-  // and, when that matches the last saved version, leaves the workflow unchanged. Any other change ends the Undo.
-  const tidyUndo = React.useRef<{ positions: Map<string, EngineNode['position']>; wasDirty: boolean } | null>(null);
-  const change = React.useCallback((next: (d: EngineDefinition) => EngineDefinition) => {
-    tidyUndo.current = null;
+  // One history for what a person does to the steps: add, delete, move, connect and Tidy up. A setting typed in the step
+  // sheet has its field's own undo, so it is written into the history instead and stays when a step change is undone.
+  const history = React.useRef<UndoHistory<EngineDefinition>>(emptyHistory());
+  const defNow = React.useRef(def);
+  const show = React.useCallback((next: EngineDefinition) => {
+    defNow.current = next;
     setDef(next);
     setDirty(true);
   }, []);
+  const change = React.useCallback(
+    (next: (d: EngineDefinition) => EngineDefinition, refits = false) => {
+      const before = defNow.current;
+      const after = next(before);
+      if (after === before) return;
+      history.current = recorded(history.current, before, refits);
+      show(after);
+    },
+    [show],
+  );
+  const changeSettings = React.useCallback(
+    (edit: (d: EngineDefinition) => EngineDefinition) => {
+      history.current = revised(history.current, edit);
+      show(edit(defNow.current));
+    },
+    [show],
+  );
 
   // Each change goes to the working copy, which saves it and answers with its checks.
   const onChangeRef = React.useRef(onChange);
@@ -240,7 +263,11 @@ function EditorBody({ definition: initial, types, validation, validateError = nu
   const onNodeDragStop = React.useCallback(
     (_: unknown, __: unknown, dragged: DefinitionFlowNode[]) => {
       const moved = new Map(dragged.map((n) => [n.id, { x: n.position.x, y: n.position.y }]));
-      change((d) => ({ ...d, nodes: d.nodes.map((n) => (moved.has(n.id) ? { ...n, position: moved.get(n.id) } : n)) }));
+      const still = (n: EngineNode) => {
+        const to = moved.get(n.id);
+        return !to || (to.x === n.position?.x && to.y === n.position?.y);
+      };
+      change((d) => (d.nodes.every(still) ? d : { ...d, nodes: d.nodes.map((n) => (still(n) ? n : { ...n, position: moved.get(n.id) })) }));
     },
     [change],
   );
@@ -255,9 +282,9 @@ function EditorBody({ definition: initial, types, validation, validateError = nu
   );
 
   const removeNodes = React.useCallback(
-    (ids: Set<string>) => {
-      if (!ids.size) return;
-      change((d) => ({ ...d, nodes: d.nodes.filter((n) => !ids.has(n.id)), connections: d.connections.filter((c) => !ids.has(c.from.node) && !ids.has(c.to.node)) }));
+    (ids: Set<string>, edgeIds: Set<string> = new Set()) => {
+      if (!ids.size && !edgeIds.size) return;
+      change((d) => ({ ...d, nodes: d.nodes.filter((n) => !ids.has(n.id)), connections: d.connections.filter((c) => !edgeIds.has(connectionId(c)) && !ids.has(c.from.node) && !ids.has(c.to.node)) }));
       setSelectedId((cur) => (cur && ids.has(cur) ? null : cur));
       setSheetId((cur) => (cur && ids.has(cur) ? null : cur));
     },
@@ -265,12 +292,9 @@ function EditorBody({ definition: initial, types, validation, validateError = nu
   );
 
   const onDelete: OnDelete<DefinitionFlowNode, Edge> = React.useCallback(
-    ({ nodes: gone, edges: goneEdges }) => {
-      const edgeIds = new Set(goneEdges.map((e) => e.id));
-      if (edgeIds.size) change((d) => ({ ...d, connections: d.connections.filter((c) => !edgeIds.has(connectionId(c))) }));
-      removeNodes(new Set(gone.map((n) => n.id)));
-    },
-    [change, removeNodes],
+    // A step goes with its connections in one change, so one undo brings all of it back.
+    ({ nodes: gone, edges: goneEdges }) => removeNodes(new Set(gone.map((n) => n.id)), new Set(goneEdges.map((e) => e.id))),
+    [removeNodes],
   );
 
   const addNode = (type: EngineNodeType) => {
@@ -334,23 +358,31 @@ function EditorBody({ definition: initial, types, validation, validateError = nu
 
   // After a Tidy up or its Undo the view fits again once React Flow has the new positions.
   const refit = React.useCallback(() => window.setTimeout(() => readableFit(flow, canvasRef.current, triggerId), 50), [flow, triggerId]);
-  const undoTidy = React.useCallback(() => {
-    const kept = tidyUndo.current;
-    if (!kept) return;
-    tidyUndo.current = null;
-    setDef((d) => ({ ...d, nodes: d.nodes.map((n) => (kept.positions.has(n.id) ? { ...n, position: kept.positions.get(n.id) } : n)) }));
-    setDirty(kept.wasDirty);
-    refit();
-  }, [refit]);
+  /** Takes the last step change back, or puts it again; false when there is none. */
+  const travel = React.useCallback(
+    (go: typeof undone | typeof redone): boolean => {
+      const to = go(history.current, defNow.current);
+      if (!to) return false;
+      history.current = to.history;
+      show(to.value);
+      const held = (id: string | null) => (id && to.value.nodes.some((n) => n.id === id) ? id : null);
+      setSelectedId(held);
+      setSheetId(held);
+      if (to.refit) refit();
+      return true;
+    },
+    [show, refit],
+  );
   const tidy = React.useCallback(async () => {
     if (readOnly || def.nodes.length === 0) return;
-    const kept = { positions: new Map(def.nodes.map((n) => [n.id, n.position])), wasDirty: dirty };
     const layout = await layoutDefinition(def, types);
-    change((d) => applyLayout(d, layout));
-    tidyUndo.current = kept;
+    change((d) => applyLayout(d, layout), true);
     refit();
-    toast('Steps tidied', { action: { label: 'Undo', onClick: undoTidy } });
-  }, [readOnly, def, dirty, types, change, refit, undoTidy]);
+    // The note outlives the next change, which its Undo must not take back in place of Tidy up.
+    const depth = history.current.past.length;
+    const tidied = history.current.past.at(-1)?.value;
+    toast('Steps tidied', { action: { label: 'Undo', onClick: () => history.current.past.length === depth && history.current.past.at(-1)?.value === tidied && travel(undone) } });
+  }, [readOnly, def, types, change, refit, travel]);
 
   // The first view waits for React Flow to measure the nodes; fitting before that sees zero-sized nodes.
   const measured = useNodesInitialized();
@@ -366,9 +398,8 @@ function EditorBody({ definition: initial, types, validation, validateError = nu
 
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'z' && tidyUndo.current && !typing(e)) {
-        e.preventDefault();
-        undoTidy();
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'z' && !readOnly && !typing(e)) {
+        if (travel(e.shiftKey ? redone : undone)) e.preventDefault();
         return;
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -454,6 +485,8 @@ function EditorBody({ definition: initial, types, validation, validateError = nu
         onNodesChange={applyNodeChanges}
         onEdgesChange={onEdgesChange}
         onNodeDragStop={onNodeDragStop}
+        nodeDragThreshold={SLIP}
+        nodeClickDistance={SLIP}
         onConnect={onConnect}
         onDelete={onDelete}
         nodesDraggable={!readOnly}
@@ -558,7 +591,7 @@ function EditorBody({ definition: initial, types, validation, validateError = nu
         // keep working after Esc.
         onClosedFocus={() => canvasRef.current?.focus({ preventScroll: true })}
         onMove={selectNode}
-        onChange={(patch) => opened && change((d) => patchNode(d, opened.id, patch, typeOf(opened)))}
+        onChange={(patch) => opened && changeSettings((d) => patchNode(d, opened.id, patch, typeOf(opened)))}
         onDelete={() => opened && removeNodes(new Set([opened.id]))}
       />
       <StartDefinitionRunDialog open={runOpen} onOpenChange={setRunOpen} workflowId={def.id} workflowName={def.name || def.id} latestVersion={lifecycle.version} liveVersion={lifecycle.liveVersion} paused={lifecycle.paused} onStart={startRun} startForm={lifecycle.startForm} onStartForm={startByHand} />
