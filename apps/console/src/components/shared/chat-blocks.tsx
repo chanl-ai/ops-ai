@@ -56,8 +56,8 @@ export function ChatThinking({ label }: { label: string }) {
 
 // Citation markers ([1] or [^1]) become links to #cite-n, which the link renderer swaps for the caller's citation.
 const CITE = /\s?\[\^?(\d+)\]/g;
-const CITE_HREF = /^#cite-(\d+)$/;
-
+// The markdown renderer may prefix an in-page link with user-content-.
+const CITE_HREF = /^#(?:user-content-)?cite-(\d+)$/;
 
 /**
  * The agent's reply as markdown, streamed. `renderCitation` draws each [n] marker; a marker cut off mid-stream stays
