@@ -173,6 +173,12 @@ jobs:
           case "$SHA" in "$STG_PREVIOUS"*)
             echo "result=not possible: the release before was this same commit" >> "$GITHUB_OUTPUT"; exit 1 ;;
           esac
+          # An older image refuses to start on a database whose revisions it does not know, so a deploy that migrated is
+          # not rolled back: staging keeps the new build, which serves, and the fix goes forward.
+          rc=0; migrated=$(sh deploy/fly/rollback_safe.sh "$STG_PREVIOUS" "$SHA" 2>&1) || rc=$?
+          if [ "$rc" != 0 ]; then
+            echo "result=not done: the release before cannot start on the database this deploy migrated, so staging keeps $SHA and the fix goes forward. $(printf '%s' "$migrated" | head -3 | tr '\n' ' ')" >> "$GITHUB_OUTPUT"; exit 1
+          fi
           # A rollback swaps the image and waits for every process; it runs no grants, OCR, plugin, sign-in or walk step.
           if make -s stg-rollback TO="$STG_PREVIOUS" 2>&1 | tee "$RUNNER_TEMP/stg-rollback.log"; then
             echo "result=done: staging runs $STG_PREVIOUS again, every process up" >> "$GITHUB_OUTPUT"

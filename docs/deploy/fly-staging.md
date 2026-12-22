@@ -228,7 +228,7 @@ work once `deploy-staging.yml` has reached `main` in a release; until then use `
 whose image an earlier release pushed is not built again (`SKIP_BUILD=1`). After the deploy the job checks every
 process, OCR, plugins and one signed-in request (the first admin signs in and lists agents), then the click walk and the
 smoke check, which `skip_walk` leaves out together. If a step fails after the machine was replaced, the job runs `make stg-rollback TO=<the release
-before>` without the walk and fails either way; a failure before that point leaves staging as it was. The job summary
+before>` without the walk and fails either way, except when the two commits differ in a migration file (`deploy/fly/rollback_safe.sh`): the older image refuses to start on a database it has no revision for, so staging keeps the new build and the summary says so. A failure before that point leaves staging as it was. The job summary
 shows the commit, the trigger, the reason, any pin it overrode, the URL, each step's seconds, the walk's counts, the smoke
 check's last line (passed and failed counts, and the step and reason when a request stopped it) and the rollback's result. A release is tagged by `release-finish.yml` when its pull request merges into `main`.
 
