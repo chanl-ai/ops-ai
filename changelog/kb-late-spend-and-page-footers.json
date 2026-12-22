@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-21",
+  "title": "Late readings count their spend and footers stay apart",
+  "description": "A document read after its sync shows its model calls on the source's runs, and a kept footer no longer takes the next page's words.",
+  "tag": "fix"
+}
