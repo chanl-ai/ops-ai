@@ -385,7 +385,13 @@ def test_risk_inventory_lists_shows_and_adds_an_ai_system_built_elsewhere(
     seen: list[httpx.Request] = []
     entry = {"id": "rp_fraud", "name": "Fraud score model", "kind": "model", "source": "added", "riskLevel": None}
     page = {"data": [entry], "pagination": {"page": 1, "total": 1}, "facets": {}}
-    _use(monkeypatch, "risk", _client(seen, lambda r: _ok(page if r.url.path.endswith("inventory") else entry)))
+
+    def answer(r: httpx.Request) -> httpx.Response:
+        if r.url.path.endswith("assessment-form"):
+            return _ok(ASSESSMENT_FORM)
+        return _ok(page if r.url.path.endswith("inventory") else entry)
+
+    _use(monkeypatch, "risk", _client(seen, answer))
     assert main(["risk", "inventory", "list", "--provider", "Northwind Scoring", "--not-assessed"]) == 0
     assert (seen[-1].method, seen[-1].url.path) == ("GET", "/api/platform/v1/risk/inventory")
     assert seen[-1].url.params["provider"] == "Northwind Scoring"
@@ -414,7 +420,11 @@ def test_risk_level_says_a_project_never_assessed_moved_from_not_assessed(
 ) -> None:
     seen: list[httpx.Request] = []
     done = {"projectLevel": "high", "riskLevel": "high", "previousLevel": None}
-    _use(monkeypatch, "risk", _client(seen, lambda _r: _ok(done)))
+    _use(
+        monkeypatch,
+        "risk",
+        _client(seen, lambda r: _ok(ASSESSMENT_FORM if r.url.path.endswith("assessment-form") else done)),
+    )
     assert main(["risk", "level", "rp_fraud", "high", "--reason", "Pilot in one region"]) == 0
     assert (seen[-1].method, seen[-1].url.path) == ("PUT", "/api/platform/v1/risk/projects/rp_fraud/risk-level")
     said = capsys.readouterr().out
@@ -480,6 +490,8 @@ def test_risk_inventory_and_owners_lists_show_every_page_and_not_the_first(
     ]
 
     def answer(r: httpx.Request) -> httpx.Response:
+        if r.url.path.endswith("assessment-form"):
+            return _ok(ASSESSMENT_FORM)
         if r.url.path.endswith("/inventory"):
             page = int(r.url.params.get("page", "1"))
             more = {
