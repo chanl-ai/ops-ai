@@ -57,7 +57,7 @@ from usecase_harness import (
     tools,
 )
 
-OPS =in_team("team_ops")
+OPS = in_team("team_ops")
 SECURITY = in_team("team_security")
 RUN = uuid.uuid4().hex[:6]
 SETTLED = {"succeeded", "failed", "cancelled"}
@@ -371,7 +371,13 @@ def at_the_cap(api: httpx.Client, files_url: str, slow: str) -> None:
     check(
         "7 with the cap of 1, a reply that starts a workflow gets the workflow's answer, not a wait for its own place",
         status == 200 and out.get("status") == "finished" and took < 60,
-        {"status": status, "code": code, "run": out.get("status"), "error": out.get("error"), "seconds": round(took, 1)},
+        {
+            "status": status,
+            "code": code,
+            "run": out.get("status"),
+            "error": out.get("error"),
+            "seconds": round(took, 1),
+        },
     )
 
 
@@ -414,7 +420,9 @@ def main() -> None:
             gw.post("/v1/secrets", json={"name": "BANK_API_KEY", "value": "dev-bank-key"})
             module = publish_bank_module(gw, bank["host"])
             seed_demo_knowledge(kb_url, files_url, agents_url=agents_url)
-            op = next(o for o in data(gw.get(f"/v1/tool-modules/{module}"))["operations"] if o["name"] == "get_customer")
+            op = next(
+                o for o in data(gw.get(f"/v1/tool-modules/{module}"))["operations"] if o["name"] == "get_customer"
+            )
             mock = {"name": "Slow core bank", "default": True, "delay_ms": int(ROW_SECONDS * 1000),
                     "body": {"id": "CUS-1001", "name": "Priya Natarajan"}}  # fmt: skip
             mocked = gw.post(f"/v1/tool-modules/{module}/operations/{op['id']}/mocks", json=mock)
