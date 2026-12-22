@@ -1,0 +1,7 @@
+# The pages a reader sees, read by scripts/pr_flow.py (the docs review gate) from develop's tip: a pull request that
+# changes a path matching a `page <regex>` line needs a docs review comment on its head. The lines are Python regexes.
+# The docs site's reader tabs hold more pages than these (docs/welcome.md, docs/security/); a line added here brings a
+# folder under the gate.
+page ^docs/guide/
+page ^apps/docs/src/lib/nav\.mjs$
+page ^changelog/[^/]+\.json$
