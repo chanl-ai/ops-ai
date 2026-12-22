@@ -1,6 +1,6 @@
 {
   "date": "2026-12-22",
   "title": "A large batch no longer holds up other runs",
-  "description": "When one team runs a large batch, another team's single run now starts in about 1 second instead of waiting up to about 5 minutes. A chat reply is no longer refused when your team is at its run limit, and a reply that starts a workflow still gets its answer.",
+  "description": "One team's large batch no longer makes another team's run wait minutes, and your team's run limit no longer blocks chat replies.",
   "tag": "improved"
 }
