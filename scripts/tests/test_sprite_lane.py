@@ -716,6 +716,35 @@ def test_up_and_walk_hand_the_install_flags_to_the_box(tmp_path: Path) -> None:
     assert "OPS_RISK_SOURCE=stored" in calls[sent : calls.index("env ROUTES=")], calls
 
 
+def test_a_flag_value_outside_the_allowed_characters_is_refused_before_any_call_to_the_box(tmp_path: Path) -> None:
+    """OPS_FLAGS and OPS_RISK_SOURCE end up as lines of the box's .env, which make reads as assignments: a newline
+    starts another line, `#` cuts the value, `;` and spaces are not flag names. Only letters, digits and _ , . : - are
+    allowed, and a value outside them exits 2 naming the setting before the first call to the sprite CLI (the stand-in
+    logs every call), whichever verb carries it."""
+    cases = (
+        ("OPS_FLAGS", "risk_area\nOPS_DATABASE_URL=postgresql://elsewhere/x"),
+        ("OPS_FLAGS", "risk_area # rest"),
+        ("OPS_RISK_SOURCE", "stored;x"),
+    )
+    verbs = (("up", "ops-ai-box-1"), ("branch", "ops-ai-box-1", "feat/x"), ("walk", "ops-ai-box-1", "/work"))
+    failures = []
+    for n, (name, bad) in enumerate(cases):
+        for m, args in enumerate(verbs):
+            got = run(tmp_path / f"{n}-{m}", *args, BOX_STALE_OK="1", **{name: bad})
+            problems = [
+                what
+                for what, ok in (
+                    (f"exit {got.returncode}, not 2", got.returncode == 2),
+                    ("it said nothing about the setting", name.removeprefix("OPS_") in got.stderr),
+                    ("the box was called", got.log == ""),
+                )
+                if not ok
+            ]
+            if problems:
+                failures.append(f"{args[0]} {name}={bad!r}: {', '.join(problems)}")
+    assert not failures, failures
+
+
 def usecases_on_a_box_whose_stack_is(tmp_path: Path, health: str) -> list[str]:
     """box-usecases against a sprite CLI that runs what the box is sent on stdin, in a fake home with a make that
     records each call. `health` is "up" or "down"; `make up` brings the stack up. Returns the calls in order."""
