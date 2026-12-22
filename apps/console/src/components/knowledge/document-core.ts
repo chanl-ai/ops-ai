@@ -6,7 +6,7 @@ import { ERROR_CLASS_LABEL } from './error-class-label.ts';
  * why it is not searched, and what a refusal says. One model, drawn by `DocumentNotices`, so one document reads the
  * same in either view. */
 export type CoreNotice = {
-  kind: 'failed' | 'held' | 'excluded' | 'duplicate' | 'superseded';
+  kind: 'failed' | 'held' | 'excluded' | 'duplicate' | 'warning' | 'superseded';
   title: string;
   body: string;
   /** Whether the notice offers a retry (a read that failed is tried again by syncing its source). */
@@ -14,7 +14,7 @@ export type CoreNotice = {
 };
 
 type CoreItem = Pick<ItemWithDetail, 'status' | 'versionStatus'> &
-  Partial<Pick<ItemWithDetail, 'error' | 'errorClass' | 'held' | 'excludedBy' | 'duplicateOf' | 'duplicateCopy' | 'supersededBy'>>;
+  Partial<Pick<ItemWithDetail, 'error' | 'errorClass' | 'held' | 'excludedBy' | 'duplicateOf' | 'duplicateCopy' | 'supersededBy' | 'warning'>>;
 
 export function documentCore(item: CoreItem): { notices: CoreNotice[] } {
   const notices: CoreNotice[] = [];
@@ -38,6 +38,10 @@ export function documentCore(item: CoreItem): { notices: CoreNotice[] } {
       body: copy ? `The content is identical to the copy in ${copy.sourceName}, so search returns that one.` : "The content is identical to another document's, so search returns that one.",
       retry: false,
     });
+  }
+  // A duplicate's warning says what its own notice says.
+  if (item.warning && !item.duplicateOf) {
+    notices.push({ kind: 'warning', title: 'Read with a note', body: item.warning, retry: false });
   }
   if (item.versionStatus === 'superseded') {
     notices.push({ kind: 'superseded', title: `Superseded by ${item.supersededBy}`, body: 'Kept and searchable only for questions asked as of a date when this version was in force.', retry: false });

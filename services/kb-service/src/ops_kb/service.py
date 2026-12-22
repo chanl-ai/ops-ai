@@ -2206,7 +2206,7 @@ class KnowledgeService:
             "page_readers": readers,
             "lines": lines,
             "indexed_with": self.key_of(s),
-            "content_digest": None if error else document_digest(doc, split_settings(settings)),
+            "content_digest": None if error else _text_digest(doc, split_settings(settings), existing.digest),
             "processed_at": datetime.now(UTC),
         }
         await self.store.reindex(who.tenant_id, existing.id, values, chunks)
@@ -2487,7 +2487,7 @@ class KnowledgeService:
         a fetched item), `extra` adds a fetched item's marker, parent and address, and `title_given` is the system's
         own title for it."""
         now = datetime.now(UTC)
-        cleaned = document_digest(doc, split_settings(self.settings_of(s)))
+        cleaned = _text_digest(doc, split_settings(self.settings_of(s)), digest)
         if (
             existing is not None
             and existing.status == "indexed"
@@ -2542,7 +2542,7 @@ class KnowledgeService:
             "read_with": read_with,
             "page_readers": readers,
             "indexed_with": None if error else self.key_of(s),
-            "content_digest": None if error else document_digest(doc, split_settings(settings)),
+            "content_digest": None if error else _text_digest(doc, split_settings(settings), digest),
             "duplicate_of": None,
             **(extra or {}),
         }
@@ -4293,6 +4293,12 @@ def _empty(doc: ParsedDocument) -> tuple[str, str]:
     if doc.pages_without_text:
         return _no_text(len(doc.pages_without_text))
     return ("parse", "The document has no text to index.")
+
+
+def _text_digest(doc: ParsedDocument, settings: IngestSettings, file_digest: str) -> str:
+    """What two documents, or two versions of one, are compared by: their cleaned text, or with no text (a drawing) the
+    file's own digest, so that two drawings are never taken for copies of each other."""
+    return document_digest(doc, settings) if doc.plain_text().strip() else file_digest
 
 
 def _drawing(doc: ParsedDocument) -> bool:
