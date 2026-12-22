@@ -10,8 +10,8 @@
 // only shrink: the check fails when a page has more offences than listed, an unlisted page has any, or a listed page is
 // clean or no longer in a reader tab. `--shrink` lowers the counts to what the pages hold now; it never raises one.
 // `--seed` raises them to what the pages hold now, once, in the change that adds a rule, so a backlog the rule finds is
-// listed instead of failing the build; the rise is reviewed like any baseline rise. `--report` prints the offences per
-// rule over every reader page and fails nothing.
+// listed instead of failing the build; the rise shows in that change's diff of the file, and nothing else reads it.
+// `--report` prints the offences per rule over every reader page and fails nothing; `--list` prints the reader pages.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

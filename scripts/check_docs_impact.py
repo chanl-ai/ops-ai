@@ -23,11 +23,14 @@ import re
 import subprocess
 import sys
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 POLICIES_FILE = "packages/ops_access/src/ops_access/policies.py"
 PRODUCT_COMMIT = re.compile(r"^(?:feat|fix)(?:\([^)]*\))?!?:")
+# Rule 1 reads commits written from this date on; open pull requests hold older feat or fix commits that edit a page.
+SINCE = datetime(2026, 12, 23, tzinfo=UTC)
 
 
 def page_edits_in_product_commits(
@@ -99,9 +102,13 @@ def own_base(requested: str | None) -> str | None:
 
 
 def commits_since(base: str) -> list[tuple[str, str, list[str]]]:
+    """The change's own commits written on or after SINCE (author date, which a rebase keeps). Commits made before the
+    rule are exempt: history is never rewritten, and a pull request open when the rule arrived holds some."""
     out = []
-    for line in run("git", "log", "--no-merges", "--format=%H%x1f%s", f"{base}..HEAD").splitlines():
-        sha, _, subject = line.partition("\x1f")
+    for line in run("git", "log", "--no-merges", "--format=%H%x1f%aI%x1f%s", f"{base}..HEAD").splitlines():
+        sha, written, subject = line.split("\x1f", 2)
+        if datetime.fromisoformat(written) < SINCE:
+            continue
         names = run("git", "diff-tree", "--no-commit-id", "--name-only", "-r", "-z", sha).split("\0")
         out.append((sha, subject, [n for n in names if n]))
     return out
