@@ -1,6 +1,7 @@
 """Stored readings that lost why a page was not read, by failure mode: a drawing is served the old reading for ever, so
 it can never be told from a page nobody looked at; a fine file is read again and pays for its pictures twice; a re-read
-stopped part way never finishes, or runs twice.
+stopped part way never finishes, or runs twice; looking at a reading spends a model call; an old drawing refused
+again while it is looked at is marked as refused for good, so Retry never reads it again.
 
 The seam is the readings route. The old reading is made by this service, with `not_described` writing what it wrote
 before pages carried a code, under the reader version that was current then."""
@@ -27,7 +28,7 @@ from ops_ingest.reading import Page
 
 from .conftest import OPS, Make, Service, tenant_outbox
 from .test_extractions import Floor, Models
-from .test_picture_reading import Policy, Seeing, pdf
+from .test_picture_reading import Policy, Seeing, later, pdf
 
 pytestmark = pytest.mark.skipif(shutil.which("tesseract") is None, reason="a page is only a drawing once OCR looked")
 
@@ -64,6 +65,13 @@ async def ask(s: Service, c: httpx.AsyncClient, file_id: str) -> dict[str, Any]:
     assert s.extractor.readings is not None
     await s.extractor.readings.drain()
     return (await c.get(f"/v1/documents/readings/{file_id}", params=ASKED, headers=OPS)).json()["data"]
+
+
+async def view(s: Service, c: httpx.AsyncClient, file_id: str) -> None:
+    """The reading looked at, as it is, and whatever that started finished."""
+    await c.get(f"/v1/documents/readings/{file_id}", params=ASKED, headers=OPS)
+    assert s.extractor.readings is not None
+    await s.extractor.readings.drain()
 
 
 async def finished(engine: AsyncEngine, tenant: str) -> int:
@@ -138,3 +146,34 @@ async def test_a_reread_stopped_part_way_finishes_on_the_next_attempt_and_runs_o
     assert new["status"] == "done" and new["pages"][0]["unreadCode"] == "no_words", new
     again = await finished(engine, tenant) - before
     assert again == 1, f"the file was read again {again} times"
+
+
+async def test_looking_at_a_reading_with_a_picture_retry_due_calls_no_model(make: Make) -> None:
+    model = Seeing("rate_limited", on_calls={1})
+    s = make(Models(), Floor(), pictures=picture_reading.PictureReading(model, Policy()))
+    async with s.client as c:
+        fid = await s.stored(blank_scan(), name="floor-plan.pdf", mime="application/pdf")
+        await ask(s, c, fid)
+        later(s, 11)
+        await view(s, c, fid)
+    assert len(model.calls) == 1, f"looking at the reading made {len(model.calls) - 1} model calls"
+
+
+async def test_an_old_drawing_refused_again_keeps_no_words_and_retry_reads_it_once(
+    make: Make, as_before: pytest.MonkeyPatch
+) -> None:
+    model = Seeing("rate_limited")
+    s = make(Models(), Floor(), pictures=picture_reading.PictureReading(model, Policy()))
+    async with s.client as c:
+        fid = await s.stored(blank_scan(), name="floor-plan.pdf", mime="application/pdf")
+        await ask(s, c, fid)
+        as_before.undo()
+        model.refuse = "images_not_cleared"  # refused for good from here on
+        later(s, 11)
+        await view(s, c, fid)
+        seen = len(model.calls)
+        retried = await ask(s, c, fid)
+        first = len(model.calls) - seen
+        await ask(s, c, fid)
+    got = (retried["pages"][0]["unreadCode"], first, len(model.calls) - seen - first)
+    assert got == ("no_words", 1, 0), f"code, model calls on Retry and on the next Retry: {got}"
