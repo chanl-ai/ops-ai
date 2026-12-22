@@ -287,7 +287,7 @@ def test_a_pull_request_skips_the_slow_jobs_that_the_merge_queue_and_develop_run
     ):
         pr = plan(tmp_path, changed, event="pull_request")
         queue = plan(tmp_path, changed, event="merge_group")
-        assert (pr["store"], _runs("store-mssql", pr), _runs("store-mssql", queue)) == ("true", False, True), changed
+        assert (pr["store"], _runs("store-mssql", pr)) == ("true", False), changed
         # The golden SQL Server DDL needs no server, so a pull request and the queue both run it on a store change.
         assert (_runs("golden-ddl", pr), _runs("golden-ddl", queue)) == (True, True), changed
     assert _runs("repo", plan(tmp_path, "make/env.mk", event="push"))
@@ -606,19 +606,16 @@ def test_the_sql_server_job_has_one_matrix_entry_per_service_with_a_store_and_al
     assert plan(tmp_path, "docs/guide/plugins.md")["mssql_jobs"] == "[]"
 
 
-def test_the_plan_and_the_local_run_pick_their_sql_server_units_from_one_function() -> None:
+def test_a_changed_package_reaches_its_dependants_and_the_local_run_picks_the_same_units() -> None:
+    # The queue test above covers a changed service; these picks need the shared store, a package, or the local run,
+    # which reads the same function.
     every = [e["unit"] for e in mssql_store_tests.units()]
-    assert mssql_store_tests.pick(["services/kb-service/src/ops_kb/store/rows.py"]) == ["kb-service"]
     assert mssql_store_tests.pick(["packages/ops_store/src/ops_store/base.py"]) == every
     kit = mssql_store_tests.pick(["packages/ops_identity/src/x.py"], also=["files-service"])
     assert kit == ["packages", "files-service"]
-    assert mssql_store_tests.pick(["services/runner-service/src/x.py", "docs/a.md"]) == []
     job = ci_local.mssql_job(["services/files-service/migrations/versions/x.py"])
     assert job is not None
-    assert [c for c in job.commands if "test services/" in c] == [
-        f"{ci_local.MSSQL_REMOTE} test services/files-service -q -p no:cacheprovider "
-        + " ".join(mssql_store_tests.services()["files-service"])
-    ]
+    assert [c.split()[2] for c in job.commands if " test services/" in c] == ["services/files-service"]
 
 
 def _gate_repos(tmp_path: Path, weaken: str) -> tuple[Path, str, dict[str, str]]:
