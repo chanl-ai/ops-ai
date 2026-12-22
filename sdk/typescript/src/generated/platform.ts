@@ -3318,15 +3318,6 @@ export interface components {
              */
             success: true;
         };
-        /** Envelope[ListResult[AuditEntryOut]] */
-        Envelope_ListResult_AuditEntryOut__: {
-            data: components["schemas"]["ListResult_AuditEntryOut_"];
-            /**
-             * Success
-             * @constant
-             */
-            success: true;
-        };
         /** Envelope[ListResult[InventoryEntry]] */
         Envelope_ListResult_InventoryEntry__: {
             data: components["schemas"]["ListResult_InventoryEntry_"];
@@ -3348,6 +3339,15 @@ export interface components {
         /** Envelope[ListResult[PastAssessment]] */
         Envelope_ListResult_PastAssessment__: {
             data: components["schemas"]["ListResult_PastAssessment_"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
+        /** Envelope[ListResult[RiskActivityEntry]] */
+        Envelope_ListResult_RiskActivityEntry__: {
+            data: components["schemas"]["ListResult_RiskActivityEntry_"];
             /**
              * Success
              * @constant
@@ -4262,18 +4262,6 @@ export interface components {
             };
             pagination: components["schemas"]["Pagination"];
         };
-        /** ListResult[AuditEntryOut] */
-        ListResult_AuditEntryOut_: {
-            /** Data */
-            data: components["schemas"]["AuditEntryOut"][];
-            /** Facets */
-            facets: {
-                [key: string]: {
-                    [key: string]: number;
-                };
-            };
-            pagination: components["schemas"]["Pagination"];
-        };
         /** ListResult[InventoryEntry] */
         ListResult_InventoryEntry_: {
             /** Data */
@@ -4302,6 +4290,18 @@ export interface components {
         ListResult_PastAssessment_: {
             /** Data */
             data: components["schemas"]["PastAssessment"][];
+            /** Facets */
+            facets: {
+                [key: string]: {
+                    [key: string]: number;
+                };
+            };
+            pagination: components["schemas"]["Pagination"];
+        };
+        /** ListResult[RiskActivityEntry] */
+        ListResult_RiskActivityEntry_: {
+            /** Data */
+            data: components["schemas"]["RiskActivityEntry"][];
             /** Facets */
             facets: {
                 [key: string]: {
@@ -4889,6 +4889,44 @@ export interface components {
             password: string;
             /** Token */
             token: string;
+        };
+        /**
+         * RiskActivityEntry
+         * @description One audit entry about a risk project, in the Audit page's shape with its detail typed as JSON.
+         */
+        RiskActivityEntry: {
+            /** Action */
+            action: string;
+            /** Actor */
+            actor: string;
+            /** Actoremail */
+            actorEmail: string | null;
+            /** Actorname */
+            actorName: string | null;
+            /** At */
+            at: string;
+            /** Detail */
+            detail: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Requestid */
+            requestId: string;
+            /** Summary */
+            summary: string;
+            /** Targetid */
+            targetId: string;
+            /** Targetkind */
+            targetKind: string;
+            /** Targetname */
+            targetName: string | null;
+            /** Team */
+            team: string | null;
+            /** Teamid */
+            teamId: string | null;
         };
         /** RiskAnswer */
         RiskAnswer: {
@@ -12837,7 +12875,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_ListResult_AuditEntryOut__"];
+                    "application/json": components["schemas"]["Envelope_ListResult_RiskActivityEntry__"];
                 };
             };
             /** @description Invalid request */

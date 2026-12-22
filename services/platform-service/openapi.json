@@ -2202,25 +2202,6 @@
         "title": "Envelope[ListResult[ApiKeyOut]]",
         "type": "object"
       },
-      "Envelope_ListResult_AuditEntryOut__": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/ListResult_AuditEntryOut_"
-          },
-          "success": {
-            "const": true,
-            "title": "Success",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "success",
-          "data"
-        ],
-        "title": "Envelope[ListResult[AuditEntryOut]]",
-        "type": "object"
-      },
       "Envelope_ListResult_InventoryEntry__": {
         "additionalProperties": false,
         "properties": {
@@ -2276,6 +2257,25 @@
           "data"
         ],
         "title": "Envelope[ListResult[PastAssessment]]",
+        "type": "object"
+      },
+      "Envelope_ListResult_RiskActivityEntry__": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ListResult_RiskActivityEntry_"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ],
+        "title": "Envelope[ListResult[RiskActivityEntry]]",
         "type": "object"
       },
       "Envelope_ListResult_RiskEntry__": {
@@ -4528,38 +4528,6 @@
         "title": "ListResult[ApiKeyOut]",
         "type": "object"
       },
-      "ListResult_AuditEntryOut_": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "items": {
-              "$ref": "#/components/schemas/AuditEntryOut"
-            },
-            "title": "Data",
-            "type": "array"
-          },
-          "facets": {
-            "additionalProperties": {
-              "additionalProperties": {
-                "type": "integer"
-              },
-              "type": "object"
-            },
-            "title": "Facets",
-            "type": "object"
-          },
-          "pagination": {
-            "$ref": "#/components/schemas/Pagination"
-          }
-        },
-        "required": [
-          "data",
-          "pagination",
-          "facets"
-        ],
-        "title": "ListResult[AuditEntryOut]",
-        "type": "object"
-      },
       "ListResult_InventoryEntry_": {
         "additionalProperties": false,
         "properties": {
@@ -4654,6 +4622,38 @@
           "facets"
         ],
         "title": "ListResult[PastAssessment]",
+        "type": "object"
+      },
+      "ListResult_RiskActivityEntry_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/RiskActivityEntry"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "facets": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "type": "integer"
+              },
+              "type": "object"
+            },
+            "title": "Facets",
+            "type": "object"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination",
+          "facets"
+        ],
+        "title": "ListResult[RiskActivityEntry]",
         "type": "object"
       },
       "ListResult_RiskEntry_": {
@@ -6483,6 +6483,129 @@
           "password"
         ],
         "title": "ResetIn",
+        "type": "object"
+      },
+      "RiskActivityEntry": {
+        "additionalProperties": false,
+        "description": "One audit entry about a risk project, in the Audit page's shape with its detail typed as JSON.",
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "actor": {
+            "title": "Actor",
+            "type": "string"
+          },
+          "actorEmail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actoremail"
+          },
+          "actorName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actorname"
+          },
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "detail": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Detail",
+            "type": "object"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "requestId": {
+            "title": "Requestid",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "targetId": {
+            "title": "Targetid",
+            "type": "string"
+          },
+          "targetKind": {
+            "title": "Targetkind",
+            "type": "string"
+          },
+          "targetName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Targetname"
+          },
+          "team": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Team"
+          },
+          "teamId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Teamid"
+          }
+        },
+        "required": [
+          "id",
+          "teamId",
+          "team",
+          "actor",
+          "actorName",
+          "actorEmail",
+          "action",
+          "kind",
+          "summary",
+          "targetKind",
+          "targetId",
+          "targetName",
+          "requestId",
+          "at",
+          "detail"
+        ],
+        "title": "RiskActivityEntry",
         "type": "object"
       },
       "RiskAnswer": {
@@ -21280,7 +21403,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_ListResult_AuditEntryOut__"
+                  "$ref": "#/components/schemas/Envelope_ListResult_RiskActivityEntry__"
                 }
               }
             },

@@ -88,6 +88,7 @@ from ..risk_reviews import (
     DecisionOut,
     Decisions,
     ReviewId,
+    RiskActivityEntry,
     SignOffIn,
     SignOffs,
 )
@@ -99,7 +100,6 @@ from ..store.risk_drafts import RiskDrafts
 from ..store.risk_entries import RiskEntries
 from ..store.risk_projects import RiskProjects
 from ..teams import Members
-from .schemas import AuditEntryOut
 
 RecordId = Annotated[str, Path(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9_-]+$")]
 Source = Annotated[RiskSource, Depends(risk_source)]
@@ -863,7 +863,7 @@ def install_risk_routes(
         "/v1/risk/projects/{project_id}/activity",
         name="project_activity",
         tags=["risk"],
-        response_model=Envelope[ListResult[AuditEntryOut]],
+        response_model=Envelope[ListResult[RiskActivityEntry]],
         responses=ERRORS,
         dependencies=[key, Depends(area_on)],
     )

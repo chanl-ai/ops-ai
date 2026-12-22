@@ -722,6 +722,24 @@ class ResetIn(TypedDict, closed=True):
     token: str
 
 
+class RiskActivityEntry(TypedDict, closed=True):
+    action: str
+    actor: str
+    actorEmail: str | None
+    actorName: str | None
+    at: str
+    detail: dict[str, JsonValue]
+    id: str
+    kind: str
+    requestId: str
+    summary: str
+    targetId: str
+    targetKind: str
+    targetName: str | None
+    team: str | None
+    teamId: str | None
+
+
 class RiskAskIn(TypedDict, closed=True):
     question: str
 
@@ -1571,12 +1589,6 @@ class ListResultApiKeyOut(TypedDict, closed=True):
     pagination: Pagination
 
 
-class ListResultAuditEntryOut(TypedDict, closed=True):
-    data: list[AuditEntryOut]
-    facets: dict[str, dict[str, int]]
-    pagination: Pagination
-
-
 class ListResultInventoryEntry(TypedDict, closed=True):
     data: list[InventoryEntry]
     facets: dict[str, dict[str, int]]
@@ -1591,6 +1603,12 @@ class ListResultMemberOut(TypedDict, closed=True):
 
 class ListResultPastAssessment(TypedDict, closed=True):
     data: list[PastAssessment]
+    facets: dict[str, dict[str, int]]
+    pagination: Pagination
+
+
+class ListResultRiskActivityEntry(TypedDict, closed=True):
+    data: list[RiskActivityEntry]
     facets: dict[str, dict[str, int]]
     pagination: Pagination
 
@@ -1802,11 +1820,6 @@ class EnvelopeListResultApiKeyOut(TypedDict, closed=True):
     success: Literal[True]
 
 
-class EnvelopeListResultAuditEntryOut(TypedDict, closed=True):
-    data: ListResultAuditEntryOut
-    success: Literal[True]
-
-
 class EnvelopeListResultInventoryEntry(TypedDict, closed=True):
     data: ListResultInventoryEntry
     success: Literal[True]
@@ -1819,6 +1832,11 @@ class EnvelopeListResultMemberOut(TypedDict, closed=True):
 
 class EnvelopeListResultPastAssessment(TypedDict, closed=True):
     data: ListResultPastAssessment
+    success: Literal[True]
+
+
+class EnvelopeListResultRiskActivityEntry(TypedDict, closed=True):
+    data: ListResultRiskActivityEntry
     success: Literal[True]
 
 
