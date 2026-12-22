@@ -1916,7 +1916,8 @@ class KnowledgeStore(Store):
         r = kb_runs
         async with self.tx() as c:
             await _hold_source(c, tenant, source_id)
-            q = sa.select(r.c.counts).where(r.c.tenant_id == tenant, r.c.id == run_id)
+            held_by = any_team(r, "the run's counts, added to by a late reading's spend; never shown")
+            q = sa.select(r.c.counts).where(r.c.tenant_id == tenant, r.c.id == run_id, held_by)
             row = (await c.execute(q)).one_or_none()
             if row is None:
                 return
@@ -2366,7 +2367,8 @@ async def _late_spend(c: AsyncConnection, tenant: str, run_id: str) -> dict[str,
     """The model spend stored on a run still running. A run writes its own spend only with its end, so what a running
     row holds came from readings that ended meanwhile (add_to_run), and the run's next write would drop it."""
     r = kb_runs
-    q = sa.select(r.c.status, r.c.counts).where(r.c.tenant_id == tenant, r.c.id == run_id)
+    held_by = any_team(r, "the run's own spend, carried into its next write; never shown")
+    q = sa.select(r.c.status, r.c.counts).where(r.c.tenant_id == tenant, r.c.id == run_id, held_by)
     row = (await c.execute(q)).one_or_none()
     if row is None or row.status != "running":
         return {}
