@@ -124,8 +124,9 @@ class RiskEntries(TenantDb):
     async def page(
         self, tenant_id: str, team_id: str, project_id: str, params: ListParams
     ) -> ListPage[EntryRecord] | None:
-        """One page of the project's risks on the shared list contract, newest first, searched by title; None when
-        the team holds no such project."""
+        """One page of the project's risks on the shared list contract, newest first, searched by title; sortBy
+        `status` descending lists open risks before closed ones, newest first in each. None when the team holds no
+        such project."""
         async with self.team_tx(tenant_id, team_id) as c:
             held = (await c.execute(sa.select(_P.id).where(*_project_key(tenant_id, team_id, project_id)))).first()
             if held is None:
@@ -138,6 +139,7 @@ class RiskEntries(TenantDb):
                 ),
                 params,
                 search=[_E.title],
+                sortable={"status": _E.status},
                 default_sort=_E.created_at.desc(),
             )  # fmt: skip
         return {**page, "data": [EntryRecord(**r) for r in page["data"]]}

@@ -747,7 +747,7 @@ risk_entries = sa.Table(
     sa.Column("owner_user_id", sa.String(64)),
     sa.Column("mitigation", sa.String(2000)),
     sa.Column("due_on", sa.String(10)),
-    sa.Column("status", sa.String(16), nullable=False),
+    sa.Column("status", sa.String(16), nullable=False, info=LISTED),  # open | closed
     sa.Column("cause", sa.String(1000)),
     sa.Column("consequence", sa.String(1000)),
     sa.Column("origin", sa.String(16), nullable=False),

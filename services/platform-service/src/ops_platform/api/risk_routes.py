@@ -5,8 +5,8 @@
 Each acts in one team, chosen as every team route chooses it (`acting`: X-Team-Id among the caller's teams, else 403),
 and reads through the source on `app.state.risk_source` (ops_platform.risk). The routes are always registered, so the
 committed OpenAPI document does not depend on the install's flags; with risk_area off each answers 404, as a route that
-does not exist would. The area adds no cell to the roles grid yet, so reading it needs `access.manage` in the acting
-team (403 `admin_required` otherwise); a cell of its own comes with stored assessments. Only a person uses the area: an
+does not exist would. Every route needs Manage in AI Risk (`risk.manage`) in the acting team, the area's one action,
+for reads and writes alike (403 `admin_required` otherwise). Only a person uses the area: an
 API key in either header is refused 401 `person_sign_in_required` before any credential is read.
 
 The create, the hub, the corpus and the Ask call kb-service and agents-service as the person
@@ -281,7 +281,8 @@ def install_risk_routes(
         project_id: RecordId,
     ) -> Any:
         """One page of the project's register on the shared list contract, newest first, searched by title, open and
-        closed, each with its scores and band worked out here: the residual score when both residual ratings are
+        closed; `sortBy=status&sortOrder=desc` lists open risks first, newest first in each. Each risk comes with its
+        scores and band worked out here: the residual score when both residual ratings are
         given, else the inherent one. 404 for a project the team does not hold."""
         page = await register.page(actor, project_id, q)
         return ok({**page, "data": [e.model_dump(by_alias=True, mode="json") for e in page["data"]]})
@@ -387,7 +388,7 @@ def install_risk_routes(
         """Who a new project can be given to: the acting team's active people, searched by name or email. Each id is
         a user id, the value `ownerUserId` takes on POST /v1/risk/projects; `ids` labels a stored owner. Kept apart from
         GET /v1/settings/members/options, which answers member ids to reviewers.decide holders: this one answers user
-        ids, sits behind the risk_area flag and needs access.manage, as every risk route does. Both read the same
+        ids, sits behind the risk_area flag and needs risk.manage, as every risk route does. Both read the same
         store query."""
         offset, window = options_window(cursor, limit)
         rows = await people.store.people_options(

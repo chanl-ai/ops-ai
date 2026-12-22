@@ -20316,7 +20316,7 @@
     },
     "/v1/risk/owner-options": {
       "get": {
-        "description": "Who a new project can be given to: the acting team's active people, searched by name or email. Each id is\na user id, the value `ownerUserId` takes on POST /v1/risk/projects; `ids` labels a stored owner. Kept apart from\nGET /v1/settings/members/options, which answers member ids to reviewers.decide holders: this one answers user\nids, sits behind the risk_area flag and needs access.manage, as every risk route does. Both read the same\nstore query.",
+        "description": "Who a new project can be given to: the acting team's active people, searched by name or email. Each id is\na user id, the value `ownerUserId` takes on POST /v1/risk/projects; `ids` labels a stored owner. Kept apart from\nGET /v1/settings/members/options, which answers member ids to reviewers.decide holders: this one answers user\nids, sits behind the risk_area flag and needs risk.manage, as every risk route does. Both read the same\nstore query.",
         "operationId": "risk_owner_options",
         "parameters": [
           {
@@ -23043,7 +23043,7 @@
     },
     "/v1/risk/projects/{project_id}/risks": {
       "get": {
-        "description": "One page of the project's register on the shared list contract, newest first, searched by title, open and\nclosed, each with its scores and band worked out here: the residual score when both residual ratings are\ngiven, else the inherent one. 404 for a project the team does not hold.",
+        "description": "One page of the project's register on the shared list contract, newest first, searched by title, open and\nclosed; `sortBy=status&sortOrder=desc` lists open risks first, newest first in each. Each risk comes with its\nscores and band worked out here: the residual score when both residual ratings are\ngiven, else the inherent one. 404 for a project the team does not hold.",
         "operationId": "risk_register",
         "parameters": [
           {

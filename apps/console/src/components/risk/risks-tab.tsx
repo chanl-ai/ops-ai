@@ -24,8 +24,10 @@ import { EmptyState } from '@/components/shared/empty-state';
 import { PageSkeleton } from '@/components/shared/page-skeleton';
 import { QueryError } from '@/components/shared/query-states';
 import { SaveProblem } from '@/components/shared/save-problem';
+import { serverPagination } from '@/components/shared/server-pagination';
 import { RiskBadge } from '@/components/status-badges';
 import { useCan } from '@/hooks/me-queries';
+import { type PaginationState, PAGINATION_DEFAULTS } from '@/lib/types/pagination';
 import { riskOwnerOptions, useOptionLabels } from '@/hooks/options-queries';
 import { type RiskEntry, useCloseRisk, useRiskRegister } from '@/hooks/risk-queries';
 
@@ -43,7 +45,8 @@ type Row = RiskEntry & { ownerName: string };
  * nothing is saved, so the writes are not offered.
  */
 export function RisksTab({ projectId, source }: { projectId: string; source: 'sample' | 'stored' }) {
-  const q = useRiskRegister(projectId);
+  const [paging, setPaging] = React.useState<PaginationState>({ page: 1, pageSize: PAGINATION_DEFAULTS.PAGE_SIZE });
+  const q = useRiskRegister(projectId, paging);
   const mayWrite = useCan('risk', 'manage') === true && source === 'stored';
   const entries = React.useMemo(() => q.data?.data ?? [], [q.data]);
   const owners = useOptionLabels(riskOwnerOptions, [...new Set(entries.flatMap((e) => (e.owner ? [e.owner] : [])))]);
@@ -60,11 +63,8 @@ export function RisksTab({ projectId, source }: { projectId: string; source: 'sa
   const [closing, setClosing] = React.useState<RiskEntry | null>(null);
   const close = useCloseRisk(projectId);
 
-  // Open risks first; the server already orders each group newest first.
-  const rows: Row[] = React.useMemo(
-    () => [...entries].sort((a, b) => Number(a.status === 'closed') - Number(b.status === 'closed')).map((e) => ({ ...e, ownerName: ownerName(e.owner) })),
-    [entries, ownerName],
-  );
+  // The server orders the page: open risks first, newest first in each.
+  const rows: Row[] = React.useMemo(() => entries.map((e) => ({ ...e, ownerName: ownerName(e.owner) })), [entries, ownerName]);
   // The sheet reads the risk from the register so a reload after a stale save shows the other person's change.
   const entry = editing?.id ? entries.find((e) => e.id === editing.id) : undefined;
 
@@ -193,7 +193,16 @@ export function RisksTab({ projectId, source }: { projectId: string; source: 'sa
           testId="risk-register-empty"
         />
       ) : (
-        <DataTableWithViews columns={columns} data={rows} getRowId={(r) => r.id} hideToolbar hideViewSwitcher hidePaginationOnOnePage rowNoun="risk" />
+        <DataTableWithViews
+          columns={columns}
+          data={rows}
+          getRowId={(r) => r.id}
+          hideToolbar
+          hideViewSwitcher
+          hidePaginationOnOnePage
+          rowNoun="risk"
+          serverPagination={serverPagination({ pagination: paging, setPagination: setPaging }, q)}
+        />
       )}
 
       {mayWrite && (

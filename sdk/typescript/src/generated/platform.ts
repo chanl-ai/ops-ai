@@ -1180,7 +1180,7 @@ export interface paths {
          * @description Who a new project can be given to: the acting team's active people, searched by name or email. Each id is
          *     a user id, the value `ownerUserId` takes on POST /v1/risk/projects; `ids` labels a stored owner. Kept apart from
          *     GET /v1/settings/members/options, which answers member ids to reviewers.decide holders: this one answers user
-         *     ids, sits behind the risk_area flag and needs access.manage, as every risk route does. Both read the same
+         *     ids, sits behind the risk_area flag and needs risk.manage, as every risk route does. Both read the same
          *     store query.
          */
         get: operations["risk_owner_options"];
@@ -1472,7 +1472,8 @@ export interface paths {
         /**
          * Register
          * @description One page of the project's register on the shared list contract, newest first, searched by title, open and
-         *     closed, each with its scores and band worked out here: the residual score when both residual ratings are
+         *     closed; `sortBy=status&sortOrder=desc` lists open risks first, newest first in each. Each risk comes with its
+         *     scores and band worked out here: the residual score when both residual ratings are
          *     given, else the inherent one. 404 for a project the team does not hold.
          */
         get: operations["risk_register"];
