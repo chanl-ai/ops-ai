@@ -1,11 +1,12 @@
 """AI Risk stored records, by failure mode: an install with the area on and no source set still serving the sample, and
 starting without a knowledge address; a current admin losing the AI Risk permission, or a viewer or builder gaining it;
-another team's or another project's risks, assessments and activity reaching a reader; a change from a stale copy
-overwriting a newer one; a retried create saving twice; counts, bands and ratings disagreeing with the saved risks, or
-a rating taken from the client; a project approved while a sign-off waits, or left approved after a risk changes; a
-drafted risk accepted twice, a half-written draft after a failed answer, or a draft that slips past the hourly ask
-limit; an owner who is not a member of the team; a sample install accepting a write. Knowledge and agents are faked at
-the HTTP edge; the platform app, its store and its database are real.
+the migration that grants it to existing roles missing one, raising a tenant's version twice or not at all, or writing
+again on a second run; another team's or another project's risks, assessments and activity reaching a reader; a change
+from a stale copy overwriting a newer one; a retried create saving twice; counts, bands and ratings disagreeing with
+the saved risks, or a rating taken from the client; a project approved while a sign-off waits, or left approved after a
+risk changes; a drafted risk accepted twice, a half-written draft after a failed answer, or a draft that slips past the
+hourly ask limit; an owner who is not a member of the team; a sample install accepting a write. Knowledge and agents
+are faked at the HTTP edge; the platform app, its store and its database are real.
 
 Pinned here, because the plan does not fix them: request and reply field names (`id` is the client's record id,
 `revision`, `likelihood`, `impact`, `residualLikelihood`, `residualImpact`, `dueOn`, `origin`, `owner`), the error codes
@@ -15,13 +16,17 @@ Pinned here, because the plan does not fix them: request and reply field names (
 from __future__ import annotations
 
 import asyncio
+import importlib.util
 from dataclasses import dataclass, field
+from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 import httpx
 import pytest
 import sqlalchemy as sa
 from alembic import command
+from sqlalchemy.ext.asyncio import create_async_engine
 
 from ops_platform import __main__ as entry
 from ops_platform.store.roles import mirror_membership
@@ -31,7 +36,6 @@ from ops_service_kit.ids import new_id, now_iso
 from ops_service_kit.settings import Settings, endpoint_env
 
 from .conftest import DEMO_PASSWORD, SignInRig, alembic_config, seed_tx
-from .test_chat_own_cells_migration import _run  # pyright: ignore[reportPrivateUsage]
 from .test_risk_corpus import Kb, Rig  # pyright: ignore[reportPrivateUsage]
 from .test_risk_projects import (  # pyright: ignore[reportPrivateUsage]
     PROJECTS,
@@ -40,7 +44,9 @@ from .test_risk_projects import (  # pyright: ignore[reportPrivateUsage]
     _own_team,  # pyright: ignore[reportPrivateUsage]
     _wire,  # pyright: ignore[reportPrivateUsage]
 )
+from .test_self_approval_migration import _run  # pyright: ignore[reportPrivateUsage]
 
+RISK_PERMISSION = "20261222_0100_risk_register"
 BEFORE_RISK_PERMISSION = "20261220_1300_self_approve_reset"
 LOWEST = {
     "decides": "internal",
@@ -232,56 +238,109 @@ async def test_only_a_holder_of_the_ai_risk_permission_opens_the_risk_routes(rig
     assert refused == {"viewer": [403, 403, 403], "builder": [403, 403, 403]}, refused
 
 
-def test_the_grant_migration_gives_the_ai_risk_permission_to_each_role_holding_manage_access(
-    database_url: str,
-) -> None:
-    tenant, now = new_id("ten"), now_iso()
-    command.downgrade(alembic_config(), BEFORE_RISK_PERMISSION)
-    try:
-        writes: list[tuple[str, dict[str, Any]]] = [
-            (
-                "INSERT INTO tenants (id, name, status, allowed_domains, created_at) "
-                "VALUES (:t, :t, 'active', '[]', :now)",
-                {"t": tenant, "now": now},
-            )
-        ]
-        # admin: built in with stored rows. auditor: a team's own role. reader: holds no manage access.
-        for role, builtin, cells in (
-            ("admin", True, [("access", "manage", "all"), ("cases", "view", "all")]),
-            ("auditor", False, [("access", "manage", "all")]),
-            ("reader", False, [("cases", "view", "all")]),
-        ):
-            writes.append(
-                (
-                    "INSERT INTO roles (tenant_id, id, name, builtin, description, created_at) "
-                    "VALUES (:t, :id, :id, :b, '', :now)",
-                    {"t": tenant, "id": role, "b": builtin, "now": now},
-                )
-            )
-            writes += [
-                (
-                    "INSERT INTO role_permissions (tenant_id, role_id, area, action, scope) "
-                    "VALUES (:t, :r, :a, :x, :s)",
-                    {"t": tenant, "r": role, "a": a, "x": x, "s": s},
-                )
-                for a, x, s in cells
-            ]
-        asyncio.run(_run(database_url, writes))
-    finally:
-        command.upgrade(alembic_config(), "head")
-    (held,) = asyncio.run(
+def _risk_grants(url: str, tenant: str) -> tuple[list[tuple[str, str]], int]:
+    """The (role, scope) pairs holding `risk.manage` in `tenant`, and its permission version."""
+    held, version = asyncio.run(
         _run(
-            database_url,
+            url,
+            tenant,
             [
                 (
-                    "SELECT role_id, action, scope FROM role_permissions WHERE tenant_id = :t AND area = 'risk' "
-                    "ORDER BY role_id",
+                    "SELECT role_id, scope FROM role_permissions WHERE tenant_id = :t AND area = 'risk' "
+                    "AND action = 'manage' ORDER BY role_id",
                     {"t": tenant},
-                )
+                ),
+                ("SELECT permission_version FROM tenants WHERE id = :t", {"t": tenant}),
             ],
         )
     )
-    assert [tuple(r) for r in held] == [("admin", "manage", "all"), ("auditor", "manage", "all")], held
+    return [(r[0], r[1]) for r in held], version[0][0]
+
+
+def _risk_revision() -> ModuleType:
+    path = Path(__file__).resolve().parents[1] / f"migrations/versions/{RISK_PERMISSION}.py"
+    spec = importlib.util.spec_from_file_location(RISK_PERMISSION, path)
+    assert spec and spec.loader
+    revision = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(revision)
+    return revision
+
+
+async def _grant_again(url: str, revision: ModuleType) -> list[int]:
+    """The revision's grant statements run a second time with no tenant context, as a deploy runs them: the rows its
+    UPDATE and its INSERT each wrote."""
+    engine = create_async_engine(url)
+    wrote: list[int] = []
+    try:
+        async with engine.begin() as c:
+            for statement in revision.grants(engine.dialect.name):
+                result = await c.execute(sa.text(statement))
+                if statement.startswith(("UPDATE tenants", "INSERT INTO role_permissions")):
+                    wrote.append(result.rowcount)
+    finally:
+        await engine.dispose()
+    return wrote
+
+
+def test_the_grant_migration_gives_each_role_holding_manage_access_the_ai_risk_permission_and_runs_once(
+    database_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The chain runs where the rows are: env.py reads the URL from Settings.
+    monkeypatch.setenv("OPS_DATABASE_URL", database_url)
+    now = now_iso()
+    # Per tenant, its roles as (id, builtin, cells). A holds manage access in two roles, B in one, C in none.
+    seeded: dict[str, list[tuple[str, bool, list[tuple[str, str, str]]]]] = {
+        "A": [
+            ("admin", True, [("access", "manage", "all"), ("cases", "view", "all")]),
+            ("auditor", False, [("access", "manage", "all")]),
+            ("reader", False, [("cases", "view", "all")]),
+        ],
+        "B": [("admin", True, [("access", "manage", "all")]), ("viewer", True, [("cases", "view", "all")])],
+        "C": [("reader", False, [("cases", "view", "all")])],
+    }
+    tenants = {name: new_id("ten") for name in seeded}
+    command.downgrade(alembic_config(), BEFORE_RISK_PERMISSION)
+    try:
+        for name, roles in seeded.items():
+            tenant = tenants[name]
+            writes: list[tuple[str, dict[str, Any]]] = [
+                (
+                    "INSERT INTO tenants (id, name, status, allowed_domains, created_at) "
+                    "VALUES (:t, :t, 'active', '[]', :now)",
+                    {"t": tenant, "now": now},
+                )
+            ]
+            for role, builtin, cells in roles:
+                writes.append(
+                    (
+                        "INSERT INTO roles (tenant_id, id, name, builtin, description, created_at) "
+                        "VALUES (:t, :id, :id, :b, '', :now)",
+                        {"t": tenant, "id": role, "b": builtin, "now": now},
+                    )
+                )
+                writes += [
+                    (
+                        "INSERT INTO role_permissions (tenant_id, role_id, area, action, scope) "
+                        "VALUES (:t, :r, :a, :x, :s)",
+                        {"t": tenant, "r": role, "a": a, "x": x, "s": s},
+                    )
+                    for a, x, s in cells
+                ]
+            asyncio.run(_run(database_url, tenant, writes))
+        versions = {name: _risk_grants(database_url, tenant)[1] for name, tenant in tenants.items()}
+    finally:
+        command.upgrade(alembic_config(), "head")
+    after = {name: _risk_grants(database_url, tenant) for name, tenant in tenants.items()}
+    assert {name: held for name, (held, _) in after.items()} == {
+        "A": [("admin", "all"), ("auditor", "all")],
+        "B": [("admin", "all")],
+        "C": [],
+    }, after
+    # A tenant's version rises once however many roles it gained, and not at all when it gained none.
+    assert {name: version - versions[name] for name, (_, version) in after.items()} == {"A": 1, "B": 1, "C": 0}, after
+    # A second run finds every holder already granted: no row written, no version raised.
+    assert asyncio.run(_grant_again(database_url, _risk_revision())) == [0, 0]
+    assert {name: _risk_grants(database_url, tenant) for name, tenant in tenants.items()} == after
 
 
 # T4
