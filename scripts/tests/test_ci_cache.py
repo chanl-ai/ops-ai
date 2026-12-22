@@ -283,3 +283,15 @@ def test_a_pull_request_reads_only_develops_entries_and_a_release_or_ci_full_run
     release = {"GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "push", "GITHUB_REF": "refs/heads/rc/1.0.0"}
     for env in (release, {**PULL_REQUEST, "CI_FULL": "true"}):
         assert not ci_cache.plan_jobs(SHARDS[:1], {}, held, root, env)[0].reuse, f"{env['GITHUB_EVENT_NAME']} read"
+
+
+@pytest.mark.parametrize(
+    "body",
+    ['{"actions_caches": null}', '{"actions_caches": "none"}', '{"total_count": 0}', "[]", "not json at all"],
+    ids=["a null list", "a string", "no list", "a bare list", "no JSON"],
+)
+def test_a_cache_list_that_is_not_the_expected_json_runs_the_job_and_says_so(tmp_path: Path, body: str) -> None:
+    store = ci_cache.ActionsCacheStore("o/r", lambda args: body)
+    [job] = ci_cache.plan_jobs(SHARDS[:1], {}, store, service_workspace(tmp_path), DEVELOP_PUSH)
+    assert not job.reuse and job.key, "the job runs and still stores its result"
+    assert "the cache could not be asked" in job.reason, job.reason

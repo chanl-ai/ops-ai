@@ -53,7 +53,7 @@ def plan(
         text=True,
         check=True,
     )
-    return dict(line.split("=", 1) for line in out.stdout.splitlines() if "=" in line)
+    return {**dict(line.split("=", 1) for line in out.stdout.splitlines() if "=" in line), "stderr": out.stderr}
 
 
 def verify_pool() -> set[str]:
@@ -877,3 +877,26 @@ def test_develops_plan_after_a_merge_reuses_the_queues_entry_and_a_pull_request_
     # A pull request reads develop's entries only, so an entry the queue made is not one it may reuse.
     pr = plan(tmp_path, change, event="pull_request", extra_env=env)
     assert pr["reused"] == "[]" and "kb-service" in pr["service_jobs"], pr
+
+
+def fake_gh_that_fails(tmp_path: Path, message: str) -> dict[str, str]:
+    """A `gh` on the PATH that exits 1 with `message`, as it does when the API rate-limits the token."""
+    fake = tmp_path / "bin-fails"
+    fake.mkdir()
+    (fake / "gh").write_text(f'#!/usr/bin/env bash\necho "{message}" >&2\nexit 1\n')
+    (fake / "gh").chmod(0o755)
+    return {"CI_CACHE_LOOKUP": "gh", "GITHUB_REPOSITORY": "o/r", "PATH": f"{fake}{os.pathsep}{os.environ['PATH']}"}
+
+
+def test_a_cache_list_that_fails_leaves_every_job_running_and_the_warning_names_the_cause(tmp_path: Path) -> None:
+    """The cache is an optimisation: a rate limit, a timeout or a down API must cost the saving, never a skipped suite
+    or a red plan."""
+    develop = {"event": "push", "ref": "refs/heads/develop"}
+    without = plan(tmp_path, "make/env.mk", **develop)
+    failing = plan(
+        tmp_path, "make/env.mk", **develop, extra_env=fake_gh_that_fails(tmp_path, "API rate limit exceeded")
+    )
+    assert failing["service_jobs"] == without["service_jobs"] != "[]", "a job was dropped because the list failed"
+    assert not json.loads(failing["reused"]), failing["reused"]
+    assert json.loads(failing["cache_keys"]) == json.loads(without["cache_keys"]), "the jobs still store their result"
+    assert "::warning" in failing["stderr"] and "API rate limit exceeded" in failing["stderr"], failing["stderr"]
