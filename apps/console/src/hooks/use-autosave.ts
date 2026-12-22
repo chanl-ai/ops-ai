@@ -33,8 +33,10 @@ export interface AutosaveOptions<R> {
 /** The controls a person types in; leaving one saves what they typed. */
 const FIELD = 'input, textarea, select, [contenteditable="true"]';
 
-/** After a save lands, how long the page gets to draw the copy it stored, which the next save must name. */
-const SETTLE_MS = 200;
+/** The longest a save waits for the page to draw the copy the last one stored (`settledOn`), which it must name. */
+const REDRAW_MAX_MS = 2000;
+/** After a save that stored nothing, how long the page gets to draw how it ended. */
+const ENDED_MS = 50;
 
 /**
  * The one autosave: when the person leaves a field or the tab, else after 3 seconds with no change, with no dialog and
@@ -54,13 +56,22 @@ export function useAutosave<R>(o: AutosaveOptions<R>) {
   latest.current = o;
   // One save at a time: a second one would name the copy the first is replacing.
   const flight = React.useRef<Promise<void> | null>(null);
+  // Set from a save that landed until the page draws its copy: what `settledOn` was when it was sent.
+  const landed = React.useRef<{ on: unknown } | null>(null);
+  const redrawn = React.useRef<(() => void)[]>([]);
+  React.useEffect(() => {
+    landed.current = null;
+    redrawn.current.splice(0).forEach((go) => go());
+  }, [o.settledOn]);
 
   const sendWaiting = React.useCallback(async () => {
-    const { waiting: sent, send, onSaved, refusal, readNewest } = latest.current;
+    const { waiting: sent, send, onSaved, refusal, readNewest, settledOn } = latest.current;
     if (!sent) return;
     setSaving(true);
     try {
       const result = await send();
+      // The page may have drawn the stored copy before this line, and then there is nothing to wait for.
+      if (latest.current.settledOn === settledOn) landed.current = { on: settledOn };
       setFailed(null);
       resent.current = null;
       onSaved?.(result, sent);
@@ -87,20 +98,33 @@ export function useAutosave<R>(o: AutosaveOptions<R>) {
   const openNow = React.useRef(open);
   openNow.current = open;
 
+  const drawn = React.useCallback(
+    () =>
+      new Promise<void>((go) => {
+        const waited = landed.current;
+        const late = setTimeout(() => {
+          if (landed.current === waited) landed.current = null;
+          go();
+        }, waited ? REDRAW_MAX_MS : ENDED_MS);
+        if (waited) redrawn.current.push(() => (clearTimeout(late), go()));
+      }),
+    [],
+  );
+
   // Settles once everything waiting has been sent: a page that leaves after it (a run started) loses no later change.
   const saveNow = React.useCallback(
     async function save(): Promise<void> {
       const running = flight.current;
       if (running) {
         await running;
-        await new Promise((r) => setTimeout(r, SETTLE_MS));
+        await drawn();
         if (openNow.current || flight.current) await save();
         return;
       }
-      flight.current = sendWaiting().finally(() => (flight.current = null));
+      flight.current = (landed.current ? drawn().then(sendWaiting) : sendWaiting()).finally(() => (flight.current = null));
       await flight.current;
     },
-    [sendWaiting],
+    [drawn, sendWaiting],
   );
 
   React.useEffect(() => {
@@ -112,12 +136,13 @@ export function useAutosave<R>(o: AutosaveOptions<R>) {
   }, [open, o.waiting, o.settledOn, saveNow]);
 
   React.useEffect(() => {
-    // After this event's own changes are drawn, so a value the field sets as it is left is in the save.
-    const flush = () => window.setTimeout(() => {
+    // A change made while a save is in flight is sent after it.
+    const flush = () => {
       if (openNow.current || (flight.current && latest.current.waiting)) void saveNow();
-    });
-    const left = (e: FocusEvent) => e.target instanceof Element && e.target.closest(FIELD) && flush();
-    const hidden = () => document.visibilityState === 'hidden' && openNow.current && void saveNow();
+    };
+    // After this event's own changes are drawn, so a value the field sets as it is left is in the save.
+    const left = (e: FocusEvent) => e.target instanceof Element && e.target.closest(FIELD) && window.setTimeout(flush);
+    const hidden = () => document.visibilityState === 'hidden' && flush();
     document.addEventListener('focusout', left);
     document.addEventListener('visibilitychange', hidden);
     return () => {
@@ -139,5 +164,11 @@ export function useAutosave<R>(o: AutosaveOptions<R>) {
     clearStale: () => (setStale(null), setFailed(null)),
     retry: () => (setFailed(null), void saveNow()),
     reading: rereading,
+    /** What `LeaveGuard` needs to store the change before the person leaves by a link. */
+    leave: {
+      save: () => (setFailed(null), void saveNow()),
+      canSave: o.enabled && (!!o.waiting || saving) && !o.paused && !stale,
+      failed: !!failedNow,
+    },
   };
 }

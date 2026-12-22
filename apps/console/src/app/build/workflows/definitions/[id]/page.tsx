@@ -51,8 +51,8 @@ export default function WorkflowDefinitionPage() {
 
 /**
  * The canvas over the workflow's working copy: every change saves itself without making a version,
- * the header says where the save stands and how many problems remain, and leaving with a change not yet saved asks
- * first. Publish makes the version.
+ * the header says where the save stands and how many problems remain, and leaving with a change not yet saved saves
+ * it first. Publish makes the version.
  */
 function CanvasTab({ view, types }: { view: DefinitionView; types: EngineNodeType[] }) {
   const id = view.workflowId;
@@ -113,7 +113,7 @@ function CanvasTab({ view, types }: { view: DefinitionView; types: EngineNodeTyp
 
   return (
     <>
-      <LeaveGuard unsaved={canBuild && copy.unsaved} failed={copy.state === 'failed'} />
+      <LeaveGuard unsaved={canBuild && copy.unsaved} failed={copy.state === 'failed'} autosave={copy.leave} />
       <DefinitionEditor
         key={`${id}-${copy.revision}-${mine ? 'mine' : 'newest'}`}
         definition={opened}

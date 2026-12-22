@@ -3,10 +3,10 @@
 import * as React from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 
-import { sameValue } from '@/components/agents/agent-settings';
 import { useSaveWorkingCopy } from '@/hooks/engine-queries';
 import { useAutosave } from '@/hooks/use-autosave';
 import { useReloadToRead } from '@/hooks/use-reload-to-read';
+import { sameValue } from '@/lib/autosave';
 import { baseOf, staleNote, staleSave } from '@/lib/save-base';
 import type { DefinitionCheck, DefinitionView, EngineDefinition } from '@/lib/types/engine';
 
@@ -87,5 +87,6 @@ export function useWorkingCopy(view: DefinitionView, enabled: boolean, replacing
     revision,
     /** True while something on screen is not stored, which the leave guard holds the page for. */
     unsaved: !!editing || auto.saving,
+    leave: auto.leave,
   };
 }

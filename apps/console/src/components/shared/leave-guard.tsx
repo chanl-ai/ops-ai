@@ -7,26 +7,64 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { buttonVariants } from '@/components/ui/button';
 import { useLeaveGuard } from '@/hooks/use-leave-guard';
 
+/** How a page that saves itself stores its change before the person leaves (`useAutosave().leave`). */
+export interface LeaveSave {
+  save: () => void;
+  /** The change can be sent: it is valid, and nobody else saved first. */
+  canSave: boolean;
+  /** The last save of this change did not go through. */
+  failed: boolean;
+}
+
 /**
- * Holds a person on a page while it has text a save has not stored. A link to another console page opens a dialog
- * that asks first; closing or reloading the tab gets the browser's own question (`useLeaveGuard`). `failed` says the
- * last save did not go through, which the dialog names.
+ * Holds a person on a page while it has text a save has not stored. With `autosave`, a link to another console page or
+ * Back stores the change first and then leaves, with no question; the dialog opens only when that cannot be done.
+ * Without it the dialog asks at once. Closing or reloading the tab gets the browser's own question (`useLeaveGuard`).
+ * `failed` says the last save did not go through, which the dialog names.
  *
  * The router has no way to hold a navigation, so the link's click is caught before the router sees it. The browser's
  * Back is held with one extra history entry, pushed the first time the page has unsaved text: Back lands on the page's
- * own entry, asks, and either steps on to the page before (discard) or puts the entry back (keep editing). A button
- * that navigates in code is not held. `within` names a path whose sub-pages share the form (a record's tabs, drawn
+ * own entry, asks, and either steps on to the page before (saved or discarded) or puts the entry back (keep editing).
+ * A button that navigates in code is not held. `within` names a path whose sub-pages share the form (a record's tabs, drawn
  * by one layout), so moving between them keeps the text and is not held.
  */
-export function LeaveGuard({ unsaved, failed, within }: { unsaved: boolean; failed?: boolean; within?: string }) {
+export function LeaveGuard({ unsaved, failed, within, autosave }: { unsaved: boolean; failed?: boolean; within?: string; autosave?: LeaveSave }) {
   const router = useRouter();
   const [to, setTo] = React.useState<string | null>(null);
   const [backAsked, setBackAsked] = React.useState(false);
+  // Where the person is going once the change is stored; `null` as `to` is the browser's Back.
+  const [going, setGoing] = React.useState<{ to: string | null } | null>(null);
+  // Set as the dialog closes because the person is leaving, so Back's extra history entry is not put back.
+  const leaving = React.useRef(false);
   useLeaveGuard(unsaved);
 
   const unsavedNow = React.useRef(unsaved);
   unsavedNow.current = unsaved;
   const entry = React.useRef(false);
+  const auto = React.useRef(autosave);
+  auto.current = autosave;
+
+  const ask = React.useCallback((target: string | null) => (target === null ? setBackAsked(true) : setTo(target)), []);
+  const leave = React.useCallback((target: string | null) => {
+    const a = auto.current;
+    if (!a?.canSave || a.failed) return ask(target);
+    setGoing({ to: target });
+    a.save();
+  }, [ask]);
+  const go = React.useCallback(
+    (target: string | null) => {
+      if (target !== null) return router.push(target);
+      entry.current = false;
+      window.history.back();
+    },
+    [router],
+  );
+  const stuck = !autosave?.canSave || autosave.failed;
+  React.useEffect(() => {
+    if (!going) return;
+    if (!unsaved) (setGoing(null), go(going.to));
+    else if (stuck) (setGoing(null), ask(going.to));
+  }, [going, unsaved, stuck, go, ask]);
   React.useEffect(() => {
     if (!unsaved || entry.current) return;
     entry.current = true;
@@ -35,13 +73,13 @@ export function LeaveGuard({ unsaved, failed, within }: { unsaved: boolean; fail
   React.useEffect(() => {
     const onBack = () => {
       if (!entry.current) return;
-      if (unsavedNow.current) return setBackAsked(true);
+      if (unsavedNow.current) return leave(null);
       entry.current = false;
       window.history.back();
     };
     window.addEventListener('popstate', onBack);
     return () => window.removeEventListener('popstate', onBack);
-  }, []);
+  }, [leave]);
 
   React.useEffect(() => {
     if (!unsaved) return;
@@ -56,11 +94,11 @@ export function LeaveGuard({ unsaved, failed, within }: { unsaved: boolean; fail
       if (within && (url.pathname === within || url.pathname.startsWith(`${within}/`))) return;
       e.preventDefault();
       e.stopPropagation();
-      setTo(`${url.pathname}${url.search}${url.hash}`);
+      leave(`${url.pathname}${url.search}${url.hash}`);
     };
     window.addEventListener('click', hold, true);
     return () => window.removeEventListener('click', hold, true);
-  }, [unsaved, within]);
+  }, [unsaved, within, leave]);
 
   return (
     <AlertDialog
@@ -68,7 +106,8 @@ export function LeaveGuard({ unsaved, failed, within }: { unsaved: boolean; fail
       onOpenChange={(open) => {
         if (open) return;
         // Keep editing after Back: the page's extra entry is put back so the next Back asks again.
-        if (backAsked) window.history.pushState(window.history.state, '', window.location.href);
+        if (backAsked && !leaving.current) window.history.pushState(window.history.state, '', window.location.href);
+        leaving.current = false;
         setTo(null);
         setBackAsked(false);
       }}
@@ -79,14 +118,24 @@ export function LeaveGuard({ unsaved, failed, within }: { unsaved: boolean; fail
           <AlertDialogDescription>{failed ? 'Your last change couldn’t be saved. Leaving now loses it.' : 'Your changes are not saved. Leaving now loses them.'}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
+          {autosave?.canSave && (
+            <AlertDialogAction
+              data-testid="leave-guard-save"
+              onClick={() => {
+                leaving.current = true;
+                setGoing({ to: backAsked ? null : to });
+                autosave.save();
+              }}
+            >
+              Save and leave
+            </AlertDialogAction>
+          )}
           <AlertDialogAction
             className={buttonVariants({ variant: 'destructive' })}
             data-testid="leave-guard-discard"
             onClick={() => {
-              if (backAsked) {
-                entry.current = false;
-                window.history.back();
-              } else if (to !== null) router.push(to);
+              leaving.current = true;
+              go(backAsked ? null : to);
             }}
           >
             Discard changes
