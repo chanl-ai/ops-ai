@@ -31,6 +31,8 @@ import pr_status
 APP = "".join(f"line{n} = {n}\n" for n in range(1, 9))
 # The path list the gate reads from develop's tip; the tests plant their own so they do not depend on the real one.
 LEVELS = "# a path that matches a strong line needs a strong review\nstrong ^secure/\n"
+# The list of public pages the docs review reads from develop's tip; no test here changes a page.
+PAGES = "page ^docs/guide/\n"
 
 
 def installed_git() -> tuple[int, ...]:
@@ -79,7 +81,16 @@ def reviewed_pr(tmp_path: Path, *, merge_tree: bool = True) -> Pr:
     repo = tmp_path / "repo"
     repo.mkdir()
     git(repo, "init", "-q", "-b", "develop")
-    save(repo, "develop", {"app.py": APP, "other.py": "x = 1\n", "config/review-levels.txt": LEVELS})
+    save(
+        repo,
+        "develop",
+        {
+            "app.py": APP,
+            "other.py": "x = 1\n",
+            "config/review-levels.txt": LEVELS,
+            "config/docs-public-paths.txt": PAGES,
+        },
+    )
     git(repo, "switch", "-q", "-c", "pr")
     return Pr(repo, save(repo, "pr", {"app.py": APP.replace("line6 = 6", "line6 = 66")}))
 
@@ -360,8 +371,8 @@ def test_a_file_list_cut_short_by_github_needs_a_strong_review(tmp_path: Path, m
     pr = reviewed_pr(tmp_path)
     monkeypatch.setattr(pr_flow, "FILE_LIST_CAP", 1)
     reasons = judge(monkeypatch, pr, pr.reviewed, develop_tip(pr))
-    assert len(reasons) == 1
-    assert "need a strong review" in reasons[0], reasons
+    strong = [r for r in reasons if "need a strong review" in r]
+    assert len(strong) == 1, reasons
 
 
 def test_a_list_of_strong_paths_that_cannot_be_read_refuses(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -856,7 +867,16 @@ def reviewed_src_pr(tmp_path: Path, reviewed_text: str) -> Pr:
     repo = tmp_path / "repo"
     repo.mkdir()
     git(repo, "init", "-q", "-b", "develop")
-    save(repo, "develop", {"app.py": SRC, "other.py": "x = 1\n", "config/review-levels.txt": LEVELS})
+    save(
+        repo,
+        "develop",
+        {
+            "app.py": SRC,
+            "other.py": "x = 1\n",
+            "config/review-levels.txt": LEVELS,
+            "config/docs-public-paths.txt": PAGES,
+        },
+    )
     git(repo, "switch", "-q", "-c", "pr")
     return Pr(repo, save(repo, "pr", {"app.py": reviewed_text}))
 
@@ -909,7 +929,11 @@ def test_a_develop_change_that_lands_in_another_function_drops_the_review(
     repo.mkdir()
     git(repo, "init", "-q", "-b", "develop")
     develop_text = FN.format(n="admin") + FILL + FN.format(n="public")
-    save(repo, "develop", {"app.py": develop_text, "config/review-levels.txt": LEVELS})
+    save(
+        repo,
+        "develop",
+        {"app.py": develop_text, "config/review-levels.txt": LEVELS, "config/docs-public-paths.txt": PAGES},
+    )
     git(repo, "switch", "-q", "-c", "pr")
     reviewed_text = FN.format(n="public") + FN.format(n="admin") + FILL
     pr = Pr(repo, save(repo, "pr", {"app.py": reviewed_text}))
@@ -1665,7 +1689,16 @@ def test_a_removed_line_moved_to_an_identical_function_drops_the_review(
     repo.mkdir()
     git(repo, "init", "-q", "-b", "develop")
     text = GUARDED.format(n="public") + FILL + GUARDED.format(n="admin")
-    save(repo, "develop", {"app.py": text, "other.py": "x = 1\n", "config/review-levels.txt": LEVELS})
+    save(
+        repo,
+        "develop",
+        {
+            "app.py": text,
+            "other.py": "x = 1\n",
+            "config/review-levels.txt": LEVELS,
+            "config/docs-public-paths.txt": PAGES,
+        },
+    )
     git(repo, "switch", "-q", "-c", "pr")
     pr = Pr(repo, save(repo, "pr", {"app.py": text.replace("    ok()\n", "", 1)}))
     base = advance_develop(pr, {"other.py": "x = 2\n"})
