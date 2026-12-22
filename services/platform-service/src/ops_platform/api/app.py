@@ -6,7 +6,8 @@ introspection behind the service token and is bound to a port the public host ne
 
 import json
 import time
-from collections.abc import Callable
+from collections.abc import AsyncGenerator, Callable
+from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path as FilePath
 from typing import Annotated, Any, Literal, TypedDict
@@ -17,8 +18,8 @@ from fastapi import Depends, FastAPI, Header, Path, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
 
-from ops_access import ACTIONS, ANY_TEAM, AREAS, SECURITY_TEAM_ACTIONS
-from ops_access.catalogue import ADMIN, FIXED_ROLES, Grant
+from ops_access import ANY_TEAM, SECURITY_TEAM_ACTIONS
+from ops_access.catalogue import ADMIN, FIXED_ROLES, Grant, in_catalogue
 from ops_identity import KEY_SCOPES, ServiceAuth, ServiceClient, service_verifiers
 from ops_identity import Principal as Caller
 from ops_identity.acting_for import person_of as acting_person_of
@@ -54,7 +55,7 @@ from ops_store.background import report as background_report
 from ..access_check import AccessCheck
 from ..acting_for import ActingFor
 from ..api_keys import ApiKeys
-from ..audit_log import AuditReader
+from ..audit_log import AuditReader, ExportFormat
 from ..auth import Auth, Claims, Issued, Keys, PrincipalView, principal_from_claims, utc_now
 from ..break_glass import REQUIRED, BreakGlass
 from ..oauth import OAuthError, iso
@@ -79,6 +80,9 @@ from ..store.lifecycle import LifecycleStore
 from ..store.me import MeStore
 from ..store.members import Actor, MemberRow, TeamStore
 from ..store.policies import PolicyStore
+from ..store.risk_assessments import RiskAssessments
+from ..store.risk_entries import RiskEntries
+from ..store.risk_handover import RiskHandover, hand_over_reviews
 from ..store.risk_projects import RiskProjects
 from ..store.roles import RoleStore
 from ..store.signin import SignInStore
@@ -90,7 +94,7 @@ from ..team_usage import AgentsUsage, UsageReader, team_usage
 from ..teams import Members
 from ..tenants import install_account
 from ..workspace_lifecycle import WorkspaceLifecycle
-from .risk_routes import install_risk_routes
+from .risk_routes import install_risk_decision_route, install_risk_routes
 from .schemas import (
     DOMAIN,
     AcceptIn,
@@ -355,7 +359,18 @@ def create_public_app(
         sp_certificate=sign.saml_sp_certificate,
         fetch=sign.fetch,
     )
-    app = FastAPI(title="Ops AI platform service", version="0.1.0", generate_unique_id_function=operation_id)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
+        # Reviews saved before they had ids are handed to the Reviews queue once, on a stored install with AI Risk on.
+        now = Settings()
+        if now.feature_flags.on("risk_area") and now.risk_source == "stored":
+            await hand_over_reviews(RiskHandover(store.db), at=now_iso())
+        yield
+
+    app = FastAPI(
+        title="Ops AI platform service", version="0.1.0", generate_unique_id_function=operation_id, lifespan=lifespan
+    )
     install_error_handlers(app)
     mark_public(app)
     if cors_origins:
@@ -365,6 +380,8 @@ def create_public_app(
             allow_origins=cors_origins,
             allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
             allow_headers=["Authorization", "Content-Type", "X-Team-Id"],
+            # The audit export's file name; a browser hides every other response header from another origin.
+            expose_headers=["Content-Disposition"],
             max_age=600,
         )
     jwks = Jwks.model_validate({"keys": [signer.public_jwk()]})
@@ -628,8 +645,18 @@ def create_public_app(
         return await acting(claims, x_team_id)
 
     risk_projects = RiskProjects(store.db)
-    app.state.risk_source = risk_source_for(settings, risk_projects)
-    install_risk_routes(app, acting, settings, people, projects=risk_projects, policy_store=PolicyStore(store.db))
+    risk_entries = RiskEntries(store.db)
+    app.state.risk_source = risk_source_for(settings, risk_projects, risk_entries)
+    install_risk_routes(
+        app,
+        acting,
+        settings,
+        people,
+        projects=risk_projects,
+        entries=risk_entries,
+        policy_store=PolicyStore(store.db),
+        audit=AuditReader(AuditLog(store.db), team_store, people),
+    )
 
     readers = services or ServiceAuth(
         audience="platform", verifiers=service_verifiers(settings, "platform"), scopes=settings.service_scopes
@@ -905,7 +932,7 @@ def create_public_app(
         other than the caller: what a "View only" notice names. The team is `team`, the record's, when the page shows
         another team's record, else the one the request acts in; a member of that team, or a workspace admin, may ask,
         holding access.view where the request acts (a Chat user does not: 403 `admin_required`)."""
-        if area not in AREAS or action not in ACTIONS:
+        if not in_catalogue(area, action):
             raise ValidationFailed(f"{area}.{action} is not in the catalogue.", code="unknown_cell")
         await people.require_admin(actor, "access", "view")
         named: list[Any] = claims.get("team_ids") or []
@@ -927,6 +954,9 @@ def create_public_app(
         return ok(await roles.of_me(str(claims["tenant_id"]), str(claims["sub"])))
 
     checker = AccessCheck(RoleStore(store.db), team_store, store, policy_store, people, holder_store)
+    install_risk_decision_route(
+        app, settings, _bearer, readers.signs, service_of, assessments=RiskAssessments(store.db), checker=checker
+    )
 
     @app.get("/v1/me/why", tags=["me"], response_model=Envelope[WhyOut], responses=ERRORS)
     async def why_not(  # pyright: ignore[reportUnusedFunction]
@@ -937,7 +967,7 @@ def create_public_app(
     ) -> Any:
         """Whether the caller may take `area.action` in the team they act in, and if not why, which roles grant it
         and who in the team can give roles: the reason a locked button gives."""
-        if area not in AREAS or action not in ACTIONS:
+        if not in_catalogue(area, action):
             raise ValidationFailed(f"{area}.{action} is not in the catalogue.", code="unknown_cell")
         return ok(await checker.why(actor, area, action))
 
@@ -945,13 +975,35 @@ def create_public_app(
         "/v1/access/check", name="check", tags=["access"], response_model=Envelope[AccessCheckOut], responses=ERRORS
     )
     async def check_access(  # pyright: ignore[reportUnusedFunction]
-        _: Tx, body: AccessCheckIn, actor: Annotated[Actor, Depends(acting)]
+        _: Tx,
+        request: Request,
+        body: AccessCheckIn,
+        token: Annotated[str, Depends(_bearer)],
+        x_team_id: Annotated[str | None, Header()] = None,
     ) -> Any:
         """Whether a person may take `area.action` in the team the request acts in, by the same `can()` the
-        services run with the workspace's policies: allowed with the granting roles, or refused with the reason. The
-        caller needs access.view there; each check is audited as access.check."""
-        if body.area not in AREAS or body.action not in ACTIONS:
+        services run with the workspace's policies: allowed with the granting roles, or refused with the reason. A
+        person caller needs access.view there and each check is audited as access.check. A service token needs the
+        `access:view` scope and a team, and names the person by `email`: tools-service asks whether an asker may
+        decide their own request at the moment it is decided."""
+        if not in_catalogue(body.area, body.action):
             raise ValidationFailed(f"{body.area}.{body.action} is not in the catalogue.", code="unknown_cell")
+        if readers.signs(token):
+            svc = await service_of(token)
+            if "access:view" not in svc.scopes:
+                raise Forbidden("This service token does not hold the access:view scope.", code="scope_required")
+            if svc.team_id is None or body.email is None:
+                raise ValidationFailed(
+                    "A service checks one person by email in its token's team.", code="team_required"
+                )
+            return ok(
+                await checker.for_service(
+                    svc.tenant_id, svc.team_id, body.email, body.area, body.action, requested_by=body.requested_by
+                )
+            )
+        if body.person_id is None:
+            raise ValidationFailed("Give the person's id.", code="person_required")
+        actor = await acting_as_person(request, token, x_team_id)
         return ok(
             await checker.check(
                 actor, body.person_id, body.area, body.action, owner=body.owner, requested_by=body.requested_by
@@ -1936,6 +1988,40 @@ def create_public_app(
         filters = {"action": action, "kind": kind, "view": view, "actor": actor_id, "target_kind": target_kind}
         filters |= {"from": since, "to": until}
         return ok(await reader.page(actor, filters, q))
+
+    @app.get(
+        "/v1/audit/export",
+        name="export",
+        tags=["audit"],
+        response_class=Response,
+        responses={
+            **ERRORS,
+            200: {
+                "content": {"text/csv": {"schema": {"type": "string"}}, "application/x-ndjson": {}},
+                "description": "Every matching entry, one a line",
+            },
+        },
+    )
+    async def export_audit(  # pyright: ignore[reportUnusedFunction]
+        _: Tx,
+        *,
+        actor: Annotated[Actor, Depends(acting)],
+        fmt: Annotated[ExportFormat, Query(alias="format")] = "csv",
+        action: Annotated[str | None, Query(max_length=80)] = None,
+        kind: Annotated[AuditKind | None, Query()] = None,
+        view: Annotated[Literal["all", "changes", "publishes", "access", "deletions", "sign_ins"], Query()] = "all",
+        actor_id: Annotated[str | None, Query(alias="actor", max_length=320)] = None,
+        target_kind: Annotated[str | None, Query(alias="targetKind", max_length=40)] = None,
+        since: Annotated[str | None, Query(alias="from", pattern=ISO_TIME)] = None,
+        until: Annotated[str | None, Query(alias="to", pattern=ISO_TIME)] = None,
+    ) -> Response:
+        """The entries the Audit page's filters show, every page of them, as a CSV or JSON lines file, newest first.
+        The reader needs audit view, as for the page; 422 `export_too_large` names the limit past which it refuses."""
+        filters = {"action": action, "kind": kind, "view": view, "actor": actor_id, "target_kind": target_kind}
+        filters |= {"from": since, "to": until}
+        made = await reader.export(actor, filters, fmt)
+        disposition = f'attachment; filename="{made.filename}"'
+        return Response(made.body, media_type=made.media_type, headers={"Content-Disposition": disposition})
 
     @app.get(
         "/v1/invites/{token}", name="read", tags=["invites"], response_model=Envelope[InvitePreview], responses=ERRORS

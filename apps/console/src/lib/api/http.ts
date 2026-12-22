@@ -29,7 +29,6 @@ import { createProviderKeysHttp } from './provider-keys-http';
 import { createSignInProvidersHttp } from './sign-in-providers-http';
 import { createWorkspaceTeamsHttp } from './workspace-teams-http';
 import { createEvalsHttp } from './evals-http';
-import { createModelRiskHttp } from './model-risk-http';
 import { createToolModulesHttp } from './tool-modules-http';
 import { createEgressHttp } from './egress-http';
 import { createConnectionsHttp } from './connections-http';
@@ -343,7 +342,6 @@ export function createHttpApi(baseUrl: string): OpsApi {
     providerConnections: createProviderConnectionsHttp(get, send, qs),
     modelAliases: createModelAliasesHttp(get, send, qs),
     evals: createEvalsHttp(get, send, qs),
-    modelRisk: createModelRiskHttp(get, send, qs),
     toolModules: createToolModulesHttp(get, send, qs),
     egress: createEgressHttp(get, send, qs),
     connections: createConnectionsHttp(get, send),
@@ -357,7 +355,7 @@ export function createHttpApi(baseUrl: string): OpsApi {
     skills: createSkillsHttp(get, send, qs, baseUrl),
     widgets: createWidgetsHttp(get, send, qs),
     widgetDeployments: createWidgetDeploymentsHttp(get, send, baseUrl),
-    batches: createBatchesHttp(get, send, baseUrl),
+    batches: createBatchesHttp(get, send, baseUrl, qs),
     caseRecords: createCaseRecordsHttp(get, send),
     activity: createActivityHttp(get),
     assurance: createAssuranceHttp(get, send, qs),

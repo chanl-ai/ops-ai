@@ -81,6 +81,7 @@ WIDENINGS: dict[str, set[str]] = {
     "SIGNIN_WATCH": {"services/platform-service/src/ops_platform/store/signin.py"},
     "RESET_LOOKUP": {"services/platform-service/src/ops_platform/store/signin.py"},
     "PURGE_LOOKUP": {"services/platform-service/src/ops_platform/store/lifecycle.py"},
+    "RISK_HANDOVER_LOOKUP": {"services/platform-service/src/ops_platform/store/risk_handover.py"},
     # The dev seed checks whether another tenant holds a seeded id, as its own login (platform write_seed).
     "SEED_ID_CHECK": {"services/platform-service/src/ops_platform/store/seeding.py"},
     "TESTS": {"services/agents-service/src/ops_agents/store/tenancy.py"},
@@ -192,6 +193,8 @@ ENTRIES: dict[str, set[str]] = {
     },
     "scope": {
         "services/agents-service/src/ops_agents/api/batches.py",
+        # The Files changed trigger reads each live workflow's watched folder in the workflow's tenant and team.
+        "services/agents-service/src/ops_agents/api/files_trigger.py",
         # The apps a team has turned off are read in the team the call names.
         "services/tools-service/src/ops_tools/app.py",
         # A checkpointer built for one tenant and team (tests, tools) scopes each transaction to them, never to a

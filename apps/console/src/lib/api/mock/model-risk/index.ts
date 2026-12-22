@@ -1,11 +1,10 @@
 import type { Agent, BulkResult, Review, ReviewDecisionInput, Risk, ValidationRun, Workflow, WorkflowGraph } from '@/lib/types/domain';
 import type { AgentEvalPin, EvalGate } from '@/lib/types/evals';
-import type { EvidenceBundle, ModelCondition, ModelEntry, ModelEntryDetail, ModelFinding, ModelRiskView, ModelValidationRequest, ValidationRecord, ValidationScope, ValidationStatus } from '@/lib/types/model-risk';
+import type { EvidenceBundle, ModelCondition, ModelEntry, ModelEntryDetail, ModelFinding, ModelRiskView, ModelValidationRequest, ValidationRecord, ValidationScope, ValidationStatus } from '@/lib/types/model-validation';
 
 import { plural } from '@/lib/format';
 
 import { ApiError, type OpsApi } from '../../contract';
-import type { ModelRiskApi } from '../../model-risk-contract';
 import type { EvalsMock } from '../evals';
 import { auditSink } from '../governance';
 import { MODEL_ALIAS } from '../governance/catalog';
@@ -357,101 +356,10 @@ export function createModelRiskMock(deps: ModelRiskDeps) {
     },
   });
 
-  const VIEW: Record<Exclude<ModelRiskView, 'all'>, (r: ModelEntry) => boolean> = {
-    needs_validation: (r) => r.validationStatus === 'not_validated' || r.validationStatus === 'in_validation',
-    due_30d: (r) => !!r.nextReviewAt && r.nextReviewAt >= ymd(0) && r.nextReviewAt <= ymd(30),
-    open_findings: (r) => r.openFindings > 0,
-    expired: (r) => r.validationStatus === 'expired',
-  };
-
-  const api: ModelRiskApi = {
-    list: (p) =>
-      respond((m) => {
-        const scoped = all().map(row).filter((r) => inTeam(r.owner));
-        const src = m === 'empty' ? [] : scoped;
-        const inView = p.view === 'all' ? scoped : scoped.filter(VIEW[p.view]);
-        return {
-          ...list(inView, p, { text: (r) => `${r.name} ${r.model} ${r.alias} ${r.owner}`, value: field, facetKeys: ['type', 'tier', 'validationStatus', 'ownerTeam', 'provider'] }, m),
-          viewCounts: { all: src.length, needs_validation: src.filter(VIEW.needs_validation).length, due_30d: src.filter(VIEW.due_30d).length, open_findings: src.filter(VIEW.open_findings).length, expired: src.filter(VIEW.expired).length },
-          stats: {
-            total: src.length,
-            highOrCritical: src.filter((r) => HIGH.includes(r.tier)).length,
-            notValidated: src.filter(VIEW.needs_validation).length,
-            dueIn30d: src.filter(VIEW.due_30d).length,
-            openFindings: src.reduce((n, r) => n + r.openFindings, 0),
-          },
-        };
-      }),
-    get: (mid) =>
-      respond((m) => {
-        if (m === 'empty') notFound('Model');
-        return detail(entryOr404(mid));
-      }),
-    requestValidation: (ids, note) =>
-      respond(() =>
-        bulk(ids, (mid) => {
-          const e = entries[mid];
-          if (!e) return 'Not found';
-          const open = openReviewFor(mid);
-          if (open) return open.modelValidation?.scope === 'tier_change' ? 'Tier change open with Model Risk' : 'Validation already open';
-          openValidation(e, e.validations.length ? 'periodic' : 'initial', deps.me, note?.trim() || (e.validations.length ? 'Periodic revalidation.' : 'First validation.'));
-          audit(e, 'edited', 'Requested validation', { reason: note });
-        }),
-      ),
-    setNextReview: (ids, date) =>
-      respond(() => {
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new ApiError('Choose a date.', 400);
-        if (date < ymd(0)) throw new ApiError('The next review must be today or later.', 400);
-        return bulk(ids, (mid) => {
-          const e = entries[mid];
-          if (!e) return 'Not found';
-          if (e.nextReviewAt === date) return 'Already on that date';
-          audit(e, 'edited', `Set next review to ${date}`, { diff: [{ field: 'Next review', before: e.nextReviewAt ?? 'None', after: date }] });
-          e.nextReviewAt = date;
-        });
-      }),
-    changeTier: (mid, input) =>
-      respond(() => {
-        const e = entryOr404(mid);
-        if (!input.reason?.trim()) throw new ApiError('Give a reason for the tier change.', 400);
-        if (input.tier === e.tier) throw new ApiError(`Already ${e.tier} tier.`, 400);
-        if (HIGH.includes(input.tier) || HIGH.includes(e.tier)) {
-          if (openReviewFor(mid)?.modelValidation?.scope === 'tier_change') throw new ApiError('A tier change is already waiting for Model Risk.', 409);
-          const r = openValidation(e, 'tier_change', deps.me, input.reason.trim(), input.tier);
-          audit(e, 'edited', `Requested a tier change to ${input.tier} (${r.id})`, { diff: [{ field: 'Tier', before: e.tier, after: `${input.tier} (pending)` }], reason: input.reason });
-        } else {
-          audit(e, 'edited', `Changed tier to ${input.tier}`, { diff: [{ field: 'Tier', before: e.tier, after: input.tier }], reason: input.reason });
-          e.tier = input.tier;
-          e.tierReason = input.reason.trim();
-        }
-        return detail(e);
-      }),
-    addCondition: (mid, input) =>
-      respond(() => {
-        const e = entryOr404(mid);
-        if (!input.text?.trim()) throw new ApiError('Describe the condition.', 400);
-        if (!input.owner) throw new ApiError('Choose an owner.', 400);
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(input.dueDate)) throw new ApiError('Choose a due date.', 400);
-        e.conditions.unshift({ id: id('cnd'), text: input.text.trim(), owner: input.owner, dueDate: input.dueDate, status: 'open', createdBy: deps.me, createdAt: new Date().toISOString() });
-        audit(e, 'created', `Added condition: ${input.text.trim()}`, { diff: [{ field: 'Owner', after: input.owner }, { field: 'Due', after: input.dueDate }] });
-        return detail(e);
-      }),
-    setConditionStatus: (mid, cid, status, reason) =>
-      respond(() => {
-        const e = entryOr404(mid);
-        const c = e.conditions.find((x) => x.id === cid) ?? notFound('Condition');
-        if (!reason?.trim()) throw new ApiError('Give a reason.', 400);
-        audit(e, 'edited', `Marked condition ${status === 'met' ? 'met' : 'open'}: ${c.text}`, { diff: [{ field: 'Status', before: conditionStatus(c).status, after: status }], reason });
-        c.status = status === 'overdue' ? 'open' : status;
-        return detail(e);
-      }),
-    options: () => respond(() => ({ owners: deps.owners, validators: VALIDATORS })),
-  };
-
   /** Sets the tier of a workflow created by the platform (an agent wrapper) the first time it is seen. */
   const seedTier = (refId: string, tier: Risk, reason: string) => {
     if (entries[`mr_${refId}`]) return;
     Object.assign(seedEntry(refId, 'workflow'), { tier, tierReason: reason });
   };
-  return { api, wrapReviews, withGate: enrich, bundlesFor, seedTier, tierOf: (refId: string, type: 'agent' | 'workflow') => seedEntry(refId, type).tier };
+  return { wrapReviews, withGate: enrich, bundlesFor, seedTier, tierOf: (refId: string, type: 'agent' | 'workflow') => seedEntry(refId, type).tier };
 }

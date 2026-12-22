@@ -132,7 +132,7 @@ The MCP mount stays out of OpenAPI. Every other route is generated into the SDKs
 | A token for one team or endpoint is refused on another, and a test token on production | Dropping the audience check |
 | A key's write waits for a person (register row E28) | Letting a key's write run without a person |
 | `search_tools` on an endpoint of 25 tools returns only those tools | Searching the whole team |
-| A held write runs once as the requester after another person approves, and never after 24 hours | Accepting a requester who is not an Admin of the team as approver while the two-person rule is on (`requesterMayDecide` off) |
+| A held write runs once as the requester after another person approves, and never after 24 hours | Accepting a requester who does not hold Approvals · decide in the team (Admin by default) as approver |
 | An imported MCP tool whose schema changed is refused | Skipping the drift check |
 
 ## Open questions

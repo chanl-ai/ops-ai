@@ -54,7 +54,7 @@ This folder holds docs and their scripts together, so its agent guidance lives h
 | Rule | Detail |
 |---|---|
 | Scripted model only | A script starts its own agents service on the scripted model (`services/agents-service/scripts/scripted_server.py`) on ports and a database the run owns: free ports picked at start and a database `ops_usecase_r<pid>_<hex>` dropped when the run ends, so two sessions' runs never meet (`OPS_USECASE_*` set explicitly wins). The runner removes `OPENAI_API_KEY` and `ANTHROPIC_API_KEY` from the script's environment unless `APPROVED_REAL_CALLS=<n>` is set, with n the number of real calls approved |
-| A pass needs evidence | A script prints one `PASS <name>` or `FAIL <name>: <detail>` line per check. The runner passes a use case only when the script exits 0, printed no FAIL line and printed at least one PASS line |
+| A pass needs evidence | A script prints one `PASS <name>` or `FAIL <name>: <detail>` line per check. The runner passes a use case only when the script exits 0, printed no FAIL line and printed at least one PASS line. A check the harness makes for itself (the console's tsconfig is as the run found it, what the run made is deleted, a screenshot or clip is the size the harness expects) prints `HOUSE <name>` and does not count toward that PASS line; a failing one still prints FAIL. A page step that calls `skip()`, and a script that prints its own `SKIP <step>: <reason>`, did not run that step: the run fails unless the use case's doc has a `Skippable layers` row (a two-column table, as a page has) naming the layer. Mark a layer only when the skip is the environment's, not the step's: uc-986 api on staging, which has no second team, and uc-agents-5 ui without a real model. `absentAfter(proof, absent, name)` and `waitOrFail(name, wait)` from the harness are the way a ui script checks that something is not on a page, or waits for it: an absence check fails when the proof element never draws, and a wait that times out is a FAIL line |
 | Every use case names its non-vacuous check | The check that fails when the behaviour breaks, often a refusal paired with the success it guards. Each doc says which check that is |
 | The status column is not evidence | It records the last state someone saw; only `make usecase-test` decides |
 | A ui stack runs the real stack's sign-in | `withUiStack` starts platform-service unless the script passes `platform: false`, so the console signs in and lists teams through it as on the shared stack (`resolveStack` in `packages/usecase-runner/src/harness.ts`). A script that leaves `platform` unset gets the dev builder (James) signed in for it: each browser context starts with his session, and each call to the run's services that carries no `Authorization` or `X-Api-Key` is sent as him. `signedInAs: '<dev role>'` names another seeded person, for a page whose rows another team owns. A script that sets `platform: true` signs in on `/login` itself. A page that reads tool modules also needs `tools` |
@@ -464,8 +464,13 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-997 | documents-service | Split a loan packet and move a page | api | draft |
 | uc-998 | documents-service | One notice of a packet is read apart from its neighbours | api, sdk, ui | draft |
 | uc-999 | documents-service | A read the model could not finish goes to a person who must fill the required fields | api, sdk, ui | draft |
-| uc-1000 | platform-service | A risk admin creates a project, makes the Policy library and asks both | api | draft |
+| uc-1000 | platform-service | A risk admin creates a project, makes the Policy library and asks both | api, sdk, cli, ui | current |
+| uc-1001 | platform-service | A risk admin assesses a project and sets its level by hand | api, sdk, cli, ui | current |
 | uc-1002 | documents-service | A filled-in form is read without asking the model | api, sdk, ui | draft |
 | uc-1003 | kb-service | The demo knowledge seed wires the advisor to the bank tools on a fresh stack | cli | passing |
 | uc-1004 | documents-service | Correct a split loan packet through the SDK | sdk | draft |
+| uc-1005 | platform-service | A risk admin downloads a project's evidence file | api, sdk, cli, ui | current |
 | uc-1006 | agents-service | A document read lists every field in its order with a mark for how it was read, and shows lists and groups in place | ui | draft |
+| uc-1007 | platform-service | Record what each kind of API key reaches | api | draft |
+| uc-1008 | kb-service | A source whose document failed to read says Degraded with the count | api | draft |
+| uc-1010 | platform-service | A risk admin keeps a risk register | api, sdk, cli | draft |

@@ -34,7 +34,8 @@ held.
 | 2 | (same turn) | The search returns `get_account`, which then runs (`success`) and returns BUS-7781's balance; the reply answers |
 | 3 | Chat "uc610 notes for CUS-1002" | `search_tools`, then `list_customer_notes` (`success`) |
 | 4 | Chat "uc610 hold on BUS-7781" | `search_tools` finds `place_hold`; the turn pauses on an approval card |
-| 5 | Maya approves (with a step-up when asked) | The resumed turn runs `place_hold` once (`success`) and says the hold is in place |
+| 5 | James approves (with a step-up when asked) | The resumed turn runs `place_hold` once (`success`) and says the hold is in place |
+| 5a | Maya chats a second hold and approves it herself, with her own step-up | 403 `own_request`: only an Admin approves their own request |
 | 6 | Chat "uc610 dispute on TX-1" | `search_tools` returns no `open_dispute`, and nothing calls it |
 | 7 | Chat "uc610 force dispute on TX-1" (a forced rule calls `open_dispute` by name) | The call is refused (not `success`), nothing reaches the gateway, and the reply finishes with no error event |
 

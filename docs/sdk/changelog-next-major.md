@@ -58,6 +58,7 @@ follow each route.
 - `GET /v1/access/holders`, `GET /v1/policies`, `GET /v1/policies/{key}`, `GET /v1/people/{personId}/role-grants`, `GET /v1/people/{personId}/permissions`, `GET /v1/people-names`, `GET /v1/team-names`: who may read. Nothing for any role but Chat user, whose screens read none of these. Follow: none. Old form works: no, for a chat user only: 403 `admin_required`.
 - `GET /v1/teams`: reply, paging and order. Read `data.data` and follow `pagination.hasNext`, or ask by `ids` or `search`. Follow: console `apps/console/src/hooks/use-team.ts` (the current and own team by `ids`, the switcher, palette and team fields search through `teamOptions` in `hooks/options-queries.ts`, labels through `useTeamsNamed`); a person whose remembered team is gone lands on their own team, else the first by name instead of the first they joined; both SDK `teams` nouns follow pages; uc-164, `docs/usecases/lib/capture_demo.mjs` and `scripts/demo-salesforce/walk.mjs` search by name. Old form works: no.
 - `PUT /v1/policies/riskBusinessLines`: 400 past 50. A caller that set more than 50 lines sends 50 or fewer. Old form works: partly.
+- Every `/v1/risk/*` route a person calls: permission. A custom role that should reach AI Risk without managing access gains `risk.manage` on the roles page. Old form works: yes, for every role that held `access.manage` at the migration.
 
 ### kb-service
 
@@ -97,6 +98,7 @@ follow each route.
 - `GET /v1/tools/{name}`: who may read it. Nothing for agents-service (its tools client already claims `tools:view`, `services/agents-service/src/ops_agents/api/app.py` `PUBLIC_SCOPES`); a test or script token must claim the scope. No console screen, hand-written SDK method or CLI verb calls it. Old form works: no.
 - `PATCH /v1/tool-modules/{module_id}/operations/{op_id}/mocks/{mock_id}`: reply `data` and body. Send only declared fields. Old form works: partly.
 - `POST /v1/tool-modules` with `function`, `POST /v1/tool-modules/{module_id}/functions`, `PATCH /v1/tool-modules/{module_id}/operations/{operation_id}` with `code` (tools-service): a function's imports are checked. Import the standard library only; retry a 503. Follow (done): `ops.tools.publish(fn)` and `opsai tools publish file.py:fn`. Old form works: yes, unless the source imports a module the sandbox lacks.
+- `GET /v1/documents/extractions`, `GET /v1/documents/extractions/{extraction_id}`, `POST /v1/documents/extractions`, `PATCH /v1/documents/extractions/{extraction_id}/fields/{key}`, `POST /v1/documents/extractions/{extraction_id}/confirm`, `POST /v1/documents/extractions/{extraction_id}/rows`, `POST /v1/documents/extractions/{extraction_id}/rows/remove`, `GET /v1/documents/readings/{file_id}`: behaviour: a person in a team that masks personal data; reply field `markdownWithheld` (reading); refused value. Send the value itself, never the masked one shown; read `markdownWithheld` where Markdown is shown. Follow: the generated SDK layers gain the optional field. Old form works: yes for a service or an api key; no for a person in a masking team.
 
 ### agents-service
 

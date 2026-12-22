@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
 # Prints what ci.yml runs for the changes since <base sha>, as key=value lines; the suites come from verify-changed.sh's
 # plan so CI and a local run pick the same ones. Keys: full, services, packages (JSON lists), console, docs, scripts, code, usecases, mssql,
-# service_jobs (the service matrix: one job per service, or per test shard and its checks for the long suites), release.
+# service_jobs (the service matrix: one job per service, or per test shard and its checks for the long suites), release,
+# cache_keys and reused (the result cache, scripts/ci_cache.py: the key each service job stores its result under, and the jobs
+# dropped because a green result exists, each with the URL of the run that stored it).
 # A push to rc/* or hotfix/* (GITHUB_REF) is always a full plan with release=true: the impact plan once skipped
 # jobs on such a push and let a failure reach develop untested. ci.yml then also runs `checks` and release-proof.
 # A push to develop is always a full plan (release=false), whatever its paths and whether or not the merge queue's run
 # tested the commit: the queue and a pull request plan by path, so a change that only another suite catches (a service
 # change that breaks a script test) is first checked here, before staging deploys it. Only a pull request or queue group
 # that changes nothing against its base (CI_TRIVIAL) plans nothing.
-# heavy=false on a pull request (unless CI_FULL=true): the slow jobs (repo, store-mssql, release-proof) then wait for the merge queue and develop pushes, which run them before anything reaches develop.
+# heavy=false on a pull request (unless CI_FULL=true): the slow jobs (repo, release-proof) then wait for the merge queue and develop pushes, which run them before anything reaches develop.
+# usecases=false and mssql=false on a pull request and a queue group (unless CI_FULL=true): the use-case shards and the SQL Server copies (store-mssql) run on a push to develop, in the nightly (use cases) and by hand.
 # The repo job's checks part is `make checks`, so a full plan with heavy=false runs it as ci.yml's `checks` job instead: that job's `if` reads full and heavy, and exactly one of the two runs the list on any plan, except a push to rc/* or hotfix/* (release=true), where the `checks` job's release term and the repo job's checks part both run it.
 # repo_jobs is the repo job's matrix: one entry per suite of the full plan outside the services, plus the check list,
 # the script tests and the SDK/changelog checks, so they run side by side.
@@ -24,6 +27,8 @@ case "${GITHUB_EVENT_NAME:-}" in pull_request | merge_group) [ "${CI_TRIVIAL:-}"
 if [ "$trivial" = true ] && [ "${CI_FULL:-}" != true ]; then
   for k in full heavy release console docs scripts code checklist mssql store usecases; do echo "$k=false"; done
   for k in repo_jobs services packages service_jobs mssql_jobs; do echo "$k=[]"; done
+  echo "cache_keys={}"
+  echo "reused={}"
   echo "repo_pool="
   exit 0
 fi
@@ -107,7 +112,8 @@ if [ "$full" = true ]; then echo "console=true"; echo "docs=true"; else
   # use case imports, so the console job type-checks it; the masker's token list is read from its source by the console's
   # masked-values test, which fails there when a token has no word.
   echo "console=$(flag '^(apps/|sdk/|packages/usecase-runner/|packages/ops_pii/)')"
-  echo "docs=$(flag '(\.md$|^docs/)')"
+  # The docs job also runs the docs app's checks (check:links), which read the nav and the changelog fragments.
+  echo "docs=$(flag '(\.md$|^docs/|^apps/docs/|^changelog/)')"
 fi
 # The script tests read ci.yml (test_ci_plan.py), so a workflow change runs them too; they also hold the parity and
 # guard tests of docs/usecases/lib (test_usecase_deployed_guard.py), and they copy files out of deploy/fly and
@@ -123,22 +129,17 @@ if [ "$full" = true ] || grep -vqE '(\.md$|^docs/)' <<<"$changed" \
 # entries read Markdown and docs/ (known-traps reads CLAUDE.md, md-images reads every page), so a documents-only pull
 # request that skipped them met their first failure in the merge queue.
 if grep -qE '.' <<<"$changed" || [ "$full" = true ]; then echo "checklist=true"; else echo "checklist=false"; fi
-# usecases=false for a merge queue group whose diff from develop (the merge-base ci.yml passes) holds only docs (markdown,
-# docs/, use-case scripts included) or tests: each pull request's own run already ran the use cases its diff picks, so
-# the queue skips the four browser runners. Any other file in the group runs them; ci-ok still gates the group. A tests
-# folder counts outside apps/*/src only (the console has a page route named tests), and the use-case harness
-# (docs/usecases/lib) is code the shards run.
-tests_or_docs='(\.md$|^docs/|^(tests|apps/[^/]+/tests|(services|packages|sdk|scripts)/(.*/)?tests)/|(^|/)test_[^/]*\.py$|\.(test|spec)\.[cm]?[jt]sx?$)'
-if [ "${GITHUB_EVENT_NAME:-}" = merge_group ] && [ "$full" != true ] && ! grep -vqE "$tests_or_docs" <<<"$changed" \
-  && ! grep -qE '^docs/usecases/lib/' <<<"$changed"; then
-  echo "usecases=false"
-else
-  echo "usecases=true"
-fi
+# The four use-case shards and the SQL Server copies are the heaviest jobs, so a pull request and a queue group plan
+# neither, whatever changed (CI_FULL=true, a pull request titled [ci full] or labelled ci:full, asks for both by hand).
+# A push to develop (a full plan) and the nightly's own use-case run still run them, so a red there first shows on the
+# develop push, which holds the staging deploy. golden-ddl (the store key below) and the service tests stay on the queue.
+light=false
+case "${GITHUB_EVENT_NAME:-}" in pull_request | merge_group) [ "${CI_FULL:-}" = true ] || light=true ;; esac
+if [ "$light" = true ]; then echo "usecases=false"; else echo "usecases=true"; fi
 # The SQL Server job runs the store, kit and identity suites and, per service, route tests that reach the database too
-# (platform-service's policies and reply pins among them), so any service, package or database script change runs it;
-# documents, the console, the SDK and scripts alone do not.
-if [ "$full" = true ]; then mssql=true; else mssql=$(flag '^(services/|packages/|deploy/database/)'); fi
+# (platform-service's policies and reply pins among them), so where it runs, any service, package or database script
+# change runs it; documents, the console, the SDK and scripts alone do not.
+if [ "$light" = true ]; then mssql=false; elif [ "$full" = true ]; then mssql=true; else mssql=$(flag '^(services/|packages/|deploy/database/)'); fi
 echo "mssql=$mssql"
 # Its matrix: one entry per unit of scripts/mssql-store-tests.json (the shared packages, each service), all of them
 # whenever the job runs; they run side by side, each with its own SQL Server.
@@ -148,4 +149,11 @@ if [ "$mssql" = true ]; then echo "mssql_jobs=$(python3 scripts/mssql_store_test
 # a chain hosts besides its own service (HOSTED in deploy/database/models.py: the engine's store tables and the
 # checkpointer's tables, which agents-service's chain migrates). Add a path here when HOSTED gains a package.
 echo "store=$(flag '^services/[^/]+/(.+/)?store/|(^|/)migrations/|^packages/ops_store/|^deploy/database/|^deploy/images/chains$|^packages/ops_engine/src/ops_engine/store/|^packages/ops_checkpointer/src/ops_checkpointer/tables\.py$')"
-if [ "${#jobs_json[@]}" -eq 0 ]; then echo "service_jobs=[]"; else echo "service_jobs=[$(IFS=,; echo "${jobs_json[*]}")]"; fi
+# The result cache (scripts/ci_cache.py) prints service_jobs, cache_keys (the key each job stores its result under when it
+# passes in the queue or on develop) and reused. A pull request, a queue group and a push to develop drop a service job whose
+# key (the whole tree but the paths no job reads, and the job's declared settings) has a green result (CI_CACHE_LOOKUP=gh
+# in ci.yml, CI_CACHE_DIR in the tests): a pull request on develop's,
+# the others on develop's and the queue's. A release branch and CI_FULL=true read nothing and run every job planned. A job
+# reading a setting it does not declare in config/ci-cache-settings.json runs with no key.
+if [ "${#jobs_json[@]}" -eq 0 ]; then service_json='[]'; else service_json="[$(IFS=,; echo "${jobs_json[*]}")]"; fi
+python3 scripts/ci_cache.py jobs "$service_json"

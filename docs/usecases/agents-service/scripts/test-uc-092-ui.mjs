@@ -3,7 +3,7 @@
 // tools-service as the gateway so the tool form lists real operations, publish requests left pending for a second
 // person, and workflow workers this script starts and stops. No model is called.
 import { AGENTS_PORT, PLATFORM_PORT, check, chromium, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
-import { publishReviewOn, twoPersonRuleOn, versionFromEditor } from '../../lib/workflow_ui.mjs';
+import { publishReviewOn, versionFromEditor } from '../../lib/workflow_ui.mjs';
 
 const agents = `http://127.0.0.1:${AGENTS_PORT}`;
 const PASSWORD = 'northfield-demo';
@@ -18,7 +18,6 @@ await withUiStack(
     // A new workspace publishes at once and a requester may decide their own request: Priya turns review on for the
     // team's workflows, with the two-person rule, before anyone signs in.
     await publishReviewOn({ workflows: 'always' });
-    await twoPersonRuleOn();
     const as = (token) => ({ Authorization: `Bearer ${token}`, 'X-Team-Id': 'team_ops', 'Content-Type': 'application/json' });
     const H = as(await tokenFor(JAMES));
     const M = as(await tokenFor(MAYA));

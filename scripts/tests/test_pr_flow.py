@@ -31,6 +31,8 @@ import pr_status
 APP = "".join(f"line{n} = {n}\n" for n in range(1, 9))
 # The path list the gate reads from develop's tip; the tests plant their own so they do not depend on the real one.
 LEVELS = "# a path that matches a strong line needs a strong review\nstrong ^secure/\n"
+# The list of public pages the docs review reads from develop's tip; no test here changes a page.
+PAGES = "page ^docs/guide/\n"
 
 
 def installed_git() -> tuple[int, ...]:
@@ -79,7 +81,16 @@ def reviewed_pr(tmp_path: Path, *, merge_tree: bool = True) -> Pr:
     repo = tmp_path / "repo"
     repo.mkdir()
     git(repo, "init", "-q", "-b", "develop")
-    save(repo, "develop", {"app.py": APP, "other.py": "x = 1\n", "config/review-levels.txt": LEVELS})
+    save(
+        repo,
+        "develop",
+        {
+            "app.py": APP,
+            "other.py": "x = 1\n",
+            "config/review-levels.txt": LEVELS,
+            "config/docs-public-paths.txt": PAGES,
+        },
+    )
     git(repo, "switch", "-q", "-c", "pr")
     return Pr(repo, save(repo, "pr", {"app.py": APP.replace("line6 = 6", "line6 = 66")}))
 
@@ -360,8 +371,8 @@ def test_a_file_list_cut_short_by_github_needs_a_strong_review(tmp_path: Path, m
     pr = reviewed_pr(tmp_path)
     monkeypatch.setattr(pr_flow, "FILE_LIST_CAP", 1)
     reasons = judge(monkeypatch, pr, pr.reviewed, develop_tip(pr))
-    assert len(reasons) == 1
-    assert "need a strong review" in reasons[0], reasons
+    strong = [r for r in reasons if "need a strong review" in r]
+    assert len(strong) == 1, reasons
 
 
 def test_a_list_of_strong_paths_that_cannot_be_read_refuses(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -514,7 +525,8 @@ STANDARD_ON_PURPOSE = re.compile(
             r"(^|/)(tests?|__tests__|mock|experiments)/",
             r"\.(test|spec)\.[jt]sx?$",
             r"\.(png|jpe?g|svg|pdf|md)$",
-            r"^scripts/(sample-team/|sf_signin\.py$)",
+            # The demo video scripts sign a sample person into a fake Salesforce for a recording, as sf_signin does.
+            r"^scripts/(sample-team/|videos/|sf_signin\.py$)",
             r"^services/[^/]+/scripts/",
             r"^apps/console/src/components/shared/(delete-dialog|delete-files-dialog|setting/key-value-editor)\.tsx$",
             r"^scripts/roles_matrix\.py$",
@@ -676,6 +688,18 @@ def test_make_queue_gives_a_stale_reviewed_label_again_once_a_pass_names_the_hea
     assert writes[:3] == ["remove reviewed", "give reviewed", "enqueue"]
 
 
+def test_make_queue_gives_a_stale_reviewed_label_again_once_a_delta_verdict_names_the_head(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A delta verdict is a verdict at the head: the reviewer read the added commit; the earlier pass covers the rest"""
+    pr = reviewed_pr(tmp_path)
+    head = save(pr.repo, "more", {"app.py": (pr.repo / "app.py").read_text().replace("line7 = 7", "line7 = 77")})
+    log = plant(monkeypatch, pr, head, comments=[say(pr.reviewed), delta_of(head, pr.reviewed)])
+    writes = queue_writes(monkeypatch, pr, head, log)
+    pr_status.cmd_queue(["12", head[:9]])
+    assert writes[:3] == ["remove reviewed", "give reviewed", "enqueue"]
+
+
 def test_make_queue_refuses_a_stale_label_when_the_pass_reaches_the_head_only_through_a_develop_merge(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -695,9 +719,37 @@ def test_make_queue_refuses_a_stale_label_when_the_pass_reaches_the_head_only_th
     ]
     plant(monkeypatch, pr, head, comments=[say(reviewed_change)], log=log)
     writes = queue_writes(monkeypatch, pr, head, log)
-    with pytest.raises(SystemExit, match="label is older than the head"):
+    with pytest.raises(SystemExit, match="not after the head was pushed at"):
         pr_status.cmd_queue(["12", head[:9]])
     assert writes == []
+
+
+def test_make_queue_refuses_a_label_older_than_the_head_push_with_the_queue_reason_and_the_fix(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Label at 10:00, head pushed at 11:00 with a changed diff, and the only pass names the commit reviewed at 09:00:
+    the queue's ready job would say so, so `make queue` says it in the queue's words and names the fix."""
+    pr = reviewed_pr(tmp_path)
+    head = save(pr.repo, "more", {"app.py": (pr.repo / "app.py").read_text().replace("line7 = 7", "line7 = 77")})
+    log = plant(monkeypatch, pr, head, comments=[say(pr.reviewed)])
+    writes = queue_writes(monkeypatch, pr, head, log)
+    with pytest.raises(SystemExit) as refused:
+        pr_status.cmd_queue(["12", head[:9]])
+    said = str(refused.value)
+    assert "`reviewed` was given at 2026-12-10T10:00:00Z, not after the head was pushed at 2026-12-10T11:00:00Z" in said
+    assert "a person re-adds `reviewed` after the last push" in said
+    assert writes == []
+
+
+def test_make_queue_enqueues_a_label_given_after_the_head_push_and_leaves_it_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pr = reviewed_pr(tmp_path)
+    log = plant(monkeypatch, pr, pr.reviewed)
+    writes = queue_writes(monkeypatch, pr, pr.reviewed, log)
+    pr_status.cmd_queue(["12", pr.reviewed[:9]])
+    assert "remove reviewed" not in writes
+    assert "enqueue" in writes
 
 
 def test_make_queue_leaves_a_label_the_queue_keeps_across_a_develop_merge(
@@ -815,7 +867,16 @@ def reviewed_src_pr(tmp_path: Path, reviewed_text: str) -> Pr:
     repo = tmp_path / "repo"
     repo.mkdir()
     git(repo, "init", "-q", "-b", "develop")
-    save(repo, "develop", {"app.py": SRC, "other.py": "x = 1\n", "config/review-levels.txt": LEVELS})
+    save(
+        repo,
+        "develop",
+        {
+            "app.py": SRC,
+            "other.py": "x = 1\n",
+            "config/review-levels.txt": LEVELS,
+            "config/docs-public-paths.txt": PAGES,
+        },
+    )
     git(repo, "switch", "-q", "-c", "pr")
     return Pr(repo, save(repo, "pr", {"app.py": reviewed_text}))
 
@@ -868,7 +929,11 @@ def test_a_develop_change_that_lands_in_another_function_drops_the_review(
     repo.mkdir()
     git(repo, "init", "-q", "-b", "develop")
     develop_text = FN.format(n="admin") + FILL + FN.format(n="public")
-    save(repo, "develop", {"app.py": develop_text, "config/review-levels.txt": LEVELS})
+    save(
+        repo,
+        "develop",
+        {"app.py": develop_text, "config/review-levels.txt": LEVELS, "config/docs-public-paths.txt": PAGES},
+    )
     git(repo, "switch", "-q", "-c", "pr")
     reviewed_text = FN.format(n="public") + FN.format(n="admin") + FILL
     pr = Pr(repo, save(repo, "pr", {"app.py": reviewed_text}))
@@ -902,9 +967,10 @@ def test_git_older_than_2_38_refuses_the_carry_over_and_never_compares_another_w
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Without `git merge-tree --write-tree` the label is dropped and a new review is asked for; a clean merge of
-    develop, which carries on newer git, does not carry here."""
+    develop, which carries on newer git, does not carry here. Develop changes a file of the pull request's diff; a file
+    it leaves alone is compared byte for byte and needs no merge (test_git_older_than_2_38_keeps_a_verdict_while...)."""
     pr = reviewed_pr(tmp_path, merge_tree=False)
-    base = advance_develop(pr, {"other.py": "x = 2\n"})
+    base = advance_develop(pr, {"app.py": APP.replace("line1 = 1", "# header\nline1 = 1"), "other.py": "x = 2\n"})
     git(pr.repo, "merge", "-q", "--no-edit", "develop")
     head = git(pr.repo, "rev-parse", "HEAD")
     old_git(tmp_path, monkeypatch, "2.37.9")
@@ -918,27 +984,95 @@ def test_git_older_than_2_38_refuses_the_carry_over_and_never_compares_another_w
 # push could never re-enter; the drop comment did not say which pull request ahead may have carried the red.
 QUEUE_HEAD = "b" * 40
 BATCH = "c" * 40
+# What a red from the runner looks like (an annotation, never a step's log) and what a red from the code looks like.
+INFRA_LINE = "The runner has received a shutdown signal. This can happen when the runner service is stopped."
+CODE_LINE = "FAILED tests/test_known_traps.py::test_every_folder_has_traps - AssertionError: no Known traps"
+# A test of the code under test that sees a 5xx: the service answering 5xx is the red the code carries.
+CODE_5XX_LINE = "FAILED usecases/agents/test_x.py::test_create - AssertionError: expected 201, got status 500"
+# When the runs below started, and when a closed pause issue was closed relative to them.
+EARLIER_STARTED = "2026-12-21T09:00:00Z"
+JUDGED_STARTED = "2026-12-21T10:00:00Z"
 
 
 class QueueGitHub:
     """gh as cmd_queue_failure calls it: the pull request's state, head and comments, the batch commit, the merges ahead
-    of it, and the run's failed jobs. Writes (comment, merge, label, rerun) are recorded, never sent."""
+    of it, the run's failed jobs with their log line or annotation, the queue runs before it and the open pause issues.
+    Writes (comment, merge, label, issue, rerun) are recorded, never sent.
 
-    def __init__(self, comments: list[str], ahead: tuple[int, ...] = ()) -> None:
+    `line` is the failed job's first log line (`log=False`: gh returns no log, as it did for 2 of 2 failed queue runs
+    tried); `annotations` are the failure annotations of its check run. `earlier` maps the id of each queue run before
+    run 77 to the names of the jobs that failed in it (an empty list is a green run). `paused` is the number of an
+    open pause issue. `closed_at` is when the newest closed pause issue was closed. `fails` are the leading arguments of
+    the calls that fail, as gh does with a message and an exit (`("issue", "create")`, `("run", "view", "70")`)."""
+
+    def __init__(
+        self,
+        comments: list[str],
+        ahead: tuple[int, ...] = (),
+        *,
+        line: str = INFRA_LINE,
+        log: bool = True,
+        annotations: tuple[str, ...] = (),
+        earlier: dict[str, list[str]] | None = None,
+        earlier_pr: dict[str, int] | None = None,
+        paused: int | None = None,
+        closed_at: str | None = None,
+        fails: tuple[tuple[str, ...], ...] = (),
+    ) -> None:
         self.comments = comments
         self.ahead = ahead
+        self.line = line
+        self.log = log
+        self.annotations = annotations
+        self.earlier = earlier or {}
+        self.earlier_pr = earlier_pr or {}
+        self.paused = paused
+        self.closed_at = closed_at
+        self.fails = fails
         self.writes: list[tuple[str, ...]] = []
 
+    def queue_branch(self, run_id: str) -> str:
+        """The queue branch of a run: run 77 is pull request 12's, an earlier run is `earlier_pr`'s (default 700)."""
+        number = 12 if run_id == "77" else self.earlier_pr.get(run_id, 700)
+        return f"gh-readonly-queue/develop/pr-{number}-{'a' * 40}"
+
     def __call__(self, *args: str, **_kw: object) -> str:
+        if any(args[: len(head)] == head for head in self.fails):
+            raise SystemExit(f"gh {' '.join(args[:4])}: HTTP 502: Bad Gateway")
         if args[:2] == ("pr", "view"):
             body = [{"body": text} for text in self.comments]
             return json.dumps({"state": "OPEN", "isDraft": False, "headRefOid": QUEUE_HEAD, "comments": body})
         if args[:2] == ("run", "view") and "headSha" in args:
             return json.dumps({"headSha": BATCH})
         if args[:2] == ("run", "view") and "jobs" in args:
-            return json.dumps({"jobs": [{"name": "checks", "conclusion": "failure"}]})
+            red = ["checks"] if args[2] == "77" else self.earlier[args[2]]
+            jobs = [{"name": n, "databaseId": 500 + i, "conclusion": "failure"} for i, n in enumerate(red)]
+            return json.dumps({"jobs": jobs})
         if args[:2] == ("run", "view"):
-            return "checks\tmake checks\tError: known-traps failed\n"
+            return f"checks\tmake checks\t{self.line}\n" if self.log else ""
+        if args[:2] == ("run", "list"):
+            # Newest first, the run being judged included, as gh lists them.
+            runs = {"77": ["checks"], **self.earlier}
+            return json.dumps(
+                [
+                    {
+                        "databaseId": int(i),
+                        "conclusion": "failure" if red else "success",
+                        "headBranch": self.queue_branch(i),
+                        "startedAt": JUDGED_STARTED if i == "77" else EARLIER_STARTED,
+                    }
+                    for i, red in sorted(runs.items(), key=lambda kv: -int(kv[0]))
+                ]
+            )
+        if args[:2] == ("issue", "list") and "closed" in args:
+            return json.dumps([{"closedAt": self.closed_at}] if self.closed_at else [])
+        if args[:2] == ("issue", "list"):
+            return json.dumps([{"number": self.paused}] if self.paused else [])
+        if args[:2] == ("issue", "create"):
+            self.writes.append(args)
+            return "https://github.com/o/r/issues/91\n"
+        if args[0] == "api" and "/annotations" in " ".join(args):
+            return json.dumps([{"annotation_level": "failure", "message": m} for m in self.annotations])
         if args[0] == "api" and "/compare/" in " ".join(args):
             return "".join(f"Merge pull request #{n} from x/y\n" for n in (*self.ahead, 12))
         self.writes.append(args)
@@ -957,10 +1091,22 @@ QUEUE_RUN_BRANCH = f"gh-readonly-queue/develop/pr-12-{QUEUE_HEAD}"
 RETRY_WORKFLOW = REPO / ".github/workflows/queue-retry.yml"
 
 
-def queue_failure(monkeypatch: pytest.MonkeyPatch, github: QueueGitHub, token: str | None = QUEUE_SECRET) -> None:
+def review_holds(monkeypatch: pytest.MonkeyPatch, reasons: list[str] | None = None) -> None:
+    """Stand in for the review gate a put-back asks (pr_flow.review_reasons_of, whose own rules the verdict tests above
+    judge): it gives `reasons`, none when the review holds."""
+    monkeypatch.setattr(pr_flow, "review_reasons_of", lambda _number, _develop: reasons or [], raising=False)
+
+
+def queue_failure(
+    monkeypatch: pytest.MonkeyPatch,
+    github: QueueGitHub,
+    token: str | None = QUEUE_SECRET,
+    reasons: list[str] | None = None,
+) -> None:
     """cmd_queue_failure on the queue run of pull request 12 with `gh` faked whole; `token` is the QUEUE_TOKEN secret
     (None: the repository has none). Which token each call carries is judged by `run_queue_failure` instead."""
     monkeypatch.delenv("QUEUE_TOKEN", raising=False)
+    review_holds(monkeypatch, reasons)
     if token is not None:
         monkeypatch.setenv("QUEUE_TOKEN", token)
     monkeypatch.setattr(pr_flow, "gh", github)
@@ -991,10 +1137,164 @@ def test_a_second_red_on_the_same_head_drops_it_and_names_the_pull_request_ahead
     assert any(w[0] == "api" and "labels[]=queue-failed" in w for w in github.writes), github.writes
 
 
+def test_a_first_red_is_not_put_back_while_its_review_does_not_hold(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The put-back enqueues with auto-merge, which asks no review question: thirteen heads whose label or verdict no
+    longer held went back into the queue and failed `ready` alone. The review gate `make queue` applies runs first, and
+    a head that fails it goes to a person with the reason."""
+    github = QueueGitHub(comments=[])
+    queue_failure(monkeypatch, github, reasons=["#12: no review verdict covers the head"])
+    assert ("pr", "merge", "12", "--auto", "--merge") not in github.writes, github.writes
+    said = [w[-1] for w in github.writes if w[:2] == ("pr", "comment")]
+    assert len(said) == 1 and "no review verdict covers the head" in said[0], said
+    assert "queue-put-back" not in said[0], said
+    assert any(w[0] == "api" and "labels[]=queue-failed" in w for w in github.writes), github.writes
+
+
+def test_the_retry_job_fetches_develop_for_the_review_gate_it_asks() -> None:
+    """The job checks out the default branch, which holds no develop: the gate reads the strong-path list and compares
+    diffs against develop's tip, so the job fetches it and names it to the one step that runs the script."""
+    _workflow, job = retry_workflow()
+    fetches = [s for s in job["steps"] if "git fetch" in s.get("run", "") and "develop" in s.get("run", "")]
+    assert fetches, "no step fetches develop"
+    runner = next(s for s in job["steps"] if "pr_flow.py queue-failure" in s.get("run", ""))
+    assert runner["env"].get("QUEUE_BASE") == "origin/develop"
+
+
 def test_a_red_after_a_new_push_puts_the_new_head_back_once_more(monkeypatch: pytest.MonkeyPatch) -> None:
     github = QueueGitHub(comments=[pr_flow.put_back_mark("d" * 40)])
     queue_failure(monkeypatch, github)
     assert ("pr", "merge", "12", "--auto", "--merge") in github.writes, github.writes
+
+
+# One retry, and only for the runner: 11 of the 13 queue runs that failed only at `ready` were two pull requests put
+# back 5 and 6 times, and a retry of a red the code carries lands on the same red.
+@pytest.mark.parametrize("code_line", [CODE_LINE, CODE_5XX_LINE], ids=["a failed test", "a test that sees a 5xx"])
+def test_a_red_the_code_carries_is_handed_to_a_person_at_once_and_never_put_back(
+    monkeypatch: pytest.MonkeyPatch, code_line: str
+) -> None:
+    github = QueueGitHub(comments=[], line=code_line)
+    queue_failure(monkeypatch, github)
+    assert ("pr", "merge", "12", "--auto", "--merge") not in github.writes, github.writes
+    said = [w[-1] for w in github.writes if w[:2] == ("pr", "comment")]
+    assert len(said) == 1 and code_line in said[0] and "make requeue PR=12" in said[0], said
+    assert "queue-put-back" not in said[0], "no put-back mark: the head was not put back"
+    assert any(w[0] == "api" and "labels[]=queue-failed" in w for w in github.writes), github.writes
+
+
+@pytest.mark.parametrize(
+    ("line", "runner_fault"),
+    [
+        (INFRA_LINE, True),
+        ("fatal: unable to access 'https://github.com/o/r.git/': Could not resolve host: github.com", True),
+        ("error: RPC failed; HTTP 502 curl 22 The requested URL returned error: 502", True),
+        (CODE_5XX_LINE, False),
+        ("FAILED tests/test_api.py::test_get - RuntimeError: HTTP 502 from platform-service", False),
+        ("E   httpx.HTTPStatusError: status: 503", False),
+        ("FAILED tests/test_hosts.py::test_bad_host - gaierror: Temporary failure in name resolution", False),
+        ("The job has exceeded the maximum execution time of 60m0s", False),
+    ],
+    ids=[
+        "a shutdown signal",
+        "a host the runner cannot resolve",
+        "a download the network answers with 5xx",
+        "a test that sees a 5xx",
+        "a test whose service answers 502",
+        "a pytest detail line with a 503",
+        "a test that resolves a bad host",
+        "a job timeout, which is a hang the code carries",
+    ],
+)
+def test_only_a_runner_or_network_line_outside_a_tests_own_output_is_a_runner_fault(
+    line: str, runner_fault: bool
+) -> None:
+    assert pr_flow.infrastructure_failure([("checks", line)]) is runner_fault
+
+
+def test_a_failed_job_whose_log_gh_cannot_read_is_named_from_its_annotation(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The runner's own failures (a shutdown, a lost connection) are annotations, and `gh run view --log-failed` printed
+    nothing for the two failed queue runs tried, so the comment said 'no log of a failed step'."""
+    github = QueueGitHub(comments=[], log=False, annotations=(INFRA_LINE,))
+    monkeypatch.setattr(pr_flow, "gh", github)
+    monkeypatch.setattr(pr_flow, "repo", lambda: "o/r")
+    assert pr_flow.failures("77") == [("checks", INFRA_LINE)]
+
+
+@pytest.mark.parametrize(
+    ("earlier", "paused"),
+    [({"70": ["checks"]}, True), ({"70": ["console"]}, False), ({"70": []}, False)],
+    ids=["same job red in the group before", "another job red", "the group before was green"],
+)
+def test_the_same_job_red_in_two_queue_groups_in_a_row_pauses_the_queue_and_requeues_nothing(
+    monkeypatch: pytest.MonkeyPatch, earlier: dict[str, list[str]], paused: bool
+) -> None:
+    """Each red here is a runner sign, which alone is put back once; the repeat of one job across groups means the
+    cause is not one pull request's."""
+    github = QueueGitHub(comments=[], earlier=earlier)
+    queue_failure(monkeypatch, github)
+    merged = ("pr", "merge", "12", "--auto", "--merge") in github.writes
+    issues = [w for w in github.writes if w[:2] == ("issue", "create")]
+    assert merged != paused, github.writes
+    assert len(issues) == (1 if paused else 0), github.writes
+    if paused:
+        assert "queue-paused" in issues[0] and "checks" in " ".join(issues[0]), issues
+        said = [w[-1] for w in github.writes if w[:2] == ("pr", "comment")]
+        assert len(said) == 1 and "paused" in said[0] and "make requeue PR=12" in said[0], said
+
+
+def test_a_red_carried_by_the_pull_request_ahead_in_the_batch_is_not_a_second_group(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Run 50834135282 (pull request 756) failed 3 jobs that the run of 745 had failed three minutes before, and 745
+    was ahead of 756 in its batch: one red, seen once per entry, would have paused the queue."""
+    github = QueueGitHub(comments=[], ahead=(640,), earlier={"70": ["checks"]}, earlier_pr={"70": 640})
+    queue_failure(monkeypatch, github)
+    assert ("pr", "merge", "12", "--auto", "--merge") in github.writes, github.writes
+    assert not [w for w in github.writes if w[:2] == ("issue", "create")], github.writes
+
+
+@pytest.mark.parametrize(
+    ("closed_at", "paused"),
+    [("2026-12-21T09:30:00Z", False), ("2026-12-21T08:00:00Z", True)],
+    ids=["closed after the earlier red run", "closed before the earlier red run"],
+)
+def test_a_closed_pause_forgets_the_queue_runs_from_before_it_was_closed(
+    monkeypatch: pytest.MonkeyPatch, closed_at: str, paused: bool
+) -> None:
+    """Someone fixed the cause and closed the issue; the run that caused the pause is still the run before the next red,
+    and the next red of the same job, even one pull request's own, must not open the pause again."""
+    github = QueueGitHub(comments=[], earlier={"70": ["checks"]}, closed_at=closed_at)
+    queue_failure(monkeypatch, github)
+    merged = ("pr", "merge", "12", "--auto", "--merge") in github.writes
+    issues = [w for w in github.writes if w[:2] == ("issue", "create")]
+    assert merged != paused, github.writes
+    assert len(issues) == (1 if paused else 0), github.writes
+
+
+# A gh error in the pause's own reads and writes used to end the run before the hand-off, so the pull request got no
+# comment and no queue-failed label and nobody was told.
+@pytest.mark.parametrize(
+    "fails",
+    [(("issue", "create"),), (("run", "view", "70"),)],
+    ids=["the pause issue cannot be opened", "the run before cannot be read"],
+)
+def test_a_gh_error_in_the_pause_check_still_hands_the_pull_request_to_a_person(
+    monkeypatch: pytest.MonkeyPatch, fails: tuple[tuple[str, ...], ...]
+) -> None:
+    github = QueueGitHub(comments=[], earlier={"70": ["checks"]}, fails=fails)
+    queue_failure(monkeypatch, github)
+    assert ("pr", "merge", "12", "--auto", "--merge") not in github.writes, github.writes
+    said = [w[-1] for w in github.writes if w[:2] == ("pr", "comment")]
+    assert len(said) == 1 and "make requeue PR=12" in said[0] and "queue-put-back" not in said[0], said
+    assert any(w[0] == "api" and "labels[]=queue-failed" in w for w in github.writes), github.writes
+
+
+def test_an_open_pause_holds_every_put_back_and_opens_no_second_issue(monkeypatch: pytest.MonkeyPatch) -> None:
+    github = QueueGitHub(comments=[], paused=90)
+    queue_failure(monkeypatch, github)
+    assert ("pr", "merge", "12", "--auto", "--merge") not in github.writes, github.writes
+    assert not [w for w in github.writes if w[:2] == ("issue", "create")], github.writes
+    said = [w[-1] for w in github.writes if w[:2] == ("pr", "comment")]
+    assert len(said) == 1 and "#90" in said[0], said
 
 
 @dataclass
@@ -1055,6 +1355,7 @@ def run_queue_failure(
     monkeypatch.delenv("QUEUE_TOKEN", raising=False)
     monkeypatch.delenv("QUEUE_APP_SET", raising=False)
     monkeypatch.setenv("GITHUB_REPOSITORY", "o/r")
+    review_holds(monkeypatch)
     if token is not None:
         monkeypatch.setenv("QUEUE_TOKEN", token)
     if app_set is not None:
@@ -1182,3 +1483,335 @@ def test_the_job_that_holds_the_queue_token_never_runs_code_from_a_pull_request(
             assert not {"ref", "repository"} & set(step.get("with", {})), step
         assert "workflow_run.head_" not in str(step.get("with", {})) + step.get("run", ""), step
         assert "${{" not in step.get("run", ""), "an expression in a run line is shell text a pull request can write"
+
+
+# A verdict is bound to the diff it judged, and a person's formal GitHub review is a verdict too. Two failures: the
+# queue read only the comment line, so an approving review counted for nothing; and a clean develop merge was refused
+# as stale when the pull request's own diff had not moved but the carry-over could not be proved (an old git, a bot
+# commit).
+def formal(sha: str, state: str = "approved", actor: str = "rev", minute: int = 5, body: str = "") -> dict[str, str]:
+    """A `reviewed` event of the timeline: a person's formal GitHub review of the commit `sha`, at 10:<minute>."""
+    return {
+        "event": "reviewed",
+        "actor": actor,
+        "at": f"2026-12-10T10:{minute:02d}:00Z",
+        "body": body,
+        "state": state,
+        "commit": sha,
+    }
+
+
+def test_an_approving_github_review_of_the_head_counts_as_a_pass(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pr = reviewed_pr(tmp_path)
+    assert judge(monkeypatch, pr, pr.reviewed, develop_tip(pr), comments=[formal(pr.reviewed)]) == []
+
+
+def test_a_github_request_for_changes_after_a_pass_refuses(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    pr = reviewed_pr(tmp_path)
+    comments = [say(pr.reviewed, minute=5), formal(pr.reviewed, state="changes_requested", minute=20)]
+    reasons = judge(monkeypatch, pr, pr.reviewed, develop_tip(pr), comments=comments)
+    assert len(reasons) == 1
+    assert "says changes" in reasons[0], reasons
+
+
+@pytest.mark.skipif(shutil.which("jq") is None, reason="the filter is run by jq")
+def test_the_timeline_filter_keeps_a_formal_review_with_its_state_and_commit() -> None:
+    page = [
+        {
+            "event": "reviewed",
+            "user": {"login": "rev"},
+            "submitted_at": "t3",
+            "state": "approved",
+            "commit_id": "abc",
+            "body": "",
+        }
+    ]
+    done = subprocess.run(
+        ["jq", "-c", pr_flow.TIMELINE_JQ], input=json.dumps(page), capture_output=True, text=True, check=True
+    )
+    kept = json.loads(done.stdout)
+    assert [(e["event"], e["actor"], e["at"], e["state"], e["commit"]) for e in kept] == [
+        ("reviewed", "rev", "t3", "approved", "abc")
+    ]
+
+
+def test_git_older_than_2_38_keeps_a_verdict_while_the_pull_requests_own_diff_is_unchanged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pr = reviewed_pr(tmp_path, merge_tree=False)
+    base = advance_develop(pr, {"other.py": "x = 2\n"})
+    git(pr.repo, "merge", "-q", "--no-edit", "develop")
+    head = git(pr.repo, "rev-parse", "HEAD")
+    old_git(tmp_path, monkeypatch, "2.37.9")
+    assert judge(monkeypatch, pr, head, base, comments=[say(pr.reviewed)]) == []
+
+
+def test_a_bot_commit_that_only_regenerates_generated_files_keeps_the_verdict(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pr = reviewed_pr(tmp_path)
+    head = save(pr.repo, "regenerate", {"services/x/openapi.json": "{}\n", "sdk/typescript/src/generated/a.ts": "a\n"})
+    assert judge(monkeypatch, pr, head, develop_tip(pr), comments=[say(pr.reviewed)]) == []
+
+
+def test_a_delta_verdict_on_the_added_commit_covers_a_head_with_a_further_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pr = reviewed_pr(tmp_path)
+    head = save(pr.repo, "more", {"app.py": (pr.repo / "app.py").read_text().replace("line7 = 7", "line7 = 77")})
+    delta = {
+        **say(head, minute=20),
+        "body": f"Code review at {head[:9]}, level standard, since {pr.reviewed[:9]}: pass",
+    }
+    assert (
+        judge(monkeypatch, pr, head, develop_tip(pr), comments=[say(pr.reviewed), delta], log=relabelled(pr, head))
+        == []
+    )
+
+
+def relabelled(pr: Pr, head: str) -> list[dict[str, str]]:
+    """Pushes for a head that was pushed before the `reviewed` label: `make queue` gives the label again once a verdict
+    names the head, so the label is newer than the head's push."""
+    return [
+        {"after": head, "timestamp": "2026-12-10T09:30:00Z"},
+        {"after": pr.reviewed, "timestamp": "2026-12-10T09:00:00Z"},
+    ]
+
+
+def delta_of(head: str, since: str, level: str = "standard", minute: int = 20) -> dict[str, str]:
+    body = f"Code review at {head[:9]}, level {level}, since {since[:9]}: pass"
+    return {**say(head, minute=minute), "body": body}
+
+
+def test_a_delta_verdict_never_covers_a_change_under_a_strong_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The earlier pass is strong, and the added commit touches `secure/`: only a full review of the head clears it."""
+    pr = reviewed_pr(tmp_path)
+    head = save(pr.repo, "keys", {"secure/keys.py": "k = 1\n"})
+    comments = [say(pr.reviewed, level="strong"), delta_of(head, pr.reviewed, level="strong")]
+    reasons = judge(
+        monkeypatch,
+        pr,
+        head,
+        develop_tip(pr),
+        comments=comments,
+        files=("app.py", "secure/keys.py"),
+        log=relabelled(pr, head),
+    )
+    assert len(reasons) == 1
+    assert "a strong path" in reasons[0], reasons
+
+
+def test_a_delta_verdict_with_no_earlier_pass_to_build_on_refuses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pr = reviewed_pr(tmp_path)
+    head = save(pr.repo, "more", {"app.py": (pr.repo / "app.py").read_text().replace("line7 = 7", "line7 = 77")})
+    reasons = judge(
+        monkeypatch, pr, head, develop_tip(pr), comments=[delta_of(head, pr.reviewed)], log=relabelled(pr, head)
+    )
+    assert len(reasons) == 1
+    assert "no earlier pass" in reasons[0], reasons
+
+
+def test_a_delta_verdict_stands_at_the_level_of_the_full_review_it_builds_on(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A standard pass, then a strong-looking delta: the pull request needs strong, so the standard base refuses."""
+    pr = reviewed_pr(tmp_path)
+    head = save(pr.repo, "more", {"app.py": (pr.repo / "app.py").read_text().replace("line7 = 7", "line7 = 77")})
+    comments = [say(pr.reviewed, level="standard"), delta_of(head, pr.reviewed, level="strong")]
+    reasons = judge(
+        monkeypatch, pr, head, develop_tip(pr), comments=comments, files=("secure/keys.py",), log=relabelled(pr, head)
+    )
+    assert len(reasons) == 1
+    assert "need a strong review" in reasons[0], reasons
+
+
+def test_a_generated_path_that_is_also_strong_is_not_split_off(tmp_path: Path) -> None:
+    pr = reviewed_pr(tmp_path)
+    head = save(pr.repo, "regenerate", {"services/x/openapi.json": "{}\n"})
+    base = develop_tip(pr)
+    assert pr_flow.same_reviewed_diff(pr.reviewed, head, base, pr_flow.read_levels(LEVELS), cwd=str(pr.repo))[0]
+    strong_json = pr_flow.read_levels("strong openapi\\.json$\n")
+    same, why = pr_flow.same_reviewed_diff(pr.reviewed, head, base, strong_json, cwd=str(pr.repo))
+    assert not same and "services/x/openapi.json" in why
+
+
+@pytest.mark.parametrize(
+    "event",
+    [
+        pytest.param({"actor": "stranger"}, id="someone without write access"),
+        pytest.param({"state": "dismissed"}, id="a dismissed review"),
+        pytest.param({"state": "commented"}, id="a review that only comments"),
+    ],
+)
+def test_a_github_review_that_is_not_an_approval_by_a_writer_counts_for_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, event: dict[str, str]
+) -> None:
+    pr = reviewed_pr(tmp_path)
+    reasons = judge(
+        monkeypatch, pr, pr.reviewed, develop_tip(pr), comments=[{**formal(pr.reviewed), **event}], writers=("rev",)
+    )
+    assert len(reasons) == 1
+    assert "no review verdict" in reasons[0], reasons
+
+
+def test_an_approval_of_another_commit_with_another_diff_does_not_cover_the_head(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pr = reviewed_pr(tmp_path)
+    head = save(pr.repo, "more", {"app.py": (pr.repo / "app.py").read_text().replace("line7 = 7", "line7 = 77")})
+    reasons = judge(monkeypatch, pr, head, develop_tip(pr), comments=[formal(pr.reviewed)], log=relabelled(pr, head))
+    assert any("no review verdict" in r for r in reasons), reasons
+
+
+# Review of the diff-bound verdicts found three ways a head with changed reviewed code kept an old pass: a changed hunk
+# that moved to an identical function (the diff was hashed without its `@@` line), a lone carriage return that made a
+# patch read as a header of another file (the diff was read as text), and a delta built on a pass a later `changes`
+# had refused. The old digest test asserted the first of them (a hunk's place does not matter), so it goes.
+GUARDED = (
+    "def {n}(user):\n    p = 1\n    q = 2\n    r = 3\n    s = 4\n    ok()\n    t = 5\n    u = 6\n    v = 7\n    w = 8\n"
+    "    return t\n\n"
+)
+
+
+def test_a_removed_line_moved_to_an_identical_function_drops_the_review(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reviewed: `ok()` is removed from public(). Pushed: it is removed from admin(), which has the same body, so the
+    changed lines and the three lines around them read alike and only their place differs."""
+    need_merge_tree()
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git(repo, "init", "-q", "-b", "develop")
+    text = GUARDED.format(n="public") + FILL + GUARDED.format(n="admin")
+    save(
+        repo,
+        "develop",
+        {
+            "app.py": text,
+            "other.py": "x = 1\n",
+            "config/review-levels.txt": LEVELS,
+            "config/docs-public-paths.txt": PAGES,
+        },
+    )
+    git(repo, "switch", "-q", "-c", "pr")
+    pr = Pr(repo, save(repo, "pr", {"app.py": text.replace("    ok()\n", "", 1)}))
+    base = advance_develop(pr, {"other.py": "x = 2\n"})
+    git(repo, "merge", "-q", "--no-edit", "develop")
+    last = text.rindex("    ok()\n")
+    head = save(repo, "move", {"app.py": text[:last] + text[last + len("    ok()\n") :]})
+    reasons = judge(monkeypatch, pr, head, base, comments=[say(pr.reviewed)])
+    assert any("own diff changed" in r for r in reasons), reasons
+
+
+@pytest.mark.parametrize(
+    ("marker", "edit"),
+    [
+        pytest.param(
+            "line2 = 22 #\rdiff --git a/sdk/typescript/src/generated/z b/sdk/typescript/src/generated/z",
+            ("line4 = 4", "evil()"),
+            id="a generated file's header after the carriage return, a later line changed",
+        ),
+        pytest.param(
+            "line2 = 22 #\rindex 1..2", ("index 1..2", "index 1..2 evil()"), id="an index line, its own tail changed"
+        ),
+    ],
+)
+def test_a_lone_carriage_return_in_reviewed_code_hides_no_later_edit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, marker: str, edit: tuple[str, str]
+) -> None:
+    """A diff read as text is cut at a lone carriage return, so what follows it can read as the header of another file
+    or as an index line; the head's edit after it must still count."""
+    pr = reviewed_pr(tmp_path)
+    marked = (pr.repo / "app.py").read_text().replace("line2 = 2", marker)
+    pr = Pr(pr.repo, save(pr.repo, "mark", {"app.py": marked}))
+    head = save(pr.repo, "edit", {"app.py": marked.replace(*edit)})
+    reasons = judge(monkeypatch, pr, head, develop_tip(pr), comments=[say(pr.reviewed)])
+    assert any("own diff changed" in r for r in reasons), reasons
+
+
+def test_a_lone_carriage_return_in_a_strong_file_hides_no_later_edit_from_a_delta(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pr = reviewed_pr(tmp_path)
+    marked = "k = 1 #\rdiff --git a/services/x/openapi.json b/services/x/openapi.json\n"
+    pr = Pr(pr.repo, save(pr.repo, "keys", {"secure/keys.py": marked}))
+    head = save(pr.repo, "more keys", {"secure/keys.py": marked + "k = 2\n"})
+    comments = [say(pr.reviewed, level="strong"), delta_of(head, pr.reviewed, level="strong")]
+    reasons = judge(
+        monkeypatch,
+        pr,
+        head,
+        develop_tip(pr),
+        comments=comments,
+        files=("app.py", "secure/keys.py"),
+        log=relabelled(pr, head),
+    )
+    assert any("a strong path" in r for r in reasons), reasons
+
+
+def test_a_delta_verdict_cannot_build_on_a_pass_that_a_later_changes_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A pass, then `changes` on the same commit, then one more push and a delta over it: the reviewer of the delta read
+    only the added commit, and the code the `changes` refused is not covered."""
+    pr = reviewed_pr(tmp_path)
+    head = save(pr.repo, "more", {"app.py": (pr.repo / "app.py").read_text().replace("line7 = 7", "line7 = 77")})
+    comments = [
+        say(pr.reviewed, minute=5),
+        say(pr.reviewed, result="changes", minute=10),
+        delta_of(head, pr.reviewed, minute=20),
+    ]
+    reasons = judge(monkeypatch, pr, head, develop_tip(pr), comments=comments, log=relabelled(pr, head))
+    assert len(reasons) == 1, reasons
+    assert "says changes" in reasons[0], reasons
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        pytest.param("Code review at {sha}, level standard: change", id="a refusal typed without its s"),
+        pytest.param("Code review at {sha}, level standard: needs changes", id="a refusal in other words"),
+    ],
+)
+def test_a_delta_verdict_cannot_build_on_a_commit_whose_newest_verdict_is_unreadable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, line: str
+) -> None:
+    """The newest line on the commit is the reviewer's, and the gate cannot read it: a delta over it must not read past
+    it to the pass before (a newest unreadable line refuses on its own commit the same way)."""
+    pr = reviewed_pr(tmp_path)
+    head = save(pr.repo, "more", {"app.py": (pr.repo / "app.py").read_text().replace("line7 = 7", "line7 = 77")})
+    comments = [say(pr.reviewed, minute=5), worded(pr, line, minute=10), delta_of(head, pr.reviewed, minute=20)]
+    reasons = judge(monkeypatch, pr, head, develop_tip(pr), comments=comments, log=relabelled(pr, head))
+    assert len(reasons) == 1, reasons
+    assert "malformed" in reasons[0], reasons
+
+
+def test_a_path_that_ends_in_a_newline_after_a_generated_name_is_not_split_off(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Git names a path exactly, newline included, and `$` also matches before a final newline: the file
+    `services/x/openapi.json` plus a newline is not a generated file, and an edit to it after the review must reset."""
+    pr = reviewed_pr(tmp_path)
+    odd = "services/x/openapi.json\n"
+    pr = Pr(pr.repo, save(pr.repo, "odd", {odd: "a\n"}))
+    head = save(pr.repo, "edit", {odd: "evil\n"})
+    reasons = judge(monkeypatch, pr, head, develop_tip(pr), comments=[say(pr.reviewed)])
+    assert any("own diff changed" in r for r in reasons), reasons
+
+
+def test_a_develop_merge_and_a_regenerate_commit_together_keep_the_verdict(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A guard for the stricter comparison: develop changes a file of the diff elsewhere and is merged in, then a bot
+    commit regenerates generated files. The reviewed paths are what merging develop gives; the pass stays."""
+    pr = reviewed_pr(tmp_path)
+    base = advance_develop(pr, {"app.py": APP.replace("line1 = 1", "# header\nline1 = 1"), "other.py": "x = 2\n"})
+    git(pr.repo, "merge", "-q", "--no-edit", "develop")
+    head = save(pr.repo, "regenerate", {"services/x/openapi.json": "{}\n", "sdk/typescript/src/generated/a.ts": "a\n"})
+    assert judge(monkeypatch, pr, head, base, comments=[say(pr.reviewed)]) == []

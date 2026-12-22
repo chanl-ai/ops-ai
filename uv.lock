@@ -1876,7 +1876,7 @@ requires-dist = [
 
 [[package]]
 name = "ops-ai"
-version = "1.3.0"
+version = "2.0.0"
 source = { editable = "sdk/python" }
 dependencies = [
     { name = "httpx" },
@@ -2040,6 +2040,7 @@ source = { editable = "packages/ops_documents_client" }
 dependencies = [
     { name = "httpx" },
     { name = "ops-identity" },
+    { name = "ops-policy" },
     { name = "ops-service-kit" },
 ]
 
@@ -2047,6 +2048,7 @@ dependencies = [
 requires-dist = [
     { name = "httpx", specifier = ">=0.27" },
     { name = "ops-identity", editable = "packages/ops_identity" },
+    { name = "ops-policy", editable = "packages/ops_policy" },
     { name = "ops-service-kit", editable = "packages/ops_service_kit" },
 ]
 
@@ -2656,6 +2658,7 @@ version = "0.1.0"
 source = { editable = "services/tools-service" }
 dependencies = [
     { name = "asyncpg" },
+    { name = "botocore" },
     { name = "cryptography" },
     { name = "fastapi" },
     { name = "httpx" },
@@ -2680,6 +2683,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "asyncpg", specifier = ">=0.30" },
+    { name = "botocore", specifier = ">=1.35" },
     { name = "cryptography", specifier = ">=43" },
     { name = "fastapi", specifier = ">=0.115" },
     { name = "httpx", specifier = ">=0.27" },

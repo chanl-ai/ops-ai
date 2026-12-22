@@ -47,8 +47,9 @@ EXTERNAL_DB=0
 step "system packages"
 need=()
 # ffmpeg: the recorded-walk use cases; tesseract with English and orientation data: document OCR and upright pages;
-# pandoc: Word, HTML, ODT and RTF to Markdown for extraction (ops_documents.markdown).
-for p in postgresql postgresql-18-pgvector netcat-openbsd ffmpeg pandoc tesseract-ocr tesseract-ocr-eng tesseract-ocr-osd; do dpkg -s "$p" >/dev/null 2>&1 || need+=("$p"); done
+# pandoc: Word, HTML, ODT and RTF to Markdown for extraction (ops_documents.markdown); LibreOffice: the converter worker,
+# which the box has no Docker to run as a container, so deploy/images/converter/server.py runs on it directly.
+for p in postgresql postgresql-18-pgvector netcat-openbsd ffmpeg pandoc tesseract-ocr tesseract-ocr-eng tesseract-ocr-osd libreoffice-writer libreoffice-impress libreoffice-calc fonts-liberation fonts-crosextra-carlito; do dpkg -s "$p" >/dev/null 2>&1 || need+=("$p"); done
 if [ "${#need[@]}" -gt 0 ]; then
   sudo apt-get update -qq
   sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${need[@]}" >/dev/null
@@ -261,11 +262,17 @@ sed -i '/^OPS_CONSOLE_MODE=/d;/^OPS_READY_TIMEOUT=/d;/^OPS_PUBLIC_ORIGIN=/d;/^OP
 printf 'OPS_CONSOLE_MODE=prod\nOPS_READY_TIMEOUT=900\nOPS_PUBLIC_ORIGIN=%s\n' "$OPS_PUBLIC_ORIGIN" >>.env
 # The box's PostgreSQL listens on 5432, not the laptop's compose port; use cases make their own databases there.
 printf 'OPS_PG_PORT=5432\n' >>.env
+# The install flags the branch asked for (box-stack.sh's box_env_flags); a change needs the stack started again.
+FLAGS_CHANGED=0
+FLAGS_RC=0
+box_env_flags || FLAGS_RC=$?
+[ "$FLAGS_RC" != 2 ] || die "the install flags were refused"
+[ "$FLAGS_RC" != 0 ] || FLAGS_CHANGED=1
 [ "${BOX_RESET:-}" = 1 ] && rm -f apps/console/.next/.ops-built
 # The box runs the production console. Route types left in .next/dev by an earlier dev-mode run name pages that a
 # later branch moved, and `next build` type-checks them and fails.
 rm -rf apps/console/.next/dev
-if [ "${BOX_RESET:-}" = 1 ] || [ "$SERVICES_CHANGED" = 1 ]; then
+if [ "${BOX_RESET:-}" = 1 ] || [ "$SERVICES_CHANGED" = 1 ] || [ "$FLAGS_CHANGED" = 1 ]; then
   make -s down KEEP_DB=1 >/dev/null 2>&1 || true
 fi
 if [ "${BOX_RESET:-}" = 1 ]; then

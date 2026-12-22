@@ -35,6 +35,13 @@ async def test_a_listed_origin_passes_the_preflight_with_authorization(platform:
     assert all(h in allowed for h in ("authorization", "content-type", "x-team-id"))
 
 
+async def test_a_listed_origin_may_read_a_download_s_file_name(platform: Platform) -> None:
+    # The console names the audit export's file from Content-Disposition; a browser hides it unless it is exposed.
+    async with await client(platform) as c:
+        r = await c.get("/v1/health", headers={"Origin": CONSOLE})
+    assert "content-disposition" in r.headers.get("access-control-expose-headers", "").lower()
+
+
 async def test_an_unlisted_origin_gets_no_cors_headers(platform: Platform) -> None:
     async with await client(platform) as c:
         r = await c.get("/v1/health", headers={"Origin": "http://evil.test"})

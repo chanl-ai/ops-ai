@@ -559,8 +559,12 @@ class Settings(BaseSettings):
     platform_seed_file: Path = _PLATFORM_SEED
     # Where the Risk area's reads come from (flag risk_area): "sample" serves the fictional portfolio in
     # risk_sample_file to every team and refuses writes; "stored" serves each team's saved projects
-    # (ops_platform.risk.source_for) and needs the kb and agents endpoints.
-    risk_source: Literal["sample", "stored"] = "sample"
+    # (ops_platform.risk.source_for) and needs the kb and agents endpoints. Saved projects are the default; the sample
+    # stays for a demo install, set by OPS_RISK_SOURCE=sample.
+    risk_source: Literal["sample", "stored"] = "stored"
+    # How many AI Risk questions one person may ask in an hour, counted from their `risk.ask` audit entries; past it
+    # an Ask is refused 429 `ask_limit` before Knowledge is asked, so one person cannot run up the model's cost.
+    risk_asks_per_hour: int = Field(default=60, ge=1)
     # How long a risk project's hub waits, once, for agents-service to name the project's agent or workflow; past it
     # the hub opens with the name unknown.
     risk_subject_read_timeout_s: float = Field(default=1.0, gt=0)
@@ -681,11 +685,15 @@ class Settings(BaseSettings):
             # documents:view, documents:run: the Extract from file step reads a file through documents-service and a
             # workflow save pins its document type versions there.
             # documents:delete: the system workflow on the file-deleted trigger purges what was derived from the file.
+            # documents:edit: a Save typed values step saves what a person typed in a task, named as enteredBy.
             # files:edit: a Save data on file step records what was read on the file.
+            # files:view: the Files changed trigger reads its watched folder's events after each check.
+            # files:check: kept for checks on a schedule (planned); the trigger asks no check today.
             "agents": [
                 "files:view",
                 "files:create",
                 "files:edit",
+                "files:check",
                 "knowledge:view",
                 "tools:view",
                 # connections:view: the Tools page's app state for the person it lists for, claimed only on that read.
@@ -694,6 +702,7 @@ class Settings(BaseSettings):
                 "settings:view",
                 "documents:view",
                 "documents:run",
+                "documents:edit",
                 "documents:delete",
                 # secrets_egress:manage: an approved held host joins the tenant's allow-list in tools-service;
                 # claimed only on that call (GatewayClient.egress_host_decision).
@@ -743,12 +752,19 @@ class Settings(BaseSettings):
                 "workflows:run",
                 # audit:create: its relay writes a tool made to ask first at once to the account's audit log.
                 "audit:create",
+                # access:view: platform-service's access check, asked when a request is decided whether its asker
+                # holds Approvals decide there now (modules/policy.py `OwnRequests`).
+                "access:view",
+                # risk:manage: its system tool hands an AI Risk review decided in the Reviews queue back to
+                # platform-service, which checks the deciding person's own cells.
+                "risk:manage",
             ],
             # events:emit: it reports a deleted file as a service event, which purges what was derived from it, and a
             # watched folder's finished check. tools:view, tools:run: a watched folder's check reads the source
             # through tools-service with the team's sign-in, as kb-service does. audit:create: its relay writes
             # changes to watched folders to the account's audit log.
-            "files": ["events:emit", "tools:view", "tools:run", "audit:create"],
+            # workflows:view: the Watched folders list and Stop watching ask which workflows use a watch.
+            "files": ["events:emit", "tools:view", "tools:run", "audit:create", "workflows:view"],
             # files:view, files:edit: documents-service reads the bytes it reads from as the caller's team and keeps a
             # sample's file with a reference; settings:view: the extractionFloor policy.
             # events:emit: it reports a person's correction as a service event, which saves it on the file.
@@ -766,8 +782,9 @@ class Settings(BaseSettings):
             # workflows:view: it reads a team's runs in progress and live workflows before the team is deleted or its
             # workspace closed. connections:delete: a member removed from a team has their own accounts on its
             # apps deleted in tools-service. tools:create, agents:create: a new team's defaults are written
-            # by each service when platform-service reports the team.
-            "platform": ["workflows:view", "connections:delete", "tools:create", "agents:create"],
+            # by each service when platform-service reports the team. events:emit: an AI Risk review request is
+            # reported to agents-service as a service event, which starts the risk_review workflow.
+            "platform": ["workflows:view", "connections:delete", "tools:create", "agents:create", "events:emit"],
         }
     )
     # The embed app's own origins (apps/embed), such as https://ops.bank.example. A widget request from one of
@@ -808,7 +825,7 @@ class Settings(BaseSettings):
     dev_user_name: str = "James Richardson"
     dev_user_email: str = "j.richardson@harborpine.example"
     # Dev only: the access policies the dev caller's identity carries, as a platform token would, e.g.
-    # OPS_DEV_POLICIES='{"requesterMayDecide": true}'. Empty: every policy at its default.
+    # OPS_DEV_POLICIES='{"stepUp": true}'. Empty: every policy at its default.
     dev_policies: dict[str, Any] = Field(default_factory=dict[str, Any])
 
     @model_validator(mode="before")

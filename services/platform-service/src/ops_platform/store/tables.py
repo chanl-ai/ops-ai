@@ -167,9 +167,10 @@ sessions = sa.Table(
     sa.Column("auth_method", sa.String(16), nullable=False),  # dev | invite | password | oidc | saml
     # The sign-in provider the session started with (migration 0010); an SSO step-up goes back to it. Null: password.
     sa.Column("provider_id", sa.String(64)),
-    # Rotated on every refresh. The one it replaced stays accepted for the refresh grace window, measured from
-    # `rotated_at` (a console renewal's reply can be lost to a page that unloads); any other earlier one revokes the
-    # session. No unique index on the previous hash: SQL Server allows one NULL in a unique index.
+    # Rotated on every refresh, and a grace renewal replaces it too. The one replaced stays accepted for the refresh
+    # grace window, measured from `rotated_at` (a console renewal's reply can be lost to a page that unloads), and
+    # revokes the session when presented after it; any other earlier one matches nothing and is refused alone. No
+    # unique index on the previous hash: SQL Server allows one NULL in a unique index.
     sa.Column("refresh_hash", sa.String(64), nullable=False, unique=True),
     sa.Column("prev_refresh_hash", sa.String(64)),
     sa.Column("rotated_at", sa.String(40)),
@@ -209,6 +210,8 @@ audit_entries = sa.Table(
     sa.ForeignKeyConstraint(["tenant_id", "team_id"], ["teams.tenant_id", "teams.id"], name="fk_audit_entries_team"),
     # The audit list is newest first and sorts by time.
     sa.Index("ix_audit_entries_at", "tenant_id", "at"),
+    # A record's evidence file reads every entry about it without scanning the tenant's log.
+    sa.Index("ix_audit_entries_target", "tenant_id", "target_kind", "target_id", "at"),
     info=TENANT_SCOPED,
 )
 
@@ -641,15 +644,28 @@ risk_projects = sa.Table(
     sa.Column("id", sa.String(64), primary_key=True),
     sa.Column("team_id", sa.String(64), nullable=False),
     sa.Column("name", sa.String(120), nullable=False),
-    sa.Column("name_key", sa.String(120), nullable=False),
-    sa.Column("kind", sa.String(24)),  # None: Other
+    sa.Column("name_key", sa.String(120), nullable=False, info=LISTED),
+    sa.Column("kind", sa.String(24), info=LISTED),  # None: Other
     sa.Column("subject_kind", sa.String(16)),
     sa.Column("subject_id", sa.String(64)),
     sa.Column("business_line", sa.String(80)),
     sa.Column("owner_user_id", sa.String(64), nullable=False),
     sa.Column("uses_ai", sa.Boolean, nullable=False),
     sa.Column("status", sa.String(24), nullable=False),
-    sa.Column("residual", sa.String(8)),  # None: not rated
+    sa.Column("residual", sa.String(8), info=LISTED),  # None: not rated
+    # The AI inventory's fields for a system, all optional: who makes it, which of their models or products, and
+    # which version is in use. None on every project saved before them.
+    sa.Column("provider", sa.String(80), info=LISTED),
+    sa.Column("model", sa.String(120)),
+    sa.Column("version", sa.String(40)),
+    # Where `residual` came from: `assessment` (the latest intake's level) or `manual` (set by a team admin, with the
+    # reason). None on a project rated at create or not rated.
+    sa.Column("level_source", sa.String(16)),
+    sa.Column("level_reason", sa.String(500)),
+    # When the newest sign-off was asked for and when the project was approved, for the sign-off time on the
+    # Portfolio (migration 20261222_0100); None until each happens.
+    sa.Column("sign_off_requested_at", sa.String(40)),
+    sa.Column("approved_at", sa.String(40)),
     sa.Column("kb_id", sa.String(64), nullable=False),
     sa.Column("revision", sa.Integer, nullable=False),
     sa.Column("created_by", sa.String(64), nullable=False),
@@ -661,6 +677,8 @@ risk_projects = sa.Table(
     sa.UniqueConstraint("tenant_id", "team_id", "name_key", name="uq_risk_projects_name"),
     sa.UniqueConstraint("tenant_id", "kb_id", name="uq_risk_projects_kb"),
     sa.Index("ix_risk_projects_team", "tenant_id", "team_id", "residual"),
+    sa.Index("ix_risk_projects_kind", "tenant_id", "team_id", "kind"),
+    sa.Index("ix_risk_projects_provider", "tenant_id", "team_id", "provider"),
     info={**TENANT_SCOPED, **TEAM_OWNED},
 )
 # One project per agent or workflow in a team; filtered, since SQL Server lets a unique index hold one null row only.
@@ -676,6 +694,114 @@ sa.Index(
     postgresql_where=_SUBJECT_SET,
     mssql_where=_SUBJECT_SET,
     sqlite_where=_SUBJECT_SET,
+)
+
+# Each intake submitted for a risk project (migration 20261215_0300), newest last; a submit also sets the project's
+# `residual`. Owned by the project's team like the project. It leaves with its project (cascade) and carries no foreign
+# key to teams, since SQL Server refuses a second cascade path from teams. `reviews` holds the reviews the answers
+# added, each waiting until the review queue takes them.
+risk_assessments = sa.Table(
+    "risk_assessments",
+    metadata,
+    sa.Column("tenant_id", sa.String(64), sa.ForeignKey("tenants.id"), primary_key=True),
+    sa.Column("id", sa.String(64), primary_key=True),
+    sa.Column("team_id", sa.String(64), nullable=False),
+    sa.Column("project_id", sa.String(64), nullable=False),
+    sa.Column("answers", sa.JSON(none_as_null=False), nullable=False),
+    sa.Column("points", sa.Integer, nullable=False),
+    sa.Column("level", sa.String(8), nullable=False),
+    sa.Column("reviews", sa.JSON(none_as_null=False), nullable=False),
+    sa.Column("created_by", sa.String(64), nullable=False),
+    sa.Column("created_at", sa.String(40), nullable=False),
+    # When the start-up hand-over saw this intake (ops_platform.store.risk_handover); empty until then, so a restart
+    # reads only intakes no start has seen.
+    sa.Column("handed_over_at", sa.String(40)),
+    sa.ForeignKeyConstraint(
+        ["tenant_id", "project_id"],
+        ["risk_projects.tenant_id", "risk_projects.id"],
+        name="fk_risk_assessments_project",
+        ondelete="CASCADE",
+    ),
+    sa.Index("ix_risk_assessments_project", "tenant_id", "project_id", "created_at"),
+    info={**TENANT_SCOPED, **TEAM_OWNED},
+)
+
+# A project's risk register (migration 20261222_0100). Scores and bands are worked out by the server from likelihood
+# and impact, never taken from the client. A risk accepted from a draft carries the draft item's id, unique per team, so
+# a retried accept adds one entry. Like assessments, it leaves with its project and has no foreign key to teams.
+risk_entries = sa.Table(
+    "risk_entries",
+    metadata,
+    sa.Column("tenant_id", sa.String(64), sa.ForeignKey("tenants.id"), primary_key=True),
+    sa.Column("id", sa.String(64), primary_key=True),
+    sa.Column("team_id", sa.String(64), nullable=False),
+    sa.Column("project_id", sa.String(64), nullable=False),
+    sa.Column("title", sa.String(200), nullable=False),
+    sa.Column("category", sa.String(80), nullable=False),
+    sa.Column("likelihood", sa.Integer, nullable=False),
+    sa.Column("impact", sa.Integer, nullable=False),
+    sa.Column("residual_likelihood", sa.Integer),
+    sa.Column("residual_impact", sa.Integer),
+    sa.Column("inherent_score", sa.Integer, nullable=False),
+    sa.Column("residual_score", sa.Integer),
+    sa.Column("owner_user_id", sa.String(64)),
+    sa.Column("mitigation", sa.String(2000)),
+    sa.Column("due_on", sa.String(10)),
+    sa.Column("status", sa.String(16), nullable=False, info=LISTED),  # open | closed
+    sa.Column("cause", sa.String(1000)),
+    sa.Column("consequence", sa.String(1000)),
+    sa.Column("origin", sa.String(16), nullable=False),
+    sa.Column("draft_item_id", sa.String(64)),
+    sa.Column("revision", sa.Integer, nullable=False),
+    sa.Column("created_by", sa.String(64), nullable=False),
+    sa.Column("created_at", sa.String(40), nullable=False),
+    sa.Column("updated_at", sa.String(40), nullable=False),
+    sa.Column("closed_at", sa.String(40)),
+    sa.Column("closed_by", sa.String(64)),
+    sa.ForeignKeyConstraint(
+        ["tenant_id", "project_id"],
+        ["risk_projects.tenant_id", "risk_projects.id"],
+        name="fk_risk_entries_project",
+        ondelete="CASCADE",
+    ),
+    sa.Index("ix_risk_entries_project", "tenant_id", "team_id", "project_id", "status", "created_at"),
+    sa.Index("ix_risk_entries_category", "tenant_id", "team_id", "status", "category"),
+    info={**TENANT_SCOPED, **TEAM_OWNED},
+)
+_DRAFTED = risk_entries.c.draft_item_id.isnot(None)
+sa.Index(
+    "ux_risk_entries_draft_item",
+    risk_entries.c.tenant_id,
+    risk_entries.c.team_id,
+    risk_entries.c.draft_item_id,
+    unique=True,
+    postgresql_where=_DRAFTED,
+    mssql_where=_DRAFTED,
+    sqlite_where=_DRAFTED,
+)
+
+# The draft of risks made from one assessment's answers (migration 20261222_0100), one per assessment. `items` holds
+# each drafted risk with its own id, its citations and its verdict (open, accepted, rewritten, sent); the draft's status
+# is worked out from them on read. It leaves with its assessment, its only link, so SQL Server sees one cascade path.
+risk_drafts = sa.Table(
+    "risk_drafts",
+    metadata,
+    sa.Column("tenant_id", sa.String(64), sa.ForeignKey("tenants.id"), primary_key=True),
+    sa.Column("id", sa.String(64), primary_key=True),
+    sa.Column("team_id", sa.String(64), nullable=False),
+    sa.Column("project_id", sa.String(64), nullable=False),
+    sa.Column("assessment_id", sa.String(64), nullable=False),
+    sa.Column("items", sa.JSON(none_as_null=False), nullable=False),
+    sa.Column("created_by", sa.String(64), nullable=False),
+    sa.Column("created_at", sa.String(40), nullable=False),
+    sa.ForeignKeyConstraint(
+        ["tenant_id", "assessment_id"],
+        ["risk_assessments.tenant_id", "risk_assessments.id"],
+        name="fk_risk_drafts_assessment",
+        ondelete="CASCADE",
+    ),
+    sa.UniqueConstraint("tenant_id", "team_id", "assessment_id", name="uq_risk_drafts_assessment"),
+    info={**TENANT_SCOPED, **TEAM_OWNED},
 )
 
 SIGNIN_TABLES = (

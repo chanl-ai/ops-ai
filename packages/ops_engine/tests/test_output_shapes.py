@@ -123,6 +123,22 @@ CASES: list[tuple[str, Callable[[], Awaitable[tuple[Outcome, Any]]]]] = [
         case(node("ops.trigger.request", inputSchema=CUSTOMER), ports(), {"id": "C-1", "name": "Ana"}),
     ),
     ("ops.trigger.event", case(node("ops.trigger.event", event="file.deleted"), ports(), {"fileId": "f"})),
+    (
+        "ops.trigger.files",
+        case(
+            node("ops.trigger.files", watch="wat_inv"),
+            ports(),
+            {
+                "fileId": "f",
+                "version": 1,
+                "name": "a.pdf",
+                "path": "Oct/a.pdf",
+                "change": "new",
+                "watchId": "wat_inv",
+                "group": None,
+            },
+        ),
+    ),
     ("ops.data.set", case(node("ops.data.set", values={"a": 1, "b": "x"}), ports())),
     (
         "ops.data.compute",
@@ -201,6 +217,18 @@ CASES: list[tuple[str, Callable[[], Awaitable[tuple[Outcome, Any]]]]] = [
         case(node("ops.files.setData", file="fil_1", read=READ, typeName="Notice"), ports(file_data=FilePorts())),
     ),
     ("ops.documents.purge", case(node("ops.documents.purge", file="fil_1"), ports(documents=FilePorts()))),
+    (
+        "ops.documents.correct",
+        case(
+            node(
+                "ops.documents.correct",
+                read={"extractionId": "ext_1", "fields": {"invoice": {"value": None}}},
+                edited={"invoice": {"value": "NWF-88213"}},
+                by="maya@harborpine.example",
+            ),
+            ports(documents=FilePorts()),
+        ),
+    ),
     ("ops.action.workflow", case(node("ops.action.workflow", workflow="child"), ports(runs=FakeRuns()))),
     ("ops.action.openCase", case(node("ops.action.openCase", subject="Levy"), ports(cases=Cases()))),
     ("ops.action.addToCase", case(node("ops.action.addToCase", caseId="case_1"), ports(cases=Cases()))),

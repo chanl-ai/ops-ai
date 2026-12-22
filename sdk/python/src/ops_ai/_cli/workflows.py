@@ -12,7 +12,7 @@ from typing import Any
 from ops_ai._io import definition_in, dump_definition, load_definition
 from ops_ai._workflows import PLANNED, WorkflowCheck
 
-from .common import client, emit, parser, payload, refuse, table
+from .common import _field, client, emit, parser, payload, refuse, short, table  # pyright: ignore[reportPrivateUsage]
 
 STARTER = """schemaVersion: 2
 id: {id}
@@ -91,6 +91,8 @@ def main(argv: list[str]) -> int:
     forms = sub.add_parser("forms", help="a workflow's hosted forms")
     forms.add_argument("id")
     forms.add_argument("--search")
+    batches = sub.add_parser("batches", help="a workflow's batches, newest first")
+    batches.add_argument("id")
     start = sub.add_parser("batch-start", help="start a batch over an uploaded file's rows")
     start.add_argument("id")
     start.add_argument("--file-id", required=True, help="the uploaded file (opsai files upload)")
@@ -204,6 +206,13 @@ def _dispatch(ns: argparse.Namespace) -> int:
         return table(ns, wf.list(search=ns.search, status=ns.status), "workflowId", "name", "status", "version")
     if ns.verb == "forms":
         return table(ns, wf.forms(ns.id, search=ns.search), "id", "title", "slug", "paused")
+    if ns.verb == "batches":
+        rows = list(wf.batches(ns.id))
+        waiting = list(wf.waiting_groups(ns.id))
+        cols = ("id", "origin", "label", "groupName", "part", "total", "finished", "failed", "pending", "createdAt")
+        lines = ["  ".join(short(_field(r, c), 80) for c in cols) for r in rows] or ["(none)"]
+        lines += [f"waiting  {g.get('name')}  {g.get('held')} files since {g.get('since')}" for g in waiting]
+        return emit(ns, {"batches": rows, "waiting": waiting}, text="\n".join(lines))
     if ns.verb == "batch-start":
         mode = "live" if ns.live else "test"
         return emit(ns, wf.start_batch(ns.id, ns.file_id, mode=mode, dry_run=ns.dry_run or None))

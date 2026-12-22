@@ -96,11 +96,19 @@ def condition(expr: str | None, plan: dict[str, str]) -> bool | None:
     text = re.sub(r"^\$\{\{(.*)\}\}$", r"\1", text, flags=re.S).strip()
     if re.search(r"\b(github|matrix|secrets|always|cancelled|steps)\b", text):
         return None
+    # `contains(join(fromJSON(<list output>), ' '), '<name>')`: whether a JSON list output names a package.
+    text = re.sub(
+        r"contains\(join\(fromJSON\(needs\.plan\.outputs\.(\w+)\),\s*' '\),\s*'([^']*)'\)", r"L('\1', '\2')", text
+    )
     py = re.sub(r"needs\.plan\.outputs\.(\w+)", r"O['\1']", text).replace("&&", " and ").replace("||", " or ")
     # The text is this repo's own ci.yml; only plan lookups, string literals, comparisons and and/or may reach eval.
-    if not re.fullmatch(r"(?:O\['\w+'\]|'[^']*'|[=!]=|\band\b|\bor\b|[()\s])+", py):
+    if not re.fullmatch(r"(?:O\['\w+'\]|L\('\w+', '[^']*'\)|'[^']*'|[=!]=|\band\b|\bor\b|[()\s])+", py):
         raise ValueError(f"ci-local cannot read the condition {text!r}")
-    return bool(eval(py, {"__builtins__": {}}, {"O": plan}))
+
+    def listed(output: str, name: str) -> bool:
+        return name in " ".join(json.loads(plan.get(output) or "[]"))
+
+    return bool(eval(py, {"__builtins__": {}}, {"O": plan, "L": listed}))
 
 
 def substitute(text: str, matrix: dict[str, Any]) -> str:
@@ -146,6 +154,9 @@ def build_jobs(
                 label = f"{name}: " + " ".join(str(v) for v in entry.values())
                 job = Job(name, label)
                 for step in steps.values():
+                    # A step conditioned on the event (the result cache's record step) has no meaning off GitHub.
+                    if "github.event_name" in str(step.get("if", "")):
+                        continue
                     job.commands.append(substitute(str(step["run"]), entry))
                     job.env.update({k: substitute(str(v), entry) for k, v in (step.get("env") or {}).items()})
                 jobs.append(job)
@@ -479,6 +490,8 @@ def self_test() -> int:
         )
         is True,
         cond("github.event_name == 'pull_request'", plan) is None,
+        cond("contains(join(fromJSON(needs.plan.outputs.packages), ' '), 'p')", plan) is True,
+        cond("contains(join(fromJSON(needs.plan.outputs.packages), ' '), 'ops_plugin_sdk')", plan) is False,
     ]
     workflow, listed = ci_steps.load()
     jobs = build_jobs(workflow, listed, plan, None)

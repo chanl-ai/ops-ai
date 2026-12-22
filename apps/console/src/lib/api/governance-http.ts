@@ -18,6 +18,8 @@ export function createGovernanceHttp(get: Get, send: Send, qs: (p: ListParams & 
     },
     audit: {
       list: (p) => get(`/logs/audit?${qs(p)}`),
+      // Only platform-service writes the export (GET /v1/audit/export); a console without it has none to offer.
+      exportCsv: () => Promise.reject(new ApiError('Exporting the audit log needs platform sign-in.', 501)),
     },
     access: {
       identities: (p) => get(`/access/identities?${qs(p)}`),

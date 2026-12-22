@@ -1,5 +1,5 @@
 """Saved risk projects, by failure mode: a write served with the area off, with no sign-in or to an API key; a member
-without access.manage creating one; another team reading a team's project, and a second project with no subject;
+without risk.manage creating one; another team reading a team's project, and a second project with no subject;
 a bad body accepted or answered 422, and a write accepted on a sample install; a taken name or subject reaching the
 knowledge service; the knowledge service down or silent leaving a row or a base; a lost row leaving its base; a
 repeated create making a second project or failing to repair; the agent's name copied onto the row; a slow, down or
@@ -22,11 +22,13 @@ from structlog.testing import capture_logs
 from ops_identity import ServiceClient, dev_service_signer
 from ops_platform.as_person import PersonCalls
 from ops_platform.store.risk_projects import RiskProjects
-from ops_platform.store.tables import members, role_assignments
+from ops_platform.store.roles import mirror_membership
+from ops_platform.store.tables import members, risk_projects, role_assignments
+from ops_platform.store.tenancy import TenantDb
 from ops_service_kit.ids import new_id, now_iso
 from ops_service_kit.settings import Settings
 
-from .conftest import DEMO_PASSWORD, SignInRig, seed_tx
+from .conftest import DEMO_PASSWORD, RUNTIME, SignInRig, seed_tx
 
 PROJECTS = "/v1/risk/projects"
 OWNERS = "/v1/risk/owner-options"
@@ -92,8 +94,9 @@ class FakeKnowledge:
         if request.method == "DELETE":
             if self.mode == "no_delete":
                 return _json(403, {"code": "forbidden", "message": "Your role cannot delete knowledge bases."})
-            if self.bases.pop(kb_id, None) is not None:
-                self.retired.add(kb_id)
+            if self.bases.pop(kb_id, None) is None:
+                return _json(404, {"code": "not_found", "message": "No knowledge base."})
+            self.retired.add(kb_id)
             return httpx.Response(204)
         raise AssertionError(request.method)
 
@@ -179,7 +182,7 @@ def area_off(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture
 def sample_on(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("OPS_FLAGS", '["risk_area"]')
-    monkeypatch.delenv("OPS_RISK_SOURCE", raising=False)
+    monkeypatch.setenv("OPS_RISK_SOURCE", "sample")
 
 
 async def test_a_write_with_the_area_off_is_not_found(area_off: None, signin: SignInRig) -> None:
@@ -189,7 +192,7 @@ async def test_a_write_with_the_area_off_is_not_found(area_off: None, signin: Si
     assert edge.kb.calls == []
 
 
-async def test_a_write_is_refused_unsigned_by_key_or_without_access_manage(edge: Edge, signin: SignInRig) -> None:
+async def test_a_write_is_refused_unsigned_by_key_or_without_risk_manage(edge: Edge, signin: SignInRig) -> None:
     unsigned = await signin.public.post(PROJECTS, json=_body("Unsigned"))
     assert unsigned.status_code == 401, unsigned.text
     for key in ({"Authorization": "Bearer ok_abc123.secret"}, {"X-Api-Key": "ok_abc123.secret"}):
@@ -220,7 +223,9 @@ async def test_another_team_cannot_reach_a_project_and_two_without_subject_are_s
     # The owner shows by name, and once their account is gone from the workspace as a former member, never an id.
     owner = hub["data"]["project"]["owner"]
     assert owner and not owner.startswith("usr_"), hub
-    async with seed_tx(signin.engine, signin.tenant) as c:
+    # risk_projects is team-owned: on SQL Server the team policy hides the row from a transaction with no team, so the
+    # update would change nothing there.
+    async with TenantDb(signin.engine).team_tx(signin.tenant, signin.security_team) as c:
         await c.execute(
             sa.text("UPDATE risk_projects SET owner_user_id = 'usr_gone' WHERE id = :id"),
             {"id": second.json()["data"]["id"]},
@@ -266,6 +271,9 @@ async def test_a_write_on_a_sample_install_is_refused_and_makes_no_base(sample_o
     r = await signin.public.post(PROJECTS, json=_body("Sample write"), headers=signin.admin)
     assert (r.status_code, r.json()["error"]["code"]) == (409, "sample_source"), r.text
     assert edge.kb.calls == []
+    decision = {"projectId": "rp_1", "assessmentId": "ra_1", "decision": "approved", "decider": f"ana@{signin.zone}"}
+    d = await signin.public.post("/v1/risk/reviews/rr_1/decision", json=decision, headers=signin.admin)
+    assert (d.status_code, d.json()["error"]["code"]) == (409, "sample_source"), d.text
 
 
 async def test_a_taken_name_in_any_case_or_a_taken_subject_never_reaches_knowledge(
@@ -447,17 +455,31 @@ async def test_a_repeated_create_with_a_differently_spaced_or_cased_line_answers
     assert repeat.status_code == 200, repeat.text
 
 
-async def risk_reader(signin: SignInRig, email: str) -> dict[str, str]:
-    """Headers of a person whose role in their own team grants access.manage (the risk area) but not team.manage."""
+async def risk_reader(signin: SignInRig, email: str, *, team: str | None = None) -> dict[str, str]:
+    """Headers of a person whose role grants risk.manage (the AI Risk permission) but not team.manage: in their
+    own team, or as a viewer of `team` acting there."""
     role = await signin.public.post(
         "/v1/roles",
-        json={"name": f"Risk reader {email}", "permissions": [{"area": "access", "action": "manage", "scope": "all"}]},
+        json={"name": f"Risk reader {email}", "permissions": [{"area": "risk", "action": "manage", "scope": "all"}]},
         headers=signin.admin,
     )
     assert role.status_code == 201, role.text
     user = await signin.person(email, role="viewer")
     async with seed_tx(signin.engine, signin.tenant) as c:
-        team = (await c.execute(sa.select(members.c.team_id).where(members.c.user_id == user))).scalar_one()
+        if team is None:
+            team = (await c.execute(sa.select(members.c.team_id).where(members.c.user_id == user))).scalar_one()
+        else:
+            at = now_iso()
+            await c.execute(
+                members.insert().values(
+                    id=new_id("mem"), tenant_id=signin.tenant, team_id=team, user_id=user, email=email,
+                    role="viewer", status="active", created_at=at, updated_at=at,
+                )
+            )  # fmt: skip
+            await mirror_membership(
+                c, tenant_id=signin.tenant, team_id=team, user_id=user, member_role="viewer",
+                security_team=signin.security_team, granted_by="test", at=at,
+            )  # fmt: skip
         await c.execute(
             role_assignments.insert().values(
                 id=f"ras_{user[-12:]}", tenant_id=signin.tenant, subject_kind="person", subject_id=user,
@@ -466,7 +488,7 @@ async def risk_reader(signin: SignInRig, email: str) -> dict[str, str]:
             )
         )  # fmt: skip
     signed = await signin.public.post("/v1/auth/sign-in", json={"email": email, "password": DEMO_PASSWORD})
-    return {"Authorization": f"Bearer {signed.json()['data']['token']}"}
+    return {"Authorization": f"Bearer {signed.json()['data']['token']}", "X-Team-Id": str(team)}
 
 
 async def test_only_a_team_admin_adds_a_business_line_here_or_with_a_project(edge: Edge, signin: SignInRig) -> None:
@@ -494,6 +516,104 @@ async def test_a_new_line_past_the_teams_limit_refuses_the_create_before_anythin
     assert edge.kb.calls == []
 
 
+async def _names(signin: SignInRig) -> list[str]:
+    rows = (await signin.public.get("/v1/risk/portfolio", headers=signin.admin)).json()["data"]["projects"]
+    return [p["name"] for p in rows]
+
+
+async def test_a_team_admin_deletes_a_project_with_its_base_and_an_audit_entry(edge: Edge, signin: SignInRig) -> None:
+    made = (await signin.public.post(PROJECTS, json=_body("Delete me"), headers=signin.admin)).json()["data"]
+    gone = await signin.public.delete(f"{PROJECTS}/{made['id']}", headers=signin.admin)
+    assert gone.status_code == 204, gone.text
+    assert made["kbId"] not in edge.kb.bases and "Delete me" not in await _names(signin)
+    audit = (await signin.public.get("/v1/audit?action=risk_project.deleted", headers=signin.admin)).json()["data"]
+    assert audit["pagination"]["total"] == 1, audit
+    added = (await signin.public.get("/v1/audit?action=risk_project.created", headers=signin.admin)).json()["data"]
+    assert [e["summary"] for e in added["data"] + audit["data"]] == [
+        "Added the risk project Delete me",
+        "Deleted the risk project Delete me",
+    ], (added, audit)
+    again = await signin.public.delete(f"{PROJECTS}/{made['id']}", headers=signin.admin)
+    assert again.status_code == 404, again.text
+
+
+async def test_a_project_deleted_as_the_runtime_user_takes_its_assessments_with_it(
+    edge: Edge, signin: SignInRig
+) -> None:
+    made = (await signin.public.post(PROJECTS, json=_body("Runtime delete"), headers=signin.admin)).json()["data"]
+    answers = {
+        "decides": "internal",
+        "personalData": "no",
+        "actsOnOutput": "advice",
+        "vendorModel": "no",
+        "reach": "under_100",
+    }
+    submitted = await signin.public.post(
+        f"{PROJECTS}/{made['id']}/assessments", json={"answers": answers}, headers=signin.admin
+    )
+    assert submitted.status_code == 201, submitted.text
+    count = sa.text("SELECT count(*) FROM risk_assessments WHERE project_id = :p")
+    db = TenantDb(signin.engine)
+    async with db.team_tx(signin.tenant, signin.security_team) as c:
+        assert (await c.execute(count, {"p": made["id"]})).scalar_one() == 1
+    # The runtime user holds no DELETE on risk_assessments, so only the cascade can remove them. The rig's app connects
+    # as the SQL Server administrator, which would pass either way; here the delete runs as the runtime user itself
+    # (PostgreSQL's tenant role is what a store transaction already is).
+    async with db.team_tx(signin.tenant, signin.security_team) as c:
+        mssql = c.dialect.name == "mssql"
+        if mssql:
+            await c.execute(sa.text(f"EXECUTE AS USER = N'{RUNTIME}'"))
+        try:
+            deleted = await c.execute(sa.text("DELETE FROM risk_projects WHERE id = :p"), {"p": made["id"]})
+        finally:
+            if mssql:
+                await c.execute(sa.text("REVERT"))
+    assert deleted.rowcount == 1
+    async with db.team_tx(signin.tenant, signin.security_team) as c:
+        assert (await c.execute(count, {"p": made["id"]})).scalar_one() == 0
+
+
+async def test_a_person_who_is_not_a_team_admin_cannot_delete_a_project(edge: Edge, signin: SignInRig) -> None:
+    made = (await signin.public.post(PROJECTS, json=_body("Kept project"), headers=signin.admin)).json()["data"]
+    reader = await risk_reader(signin, f"delete-reader@{signin.zone}")
+    # The reader's own team holds no project; the admin's is in another team, so it is refused, not found.
+    refused = await signin.public.delete(f"{PROJECTS}/{made['id']}", headers=reader)
+    assert (refused.status_code, refused.json()["error"]["code"]) == (403, "admin_required"), refused.text
+    assert made["kbId"] in edge.kb.bases and "Kept project" in await _names(signin)
+
+
+async def test_a_risk_user_in_the_same_team_who_is_not_its_admin_cannot_delete_its_project(
+    edge: Edge, signin: SignInRig
+) -> None:
+    made = (await signin.public.post(PROJECTS, json=_body("Same team kept"), headers=signin.admin)).json()["data"]
+    reader = await risk_reader(signin, f"same-team-reader@{signin.zone}", team=edge.kb.bases[made["kbId"]]["team"])
+    seen = await signin.public.get("/v1/risk/portfolio", headers=reader)
+    assert "Same team kept" in [p["name"] for p in seen.json()["data"]["projects"]], seen.text
+    refused = await signin.public.delete(f"{PROJECTS}/{made['id']}", headers=reader)
+    assert (refused.status_code, refused.json()["error"]["code"]) == (403, "admin_required"), refused.text
+    assert made["kbId"] in edge.kb.bases and "Same team kept" in await _names(signin)
+
+
+async def test_a_delete_when_knowledge_is_down_keeps_the_project_and_a_retry_finishes_it(
+    edge: Edge, signin: SignInRig
+) -> None:
+    made = (await signin.public.post(PROJECTS, json=_body("Retry delete"), headers=signin.admin)).json()["data"]
+    edge.kb.mode = "down"
+    down = await signin.public.delete(f"{PROJECTS}/{made['id']}", headers=signin.admin)
+    assert (down.status_code, down.json()["error"]["code"]) == (503, "knowledge_unavailable"), down.text
+    assert "Retry delete" in await _names(signin)
+    edge.kb.mode = "up"
+    assert (await signin.public.delete(f"{PROJECTS}/{made['id']}", headers=signin.admin)).status_code == 204
+    assert "Retry delete" not in await _names(signin)
+
+
+async def test_a_project_whose_base_was_already_deleted_is_still_deleted(edge: Edge, signin: SignInRig) -> None:
+    made = (await signin.public.post(PROJECTS, json=_body("Base gone"), headers=signin.admin)).json()["data"]
+    edge.kb.bases.pop(made["kbId"])
+    assert (await signin.public.delete(f"{PROJECTS}/{made['id']}", headers=signin.admin)).status_code == 204
+    assert "Base gone" not in await _names(signin)
+
+
 async def test_a_saved_create_repeats_after_its_line_is_removed_and_an_id_clash_is_not_a_name_clash(
     edge: Edge, signin: SignInRig
 ) -> None:
@@ -512,15 +632,15 @@ async def test_a_saved_create_repeats_after_its_line_is_removed_and_an_id_clash_
     assert (repeat.status_code, repeat.json()["data"]["id"]) == (200, "rp_branch"), repeat.text
     # Another team's row already holds the id: the database refuses the row on its key, and the answer says the id
     # is in use, not that the name is.
-    async with seed_tx(signin.engine, signin.tenant) as c:
+    at = now_iso()
+    async with TenantDb(signin.engine).team_tx(signin.tenant, signin.ops_team) as c:
         await c.execute(
-            sa.text(
-                "INSERT INTO risk_projects (tenant_id, id, team_id, name, name_key, owner_user_id, uses_ai, status, "
-                "kb_id, revision, created_by, created_at, updated_at) VALUES (:t, 'rp_twin', :team, 'Twin', 'twin', "
-                "'usr_x', true, 'scoping', 'kb_elsewhere', 0, 'usr_x', 'now', 'now')"
-            ),
-            {"t": signin.tenant, "team": signin.ops_team},
-        )
+            risk_projects.insert().values(
+                tenant_id=signin.tenant, id="rp_twin", team_id=signin.ops_team, name="Twin", name_key="twin",
+                owner_user_id="usr_x", uses_ai=True, status="scoping", kb_id="kb_elsewhere", revision=0,
+                created_by="usr_x", created_at=at, updated_at=at,
+            )
+        )  # fmt: skip
     twin = await signin.public.post(PROJECTS, json=_body("Twin", id="rp_twin"), headers=admin)
     assert (twin.status_code, twin.json()["error"]["code"]) == (409, "id_taken"), twin.text
     assert "kb_rp_twin" not in edge.kb.bases, "the base made for the refused row is removed"

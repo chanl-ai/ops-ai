@@ -1,5 +1,5 @@
-"""Creating a saved AI Risk project: every platform check, then its knowledge base in kb-service as the person, then
-its row.
+"""Creating and deleting a saved AI Risk project. A create runs every platform check, then makes its knowledge base
+in kb-service as the person, then its row; a delete (`ProjectDelete`) drops the base first, then the row.
 
 The base and the row live in two services' databases with no transaction across them, so the order decides what a
 failure leaves. Nothing is asked of kb-service until every platform check has passed (sign-in, area, cell, body,
@@ -42,7 +42,14 @@ from .risk import Level, ProjectKind, ProjectStatus
 from .risk_lines import BusinessLines, team_lines
 from .store.members import Actor
 from .store.policies import PolicyStore
-from .store.risk_projects import ColumnValue, ProjectConflict, RiskProjectRecord, RiskProjects, StaleRevision
+from .store.risk_projects import (
+    ColumnValue,
+    InventoryRow,
+    ProjectConflict,
+    RiskProjectRecord,
+    RiskProjects,
+    StaleRevision,
+)
 from .teams import Members
 
 log = get_logger(__name__)
@@ -66,8 +73,14 @@ class RiskProjectIn(In):
     subject: SubjectIn | None = None
     business_line: str | None = Field(default=None, min_length=1, max_length=80)
     uses_ai: bool
-    # None: not rated until the project is assessed.
-    residual: Level | None = None
+    # None: not rated until the project is assessed. Critical only comes from an assessment or from a team admin's
+    # level set with a reason (PUT .../risk-level), so a create cannot start there.
+    residual: Literal["high", "medium", "low"] | None = None
+    # The AI inventory's fields for the system the project stands for: who makes it (GET /v1/risk/provider-options
+    # offers the team's; any other is added by naming it), which of their models or products, and the version in use.
+    provider: str | None = Field(default=None, min_length=1, max_length=80)
+    model: str | None = Field(default=None, min_length=1, max_length=120)
+    version: str | None = Field(default=None, min_length=1, max_length=40)
     owner_user_id: str | None = Field(
         default=None,
         min_length=1,
@@ -100,6 +113,9 @@ class RiskProject(Out):
     kb_id: str
     revision: int
     created_at: str
+    provider: str | None = None
+    model: str | None = None
+    version: str | None = None
 
 
 def project_out(p: RiskProjectRecord) -> RiskProject:
@@ -118,6 +134,44 @@ def project_out(p: RiskProjectRecord) -> RiskProject:
         kb_id=p.kb_id,
         revision=p.revision,
         created_at=p.created_at,
+        provider=p.provider,
+        model=p.model,
+        version=p.version,
+    )
+
+
+InventorySource = Literal["built_here", "added"]
+
+
+class InventoryEntry(Out):
+    """A risk project as the AI inventory lists it: the system, who answers for it and its risk level. `source` is
+    `built_here` for a project standing for an agent or workflow of this install, else `added`; `riskLevel` is None
+    until the project is rated."""
+
+    id: str
+    name: str
+    kind: ProjectKind | None
+    source: InventorySource
+    owner_user_id: str
+    # None once the owner is no longer in the workspace.
+    owner: str | None
+    business_line: str | None
+    provider: str | None
+    model: str | None
+    version: str | None
+    risk_level: Level | None
+    subject: RiskSubjectRef | None
+    created_at: str
+
+
+def entry_out(row: InventoryRow) -> InventoryEntry:
+    kind, sid = row.subject_kind, row.subject_id
+    return InventoryEntry.model_validate(
+        {
+            **row.model_dump(exclude={"subject_kind", "subject_id"}),
+            "risk_level": None if row.risk_level == "not_rated" else row.risk_level,
+            "subject": RiskSubjectRef.model_validate({"kind": kind, "id": sid}) if kind and sid else None,
+        }
     )
 
 
@@ -130,11 +184,45 @@ def _same(p: RiskProjectRecord, body: RiskProjectIn, owner: str) -> bool:
     subject = (body.subject.kind, body.subject.id) if body.subject else (None, None)
     saved = (p.name, p.kind, (p.subject_kind, p.subject_id), _line_key(p.business_line), p.uses_ai, p.residual)
     asked = (body.name, body.kind, subject, _line_key(body.business_line), body.uses_ai, body.residual)
-    return (saved, p.owner_user_id) == (asked, owner)
+    system = (p.provider, p.model, p.version)
+    return (saved, p.owner_user_id, system) == (asked, owner, (body.provider, body.model, body.version))
 
 
 UNREACHABLE = "The project was not created because Knowledge could not be reached. Try again in a minute."
 ID_TAKEN = "The project was not created because its id is in use. Press Create again."
+
+
+@dataclass
+class ProjectDelete:
+    store: RiskProjects
+    people: Members
+    stored: bool
+
+    async def delete(self, actor: Actor, person: Person, calls_of: Callable[[], PersonCalls], project_id: str) -> None:
+        """Deletes the project's knowledge base as the person, then the project with its audit entry. A team admin
+        (`team.manage`) only. The base goes first: when Knowledge does not answer the project stays, and the same
+        delete again finishes it; a base already gone is no reason to keep the project."""
+        if not self.stored:
+            raise Conflict(
+                "Projects are not saved while AI Risk shows sample data, so none can be deleted.", code="sample_source"
+            )
+        await self.people.require_admin(actor, "team", "manage", in_team=True)
+        held = await self.store.one(actor.tenant_id, actor.team_id, project_id)
+        if held is None:
+            raise NotFound("No risk project with that id in this team.")
+        try:
+            await calls_of().drop_base(person, held.kb_id)
+        except ServiceUnreachable:
+            raise ServiceUnavailable(
+                "The project was not deleted because Knowledge could not be reached. Try again in a minute.",
+                code="knowledge_unavailable",
+            ) from None
+        except ServiceCallError as e:
+            if e.status != 404:
+                raise
+        await self.store.delete(
+            actor.tenant_id, actor.team_id, project_id, actor=actor.user_id, request_id=actor.request_id
+        )
 
 
 @dataclass
@@ -196,6 +284,9 @@ class ProjectCreate:
             created_by=actor.user_id,
             created_at=now,
             updated_at=now,
+            provider=body.provider,
+            model=body.model,
+            version=body.version,
         )
         try:
             await self.store.insert(actor.tenant_id, record, actor=actor.user_id, request_id=actor.request_id)

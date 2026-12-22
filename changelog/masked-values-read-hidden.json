@@ -1,1 +1,0 @@
-{"date": "2026-12-14", "title": "Masked values read as hidden, case numbers stay visible", "description": "A masked phone, email or number reads as hidden instead of a bracket, and a case's number and its account's record id stay readable.", "tag": "fix"}

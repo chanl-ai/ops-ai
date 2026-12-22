@@ -165,6 +165,9 @@ else
 	@uv run --quiet --project $(ROOT) python $(ROOT)/scripts/demo_risk.py
 endif
 
+demo-risk-walk: ## After demo-risk: walk the bank story (project, owner, assessment, hand-set level, inventory, audit export, evidence file) and print PASS/FAIL per step; files in .logs/demo-risk-walk. ENV=staging behind the same CONFIRM gate
+	@$(if $(filter staging,$(ENV)),DEMO_ENV=staging CONFIRM=$(CONFIRM)) uv run --quiet --project $(ROOT) python $(ROOT)/scripts/demo_risk_walk.py
+
 demo-salesforce: ## The Salesforce plugin demo on the stack: plugin installed, fake Salesforce (SF=real: the owner's org), model alias, account switch; RESET=1 starts the team admin's steps again
 	@SF=$(SF) RESET=$(RESET) PLUGIN_REF=$(PLUGIN_REF) uv run --quiet --project $(ROOT) python $(ROOT)/scripts/demo_salesforce.py
 

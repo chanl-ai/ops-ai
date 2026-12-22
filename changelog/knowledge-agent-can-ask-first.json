@@ -1,6 +1,0 @@
-{
-  "date": "2026-12-13",
-  "tag": "fix",
-  "title": "An agent with knowledge can ask a question first",
-  "description": "A reply that only asks the person something, such as which client they mean, is no longer replaced by the knowledge base's not-found message."
-}

@@ -19,7 +19,7 @@ import { plural } from '@/lib/format';
 import type { Review, ReviewDecision, Risk, ValidationSummary } from '@/lib/types/domain';
 import type { AgentEvalPin } from '@/lib/types/evals';
 import { cn } from '@/lib/utils';
-import type { ConditionInput } from '@/lib/types/model-risk';
+import type { ConditionInput } from '@/lib/types/model-validation';
 
 const SCOPE_LABEL = { initial: 'First validation', periodic: 'Periodic revalidation', tier_change: 'Tier change' } as const;
 
@@ -84,11 +84,6 @@ export function ModelValidationBody({ review }: { review: Review }) {
           </div>
         </Section>
       )}
-      <p className="text-xs text-muted-foreground">
-        <Link href={`/govern/models/${mv.entryId}`} className="underline underline-offset-2">
-          Open {mv.entryName} in the model inventory
-        </Link>
-      </p>
     </div>
   );
 }
@@ -185,19 +180,13 @@ export function PublishEvalSection({ review, validation }: { review: Review; val
               </AlertTitle>
               <AlertDescription>
                 <span>
-                  Its model tier is {p.modelEntry.tier}. Model Risk has not validated it, so approving publishes a version no second line has reviewed.{' '}
-                  <Link href={`/govern/models/${p.modelEntry.entryId}`} className="underline underline-offset-2">
-                    Open its inventory entry
-                  </Link>
+                  Its model tier is {p.modelEntry.tier}. Model Risk has not validated it, so approving publishes a version no second line has reviewed.
                 </span>
               </AlertDescription>
             </Alert>
           ) : (
             <p className="flex items-center gap-2 text-sm text-muted-foreground">
               <ShieldCheck className="size-4" /> Model tier <RiskBadge risk={p.modelEntry.tier} /> {VALIDATION_STATUS_LABEL[p.modelEntry.validationStatus]}
-              <Link href={`/govern/models/${p.modelEntry.entryId}`} className="ml-auto text-xs underline underline-offset-2">
-                Inventory entry
-              </Link>
             </p>
           )}
         </Section>

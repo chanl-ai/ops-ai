@@ -29,6 +29,7 @@ import { LIBRARY_CLOSES, LIBRARY_NONE, LIBRARY_UNREADABLE, RiskAskSheet, useReop
 import { change, outOf, SampleSourceBadge } from './risk-parts';
 
 const TREND: ChartConfig = { opened: { label: 'Opened', color: 'var(--chart-4)' }, closed: { label: 'Closed', color: 'var(--chart-2)' } };
+// Categories are sample data only and carry no critical count (CategoryMix).
 const MIX: ChartConfig = {
   high: { label: 'High', color: 'var(--chart-5)' },
   medium: { label: 'Medium', color: 'var(--chart-4)' },
@@ -54,9 +55,9 @@ const UNTRACKED_LINE = new Set(['openRisks', 'aboveAppetite', 'medianDaysToSignO
 const UNTRACKED_PROJECT = new Set(['risks', 'documents']);
 const columnKey = <T,>(c: ColumnDef<T>) => c.id ?? ('accessorKey' in c ? String(c.accessorKey) : '');
 
-const RESIDUAL_RANK = { high: 0, medium: 1, low: 2 } as const;
+const RESIDUAL_RANK = { critical: 0, high: 1, medium: 2, low: 3 } as const;
 // Not rated sorts after every rated project and filters as `unrated`.
-const rank = (level: RiskProjectRow['residual']) => (level ? RESIDUAL_RANK[level] : 3);
+const rank = (level: RiskProjectRow['residual']) => (level ? RESIDUAL_RANK[level] : 4);
 const projectColumns: ColumnDef<RiskProjectRow>[] = [
   {
     accessorKey: 'name',
@@ -97,8 +98,8 @@ export function RiskPortfolioPage() {
   const q = useRiskPortfolio();
   const description = `Risk across ${brand.name ? `${brand.name}'s` : 'the team’s'} AI and change projects`;
   const [creating, setCreating] = React.useState(false);
-  // Projects can be saved only on a stored source; the area gate already needs access.manage, which saving needs too.
-  const canCreate = useCan('access', 'manage') === true && q.data?.source === 'stored';
+  // Projects can be saved only on a stored source; the area gate already needs risk.manage, which saving needs too.
+  const canCreate = useCan('risk', 'manage') === true && q.data?.source === 'stored';
   // Asking reads the team corpus as the person; the route answers why when there is none, so the button stays offered.
   const [asking, setAsking] = React.useState(false);
   const ask = useAskRiskCorpus();
@@ -163,14 +164,14 @@ function PortfolioBody({ p, onNewProject }: { p: RiskPortfolio; onNewProject?: (
       {stored ? (
         <StatCardGrid>
           <StatCard label="Projects" value={p.projects.length} icon={FolderKanban} footer={{ text: `${p.businessLines.length} business ${p.businessLines.length === 1 ? 'line' : 'lines'}` }} />
-          <StatCard label="Risk level high" value={p.residualMix.high} icon={Gauge} footer={{ text: `${p.residualMix.medium} medium, ${p.residualMix.low} low` }} />
+          <StatCard label="Risk level critical" value={p.residualMix.critical} icon={Gauge} footer={{ text: `${p.residualMix.high} high, ${p.residualMix.medium} medium, ${p.residualMix.low} low` }} />
           <StatCard label="In review" value={s.projectsInReview} icon={CheckCircle2} footer={{ text: `${plural(s.projectsInReview, 'project')} waiting on the second line` }} />
           <StatCard label="Using AI" value={s.projectsUsingAi} icon={Bot} footer={{ text: `of ${plural(p.projects.length, 'project')}` }} />
         </StatCardGrid>
       ) : (
       <StatCardGrid>
         <StatCard label="Open risks" value={s.openRisks.toLocaleString()} icon={AlertTriangle} footer={{ text: change(s.openRisksChange, 'risks'), subtext: `${plural(s.projectsInReview, 'project')} in review` }} />
-        <StatCard label="Above appetite" value={s.aboveAppetite} icon={Gauge} footer={{ text: change(s.aboveAppetiteChange, 'risks'), subtext: `${p.residualMix.high} with risk level high` }} />
+        <StatCard label="Above appetite" value={s.aboveAppetite} icon={Gauge} footer={{ text: change(s.aboveAppetiteChange, 'risks'), subtext: `${p.residualMix.critical} critical, ${p.residualMix.high} high risk level` }} />
         <StatCard label="Median days to sign-off" value={s.medianDaysToSignOff} icon={CheckCircle2} footer={{ text: `Was ${s.previousMedianDaysToSignOff} days last quarter`, subtext: `${plural(s.projectsUsingAi, 'project')} ${s.projectsUsingAi === 1 ? 'uses' : 'use'} AI` }} />
         <StatCard label="Mitigations overdue" value={s.mitigationsOverdue} icon={Clock} footer={{ text: `On ${plural(s.projectsWithOverdueMitigations, 'project')}`, subtext: `${plural(s.openQuestions, 'open question')}, ${s.questionsOlderThanAWeek} older than a week` }} />
       </StatCardGrid>
@@ -312,7 +313,7 @@ function PortfolioBody({ p, onNewProject }: { p: RiskPortfolio; onNewProject?: (
                 searchPlaceholder="Search projects…"
                 filters={[
                   ...(stored ? [{ column: 'kind', title: 'Kind', options: Object.entries(KIND_WORDS).map(([value, label]) => ({ label, value })) }] : []),
-                  { column: 'residual', title: 'Risk level', options: [{ label: 'High', value: 'high' }, { label: 'Medium', value: 'medium' }, { label: 'Low', value: 'low' }, { label: 'Not rated', value: 'unrated' }] },
+                  { column: 'residual', title: 'Risk level', options: [{ label: 'Critical', value: 'critical' }, { label: 'High', value: 'high' }, { label: 'Medium', value: 'medium' }, { label: 'Low', value: 'low' }, { label: 'Not rated', value: 'unrated' }] },
                 ]}
                 hideViewSwitcher
                 hidePaginationOnOnePage

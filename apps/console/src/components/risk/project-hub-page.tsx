@@ -30,9 +30,13 @@ import { ApiError } from '@/lib/api/contract';
 import { count } from '@/lib/format';
 import { projectLine, subjectWords } from '@/lib/risk-project-words';
 
+import { AssessmentTab } from './assessment-tab';
+import { DeleteProjectButton } from './delete-project-button';
+import { DownloadEvidenceButton } from './download-evidence-button';
 import { EditProjectDialog } from './edit-project-dialog';
 import { type AskClosed, RiskAskSheet, useReopenAsk } from './risk-ask-sheet';
 import { outOf, SampleSourceBadge } from './risk-parts';
+import { RisksTab } from './risks-tab';
 
 const CHANNEL_WORDS = { chat: 'Chat', email: 'Email', ops_ai: 'Assistant' } as const;
 const WEIGHT_WORDS = { authoritative: 'Authoritative', regulation: 'Regulation', reference: 'Reference' } as const;
@@ -131,6 +135,8 @@ export function RiskProjectHubPage({ projectId }: { projectId: string }) {
                 <Pencil className="size-4" aria-hidden /> Edit project
               </Button>
             )}
+            <DeleteProjectButton projectId={projectId} name={h.project.name} />
+            {h.source === 'stored' && <DownloadEvidenceButton projectId={projectId} />}
             <Button onClick={() => setAsking(true)} title="Ask about this project" data-testid="risk-ask-project">
               <MessageCircleQuestion className="size-4" aria-hidden /> Ask project
             </Button>
@@ -159,22 +165,24 @@ export function RiskProjectHubPage({ projectId }: { projectId: string }) {
       >
         <PageTabPanel value={tab}>
           {tab === 'overview' && <HubBody h={h} />}
-          {tab !== 'overview' && <ProjectBase tab={tab} kb={kb} canBuild={canBuild} />}
+          {tab === 'assessment' && <AssessmentTab projectId={projectId} projectName={h.project.name} />}
+          {tab === 'risks' && <RisksTab projectId={projectId} source={h.source} />}
+          {(tab === 'documents' || tab === 'sources') && <ProjectBase tab={tab} kb={kb} canBuild={canBuild} />}
         </PageTabPanel>
       </PageLayout>
     </PageTabs>
   );
 }
 
-const TABS = ['overview', 'documents', 'sources'] as const;
+const TABS = ['overview', 'assessment', 'risks', 'documents', 'sources'] as const;
 type Tab = (typeof TABS)[number];
-const TAB_WORDS: Record<Tab, string> = { overview: 'Overview', documents: 'Documents', sources: 'Sources' };
+const TAB_WORDS: Record<Tab, string> = { overview: 'Overview', assessment: 'Assessment', risks: 'Risks', documents: 'Documents', sources: 'Sources' };
 
 /**
  * The project's own knowledge base, as the Knowledge page shows it: the same Documents and Sources tabs, reading the base
  * as the person, so someone who cannot read knowledge bases gets that page's refusal here too.
  */
-export function ProjectBase({ tab, kb, canBuild }: { tab: Exclude<Tab, 'overview'>; kb: ReturnType<typeof useKnowledgeBase>; canBuild: boolean }) {
+export function ProjectBase({ tab, kb, canBuild }: { tab: 'documents' | 'sources'; kb: ReturnType<typeof useKnowledgeBase>; canBuild: boolean }) {
   if (kb.isPending) return <PageSkeleton statCards={0} tableRows={4} showToolbar={false} />;
   if (kb.isError && kb.error instanceof ApiError && kb.error.status === 404)
     return (
@@ -204,20 +212,21 @@ export function ProjectBase({ tab, kb, canBuild }: { tab: Exclude<Tab, 'overview
 
 function HubBody({ h }: { h: RiskProjectHub }) {
   const s = h.stats;
-  // A saved project has its documents and the Ask today; assessments, risks, required documents and activity are not
-  // saved yet, so their counts would read as measured zeros.
+  // A saved project has its assessment, risk register, documents and the Ask today; required documents and activity are
+  // not saved yet, so their counts would read as measured zeros.
   if (h.source === 'stored')
     return (
       <div className="space-y-6" data-testid="risk-hub">
         <StatCardGrid>
-          <StatCard label="Risk level" value={s.residual ? s.residual[0].toUpperCase() + s.residual.slice(1) : 'Not rated'} icon={AlertTriangle} footer={{ text: 'Rated once an assessment is saved' }} />
+          <StatCard label="Risk level" value={s.residual ? s.residual[0].toUpperCase() + s.residual.slice(1) : 'Not rated'} icon={AlertTriangle} footer={{ text: s.residual ? 'From the Assessment tab' : 'Answer the Assessment tab to rate it' }} />
         </StatCardGrid>
         <Card data-testid="risk-hub-later">
           <CardHeader>
             <CardTitle className="text-base font-medium">What works today</CardTitle>
             <CardDescription>
-              Add the project’s documents on the Documents tab, and use Ask to question them together with the Policy library. Assessments, risks by
-              category, required documents and activity come in a later release; until then they are not tracked.
+              Answer five questions on the Assessment tab to rate the project, record its risks on the Risks tab, add its documents on the Documents
+              tab, and use Ask to question them together with the Policy library. Required documents and activity come in a later release; until then
+              they are not tracked.
             </CardDescription>
           </CardHeader>
         </Card>

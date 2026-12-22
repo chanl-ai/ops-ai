@@ -10,8 +10,18 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import NotRequired, TypedDict
 
-from ops_access import ACTIONS, ANY_TEAM, AREAS, BUILTIN_GRIDS, SECURITY_TEAM_ACTIONS, Grant, Granted, effective
-from ops_access.catalogue import ADMIN, FIXED_ROLES, OWNER, OWNER_CELLS
+from ops_access import (
+    ACTIONS,
+    ANY_TEAM,
+    AREAS,
+    BUILTIN_GRIDS,
+    SECURITY_TEAM_ACTIONS,
+    SELF_APPROVAL,
+    Grant,
+    Granted,
+    effective,
+)
+from ops_access.catalogue import ADMIN, FIXED_ROLES, OWNER, OWNER_CELLS, in_catalogue
 from ops_service_kit.errors import Conflict, NotFound, ValidationFailed
 from ops_service_kit.http import Json
 from ops_service_kit.ids import now_iso
@@ -28,6 +38,13 @@ from .store.roles import (
     RoleStore,
     UnknownGroupError,
 )
+
+# Approvals · decide (SELF_APPROVAL) is "approve own requests": a role holds it only where someone ticked it, so a copy
+# leaves it out and the new role gains it only with its own audited tick.
+
+
+def _not_copied(area: str, action: str) -> bool:
+    return custom_role_refuses(area, action) or (area, action) == SELF_APPROVAL
 
 
 class Cell(TypedDict):
@@ -94,7 +111,7 @@ def custom_role_refuses(area: str, action: str) -> bool:
 
 def _checked(cells: list[Grant]) -> None:
     for area, action, scope in cells:
-        if area not in AREAS or action not in ACTIONS or scope not in ("all", "own"):
+        if not in_catalogue(area, action) or scope not in ("all", "own"):
             raise ValidationFailed(f"{area}.{action} ({scope}) is not a permission.", code="unknown_cell")
 
 
@@ -123,7 +140,8 @@ class Roles:
             "permissions": [{"area": a, "action": x, "scope": s} for a, x, s in grants],
             # The whole catalogue, one row per area, so a grid shows refused cells as well as granted ones.
             "grid": [
-                {"area": area, "actions": {action: held.get((area, action)) for action in ACTIONS}} for area in AREAS
+                {"area": area, "actions": {x: held.get((area, x)) for x in ACTIONS if in_catalogue(area, x)}}
+                for area in AREAS
             ],
             # The cells a custom role may never hold: secrets, egress, Security-team and Owner ones (D40, E42).
             "notHeld": []
@@ -187,16 +205,16 @@ class Roles:
         by: str,
         request_id: str,
     ) -> RoleView:
-        """A custom role: from `cells`, or a copy of `copy_of`'s cells less those a custom role may not hold (named in
-        `leftOut`), or empty. 409 `name_taken` for a name another role has."""
+        """A custom role: from `cells`, or a copy of `copy_of`'s cells less those a custom role may not hold and less
+        "approve own requests" (both named in `leftOut`), or empty. 409 `name_taken` for a name another role has."""
         left_out: list[str] = []
         if copy_of is not None:
             source = await self.store.role_by_id(tenant_id, copy_of)
             if source is None:
                 raise NotFound("No role with that id to copy.")
             grants: list[Grant] = list(source.grants)
-            left_out = sorted(f"{a}.{x}" for a, x, _ in grants if custom_role_refuses(a, x))
-            grants = [g for g in grants if not custom_role_refuses(g[0], g[1])]
+            left_out = sorted(f"{a}.{x}" for a, x, _ in grants if _not_copied(a, x))
+            grants = [g for g in grants if not _not_copied(g[0], g[1])]
         else:
             grants = list(cells or [])
             _checked(grants)

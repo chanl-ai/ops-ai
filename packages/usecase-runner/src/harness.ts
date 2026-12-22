@@ -109,6 +109,58 @@ export function check(name: string, ok: boolean, detail: unknown = ''): boolean 
   return ok;
 }
 
+/**
+ * A check the harness makes for itself, such as the console's tsconfig being as the run found it. A pass prints `HOUSE`,
+ * which the runner does not count as one of the script's checks, so a script whose own checks never ran cannot pass on
+ * the harness's. A failure prints FAIL like any other and fails the run.
+ */
+export function houseCheck(name: string, ok: boolean, detail: unknown = ''): boolean {
+  if (ok) console.log(`HOUSE ${name}`);
+  else {
+    failed++;
+    console.log(`FAIL ${name}: ${typeof detail === 'string' ? detail : JSON.stringify(detail)}`);
+    reportTrouble();
+  }
+  return ok;
+}
+
+/** What a page element offers for the two helpers below; a Playwright Locator satisfies both. */
+interface Drawn {
+  waitFor(options?: { state?: 'visible' | 'attached'; timeout?: number }): Promise<unknown>;
+}
+interface Countable {
+  count(): Promise<number>;
+}
+
+/**
+ * An absence check that cannot pass on a page that did not draw: `proof` is an element that is on the page once it has
+ * drawn what the check is about, and `absent` is what must not be there. `.count() === 0` alone passes on a blank page
+ * or an error page, because nothing is there either.
+ */
+export async function absentAfter(proof: Drawn, absent: Countable, name: string, timeoutMs = 15_000): Promise<boolean> {
+  try {
+    await proof.waitFor({ state: 'visible', timeout: timeoutMs });
+  } catch (e) {
+    return check(name, false, `the page did not draw the element that proves it loaded, so absence proves nothing: ${errorText(e)}`);
+  }
+  const found = await absent.count();
+  return check(name, found === 0, `${found} found, expected none`);
+}
+
+/** A wait that prints nothing when it is met and a FAIL line when it times out, instead of a `false` the script drops. */
+export async function waitOrFail(name: string, wait: () => Promise<unknown>): Promise<boolean> {
+  try {
+    await wait();
+    return true;
+  } catch (e) {
+    return check(name, false, errorText(e));
+  }
+}
+
+function errorText(e: unknown): string {
+  return String((e as Error)?.message ?? e).split('\n')[0] ?? '';
+}
+
 /** A refusal as the platform words it: the error envelope's code and message when the body has them, else the raw text. */
 export function refusalText(text: string): string {
   try {
@@ -288,7 +340,8 @@ export async function shootBothWidths(page: import('playwright').Page, area: str
     await show();
     const file = mediaPath(area, `${name}-${width}.png`);
     await page.screenshot({ path: file });
-    check(`screenshot ${name} at ${width}`, statSync(file).size > 5_000, file);
+    // An error page also draws more than 5 KB, so a screenshot is no proof the page worked: it is house, never the script's.
+    houseCheck(`screenshot ${name} at ${width}`, statSync(file).size > 5_000, file);
   }
 }
 
@@ -303,7 +356,7 @@ export function videoToGif(videoDir: string, area: string, name: string, skipMs:
   const filter = 'fps=8,scale=800:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=64:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle';
   execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-ss', (skipMs / 1000).toFixed(2), '-i', join(videoDir, webm), '-t', Math.min(durationMs / 1000, 14.5).toFixed(2), '-vf', filter, gif]);
   const size = statSync(gif).size;
-  check(`clip ${name} is under 15 s and 2 MB`, durationMs < 15_000 && size < 2_000_000, { seconds: durationMs / 1000, bytes: size });
+  houseCheck(`clip ${name} is under 15 s and 2 MB`, durationMs < 15_000 && size < 2_000_000, { seconds: durationMs / 1000, bytes: size });
   return gif;
 }
 
@@ -1345,7 +1398,7 @@ export async function withUiStack<T>(body: (consoleUrl: string, stack: Stack) =>
       await new Promise((r) => setTimeout(r, 500));
       if (embedTsconfig !== undefined) {
         const after = readFileSync(join(ROOT, 'apps/embed/tsconfig.json'), 'utf8');
-        check('apps/embed/tsconfig.json is as the run found it', after === embedTsconfig, 'the embed server wrote into the committed tsconfig');
+        houseCheck('apps/embed/tsconfig.json is as the run found it', after === embedTsconfig, 'the embed server wrote into the committed tsconfig');
       }
       try {
         rmSync(join(ROOT, 'apps/embed', EMBED_DIST_DIR), { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
@@ -1365,7 +1418,7 @@ export async function withUiStack<T>(body: (consoleUrl: string, stack: Stack) =>
     // the committed file means that broke, and the shared tree would carry the diff into someone's commit.
     if (committedTsconfig !== undefined) {
       const after = readFileSync(join(ROOT, 'apps/console/tsconfig.json'), 'utf8');
-      check('apps/console/tsconfig.json is as the run found it', after === committedTsconfig, 'the console server wrote into the committed tsconfig');
+      houseCheck('apps/console/tsconfig.json is as the run found it', after === committedTsconfig, 'the console server wrote into the committed tsconfig');
     }
     // Cleanup never fails a run: a straggling write can still race the delete, which then leaves the folder behind.
     try {

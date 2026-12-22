@@ -126,13 +126,11 @@ export const NAV: NavGroup[] = [
   {
     label: 'Govern',
     items: [
-      // The second line's view of risk across projects, and the team's own policies it answers from (flag
-      // risk_area). Risk has no cell of its own yet, so platform-service answers /v1/risk/* to who holds access.manage
-      // in the team, and both rows are offered to the same people.
-      { title: 'Portfolio', url: '/risk', icon: IconGauge, flag: 'risk_area', needs: cell('access', 'manage') },
-      { title: 'Policy library', url: '/risk/library', icon: IconBooks, flag: 'risk_area', needs: cell('access', 'manage') },
+      { title: 'Portfolio', url: '/risk', icon: IconGauge, flag: 'risk_area', needs: cell('risk', 'manage') },
+      { title: 'Policy library', url: '/risk/library', icon: IconBooks, flag: 'risk_area', needs: cell('risk', 'manage') },
+      { title: 'AI inventory', url: '/govern/models', icon: IconCpu, flag: 'risk_area', needs: cell('risk', 'manage') },
       // Evals holds testing and governance evidence in one place; the model inventory is one view of it.
-      { foldedAtStart: true, title: 'Evals', tabTitle: 'Suites', url: '/govern/evals', icon: IconShieldCheck, tabIcon: IconChecklist, needs: cell('evals', 'view'), children: [{ title: 'Model inventory', url: '/govern/models', icon: IconCpu, needs: { flag: SAMPLE_SETTINGS } }] },
+      { foldedAtStart: true, title: 'Evals', tabTitle: 'Suites', url: '/govern/evals', icon: IconShieldCheck, tabIcon: IconChecklist, needs: cell('evals', 'view') },
       // Every review of every team, past and present; Human Tasks under Work is the queue waiting for the person.
       { title: 'Reviews', url: '/govern/reviews', icon: IconChecklist, needs: cell('reviews', 'view'), also: ['/work/tasks/policies'] },
       // The one Activity list; tool calls keep their own page until they are an Activity kind.

@@ -167,6 +167,14 @@ class Service:
 Make = Callable[..., Service]
 
 
+class ShowsPersonalData:
+    """The team's aiStepsMaskPersonalData policy turned off. Without a policy the extractor masks, so a test that reads
+    a person's values back needs one; a test of masking sets its own on `extractor.masking` after `make()`."""
+
+    async def masks(self, tenant: str, team: str) -> bool:
+        return False
+
+
 async def tenant_outbox(engine: AsyncEngine, tenant: str, q: sa.Executable) -> list[dict[str, Any]]:
     """The tenant's outbox rows, read in the tenant's scope: SQL Server applies its row policies to every user, so a
     read outside the tenant's session context finds none."""
@@ -201,7 +209,13 @@ def make(engine: AsyncEngine, tenant: str) -> Make:
         # One reader: these suites script the first reader's answers call by call; test_vision_reader.py runs the
         # second reader and the judge.
         extractor = Extractor(
-            files, ExtractionsStore(engine), models, floors, readings=readings, second_opinion=second_opinion
+            files,
+            ExtractionsStore(engine),
+            models,
+            floors,
+            readings=readings,
+            second_opinion=second_opinion,
+            masking=ShowsPersonalData(),
         )
         types = DocumentTypes(DocumentTypesStore(engine), files, extractor, prices)
         extractor.types = types

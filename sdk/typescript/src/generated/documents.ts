@@ -344,7 +344,7 @@ export interface paths {
         /**
          * File Extractions
          * @description A file's extractions by the caller's team on the shared list contract, newest first; a file the team
-         *     cannot see is 404.
+         *     cannot see is 404. A person in a team that masks personal data reads every value masked.
          */
         get: operations["documents_file_extractions"];
         put?: never;
@@ -395,6 +395,29 @@ export interface paths {
          *     any read when the team chose `every` in confirmNeedsRequired.
          */
         post: operations["documents_confirm_fields"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/documents/extractions/{extraction_id}/corrections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Correct Fields
+         * @description Values a person typed over a read, saved at once and shown on the read as corrections naming who typed
+         *     them; a value equal to the stored one is skipped, so a repeat adds no rows. `enteredBy` is taken only from a
+         *     service token holding documents:edit (a workflow's Save typed values step); a person is always recorded as
+         *     themselves.
+         */
+        post: operations["documents_correct_fields"];
         delete?: never;
         options?: never;
         head?: never;
@@ -582,7 +605,8 @@ export interface paths {
          * Get Reading
          * @description The reading as it is now, with every page or the one asked for once done; status none when never asked
          *     for. A file the team cannot see is 404, whoever else holds its bytes. `pictureSensitivity` names the same
-         *     reading the POST asked for.
+         *     reading the POST asked for. A person in a team that masks personal data reads no page Markdown, and
+         *     `markdownWithheld` says why.
          */
         get: operations["documents_get_reading"];
         put?: never;
@@ -922,6 +946,21 @@ export interface components {
             /** Value */
             value: unknown;
         };
+        /**
+         * CorrectionsIn
+         * @description Values a person typed over a read, saved together (POST /v1/documents/extractions/{id}/corrections).
+         */
+        CorrectionsIn: {
+            /**
+             * Checked
+             * @default false
+             */
+            checked: boolean;
+            /** Corrections */
+            corrections: components["schemas"]["TypedValue"][];
+            /** Enteredby */
+            enteredBy?: string | null;
+        };
         /** DocumentType */
         DocumentType: {
             /** Canedit */
@@ -1010,7 +1049,7 @@ export interface components {
             description?: string | null;
             /**
              * Fields
-             * @description Each field: key, label, type (text, number, money, date, boolean, enum, group, list), required, description, options (enum), reviewBelow, alwaysReview, keyField (a key field: a review shows it first and requires it checked), and its rules: pattern, emptyWhen, clean. A group or list holds its own fields; nested to 3 levels, 150 leaves, 30 columns.
+             * @description Each field: key, label, type (text, number, money, rate, date, boolean, enum, group, list), required, description, options (enum), reviewBelow, alwaysReview, keyField (a key field: a review shows it first and requires it checked), and its rules: pattern, emptyWhen, clean. A group or list holds its own fields; nested to 3 levels, 150 leaves, 30 columns.
              */
             fields?: {
                 [key: string]: unknown;
@@ -1145,7 +1184,7 @@ export interface components {
             dateOrder: "MDY" | "DMY";
             /**
              * Fields
-             * @description Each field: key, label, type (text, number, money, date, boolean, enum, group, list), required, description, options (enum), reviewBelow, alwaysReview, keyField (a key field: a review shows it first and requires it checked), and its rules: pattern, emptyWhen, clean. A group or list holds its own fields; nested to 3 levels, 150 leaves, 30 columns.
+             * @description Each field: key, label, type (text, number, money, rate, date, boolean, enum, group, list), required, description, options (enum), reviewBelow, alwaysReview, keyField (a key field: a review shows it first and requires it checked), and its rules: pattern, emptyWhen, clean. A group or list holds its own fields; nested to 3 levels, 150 leaves, 30 columns.
              */
             fields?: {
                 [key: string]: unknown;
@@ -1682,6 +1721,8 @@ export interface components {
             facts?: components["schemas"]["FileFacts"] | null;
             /** Fileid */
             fileId: string;
+            /** Markdownwithheld */
+            markdownWithheld?: string | null;
             /** Pages */
             pages?: components["schemas"]["ReadingPage"][] | null;
             /** Pagesdone */
@@ -2515,6 +2556,15 @@ export interface components {
              * @enum {string}
              */
             reader: "model" | "text" | "ocr";
+        };
+        /** TypedValue */
+        TypedValue: {
+            /** Field */
+            field: string;
+            /** Record */
+            record?: number | null;
+            /** Value */
+            value: unknown;
         };
         /** UpdateExpect */
         UpdateExpect: {
@@ -4687,6 +4737,113 @@ export interface operations {
                 };
             };
             /** @description The extraction changed since `revision`, is not done, or a required field has no value */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    documents_correct_fields: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                extraction_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CorrectionsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_Extraction_"];
+                };
+            };
+            /** @description No such field, cell, row or column */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description A person's token names enteredBy, or the caller may not correct documents */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such extraction for the team */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The extraction is not done */
             409: {
                 headers: {
                     [name: string]: unknown;

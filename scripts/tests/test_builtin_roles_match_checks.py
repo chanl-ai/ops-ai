@@ -418,8 +418,11 @@ TODAY: dict[tuple[str, str], Verdict] = {
             "watches",
             "install",
             "team",
+            "risk",
         )
     },
+    # AI Risk has one action (ONE_ACTION_AREAS): every risk route, read or write, checks risk.manage.
+    ("risk", "manage"): platform_admin("risk", "manage"),
     ("chat", "view"): chat_owner,
     ("chat", "edit"): chat_changer("edit"),
     ("chat", "delete"): chat_changer("delete"),

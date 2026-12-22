@@ -42,10 +42,10 @@ export function citationSource(citation: FieldRead['citation'] | undefined): str
 const TRUE_WORDS = ['true', 'yes', 'checked'];
 const FALSE_WORDS = ['false', 'no'];
 
-/** What a typed correction sends: numbers and money as numbers, a true-or-false field as a real true or false, an emptied field as null, everything else as text. */
+/** What a typed correction sends: numbers, money and rates as numbers (a rate keeps the percentage typed, never 0.214 for 21.4%), a true-or-false field as a real true or false, an emptied field as null, everything else as text. */
 export function typed(field: ReadField | undefined, text: string): unknown {
   if (!text.trim()) return null;
-  if (field && (field.type === 'number' || field.type === 'money')) {
+  if (field && (field.type === 'number' || field.type === 'money' || field.type === 'rate')) {
     const n = Number(text.replace(/[^\d.-]/g, ''));
     return Number.isFinite(n) ? n : text;
   }

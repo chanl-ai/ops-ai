@@ -15,10 +15,6 @@ import json
 import os
 from typing import Any
 
-# The team's two-person rule on (requesterMayDecide off; the default is on), so the asker does not decide her own
-# request. The dev identity carries the policy as a platform token would.
-os.environ["OPS_DEV_POLICIES"] = '{"requesterMayDecide": false}'
-
 import httpx
 from usecase_harness import in_team, dev_user, DEMO_JAMES, DEMO_MAYA, chat, check, data, demo, finish, save_agent, turn_text
 
@@ -26,7 +22,7 @@ AGENT = "ag_advisor"
 UNGRANTED = "open_dispute"
 OPS = in_team("team_ops")
 MAYA = {**OPS, **dev_user(DEMO_MAYA)}
-# Maya asks in chat; the asker does not decide her own request (the two-person rule, pinned on above), so James does.
+# Maya asks in chat; only an Admin approves their own request, so James decides it.
 JAMES = {**OPS, **dev_user(DEMO_JAMES)}
 
 
@@ -93,12 +89,6 @@ def main() -> None:
             if widget.get("stepUp"):
                 minted = data(api.post("/v1/auth/step-up", json={"password": "northfield-demo"}, headers=JAMES))
                 action["stepUpToken"] = minted["token"]
-            own = api.post(url, json=action, headers=MAYA)
-            check(
-                "5a the person who asked cannot approve her own write (403 own_request)",
-                own.status_code == 403 and "own_request" in own.text,
-                own.text[:200],
-            )
             approved = api.post(url, json=action, headers=JAMES)
             thread_now = data(api.get(f"/chat/threads/{thread}", headers=MAYA)) or {}
             last: dict[str, Any] = (thread_now.get("messages") or [{}])[-1]
@@ -111,6 +101,27 @@ def main() -> None:
                 and "hold is in place" in str(last.get("content")),
                 {"approved": approved.text[:200], "ran": ran, "text": last.get("content", "")[:200]},
             )
+
+        # A second hold, which Maya tries to approve herself with her own step-up. It is its own thread: with dev
+        # headers agents-service lets every caller decide and records the try, and tools-service refuses it at the
+        # mint, so on the first hold the record would carry her as an approver of James's decision.
+        mine_thread, mine_hold = chat(api, AGENT, "uc610 hold on BUS-7781")
+        card = next((e["widget"] for e in mine_hold if e["type"] == "widget" and e["widget"]["kind"] == "approval"), None)
+        own_text = "no approval card"
+        own_status = 0
+        if card is not None:
+            mine: dict[str, Any] = {"type": "approve"}
+            if card.get("stepUp"):
+                hers = data(api.post("/v1/auth/step-up", json={"password": "northfield-demo"}, headers=MAYA))
+                mine["stepUpToken"] = hers["token"]
+            path = f"/chat/threads/{mine_thread}/messages/{mine_hold[0]['messageId']}/widgets/{card['id']}/actions"
+            own = api.post(path, json=mine, headers=MAYA)
+            own_status, own_text = own.status_code, own.text[:200]
+        check(
+            "5a the person who asked cannot approve her own write (403 own_request)",
+            own_status == 403 and "own_request" in own_text,
+            own_text,
+        )
 
         _, dispute = chat(api, AGENT, "uc610 dispute on TX-1")
         searched = calls(dispute, "search_tools")

@@ -64,7 +64,8 @@ from ops_extract.shapes import Box, Check, DocumentKind, FieldDefinition, Layout
 from ops_files_client import FileInfo
 from ops_identity import ServiceCallError, ServiceClient, ServiceUnreachable
 from ops_ingest.reading import Reading, ReadingError, read
-from ops_pii import mask
+from ops_pii import holds_placeholder, mask
+from ops_pii import masked as mask_json
 from ops_service_kit import narrow
 from ops_service_kit.http import Json, JsonList, JsonValue
 from ops_service_kit.listing import ListParams
@@ -822,6 +823,76 @@ def answer_of(row: ExtractionRow) -> Json:
     return out
 
 
+PLACEHOLDER_VALUE = "That value is how masked personal data is shown, not a value. Type the value itself."
+
+
+def _leaf(path: str) -> str:
+    """The name a value at `path` is masked by: the last name in it with list positions dropped (owners[0].ssn is ssn,
+    owners[0] is owners), so a cell is masked as the column it sits in."""
+    return path.rsplit(".", 1)[-1].split("[", 1)[0]
+
+
+def _named(path: str, value: JsonValue) -> JsonValue:
+    """`value` masked as the field `path` names it, in whatever shape it has: a text, a row's cells or a list."""
+    name = _leaf(path)
+    return cast(JsonValue, mask_json({name: value})[name])
+
+
+def _reads_named(path: str, reads: JsonValue) -> JsonValue:
+    """A field's `reads` (each reader's value, the judge's and the doubts) masked as the field `path` names it. ops_pii
+    masks reads that sit in the field's own object, so they are put in one and taken out again."""
+    name = _leaf(path)
+    return cast(JsonValue, mask_json({name: {"value": None, "reads": reads}})[name]["reads"])
+
+
+def _record_seen(record: JsonValue) -> JsonValue:
+    if not isinstance(record, dict):
+        return record
+    return {k: cast(JsonValue, mask_json(v)) if k in ("fields", "values") else v for k, v in record.items()}
+
+
+def _correction_seen(correction: JsonValue) -> JsonValue:
+    if not isinstance(correction, dict):
+        return correction
+    path = str(correction.get("field") or "")
+    return {
+        **correction,
+        "original": _named(path, correction.get("original")),
+        "corrected": _named(path, correction.get("corrected")),
+    }
+
+
+def _as_seen(answer: Json) -> Json:
+    """`answer` as a person in a team that masks personal data reads it: the values of its fields and records, each
+    reader's value in `reads`, and each correction's original and corrected. Nothing else: `ops_pii.masked` masks every
+    string it walks, so the whole answer through it would turn the id, the status and correctedBy into placeholders.
+    A copy, since the answer's objects are the stored result's, which a change saves."""
+    out = dict(answer)
+    if isinstance(fields := answer.get("fields"), dict):
+        out["fields"] = cast(JsonValue, mask_json(fields))
+    if isinstance(records := answer.get("records"), list):
+        out["records"] = [_record_seen(r) for r in records]
+    if isinstance(reads := answer.get("reads"), dict):
+        out["reads"] = {path: _reads_named(path, r) for path, r in reads.items()}
+    if isinstance(corrections := answer.get("corrections"), list):
+        out["corrections"] = [_correction_seen(c) for c in corrections]
+    return out
+
+
+def _refuse_placeholders(value: JsonValue) -> None:
+    """A value a person types holds no mask placeholder: the masked view they read shows [SSN] where the number is,
+    and saving it back would replace the real value with the placeholder."""
+    if isinstance(value, str):
+        if holds_placeholder(value):
+            raise InvalidRequestError(PLACEHOLDER_VALUE)
+    elif isinstance(value, list):
+        for v in value:
+            _refuse_placeholders(v)
+    elif isinstance(value, dict):
+        for v in value.values():
+            _refuse_placeholders(v)
+
+
 @dataclass
 class Extractor:
     files: Files
@@ -886,7 +957,25 @@ class Extractor:
         `inline` runs it now whatever the file's size (a document type's test, already running as a task). A request
         naming `documentTypeId` reads with that type's version (the newest when `version` is not given); one asking
         `detect` classifies the file over the team's types first, and reads with the kind it found, or
-        answers outcome unknown, for a person, when no kind fits or the model is less sure than the floor."""
+        answers outcome unknown, for a person, when no kind fits or the model is less sure than the floor. A person in
+        a team that masks personal data gets the answer masked (`sees_masked`); the stored answer stays real."""
+        status, answer = await self._ask(
+            who, file_id, body, idempotency_key=idempotency_key, inline=inline, segment=segment
+        )
+        # After the work, once nothing is open: the policy is read by platform-service, which no row waits on.
+        return status, await self._seen_by(who, answer)
+
+    async def _ask(
+        self,
+        who: Who,
+        file_id: str,
+        body: Json,
+        *,
+        idempotency_key: str | None = None,
+        inline: bool = False,
+        segment: str | None = None,
+    ) -> tuple[int, Json]:
+        """`ask`'s answer as stored, whoever asked."""
         # Checked first, so a refused call pays for no classification and writes no row.
         if _called_tier(body) == ACCURATE:
             await self._accurate_allowed(who)
@@ -996,7 +1085,15 @@ class Extractor:
             return (200 if held.status not in ("queued", "running") else 202), answer_of(held)
         try:
             pages = None
-            if inline or row.size <= SYNC_BYTES:
+            # A file read as drawn pages is queued (202) unless asked inline, since drawing takes the converter seconds;
+            # only a request that switches page images on is drawn here, so every other caller keeps its 200.
+            drawn = (
+                self.readings is not None and self.readings.reads_as_pages(row) and _asked(request) == ACCURATE
+                and await self._sees_pages(who, request)
+            )  # fmt: skip
+            if inline and drawn and self.readings is not None:
+                row = await self.readings.as_pages(who, row)
+            if inline or (row.size <= SYNC_BYTES and not drawn):
                 pages = await self._pages(who, row, request)
                 _within_file(request, pages)
             if not inline and (pages is None or pages.count > SYNC_PAGES):
@@ -1130,7 +1227,7 @@ class Extractor:
 
     async def get(self, who: Who, extraction_id: str) -> Json | None:
         row = await self._held(who, extraction_id)
-        return None if row is None else await self._shown(row)
+        return None if row is None else await self._shown(who, row)
 
     async def _held(self, who: Who, extraction_id: str) -> ExtractionRow | None:
         """The team's extraction, once `who` may read its file: an extraction holds the file's fields, so every route
@@ -1150,8 +1247,8 @@ class Extractor:
         await self.store.finish(row.id, status="failed", at=self.clock(), error_code=WORKER_LOST, error=why)
         return await self._row(row.tenant_id, row.id)
 
-    async def _shown(self, row: ExtractionRow) -> Json:
-        """The extraction's answer with its corrections; the caller has been through `_held`."""
+    async def _shown(self, who: Who, row: ExtractionRow) -> Json:
+        """The extraction's answer with its corrections, as `who` reads it; the caller has been through `_held`."""
         corrections: JsonList = [
             {
                 "field": k.field,
@@ -1167,13 +1264,15 @@ class Extractor:
         ]
         out = answer_of(row)
         out["corrections"] = corrections
-        return out
+        return await self._seen_by(who, out)
 
-    async def for_file(self, who: Who, file_id: str, params: ListParams) -> ListPage:
-        """One page of the team's extractions of a file it can see, newest first (the file page's Fields tab)."""
+    async def for_file(self, who: Who, file_id: str, params: ListParams, *, masked: bool) -> ListPage:
+        """One page of the team's extractions of a file it can see, newest first (the file page's Fields tab). `masked`
+        is `sees_masked(who)`, asked by the route before this reads its first row, as no other service is asked once the
+        route's transaction is open."""
         await self.files.readable(who, file_id)
         rows, page = await self.store.for_file(who.team, file_id, params)
-        page["data"] = [answer_of(r) for r in rows]
+        page["data"] = [_as_seen(a) if masked else a for a in map(answer_of, rows)]
         return page
 
     async def correct(
@@ -1193,6 +1292,7 @@ class Extractor:
         leaf_path = path or key
         if rules.root(leaf_path) != key:
             raise InvalidRequestError(f"path {leaf_path} is not under the field {key}")
+        _refuse_placeholders(value)
 
         def change(fields: Json, request: Json) -> list[Change]:
             original = _one_leaf(fields, leaf_path)
@@ -1202,6 +1302,56 @@ class Extractor:
             return [(leaf_path, "set", before.get("value"), value, _confidence(before), before)]
 
         return await self._change(who, extraction_id, change, record=record, revision=revision, value=value)
+
+    async def correct_many(
+        self,
+        who: Who,
+        extraction_id: str,
+        values: Sequence[tuple[str, int | None, JsonValue]],
+        *,
+        checked: bool = False,
+    ) -> Json | None:
+        """Values a person typed over a read (path, record, value), saved per record through `_change`, so each record
+        gets its correction rows, its checks worked out again and one extraction.corrected event. A value equal to the
+        stored one is skipped, so a repeat adds no rows. `checked`: the person checked the whole read, so every other
+        leaf is kept as it is and marked confirmed, and nothing in it waits for a person."""
+        _refuse_placeholders([v for _, _, v in values])
+        by_record: dict[int | None, list[tuple[str, JsonValue]]] = {}
+        for path, record, value in values:
+            by_record.setdefault(record, []).append((path, value))
+        if checked and not by_record:
+            row = await self._held(who, extraction_id)
+            if row is None:
+                return None
+            records = (row.result or {}).get("records")
+            by_record = {i: [] for i in range(len(records))} if isinstance(records, list) else {None: []}
+
+        def change_of(typed: list[tuple[str, JsonValue]]) -> Callable[[Json, Json], list[Change]]:
+            def change(fields: Json, request: Json) -> list[Change]:
+                out: list[Change] = []
+                for path, value in typed:
+                    leaf = _one_leaf(fields, path)
+                    if leaf.get("value") == value and leaf.get("corrected"):
+                        continue
+                    before = dict(leaf)
+                    leaf.pop("rejected", None)
+                    leaf.update(value=value, corrected=True, needsReview=False)
+                    out.append((path, "set", before.get("value"), value, _confidence(before), before))
+                if checked:
+                    for path, leaf in result.walked(fields):
+                        if leaf.get("needsReview") and not leaf.get("corrected"):
+                            leaf.update(confirmed=True, needsReview=False)
+                            out.append((path, "confirm", leaf.get("value"), leaf.get("value"), _confidence(leaf), None))
+                return out
+
+            return change
+
+        shown: Json | None = None
+        for record, typed in by_record.items():
+            shown = await self._change(who, extraction_id, change_of(typed), record=record, revision=None)
+            if shown is None:
+                return None
+        return shown if shown is not None else await self.get(who, extraction_id)
 
     async def confirm(
         self, who: Who, extraction_id: str, paths: list[str], *, revision: int, record: int | None = None
@@ -1234,6 +1384,7 @@ class Extractor:
     ) -> Json | None:  # fmt: skip
         """A row a reader missed, put at `index` of the list, each cell marked corrected; a column the list does not
         have is refused."""
+        _refuse_placeholders(cells)
 
         def change(fields: Json, request: Json) -> list[Change]:
             listed = _a_list(fields, list_path)
@@ -1310,6 +1461,9 @@ class Extractor:
         if held and (empty := required_empty(asked, rules.plain(fields))):
             raise RequiredFieldsEmptyError(empty)
         made = change(fields, row.request)
+        if not made:
+            # Nothing differs from what is stored (a repeat of the same typed values): no rows, no event.
+            return await self._shown(who, row)
         result.replained(fields, asked)
         outcome: str | None = None
         if many:
@@ -1348,7 +1502,7 @@ class Extractor:
             )
         except RevisionChangedError as e:
             raise StateError(str(e)) from e
-        return await self._shown(await self._row(who.tenant_id, extraction_id))
+        return await self._shown(who, await self._row(who.tenant_id, extraction_id))
 
     def _example(
         self, who: Who, row: ExtractionRow, key: str, original: Json, value: JsonValue, *, record: int | None
@@ -1396,6 +1550,15 @@ class Extractor:
     async def masks(self, who: Who) -> bool:
         """Whether the caller's team sees personal data masked."""
         return True if self.masking is None else await self.masking.masks(who.tenant_id, who.team)
+
+    async def sees_masked(self, who: Who) -> bool:
+        """Whether `who` reads this team's personal data masked: a person does when the team masks it. A service and an
+        API key read real values (a service token builds a Who with no person), so a workflow step, the knowledge
+        index and a review read are never handed placeholders, and nothing is masked twice."""
+        return who.person is not None and who.person.kind == "person" and await self.masks(who)
+
+    async def _seen_by(self, who: Who, answer: Json) -> Json:
+        return _as_seen(answer) if await self.sees_masked(who) else answer
 
     async def _corrected_event(
         self, who: Who, row: ExtractionRow, answer: Json, key: str, record: int | None
@@ -1460,6 +1623,10 @@ class Extractor:
         try:
             who = Who(tenant_id=row.tenant_id, team=row.team, actor=row.asked_by)
             file = await self.files.readable(who, row.file_id)
+            # Every upload is read as pages: an office or text file is read from the PDF it is drawn into.
+            readings = self.readings
+            if readings is not None and readings.reads_as_pages(file) and await self._sees_pages(who, row.request):
+                file = await readings.as_pages(who, file)
             pages = await self._pages(who, file, row.request)
             _within_file(row.request, pages)
             await self._run(row, file, pages, as_job=True)
@@ -1471,6 +1638,15 @@ class Extractor:
             log.warning("extraction failed", extra={"extraction": row.id, "error": str(e)})
             code, words = _failure_of(e)
             await self.store.finish(row.id, status="failed", at=self.clock(), error_code=code, error=words)
+
+    async def _sees_pages(self, who: Who, request: Json) -> bool:
+        """Whether the read will send page images (accurate tier, the team's policy on). Only then is an office or text
+        file read from its drawing: a read from the drawing's text layer alone would lose what the file's own text
+        keeps exactly (struck values, checkboxes, footnotes)."""
+        if self.page_image_policy is None:
+            return False
+        tier = await self._tier(who, _asked(request))
+        return tier["used"] == ACCURATE and await self.page_image_policy.allowed(who.tenant_id, who.team)
 
     async def _unreadable(self, row: ExtractionRow, e: ReadingError) -> ExtractionRow:
         """A file no reader can open (a broken PDF) settled as unreadable with the reader's reason, so the step takes
@@ -1593,7 +1769,9 @@ class Extractor:
             # The first reader reads the Markdown alone; the pages go to the second reader and the judge.
             shown: list[page_images.PageImage] = []
             system = prompt.SYSTEM + markdown.READER_NOTE
-            answer = await self._asks(row, system, user, schema, many=many, usage=usage, shown=shown, as_job=as_job)
+            answer = await self._asks(
+                row, system, user, schema, many=many, usage=usage, shown=shown, as_job=as_job, fields=asking
+            )  # fmt: skip
             # With no platform-service configured the catalogue's default applies; a configured one that cannot be
             # read fails the extraction (FloorUnreadError), so a failed read never lowers the bar.
             reads: dict[str, Json] = {}
@@ -1658,7 +1836,7 @@ class Extractor:
 
     async def _asks(
         self, row: ExtractionRow, system: str, user: str, schema: Json, *, many: bool, usage: Usage,
-        shown: list[page_images.PageImage], as_job: bool = False,
+        shown: list[page_images.PageImage], as_job: bool = False, fields: list[FieldDefinition] | None = None,
     ) -> JsonValue:  # fmt: skip
         """The first reader's answer, in the shape asked for. One owner of every ask after the first: a reply that did
         not fit gets one re-ask in all (when only list rows were wrong it names just those rows, and the rows that were
@@ -1687,6 +1865,9 @@ class Extractor:
                     # The client turns text that is not JSON into {}; a read of several records has nothing to ask
                     # again about in it, so it counts as a reply that held no answer.
                     raise ModelCallError("the model's reply held no answer", code=EMPTY)
+                if fields is not None:
+                    # Two wrapping slips in list rows are undone before the schema judges the reply (prompt.mended).
+                    answer = prompt.mended(fields, answer)
             except ModelCallError as e:
                 if as_job and busy(e) is not None:
                     # A busy model fails nothing, even after a reply ended early: raised as it is, _refused makes the
@@ -1814,9 +1995,9 @@ class Extractor:
         user = prompt.user_prompt(fields, {} if images else pages.texts, many=False, instructions=told(row))
         system = prompt.SYSTEM + (" The document is given as page images." if images else markdown.READER_NOTE)
         try:
-            second = await self.models.structured(
+            second = prompt.mended(fields, await self.models.structured(
                 system, user, schema, run=eid, step=second_read.SECOND, tenant=tenant, usage=usage, images=images
-            )
+            ))  # fmt: skip
         except ModelCallError as e:
             log.info("second reader unavailable", extra={"extraction": eid, "code": e.code})
             return first, {}, set()
@@ -1842,7 +2023,7 @@ class Extractor:
             return first, reads, set()
         # Only the fields asked are read from the judge's answer; one naming more is not refused for it.
         wanted = {f["key"] for f in doubted}
-        said: Json = {k: v for k, v in cast(Json, judged).items() if k in wanted}
+        said = cast(Json, prompt.mended(doubted, {k: v for k, v in cast(Json, judged).items() if k in wanted}))
         if prompt.schema_errors(said, asked):
             return first, reads, set()
         answer, took = second_read.settled(fields, first, said, reads)
@@ -2138,7 +2319,12 @@ class Extractor:
             stored = await self.readings.stored_of(row.team, row.file_digest, ocr)
             if stored is not None:
                 return layout_of(stored)
-        return layout_of(await self._reading(who, await self.files.readable(who, row.file_id), row.request))
+        file = await self.files.readable(who, row.file_id)
+        # The pages the extraction read: for an office or text file read as pages, its drawing's.
+        readings = self.readings
+        if readings is not None and readings.reads_as_pages(file) and await self._sees_pages(who, row.request):
+            file = await readings.as_pages(who, file)
+        return layout_of(await self._reading(who, file, row.request))
 
     async def _propose(self, row: ExtractionRow, pages: Pages, usage: Usage) -> Json:
         """Fields in the document type's shape and a suggested name, read from the first pages only, so an unknown

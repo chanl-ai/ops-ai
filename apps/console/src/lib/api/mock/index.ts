@@ -148,7 +148,6 @@ export function createMockApi(): OpsApi {
       const r = reviews.find((x) => x.id === rid);
       return r && { id: r.id, kind: r.kind, workflowName: r.workflowName, toVersion: r.publish?.toVersion, owner: wfOwner(r.workflowId) ?? 'Platform' };
     },
-    auditCount: () => auditSink.entries().length,
   });
   const knowledge = createKnowledgeMock({
     files: () => files.links,
@@ -1336,7 +1335,6 @@ export function createMockApi(): OpsApi {
     cases: cases.api,
     chat,
     evals: evals.api,
-    modelRisk: modelRisk.api,
     assurance: assurance.api,
     mcpLinks: createMcpLinksMock(),
     references: createReferencesMock(),
@@ -1389,6 +1387,7 @@ export function createMockApi(): OpsApi {
       dryRun: () => Promise.reject(new ApiError('Starting from a file needs the agents service.', 501)),
       start: () => Promise.reject(new ApiError('Starting from a file needs the agents service.', 501)),
       get: () => Promise.reject(new ApiError('Batches need the agents service.', 501)),
+      list: () => Promise.reject(new ApiError('Batches need the agents service.', 501)),
       retryFailed: () => Promise.reject(new ApiError('Batches need the agents service.', 501)),
       resultsCsv: () => Promise.reject(new ApiError('Batches need the agents service.', 501)),
     },

@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { AGENTS_PORT, ROOT, TOOLS_PORT, approveToolReview, check, chromium, consoleSignIn, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
-import { JAMES, MAYA, PASSWORD, as, readRunPage, saveAndPublish, settled, start, twoPersonRuleOn, until, writeApprovalsOn } from '../../lib/workflow_ui.mjs';
+import { JAMES, MAYA, PASSWORD, as, readRunPage, saveAndPublish, settled, start, until, writeApprovalsOn } from '../../lib/workflow_ui.mjs';
 import { specBody } from '../../lib/agent_save.mjs';
 
 const SAM = 's.adeyemi@harborpine.example';
@@ -83,7 +83,6 @@ try {
     async (consoleUrl, stack) => {
       await stack.startWorker();
       await writeApprovalsOn();
-      await twoPersonRuleOn();
       const S = await as(SAM, 'team_security');
       await call('POST', `${tools}/v1/egress/hosts`, S, { value: stack.bank.host, note: 'uc-966' });
       await call('POST', `${tools}/v1/egress/ranges`, S, { value: stack.bank.range, note: 'uc-966' });

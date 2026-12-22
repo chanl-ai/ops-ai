@@ -42,7 +42,7 @@ ID = re.compile(r"^[a-z][a-z0-9_]{2,63}$")
 class CaseField(In):
     key: str = Field(min_length=1, max_length=64)
     label: Name
-    # text, number, money, date, boolean, enum (the extraction field types), file or link.
+    # text, number, money, rate, date, boolean, enum (the extraction field types), file or link.
     type: str = "text"
     required: bool = False
     options: list[str] | None = None

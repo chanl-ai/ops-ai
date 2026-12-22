@@ -15,7 +15,15 @@ import unicodedata
 import regex
 
 # The value types and their canonical forms are shared with case types (ops_contracts.field_values).
-from ops_contracts.field_values import BOOLEAN_WORDS, DEFAULT_DATE_ORDER, NORMALISED, as_date, as_number, normalise
+from ops_contracts.field_values import (
+    BOOLEAN_WORDS,
+    DEFAULT_DATE_ORDER,
+    NORMALISED,
+    as_date,
+    as_number,
+    normalise,
+    rate_numbers,
+)
 from ops_extract.shapes import GROUP, LIST, FieldDefinition, children, kind_of
 from ops_service_kit.http import Json, JsonValue
 from ops_service_kit.narrow import Malformed, entries
@@ -110,8 +118,8 @@ def _boolean_meanings(quote: str) -> set[bool]:
 
 def in_quote(field: FieldDefinition, value: JsonValue, quote: str | None) -> bool:
     """Whether the value is what the quote says, so a true quote cannot carry an invented value: a number or money
-    amount is one of the quote's numbers, a date is one of its dates, a true or false has a word in the quote that
-    means it (yes, no, checked), text and enum values appear in it."""
+    amount or rate is one of the quote's numbers, a date is one of its dates, a true or false has a word in the quote
+    that means it (yes, no, checked), text and enum values appear in it."""
     if not quote or value is None:
         return False
     kind = str(field.get("type") or "text")
@@ -119,9 +127,13 @@ def in_quote(field: FieldDefinition, value: JsonValue, quote: str | None) -> boo
         # The value is read in its canonical form, so the word it was printed as ("No" for false) is not in it. A quote
         # that says both meanings backs neither: whichever the model answered is a guess.
         return isinstance(value, bool) and _boolean_meanings(quote) == {value}
-    if kind in ("number", "money"):
+    if kind in ("number", "money", "rate"):
         if not isinstance(value, int | float | str):
             raise Malformed(f"{kind} value {value!r} is not a number")
+        if kind == "rate":
+            # Parsed as the value was (a decimal comma is a point), and compared to the printed precision: 5.12 is not
+            # the 5.125 a quote prints, which the cent tolerance below would pass.
+            return any(abs(n - float(value)) < 1e-6 for n in rate_numbers(quote))
         numbers = [as_number(m)[0] for m in re.findall(r"-?[\d][\d.,\s]*\d|\d", quote)]
         return any(n is not None and abs(n - float(value)) < 0.005 for n in numbers)
     if kind == "date":

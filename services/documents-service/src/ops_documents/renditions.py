@@ -30,6 +30,13 @@ log = get_logger("ops_documents.renditions")
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
 DRAWN = (DOCX, PPTX)
+# What an extraction reads as drawn pages (decided 2026-12-12: every upload is read as pages, so the vision model sees
+# the same input whatever the format, a deck's charts included). A knowledge read still draws DRAWN only.
+PAGES_FIRST = (
+    *DRAWN, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "application/vnd.oasis.opendocument.text",
+    "application/rtf", "text/rtf", "text/html",
+)  # fmt: skip
 PURPOSE = "knowledge_rendition"
 # The words of a paragraph matched against a drawn page's text to find the page it is on.
 MATCH_CHARS = 60

@@ -25,7 +25,7 @@ const BRIEF_MAX_LINES = 40;
 
 const DATED = /(^|\/)\d{4}-\d{2}-\d{2}[-_.]/;
 // Topic names only: a number or sequence prefix (01-, ADR-0001-, E2-) fails; ids live in the title.
-const KEBAB = /^[a-z][a-z0-9]*(-[a-z0-9]+)*\.(md|html|pdf|png|svg|gif|yaml)$/;
+const KEBAB = /^[a-z][a-z0-9]*(-[a-z0-9]+)*\.(md|html|pdf|png|svg|gif|yaml|mp4|webm)$/;
 
 // A sample must hand the client its credential: the SDKs read no OPS_* variable and no saved login unless the sample
 // asks (`OpsAI.from_login()`, `OpsAI.fromLogin()`), so a bare `OpsAI()` raises MissingCredential and `profile` is not an

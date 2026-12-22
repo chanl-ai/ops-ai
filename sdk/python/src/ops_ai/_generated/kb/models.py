@@ -624,6 +624,7 @@ class SourceDefaults(TypedDict, closed=True):
 
 class SourceHealth(TypedDict, closed=True):
     daysFailing: int
+    degraded: bool
     failedRuns: int
     failingSince: NotRequired[str | None]
     lastGoodSyncAt: NotRequired[str | None]
