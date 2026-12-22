@@ -14,19 +14,32 @@ import { DataTableWithViews } from '@/components/data-table-with-views';
 import { PageLayout } from '@/components/page-layout';
 import { EmptyState } from '@/components/shared/empty-state';
 import { PageSkeleton } from '@/components/shared/page-skeleton';
-import { QueryError } from '@/components/shared/query-states';
+import { ListEmpty, QueryError } from '@/components/shared/query-states';
+import { serverPagination } from '@/components/shared/server-pagination';
 import { StatCard, StatCardGrid } from '@/components/shared/stat-card';
-import { ResidualBadge, RiskReviewStatusBadge } from '@/components/status-badges';
+import { RiskReviewStatusBadge } from '@/components/status-badges';
 import { useCan } from '@/hooks/me-queries';
 import { useBrand } from '@/hooks/queries';
-import { type RiskPortfolio, type RiskProjectRow, useAskRiskCorpus, useRiskCorpus, useRiskPortfolio } from '@/hooks/risk-queries';
+import {
+  type RiskAssessmentForm,
+  type RiskInventoryEntry,
+  type RiskInventoryParams,
+  type RiskPortfolio,
+  type RiskProjectRow,
+  useAskRiskCorpus,
+  useRiskAssessmentForm,
+  useRiskCorpus,
+  useRiskInventory,
+  useRiskPortfolio,
+} from '@/hooks/risk-queries';
+import { facetFilterFn, useListParams } from '@/hooks/use-list-params';
 import { plural } from '@/lib/format';
 import { KIND_WORDS, kindWord, projectLine } from '@/lib/risk-project-words';
 
 import { RiskFirstSteps } from './first-steps';
 import { NewProjectDialog } from './new-project-dialog';
 import { LIBRARY_CLOSES, LIBRARY_NONE, LIBRARY_UNREADABLE, RiskAskSheet, useReopenAsk } from './risk-ask-sheet';
-import { change, outOf, SampleSourceBadge } from './risk-parts';
+import { change, outOf, ProjectLevelBadge, SampleSourceBadge } from './risk-parts';
 
 const TREND: ChartConfig = { opened: { label: 'Opened', color: 'var(--chart-4)' }, closed: { label: 'Closed', color: 'var(--chart-2)' } };
 // Categories are sample data only and carry no critical count (CategoryMix).
@@ -56,8 +69,11 @@ const UNTRACKED_PROJECT = new Set(['risks', 'documents']);
 const columnKey = <T,>(c: ColumnDef<T>) => c.id ?? ('accessorKey' in c ? String(c.accessorKey) : '');
 
 const RESIDUAL_RANK = { critical: 0, high: 1, medium: 2, low: 3 } as const;
-// Not rated sorts after every rated project and filters as `unrated`.
+// Not rated sorts after every rated project and filters as the form's unrated value.
 const rank = (level: RiskProjectRow['residual']) => (level ? RESIDUAL_RANK[level] : 4);
+const UNRATED = 'not_rated' satisfies RiskAssessmentForm['unrated']['value'];
+const levelOptions = (form: RiskAssessmentForm | undefined) =>
+  form ? [...form.levels.map((l) => ({ label: l.label, value: l.value })), { label: form.unrated.label, value: form.unrated.value }] : [];
 const projectColumns: ColumnDef<RiskProjectRow>[] = [
   {
     accessorKey: 'name',
@@ -83,13 +99,78 @@ const projectColumns: ColumnDef<RiskProjectRow>[] = [
     accessorKey: 'residual',
     header: ({ column }) => <DataTableColumnHeader column={column} title="Risk level" />,
     sortingFn: (a, b) => rank(a.original.residual) - rank(b.original.residual),
-    filterFn: (row, _id, value: string[]) => value.includes(row.original.residual ?? 'unrated'),
-    cell: ({ row }) => <ResidualBadge level={row.original.residual} />,
+    filterFn: (row, _id, value: string[]) => value.includes(row.original.residual ?? UNRATED),
+    cell: ({ row }) => <ProjectLevelBadge level={row.original.residual} />,
   },
   { accessorKey: 'status', header: 'Status', cell: ({ row }) => <RiskReviewStatusBadge status={row.original.status} /> },
   { id: 'risks', header: () => <div className="text-right">Internal / third-party</div>, cell: ({ row }) => <div className="text-right tabular-nums">{row.original.internalRisks} / {row.original.thirdPartyRisks}</div> },
   { id: 'documents', header: 'Documents approved', cell: ({ row }) => <span className="tabular-nums">{outOf(row.original.documentsApproved, row.original.documentsRequired)}</span> },
 ];
+
+type Filters = { kind?: string[]; riskLevel?: string[] };
+const STORED_SORT = { name: 'name', riskLevel: 'riskLevel' };
+// The Kind filter offers the kinds a project can be saved with; a project with none shows Other and is not filtered.
+const SAVED_KINDS = Object.entries(KIND_WORDS)
+  .filter(([value]) => value !== 'other')
+  .map(([value, label]) => ({ label, value }));
+const storedColumns: ColumnDef<RiskInventoryEntry>[] = [
+  {
+    id: 'name',
+    accessorFn: (e) => e.name,
+    header: ({ column }) => <DataTableColumnHeader column={column} title="Project" />,
+    cell: ({ row }) => (
+      <div className="min-w-0">
+        <Link href={`/risk/hub/${row.original.id}`} className="font-medium hover:underline focus-visible:ring-2 focus-visible:ring-ring" data-testid={`risk-project-link-${row.original.id}`}>
+          {row.original.name}
+        </Link>
+        <p className="text-xs text-muted-foreground">{projectLine(row.original)}</p>
+      </div>
+    ),
+    enableHiding: false,
+  },
+  { id: 'kind', accessorFn: (e) => e.kind ?? 'other', header: 'Kind', cell: ({ row }) => kindWord(row.original.kind), enableSorting: false, filterFn: facetFilterFn },
+  {
+    id: 'riskLevel',
+    accessorFn: (e) => e.riskLevel ?? UNRATED,
+    header: ({ column }) => <DataTableColumnHeader column={column} title="Risk level" />,
+    cell: ({ row }) => <ProjectLevelBadge level={row.original.riskLevel} />,
+    filterFn: facetFilterFn,
+  },
+  { id: 'status', accessorFn: (e) => e.status, header: 'Status', cell: ({ row }) => <RiskReviewStatusBadge status={row.original.status} />, enableSorting: false },
+];
+
+/** The saved projects, paged, searched, filtered and ordered by the inventory route, so no project sits past one page. */
+function StoredProjects() {
+  const list = useListParams<Filters>('name', undefined, undefined, STORED_SORT);
+  const { filters, ...paging } = list.params;
+  const params = { sortBy: 'riskLevel', sortOrder: 'asc', ...paging, ...filters } as RiskInventoryParams;
+  const query = useRiskInventory(params);
+  const form = useRiskAssessmentForm();
+  if (query.isPending) return <PageSkeleton statCards={0} tableRows={5} showToolbar={false} />;
+  if (query.isError && !query.data)
+    return <QueryError what="the projects" error={query.error} onRetry={() => void query.refetch()} retrying={query.isFetching} testId="risk-projects-error" />;
+  return (
+    <div data-testid="risk-projects">
+      <DataTableWithViews
+        columns={storedColumns}
+        data={query.data?.data ?? []}
+        getRowId={(x) => x.id}
+        searchColumn="name"
+        searchPlaceholder="Search projects…"
+        filters={[
+          { column: 'kind', title: 'Kind', options: SAVED_KINDS },
+          { column: 'riskLevel', title: 'Risk level', options: levelOptions(form.data) },
+        ]}
+        onColumnFiltersChange={list.onColumnFiltersChange}
+        serverPagination={serverPagination(list, query)}
+        serverSorting={list.serverSort}
+        hideViewSwitcher
+        rowNoun="project"
+        emptyState={<ListEmpty icon={Gauge} noun="projects" filtered={list.isFiltered} description="Add a project for each agent, workflow, outside system, vendor feature or model the second line reviews." />}
+      />
+    </div>
+  );
+}
 
 /** The second line's view across projects: headline numbers, the weekly trend, risk by business line and by category,
  * what needs a decision, and every project, highest residual first. Everything comes from GET /v1/risk/portfolio. */
@@ -150,6 +231,7 @@ export function RiskPortfolioPage() {
 }
 
 function PortfolioBody({ p, onNewProject }: { p: RiskPortfolio; onNewProject?: () => void }) {
+  const form = useRiskAssessmentForm();
   const s = p.summary;
   const stored = p.source === 'stored';
   // A saved team with no project yet: every tile and chart would read zero, so the page is its first steps instead.
@@ -295,7 +377,9 @@ function PortfolioBody({ p, onNewProject }: { p: RiskPortfolio; onNewProject?: (
           <CardDescription>Highest risk level first</CardDescription>
         </CardHeader>
         <CardContent>
-          {p.projects.length === 0 ? (
+          {stored ? (
+            <StoredProjects />
+          ) : p.projects.length === 0 ? (
             <EmptyState
               icon={Gauge}
               title="No projects yet"
@@ -306,15 +390,12 @@ function PortfolioBody({ p, onNewProject }: { p: RiskPortfolio; onNewProject?: (
           ) : (
             <div data-testid="risk-projects">
               <DataTableWithViews
-                columns={stored ? projectColumns.filter((c) => !UNTRACKED_PROJECT.has(columnKey(c))) : projectColumns.filter((c) => c.id !== 'kind')}
+                columns={projectColumns.filter((c) => c.id !== 'kind')}
                 data={p.projects}
                 getRowId={(x) => x.id}
                 searchColumn="name"
                 searchPlaceholder="Search projects…"
-                filters={[
-                  ...(stored ? [{ column: 'kind', title: 'Kind', options: Object.entries(KIND_WORDS).map(([value, label]) => ({ label, value })) }] : []),
-                  { column: 'residual', title: 'Risk level', options: [{ label: 'Critical', value: 'critical' }, { label: 'High', value: 'high' }, { label: 'Medium', value: 'medium' }, { label: 'Low', value: 'low' }, { label: 'Not rated', value: 'unrated' }] },
-                ]}
+                filters={[{ column: 'residual', title: 'Risk level', options: levelOptions(form.data) }]}
                 hideViewSwitcher
                 hidePaginationOnOnePage
                 rowNoun="project"

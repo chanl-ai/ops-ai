@@ -117,6 +117,14 @@ _P = risk_projects.c
 # standing for an agent or workflow of this install was built here; any other was added by hand.
 _LEVEL = sa.func.coalesce(_P.residual, "not_rated")
 _SOURCE = sa.case((_P.subject_id.isnot(None), "built_here"), else_="added")
+# Sorting by risk level puts critical first and a project with no level last.
+_LEVEL_RANK = sa.case(
+    (_P.residual == "critical", 0),
+    (_P.residual == "high", 1),
+    (_P.residual == "medium", 2),
+    (_P.residual == "low", 3),
+    else_=4,
+)
 
 
 class InventoryRow(BaseModel):
@@ -134,6 +142,8 @@ class InventoryRow(BaseModel):
     model: str | None
     version: str | None
     risk_level: str
+    status: str
+    uses_ai: bool
     subject_kind: str | None
     subject_id: str | None
     created_at: str
@@ -154,6 +164,8 @@ class RiskProjects(TenantDb):
                 _P.model,
                 _P.version,
                 _LEVEL.label("risk_level"),
+                _P.status,
+                _P.uses_ai,
                 _P.subject_kind,
                 _P.subject_id,
                 _P.created_at,
@@ -164,14 +176,15 @@ class RiskProjects(TenantDb):
 
     async def inventory(self, tenant_id: str, team_id: str, params: ListParams) -> ListPage[InventoryRow]:
         """The team's projects as AI inventory entries on the shared list contract: searched by name, filtered and
-        counted by kind, provider, risk level (`not_rated` for none) and source, by name unless sorted."""
+        counted by kind, provider, risk level (`not_rated` for none) and source, by name unless sorted by name or
+        risk level."""
         async with self.team_tx(tenant_id, team_id) as c:
             page = await list_page(
                 c,
                 self._inventory(tenant_id, team_id),
                 params,
                 search=[_P.name],
-                sortable={"name": _P.name_key},
+                sortable={"name": _P.name_key, "riskLevel": _LEVEL_RANK},
                 default_sort=_P.name_key.asc(),
                 filters={"kind": _P.kind, "provider": _P.provider, "riskLevel": _LEVEL, "source": _SOURCE},
                 facets={"kind": _P.kind, "provider": _P.provider, "riskLevel": _LEVEL, "source": _SOURCE},

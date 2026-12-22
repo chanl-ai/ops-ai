@@ -35,7 +35,7 @@ import { DeleteProjectButton } from './delete-project-button';
 import { DownloadEvidenceButton } from './download-evidence-button';
 import { EditProjectDialog } from './edit-project-dialog';
 import { type AskClosed, RiskAskSheet, useReopenAsk } from './risk-ask-sheet';
-import { outOf, SampleSourceBadge } from './risk-parts';
+import { outOf, SampleSourceBadge, useLevelWords } from './risk-parts';
 import { RisksTab } from './risks-tab';
 
 const CHANNEL_WORDS = { chat: 'Chat', email: 'Email', ops_ai: 'Assistant' } as const;
@@ -212,13 +212,14 @@ export function ProjectBase({ tab, kb, canBuild }: { tab: 'documents' | 'sources
 
 function HubBody({ h }: { h: RiskProjectHub }) {
   const s = h.stats;
+  const levelWords = useLevelWords();
   // A saved project has its assessment, risk register, documents and the Ask today; required documents and activity are
   // not saved yet, so their counts would read as measured zeros.
   if (h.source === 'stored')
     return (
       <div className="space-y-6" data-testid="risk-hub">
         <StatCardGrid>
-          <StatCard label="Risk level" value={s.residual ? s.residual[0].toUpperCase() + s.residual.slice(1) : 'Not rated'} icon={AlertTriangle} footer={{ text: s.residual ? 'From the Assessment tab' : 'Answer the Assessment tab to rate it' }} />
+          <StatCard label="Risk level" value={levelWords(s.residual)} icon={AlertTriangle} footer={{ text: s.residual ? 'From the Assessment tab' : 'Answer the Assessment tab to rate it' }} />
         </StatCardGrid>
         <Card data-testid="risk-hub-later">
           <CardHeader>
@@ -235,7 +236,7 @@ function HubBody({ h }: { h: RiskProjectHub }) {
   return (
     <div className="space-y-6" data-testid="risk-hub">
       <StatCardGrid>
-        <StatCard label="Risk level" value={s.residual ? s.residual[0].toUpperCase() + s.residual.slice(1) : 'Not rated'} icon={AlertTriangle} footer={{ text: `${s.aboveAppetite} above appetite` }} />
+        <StatCard label="Risk level" value={levelWords(s.residual)} icon={AlertTriangle} footer={{ text: `${s.aboveAppetite} above appetite` }} />
         <StatCard label="Risks" value={s.risks} icon={AlertTriangle} footer={{ text: `${s.internalRisks} internal, ${s.thirdPartyRisks} third-party` }} />
         <StatCard label="Documents approved" value={outOf(s.documentsApproved, s.documentsRequired)} icon={FileText} footer={{ text: `${s.documentsInReview} in review, ${s.documentsDrafting} drafting` }} />
         <StatCard label="Open questions" value={s.openQuestions} icon={MessageCircleQuestion} footer={{ text: `${s.questionsWaitingOnProject} waiting on the project` }} />

@@ -227,6 +227,19 @@ class RiskAssessments(TenantDb):
             )
         return {**page, "data": [AssessmentRecord(**r) for r in page["data"]]}
 
+    async def held(self, tenant_id: str, team_id: str, assessment_id: str) -> tuple[str, dict[str, str]] | None:
+        """The project and answers already saved under a client's assessment id, so a retried intake answers with the
+        saved one instead of saving twice; None for an id not used in this team."""
+        async with self.team_tx(tenant_id, team_id) as c:
+            row = (
+                await c.execute(
+                    sa.select(_A.project_id, _A.answers).where(
+                        _A.tenant_id == tenant_id, _A.id == assessment_id, team_visible(risk_assessments)
+                    )
+                )
+            ).first()
+        return None if row is None else (str(row[0]), dict(row[1]))
+
     async def one(self, tenant_id: str, team_id: str, project_id: str, assessment_id: str) -> LatestAssessment | None:
         """One of the project's assessments with the level the project holds now; None when the team holds no such
         project or the project no such assessment."""

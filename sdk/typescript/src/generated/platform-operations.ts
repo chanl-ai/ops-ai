@@ -689,6 +689,15 @@ export const platformOperations = {
     "query": [],
     "stream": false
   },
+  "risk_assessment_form": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/risk/assessment-form",
+    "pathParams": [],
+    "query": [],
+    "stream": false
+  },
   "risk_business_lines": {
     "body": null,
     "headers": [],

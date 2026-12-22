@@ -253,12 +253,34 @@ export const useRiskAssessment = (projectId: string) => {
   });
 };
 
-/** Saves a project's five answers; the level they give replaces the project's level wherever risk is shown. */
+export type RiskAssessmentForm = Data<'risk_assessment_form'>;
+export type RiskFormQuestion = RiskAssessmentForm['questions'][number];
+export type RiskFormLevel = RiskAssessmentForm['levels'][number];
+
+/**
+ * The one list of intake questions (each answer with its words and points), the risk levels highest first, and the
+ * words for a project with no level. Every risk screen reads its questions and level words from here.
+ */
+export const useRiskAssessmentForm = () => {
+  const on = useFlag('risk_area');
+  return useTeamQuery({
+    queryKey: [...RISK, 'assessment-form'],
+    queryFn: () => sdk((ops) => ops.raw.platform.risk_assessment_form()),
+    enabled: on,
+    staleTime: Infinity,
+  });
+};
+
+/**
+ * Saves a project's five answers; the level they give replaces the project's level wherever risk is shown. The caller
+ * keeps `id` until a save succeeds, so pressing Save again after a lost answer returns the first save instead of a
+ * second assessment.
+ */
 export function useSubmitRiskAssessment(projectId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (answers: RiskAssessmentAnswers) =>
-      sdk((ops) => ops.raw.platform.risk_submit_assessment({ path: { project_id: projectId }, body: { answers } })),
+    mutationFn: ({ id, answers }: { id: string; answers: RiskAssessmentAnswers }) =>
+      sdk((ops) => ops.raw.platform.risk_submit_assessment({ path: { project_id: projectId }, body: { id, answers } })),
     onSuccess: (saved) => {
       qc.setQueryData([...RISK, 'project', projectId, 'assessment'], saved);
       return qc.invalidateQueries({ queryKey: RISK });
