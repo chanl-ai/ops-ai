@@ -70,6 +70,9 @@ run_gate() {
 d=$(git rev-parse --git-common-dir) || exit 1
 if [ -x "$d/hooks/pre-push.local" ]; then printf '%s\n' "$refs" | "$d/hooks/pre-push.local" "$@" || exit $?; fi
 zero=0000000000000000000000000000000000000000
+# Names on make/checks.mk's list that fail most pull requests (known guide traps, the portable-store ratchet, the changelog
+# entries, the migration chain and downgrade checks); the database call limits need PostgreSQL and the app, so they stay in CI.
+cheap_checks="known-traps portable-store changelog-entries migration-heads migration-parents downgrades owner-fills"
 # The walk gate runs origin/develop's copy of walk_log.py (script_from_develop above): the pushed tree's own copy could
 # be deleted, edited or replaced by the lane it is meant to check.
 walklog=$(mktemp "${TMPDIR:-/tmp}/ops-walk-log.XXXXXX") || exit 1
@@ -124,13 +127,14 @@ printf '%s\n' "$refs" | while read -r local_ref local_sha remote_ref remote_sha;
   [ -n "$since" ] || continue
   files=$(git diff --name-only --diff-filter=ACMR "$since" "$local_sha" -- '*.py')
   console=$(git diff --name-only "$since" "$local_sha" -- apps/console apps/embed package.json pnpm-lock.yaml)
+  changed=$(git diff --name-only "$since" "$local_sha")
   [ -n "${OPS_FULL_HOOK:-}" ] || console=  # the console suite runs in CI's merge queue; OPS_FULL_HOOK=1 runs it here
   # Skips only when rev-list succeeds and lists nothing: an unnamed remote, a URL or a failed lookup runs the suite.
   if [ -n "$console" ] && [ -n "$remote" ] && unsent=$(git rev-list -n 1 "$local_sha" --not "--remotes=$remote" 2>/dev/null) && [ -z "$unsent" ]; then
     echo "pre-push: every commit pushed to $remote_ref is already on $remote, so the console unit suite was skipped."
     console=
   fi
-  [ -n "$files" ] || [ -n "$console" ] || continue
+  [ -n "$files" ] || [ -n "$console" ] || [ -n "$changed" ] || continue
   # A fresh worktree has no installed dependencies; the checks below would fail with a bare "test failed" that reads as a
   # real failure. Stop with the cause instead, and never skip the checks.
   missing=
@@ -181,6 +185,21 @@ printf '%s\n' "$refs" | while read -r local_ref local_sha remote_ref remote_sha;
       else
         rm -rf "$tmp"
         echo "pre-push: the console unit suite failed on the pushed commit (above). Fix it, or for a checkpoint push put [skip ci] in the head commit message or set OPS_CHECKPOINT_PUSH=1."
+        exit 1
+      fi
+    fi
+  fi
+  # The checks that fail most pull requests after a long CI wait run here in seconds: the same names on the one list
+  # (make/checks.mk), through scripts/hook-checks.sh from origin/develop (a develop or a branch that has no copy skips them).
+  if [ "$status" -eq 0 ] && [ -n "$changed" ] && script_from_develop scripts/hook-checks.sh "$tmp/.hook-checks.sh"; then
+    printf '%s\n' "$changed" >"$tmp/.changed"
+    # shellcheck disable=SC2086
+    if ! sh "$tmp/.hook-checks.sh" "$root" "$tmp" "$tmp/.changed" "$tmp/.bin" $cheap_checks; then
+      if [ "${OPS_CHECKPOINT_PUSH:-}" = 1 ] || git log -1 --format=%B "$local_sha" | grep -qF '[skip ci]'; then
+        echo "pre-push: a check CI runs is RED (above); this is a checkpoint push, so it goes on. Fix it before the pull request."
+      else
+        rm -rf "$tmp"
+        echo "pre-push: a check CI runs failed on the pushed commit (above). Fix it, or for a checkpoint push put [skip ci] in the head commit message or set OPS_CHECKPOINT_PUSH=1."
         exit 1
       fi
     fi
