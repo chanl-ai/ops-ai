@@ -3828,7 +3828,7 @@ class KnowledgeService:
         answer: Json | None = None
         if i.file_id and self.readings is not None:
             try:
-                answer = await self.readings.reading(
+                answer = await self.readings.reading_now(
                     who.tenant_id, source_team(s), i.file_id, ocr=settings.parsing.ocr, pictures=s.sensitivity
                 )
             except (DocumentsRefused, ServiceUnreachable):
@@ -3888,7 +3888,7 @@ class KnowledgeService:
             return None
         settings = self.settings_of(s)
         try:
-            answer = await self.readings.reading(
+            answer = await self.readings.reading_now(
                 who.tenant_id, source_team(s), i.file_id, ocr=settings.parsing.ocr, pictures=s.sensitivity
             )
         except (DocumentsRefused, ServiceUnreachable):

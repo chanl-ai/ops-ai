@@ -370,7 +370,8 @@ class Readings:
     ) -> Json:
         """The reading as it is now, with its pages (or one page) once done; status `none` when never asked for.
         `withhold` serves no page Markdown, for a person in a team that masks personal data: the Markdown is free text
-        that no field name says anything about, so it is left out and `markdownWithheld` says why."""
+        that no field name says anything about, so it is left out and `markdownWithheld` says why. Looking calls no
+        model: refused pictures are described again only when the reading is asked for (`ask`)."""
         file = await self.files.readable(who, file_id)
         digest = self._digest(file)
         level = None if pictures is None else stricter(file.sensitivity, pictures)
@@ -378,8 +379,6 @@ class Readings:
         if key is None:
             return await self._without_policy(who, file, settings, level, page=page)
         row = await self._carried(await self.store.get(who.team, digest, READER_VERSION, key))
-        if row is not None and row.status == "done":
-            await self._retry_if_due(who, file, row)
         if row is None:
             mode, language = settings.ocr, settings.language
             return {"fileId": file_id, "digest": digest, "status": "none", "readerVersion": READER_VERSION,
