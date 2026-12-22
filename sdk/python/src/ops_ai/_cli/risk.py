@@ -34,8 +34,6 @@ KINDS = ["model", "vendor_feature", "outside_system"]
 # The intake's question keys, so each has a flag. Their words, answers and points come from the server's assessment
 # form (`assess --questions`), and the server alone refuses a wrong answer.
 ANSWERED = ("decides", "personalData", "actsOnOutput", "vendorModel", "reach")
-# The words for a project with no level, as the server's assessment form gives them (`unrated.label`).
-UNRATED = "Not assessed"
 
 
 def _flag(key: str) -> str:
@@ -46,16 +44,21 @@ def _new_assessment_id() -> str:
     return f"ra_{secrets.token_hex(8)}"
 
 
-def _system_line(e: dict[str, Any]) -> str:
+def _unrated(platform: Any) -> str:
+    """The words for a project with no level, from the server's assessment form, so the CLI never types them."""
+    return str(platform.risk_assessment_form()["unrated"]["label"])
+
+
+def _system_line(e: dict[str, Any], unrated: str) -> str:
     made = " ".join(str(e[k]) for k in ("provider", "model", "version") if e.get(k))
-    level = e.get("riskLevel") or UNRATED
+    level = e.get("riskLevel") or unrated
     return f"{e['id']}  {e['name']}  {made or '-'}  {level}  {e['source']}"
 
 
 def _inventory(ns: argparse.Namespace, platform: Any) -> int:
     if ns.verb == "show":
         entry = platform.risk_inventory_entry(ns.project_id)
-        return emit(ns, entry, text=_system_line(entry))
+        return emit(ns, entry, text=_system_line(entry, _unrated(platform)))
     if ns.verb == "add":
         asked = {"name": ns.name, "kind": ns.kind, "provider": ns.provider, "model": ns.model, "version": ns.version}
         asked |= {"ownerUserId": ns.owner, "residual": ns.risk_level}
@@ -65,7 +68,8 @@ def _inventory(ns: argparse.Namespace, platform: Any) -> int:
     kind = [ns.kind] if ns.kind else None
     provider = [ns.provider] if ns.provider else None
     found = every_page(platform.risk_inventory, search=ns.search, kind=kind, provider=provider, risk_level=level)
-    return emit(ns, found, text="\n".join(_system_line(e) for e in found) or "No AI systems match.")
+    unrated = _unrated(platform) if found else ""
+    return emit(ns, found, text="\n".join(_system_line(e, unrated) for e in found) or "No AI systems match.")
 
 
 def _questions(ns: argparse.Namespace, platform: Any) -> int:
@@ -86,13 +90,13 @@ def _assess(ns: argparse.Namespace, platform: Any) -> int:
     if ns.show:
         a = platform.risk_latest_assessment(ns.project_id)
         if a is None:
-            return emit(ns, None, text=f"{ns.project_id}: {UNRATED} yet")
+            return emit(ns, None, text=f"{ns.project_id}: {_unrated(platform)} yet")
     else:
         missing = [_flag(q) for q in ANSWERED if getattr(ns, q) is None]
         if missing:
             sys.stderr.write(f"Not sent: every question needs an answer; missing {', '.join(missing)}\n")
             return 2
-        asked = {"id": _new_assessment_id(), "answers": {q: getattr(ns, q) for q in ANSWERED}}
+        asked = {"id": ns.id or _new_assessment_id(), "answers": {q: getattr(ns, q) for q in ANSWERED}}
         a = platform.risk_submit_assessment(ns.project_id, asked)
     reviews = ", ".join(f"{r['kind']} review {r['status']}" for r in a["reviews"]) or "no reviews"
     return emit(ns, a, text=f"{ns.project_id}: {a['points']} points, {a['riskLevel']}; {reviews}")
@@ -199,6 +203,7 @@ def main(argv: list[str]) -> int:
     assess.add_argument("project_id", nargs="?")
     assess.add_argument("--show", action="store_true", help="show the latest answers instead of sending new ones")
     assess.add_argument("--questions", action="store_true", help="list the questions and the answers each takes")
+    assess.add_argument("--id", help="ra_... to retry a send that lost its answer; default a new one")
     for q in ANSWERED:
         assess.add_argument(_flag(q), dest=q, help="an answer --questions lists")
     level = areas.add_parser("level", parents=common, help="set a project's level by hand (team.manage)")
@@ -234,7 +239,7 @@ def _dispatch(ns: argparse.Namespace, ops: OpsAI) -> int:
         return _assess(ns, platform)
     if ns.area == "level":
         done = platform.risk_set_level(ns.project_id, {"riskLevel": ns.risk_level, "reason": ns.reason})
-        before = done["previousLevel"] or UNRATED
+        before = done["previousLevel"] or _unrated(platform)
         return emit(ns, done, text=f"{ns.project_id}: {before} -> {done['riskLevel']}")
     if ns.area == "evidence":
         made = platform.risk_project_evidence(ns.project_id)
@@ -260,6 +265,8 @@ def _dispatch(ns: argparse.Namespace, ops: OpsAI) -> int:
         return emit(ns, saved, text=f"{saved['id']}: {saved['name']}, revision {saved['revision']}")
     if ns.area == "projects" and ns.verb == "send":
         review_id = ns.id or f"rr_{secrets.token_hex(12)}"
+        # Printed first: a send whose answer is lost is retried with this id, so it opens no second review.
+        sys.stderr.write(f"Sending {ns.project_id} for sign-off as {review_id}; retry with --id {review_id}\n")
         sent = platform.risk_request_sign_off(ns.project_id, {"id": review_id})
         return emit(ns, sent, text=f"{sent['id']}: sent for sign-off ({review_id}), now {sent['status']}")
     if ns.area == "projects":

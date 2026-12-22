@@ -20,7 +20,7 @@ import { ChoiceCards } from '@/components/shared/setting/choice-cards';
 import { SearchSelect } from '@/components/shared/search-select';
 import { RiskBadge } from '@/components/status-badges';
 import { riskOwnerOptions } from '@/hooks/options-queries';
-import { type RiskEntry, type RiskEntryChange, useAddRisk, useEditRisk } from '@/hooks/risk-queries';
+import { type RiskEntry, type RiskEntryChange, useAddRisk, useEditRisk, useRiskAssessmentForm } from '@/hooks/risk-queries';
 import { ApiError } from '@/lib/api/contract';
 
 const RATINGS = ['1', '2', '3', '4', '5'] as const;
@@ -316,6 +316,7 @@ function RatingField({
   clearable?: boolean;
 }) {
   const id = `risk-${name}`;
+  const form = useRiskAssessmentForm();
   return (
     <FormField id={id} label={label} error={error}>
       <Controller
@@ -327,7 +328,7 @@ function RatingField({
               <SelectValue placeholder="Choose 1 to 5" />
             </SelectTrigger>
             <SelectContent>
-              {clearable && <SelectItem value="none">Not set</SelectItem>}
+              {clearable && <SelectItem value="none">{form.data?.unrated.label ?? '—'}</SelectItem>}
               {RATINGS.map((r) => (
                 <SelectItem key={r} value={r}>
                   {words[r]}
