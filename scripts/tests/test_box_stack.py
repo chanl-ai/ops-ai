@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -125,6 +126,7 @@ def test_setup_starts_the_stack_through_box_stack_up(tmp_path: Path) -> None:
         (bin_dir / exe).write_text("#!/bin/sh\nexit 0\n")
         (bin_dir / exe).chmod(0o755)
     head = (
+        f'source "{SCRIPT}"\n'  # the functions box-stack.sh sends in front of box-setup.sh, which the step may call
         "set -euo pipefail\n"
         'step() { :; }; done_step() { echo "step done"; }; die() { echo "died: $*"; exit 1; }\n'
         f'box_stack_up() {{ echo "$*" >> "{calls}"; return "${{STACK_RC:-0}}"; }}\n'
@@ -215,3 +217,103 @@ def test_a_box_whose_loops_are_late_is_checked_and_started_with_background_failu
     assert [c for c in started if c.startswith("make ")] == ["make -s up AUTH=platform DEMO_MODEL=fake bg=warn"], (
         started
     )
+
+
+# The install flags a box walk or branch turns on reach the stack step as OPS_FLAGS and OPS_RISK_SOURCE, the names the
+# console and services read them under, and land in the box's .env under the same names.
+FLAG_INPUTS = ("OPS_FLAGS", "OPS_RISK_SOURCE", "FLAGS", "RISK_SOURCE", "BOX_RESET", "STACK_RC")
+
+
+def stack_step(tmp_path: Path, flags: str | None = None, source: str | None = None) -> list[str]:
+    """Runs box-setup.sh's stack step in `tmp_path/repo`, which later calls reuse as the box reuses ~/ops-ai, with
+    box-stack.sh's functions loaded as sprite-lane.sh sends them in front of box-setup.sh. `make` logs each call and
+    the stack start logs `stack-up <mode>`. `flags` and `source` are OPS_FLAGS and OPS_RISK_SOURCE (None: not set at
+    all). Returns this run's calls in order. Its `sed` is the machine's real one: the box has GNU sed, whose -i differs
+    from the BSD one on a Mac, so the stand-in only adapts that."""
+    repo, calls, bin_dir = tmp_path / "repo", tmp_path / "calls", tmp_path / "bin"
+    (repo / "apps" / "console" / ".next").mkdir(parents=True, exist_ok=True)
+    bin_dir.mkdir(exist_ok=True)
+    calls.write_text("")
+    real_sed = shutil.which("sed")
+    (bin_dir / "make").write_text(f'#!/bin/sh\necho "make $*" >> "{calls}"\n')
+    (bin_dir / "sed").write_text(
+        "#!/bin/sh\n"
+        f'if [ "$1" = -i ] && ! {real_sed} --version >/dev/null 2>&1; then shift; exec {real_sed} -i "" "$@"; fi\n'
+        f'exec {real_sed} "$@"\n'
+    )
+    for exe in ("make", "sed"):
+        (bin_dir / exe).chmod(0o755)
+    setup = (ROOT / "scripts" / "box-setup.sh").read_text()
+    body = setup[setup.index("# ---- the stack") : setup.index('step "demo data"')]
+    head = (
+        f'source "{SCRIPT}"\n'
+        "set -euo pipefail\n"
+        'step() { :; }; done_step() { echo "step done"; }; die() { echo "died: $*"; exit 1; }\n'
+        f'box_stack_up() {{ echo "stack-up $*" >> "{calls}"; }}\n'
+        f'REPO="{repo}"; BOX="{tmp_path}"; SERVICES_CHANGED=0; OPS_PUBLIC_ORIGIN=https://b.example\n'
+    )
+    # The values go in through the environment, never into the script text, so a test that is wrong cannot run them.
+    env = {k: v for k, v in os.environ.items() if k not in FLAG_INPUTS}
+    env["PATH"] = f"{bin_dir}{os.pathsep}{os.environ['PATH']}"
+    if flags is not None:
+        env["OPS_FLAGS"] = flags
+    if source is not None:
+        env["OPS_RISK_SOURCE"] = source
+    done = subprocess.run(
+        ["bash", "-c", head + body], cwd=tmp_path, env=env, capture_output=True, text=True, check=False
+    )
+    assert done.returncode == 0 and "step done" in done.stdout, done.stdout + done.stderr
+    return calls.read_text().splitlines()
+
+
+def env_lines(tmp_path: Path) -> list[str]:
+    return (tmp_path / "repo" / ".env").read_text().splitlines()
+
+
+def test_flags_and_risk_source_land_in_env_once_and_a_rerun_does_not_repeat_them(tmp_path: Path) -> None:
+    """The stack step rewrites only the lines it manages, so a second setup of the same box must leave one of each,
+    and the lines of anything else in the file stay."""
+    (tmp_path / "repo").mkdir()
+    (tmp_path / "repo" / ".env").write_text("OPENAI_API_KEY=k\n")
+    for _ in range(2):
+        stack_step(tmp_path, flags="risk_area", source="stored")
+    lines = env_lines(tmp_path)
+    flagged = sorted(line for line in lines if line.startswith(("OPS_FLAGS", "OPS_RISK_SOURCE")))
+    assert flagged == ["OPS_FLAGS=risk_area", "OPS_RISK_SOURCE=stored"], lines
+    assert "OPENAI_API_KEY=k" in lines, lines
+
+
+def test_no_flags_leave_env_and_the_stack_as_they_are_today(tmp_path: Path) -> None:
+    """A walk or branch with no FLAGS= and no RISK_SOURCE= reaches the step with both empty, or not at all (a caller
+    that predates them). Neither writes an OPS_FLAGS line, not even an empty one, and neither restarts the stack."""
+    for n, given in enumerate(({"flags": "", "source": ""}, {})):
+        box = tmp_path / str(n)
+        calls = stack_step(box, **given)
+        lines = env_lines(box)
+        assert not [line for line in lines if line.startswith(("OPS_FLAGS", "OPS_RISK_SOURCE"))], (given, lines)
+        assert "OPS_CONSOLE_MODE=prod" in lines and "OPS_PG_PORT=5432" in lines, (given, lines)
+        assert calls == ["stack-up start"], (given, calls)
+
+
+def test_a_changed_flag_or_risk_source_restarts_the_stack_and_an_unchanged_one_does_not(tmp_path: Path) -> None:
+    """The stack reads .env at start, so a changed value only takes effect once the stack is stopped and started; a
+    restart on every setup would drop the box's open connections for nothing."""
+
+    def restarted(flags: str, source: str) -> bool:
+        calls = stack_step(tmp_path, flags=flags, source=source)
+        assert calls[-1:] == ["stack-up start"], calls
+        return any({"down", "restart"} & set(call.split()) for call in calls)
+
+    assert restarted("risk_area", "stored"), "flags set on a box that had none"
+    assert not restarted("risk_area", "stored"), "the same values again"
+    assert restarted("risk_area", "live"), "only the risk source changed"
+    assert restarted("risk_area,mcp_gateway", "live"), "only the flags changed"
+
+
+def test_a_flag_value_with_quotes_or_semicolons_reaches_env_as_text_and_runs_nothing(tmp_path: Path) -> None:
+    flags = "a/b&c\" ; touch pwned ; echo '"
+    source = "stored' ; touch pwned ; echo \""
+    stack_step(tmp_path, flags=flags, source=source)
+    lines = env_lines(tmp_path)
+    assert f"OPS_FLAGS={flags}" in lines and f"OPS_RISK_SOURCE={source}" in lines, lines
+    assert list(tmp_path.rglob("pwned")) == []
