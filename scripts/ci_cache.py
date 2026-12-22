@@ -144,6 +144,8 @@ class ActionsCacheStore:
             entries = json.loads(out)["actions_caches"]
         except (ValueError, KeyError, TypeError) as error:
             raise StoreUnavailable(f"the cache list was not the expected JSON: {error}") from error
+        if not isinstance(entries, list):
+            raise StoreUnavailable(f"the cache list was not the expected JSON: actions_caches is {entries!r}")
         found = any(isinstance(e, dict) and e.get("key") == key and self._trusted(e.get("ref")) for e in entries)
         return {"conclusion": "success"} if found else None
 
