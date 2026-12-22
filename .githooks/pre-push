@@ -70,6 +70,9 @@ run_gate() {
 d=$(git rev-parse --git-common-dir) || exit 1
 if [ -x "$d/hooks/pre-push.local" ]; then printf '%s\n' "$refs" | "$d/hooks/pre-push.local" "$@" || exit $?; fi
 zero=0000000000000000000000000000000000000000
+# Names on make/checks.mk's list that fail most pull requests (known guide traps, the portable-store ratchet, the changelog
+# entries, the migration chain and downgrade checks); the database call limits need PostgreSQL and the app, so they stay in CI.
+cheap_checks="known-traps portable-store changelog-entries migration-heads migration-parents downgrades owner-fills"
 # The walk gate runs origin/develop's copy of walk_log.py (script_from_develop above): the pushed tree's own copy could
 # be deleted, edited or replaced by the lane it is meant to check.
 walklog=$(mktemp "${TMPDIR:-/tmp}/ops-walk-log.XXXXXX") || exit 1
@@ -93,6 +96,28 @@ walk_gate() {
   done
 }
 walk_gate || exit 1
+# A red check ends the push, except a checkpoint push ([skip ci] in the head commit, or OPS_CHECKPOINT_PUSH=1), which
+# says so and goes on.
+red() { # <what failed>
+  if [ "${OPS_CHECKPOINT_PUSH:-}" = 1 ] || git log -1 --format=%B "$local_sha" | grep -qF '[skip ci]'; then
+    echo "pre-push: $1 is RED (above); this is a checkpoint push, so it goes on. Fix it before the pull request."
+    return 0
+  fi
+  rm -rf "$tmp"
+  echo "pre-push: $1 failed on the pushed commit (above). Fix it, or for a checkpoint push put [skip ci] in the head commit message or set OPS_CHECKPOINT_PUSH=1."
+  exit 1
+}
+# The uv stand-in goes first on PATH for ruff and for the checks: without it `uv run` is the real uv, which syncs the .venv
+# this tree shares. The script comes from origin/develop like the gate scripts; a push that cannot get one is refused.
+uv_shim() {
+  [ -x "$tmp/.bin/uv" ] && return 0
+  if script_from_develop scripts/hook-uv-shim.sh "$tmp/.hook-uv-shim.sh" && sh "$tmp/.hook-uv-shim.sh" "$tmp/.bin" && [ -x "$tmp/.bin/uv" ]; then
+    return 0
+  fi
+  rm -rf "$tmp"
+  echo "pre-push: the uv stand-in is missing (${script_why:-scripts/hook-uv-shim.sh wrote no uv}), so a uv call would re-point the shared .venv; git fetch origin develop and merge it, then push again"
+  exit 1
+}
 printf '%s\n' "$refs" | while read -r local_ref local_sha remote_ref remote_sha; do
   [ -n "$local_sha" ] || continue
   [ "$local_sha" = "$zero" ] && continue  # a delete sends no commits
@@ -124,20 +149,22 @@ printf '%s\n' "$refs" | while read -r local_ref local_sha remote_ref remote_sha;
   [ -n "$since" ] || continue
   files=$(git diff --name-only --diff-filter=ACMR "$since" "$local_sha" -- '*.py')
   console=$(git diff --name-only "$since" "$local_sha" -- apps/console apps/embed package.json pnpm-lock.yaml)
+  changed=$(git diff --name-only "$since" "$local_sha")
   [ -n "${OPS_FULL_HOOK:-}" ] || console=  # the console suite runs in CI's merge queue; OPS_FULL_HOOK=1 runs it here
   # Skips only when rev-list succeeds and lists nothing: an unnamed remote, a URL or a failed lookup runs the suite.
   if [ -n "$console" ] && [ -n "$remote" ] && unsent=$(git rev-list -n 1 "$local_sha" --not "--remotes=$remote" 2>/dev/null) && [ -z "$unsent" ]; then
     echo "pre-push: every commit pushed to $remote_ref is already on $remote, so the console unit suite was skipped."
     console=
   fi
-  [ -n "$files" ] || [ -n "$console" ] || continue
+  [ -n "$files" ] || [ -n "$console" ] || [ -n "$changed" ] || continue
   # A fresh worktree has no installed dependencies; the checks below would fail with a bare "test failed" that reads as a
   # real failure. Stop with the cause instead, and never skip the checks.
   missing=
   if [ -n "$console" ]; then
     for dep in node_modules apps/console/node_modules; do [ -d "$root/$dep" ] || missing="$missing $dep"; done
   fi
-  if [ -n "$files" ] && [ -z "${OPS_RUFF:-}" ] && [ ! -x "$root/.venv/bin/ruff" ]; then missing="$missing .venv"; fi
+  # Ruff and the checks below both run on the tree's .venv, so any change needs it.
+  if [ -n "$changed" ] && [ -z "${OPS_RUFF:-}" ] && [ ! -x "$root/.venv/bin/ruff" ]; then missing="$missing .venv"; fi
   if [ -n "$missing" ]; then
     echo "pre-push: this worktree has no$missing; run pnpm install (and uv sync) in $root, then push again"
     exit 1
@@ -150,22 +177,8 @@ printf '%s\n' "$refs" | while read -r local_ref local_sha remote_ref remote_sha;
   status=0
   if [ -n "$files" ]; then
     lint_path=$PATH
-    if [ -z "${OPS_RUFF:-}" ]; then
-      # The stand-in script comes from origin/develop like the gate scripts: a tree cut before it existed has no copy.
-      # A ruff named in OPS_RUFF runs as given, with no uv in it.
-      if ! script_from_develop scripts/hook-uv-shim.sh "$tmp/.hook-uv-shim.sh"; then
-        rm -rf "$tmp"
-        echo "pre-push: $script_why, so ruff cannot run; git fetch origin develop and merge it, then push again"
-        exit 1
-      fi
-      # Without the stand-in first on PATH, `uv run ruff` is the real uv and syncs the .venv this tree shares; refuse.
-      if ! sh "$tmp/.hook-uv-shim.sh" "$tmp/.bin" || [ ! -x "$tmp/.bin/uv" ]; then
-        rm -rf "$tmp"
-        echo "pre-push: the uv stand-in could not be written by scripts/hook-uv-shim.sh, so ruff would run through real uv and re-point the shared .venv; fix that script on develop, or push with OPS_RUFF=<path to ruff>"
-        exit 1
-      fi
-      lint_path="$tmp/.bin:$root/.venv/bin:$PATH"
-    fi
+    # A ruff named in OPS_RUFF runs as given, with no uv in it.
+    if [ -z "${OPS_RUFF:-}" ]; then uv_shim; lint_path="$tmp/.bin:$root/.venv/bin:$PATH"; fi
     # shellcheck disable=SC2086
     (cd "$tmp" && PATH=$lint_path && $ruff check $files && $ruff format --check $files)
     status=$?
@@ -176,14 +189,16 @@ printf '%s\n' "$refs" | while read -r local_ref local_sha remote_ref remote_sha;
     done
     if (cd "$tmp/apps/console" && node --test 'src/**/*.test.ts') >"$tmp/console-tests.log" 2>&1; then :; else
       tail -40 "$tmp/console-tests.log"
-      if [ "${OPS_CHECKPOINT_PUSH:-}" = 1 ] || git log -1 --format=%B "$local_sha" | grep -qF '[skip ci]'; then
-        echo "pre-push: the console unit suite is RED (above); this is a checkpoint push, so it goes on. Fix it before the pull request."
-      else
-        rm -rf "$tmp"
-        echo "pre-push: the console unit suite failed on the pushed commit (above). Fix it, or for a checkpoint push put [skip ci] in the head commit message or set OPS_CHECKPOINT_PUSH=1."
-        exit 1
-      fi
+      red 'the console unit suite'
     fi
+  fi
+  # The checks that fail most pull requests after a long CI wait run here in seconds: the same names on the one list
+  # (make/checks.mk), through scripts/hook-checks.sh from origin/develop (a develop or a branch that has no copy skips them).
+  if [ "$status" -eq 0 ] && [ -n "$changed" ] && script_from_develop scripts/hook-checks.sh "$tmp/.hook-checks.sh"; then
+    printf '%s\n' "$changed" >"$tmp/.changed"
+    uv_shim
+    # shellcheck disable=SC2086
+    sh "$tmp/.hook-checks.sh" "$root" "$tmp" "$tmp/.changed" "$tmp/.bin" $cheap_checks || red 'a check CI runs'
   fi
   rm -rf "$tmp"
   [ "$status" -eq 0 ] || { echo "pre-push: lint or format failed on the pushed files above; run .venv/bin/ruff format <file> and .venv/bin/ruff check --fix <file>, commit, push again"; exit 1; }
