@@ -82,7 +82,13 @@ function useSkillWrite<A, R>(fn: (a: A) => Promise<R>, also: string[] = []) {
 }
 
 export const useCreateSkill = () => useSkillWrite((i: SkillCreateInput) => api.skills.create(i));
-export const useSaveSkillDraft = (id: string) => useSkillWrite((p: SkillDraftPatch) => api.skills.saveDraft(id, p));
+/** `onStored` runs with the digest of the copy this save made, before the page reads that copy back. */
+export const useSaveSkillDraft = (id: string, onStored?: (digest: string) => void) =>
+  useSkillWrite(async (p: SkillDraftPatch) => {
+    const stored = await api.skills.saveDraft(id, p);
+    onStored?.(stored.digest);
+    return stored;
+  });
 export const useRestoreSkill = (id: string) => useSkillWrite((v: number) => api.skills.restore(id, v));
 export const useDuplicateSkill = () => useSkillWrite((id: string) => api.skills.duplicate(id));
 export const useRequestSkillReview = (id: string) => useSkillWrite((note: string) => api.skills.requestReview(id, note), ['notifications']);
