@@ -35,7 +35,7 @@ CHECKS = \
   downgrades owner-fills migration-heads migration-parents token-lifetime cross-service standards service-standards service-standards-self-test list-routes gateway-routes \
   release-doctor ci-trivial-self-test ci-ok-self-test ci-steps ci-steps-self-test ci-local-self-test new-migration-self-test builder-watch-self-test usecase-outputs usecase-lint usecase-lint-self-test usecase-deployed \
   staging-hold-tests staging-order-tests staging-batch-tests quarantine quarantine-self-test ci-usecases-self-test pr-flow-self-test pr-flow-tests lane-self-test md-images md-images-self-test usecase-runner risk-lab \
-  network-retries gateway-route
+  network-retries gateway-route docs-impact
 
 # Access decided outside can(), the exceptions each lane may still hold, and the trailer a new line needs.
 CHECK_ACCESS_PATHS = ^(services|packages)/[^/]+/src/.*\.py$$|^apps/(console|embed)/src/|^access-exceptions-allowlist\.txt$$|^docs/architecture/roles-and-permissions\.md$$|^scripts/(check_access_exceptions\.py|access-baselines/)
@@ -237,6 +237,10 @@ check-paths.ci-steps-self-test = ^scripts/ci_steps\.py$$
 
 # A workflow or action step that runs apt, a pull or a clone outside scripts/retry-network.sh, the one retry owner (an
 # outage of apt or Docker Hub ended the job on the first answer); its test plants each offence and the clean forms.
+# A feat or fix commit that edits a reader page (its docs go in their own commit, through the docs review), and a policy key or
+# title this change retired or renamed that a reader page still names. Compared with the change's own base ($BASE_SHA in CI).
+check-run.docs-impact = $(PY) scripts/check_docs_impact.py
+check-paths.docs-impact = ^packages/ops_access/src/ops_access/policies\.py$$|^scripts/check_docs_impact\.py$$
 check-run.network-retries = $(PY) scripts/check_network_retries.py
 check-paths.network-retries = ^\.github/.*\.ya?ml$$|^scripts/(check_network_retries\.py|retry-network\.sh)$$
 

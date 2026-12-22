@@ -112,6 +112,12 @@ function main() {
   const allow = JSON.parse(fs.readFileSync(ALLOWLIST, 'utf8'));
   const counts = Object.fromEntries(pages.map((p) => [p, offences(p)]));
 
+  // The reader pages, one repository path per line: scripts/check_docs_impact.py reads which pages a commit may not edit.
+  if (process.argv.includes('--list')) {
+    for (const p of pages) console.log(`docs/${p}`);
+    return;
+  }
+
   if (process.argv.includes('--report')) {
     const byRule = {};
     for (const o of Object.values(counts)) {
