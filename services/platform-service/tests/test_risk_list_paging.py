@@ -69,10 +69,17 @@ async def _page(signin: SignInRig, project_id: str, tail: str, page: int, size: 
 
 
 async def _activity_ids(signin: SignInRig, project_id: str) -> list[str]:
-    """The project's audit entries, newest first, read from the Audit page rather than the route under test."""
-    r = await signin.public.get("/v1/audit", params={"pageSize": 50}, headers=signin.admin)
-    assert r.status_code == 200, r.text
-    return [e["id"] for e in r.json()["data"]["data"] if e.get("targetId") == project_id]
+    """The project's audit entries, newest first, read from the Audit page rather than the route under test. Every page
+    is walked, because under `max_two` the Audit page is capped as well."""
+    ids: list[str] = []
+    for page in range(1, 100):
+        r = await signin.public.get("/v1/audit", params={"page": page, "pageSize": 50}, headers=signin.admin)
+        assert r.status_code == 200, r.text
+        body = r.json()["data"]
+        ids += [e["id"] for e in body["data"] if e.get("targetId") == project_id]
+        if not body["pagination"]["hasNext"]:
+            return ids
+    raise AssertionError("the Audit page never reached its last page")
 
 
 async def _seeded(signin: SignInRig, rows: int) -> tuple[str, dict[str, list[str]]]:
