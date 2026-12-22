@@ -14,39 +14,19 @@ from __future__ import annotations
 
 import json
 from collections.abc import AsyncIterator
-from typing import Any, cast
+from typing import Any
 from uuid import uuid4
 
 import httpx
 import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ops_agents.activities.catalog import load_catalog
-from ops_email import MemorySender
 from ops_engine.worker import Worker
 from ops_identity import ServiceClient, dev_service_signer, mint_service_token
-from ops_service_kit.ids import new_id
 from ops_service_kit.settings import Settings
-from ops_tools.app import create_gateway_app
-from ops_tools.modules.policy import OwnRequests
-from ops_tools.opa import OpaClient
-from ops_tools.registry import ToolRegistry
-from ops_tools.tools import LocalToolRunner
 
 from ..conftest import signed_in
-from .conftest import (
-    OPA_URL,
-    REVIEW_KEY,
-    SEED,
-    Clock,
-    Decisions,
-    EveryoneDecides,
-    Gateway,
-    RecordedApprovals,
-    ServiceAuthHeader,
-    TenantReadLog,
-    write_approvals,
-)
+from .conftest import Gateway, build_gateway
 from .test_engine_reviewed_write import (  # noqa: F401
     REVIEWER,  # pyright: ignore[reportUnusedImport]
     STARTER,  # pyright: ignore[reportUnusedImport]
@@ -87,29 +67,8 @@ def risk() -> AiRisk:
 @pytest.fixture
 async def gateway(engine: AsyncEngine, risk: AiRisk) -> AsyncIterator[Gateway]:
     """The conftest gateway with AI Risk behind its tools; `stack` builds on the fixture of this name."""
-    async with httpx.AsyncClient(base_url=OPA_URL) as opa_http:
-        log, clock, mail, decisions = TenantReadLog(engine), Clock(), MemorySender(), Decisions()
-        reviews = RecordedApprovals(engine)
-        runner = LocalToolRunner(load_catalog(SEED), mail, decisions=decisions)
-        runner.platform = risk.client()  # pyright: ignore[reportAttributeAccessIssue]
-        app = create_gateway_app(
-            clock=clock.read,
-            opa=OpaClient(opa_http),
-            registry=ToolRegistry(load_catalog(SEED)),
-            log=log,
-            runner=runner,
-            review_key=REVIEW_KEY,
-            write_approvals=write_approvals(),
-            review_approvals=reviews,
-            own_requests=OwnRequests(cast(Any, EveryoneDecides())),
-        )
-        async with (
-            app.router.lifespan_context(app),
-            httpx.AsyncClient(
-                transport=httpx.ASGITransport(app=app), base_url="http://gateway", auth=ServiceAuthHeader()
-            ) as client,
-        ):
-            yield Gateway(client, log, new_id("gth"), clock, mail, decisions, reviews)
+    async with build_gateway(engine, platform=risk.client()) as built:
+        yield built
 
 
 def platform_service() -> dict[str, str]:
