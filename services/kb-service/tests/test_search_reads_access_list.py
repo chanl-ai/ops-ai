@@ -62,6 +62,8 @@ class Library:
     def __init__(self) -> None:
         self.pages: dict[str, dict[str, Any]] = {}
         self.tick = 0
+        # The library's permission call failing (a 4xx or 5xx): each page comes back with its text and no list at all.
+        self.permissions_fail = False
 
     def put(self, key: str, title: str, body: str, allowed: list[str] | None = None) -> None:
         self.tick += 1
@@ -97,7 +99,7 @@ class Library:
             "id": args["id"], "title": found["title"], "mime": "text/html", "content": found["body"],
             "url": f"https://library.test/{args['id']}",
         }  # fmt: skip
-        if found["allowed"] is not None:
+        if found["allowed"] is not None and not self.permissions_fail:
             item["allowed"] = found["allowed"]
         return Answer(True, item)
 
@@ -318,3 +320,42 @@ async def test_a_restricted_page_read_late_is_still_restricted_when_its_reading_
         assert done.status_code == 202 and done.json()["data"]["items"] == 1, done.text
     assert await stack.titles(ANA, base) == {"Rate waiver memo", "Branch handbook"}
     assert await stack.titles(BEN, base) == {"Branch handbook"}
+
+
+@pytest.mark.parametrize("change", ["same bytes", "other bytes, same text", "new text"])
+async def test_a_failed_permission_read_leaves_the_stored_list_in_force(stack: Stack, change: str) -> None:
+    text = page("Escrow memo", "Escrow is analysed every year.")
+    stack.library.put("escrow", "Escrow memo", text, [ANA])
+    base = await stack.base(KEYWORD)
+    assert await stack.titles(ANA, base) == {"Escrow memo"}
+    # The next fetch of the page succeeds but the library's permission call fails, so it carries no list: not known.
+    stack.library.permissions_fail = True
+    later = {
+        "same bytes": text,
+        "other bytes, same text": text + "\n",
+        "new text": page("Escrow memo", "Escrow is analysed twice a year."),
+    }
+    stack.library.put("escrow", "Escrow memo", later[change], [ANA])
+    run = await stack.sync(base.source_id)
+    assert run["counts"]["upserted"] == (1 if change == "new text" else 0), run
+    james = stack.as_(JAMES)
+    [item] = data(await james.get(f"/v1/sources/{base.source_id}/items"))["data"]
+    versions = data(await james.get(f"/v1/items/{item['id']}"))["detail"]["versions"]
+    assert [v.get("allowed") for v in versions if v["status"] == "current"] == [[ANA]], versions
+    assert await stack.titles(ANA, base) == {"Escrow memo"}
+    assert await stack.titles(BEN, base) == set()
+
+
+async def test_a_version_the_source_listed_nobody_for_says_so_where_a_documents_versions_are_shown(
+    stack: Stack,
+) -> None:
+    stack.library.put("sealed", "Sealed memo", page("Sealed memo", "No one may read this."), [])
+    stack.library.put("handbook", "Branch handbook", page("Branch handbook", "Opening hours are posted."))
+    base = await stack.base(KEYWORD)
+    james = stack.as_(JAMES)
+    shown: dict[str, list[dict[str, Any]]] = {}
+    for item in data(await james.get(f"/v1/sources/{base.source_id}/items"))["data"]:
+        shown[item["title"]] = data(await james.get(f"/v1/items/{item['id']}"))["detail"]["versions"]
+    # A page the source said nothing about has no list to show; one it listed nobody for shows the empty list.
+    assert [v.get("allowed") for v in shown["Branch handbook"]] == [None], shown
+    assert [v.get("allowed") for v in shown["Sealed memo"]] == [[]], shown
