@@ -301,6 +301,59 @@ await withUiStack(
       const saidHigh = (await (await thought).json()).data?.spec?.modelSettings?.thinking;
       check('16 with no model chosen, a change to Thinking still saves', saidHigh === 'high', saidHigh);
 
+      // 16b. Leaving right after a change: by a link the change is stored first and the page leaves with no question;
+      // when the save cannot go through, Back asks (Save and leave, Discard) and Discard drops the change.
+      const thinkingNow = async () => {
+        const a = (await (await fetch(`${agents}/v1/agents/${agent.id}`, { headers: J })).json()).data;
+        return a.patterns?.thinking ?? a.modelSettings?.thinking ?? a.spec?.modelSettings?.thinking;
+      };
+      const waitFor = async (ok, ms) => {
+        const end = Date.now() + ms;
+        while (Date.now() < end) {
+          if (await ok()) return true;
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        return false;
+      };
+      const backToAgent = async () => {
+        await page.goto(`${consoleUrl}/build/workflows`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await page.goto(`${consoleUrl}/build/agents/${agent.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await page.getByTestId('agent-settings-tab-trigger').click();
+        await page.locator('#ag-thinking').waitFor({ timeout: 60_000 });
+      };
+      await page.locator('#ag-thinking').click();
+      await page.getByRole('option', { name: 'Low' }).click();
+      const sidebarLink = page.locator('[data-sidebar="sidebar"] a[href="/build/workflows"]').first();
+      if (!(await sidebarLink.isVisible())) await page.getByRole('button', { name: /toggle sidebar/i }).first().click();
+      await sidebarLink.click();
+      const leftByLink = await page.waitForURL((u) => u.pathname === '/build/workflows', { timeout: 8_000 }).then(() => true, () => false);
+      const askedByLink = await page.getByTestId('leave-guard').count();
+      const lowStored = await waitFor(async () => (await thinkingNow()) === 'low', 5_000);
+      check('16 leaving by a link right after a change to Thinking leaves with it stored', leftByLink && askedByLink === 0 && lowStored, { leftByLink, askedByLink, lowStored, thinking: await thinkingNow() });
+      await backToAgent();
+      await page.locator('#ag-thinking').click();
+      await page.getByRole('option', { name: 'High' }).click();
+      await waitFor(async () => (await thinkingNow()) === 'high', 15_000);
+      await page.locator('[data-testid="save-state"][data-state="saved"]').waitFor({ timeout: 30_000 });
+
+      await backToAgent();
+      await page.route(/\/v1\/agents\/[^/]+\/spec/, (route) => (route.request().method() === 'PUT' ? route.abort() : route.continue()));
+      try {
+        await page.locator('#ag-thinking').click();
+        await page.getByRole('option', { name: 'Low' }).click();
+        await page.goBack();
+        const dialog = page.getByTestId('leave-guard');
+        const asked = await dialog.waitFor({ timeout: 10_000 }).then(() => true, () => false);
+        const offers = asked ? { saveAndLeave: await dialog.getByRole('button', { name: 'Save and leave' }).count(), discard: await dialog.getByTestId('leave-guard-discard').count() } : null;
+        if (asked) await dialog.getByTestId('leave-guard-discard').click();
+        const leftByBack = await page.waitForURL((u) => u.pathname === '/build/workflows', { timeout: 8_000 }).then(() => true, () => false);
+        const kept = await thinkingNow();
+        check('16 when the save fails, Back asks to Save and leave or Discard, and Discard drops the change', asked && offers.saveAndLeave === 1 && offers.discard === 1 && leftByBack && kept === 'high', { asked, offers, leftByBack, thinking: kept });
+      } finally {
+        await page.unroute(/\/v1\/agents\/[^/]+\/spec/);
+      }
+      await page.goto(`${consoleUrl}/build/agents/${agent.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+
       // 20. Priya saves the agent while James has it open: his next change is not saved over hers, and the page says so.
       const agentSave = (r) => r.request().method() === 'PUT' && r.url().endsWith(`/v1/agents/${agent.id}/spec`);
       // She changes the brief's Goal; he then changes its Job. The brief is saved whole, so his save must carry her Goal.
