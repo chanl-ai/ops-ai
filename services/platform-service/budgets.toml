@@ -248,7 +248,7 @@ connections = 4
 queries = 8   # the session and workspace-open checks, the gate, then one read of the project with its latest assessment
 
 [stored."GET /v1/risk/projects/{project_id}/risks"]
-queries = 9
+queries = 10   # the session and workspace-open checks, the gate, the project, one page of risks and the shared list contract's total count
 
 [stored."GET /v1/risk/projects/{project_id}/assessments"]
-queries = 9
+queries = 10   # the session and workspace-open checks, the gate, the project, one page of assessments and the shared list contract's total count

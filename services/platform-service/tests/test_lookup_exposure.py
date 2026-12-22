@@ -318,11 +318,10 @@ async def test_an_intake_saved_now_is_already_handed_over(db: TenantDb) -> None:
     assert (ids["tenant"], ids["team"]) not in await RiskHandover(db).teams()
 
 
+@pytest.mark.postgresql_only("on SQL Server the function runs as the system user it names")
 async def test_the_risk_handover_lookup_runs_as_the_lookup_role_on_a_superuser_install(db: TenantDb) -> None:
     """Where the migration runs as a superuser, the hand-over function is the lookup role's, which may read three
     columns of the intakes and nothing else; owned by the table owner, the function would hold every right on them."""
-    if db.engine.dialect.name != "postgresql":
-        pytest.skip("PostgreSQL only: on SQL Server the function runs as the system user it names")
     async with db.engine.connect() as c:
         superuser = (await c.execute(sa.text("SELECT rolsuper FROM pg_roles WHERE rolname = current_user"))).scalar()
         owner = (
