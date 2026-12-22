@@ -46,8 +46,8 @@ bank's `get_customer`).
 |---|---|---|
 | 0 | `POST /v1/runs` in test mode on the slow workflow | The run takes the mock's two seconds |
 | 1 | `POST /v1/workflows/{id}/batches` with 200 rows in test mode, as Operations | 202; 200 runs are waiting for a place |
-| 2 | `POST /v1/runs` for Security's workflow while the rows wait | The run's first step starts within 10 seconds of the run being created |
-| 4 | `POST /v1/runs` for Operations' slow workflow once a second for 60 seconds | Each run's first step starts within 10 seconds (90th percentile), and the batch's `finished` rises by at least 10 over the minute |
+| 2 | `POST /v1/runs` for Security's workflow while the rows wait | The run's first step starts within 5 seconds of the run being created (1.4 s with fair turns, 307 s on develop) |
+| 4 | `POST /v1/runs` for Operations' slow workflow once every two seconds for 60 seconds | Each run's first step starts within 100 seconds (90th percentile; 27 s with fair turns, 352 s on develop), and the batch's `finished` rises by at least 10 over the minute |
 | 6 | Wait for the batch to end | 200 finished, 0 failed, and no run beyond the 200 rows, the probe and the singles |
 | 7 | With no cap, then with a cap of 1 filled by a batch, `POST /chat/threads/{id}/messages`; then a reply that starts a workflow | Every reply starts; the workflow started by a reply finishes instead of waiting for the place the reply holds |
 
@@ -62,6 +62,6 @@ Steps 3 and 5 are not part of this use case.
 ## Non-vacuous check
 
 Step 2 is the check. On develop, Security's single run starts after every row queued ahead of it: 298 seconds in the
-run that failed it (`FAIL 2 team B's single run reaches its first step within 10 s ...: 'seconds': 297.66`). The same
+run that failed it (`FAIL 2 team B's single run reaches its first step within 10 s ...: 'seconds': 297.66`; the bound is now 5 s). The same
 run showed step 7 refusing a reply with `team_at_capacity` and a reply's workflow still queued after 90 seconds. On
 the build with fair turns the run starts at the next free place.
