@@ -112,7 +112,8 @@ if [ "$full" = true ]; then echo "console=true"; echo "docs=true"; else
   # use case imports, so the console job type-checks it; the masker's token list is read from its source by the console's
   # masked-values test, which fails there when a token has no word.
   echo "console=$(flag '^(apps/|sdk/|packages/usecase-runner/|packages/ops_pii/)')"
-  echo "docs=$(flag '(\.md$|^docs/)')"
+  # The docs job also runs the docs app's checks (check:links), which read the nav and the changelog fragments.
+  echo "docs=$(flag '(\.md$|^docs/|^apps/docs/|^changelog/)')"
 fi
 # The script tests read ci.yml (test_ci_plan.py), so a workflow change runs them too; they also hold the parity and
 # guard tests of docs/usecases/lib (test_usecase_deployed_guard.py), and they copy files out of deploy/fly and
