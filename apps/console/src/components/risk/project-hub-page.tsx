@@ -34,6 +34,7 @@ import { AssessmentTab } from './assessment-tab';
 import { DeleteProjectButton } from './delete-project-button';
 import { DownloadEvidenceButton } from './download-evidence-button';
 import { EditProjectDialog } from './edit-project-dialog';
+import { SendSignOffButton } from './send-sign-off-button';
 import { type AskClosed, RiskAskSheet, useReopenAsk } from './risk-ask-sheet';
 import { outOf, SampleSourceBadge, useLevelWords } from './risk-parts';
 import { RisksTab } from './risks-tab';
@@ -135,6 +136,7 @@ export function RiskProjectHubPage({ projectId }: { projectId: string }) {
                 <Pencil className="size-4" aria-hidden /> Edit project
               </Button>
             )}
+            {canEdit && <SendSignOffButton projectId={projectId} name={h.project.name} status={h.project.status} />}
             <DeleteProjectButton projectId={projectId} name={h.project.name} />
             {h.source === 'stored' && <DownloadEvidenceButton projectId={projectId} />}
             <Button onClick={() => setAsking(true)} title="Ask about this project" data-testid="risk-ask-project">

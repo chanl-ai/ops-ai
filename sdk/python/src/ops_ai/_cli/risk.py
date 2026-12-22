@@ -6,7 +6,8 @@ its provider, model and version. `assess` answers a project's five intake questi
 the latest answers with --show, or lists the questions with --questions; `level` sets the level by hand with a
 reason (team.manage). `projects set`
 changes a project's name, business line, owner or whether it uses AI, from the revision you read (a new owner
-needs team.manage); `projects delete` deletes a project and its documents (team.manage), only with --confirm.
+needs team.manage); `projects send` sends a project for sign-off on its latest assessment;
+`projects delete` deletes a project and its documents (team.manage), only with --confirm.
 `evidence` saves a project's evidence file (audit view too), with each download audited. `ask` asks the Policy
 library, or a project's
 documents and the library with --project; each Ask is audited and counted toward the person's hourly limit. `register`
@@ -171,6 +172,9 @@ def main(argv: list[str]) -> int:
     edit.add_argument("--business-line", help="one of the team's lines (opsai risk lines list)")
     edit.add_argument("--owner", help="the user id of who answers for it (opsai risk owners); needs team.manage")
     edit.add_argument("--uses-ai", choices=("yes", "no"))
+    send = projects.add_parser("send", parents=common, help="send a project for sign-off on its latest assessment")
+    send.add_argument("project_id")
+    send.add_argument("--id", help="rr_... to retry a send that lost its answer; default a new one")
     drop = projects.add_parser("delete", parents=common, help="delete a project and its documents (team.manage)")
     drop.add_argument("project_id")
     drop.add_argument("--confirm", action="store_true", help="delete it; without this nothing is sent")
@@ -252,6 +256,10 @@ def _dispatch(ns: argparse.Namespace, ops: OpsAI) -> int:
             change["usesAi"] = ns.uses_ai == "yes"
         saved = platform.risk_edit_project(ns.project_id, change)
         return emit(ns, saved, text=f"{saved['id']}: {saved['name']}, revision {saved['revision']}")
+    if ns.area == "projects" and ns.verb == "send":
+        review_id = ns.id or f"rr_{secrets.token_hex(12)}"
+        sent = platform.risk_request_sign_off(ns.project_id, {"id": review_id})
+        return emit(ns, sent, text=f"{sent['id']}: sent for sign-off ({review_id}), now {sent['status']}")
     if ns.area == "projects":
         platform.risk_delete_project(ns.project_id)
         return emit(ns, {"deleted": ns.project_id}, text=f"Deleted {ns.project_id} and its documents.")

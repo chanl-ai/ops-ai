@@ -288,6 +288,18 @@ export function useSubmitRiskAssessment(projectId: string) {
   });
 }
 
+/**
+ * Sends a project for sign-off: a waiting review on its latest assessment and the project moved to In review. The
+ * caller keeps `id` (rr_...) until a send succeeds, so a retry after a lost answer opens one review.
+ */
+export function useRequestRiskSignOff(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => sdk((ops) => ops.raw.platform.risk_request_sign_off({ path: { project_id: projectId }, body: { id } })),
+    onSuccess: () => Promise.all([qc.invalidateQueries({ queryKey: RISK }), qc.invalidateQueries({ queryKey: ['reviews'] })]),
+  });
+}
+
 /** Sets a project's level by hand (team.manage); the reason goes to the audit log. */
 export function useSetRiskLevel(projectId: string) {
   const qc = useQueryClient();
