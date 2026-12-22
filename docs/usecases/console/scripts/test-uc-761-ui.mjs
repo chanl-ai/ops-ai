@@ -605,6 +605,29 @@ await withUiStack(
         check('calm 13 a drag of 4 px or more moves the step and saves once', moved && saves.length - before === 1 && opened === 0, { moved, saves: saves.length - before, opened, box, stored: posOf(await stored(), 'done'), base: posOf(baseline, 'done'), drawnBefore, drawnAfter });
       });
 
+      // A drag of 4 px or more moves the step by what the pointer moved, not by what is left after the slip.
+      for (const px of [4, 6]) {
+        await step(`calm 13b a drag of ${px} px moves the step by ${px} px and saves once`, async () => {
+          await restore(baseline);
+          await open();
+          await settle();
+          const before = saves.length;
+          const yOf = async () => (await onScreen()).find((n) => n.name.includes('Done')).y;
+          const box = await stepCard('Done').boundingBox();
+          const was = await yOf();
+          await page.mouse.move(box.x + 40, box.y + 12);
+          await page.mouse.down();
+          await page.mouse.move(box.x + 40, box.y + 12 + px, { steps: px });
+          await page.mouse.up();
+          await page.waitForTimeout(500);
+          const drawn = (await yOf()) - was;
+          await until(async () => saves.length > before, `the ${px} px move to be sent`, 10_000).catch(() => undefined);
+          await settle();
+          await page.waitForTimeout(IDLE_MS);
+          check(`calm 13b a drag of ${px} px moves the step by ${px} px and saves once`, Math.abs(drawn - px) <= 1 && saves.length - before === 1, { drawn, saves: saves.length - before });
+        });
+      }
+
       await step('calm 14 undo takes back a move, a connection and an added step, each stored', async () => {
         await restore(baseline);
         await open();
