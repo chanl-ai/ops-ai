@@ -256,7 +256,9 @@ def test_a_new_page_in_a_folder_of_any_reader_tab_needs_a_docs_review_and_a_new_
 
     def problems(added: list[str], files: list[str] | None = None, body: str = "") -> list[str]:
         pr = {"files": files or added, "changed_files": 1, "added": added, "body": body}
-        return pr_flow.docs_review_problems(pr, [], lambda _a: "write", pages, lambda _s: (True, ""), new_pages)
+        return pr_flow.docs_review_problems(
+            pr, [], lambda _a: "write", pages, lambda _s: (True, ""), new_pages=new_pages
+        )
 
     for path in ("docs/deploy/new-page.md", "docs/security/new-page.md", "docs/guide/use-cases/new-page.md"):
         assert any("New page reason" in p for p in problems([path])), path
