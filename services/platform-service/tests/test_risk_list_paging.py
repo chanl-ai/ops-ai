@@ -1,8 +1,9 @@
 """AI Risk list paging, by failure mode: a page of a project's risks, assessments or activity repeating or skipping a
 row of the page before it, or naming the wrong total; a paged request reaching an unknown project or another team's; a
 caller loading a whole list by asking for a page larger than the install allows; a member without audit view reading
-the project's activity because it is now a list. Knowledge and agents are faked at the HTTP edge; the platform app, its
-store and its database are real.
+the project's activity because it is now a list; the register sorted by status listing a closed risk before an open one,
+or a group out of newest-first order, once the page boundary falls inside it. Knowledge and agents are faked at the HTTP
+edge; the platform app, its store and its database are real.
 
 Pinned here, because the plan does not fix them: the page sits at `data.data` and its `Pagination` at
 `data.pagination`, as on every ListQuery route. Not covered: activity past ACTIVITY_LIMIT entries."""
@@ -58,9 +59,13 @@ def max_two(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     listing.page_sizes.cache_clear()
 
 
-async def _page(signin: SignInRig, project_id: str, tail: str, page: int, size: int) -> dict[str, Any]:
+async def _page(
+    signin: SignInRig, project_id: str, tail: str, page: int, size: int, *, order: dict[str, str] | None = None
+) -> dict[str, Any]:
     r = await signin.public.get(
-        f"{PROJECTS}/{project_id}/{tail}", params={"page": page, "pageSize": size}, headers=signin.admin
+        f"{PROJECTS}/{project_id}/{tail}",
+        params={"page": page, "pageSize": size, **(order or {})},
+        headers=signin.admin,
     )
     assert r.status_code == 200, (tail, r.text)
     body = r.json()["data"]
@@ -110,6 +115,33 @@ async def test_each_page_follows_the_one_before_with_no_row_twice_or_missed_and_
             assert body["pagination"]["total"] == len(want), (tail, body["pagination"])
             seen += [row["id"] for row in body["data"]]
         assert seen == want, (tail, seen, want)
+
+
+async def test_the_register_lists_open_risks_before_closed_newest_first_in_each_across_pages(
+    rig: Rig, signin: SignInRig
+) -> None:
+    project = await _project(signin, "Claims triage")
+    made: list[tuple[str, str]] = []  # (id, status), oldest first; every second risk is closed after it is added
+    for n in range(5):
+        risk = await _add(signin, project["id"], title=f"Risk {n}")
+        closing = n % 2 == 1
+        if closing:
+            closed = await signin.public.post(
+                f"{PROJECTS}/{project['id']}/risks/{risk['id']}/close",
+                json={"revision": risk["revision"]},
+                headers=signin.admin,
+            )
+            assert closed.status_code == 200, closed.text
+        made.append((risk["id"], "closed" if closing else "open"))
+    want = [r for r in reversed(made) if r[1] == "open"] + [r for r in reversed(made) if r[1] == "closed"]
+    # The sort the console sends for the register tab. Page 2 holds the last open risk and the first closed one.
+    order = {"sortBy": "status", "sortOrder": "desc"}
+    seen: list[tuple[str, str]] = []
+    for page in range(1, 4):
+        body = await _page(signin, project["id"], "risks", page, 2, order=order)
+        assert body["pagination"]["total"] == len(want), body["pagination"]
+        seen += [(row["id"], row["status"]) for row in body["data"]]
+    assert seen == want, (seen, want)
 
 
 async def test_a_paged_request_for_an_unknown_project_or_another_teams_is_404(rig: Rig, signin: SignInRig) -> None:
