@@ -75,6 +75,9 @@ AREAS = (
     # agent every member's new chat starts on. Admin's by default, and tickable on a custom role; builders do not
     # hold it (D59 keeps the team's settings with its admins). Reading the default needs no cell.
     "team",
+    # AI Risk: the team's risk projects, assessments, register, drafts and sign-off. One cell, `manage`, opens all of
+    # it (decided 2026-12-20); Admin holds it, and a custom role may carry it. Viewers and builders hold none.
+    "risk",
 )
 ACTIONS = ("view", "create", "edit", "publish", "delete", "run", "decide", "manage")
 Scope = Literal["all", "own"]
@@ -98,6 +101,15 @@ SECURITY_TEAM_ACTIONS = frozenset(
 )
 
 Grant = tuple[str, str, Scope]
+
+# Areas that carry one action only: a role may hold that action and no other in the area.
+ONE_ACTION_AREAS: Mapping[str, str] = {"risk": "manage"}
+
+
+def in_catalogue(area: str, action: str) -> bool:
+    """Whether (area, action) is a cell of the catalogue: a known area and action, and the only action of a one-action
+    area."""
+    return area in AREAS and action in ACTIONS and ONE_ACTION_AREAS.get(area, action) == action
 
 
 def _all(area: str, *actions: str) -> list[Grant]:
@@ -123,6 +135,7 @@ _READS: list[Grant] = [
         "watches",
         "install",
         "team",
+        "risk",
     )
 ]
 _DEFINITIONS = ("agents", "workflows", "skills", "guardrails", "widgets", "tools")
@@ -155,7 +168,7 @@ _MEMBER: list[Grant] = [
 # remember about a person stays that person's to edit.
 _NOT_BUILDERS = (
     "access", "settings", "workspace", "install", "webhooks", "usage", "connections", "secrets_egress", "approvals",
-    "team",
+    "team", "risk",
 )  # fmt: skip
 # A team's builders add, change and remove that team's own secrets (the Security team keeps the egress list and
 # workspace-wide secrets, `manage`); the `securityTeamAddsSecrets` policy moves the team's writes back to Security.
@@ -203,6 +216,7 @@ ADMIN = BuiltinRole(
         for area in AREAS
         if area not in OWNER_AREAS
         for action in ACTIONS
+        if in_catalogue(area, action)
     ),
 )
 BUILDER = BuiltinRole(

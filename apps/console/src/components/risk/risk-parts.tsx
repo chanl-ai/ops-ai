@@ -16,10 +16,10 @@ import { riskAreaView } from '@/lib/risk-gate';
 
 /**
  * A Risk page exists only while the install turns risk_area on; with it off the page is not found. With it on, a person
- * without access.manage in the team (the cell platform-service checks on every Risk route) gets the no-access page.
+ * without AI Risk's manage cell in the team (the one platform-service checks on every Risk route) gets the no-access page.
  */
 export function RiskAreaGate({ children }: { children: ReactNode }) {
-  const view = riskAreaView(useFlagState('risk_area'), useCan('access', 'manage'));
+  const view = riskAreaView(useFlagState('risk_area'), useCan('risk', 'manage'));
   if (view === 'loading') return <PageSkeleton statCards={4} tableRows={5} />;
   if (view === 'missing') notFound();
   if (view === 'forbidden')
@@ -32,7 +32,7 @@ export function RiskAreaGate({ children }: { children: ReactNode }) {
 }
 
 /**
- * The refusal for a person without access.manage, on the area and on its settings. Risk documents stay readable in
+ * The refusal for a person without AI Risk's manage cell, on the area and on its settings. Risk documents stay readable in
  * Knowledge (decided 2026-12-14), so it points there, but only for a person holding knowledge.view: Knowledge refuses
  * anyone else (Chat user, or a custom role without the cell).
  */
@@ -46,7 +46,7 @@ export function RiskNoAccess({ what }: { what: string }) {
   return (
     <NoAccess
       what={what}
-      needs={{ area: 'access', action: 'manage' }}
+      needs={{ area: 'risk', action: 'manage' }}
       elsewhere={knowledge && readsKnowledge && seesRiskBase ? { says: 'The risk documents are readable in Knowledge.', label: 'Open Knowledge', href: knowledge.url } : undefined}
     />
   );

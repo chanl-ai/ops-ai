@@ -559,8 +559,9 @@ class Settings(BaseSettings):
     platform_seed_file: Path = _PLATFORM_SEED
     # Where the Risk area's reads come from (flag risk_area): "sample" serves the fictional portfolio in
     # risk_sample_file to every team and refuses writes; "stored" serves each team's saved projects
-    # (ops_platform.risk.source_for) and needs the kb and agents endpoints.
-    risk_source: Literal["sample", "stored"] = "sample"
+    # (ops_platform.risk.source_for) and needs the kb and agents endpoints. Saved projects are the default; the sample
+    # stays for a demo install, set by OPS_RISK_SOURCE=sample.
+    risk_source: Literal["sample", "stored"] = "stored"
     # How many AI Risk questions one person may ask in an hour, counted from their `risk.ask` audit entries; past it
     # an Ask is refused 429 `ask_limit` before Knowledge is asked, so one person cannot run up the model's cost.
     risk_asks_per_hour: int = Field(default=60, ge=1)
@@ -754,6 +755,9 @@ class Settings(BaseSettings):
                 # access:view: platform-service's access check, asked when a request is decided whether its asker
                 # holds Approvals decide there now (modules/policy.py `OwnRequests`).
                 "access:view",
+                # risk:manage: its system tool hands an AI Risk review decided in the Reviews queue back to
+                # platform-service, which checks the deciding person's own cells.
+                "risk:manage",
             ],
             # events:emit: it reports a deleted file as a service event, which purges what was derived from it, and a
             # watched folder's finished check. tools:view, tools:run: a watched folder's check reads the source
@@ -778,8 +782,9 @@ class Settings(BaseSettings):
             # workflows:view: it reads a team's runs in progress and live workflows before the team is deleted or its
             # workspace closed. connections:delete: a member removed from a team has their own accounts on its
             # apps deleted in tools-service. tools:create, agents:create: a new team's defaults are written
-            # by each service when platform-service reports the team.
-            "platform": ["workflows:view", "connections:delete", "tools:create", "agents:create"],
+            # by each service when platform-service reports the team. events:emit: an AI Risk review request is
+            # reported to agents-service as a service event, which starts the risk_review workflow.
+            "platform": ["workflows:view", "connections:delete", "tools:create", "agents:create", "events:emit"],
         }
     )
     # The embed app's own origins (apps/embed), such as https://ops.bank.example. A widget request from one of

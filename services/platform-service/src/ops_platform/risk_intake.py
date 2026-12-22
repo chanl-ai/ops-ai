@@ -23,12 +23,13 @@ from typing import Annotated, Literal
 from pydantic import StringConstraints
 
 from ops_service_kit.errors import Conflict, NotFound
-from ops_service_kit.http import In, Json, Out
+from ops_service_kit.http import In, Json, ListPage, Out
 from ops_service_kit.ids import new_id, now_iso
+from ops_service_kit.listing import ListParams
 
 from .risk import Level, RiskProjectHub
 from .store.members import Actor
-from .store.risk_assessments import AssessmentRecord, LatestAssessment, RiskAssessments
+from .store.risk_assessments import AssessmentRecord, LatestAssessment, RiskAssessments, new_review_id
 from .teams import Members
 
 Decides = Literal["internal", "customers", "person"]
@@ -47,7 +48,9 @@ POINTS: dict[str, dict[str, int]] = {
 # The lowest points of each band, highest band first.
 BANDS: tuple[tuple[int, Level], ...] = ((11, "critical"), (7, "high"), (4, "medium"), (0, "low"))
 
-ReviewKind = Literal["privacy", "vendor"]
+ReviewKind = Literal["privacy", "vendor", "sign_off", "question"]
+# waiting until decided; ended when a retake replaced it; asked_again when sign-off asked for it afresh.
+ReviewStatus = Literal["waiting", "approved", "rejected", "ended", "asked_again"]
 
 
 class AssessmentAnswers(In):
@@ -63,8 +66,15 @@ class AssessmentIn(In):
 
 
 class AssessmentReview(Out):
+    # None on a review saved before reviews had ids.
+    id: str | None = None
     kind: ReviewKind
-    status: Literal["waiting"]
+    status: ReviewStatus
+    requested_by: str | None = None
+    requested_at: str | None = None
+    decided_by: str | None = None
+    decided_at: str | None = None
+    reason: str | None = None
 
 
 class RiskAssessment(Out):
@@ -80,6 +90,17 @@ class RiskAssessment(Out):
     project_level: Level | None
     level_source: Literal["assessment", "manual"] | None
     level_reason: str | None
+
+
+class PastAssessment(Out):
+    id: str
+    project_id: str
+    answers: dict[str, str]
+    points: int
+    risk_level: Level
+    reviews: list[AssessmentReview]
+    created_by: str
+    created_at: str
 
 
 Reason = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
@@ -128,10 +149,19 @@ def score(answers: dict[str, str]) -> tuple[int, Level]:
 def reviews_for(answers: dict[str, str]) -> list[dict[str, str]]:
     added: list[dict[str, str]] = []
     if answers["personalData"] == "yes":
-        added.append({"kind": "privacy", "status": "waiting"})
+        added.append({"id": new_review_id(), "kind": "privacy", "status": "waiting"})
     if answers["vendorModel"] == "yes":
-        added.append({"kind": "vendor", "status": "waiting"})
+        added.append({"id": new_review_id(), "kind": "vendor", "status": "waiting"})
     return added
+
+
+def _past(a: AssessmentRecord) -> PastAssessment:
+    return PastAssessment.model_validate(
+        {
+            "id": a.id, "project_id": a.project_id, "answers": a.answers, "points": a.points, "risk_level": a.level,
+            "reviews": a.reviews, "created_by": a.created_by, "created_at": a.created_at,
+        }
+    )  # fmt: skip
 
 
 def _out(latest: LatestAssessment) -> RiskAssessment:
@@ -176,15 +206,16 @@ class Intake:
             raise _sample_refusal()
         answers = body.answers.model_dump(by_alias=True)
         points, level = score(answers)
+        at = now_iso()
         made = AssessmentRecord(
             id=new_id("ra"),
             project_id=project_id,
             answers=answers,
             points=points,
             level=level,
-            reviews=reviews_for(answers),
+            reviews=[r | {"requestedBy": actor.user_id, "requestedAt": at} for r in reviews_for(answers)],
             created_by=actor.user_id,
-            created_at=now_iso(),
+            created_at=at,
         )
         saved = await self.store.submit(
             actor.tenant_id, actor.team_id, made, actor=actor.user_id, request_id=actor.request_id
@@ -192,6 +223,20 @@ class Intake:
         if saved is None:
             raise NotFound(_NO_PROJECT)
         return _out(saved)
+
+    async def history(self, actor: Actor, project_id: str, params: ListParams) -> ListPage[PastAssessment]:
+        """One page of the project's assessments, newest first; 404 when the team holds no such project."""
+        found = await self.store.page(actor.tenant_id, actor.team_id, project_id, params)
+        if found is None:
+            raise NotFound(_NO_PROJECT)
+        return {**found, "data": [_past(a) for a in found["data"]]}
+
+    async def one(self, actor: Actor, project_id: str, assessment_id: str) -> RiskAssessment:
+        """One past assessment in the latest read's shape; 404 when the project holds no such assessment."""
+        found = await self.store.one(actor.tenant_id, actor.team_id, project_id, assessment_id)
+        if found is None:
+            raise NotFound("No assessment with that id on this project.")
+        return _out(found)
 
     async def latest(self, actor: Actor, project_id: str) -> RiskAssessment | None:
         """None for a project never assessed, which is the usual state of a new one; 404 only when the team holds no

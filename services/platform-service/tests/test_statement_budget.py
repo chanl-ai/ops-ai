@@ -168,7 +168,12 @@ def seed_team(signin: SignInRig) -> SeedTeam:
     return seed
 
 
-async def test_every_get_stays_in_its_budget(statement_budget: StatementBudget) -> None:
+@pytest.fixture
+def sample_source(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPS_RISK_SOURCE", "sample")
+
+
+async def test_every_get_stays_in_its_budget(sample_source: None, statement_budget: StatementBudget) -> None:
     problems = await statement_budget(BUDGETS)
     assert problems == [], "\n".join(problems)
 

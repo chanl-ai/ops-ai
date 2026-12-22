@@ -265,9 +265,13 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.signin_certificates TO ops_platform_
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.signin_group_rules TO ops_platform_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.signin_identities TO ops_platform_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.signin_flows TO ops_platform_runtime;
-REVOKE UPDATE, DELETE ON dbo.risk_assessments FROM ops_platform_runtime;
-GRANT SELECT, INSERT ON dbo.risk_assessments TO ops_platform_runtime;
+REVOKE DELETE ON dbo.risk_assessments FROM ops_platform_runtime;
+GRANT SELECT, INSERT, UPDATE ON dbo.risk_assessments TO ops_platform_runtime;
+REVOKE DELETE ON dbo.risk_entries FROM ops_platform_runtime;
+GRANT SELECT, INSERT, UPDATE ON dbo.risk_entries TO ops_platform_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.signin_grants TO ops_platform_runtime;
+REVOKE DELETE ON dbo.risk_drafts FROM ops_platform_runtime;
+GRANT SELECT, INSERT, UPDATE ON dbo.risk_drafts TO ops_platform_runtime;
 GRANT SELECT ON dbo.alembic_version_platform TO ops_platform_runtime;
 GO
 GRANT SELECT ON dbo.platform_users_by_email TO ops_platform_runtime;
@@ -282,6 +286,7 @@ GRANT SELECT ON dbo.platform_signin_watch TO ops_platform_runtime;
 GRANT SELECT ON dbo.platform_password_reset TO ops_platform_runtime;
 GRANT SELECT ON dbo.platform_invite TO ops_platform_runtime;
 GRANT SELECT ON dbo.platform_purge_due TO ops_platform_runtime;
+GRANT SELECT ON dbo.platform_risk_handover TO ops_platform_runtime;
 GO
 -- files-service
 IF USER_ID(N'ops_files_runtime') IS NULL CREATE USER ops_files_runtime FOR LOGIN ops_files_runtime WITH DEFAULT_SCHEMA = dbo;

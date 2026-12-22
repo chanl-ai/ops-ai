@@ -379,3 +379,5 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-1006 | agents-service | A reviewer sees a read in the type's own order, with a mark on each value that needs a check and lists shown as rows | ui | `agents-service/a-document-read-lists-every-field.md` |
 | uc-1007 | platform-service | Record what each kind of API key reaches | api | `platform-service/record-what-each-kind-of-api.md` |
 | uc-1008 | kb-service | A source whose document failed to read says Degraded with the count | api | `kb-service/a-source-whose-document-failed-to.md` |
+| uc-1010 | platform-service | A risk admin keeps a risk register | api, sdk, cli | `platform-service/a-risk-admin-keeps-a-risk.md` |
+| uc-1012 | agents-service | Fair run turns | api | `agents-service/fair-run-turns.md` |

@@ -21,7 +21,7 @@ stg-rollback: ## Swap the machine back to the image of the release before the cu
 	@. $(ROOT)/deploy/fly/stg_env.sh; ref="$(TO)"; [ -n "$$ref" ] || ref=$$(fly releases -a "$$STG_APP" --json | python3 -c \
 	  "import json,sys; r=[x for x in json.load(sys.stdin) if x['Status']=='complete']; print(r[1]['ImageRef'].rsplit(':',1)[1] if len(r)>1 else '')"); \
 	[ -n "$$ref" ] || { echo "stg-rollback: no earlier release"; exit 1; }; \
-	echo "stg-rollback: to $$ref (migrations stay applied; they only add)"; \
+	echo "stg-rollback: to $$ref (migrations stay applied; $$ref starts only if the database holds its revisions)"; \
 	REF=$$ref STG_ROLLBACK=1 sh $(ROOT)/deploy/fly/stg_deploy.sh
 
 stg-db-reset: ## Empty staging's database and rebuild it at origin/develop (snapshot first, last 3 kept; migrate, grants, first admin, roles teams, walk); CONFIRM=staging; for after a PR head with new migrations; changes the live app

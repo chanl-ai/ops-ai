@@ -16,10 +16,12 @@ from .clock import db_now, now_iso
 from .runs import DefinitionGoneError, NotLiveError, RunRow, RunStore
 from .tables import ENGINE_BUILD, engine_definitions, engine_runs, engine_work
 from .tx import Transactions
+from .work import RUN_PRIORITY
 
 
 class NewRun(TypedDict):
-    """A run to write: the columns of `engine_runs` its starter sets, and how long its start work row waits."""
+    """A run to write: the columns of `engine_runs` its starter sets, how long its start work row waits and its
+    place in the queue (`work.BATCH_PRIORITY` for a batch's row)."""
 
     id: str
     team_id: str
@@ -32,6 +34,7 @@ class NewRun(TypedDict):
     created_by: str
     started_via: NotRequired[str | None]
     after_seconds: NotRequired[float]
+    priority: NotRequired[int]
 
 
 async def write_run(tx: Transactions, new: NewRun) -> tuple[RunRow, bool]:
@@ -40,7 +43,7 @@ async def write_run(tx: Transactions, new: NewRun) -> tuple[RunRow, bool]:
     takes, so a pause and a start cannot both pass. Returns (run, created)."""
     at = now_iso()
     delay = float(new.get("after_seconds") or 0)
-    run = {k: v for k, v in new.items() if k != "after_seconds"}
+    run = {k: v for k, v in new.items() if k not in ("after_seconds", "priority")}
     values = {**run, "tenant_id": tx.tenant(), "status": "queued", "created_at": at, "updated_at": at}
     d = engine_definitions
     try:
@@ -77,7 +80,7 @@ async def write_run(tx: Transactions, new: NewRun) -> tuple[RunRow, bool]:
                     created_at=at,
                     # The run's team is the cap's key; without it every team's start shares one key.
                     team_id=values["team_id"],
-                    priority=0,
+                    priority=new.get("priority", RUN_PRIORITY),
                 )
             )
     except IntegrityError:

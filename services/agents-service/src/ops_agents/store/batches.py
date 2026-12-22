@@ -403,8 +403,12 @@ class Batches(RuntimeStore):
         return int(done.rowcount or 0), left
 
     async def pending(self, limit: int) -> list[PendingRowOut]:
-        """Rows waiting for their attempt to start, across every tenant, oldest batch first; none of a stopped batch."""
+        """Rows waiting for their attempt to start, across every tenant, each team in turn and its oldest batch first,
+        so one team's long batch does not hold back another's; none of a stopped batch."""
         r, b = run_batch_rows, run_batches
+        turn = sa.func.row_number().over(
+            partition_by=(r.c.tenant_id, r.c.team_id), order_by=(b.c.created_at, r.c.batch_id, r.c.row)
+        )
         q = (
             sa.select(
                 r.c.tenant_id, r.c.team_id, r.c.batch_id, r.c.row, r.c.attempt, r.c.input,
@@ -412,7 +416,7 @@ class Batches(RuntimeStore):
             )
             .select_from(r.join(b, sa.and_(b.c.tenant_id == r.c.tenant_id, b.c.id == r.c.batch_id)))
             .where(r.c.status == "pending", b.c.stopped_at.is_(None))
-            .order_by(b.c.created_at, r.c.batch_id, r.c.row)
+            .order_by(turn, b.c.created_at, r.c.batch_id, r.c.row)
             .limit(limit)
         )  # fmt: skip
         async with self.system_tx(BATCH_START) as c:
