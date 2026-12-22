@@ -20,6 +20,7 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import ci_cache  # pyright: ignore[reportMissingImports]
 import ci_local
+import mssql_store_tests
 
 ROOT = Path(__file__).resolve().parents[2]
 # Run under `make python-verify VERIFY_POOL=...` (ci.yml's repo job), the inner make would inherit that override
@@ -274,7 +275,7 @@ def test_a_pull_request_skips_the_slow_jobs_that_the_merge_queue_and_develop_run
         assert (pr["heavy"], _runs("store-mssql", pr), _runs("repo", pr)) == ("false", False, False), pr
         for event in ("merge_group", "push"):
             assert plan(tmp_path, changed, event=event)["heavy"] == "true"
-    # SQL Server runs on neither a pull request nor the queue, a store change included (a develop push runs it).
+    # SQL Server runs on a pull request never and in the queue for the changed units (a develop push runs every unit).
     for changed in (
         "services/kb-service/migrations/versions/kb_0042_x.py",
         "services/kb-service/src/ops_kb/store/rows.py",
@@ -286,7 +287,7 @@ def test_a_pull_request_skips_the_slow_jobs_that_the_merge_queue_and_develop_run
     ):
         pr = plan(tmp_path, changed, event="pull_request")
         queue = plan(tmp_path, changed, event="merge_group")
-        assert (pr["store"], _runs("store-mssql", pr), _runs("store-mssql", queue)) == ("true", False, False), changed
+        assert (pr["store"], _runs("store-mssql", pr), _runs("store-mssql", queue)) == ("true", False, True), changed
         # The golden SQL Server DDL needs no server, so a pull request and the queue both run it on a store change.
         assert (_runs("golden-ddl", pr), _runs("golden-ddl", queue)) == (True, True), changed
     assert _runs("repo", plan(tmp_path, "make/env.mk", event="push"))
@@ -295,18 +296,28 @@ def test_a_pull_request_skips_the_slow_jobs_that_the_merge_queue_and_develop_run
     assert _runs("store-mssql", plan(tmp_path, "make/env.mk", event="pull_request", full="true"))
 
 
-def test_the_queue_and_a_pull_request_plan_no_use_case_shards_and_no_sql_server_copies(tmp_path: Path) -> None:
-    """The use-case shards and the SQL Server copies are the queue's heaviest jobs. A push to develop (a full plan) and
-    a pull request labelled ci:full still run them; a pull request and a queue group plan neither, whatever changed,
-    while the service tests, golden-ddl and the check list stay, and ci-ok passes both skipped."""
+def test_the_queue_runs_sql_server_for_the_changed_services_and_a_pull_request_runs_neither_it_nor_use_cases(
+    tmp_path: Path,
+) -> None:
+    """A merge that changed a service's code went red on develop in the SQL Server copy of that service, which only a
+    develop push ran. The queue now plans the use-case shards (each picks only the changed area's use cases) and
+    one SQL Server unit per changed service; a pull request plans neither, a develop push and ci:full plan every unit,
+    and a change that touches no service with a store plans no SQL Server job."""
     changed = ("services/kb-service/src/ops_kb/app.py", "services/kb-service/src/ops_kb/store/rows.py")
-    for event in ("merge_group", "pull_request"):
-        p = plan(tmp_path, *changed, event=event)
-        assert (_runs("usecases", p), _runs("store-mssql", p), p["mssql_jobs"]) == (False, False, "[]"), (event, p)
+    pr = plan(tmp_path, *changed, event="pull_request")
+    assert (_runs("usecases", pr), _runs("store-mssql", pr), pr["mssql_jobs"]) == (False, False, "[]"), pr
     queue = plan(tmp_path, *changed, event="merge_group")
+    assert (_runs("usecases", queue), _runs("store-mssql", queue)) == (True, True), queue
+    assert json.loads(queue["mssql_jobs"]) == [{"unit": "kb-service"}], queue["mssql_jobs"]
     assert (_runs("service", queue), _runs("golden-ddl", queue), _runs("checks", queue)) == (True, True, True), queue
+    # A change in no service with a store, and one in documents only, picks no SQL Server unit.
+    for other in ("services/runner-service/src/ops_runner/app.py", "docs/guide/plugins.md"):
+        quiet = plan(tmp_path, other, event="merge_group")
+        assert (_runs("store-mssql", quiet), quiet["mssql_jobs"]) == (False, "[]"), (other, quiet)
+    assert _runs("usecases", plan(tmp_path, "docs/guide/plugins.md", event="merge_group")) is False
     develop = plan(tmp_path, *changed, ref="refs/heads/develop", event="push")
     assert (_runs("usecases", develop), _runs("store-mssql", develop)) == (True, True), develop
+    assert len(json.loads(develop["mssql_jobs"])) == len(json.loads(plan(tmp_path, "make/env.mk")["mssql_jobs"]))
     labelled = plan(tmp_path, *changed, event="pull_request", full="true")
     assert (_runs("usecases", labelled), _runs("store-mssql", labelled)) == (True, True), labelled
     assert _gate({"plan": "success", "service": "success", "usecases": "skipped", "store-mssql": "skipped"}) == 0
@@ -588,11 +599,26 @@ def test_the_sql_server_job_has_one_matrix_entry_per_service_with_a_store_and_al
 ) -> None:
     job = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]["store-mssql"]
     assert job["strategy"]["fail-fast"] is False and job["timeout-minutes"] == 30, job["strategy"]
-    entries = {e["unit"] for e in json.loads(plan(tmp_path, "services/kb-service/src/ops_kb/app.py")["mssql_jobs"])}
+    entries = {e["unit"] for e in json.loads(plan(tmp_path, "make/env.mk")["mssql_jobs"])}
     # A new service with a store folder cannot be left out of the SQL Server run.
     with_store = {p.parents[2].name for p in (ROOT / "services").glob("*/src/*/store")}
     assert with_store and with_store <= entries and "packages" in entries, (with_store, entries)
     assert plan(tmp_path, "docs/guide/plugins.md")["mssql_jobs"] == "[]"
+
+
+def test_the_plan_and_the_local_run_pick_their_sql_server_units_from_one_function() -> None:
+    every = [e["unit"] for e in mssql_store_tests.units()]
+    assert mssql_store_tests.pick(["services/kb-service/src/ops_kb/store/rows.py"]) == ["kb-service"]
+    assert mssql_store_tests.pick(["packages/ops_store/src/ops_store/base.py"]) == every
+    kit = mssql_store_tests.pick(["packages/ops_identity/src/x.py"], also=["files-service"])
+    assert kit == ["packages", "files-service"]
+    assert mssql_store_tests.pick(["services/runner-service/src/x.py", "docs/a.md"]) == []
+    job = ci_local.mssql_job(["services/files-service/migrations/versions/x.py"])
+    assert job is not None
+    assert [c for c in job.commands if "test services/" in c] == [
+        f"{ci_local.MSSQL_REMOTE} test services/files-service -q -p no:cacheprovider "
+        + " ".join(mssql_store_tests.services()["files-service"])
+    ]
 
 
 def _gate_repos(tmp_path: Path, weaken: str) -> tuple[Path, str, dict[str, str]]:
