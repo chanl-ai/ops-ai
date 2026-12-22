@@ -15,6 +15,7 @@ import sqlalchemy as sa
 from pydantic import JsonValue
 
 from ops_service_kit.ids import new_id
+from ops_store.dialect import locked
 from ops_store.outbox import add as add_event
 from ops_store.team_scope import team_visible
 
@@ -73,9 +74,10 @@ class RiskAssessments(TenantDb):
         async with self.team_tx(tenant_id, team_id) as c:
             row = (
                 await c.execute(
-                    sa.select(_P.name, _P.residual, _P.level_source, _P.level_reason, _P.status)
-                    .where(*key)
-                    .with_for_update()
+                    locked(
+                        sa.select(_P.name, _P.residual, _P.level_source, _P.level_reason, _P.status).where(*key),
+                        risk_projects,
+                    )
                 )
             ).first()
             if row is None:
@@ -251,15 +253,17 @@ class RiskAssessments(TenantDb):
         each rejected privacy or vendor review is asked again under a new id, with its own event."""
         key = _key(tenant_id, team_id, project_id)
         async with self.team_tx(tenant_id, team_id) as c:
-            project = (await c.execute(sa.select(_P.name, _P.status).where(*key).with_for_update())).first()
+            project = (await c.execute(locked(sa.select(_P.name, _P.status).where(*key), risk_projects))).first()
             if project is None:
                 return "missing"
             name, status = str(project[0]), str(project[1])
             rows = await c.execute(
-                sa.select(_A.id, _A.reviews)
-                .where(_A.tenant_id == tenant_id, _A.project_id == project_id, team_visible(risk_assessments))
-                .order_by(_A.created_at.desc(), _A.id.desc())
-                .with_for_update()
+                locked(
+                    sa.select(_A.id, _A.reviews)
+                    .where(_A.tenant_id == tenant_id, _A.project_id == project_id, team_visible(risk_assessments))
+                    .order_by(_A.created_at.desc(), _A.id.desc()),
+                    risk_assessments,
+                )
             )
             assessments: list[tuple[str, list[dict[str, str]]]] = [(str(r[0]), list(r[1] or [])) for r in rows]
             if any(r.get("id") == review_id for _, held in assessments for r in held):
@@ -421,18 +425,20 @@ async def _locked(
     """The project's name and status and the assessment's reviews, both rows locked, project first as every review
     write locks them; None when either is gone."""
     project = (
-        await c.execute(sa.select(_P.name, _P.status).where(*_key(tenant_id, team_id, project_id)).with_for_update())
+        await c.execute(
+            locked(sa.select(_P.name, _P.status).where(*_key(tenant_id, team_id, project_id)), risk_projects)
+        )
     ).first()
     if project is None:
         return None
     row = (
         await c.execute(
-            sa.select(_A.reviews)
+            locked(sa.select(_A.reviews)
             .where(
                 _A.tenant_id == tenant_id, _A.project_id == project_id, _A.id == assessment_id,
                 team_visible(risk_assessments),
             )
-            .with_for_update()
+            , risk_assessments)
         )
     ).first()  # fmt: skip
     if row is None:
@@ -445,9 +451,12 @@ async def _end_earlier(c: Any, tenant_id: str, project_id: str) -> None:
     """A retake ends every review still waiting on the project's earlier assessments; decided ones keep their
     verdict."""
     rows = await c.execute(
-        sa.select(_A.id, _A.reviews)
-        .where(_A.tenant_id == tenant_id, _A.project_id == project_id, team_visible(risk_assessments))
-        .with_for_update()
+        locked(
+            sa.select(_A.id, _A.reviews).where(
+                _A.tenant_id == tenant_id, _A.project_id == project_id, team_visible(risk_assessments)
+            ),
+            risk_assessments,
+        )
     )
     for aid, held in rows.all():
         stored: list[dict[str, str]] = list(held or [])

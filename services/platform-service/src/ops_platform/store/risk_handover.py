@@ -17,6 +17,7 @@ import sqlalchemy as sa
 
 from ops_service_kit.logging import get_logger
 from ops_store import isolation
+from ops_store.dialect import locked
 from ops_store.team_scope import team_visible
 
 from .lookups import RISK_HANDOVER, lookup
@@ -73,9 +74,12 @@ class RiskHandover(TenantDb):
 async def _project(c: Any, tenant_id: str, team_id: str, project_id: str, *, at: str) -> int:
     project = (
         await c.execute(
-            sa.select(_P.name, _P.status)
-            .where(_P.tenant_id == tenant_id, _P.team_id == team_id, _P.id == project_id, team_visible(risk_projects))
-            .with_for_update()
+            locked(
+                sa.select(_P.name, _P.status).where(
+                    _P.tenant_id == tenant_id, _P.team_id == team_id, _P.id == project_id, team_visible(risk_projects)
+                ),
+                risk_projects,
+            )
         )
     ).first()
     if project is None:
@@ -83,10 +87,12 @@ async def _project(c: Any, tenant_id: str, team_id: str, project_id: str, *, at:
     name, status = str(project[0]), str(project[1])
     rows = (
         await c.execute(
-            sa.select(_A.id, _A.reviews, _A.created_by, _A.handed_over_at)
-            .where(_A.tenant_id == tenant_id, _A.project_id == project_id, team_visible(risk_assessments))
-            .order_by(_A.created_at.desc(), _A.id.desc())
-            .with_for_update()
+            locked(
+                sa.select(_A.id, _A.reviews, _A.created_by, _A.handed_over_at)
+                .where(_A.tenant_id == tenant_id, _A.project_id == project_id, team_visible(risk_assessments))
+                .order_by(_A.created_at.desc(), _A.id.desc()),
+                risk_assessments,
+            )
         )
     ).all()
     sent = 0

@@ -14,6 +14,7 @@ import sqlalchemy as sa
 from pydantic import JsonValue
 from sqlalchemy.exc import IntegrityError
 
+from ops_store.dialect import locked
 from ops_store.outbox import add as add_event
 from ops_store.team_scope import team_visible
 
@@ -133,7 +134,7 @@ class RiskDrafts(TenantDb):
             if held is not None:
                 return "same" if held.assessment_id == d.assessment_id else "taken"
             key = (_A.tenant_id == tenant_id, _A.id == d.assessment_id, team_visible(risk_assessments))
-            if (await c.execute(sa.select(_A.id).where(*key).with_for_update())).first() is None:
+            if (await c.execute(locked(sa.select(_A.id).where(*key), risk_assessments))).first() is None:
                 return "missing"
             # A remake rewrites the assessment's one row in place: the tenant role holds no delete on drafts.
             mine = (_D.tenant_id == tenant_id, _D.team_id == team_id, _D.assessment_id == d.assessment_id)
@@ -198,7 +199,7 @@ async def _ask_question(
 ) -> None:
     row = (
         await c.execute(
-            sa.select(_A.reviews).where(_A.tenant_id == tenant_id, _A.id == d.assessment_id).with_for_update()
+            locked(sa.select(_A.reviews).where(_A.tenant_id == tenant_id, _A.id == d.assessment_id), risk_assessments)
         )
     ).first()
     held: list[dict[str, str]] = list(row[0] or []) if row is not None else []
@@ -221,7 +222,7 @@ async def _one(c: Any, tenant_id: str, team_id: str, where: Any, *, lock: bool =
     query = sa.select(_D.id, _D.project_id, _D.assessment_id, _D["items"], _D.created_by, _D.created_at).where(
         _D.tenant_id == tenant_id, _D.team_id == team_id, where, team_visible(risk_drafts)
     )
-    row = (await c.execute(query.with_for_update() if lock else query)).first()
+    row = (await c.execute(locked(query, risk_drafts) if lock else query)).first()
     if row is None:
         return None
     return DraftRecord(str(row[0]), str(row[1]), str(row[2]), list(row[3] or []), str(row[4]), str(row[5]))

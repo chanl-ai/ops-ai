@@ -15,6 +15,7 @@ import sqlalchemy as sa
 from pydantic import JsonValue
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from ops_store.dialect import locked
 from ops_store.team_scope import team_visible
 
 from .audit import record
@@ -92,7 +93,7 @@ def _entry_key(tenant_id: str, team_id: str, project_id: str, entry_id: str) -> 
 async def _touch_project(c: AsyncConnection, key: tuple[Any, ...], at: str) -> str | None:
     """Locks the project for this write and moves an approved one to changes_needed; its name, or None when the team
     holds no such project."""
-    row = (await c.execute(sa.select(_P.name, _P.status).where(*key).with_for_update())).first()
+    row = (await c.execute(locked(sa.select(_P.name, _P.status).where(*key), risk_projects))).first()
     if row is None:
         return None
     if row[1] == "approved":
@@ -193,5 +194,5 @@ class RiskEntries(TenantDb):
         self, c: AsyncConnection, tenant_id: str, team_id: str, project_id: str, entry_id: str, *, lock: bool = False
     ) -> EntryRecord | None:
         query = sa.select(*_COLUMNS).where(*_entry_key(tenant_id, team_id, project_id, entry_id))
-        row = (await c.execute(query.with_for_update() if lock else query)).first()
+        row = (await c.execute(locked(query, risk_entries) if lock else query)).first()
         return EntryRecord(*row) if row is not None else None  # pyright: ignore[reportArgumentType]

@@ -16,6 +16,7 @@ from pydantic import BaseModel, JsonValue
 from sqlalchemy.exc import IntegrityError
 
 from ops_service_kit.listing import ListParams
+from ops_store.dialect import locked
 from ops_store.listing import ListPage, list_page
 from ops_store.rows import one
 from ops_store.team_scope import team_visible
@@ -354,7 +355,9 @@ class RiskProjects(TenantDb):
         )
         async with self.team_tx(tenant_id, team_id) as c:
             held = (
-                await c.execute(sa.select(risk_projects.c.name, risk_projects.c.revision).where(*key).with_for_update())
+                await c.execute(
+                    locked(sa.select(risk_projects.c.name, risk_projects.c.revision).where(*key), risk_projects)
+                )
             ).first()
             if held is None:
                 return "missing"
