@@ -39,6 +39,17 @@ org=${SPRITE_ORG:-chanl}
 die() { echo "sprite-lane: $*" >&2; exit 1; }
 sprite_bin() { printf '%s\n' "${SPRITE_BIN:-sprite}"; }
 
+# The install flags become lines of the box's .env, which make reads as assignments: a newline starts another line, `#`
+# cuts the value and `$(` runs a command. Refused here, before any call to the box, whichever verb carries them.
+for flag in OPS_FLAGS OPS_RISK_SOURCE; do
+  case "${!flag:-}" in
+    *[!A-Za-z0-9_,.:-]*)
+      echo "sprite-lane: $flag may hold only letters, digits and _ , . : -" >&2
+      exit 2
+      ;;
+  esac
+done
+
 sprite_name() {
   if [[ "$1" =~ ^ops-ai-[a-z0-9-]{1,40}$ ]]; then printf '%s\n' "$1"; return; fi
   [[ "$1" =~ ^[a-z][a-z0-9-]{0,30}$ ]] || die "name is a lowercase letter, then lowercase letters, digits or hyphens"

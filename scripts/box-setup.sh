@@ -264,7 +264,10 @@ printf 'OPS_CONSOLE_MODE=prod\nOPS_READY_TIMEOUT=900\nOPS_PUBLIC_ORIGIN=%s\n' "$
 printf 'OPS_PG_PORT=5432\n' >>.env
 # The install flags the branch asked for (box-stack.sh's box_env_flags); a change needs the stack started again.
 FLAGS_CHANGED=0
-if box_env_flags; then FLAGS_CHANGED=1; fi
+FLAGS_RC=0
+box_env_flags || FLAGS_RC=$?
+[ "$FLAGS_RC" != 2 ] || die "the install flags were refused"
+[ "$FLAGS_RC" != 0 ] || FLAGS_CHANGED=1
 [ "${BOX_RESET:-}" = 1 ] && rm -f apps/console/.next/.ops-built
 # The box runs the production console. Route types left in .next/dev by an earlier dev-mode run name pages that a
 # later branch moved, and `next build` type-checks them and fails.
