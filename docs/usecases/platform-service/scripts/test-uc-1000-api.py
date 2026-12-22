@@ -12,7 +12,7 @@ import secrets
 from collections.abc import Generator
 
 import httpx
-from usecase_harness import check, client, data, finish, scratch, sign_in_again
+from usecase_harness import check, client, data, finish, require_risk_stack, scratch, sign_in_again
 
 POLICY = (
     "## Vendor model changes\n"
@@ -67,6 +67,7 @@ with scratch() as run, client("platform", "admin") as admin, client("kb", "admin
     admin.auth = StaleTokenRetry("platform", "admin")
     kb.auth = StaleTokenRetry("kb", "admin")
     member.auth = StaleTokenRetry("platform", "builder")
+    require_risk_stack(admin)
     name = run.name("credit-limit-model")
     body = {"id": new_id("rp_", 12), "name": name, "kind": "model", "usesAi": True}
     made = admin.post("/v1/risk/projects", json=body)

@@ -306,11 +306,11 @@ await run(
       }, page);
 
       await step('10 a role that manages the team but not AI Risk sees one no-access message in its settings', async () => {
-        // A custom role with team.manage and without access.manage: Priya's own permissions with that one cell taken out,
+        // A custom role with team.manage and without risk.manage, the cell AI Risk is gated on: Priya's own permissions with that one cell taken out,
         // in this browser only. The page must refuse once, never show a card whose read the server refuses.
         const ME = '**/v1/me';
         const drop = (v) =>
-          Array.isArray(v) ? v.filter((x) => !(x && x.area === 'access' && x.action === 'manage')).map(drop) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, drop(x)])) : v;
+          Array.isArray(v) ? v.filter((x) => !(x && x.area === 'risk' && x.action === 'manage')).map(drop) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, drop(x)])) : v;
         await page.route(ME, async (route) => {
           const real = await route.fetch();
           await route.fulfill({ response: real, body: JSON.stringify(drop(await real.json())) });
