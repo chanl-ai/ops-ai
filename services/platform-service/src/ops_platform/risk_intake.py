@@ -29,7 +29,13 @@ from ops_service_kit.listing import ListParams
 
 from .risk import Level, RiskProjectHub
 from .store.members import Actor
-from .store.risk_assessments import AssessmentRecord, LatestAssessment, RiskAssessments, new_review_id
+from .store.risk_assessments import (
+    AssessmentIdTaken,
+    AssessmentRecord,
+    LatestAssessment,
+    RiskAssessments,
+    new_review_id,
+)
 from .teams import Members
 
 Decides = Literal["internal", "customers", "person"]
@@ -288,16 +294,6 @@ class Intake:
         if not self.stored:
             raise _sample_refusal()
         answers = body.answers.model_dump(by_alias=True)
-        if body.id is not None and (held := await self.store.held(actor.tenant_id, actor.team_id, body.id)):
-            saved_on, saved_answers = held
-            again = await self.store.one(actor.tenant_id, actor.team_id, saved_on, body.id)
-            if saved_on != project_id or saved_answers != answers or again is None:
-                raise Conflict(
-                    "An assessment with this id was saved with other answers. Reload the project to see it.",
-                    code="already_created",
-                    details={"assessmentId": body.id},
-                )
-            return 200, _out(again)
         points, level = score(answers)
         at = now_iso()
         made = AssessmentRecord(
@@ -310,11 +306,24 @@ class Intake:
             created_by=actor.user_id,
             created_at=at,
         )
-        saved = await self.store.submit(
-            actor.tenant_id, actor.team_id, made, actor=actor.user_id, request_id=actor.request_id
+        taken = Conflict(
+            "An assessment with this id was saved with other answers. Reload the project to see it.",
+            code="already_created",
+            details={"assessmentId": made.id},
         )
+        try:
+            saved = await self.store.submit(
+                actor.tenant_id, actor.team_id, made, actor=actor.user_id, request_id=actor.request_id
+            )
+        except AssessmentIdTaken as e:
+            raise taken from e
         if saved is None:
             raise NotFound(_NO_PROJECT)
+        if saved == "same":
+            again = await self.store.one(actor.tenant_id, actor.team_id, project_id, made.id)
+            if again is None:
+                raise taken
+            return 200, _out(again)
         return 201, _out(saved)
 
     async def history(self, actor: Actor, project_id: str, params: ListParams) -> ListPage[PastAssessment]:
