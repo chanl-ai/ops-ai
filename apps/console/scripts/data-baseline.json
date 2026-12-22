@@ -8,7 +8,6 @@
     "src/app/build/skills/page.tsx": 1,
     "src/app/data/tools/[id]/page.tsx": 1,
     "src/app/dev/workflow-canvas/large-canvas.tsx": 1,
-    "src/app/govern/models/[id]/page.tsx": 1,
     "src/app/work/connections/page.tsx": 1,
     "src/app/settings/account/security/page.tsx": 1,
     "src/app/settings/security/sign-in/page.tsx": 1,

@@ -54,7 +54,7 @@ from ops_store.background import report as background_report
 from ..access_check import AccessCheck
 from ..acting_for import ActingFor
 from ..api_keys import ApiKeys
-from ..audit_log import AuditReader
+from ..audit_log import AuditReader, ExportFormat
 from ..auth import Auth, Claims, Issued, Keys, PrincipalView, principal_from_claims, utc_now
 from ..break_glass import REQUIRED, BreakGlass
 from ..oauth import OAuthError, iso
@@ -365,6 +365,8 @@ def create_public_app(
             allow_origins=cors_origins,
             allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
             allow_headers=["Authorization", "Content-Type", "X-Team-Id"],
+            # The audit export's file name; a browser hides every other response header from another origin.
+            expose_headers=["Content-Disposition"],
             max_age=600,
         )
     jwks = Jwks.model_validate({"keys": [signer.public_jwk()]})
@@ -629,7 +631,15 @@ def create_public_app(
 
     risk_projects = RiskProjects(store.db)
     app.state.risk_source = risk_source_for(settings, risk_projects)
-    install_risk_routes(app, acting, settings, people, projects=risk_projects, policy_store=PolicyStore(store.db))
+    install_risk_routes(
+        app,
+        acting,
+        settings,
+        people,
+        projects=risk_projects,
+        policy_store=PolicyStore(store.db),
+        audit=AuditReader(AuditLog(store.db), team_store, people),
+    )
 
     readers = services or ServiceAuth(
         audience="platform", verifiers=service_verifiers(settings, "platform"), scopes=settings.service_scopes
@@ -945,13 +955,35 @@ def create_public_app(
         "/v1/access/check", name="check", tags=["access"], response_model=Envelope[AccessCheckOut], responses=ERRORS
     )
     async def check_access(  # pyright: ignore[reportUnusedFunction]
-        _: Tx, body: AccessCheckIn, actor: Annotated[Actor, Depends(acting)]
+        _: Tx,
+        request: Request,
+        body: AccessCheckIn,
+        token: Annotated[str, Depends(_bearer)],
+        x_team_id: Annotated[str | None, Header()] = None,
     ) -> Any:
         """Whether a person may take `area.action` in the team the request acts in, by the same `can()` the
-        services run with the workspace's policies: allowed with the granting roles, or refused with the reason. The
-        caller needs access.view there; each check is audited as access.check."""
+        services run with the workspace's policies: allowed with the granting roles, or refused with the reason. A
+        person caller needs access.view there and each check is audited as access.check. A service token needs the
+        `access:view` scope and a team, and names the person by `email`: tools-service asks whether an asker may
+        decide their own request at the moment it is decided."""
         if body.area not in AREAS or body.action not in ACTIONS:
             raise ValidationFailed(f"{body.area}.{body.action} is not in the catalogue.", code="unknown_cell")
+        if readers.signs(token):
+            svc = await service_of(token)
+            if "access:view" not in svc.scopes:
+                raise Forbidden("This service token does not hold the access:view scope.", code="scope_required")
+            if svc.team_id is None or body.email is None:
+                raise ValidationFailed(
+                    "A service checks one person by email in its token's team.", code="team_required"
+                )
+            return ok(
+                await checker.for_service(
+                    svc.tenant_id, svc.team_id, body.email, body.area, body.action, requested_by=body.requested_by
+                )
+            )
+        if body.person_id is None:
+            raise ValidationFailed("Give the person's id.", code="person_required")
+        actor = await acting_as_person(request, token, x_team_id)
         return ok(
             await checker.check(
                 actor, body.person_id, body.area, body.action, owner=body.owner, requested_by=body.requested_by
@@ -1936,6 +1968,40 @@ def create_public_app(
         filters = {"action": action, "kind": kind, "view": view, "actor": actor_id, "target_kind": target_kind}
         filters |= {"from": since, "to": until}
         return ok(await reader.page(actor, filters, q))
+
+    @app.get(
+        "/v1/audit/export",
+        name="export",
+        tags=["audit"],
+        response_class=Response,
+        responses={
+            **ERRORS,
+            200: {
+                "content": {"text/csv": {"schema": {"type": "string"}}, "application/x-ndjson": {}},
+                "description": "Every matching entry, one a line",
+            },
+        },
+    )
+    async def export_audit(  # pyright: ignore[reportUnusedFunction]
+        _: Tx,
+        *,
+        actor: Annotated[Actor, Depends(acting)],
+        fmt: Annotated[ExportFormat, Query(alias="format")] = "csv",
+        action: Annotated[str | None, Query(max_length=80)] = None,
+        kind: Annotated[AuditKind | None, Query()] = None,
+        view: Annotated[Literal["all", "changes", "publishes", "access", "deletions", "sign_ins"], Query()] = "all",
+        actor_id: Annotated[str | None, Query(alias="actor", max_length=320)] = None,
+        target_kind: Annotated[str | None, Query(alias="targetKind", max_length=40)] = None,
+        since: Annotated[str | None, Query(alias="from", pattern=ISO_TIME)] = None,
+        until: Annotated[str | None, Query(alias="to", pattern=ISO_TIME)] = None,
+    ) -> Response:
+        """The entries the Audit page's filters show, every page of them, as a CSV or JSON lines file, newest first.
+        The reader needs audit view, as for the page; 422 `export_too_large` names the limit past which it refuses."""
+        filters = {"action": action, "kind": kind, "view": view, "actor": actor_id, "target_kind": target_kind}
+        filters |= {"from": since, "to": until}
+        made = await reader.export(actor, filters, fmt)
+        disposition = f'attachment; filename="{made.filename}"'
+        return Response(made.body, media_type=made.media_type, headers={"Content-Disposition": disposition})
 
     @app.get(
         "/v1/invites/{token}", name="read", tags=["invites"], response_model=Envelope[InvitePreview], responses=ERRORS

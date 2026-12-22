@@ -88,6 +88,33 @@ def _entry(uc: str, expires: str = "2999-01-01") -> dict[str, str]:
     return {"id": uc, "owner": "a", "expires": expires}
 
 
+def test_a_ui_entry_hides_neither_a_failing_api_layer_nor_a_bare_run_of_it(monkeypatch, tmp_path: Path) -> None:
+    """uc-950's ui layer is parked. Run bare, a red api layer was covered by that entry; run one layer at a time, the
+    entry covers the ui run and the api run gates."""
+    held = {"uc-950:ui"}
+    status = lambda item: ci_usecases.classify([{"id": item, "code": 1}], held)[0]["status"]  # noqa: E731
+    assert (status("uc-950"), status("uc-950:api"), status("uc-950:ui")) == ("failed", "failed", "quarantined")
+
+    (tmp_path / "README.md").write_text(
+        _registry("| uc-950 | kb-service | One | api, ui | passing |"), encoding="utf-8"
+    )
+    monkeypatch.setattr(ci_usecases, "REGISTRY", tmp_path / "README.md")
+    monkeypatch.setattr(ci_usecases, "quarantine_data", lambda ref: {"entries": [_entry("uc-950:ui")]})
+    red = {"uc-950:ui"}
+    ran: list[str] = []
+
+    def fake_run(item: str, timeout: int) -> tuple[str, int, float, float, Path]:
+        ran.append(item)
+        return item, int(item in red), 0.0, 0.0, tmp_path / "log"
+
+    monkeypatch.setattr(ci_usecases.usecase_batch, "run", fake_run)
+    monkeypatch.setattr(ci_usecases.usecase_batch, "LOGS", tmp_path / "batch")
+    assert ci_usecases.main(["run", "--slots", "1", "uc-950"]) == 0
+    assert sorted(ran) == ["uc-950:api", "uc-950:ui"]
+    red.add("uc-950:api")
+    assert ci_usecases.main(["run", "--slots", "1", "uc-950"]) == 1
+
+
 def _diff_of_lists_and_rows(monkeypatch, tmp_path: Path, was: dict, now: dict, *, was_rows: str, now_rows: str) -> None:
     """A pull request that changes only the quarantine list and the registry: the base holds `was`, the branch `now`."""
     lists = {"base": was, "HEAD": now}
@@ -242,7 +269,7 @@ def test_an_expired_keep_or_a_false_string_is_lifted_when_touched(monkeypatch, t
 
 def test_a_keep_with_no_card_is_refused_and_a_false_string_needs_none() -> None:
     today = quarantine.dt.date(2026, 12, 21)
-    entry = {"id": "uc-486", "owner": "a", "added": "2026-12-20", "expires": "2026-12-24"}
+    entry = {"id": "uc-486", "owner": "a", "added": "2026-12-20", "expires": "2026-12-24", "issue": 700}
     refused = quarantine.problems({"entries": [{**entry, "keep_when_touched": True}]}, today)
     assert refused == ["uc-486: keep_when_touched needs the card (its title) that fixes the test"]
     assert quarantine.problems({"entries": [{**entry, "keep_when_touched": "false"}]}, today) == []

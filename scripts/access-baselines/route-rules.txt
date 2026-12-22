@@ -1,0 +1,29 @@
+# Routes that declare no access rule today (scripts/route_rules.py). This list may only shrink: a route leaves it
+# when it declares its rule, and a new route is never added to it.
+agents GET /embed/v1.js
+agents GET /health
+agents GET /health/background
+agents GET /v1/forms/public/{slug}
+agents GET /v1/widget/{deployment_id}/config
+agents GET /v1/widget/{deployment_id}/threads/{thread_id}
+agents GET /widget/v1.js
+agents POST /v1/forms/public/{slug}/files
+agents POST /v1/forms/public/{slug}/submit
+agents POST /v1/runs/{run_id}/steps/{step}/resume
+agents POST /v1/widget-deployments/{deployment_id}/sessions
+agents POST /v1/widget/{deployment_id}/threads
+agents POST /v1/widget/{deployment_id}/threads/{thread_id}/budget
+agents POST /v1/widget/{deployment_id}/threads/{thread_id}/messages
+documents GET /health
+documents GET /health/background
+files GET /health
+files GET /health/background
+kb GET /health
+kb GET /health/background
+models GET /health
+models GET /health/background
+platform GET /health/background
+runner GET /health
+tools GET /health
+tools GET /health/background
+tools MOUNT /mcp/{path}

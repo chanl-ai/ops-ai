@@ -5779,7 +5779,7 @@
       "pageImages": {},
       "publishReview": {},
       "readingTier": {},
-      "requesterMayDecide": true,
+      "requesterMayDecide": false,
       "reviewSlaHours": 8,
       "riskBusinessLines": {},
       "riskCorpusKbId": {},
@@ -11522,7 +11522,7 @@
         "extractionFloor": 0.8,
         "mcpConnectionHours": 8,
         "memoryRetentionDays": null,
-        "requesterMayDecide": true,
+        "requesterMayDecide": false,
         "reviewSlaHours": 8,
         "securityTeamAddsSecrets": false,
         "stepUp": false
@@ -11685,7 +11685,7 @@
           "extractionFloor": 0.8,
           "mcpConnectionHours": 8,
           "memoryRetentionDays": null,
-          "requesterMayDecide": true,
+          "requesterMayDecide": false,
           "reviewSlaHours": 8,
           "securityTeamAddsSecrets": false,
           "stepUp": false
@@ -13426,7 +13426,7 @@
       "extractionFloor": 0.8,
       "mcpConnectionHours": 8,
       "memoryRetentionDays": null,
-      "requesterMayDecide": true,
+      "requesterMayDecide": false,
       "reviewSlaHours": 8,
       "securityTeamAddsSecrets": false,
       "stepUp": false
@@ -13471,7 +13471,7 @@
         "extractionFloor": 0.8,
         "mcpConnectionHours": 8,
         "memoryRetentionDays": null,
-        "requesterMayDecide": true,
+        "requesterMayDecide": false,
         "reviewSlaHours": 8,
         "securityTeamAddsSecrets": false,
         "stepUp": false
@@ -13634,7 +13634,7 @@
           "extractionFloor": 0.8,
           "mcpConnectionHours": 8,
           "memoryRetentionDays": null,
-          "requesterMayDecide": true,
+          "requesterMayDecide": false,
           "reviewSlaHours": 8,
           "securityTeamAddsSecrets": false,
           "stepUp": false

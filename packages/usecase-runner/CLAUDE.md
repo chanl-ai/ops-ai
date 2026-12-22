@@ -13,7 +13,9 @@ build pointed at them. Package rules: [../CLAUDE.md](../CLAUDE.md); repo-wide ru
 ## Contract with callers
 
 - A script passes only when it exits 0, prints no `FAIL <name>: <detail>` line and prints at least one `PASS <name>`
-  line, so a script whose assertions never ran cannot pass.
+  line, so a script whose assertions never ran cannot pass. `HOUSE <name>` (the harness's own checks, its screenshot
+  and clip checks too) is not a `PASS`; `SKIP <step>: <reason>`, from a page or a script, fails the run unless the use
+  case's doc has a `Skippable layers` row naming the layer (`report.ts`, `skippableLayers`).
 - The registry parser reads the table in `docs/usecases/README.md` by its header (Id, Service, Title, Layers, Status);
   an unknown layer, a duplicate or a malformed id stops the run with exit 2.
 - Each run picks free ports and creates its own database (`isolation.ts`), dropped at the end; `OPS_USECASE_*` set by

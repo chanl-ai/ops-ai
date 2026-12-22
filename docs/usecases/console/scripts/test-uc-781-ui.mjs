@@ -3,8 +3,8 @@
 import { check, chromium, consoleSignIn, expectSampleData, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
 import { PASSWORD } from '@ops-ai/usecase-runner/steps';
 
-// The model inventory and some lists are still answered by the console's mock.
-expectSampleData('/govern/models', '/data/knowledge', '/build/skills', '/data/connectors', '/build/agents', '/build/workflows');
+// Some lists are still answered by the console's mock.
+expectSampleData('/data/knowledge', '/build/skills', '/data/connectors', '/build/agents', '/build/workflows');
 
 async function step(name, body) {
   try {

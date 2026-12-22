@@ -3,12 +3,14 @@
 Lookups that find the tenant (a user by email, a session by id, a key by prefix) run in `system_tx`; everything after
 runs in `tenant_tx` for that tenant. Refresh rotation is a compare-and-set on the stored hash, so two refreshes racing
 on one token cannot both win. Sign-in, sign-out and a revocation for refresh-token reuse each write their audit entry
-in the same transaction.
+in the same transaction. Only the current and the previous refresh hash are kept: a secret that is neither matches
+nothing, and matching nothing never ends a session.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from enum import Enum
 from typing import ClassVar
 
 import sqlalchemy as sa
@@ -51,6 +53,17 @@ class SessionRef:
     tenant_id: str
     user_id: str
     id: str
+
+
+class Rotation(Enum):
+    """What a renewal did: RENEWED swapped the refresh token; REUSED presented the session's own spent token, which
+    ended the session; REFUSED matched nothing a live session holds and changed nothing; GONE found no live
+    session (signed out, expired or ended by a reuse), which is no guess and is not counted."""
+
+    RENEWED = "renewed"
+    REUSED = "reused"
+    REFUSED = "refused"
+    GONE = "gone"
 
 
 @dataclass(frozen=True)
@@ -307,20 +320,21 @@ class IdentityStore(TenantDb):
         kind: str = "console",
         team_id: str | None = None,
         grace_since: str | None = None,
-    ) -> bool:
+    ) -> Rotation:
         """Swap the refresh hash when `presented` is the current one and the session lives; the hash it replaces is
         kept as the previous one, with the time of the rotation. A `presented` that is the previous one and was
-        rotated at or after `grace_since` also swaps, the reply that carried the new token having been lost; that
-        takes the current hash alone, so the window stays measured from the rotation and a token two rotations back
-        is never one of the two; the retry is audited as `auth.refresh_grace`. Otherwise the token was rotated already
-        and someone holds a copy: the session is revoked and the reuse audited. `kind` keeps a console token and an
-        assistant's from renewing each other: a session of the other kind is left alone."""
-        live = (
-            sessions.c.id == ref.id,
-            sessions.c.kind == kind,
-            sessions.c.revoked_at.is_(None),
-            sessions.c.expires_at > at,
-        )
+        rotated at or after `grace_since` also swaps, the reply that carried the new token having been lost; the hash
+        it replaces becomes the previous one, so the token that was current stays known and the window stays measured
+        from the rotation (`rotated_at` is not moved); the retry is audited as `auth.refresh_grace`.
+
+        A `presented` that is the previous hash after the window is this session's own token, spent: someone holds a
+        copy, so the session is revoked and the reuse audited (REUSED). Anything else matches nothing this session
+        holds (REFUSED) and changes nothing: a session id is no secret between colleagues, so a stranger's guess
+        under it must not end the session, and an owner's token from before the previous one, which the store cannot
+        tell from a guess, is refused alone; so is the token a grace renewal let go of, since only two hashes are
+        kept. `kind` keeps a console token and an assistant's from renewing each other: a session of the other kind is
+        left alone."""
+        live = (*_live(ref, at), sessions.c.kind == kind)
         async with self.tenant_tx(ref.tenant_id) as c:
             # Both databases evaluate the right-hand sides against the row as it was, so the old hash moves to
             # `prev_refresh_hash` in the same statement that replaces it.
@@ -335,12 +349,16 @@ class IdentityStore(TenantDb):
                 )
             )
             if swapped.rowcount == 1:
-                return True
+                return Rotation.RENEWED
             if grace_since is not None:
+                # The hash this replaces becomes the previous one, as in a swap: it may be the owner's own token, held
+                # by a page whose reply won, and presenting it later must still end the session as a reuse. Leaving
+                # the first token there would make it match nothing and refuse the owner while the retry's token
+                # keeps renewing. `rotated_at` is not moved, so the window stays measured from the rotation.
                 late = await c.execute(
                     sessions.update()
                     .where(*live, sessions.c.prev_refresh_hash == presented, sessions.c.rotated_at >= grace_since)
-                    .values(refresh_hash=replacement, last_seen_at=at)
+                    .values(prev_refresh_hash=sessions.c.refresh_hash, refresh_hash=replacement, last_seen_at=at)
                 )
                 if late.rowcount == 1:
                     # In the same transaction as the swap: a spent token that was used is a fact the log keeps.
@@ -355,22 +373,45 @@ class IdentityStore(TenantDb):
                         request_id=request_id,
                         detail={},
                     )
-                    return True
+                    return Rotation.RENEWED
         async with self.tenant_tx(ref.tenant_id) as c:
-            revoked = await c.execute(sessions.update().where(*live).values(revoked_at=at))
-            if revoked.rowcount == 1:
-                await record(
-                    c,
-                    tenant_id=ref.tenant_id,
-                    team_id=team_id,
-                    actor=ref.user_id,
-                    action="auth.refresh_reuse",
-                    target_kind="session",
-                    target_id=ref.id,
-                    request_id=request_id,
-                    detail={},
-                )
-        return False
+            revoked = await c.execute(
+                sessions.update().where(*live, sessions.c.prev_refresh_hash == presented).values(revoked_at=at)
+            )
+            if revoked.rowcount != 1:
+                # A session that is signed out, expired or ended by a reuse refuses every secret, its owner's right one
+                # included (a console left open past the session's life), so only a live session's mismatch is a guess
+                # worth counting.
+                lives = await c.execute(sa.select(sessions.c.id).where(*_live(ref, at)))
+                return Rotation.REFUSED if lives.first() is not None else Rotation.GONE
+            await record(
+                c,
+                tenant_id=ref.tenant_id,
+                team_id=team_id,
+                actor=ref.user_id,
+                action="auth.refresh_reuse",
+                target_kind="session",
+                target_id=ref.id,
+                request_id=request_id,
+                detail={},
+            )
+        return Rotation.REUSED
+
+    async def record_refused_renewal(self, ref: SessionRef, *, request_id: str, team_id: str | None = None) -> None:
+        """Audits one renewal refused for a secret that matches nothing the session holds. The actor is the session's
+        person, as for the other refresh entries: the caller is not known, only the session they aimed at."""
+        async with self.tenant_tx(ref.tenant_id) as c:
+            await record(
+                c,
+                tenant_id=ref.tenant_id,
+                team_id=team_id,
+                actor=ref.user_id,
+                action="auth.refresh_refused",
+                target_kind="session",
+                target_id=ref.id,
+                request_id=request_id,
+                detail={},
+            )
 
     async def touch(self, ref: SessionRef, *, at: str) -> bool:
         """Whether the session lives; a live one records `at` as last seen."""

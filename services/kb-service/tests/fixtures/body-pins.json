@@ -116,6 +116,7 @@
         "deletedAtSource": "remove",
         "health": {
           "daysFailing": 0,
+          "degraded": false,
           "failedRuns": 0,
           "lastGoodSyncAt": "<time+00:00>",
           "state": "healthy",
@@ -476,6 +477,7 @@
         "deletedAtSource": "remove",
         "health": {
           "daysFailing": 0,
+          "degraded": false,
           "failedRuns": 0,
           "state": "never",
           "tombstoned": 0
@@ -560,6 +562,7 @@
         "deletedAtSource": "remove",
         "health": {
           "daysFailing": 0,
+          "degraded": false,
           "failedRuns": 0,
           "state": "never",
           "tombstoned": 0
@@ -979,6 +982,7 @@
         "deletedAtSource": "remove",
         "health": {
           "daysFailing": 0,
+          "degraded": false,
           "failedRuns": 0,
           "lastGoodSyncAt": "<time+00:00>",
           "state": "healthy",
@@ -1069,6 +1073,7 @@
         "deletedAtSource": "remove",
         "health": {
           "daysFailing": 0,
+          "degraded": false,
           "failedRuns": 0,
           "lastGoodSyncAt": "<time+00:00>",
           "state": "healthy",

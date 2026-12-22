@@ -1,0 +1,91 @@
+# The use case runner puts docs/usecases/lib (usecase_harness) on the path; pyright alone cannot see it.
+# pyright: basic, reportMissingImports=false
+"""uc-1001 a risk admin assesses a project and sets its level by hand, api layer:
+docs/usecases/platform-service/a-risk-admin-assesses-a-project.md. Needs the stack `make up` started with risk_area on
+and saved projects (OPS_FLAGS=risk_area OPS_RISK_SOURCE=stored). The run deletes the project it made."""
+
+from __future__ import annotations
+
+import secrets
+
+from usecase_harness import check, client, data, finish, scratch
+
+ANSWERS = {
+    "decides": "person",
+    "personalData": "yes",
+    "actsOnOutput": "unchecked",
+    "vendorModel": "yes",
+    "reach": "up_to_10000",
+}
+REASON = "The pilot runs in one region with a person reading every flagged claim."
+
+
+def new_id() -> str:
+    return "rp_" + "".join(secrets.choice("abcdefghijklmnopqrstuvwxyz0123456789") for _ in range(12))
+
+
+with scratch() as run, client("platform", "admin") as admin, client("platform", "builder") as member:
+    pid = new_id()
+    project_name = run.name("claims-triage-model")
+    made = admin.post("/v1/risk/projects", json={"id": pid, "name": project_name, "kind": "model", "usesAi": True})
+    check("1 the admin adds the claims triage model, not yet rated (201)", made.status_code == 201 and data(made).get("residual") is None, made.text[:300])
+    path = f"/v1/risk/projects/{pid}"
+    try:
+        before = admin.get(f"{path}/assessment")
+        check("2 a project not yet assessed reads as none (200, null)", before.status_code == 200 and before.json().get("data") is None, before.text[:300])
+
+        sent = admin.post(f"{path}/assessments", json={"answers": ANSWERS})
+        a = data(sent) if sent.status_code == 201 else {}
+        reviews = sorted((r.get("kind"), r.get("status")) for r in a.get("reviews", []))
+        check(
+            "3 five answers give 11 points, critical, and a privacy and a vendor review waiting (201)",
+            (a.get("points"), a.get("riskLevel"), reviews) == (11, "critical", [("privacy", "waiting"), ("vendor", "waiting")]),
+            sent.text[:300],
+        )
+
+        again = data(admin.get(f"{path}/assessment")) or {}
+        check(
+            "4 the assessment reads back with the same answers and the project's level from it",
+            (again.get("answers"), again.get("projectLevel"), again.get("levelSource")) == (ANSWERS, "critical", "assessment"),
+            again,
+        )
+
+        listed = data(admin.get("/v1/risk/inventory", params={"riskLevel": "critical", "pageSize": 100})).get("data", [])
+        check("5 the AI inventory filtered to critical lists the project", pid in [e.get("id") for e in listed], [e.get("id") for e in listed])
+
+        short = {k: v for k, v in ANSWERS.items() if k != "reach"}
+        refused = admin.post(f"{path}/assessments", json={"answers": short})
+        kept = data(admin.get(f"{path}/assessment")) or {}
+        check(
+            "6 answers with reach left out are refused (400 validation_failed naming reach) and nothing changes",
+            refused.status_code == 400 and "validation_failed" in refused.text and "reach" in refused.text and kept.get("id") == a.get("id"),
+            refused.text[:300],
+        )
+
+        blank = admin.put(f"{path}/risk-level", json={"riskLevel": "high", "reason": "   "})
+        still = (data(admin.get(f"{path}/assessment")) or {}).get("projectLevel")
+        check("7 a level set with a blank reason is refused (400) and the level stays critical", blank.status_code == 400 and still == "critical", blank.text[:300])
+
+        set_ = admin.put(f"{path}/risk-level", json={"riskLevel": "high", "reason": REASON})
+        s = data(set_) if set_.status_code == 200 else {}
+        check(
+            "8 the admin sets the level to high with a reason (200): critical before, high now, by hand",
+            (s.get("previousLevel"), s.get("riskLevel"), s.get("levelSource")) == ("critical", "high", "manual"),
+            set_.text[:300],
+        )
+
+        entries = data(admin.get("/v1/audit", params={"action": "risk_project.risk_level_set", "pageSize": 50})).get("data", [])
+        mine = [e.get("detail") for e in entries if e.get("targetId") == pid]
+        check(
+            "9 the audit log keeps one level-set entry with the project's name, critical, high and the reason",
+            mine == [{"name": project_name, "from": "critical", "to": "high", "reason": REASON}],
+            mine or entries[:3],
+        )
+
+        seen = {"read": member.get(f"{path}/assessment").status_code, "answer": member.post(f"{path}/assessments", json={"answers": ANSWERS}).status_code}
+        check("10 a builder of the team is refused reading and answering the assessment (403 each)", set(seen.values()) == {403}, seen)
+    finally:
+        gone = admin.delete(path)
+        check("the project this run made is deleted", gone.status_code in (200, 204), gone.text[:200])
+
+finish()

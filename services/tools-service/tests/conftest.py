@@ -11,7 +11,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from uuid import uuid4
 
 import httpx
@@ -48,7 +48,7 @@ from ops_tools.egress_routes import egress_router
 from ops_tools.mcp_links import mcp_links_router
 from ops_tools.mock_routes import mocks_router
 from ops_tools.modules.directory import Directory
-from ops_tools.modules.policy import WriteApprovals
+from ops_tools.modules.policy import OwnRequests, WriteApprovals
 from ops_tools.modules.routes import executions_router, modules_router
 from ops_tools.modules.seed import catalog_titles, load
 from ops_tools.modules.service import ModuleService
@@ -399,6 +399,15 @@ async def grant(engine: AsyncEngine, tenant: str, module_id: str, approval_id: s
     await store.put(m, expected_revision=m["revision"])
 
 
+class EveryoneDecides:
+    """platform-service's access check for the dev caller, who holds every cell (register E09) and so Approvals
+    decide: an asker deciding their own request is allowed. A test about refusal passes its own `own_requests`."""
+
+    async def post(self, path: str, json: Any = None, *, tenant: str, team: str | None = None) -> Any:
+        assert path == "/v1/access/check", path
+        return {"allowed": True, "refusedBy": None}
+
+
 def nothing_saved() -> WriteApprovals:
     """The approval settings of a team that saved none, as platform-service answers them: every write without its own
     answer runs. Without a reader the rules cannot be read and the gateway refuses every write."""
@@ -431,8 +440,8 @@ def build_app(
     install_clients: Any = None,
     plugins: PluginHost | None = None,
     users: Any = None,
-    requester_policy: Any = None,
     code: Any = None,
+    own_requests: Any = None,
 ) -> FastAPI:
     """The gateway app as __main__ builds it, on the tenant's registry. `opa` defaults to an address nothing answers,
     for tests that never reach a decision; `upstream` is what http operations call. `mcp` serves /mcp: its SDK manager
@@ -529,8 +538,8 @@ def build_app(
         flags=flags if flags is not None else Flags(frozenset({"mcp_gateway"}) if mcp else frozenset()),
         modules=service,
         code=code,
-        requester_policy=requester_policy,
         review_approvals=RECORDED_REVIEW,
+        own_requests=own_requests if own_requests is not None else OwnRequests(cast(Any, EveryoneDecides())),
     )
 
 

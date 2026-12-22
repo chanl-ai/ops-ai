@@ -514,7 +514,8 @@ STANDARD_ON_PURPOSE = re.compile(
             r"(^|/)(tests?|__tests__|mock|experiments)/",
             r"\.(test|spec)\.[jt]sx?$",
             r"\.(png|jpe?g|svg|pdf|md)$",
-            r"^scripts/(sample-team/|sf_signin\.py$)",
+            # The demo video scripts sign a sample person into a fake Salesforce for a recording, as sf_signin does.
+            r"^scripts/(sample-team/|videos/|sf_signin\.py$)",
             r"^services/[^/]+/scripts/",
             r"^apps/console/src/components/shared/(delete-dialog|delete-files-dialog|setting/key-value-editor)\.tsx$",
             r"^scripts/roles_matrix\.py$",
@@ -695,9 +696,37 @@ def test_make_queue_refuses_a_stale_label_when_the_pass_reaches_the_head_only_th
     ]
     plant(monkeypatch, pr, head, comments=[say(reviewed_change)], log=log)
     writes = queue_writes(monkeypatch, pr, head, log)
-    with pytest.raises(SystemExit, match="label is older than the head"):
+    with pytest.raises(SystemExit, match="not after the head was pushed at"):
         pr_status.cmd_queue(["12", head[:9]])
     assert writes == []
+
+
+def test_make_queue_refuses_a_label_older_than_the_head_push_with_the_queue_reason_and_the_fix(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Label at 10:00, head pushed at 11:00 with a changed diff, and the only pass names the commit reviewed at 09:00:
+    the queue's ready job would say so, so `make queue` says it in the queue's words and names the fix."""
+    pr = reviewed_pr(tmp_path)
+    head = save(pr.repo, "more", {"app.py": (pr.repo / "app.py").read_text().replace("line7 = 7", "line7 = 77")})
+    log = plant(monkeypatch, pr, head, comments=[say(pr.reviewed)])
+    writes = queue_writes(monkeypatch, pr, head, log)
+    with pytest.raises(SystemExit) as refused:
+        pr_status.cmd_queue(["12", head[:9]])
+    said = str(refused.value)
+    assert "`reviewed` was given at 2026-12-10T10:00:00Z, not after the head was pushed at 2026-12-10T11:00:00Z" in said
+    assert "a person re-adds `reviewed` after the last push" in said
+    assert writes == []
+
+
+def test_make_queue_enqueues_a_label_given_after_the_head_push_and_leaves_it_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pr = reviewed_pr(tmp_path)
+    log = plant(monkeypatch, pr, pr.reviewed)
+    writes = queue_writes(monkeypatch, pr, pr.reviewed, log)
+    pr_status.cmd_queue(["12", pr.reviewed[:9]])
+    assert "remove reviewed" not in writes
+    assert "enqueue" in writes
 
 
 def test_make_queue_leaves_a_label_the_queue_keeps_across_a_develop_merge(
@@ -918,27 +947,95 @@ def test_git_older_than_2_38_refuses_the_carry_over_and_never_compares_another_w
 # push could never re-enter; the drop comment did not say which pull request ahead may have carried the red.
 QUEUE_HEAD = "b" * 40
 BATCH = "c" * 40
+# What a red from the runner looks like (an annotation, never a step's log) and what a red from the code looks like.
+INFRA_LINE = "The runner has received a shutdown signal. This can happen when the runner service is stopped."
+CODE_LINE = "FAILED tests/test_known_traps.py::test_every_folder_has_traps - AssertionError: no Known traps"
+# A test of the code under test that sees a 5xx: the service answering 5xx is the red the code carries.
+CODE_5XX_LINE = "FAILED usecases/agents/test_x.py::test_create - AssertionError: expected 201, got status 500"
+# When the runs below started, and when a closed pause issue was closed relative to them.
+EARLIER_STARTED = "2026-12-21T09:00:00Z"
+JUDGED_STARTED = "2026-12-21T10:00:00Z"
 
 
 class QueueGitHub:
     """gh as cmd_queue_failure calls it: the pull request's state, head and comments, the batch commit, the merges ahead
-    of it, and the run's failed jobs. Writes (comment, merge, label, rerun) are recorded, never sent."""
+    of it, the run's failed jobs with their log line or annotation, the queue runs before it and the open pause issues.
+    Writes (comment, merge, label, issue, rerun) are recorded, never sent.
 
-    def __init__(self, comments: list[str], ahead: tuple[int, ...] = ()) -> None:
+    `line` is the failed job's first log line (`log=False`: gh returns no log, as it did for 2 of 2 failed queue runs
+    tried); `annotations` are the failure annotations of its check run. `earlier` maps the id of each queue run before
+    run 77 to the names of the jobs that failed in it (an empty list is a green run). `paused` is the number of an
+    open pause issue. `closed_at` is when the newest closed pause issue was closed. `fails` are the leading arguments of
+    the calls that fail, as gh does with a message and an exit (`("issue", "create")`, `("run", "view", "70")`)."""
+
+    def __init__(
+        self,
+        comments: list[str],
+        ahead: tuple[int, ...] = (),
+        *,
+        line: str = INFRA_LINE,
+        log: bool = True,
+        annotations: tuple[str, ...] = (),
+        earlier: dict[str, list[str]] | None = None,
+        earlier_pr: dict[str, int] | None = None,
+        paused: int | None = None,
+        closed_at: str | None = None,
+        fails: tuple[tuple[str, ...], ...] = (),
+    ) -> None:
         self.comments = comments
         self.ahead = ahead
+        self.line = line
+        self.log = log
+        self.annotations = annotations
+        self.earlier = earlier or {}
+        self.earlier_pr = earlier_pr or {}
+        self.paused = paused
+        self.closed_at = closed_at
+        self.fails = fails
         self.writes: list[tuple[str, ...]] = []
 
+    def queue_branch(self, run_id: str) -> str:
+        """The queue branch of a run: run 77 is pull request 12's, an earlier run is `earlier_pr`'s (default 700)."""
+        number = 12 if run_id == "77" else self.earlier_pr.get(run_id, 700)
+        return f"gh-readonly-queue/develop/pr-{number}-{'a' * 40}"
+
     def __call__(self, *args: str, **_kw: object) -> str:
+        if any(args[: len(head)] == head for head in self.fails):
+            raise SystemExit(f"gh {' '.join(args[:4])}: HTTP 502: Bad Gateway")
         if args[:2] == ("pr", "view"):
             body = [{"body": text} for text in self.comments]
             return json.dumps({"state": "OPEN", "isDraft": False, "headRefOid": QUEUE_HEAD, "comments": body})
         if args[:2] == ("run", "view") and "headSha" in args:
             return json.dumps({"headSha": BATCH})
         if args[:2] == ("run", "view") and "jobs" in args:
-            return json.dumps({"jobs": [{"name": "checks", "conclusion": "failure"}]})
+            red = ["checks"] if args[2] == "77" else self.earlier[args[2]]
+            jobs = [{"name": n, "databaseId": 500 + i, "conclusion": "failure"} for i, n in enumerate(red)]
+            return json.dumps({"jobs": jobs})
         if args[:2] == ("run", "view"):
-            return "checks\tmake checks\tError: known-traps failed\n"
+            return f"checks\tmake checks\t{self.line}\n" if self.log else ""
+        if args[:2] == ("run", "list"):
+            # Newest first, the run being judged included, as gh lists them.
+            runs = {"77": ["checks"], **self.earlier}
+            return json.dumps(
+                [
+                    {
+                        "databaseId": int(i),
+                        "conclusion": "failure" if red else "success",
+                        "headBranch": self.queue_branch(i),
+                        "startedAt": JUDGED_STARTED if i == "77" else EARLIER_STARTED,
+                    }
+                    for i, red in sorted(runs.items(), key=lambda kv: -int(kv[0]))
+                ]
+            )
+        if args[:2] == ("issue", "list") and "closed" in args:
+            return json.dumps([{"closedAt": self.closed_at}] if self.closed_at else [])
+        if args[:2] == ("issue", "list"):
+            return json.dumps([{"number": self.paused}] if self.paused else [])
+        if args[:2] == ("issue", "create"):
+            self.writes.append(args)
+            return "https://github.com/o/r/issues/91\n"
+        if args[0] == "api" and "/annotations" in " ".join(args):
+            return json.dumps([{"annotation_level": "failure", "message": m} for m in self.annotations])
         if args[0] == "api" and "/compare/" in " ".join(args):
             return "".join(f"Merge pull request #{n} from x/y\n" for n in (*self.ahead, 12))
         self.writes.append(args)
@@ -995,6 +1092,137 @@ def test_a_red_after_a_new_push_puts_the_new_head_back_once_more(monkeypatch: py
     github = QueueGitHub(comments=[pr_flow.put_back_mark("d" * 40)])
     queue_failure(monkeypatch, github)
     assert ("pr", "merge", "12", "--auto", "--merge") in github.writes, github.writes
+
+
+# One retry, and only for the runner: 11 of the 13 queue runs that failed only at `ready` were two pull requests put
+# back 5 and 6 times, and a retry of a red the code carries lands on the same red.
+@pytest.mark.parametrize("code_line", [CODE_LINE, CODE_5XX_LINE], ids=["a failed test", "a test that sees a 5xx"])
+def test_a_red_the_code_carries_is_handed_to_a_person_at_once_and_never_put_back(
+    monkeypatch: pytest.MonkeyPatch, code_line: str
+) -> None:
+    github = QueueGitHub(comments=[], line=code_line)
+    queue_failure(monkeypatch, github)
+    assert ("pr", "merge", "12", "--auto", "--merge") not in github.writes, github.writes
+    said = [w[-1] for w in github.writes if w[:2] == ("pr", "comment")]
+    assert len(said) == 1 and code_line in said[0] and "make requeue PR=12" in said[0], said
+    assert "queue-put-back" not in said[0], "no put-back mark: the head was not put back"
+    assert any(w[0] == "api" and "labels[]=queue-failed" in w for w in github.writes), github.writes
+
+
+@pytest.mark.parametrize(
+    ("line", "runner_fault"),
+    [
+        (INFRA_LINE, True),
+        ("fatal: unable to access 'https://github.com/o/r.git/': Could not resolve host: github.com", True),
+        ("error: RPC failed; HTTP 502 curl 22 The requested URL returned error: 502", True),
+        (CODE_5XX_LINE, False),
+        ("FAILED tests/test_api.py::test_get - RuntimeError: HTTP 502 from platform-service", False),
+        ("E   httpx.HTTPStatusError: status: 503", False),
+        ("FAILED tests/test_hosts.py::test_bad_host - gaierror: Temporary failure in name resolution", False),
+        ("The job has exceeded the maximum execution time of 60m0s", False),
+    ],
+    ids=[
+        "a shutdown signal",
+        "a host the runner cannot resolve",
+        "a download the network answers with 5xx",
+        "a test that sees a 5xx",
+        "a test whose service answers 502",
+        "a pytest detail line with a 503",
+        "a test that resolves a bad host",
+        "a job timeout, which is a hang the code carries",
+    ],
+)
+def test_only_a_runner_or_network_line_outside_a_tests_own_output_is_a_runner_fault(
+    line: str, runner_fault: bool
+) -> None:
+    assert pr_flow.infrastructure_failure([("checks", line)]) is runner_fault
+
+
+def test_a_failed_job_whose_log_gh_cannot_read_is_named_from_its_annotation(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The runner's own failures (a shutdown, a lost connection) are annotations, and `gh run view --log-failed` printed
+    nothing for the two failed queue runs tried, so the comment said 'no log of a failed step'."""
+    github = QueueGitHub(comments=[], log=False, annotations=(INFRA_LINE,))
+    monkeypatch.setattr(pr_flow, "gh", github)
+    monkeypatch.setattr(pr_flow, "repo", lambda: "o/r")
+    assert pr_flow.failures("77") == [("checks", INFRA_LINE)]
+
+
+@pytest.mark.parametrize(
+    ("earlier", "paused"),
+    [({"70": ["checks"]}, True), ({"70": ["console"]}, False), ({"70": []}, False)],
+    ids=["same job red in the group before", "another job red", "the group before was green"],
+)
+def test_the_same_job_red_in_two_queue_groups_in_a_row_pauses_the_queue_and_requeues_nothing(
+    monkeypatch: pytest.MonkeyPatch, earlier: dict[str, list[str]], paused: bool
+) -> None:
+    """Each red here is a runner sign, which alone is put back once; the repeat of one job across groups means the
+    cause is not one pull request's."""
+    github = QueueGitHub(comments=[], earlier=earlier)
+    queue_failure(monkeypatch, github)
+    merged = ("pr", "merge", "12", "--auto", "--merge") in github.writes
+    issues = [w for w in github.writes if w[:2] == ("issue", "create")]
+    assert merged != paused, github.writes
+    assert len(issues) == (1 if paused else 0), github.writes
+    if paused:
+        assert "queue-paused" in issues[0] and "checks" in " ".join(issues[0]), issues
+        said = [w[-1] for w in github.writes if w[:2] == ("pr", "comment")]
+        assert len(said) == 1 and "paused" in said[0] and "make requeue PR=12" in said[0], said
+
+
+def test_a_red_carried_by_the_pull_request_ahead_in_the_batch_is_not_a_second_group(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Run 50834135282 (pull request 756) failed 3 jobs that the run of 745 had failed three minutes before, and 745
+    was ahead of 756 in its batch: one red, seen once per entry, would have paused the queue."""
+    github = QueueGitHub(comments=[], ahead=(640,), earlier={"70": ["checks"]}, earlier_pr={"70": 640})
+    queue_failure(monkeypatch, github)
+    assert ("pr", "merge", "12", "--auto", "--merge") in github.writes, github.writes
+    assert not [w for w in github.writes if w[:2] == ("issue", "create")], github.writes
+
+
+@pytest.mark.parametrize(
+    ("closed_at", "paused"),
+    [("2026-12-21T09:30:00Z", False), ("2026-12-21T08:00:00Z", True)],
+    ids=["closed after the earlier red run", "closed before the earlier red run"],
+)
+def test_a_closed_pause_forgets_the_queue_runs_from_before_it_was_closed(
+    monkeypatch: pytest.MonkeyPatch, closed_at: str, paused: bool
+) -> None:
+    """Someone fixed the cause and closed the issue; the run that caused the pause is still the run before the next red,
+    and the next red of the same job, even one pull request's own, must not open the pause again."""
+    github = QueueGitHub(comments=[], earlier={"70": ["checks"]}, closed_at=closed_at)
+    queue_failure(monkeypatch, github)
+    merged = ("pr", "merge", "12", "--auto", "--merge") in github.writes
+    issues = [w for w in github.writes if w[:2] == ("issue", "create")]
+    assert merged != paused, github.writes
+    assert len(issues) == (1 if paused else 0), github.writes
+
+
+# A gh error in the pause's own reads and writes used to end the run before the hand-off, so the pull request got no
+# comment and no queue-failed label and nobody was told.
+@pytest.mark.parametrize(
+    "fails",
+    [(("issue", "create"),), (("run", "view", "70"),)],
+    ids=["the pause issue cannot be opened", "the run before cannot be read"],
+)
+def test_a_gh_error_in_the_pause_check_still_hands_the_pull_request_to_a_person(
+    monkeypatch: pytest.MonkeyPatch, fails: tuple[tuple[str, ...], ...]
+) -> None:
+    github = QueueGitHub(comments=[], earlier={"70": ["checks"]}, fails=fails)
+    queue_failure(monkeypatch, github)
+    assert ("pr", "merge", "12", "--auto", "--merge") not in github.writes, github.writes
+    said = [w[-1] for w in github.writes if w[:2] == ("pr", "comment")]
+    assert len(said) == 1 and "make requeue PR=12" in said[0] and "queue-put-back" not in said[0], said
+    assert any(w[0] == "api" and "labels[]=queue-failed" in w for w in github.writes), github.writes
+
+
+def test_an_open_pause_holds_every_put_back_and_opens_no_second_issue(monkeypatch: pytest.MonkeyPatch) -> None:
+    github = QueueGitHub(comments=[], paused=90)
+    queue_failure(monkeypatch, github)
+    assert ("pr", "merge", "12", "--auto", "--merge") not in github.writes, github.writes
+    assert not [w for w in github.writes if w[:2] == ("issue", "create")], github.writes
+    said = [w[-1] for w in github.writes if w[:2] == ("pr", "comment")]
+    assert len(said) == 1 and "#90" in said[0], said
 
 
 @dataclass

@@ -241,8 +241,9 @@ RUNTIME_GRANTS: dict[str, Grants] = {
         # The shared scope's audit entries, written in the change's transaction; the system user relays them.
         "models_outbox": (("INSERT",), ()),
     },
-    # The tenant role may not delete a risk project (platform 20261213_2000).
-    "platform": {"audit_entries": (_SI, ()), "policies": (_SIU, ()), "risk_projects": (_SIU, ())},
+    # risk_projects takes the full grant: a team admin deletes a project (platform 20261215_0100 grants DELETE).
+    # risk_assessments is append-only, as platform 20261215_0300 grants it on PostgreSQL.
+    "platform": {"audit_entries": (_SI, ()), "policies": (_SIU, ()), "risk_assessments": (_SI, ())},
     "tools": {"connection_audit": (_SI, ()), "secret_audit": (_SI, ()), "service_outbox": (_SI, ())},
 }
 

@@ -1,9 +1,12 @@
-# What happens when a merge queue run of ci.yml finishes red. The first failure of a head queues it again, so it lands
-# on a fresh batch built on develop's tip: rerunning the old batch repeated a red carried by a pull request ahead of it
-# (a known flaky use case is already covered by scripts/ci_usecases.py and config/quarantine.json). A second failure of
-# the same head comments on the pull request with each failed job, its first error line and the pull requests ahead in
-# the batch, and leaves it out; a new push gets one more try. Without a queue token (below), or when GitHub refuses it,
-# the first failure is handed to a person the same way. A failed push run on develop, which runs every job, is
+# What happens when a merge queue run of ci.yml finishes red. A first failure that is a fault of the runner or the
+# network queues the head again, so it lands on a fresh batch built on develop's tip: rerunning the old batch repeated a
+# red carried by a pull request ahead of it (a known flaky use case is already covered by scripts/ci_usecases.py and
+# config/quarantine.json). A red the code carries is not retried, since a retry lands on the same red: the pull request
+# is handed to a person at once. A second failure of the same head comments on the pull request with each failed job,
+# its first error line and the pull requests ahead in the batch, and leaves it out; a new push gets one more try. A job
+# that failed in this queue run and in the one before it opens an issue labelled queue-paused (hence issues: write
+# below), and while one is open nothing is put back. Without a queue token (below), or when GitHub refuses it, the
+# first failure is handed to a person the same way. A failed push run on develop, which runs every job, is
 # rerun once and never commented on: it has no pull request. Decisions: scripts/pr_flow.py queue-failure.
 # A workflow_run workflow starts only from the default branch, so this does nothing until it is on main.
 name: queue-retry
@@ -24,6 +27,8 @@ jobs:
     permissions:
       actions: write
       contents: read
+      # Opens and lists the queue-paused issue, and creates its label.
+      issues: write
       pull-requests: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

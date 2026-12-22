@@ -65,6 +65,7 @@ export const SITE = [
         open: true,
         entries: [
           { page: 'guide/use-cases/build-an-agent.md', title: 'Build an agent', icon: 'bot' },
+          { page: 'guide/wealth-advisor-agent.md', title: 'Build a wealth advisor agent', icon: 'briefcase' },
           { page: 'guide/use-cases/card-disputes.md', title: 'Card disputes', icon: 'credit-card' },
           { page: 'guide/use-cases/chat-and-human-tasks.md', title: 'Start the day from chat', icon: 'message-square' },
           { page: 'guide/use-cases/answer-from-documents.md', title: 'Answer from your documents', icon: 'library' },
@@ -104,6 +105,7 @@ export const SITE = [
           { page: 'guide/integrations/sharepoint.md', title: 'SharePoint and OneDrive', icon: 'folder-open' },
           { page: 'guide/integrations/confluence.md', title: 'Confluence', icon: 'book-open-text' },
           { page: 'guide/integrations/website.md', title: 'Website', icon: 'globe' },
+          { page: 'guide/integrations/s3.md', title: 'Amazon S3', icon: 'folder-open' },
           { page: 'guide/integrations/sign-in-oauth.md', title: 'Sign in with OAuth', icon: 'log-in' },
           { page: 'guide/integrations/sign-in-keys.md', title: 'Sign in with a key or password', icon: 'key-round' },
           { page: 'guide/integrations/sign-in-certificates.md', title: 'Sign in with a certificate', icon: 'file-badge' },
@@ -245,6 +247,7 @@ export const SITE = [
           { page: 'contributing/building-a-change.md', title: 'Building a change', icon: 'hammer' },
           { page: 'contributing/figure-guide.md', title: 'Figure guide', icon: 'shapes' },
           { page: 'contributing/figures.md', title: 'Figures', icon: 'gallery-horizontal' },
+          { page: 'guide/demo-videos.md', title: 'Record demo videos', icon: 'gallery-horizontal' },
           { page: 'contributing/building-a-change.md', title: 'Building a change', icon: 'git-pull-request' },
           { page: 'README.md', title: 'All documents', icon: 'list' },
         ],

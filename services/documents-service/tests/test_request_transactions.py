@@ -84,6 +84,40 @@ async def test_no_file_read_or_model_call_is_made_while_a_transaction_is_open(ma
     assert len(asked) == 5 and all(n >= 1 for _, n in asked), asked
 
 
+class HeldMasking:
+    """The team's policy, noting how many transactions the request holds open while platform-service is asked."""
+
+    def __init__(self) -> None:
+        self.open: list[int] = []
+
+    async def masks(self, tenant: str, team: str) -> bool:
+        timing = current()
+        assert timing is not None, "the policy is asked inside the request"
+        self.open.append(timing.db_tx_open)
+        return True
+
+
+async def test_the_masking_policy_is_asked_with_no_transaction_open_on_every_route_that_serves_a_read(
+    make: Make,
+) -> None:
+    s = make(HeldModels(), Floor(0.5), Prices())
+    held = HeldMasking()
+    s.extractor.masking = held
+    async with s.client as c:
+        data(await c.post("/v1/document-types", json=TYPE, headers=OPS), 201)
+        fid = await s.stored(NOTICE)
+        read = {"fileId": fid, "documentTypeId": "invoice_notice"}
+        eid = data(await c.post("/v1/documents/extractions", json=read, headers=OPS))["id"]
+        data(await c.post("/v1/documents/readings", json={"fileId": fid}, headers=OPS))
+        held.open.clear()
+        data(await c.get(f"/v1/documents/readings/{fid}", headers=OPS))
+        data(await c.get("/v1/documents/extractions", params={"fileId": fid}, headers=OPS))
+        data(await c.get(f"/v1/documents/extractions/{eid}", headers=OPS))
+        data(await c.patch(f"/v1/documents/extractions/{eid}/fields/invoice", json={"value": "2207"}, headers=OPS))
+    # A route that stopped asking would leave nothing to be non-zero, so each of the four must have asked once.
+    assert len(held.open) == 4 and set(held.open) == {0}, held.open
+
+
 async def test_a_type_route_that_shows_items_made_from_files_asks_files_with_no_transaction_open(make: Make) -> None:
     s = make(HeldModels(), Floor(0.5), Prices())
     base = "/v1/document-types/invoice_notice"

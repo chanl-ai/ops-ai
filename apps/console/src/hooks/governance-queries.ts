@@ -24,6 +24,14 @@ export const useToolCalls = (p: ListParams<ToolCallFilters>, enabled = true) => 
 export const useToolCall = (id: string | null) => useTeamQuery({ queryKey: gk.call(id ?? ''), queryFn: () => api.governance.toolCalls.get(id!), enabled: !!id });
 /** `enabled` false while the person's permissions say the service would refuse, so the page asks nothing it cannot read. */
 export const useAudit = (p: ListParams<AuditFilters> & { view: AuditView }, enabled = true) => usePagedQuery({ queryKey: gk.audit(p), queryFn: () => api.governance.audit.list(p), enabled });
+/** The view's entries as a CSV link to download; the export writes its own audit entry, so the log is read again. */
+export const useExportAudit = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (p: ListParams<AuditFilters> & { view: AuditView }) => api.governance.audit.exportCsv(p),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['logs', 'audit'] }),
+  });
+};
 
 export const useIdentities = (p: ListParams) => usePagedQuery({ queryKey: gk.identities(p), queryFn: () => api.governance.access.identities(p) });
 export const useGrants = (p: ListParams<GrantFilters> & { view: GrantView }) => usePagedQuery({ queryKey: gk.grants(p), queryFn: () => api.governance.access.grants(p) });

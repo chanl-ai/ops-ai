@@ -112,7 +112,8 @@ await withUiStack(
       const reuse = await fetch(`${platform}/v1/auth/refresh`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ refreshToken: signedInRefresh }) });
       check('a refresh token two rotations back is refused (401)', reuse.status === 401, reuse.status);
 
-      // Reusing a refresh token ends the session on the issuer; sign in again for the sign-out half.
+      // The refusal left the session alive, so drop the page's copy and sign in again for the sign-out half.
+      await page.evaluate((k) => localStorage.removeItem(k), KEY);
       await page.goto(`${consoleUrl}/login`, { waitUntil: 'domcontentloaded' });
       await page.getByLabel('Email').fill(EMAIL);
       await page.getByLabel('Password').fill('northfield-demo');

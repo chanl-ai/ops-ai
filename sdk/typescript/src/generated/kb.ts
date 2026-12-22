@@ -3295,6 +3295,8 @@ export interface components {
         SourceHealth: {
             /** Daysfailing */
             daysFailing: number;
+            /** Degraded */
+            degraded: boolean;
             /** Failedruns */
             failedRuns: number;
             /** Failingsince */

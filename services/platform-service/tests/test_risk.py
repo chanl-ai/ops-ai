@@ -19,6 +19,7 @@ ROUTES = (
     "/v1/risk/subject-options",
     "/v1/risk/owner-options",
     "/v1/risk/business-lines",
+    "/v1/risk/owner-options",
 )
 
 

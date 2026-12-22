@@ -102,12 +102,10 @@ lands on the chat home when they open **Work**.
 | Security admin | Egress, any team's secrets, storage settings and security reviews of tool modules. Held by admins of the Security team |
 | Owner | Transfers, closes and restores the workspace. One person holds it, and only a transfer moves it |
 
-A workflow's schedule follows the same cells in the grid. Anyone who may view the workflow can read its schedule. To
-save or clear the schedule, a person needs the right to edit the workflow and to add deployments in its team. To resume
-a paused workflow, they need the right to edit it. A Viewer or Chat user sees the schedule but no buttons to change it
-([Schedule a workflow or an agent](schedule-a-workflow.md)).
+From 1.2.0 only an Admin may approve their own request. To let another role's holders approve their own, tick
+**Approve own requests** on that role in Govern › Access › Roles. Each tick and untick is in the audit log.
 
-## Settings
+## Options
 
 | Setting | Where | What it does | Default |
 |---|---|---|---|

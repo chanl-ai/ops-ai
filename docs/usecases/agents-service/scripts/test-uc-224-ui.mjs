@@ -120,6 +120,9 @@ await withUiStack(
 
       // Step 3b: the decided task leaves her queue and the queue opens the next one; 3c shows who decided it.
       const left = await page.waitForFunction((id) => !document.querySelector(`[data-testid^="queue-item-${id}"]`), started.runId, { timeout: 30_000 }).then(() => true, () => false);
+      // The row goes with the queue's refetch and the address moves on a router update after it, so the address is read
+      // once it stops naming the decided run.
+      await page.waitForFunction((id) => new URLSearchParams(location.search).get('review') !== id, started.runId, { timeout: 15_000 }).catch(() => {});
       const now = new URL(page.url()).searchParams.get('review');
       check('3b after deciding, the task leaves her queue and the next task opens', left && now !== started.runId, { left, now });
 

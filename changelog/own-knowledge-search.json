@@ -1,6 +1,0 @@
-{
-  "date": "2026-12-13",
-  "tag": "fix",
-  "title": "An agent with its own knowledge can search it",
-  "description": "Agents with knowledge bases can search them with the topic's words on follow-up questions, staying within their own bases."
-}

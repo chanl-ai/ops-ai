@@ -1,6 +1,0 @@
-{
-  "date": "2026-12-13",
-  "tag": "fix",
-  "title": "An agent with many tools still searches its knowledge",
-  "description": "Knowledge search is always offered, so an agent with more tools than the search threshold still finds and cites its documents."
-}
