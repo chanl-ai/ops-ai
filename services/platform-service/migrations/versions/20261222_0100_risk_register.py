@@ -86,28 +86,26 @@ def _every_tenant(c: sa.Connection, work: Callable[[sa.Connection], None]) -> No
         c.execute(sa.text(statement))
 
 
-def _grant(c: sa.Connection) -> None:
-    """`risk.manage` (all) to every role holding `access.manage` and no risk cell yet; a tenant's version rises once."""
-    rows = c.execute(
-        sa.text(
-            "SELECT p.tenant_id, p.role_id FROM role_permissions p "
-            "WHERE p.area = 'access' AND p.action = 'manage' AND NOT EXISTS ("
-            "SELECT 1 FROM role_permissions r WHERE r.tenant_id = p.tenant_id AND r.role_id = p.role_id "
-            "AND r.area = 'risk' AND r.action = 'manage')"
-        )
-    ).all()
-    for tenant, role in rows:
-        c.execute(
-            sa.text(
-                "INSERT INTO role_permissions (tenant_id, role_id, area, action, scope) "
-                "VALUES (:t, :r, 'risk', 'manage', 'all')"
-            ),
-            {"t": tenant, "r": role},
-        )
-    for tenant in sorted({t for t, _ in rows}):
-        c.execute(
-            sa.text("UPDATE tenants SET permission_version = permission_version + 1 WHERE id = :t"), {"t": tenant}
-        )
+# The roles this revision gives the cell: each holding `access.manage` and no `risk.manage` yet.
+MISSING = (
+    "FROM role_permissions p WHERE p.area = 'access' AND p.action = 'manage' AND NOT EXISTS ("
+    "SELECT 1 FROM role_permissions r WHERE r.tenant_id = p.tenant_id AND r.role_id = p.role_id "
+    "AND r.area = 'risk' AND r.action = 'manage')"
+)
+
+
+def grants(dialect: str) -> list[str]:
+    """`risk.manage` (all) to every role in MISSING, as plain SQL so the revision renders for a DBA bundle. A changed
+    tenant's version rises once, so the bump runs before the insert empties MISSING. The writes run with each policed
+    table's isolation set aside (`backfill_ddl`), since a deploy migrates with no tenant context."""
+    before, after = backfill_ddl(_policed(POLICED), dialect, chain=CHAIN, kind="tenant")
+    return [
+        *before,
+        f"UPDATE tenants SET permission_version = permission_version + 1 WHERE id IN (SELECT p.tenant_id {MISSING})",
+        "INSERT INTO role_permissions (tenant_id, role_id, area, action, scope) "
+        f"SELECT p.tenant_id, p.role_id, 'risk', 'manage', 'all' {MISSING}",
+        *after,
+    ]
 
 
 def _revoke(c: sa.Connection) -> None:
@@ -199,7 +197,8 @@ def upgrade() -> None:
         for table in marked:
             for statement in isolation_ddl(table, dialect, kind="team", chain=CHAIN):
                 op.execute(statement)
-    _every_tenant(op.get_bind(), _grant)
+    for statement in grants(dialect):
+        op.execute(statement)
 
 
 def downgrade() -> None:
