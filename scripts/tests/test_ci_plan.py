@@ -743,7 +743,7 @@ def _pull_request_test_merge(tmp_path: Path, pr_file: str) -> tuple[Path, str]:
     """A repo shaped like a pull request's checkout: develop gained a Makefile change after the PR's base (A), and HEAD
     is the test merge of the PR's commit into develop's tip, first parent the tip. Returns (repo, A)."""
     repo = tmp_path / "repo"
-    for name in ("ci-plan.sh", "verify-changed.sh"):
+    for name in ("ci-plan.sh", "verify-changed.sh", "ci_cache.py", "dependants.py"):
         (repo / "scripts").mkdir(parents=True, exist_ok=True)
         (repo / "scripts" / name).write_text((ROOT / "scripts" / name).read_text())
     (repo / "scripts" / "verify-changed.sh").chmod(0o755)
@@ -751,6 +751,11 @@ def _pull_request_test_merge(tmp_path: Path, pr_file: str) -> tuple[Path, str]:
     (repo / "make" / "python.mk").write_text("VERIFY_POOL = pool-a\n")
     (repo / "services" / "a-service").mkdir(parents=True)
     (repo / "services" / "a-service" / "Makefile").write_text("verify:\n\t@true\n")
+    # The result cache reads the workspace and the settings each service declares (scripts/ci_cache.py).
+    (repo / "pyproject.toml").write_text('[tool.uv.workspace]\nmembers = ["services/a-service"]\n')
+    (repo / "services" / "a-service" / "pyproject.toml").write_text('[project]\nname = "ops-a-service"\n')
+    (repo / "config").mkdir()
+    (repo / "config" / "ci-cache-settings.json").write_text("{}\n")
     (repo / "Makefile").write_text("# v1\n")
     git = ["git", "-c", "user.email=t@t", "-c", "user.name=t"]
 
