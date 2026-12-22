@@ -226,9 +226,10 @@ def may_store(env: Mapping[str, str]) -> bool:
 
 
 def may_read(env: Mapping[str, str]) -> bool:
-    """Only a pull request reads. The queue and a push always run: the log of a passing test at the merge commit is
-    what the pm hub proves a criterion from, and a result that replayed would leave none."""
-    return env.get("GITHUB_EVENT_NAME") == "pull_request"
+    """Only a pull request reads, and not one titled [ci full] or labelled ci:full (CI_FULL=true): that is how a person
+    forces every suite for a change outside every input set. The queue and a push always run: the log of a passing test
+    at the merge commit is what the pm hub proves a criterion from, and a result that replayed would leave none."""
+    return env.get("GITHUB_EVENT_NAME") == "pull_request" and env.get("CI_FULL") != "true"
 
 
 def record(store: Store, key: str, conclusion: str, env: Mapping[str, str] = os.environ) -> None:
