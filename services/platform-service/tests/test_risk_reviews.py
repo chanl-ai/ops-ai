@@ -24,6 +24,7 @@ import sqlalchemy as sa
 
 from ops_identity import dev_service_signer, mint_service_token
 from ops_platform.store.tables import platform_outbox, risk_assessments
+from ops_platform.store.tenancy import TenantDb
 from ops_service_kit.ids import new_id, now_iso
 from ops_service_kit.settings import Settings
 
@@ -145,9 +146,9 @@ async def _role(signin: SignInRig, role_id: str, cells: list[tuple[str, str]]) -
         await c.execute(
             sa.text(
                 "INSERT INTO roles (tenant_id, id, name, builtin, description, created_at) "
-                "VALUES (:t, :id, :id, FALSE, '', :now)"
+                "VALUES (:t, :id, :id, :b, '', :now)"
             ),
-            {"t": signin.tenant, "id": role_id, "now": now_iso()},
+            {"t": signin.tenant, "id": role_id, "b": False, "now": now_iso()},
         )
         for area, action in cells:
             await c.execute(
@@ -290,14 +291,16 @@ async def test_start_up_gives_each_waiting_review_an_id_and_one_event_and_ends_t
     # The intake asks for a privacy review when the data is personal and a vendor review when the model is a vendor's.
     kinds = {one["id"]: ["privacy", "vendor"], two["id"]: ["privacy"]}
     # The rows as an install saved them before the build: reviews waiting, with no id, no event and no hand-over mark
-    # (the column did not exist, so such a row reads empty).
-    async with seed_tx(signin.engine, signin.tenant) as c:
+    # (the column did not exist, so such a row reads empty). The assessments belong to the Security team, so the rows
+    # are written in that team: SQL Server's team predicate hides them from a transaction with no team.
+    async with TenantDb(signin.engine).team_tx(signin.tenant, signin.security_team) as c:
         for aid, ks in kinds.items():
-            await c.execute(
+            changed = await c.execute(
                 risk_assessments.update()
                 .where(risk_assessments.c.id == aid)
                 .values(reviews=[{"kind": k, "status": "waiting"} for k in ks], handed_over_at=None)
             )
+            assert changed.rowcount == 1, (aid, changed.rowcount)
         await c.execute(platform_outbox.delete().where(platform_outbox.c.tenant_id == signin.tenant))
 
     async with signin.app.router.lifespan_context(signin.app):
