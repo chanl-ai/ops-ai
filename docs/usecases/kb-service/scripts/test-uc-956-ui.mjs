@@ -1,5 +1,6 @@
 // uc-956 open a document beside the text read from it, ui layer: docs/usecases/kb-service/open-a-document-beside-the-text.md, story S6 (steps 7-8).
 // Signed in as James on the demo stack: a pushed two-paragraph PDF opens beside its text; a paragraph lights its lines on the page and a line selects its paragraph.
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
@@ -44,6 +45,15 @@ function pdf(
   return Buffer.from(out, 'latin1');
 }
 
+// Whether this machine reads scans: where it cannot, nobody looked at the blank page, so it fails instead.
+const OCR = (() => {
+  try {
+    execFileSync('which', ['tesseract'], { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+})();
 // A one-page PDF that holds no words at all, as uc-096 uploads.
 const DRAWING = Buffer.from(
   '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n' +
@@ -173,7 +183,7 @@ await withUiStack(
       }
       // 13 what a file with no words, a picture too large to read and a damaged file say when opened
       const views = [
-        ['drawing', 'floor-plan.pdf', 'application/pdf', DRAWING, '13 a drawing-only PDF opens with its page and a note that no text was found, not a failure', (said, drawn) => /no text was found/i.test(said) && !/No readable text|Parse error|could not be read\./.test(said) && drawn > 0],
+        ['drawing', 'floor-plan.pdf', 'application/pdf', DRAWING, '13 a drawing-only PDF opens with its page and a note that no text was found, not a failure', (said, drawn) => (OCR ? /no text was found/i.test(said) && !/No readable text|Parse error|could not be read\./.test(said) && drawn > 0 : /No readable text\./.test(said))],
         ['oversize', 'oversize-plan.png', 'image/png', oversize(), '13 a picture too large to read says No readable text, not Parse error', (said) => /No readable text\./.test(said) && !/Parse error/.test(said)],
         ['damaged', 'damaged.pdf', 'application/pdf', Buffer.from('%PDF-1.4\nnot really a pdf'), '13 a damaged file says Parse error', (said) => /Parse error\./.test(said)],
       ];

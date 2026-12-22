@@ -77,3 +77,7 @@ Run: `make usecase-test UC=uc-956 LAYER=api`.
 Step 1 fails with `[text, ocr]` or `[text, none]` page sources when documents-service's picture reading is not wired
 (`readings.pictures` unset in `ops_documents/__main__.py`), and its citation check fails at page 1 when kb-service does
 not break a section at a model page (`SectionBuilder.break_at`); the second was seen red in `tests/test_item_text.py`.
+
+Steps 12 and 13 (drawing) fail with `failed`, `no_text` while kb-service does not recognise a page that
+documents-service marked "Not described" as one that was looked at. On a server with no text recognition they expect
+that failure, since nobody looked at the page.

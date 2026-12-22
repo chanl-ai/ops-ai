@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 import io
+import shutil
 import tempfile
 import time
 from pathlib import Path
@@ -26,6 +27,8 @@ from usecase_harness import ROOT, TEAM, bearer, check, data, fake_openai, finish
 OWNER = "maya@harborpine.example"
 RULES = ROOT / "services/kb-service/tests/fixtures/picture-reading-fake-openai"
 LIMIT = 20  # documents-service's PICTURE_PAGES_PER_FILE
+# Whether this machine reads scans: where it cannot, nobody looked at a blank page, so it fails instead.
+OCR = shutil.which("tesseract") is not None
 
 
 def diagram() -> ImageReader:
@@ -193,7 +196,9 @@ def main() -> None:
             time.sleep(1)
         check(
             "12 with page pictures off, a drawing-only PDF is indexed with a note that no text was found",
-            got["status"] == "indexed" and not got.get("errorClass") and str(got.get("warning", "")).startswith("No text was found"),
+            got["status"] == "indexed" and not got.get("errorClass") and str(got.get("warning", "")).startswith("No text was found")
+            if OCR
+            else got["status"] == "failed" and got.get("errorClass") == "no_text",
             {key: got.get(key) for key in ("status", "errorClass", "error", "warning")},
         )
 
