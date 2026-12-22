@@ -1,9 +1,9 @@
-"""The result cache by input hash (scripts/ci_cache.py), one case per way it could replay a wrong pass: a change in one
-package must reach every member that depends on it and no other, a job that reads a setting it did not declare must
-fail instead of replaying, a stored failure must never replay as a pass, and only CI on develop or in the merge queue
-may store a result. The wiring adds four more: a changed input of any kind (a file, a recipe file, the job's part) must
-miss, an undeclared setting must leave the job running with no key, a red result must never reach the store, and a pull
-request must neither store nor read anything but develop's entries."""
+"""The result cache by input hash (scripts/ci_cache.py), one case per way it could replay a wrong pass: a change to any
+file a job might read must miss (the hash covers the whole tree but the few paths declared unread), a job that reads a
+setting it did not declare must fail instead of replaying, a stored failure must never replay as a pass, and only CI on
+develop or in the merge queue may store a result. The wiring adds four more: a changed input of any kind (a file, a
+recipe file, the job's part) must miss, an undeclared setting must leave the job running with no key, a red result must
+never reach the store, and a pull request must neither store nor read anything but develop's entries."""
 
 from __future__ import annotations
 
@@ -24,6 +24,8 @@ ROOT = Path(__file__).resolve().parents[2]
 DEVELOP_PUSH = {"GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "push", "GITHUB_REF": "refs/heads/develop"}
 QUEUE = {"GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "merge_group"}
 PULL_REQUEST = {"GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "pull_request"}
+# A file under each path the cache declares no job reads: the guide, the docs site's content and the change entries.
+UNREAD = ("docs/guide/plugins.md", "apps/docs/src/content/a.mdx", "changelog/x.json")
 
 
 def workspace(root: Path) -> Path:
@@ -45,22 +47,24 @@ def workspace(root: Path) -> Path:
     return root
 
 
-def hashes(root: Path) -> dict[str, str]:
-    return {n: ci_cache.input_hash(f"packages/{n}", [], root, {}) for n in ("a", "b", "c")}
-
-
-def test_a_change_in_one_package_changes_every_member_that_depends_on_it_and_no_other(tmp_path: Path) -> None:
+def test_a_member_reading_a_path_declared_unread_is_named_so_the_declaration_cannot_go_stale(tmp_path: Path) -> None:
     root = workspace(tmp_path)
-    before = hashes(root)
-    (root / "packages/a/src/a.py").write_text("VALUE = 'changed'\n", encoding="utf-8")
-    after = hashes(root)
-    assert [n for n in before if before[n] != after[n]] == ["a", "b"]
-    before = after
-    (root / "packages/c/tests/test_c.py").write_text("def test_it() -> None: assert True\n", encoding="utf-8")
-    after = hashes(root)
-    assert [n for n in before if before[n] != after[n]] == ["c"], "a member's own tests are among its inputs"
-    (root / "uv.lock").write_text("lock 2\n", encoding="utf-8")
-    assert all(hashes(root)[n] != after[n] for n in after), "the lock file is an input of every job"
+    assert ci_cache.reads_of_unread_paths("packages/b", root) == []
+    # A mention in prose is no read: the plugin SDK's docstring names docs/guide/plugins.md.
+    (root / "packages/a/src/a.py").write_text('"""The guide is docs/guide/plugins.md."""\n', encoding="utf-8")
+    assert ci_cache.reads_of_unread_paths("packages/b", root) == []
+    (root / "packages/c/tests/test_c.py").write_text(
+        "from pathlib import Path\n"
+        "GUIDE = Path(__file__).parents[3] / 'docs' / 'guide' / 'x.md'\n"
+        "ENTRIES = Path('changelog/a.json')\n"
+        "SITE = open('../../apps/docs/package.json')\n",
+        encoding="utf-8",
+    )
+    assert ci_cache.reads_of_unread_paths("packages/c", root) == [
+        "packages/c/tests/test_c.py:2 reads docs/guide",
+        "packages/c/tests/test_c.py:3 reads changelog",
+        "packages/c/tests/test_c.py:4 reads apps/docs",
+    ]
 
 
 def test_a_job_reading_a_setting_it_did_not_declare_fails_instead_of_replaying(tmp_path: Path) -> None:
@@ -137,9 +141,13 @@ def service_workspace(root: Path) -> Path:
             f'[project]\nname = "pkg-{name}"\ndependencies = [{listed}]\n', encoding="utf-8"
         )
         (member / "src" / "mod.py").write_text(f"VALUE = '{name}'\n", encoding="utf-8")
-    for recipe in ("make/python.mk", ".github/workflows/ci.yml", "scripts/test_shard.py"):
-        (root / recipe).parent.mkdir(parents=True, exist_ok=True)
-        (root / recipe).write_text("recipe 1\n", encoding="utf-8")
+    # The recipe, then what a suite reads from the tree outside its member (tools-service reads builtin-plugins and
+    # docs/usecases/lib, every service job starts its containers from deploy/compose), then what no job reads.
+    reads = ("make/python.mk", ".github/workflows/ci.yml", "scripts/test_shard.py")
+    reads += ("builtin-plugins/README.md", "deploy/compose/compose.yaml", "docs/usecases/lib/agent_save.mjs")
+    for path in (*reads, *UNREAD):
+        (root / path).parent.mkdir(parents=True, exist_ok=True)
+        (root / path).write_text("text 1\n", encoding="utf-8")
     return root
 
 
@@ -154,14 +162,35 @@ def test_a_changed_input_misses_the_cache_whether_a_file_a_recipe_file_or_the_jo
     assert first[0].key != first[1].key, "two parts of one service must not share one stored result"
     ci_cache.record(store, first[0].key, "success", DEVELOP_PUSH)
     assert [j.reuse for j in ci_cache.plan_jobs(SHARDS, {}, store, root, PULL_REQUEST)] == [True, False]
-    # What a run of the job reads outside the member: the library it imports, and the files that say how it runs.
-    for path in ("packages/lib/src/mod.py", "make/python.mk", ".github/workflows/ci.yml", "scripts/test_shard.py"):
+    # Every file of the tree but the declared unread ones: what the job imports, how it runs, what its suites read from
+    # outside the member (builtin-plugins, deploy/compose, docs/usecases/lib), and a service it does not depend on.
+    changed = ("packages/lib/src/mod.py", "make/python.mk", ".github/workflows/ci.yml", "scripts/test_shard.py")
+    changed += ("builtin-plugins/README.md", "deploy/compose/compose.yaml", "docs/usecases/lib/agent_save.mjs")
+    changed += ("services/two-service/src/mod.py", "uv.lock")
+    for path in changed:
         before = (root / path).read_text(encoding="utf-8")
         (root / path).write_text(before + "# changed\n", encoding="utf-8")
         missed = ci_cache.plan_jobs(SHARDS[:1], {}, store, root, PULL_REQUEST)[0]
         (root / path).write_text(before, encoding="utf-8")
         assert not missed.reuse, f"a change to {path} replayed the stored result"
         assert ci_cache.plan_jobs(SHARDS[:1], {}, store, root, PULL_REQUEST)[0].reuse, "restoring it hits again"
+
+
+def test_a_change_under_a_path_no_job_reads_still_hits_so_a_guide_edit_does_not_rerun_every_suite(
+    tmp_path: Path,
+) -> None:
+    root = service_workspace(tmp_path)
+    store = ci_cache.DirStore(tmp_path / "store")
+    first = ci_cache.plan_jobs(SHARDS[:1], {}, None, root, {})[0]
+    ci_cache.record(store, first.key, "success", DEVELOP_PUSH)
+    for path in UNREAD:
+        (root / path).write_text("text 2\n", encoding="utf-8")
+        assert ci_cache.plan_jobs(SHARDS[:1], {}, store, root, PULL_REQUEST)[0].reuse, f"{path} is declared unread"
+    (root / "docs/guide/new.md").write_text("a new page\n", encoding="utf-8")
+    assert ci_cache.plan_jobs(SHARDS[:1], {}, store, root, PULL_REQUEST)[0].reuse, "a new file under it too"
+    (root / "docs/architecture").mkdir()
+    (root / "docs/architecture/delivery.md").write_text("page\n", encoding="utf-8")
+    assert not ci_cache.plan_jobs(SHARDS[:1], {}, store, root, PULL_REQUEST)[0].reuse, "other docs may be read"
 
 
 def test_a_job_reading_an_undeclared_setting_runs_with_no_key_and_names_the_setting(tmp_path: Path) -> None:
