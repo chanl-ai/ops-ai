@@ -676,6 +676,75 @@ def test_walk_runs_the_walk_in_the_box_under_the_lock_and_copies_its_evidence_ba
     assert (copied[0].parent / "run.log").read_text().strip() == "OK /work admin 390"
 
 
+def test_up_and_walk_hand_the_install_flags_to_the_box(tmp_path: Path) -> None:
+    """make box-branch and box-walk give sprite-lane.sh OPS_FLAGS and OPS_RISK_SOURCE. `up` (which `branch` calls) sends
+    them into box-setup.sh's environment; `walk` has no setup step, so it sends them in a call of its own, under the
+    lock and before the walker, for the box to write into .env and restart on."""
+    flags = {"OPS_FLAGS": "risk_area", "OPS_RISK_SOURCE": "stored"}
+    up = run(tmp_path / "up", "up", "ops-ai-box-1", "feat/x", box=("ops-ai-box-1", "warm"), **flags)
+    assert up.returncode == 0, up.stderr
+    setup = next((line for line in up.log.splitlines() if "BRANCH=feat/x" in line), "")
+    assert "OPS_FLAGS=risk_area" in setup and "OPS_RISK_SOURCE=stored" in setup, up.log
+
+    bin_dir, log, here = tmp_path / "walk" / "bin", tmp_path / "walk" / "log", tmp_path / "walk" / "checkout"
+    bin_dir.mkdir(parents=True)
+    here.mkdir()
+    (bin_dir / "sprite").write_text(
+        "#!/bin/sh\n"
+        f'printf "%s\\n" "$*" >> "{log}"\n'
+        'case "$1" in\n'
+        '  list) printf "ops-ai-box-1   \\n" ;;\n'
+        '  api) printf \'{"url":"https://b-x.sprites.app/","status":"warm"}\' ;;\n'
+        '  exec) case "$*" in *"-- busy"*) echo free ;; *VERB=take*) echo "box locked by x" ;;'
+        ' *"tar -xz -C"*) cat >/dev/null ;; esac ;;\n'
+        "esac\n"
+    )
+    (bin_dir / "sprite").chmod(0o755)
+    env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "SPRITE_ORG": "chanl", "OWNER": "qa"}
+    walked = subprocess.run(
+        ["bash", str(SCRIPT), "walk", "ops-ai-box-1", "/risk"],
+        cwd=here,
+        env={**env, **flags},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert walked.returncode == 0, walked.stdout + walked.stderr
+    calls = log.read_text()
+    sent = calls.find("OPS_FLAGS=risk_area")
+    assert 0 <= calls.find("VERB=take") < sent < calls.index("env ROUTES="), calls
+    assert "OPS_RISK_SOURCE=stored" in calls[sent : calls.index("env ROUTES=")], calls
+
+
+def test_a_flag_value_outside_the_allowed_characters_is_refused_before_any_call_to_the_box(tmp_path: Path) -> None:
+    """OPS_FLAGS and OPS_RISK_SOURCE end up as lines of the box's .env, which make reads as assignments: a newline
+    starts another line, `#` cuts the value, `;` and spaces are not flag names. Only letters, digits and _ , . : - are
+    allowed, and a value outside them exits 2 naming the setting before the first call to the sprite CLI (the stand-in
+    logs every call), whichever verb carries it."""
+    cases = (
+        ("OPS_FLAGS", "risk_area\nOPS_DATABASE_URL=postgresql://elsewhere/x"),
+        ("OPS_FLAGS", "risk_area # rest"),
+        ("OPS_RISK_SOURCE", "stored;x"),
+    )
+    verbs = (("up", "ops-ai-box-1"), ("branch", "ops-ai-box-1", "feat/x"), ("walk", "ops-ai-box-1", "/work"))
+    failures = []
+    for n, (name, bad) in enumerate(cases):
+        for m, args in enumerate(verbs):
+            got = run(tmp_path / f"{n}-{m}", *args, BOX_STALE_OK="1", **{name: bad})
+            problems = [
+                what
+                for what, ok in (
+                    (f"exit {got.returncode}, not 2", got.returncode == 2),
+                    ("it said nothing about the setting", name.removeprefix("OPS_") in got.stderr),
+                    ("the box was called", got.log == ""),
+                )
+                if not ok
+            ]
+            if problems:
+                failures.append(f"{args[0]} {name}={bad!r}: {', '.join(problems)}")
+    assert not failures, failures
+
+
 def usecases_on_a_box_whose_stack_is(tmp_path: Path, health: str) -> list[str]:
     """box-usecases against a sprite CLI that runs what the box is sent on stdin, in a fake home with a make that
     records each call. `health` is "up" or "down"; `make up` brings the stack up. Returns the calls in order."""

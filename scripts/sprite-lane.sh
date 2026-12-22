@@ -39,6 +39,17 @@ org=${SPRITE_ORG:-chanl}
 die() { echo "sprite-lane: $*" >&2; exit 1; }
 sprite_bin() { printf '%s\n' "${SPRITE_BIN:-sprite}"; }
 
+# The install flags become lines of the box's .env, which make reads as assignments: a newline starts another line, `#`
+# cuts the value and `$(` runs a command. Refused here, before any call to the box, whichever verb carries them.
+for flag in OPS_FLAGS OPS_RISK_SOURCE; do
+  case "${!flag:-}" in
+    *[!A-Za-z0-9_,.:-]*)
+      echo "sprite-lane: $flag may hold only letters, digits and _ , . : -" >&2
+      exit 2
+      ;;
+  esac
+done
+
 sprite_name() {
   if [[ "$1" =~ ^ops-ai-[a-z0-9-]{1,40}$ ]]; then printf '%s\n' "$1"; return; fi
   [[ "$1" =~ ^[a-z][a-z0-9-]{0,30}$ ]] || die "name is a lowercase letter, then lowercase letters, digits or hyphens"
@@ -359,7 +370,8 @@ case "${1:-}" in
     standin_address "$sprite"
     # box-stack.sh goes in front: it holds the stack start box-setup.sh calls, the same one a use-case run uses.
     sprite_exec "$sprite" \
-      env "BRANCH=$branch" "OPS_PUBLIC_ORIGIN=$origin" "BOX_RESET=$reset_flag" "SHA=$gated" bash -s \
+      env "BRANCH=$branch" "OPS_PUBLIC_ORIGIN=$origin" "BOX_RESET=$reset_flag" \
+      "OPS_FLAGS=${OPS_FLAGS:-}" "OPS_RISK_SOURCE=${OPS_RISK_SOURCE:-}" "SHA=$gated" bash -s \
       < <(cat "$(dirname "$0")/box-stack.sh" "$(dirname "$0")/box-setup.sh")
     ;;
   base)
@@ -550,6 +562,11 @@ case "${1:-}" in
     guard_restart "$sprite"
     hold_box "$sprite"
     resume_services "$sprite"
+    # The install flags this walk asked for (make box-walk FLAGS= RISK_SOURCE=); the box restarts its stack only when
+    # they changed, so an empty pair clears what an earlier walk turned on.
+    "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- \
+      env "OPS_FLAGS=${OPS_FLAGS:-}" "OPS_RISK_SOURCE=${OPS_RISK_SOURCE:-}" bash -s flags \
+      <"$(dirname "$0")/box-stack.sh" || die "could not set the install flags in $sprite"
     # The walk runs inside the box against the box's own console on localhost, where dev sign-in works; through the
     # public address the console shows the demo picker, and the Mac may not run a console. The console's API calls
     # go to the public address behind the box gate, so the browser carries the gate's cookie for it.

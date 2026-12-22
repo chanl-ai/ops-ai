@@ -10,6 +10,9 @@ themselves: the push check (.githooks/pre-push) runs those, and the full run on 
   # package packages/ops_store
   # package packages/ops_engine
   # service services/agents-service
+
+--hash prints the opposite: a member's input set (itself, the members it depends on, uv.lock and pyproject.toml), the
+paths scripts/ci_cache.py hashes to decide whether a job's last green result still holds.
 """
 
 from __future__ import annotations
@@ -68,7 +71,34 @@ def dependants(
     return sorted(graph[n][0] for n in seen), unknown
 
 
+ROOT_INPUTS = ["pyproject.toml", "uv.lock"]
+
+
+def input_set(member: str, root: Path = ROOT) -> list[str]:
+    """What a job of the workspace member in directory `member` reads: the member itself, every workspace member it
+    depends on (directly or through another), and the root files every job reads. It is the reverse of `dependants`:
+    a change in any entry changes the member's result, a change anywhere else does not. Raises KeyError for a directory
+    that is no member."""
+    graph = members(root)
+    by_dir = {d: n for n, (d, _) in graph.items()}
+    seen: set[str] = set()
+    todo = [by_dir[member.rstrip("/")]]
+    while todo:
+        n = todo.pop()
+        if n not in seen:
+            seen.add(n)
+            todo.extend(graph[n][1])
+    return sorted([graph[n][0] for n in seen] + ROOT_INPUTS)
+
+
 def main(argv: list[str]) -> int:
+    if "--hash" in argv:
+        for member in (a for a in argv if a != "--hash"):
+            try:
+                print("\n".join(input_set(member)))
+            except KeyError:
+                print(f"unknown {member}")
+        return 0
     reached, unknown = dependants(
         [a for a in argv if a not in ("--direct", "--only")], direct="--direct" in argv, only="--only" in argv
     )
