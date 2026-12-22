@@ -60,6 +60,8 @@ _COLUMNS = [getattr(_E, f.name) for f in fields(EntryRecord)]
 
 Created = Literal["created", "same", "changed", "no_project"]
 Changed = Literal["changed", "stale", "missing"]
+# One column value a register change writes: text, a score, or null to clear it.
+Column = str | int | None
 
 
 @dataclass(frozen=True)
@@ -156,7 +158,7 @@ class RiskEntries(TenantDb):
         entry_id: str,
         *,
         revision: int,
-        values: dict[str, Any],
+        values: dict[str, Column],
         at: str,
         actor: str,
         request_id: str,

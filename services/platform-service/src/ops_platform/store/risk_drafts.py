@@ -8,7 +8,7 @@ id, never a position, so an accepted item keeps its link to the register after a
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any, Literal, NotRequired, TypedDict
 
 import sqlalchemy as sa
 from pydantic import JsonValue
@@ -26,7 +26,49 @@ _P = risk_projects.c
 _A = risk_assessments.c
 _D = risk_drafts.c
 
-Item = dict[str, Any]
+
+class Citation(TypedDict):
+    """One passage a drafted answer cites, with the base it came from as `role`."""
+
+    n: int
+    kbId: str
+    role: Literal["project", "corpus"]
+    documentId: str
+    title: str
+    section: str
+    page: int | None
+    snippet: str
+
+
+class Answered(TypedDict):
+    """The parts of one Knowledge answer a drafted item keeps."""
+
+    text: str
+    citations: list[Citation]
+    kbAnswerId: str
+    noAnswer: bool
+
+
+class Item(Answered):
+    """One drafted risk as stored in the draft's `items`; `riskId` once accepted, `reviewId` once sent."""
+
+    id: str
+    question: str
+    verdict: str
+    riskId: NotRequired[str]
+    reviewId: NotRequired[str]
+
+
+class ItemPatch(TypedDict, total=False):
+    """The fields one draft action changes on an item."""
+
+    text: str
+    citations: list[Citation]
+    kbAnswerId: str
+    noAnswer: bool
+    verdict: str
+    riskId: str
+    reviewId: str
 
 
 @dataclass(frozen=True)
@@ -121,7 +163,7 @@ class RiskDrafts(TenantDb):
         assessment_id: str,
         item_id: str,
         *,
-        values: Item,
+        values: ItemPatch,
         action: str,
         actor: str,
         request_id: str,
@@ -136,8 +178,8 @@ class RiskDrafts(TenantDb):
                 return "missing", None
             if question is None and all(item.get(k) == v for k, v in values.items()):
                 return "changed", item  # a repeat of the same change writes nothing and no second audit entry
-            item = item | values
-            items = [item if i["id"] == item_id else i for i in held.items]
+            merged: Item = {**item, **values}
+            items = [merged if i["id"] == item_id else i for i in held.items]
             await c.execute(risk_drafts.update().where(_D.tenant_id == tenant_id, _D.id == held.id).values(items=items))
             name = await c.execute(sa.select(_P.name).where(_P.tenant_id == tenant_id, _P.id == held.project_id))
             title = str(name.scalar_one())
@@ -148,7 +190,7 @@ class RiskDrafts(TenantDb):
                 c, tenant_id=tenant_id, team_id=team_id, actor=actor, action=action, target_kind="risk_project",
                 target_id=held.project_id, request_id=request_id, detail=detail,
             )  # fmt: skip
-        return "changed", item
+        return "changed", merged
 
 
 async def _ask_question(
@@ -165,7 +207,7 @@ async def _ask_question(
     await c.execute(
         risk_assessments.update().where(_A.tenant_id == tenant_id, _A.id == d.assessment_id).values(reviews=reviews)
     )
-    payload: dict[str, object] = {
+    payload: dict[str, JsonValue] = {
         "reviewId": question["id"], "projectId": d.project_id, "assessmentId": d.assessment_id, "subKind": "question",
         "requester": actor, "title": title,
     }  # fmt: skip

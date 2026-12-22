@@ -467,7 +467,7 @@ async def review_requested(
     actor: str,
 ) -> None:  # fmt: skip
     """One `risk_review.requested` event for a review now waiting, keyed by its id so the relay delivers it once."""
-    payload: dict[str, object] = {
+    payload: dict[str, JsonValue] = {
         "reviewId": r["id"], "projectId": project_id, "assessmentId": assessment_id, "subKind": r["kind"],
         "requester": r.get("requestedBy", actor), "title": title,
     }  # fmt: skip

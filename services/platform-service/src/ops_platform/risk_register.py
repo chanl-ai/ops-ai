@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
-from typing import Annotated, Any, Literal
+from typing import Annotated, Literal
 
 from pydantic import Field, StringConstraints
 
@@ -19,7 +19,7 @@ from ops_service_kit.ids import now_iso
 
 from .risk_projects import RiskProject, project_out
 from .store.members import Actor
-from .store.risk_entries import EntryRecord, RiskEntries
+from .store.risk_entries import Column, EntryRecord, RiskEntries
 from .store.risk_projects import ProjectConflict, RiskProjects
 from .teams import Members
 
@@ -202,17 +202,21 @@ class Register:
             raise sample_refusal()
         sent = body.model_dump(exclude={"revision"}, exclude_unset=True)
         await self._owner(actor, sent.get("owner"))
-        values: dict[str, Any] = {("owner_user_id" if k == "owner" else k): v for k, v in sent.items()}
-        if isinstance(values.get("due_on"), date):
-            values["due_on"] = values["due_on"].isoformat()
+        values: dict[str, Column] = {
+            ("owner_user_id" if k == "owner" else k): (v.isoformat() if isinstance(v, date) else v)
+            for k, v in sent.items()
+        }
         held = await self.entries.of_project(actor.tenant_id, actor.team_id, project_id)
         current = next((e for e in held or [] if e.id == risk_id), None)
         if current is None:
             raise NotFound(_NO_RISK)
         if {"likelihood", "impact", "residual_likelihood", "residual_impact"} & values.keys():
-            merged = {**current.__dict__, **values}
+            sent_now = body.model_fields_set
             inherent, residual = _scores(
-                merged["likelihood"], merged["impact"], merged["residual_likelihood"], merged["residual_impact"]
+                body.likelihood if body.likelihood is not None else current.likelihood,
+                body.impact if body.impact is not None else current.impact,
+                body.residual_likelihood if "residual_likelihood" in sent_now else current.residual_likelihood,
+                body.residual_impact if "residual_impact" in sent_now else current.residual_impact,
             )
             values |= {"inherent_score": inherent, "residual_score": residual}
         return await self._write(actor, project_id, risk_id, revision=body.revision, values=values)
@@ -220,13 +224,13 @@ class Register:
     async def close(self, actor: Actor, project_id: str, risk_id: str, body: RiskCloseIn) -> RiskEntry:
         if not self.stored:
             raise sample_refusal()
-        values = {"status": "closed", "closed_at": now_iso(), "closed_by": actor.user_id}
+        values: dict[str, Column] = {"status": "closed", "closed_at": now_iso(), "closed_by": actor.user_id}
         return await self._write(
             actor, project_id, risk_id, revision=body.revision, values=values, action="risk_entry.close"
         )
 
     async def _write(
-        self, actor: Actor, project_id: str, risk_id: str, *, revision: int, values: dict[str, Any],
+        self, actor: Actor, project_id: str, risk_id: str, *, revision: int, values: dict[str, Column],
         action: str = "risk_entry.update",
     ) -> RiskEntry:  # fmt: skip
         outcome, saved = await self.entries.change(

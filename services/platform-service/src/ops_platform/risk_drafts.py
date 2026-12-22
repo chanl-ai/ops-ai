@@ -14,7 +14,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Annotated, Any
+from typing import Annotated
 
 from pydantic import Field, StringConstraints
 
@@ -29,7 +29,7 @@ from .risk_ask import LABELS, Asking
 from .risk_register import Origin, RiskEntry, RiskEntryIn, Score, entry_out, new_entry, sample_refusal
 from .store.members import Actor
 from .store.risk_assessments import new_review_id
-from .store.risk_drafts import AssessmentOf, DraftRecord, Item, RiskDrafts
+from .store.risk_drafts import Answered, AssessmentOf, Citation, DraftRecord, Item, ItemPatch, RiskDrafts
 from .store.risk_entries import RiskEntries
 
 # One question per risk category, asked of every project. Kept beside the intake's questions; a change here changes
@@ -77,7 +77,7 @@ class DraftAskIn(In):
     question: Question = Field(description="The question for the project team.")
 
 
-def _citation(item: Item, c: dict[str, Any]) -> str:
+def _citation(item: Item, c: Citation) -> str:
     return f"{item['id']}-{c['n']}"
 
 
@@ -128,9 +128,9 @@ def draft_out(a: AssessmentOf, d: DraftRecord) -> RiskAssessmentDraft:
     )
 
 
-def _answered(answer: KbAnswer, corpus: str | None) -> Item:
+def _answered(answer: KbAnswer, corpus: str | None) -> Answered:
     """The parts of one Knowledge answer a drafted item keeps, with the id of the answer it came from."""
-    cites = [
+    cites: list[Citation] = [
         {
             "n": c.n, "kbId": c.kb_id, "role": "corpus" if c.kb_id == corpus else "project",
             "documentId": c.document_id, "title": c.title, "section": c.section, "page": c.page, "snippet": c.snippet,
@@ -179,7 +179,7 @@ class Drafts:
         corpus = await self.asking.corpus.held(actor)
         await self.asking.counted(actor, ("risk_project", a.project_id), len(DRAFT_QUESTIONS))
         answers = await self._ask(person, calls_of(), [a.kb_id, *([corpus] if corpus else [])], DRAFT_QUESTIONS)
-        items = [
+        items: list[Item] = [
             {"id": new_id("di"), "question": q, "verdict": "open", **_answered(answer, corpus)}
             for (_, q), answer in zip(DRAFT_QUESTIONS, answers, strict=True)
         ]
@@ -227,7 +227,7 @@ class Drafts:
         return d, item
 
     async def _change(
-        self, actor: Actor, assessment_id: str, item_id: str, values: Item, *, action: str,
+        self, actor: Actor, assessment_id: str, item_id: str, values: ItemPatch, *, action: str,
         question: dict[str, str] | None = None,
     ) -> Item:  # fmt: skip
         outcome, item = await self.drafts.change_item(
@@ -269,7 +269,7 @@ class Drafts:
     async def rewrite(self, actor: Actor, assessment_id: str, item_id: str, body: DraftRewriteIn) -> DraftRisk:
         """The officer's own text; no model call, so it is not counted against the ask limit."""
         self._saved()
-        values = {"text": body.text, "verdict": "rewritten"}
+        values: ItemPatch = {"text": body.text, "verdict": "rewritten"}
         return risk_out(await self._change(actor, assessment_id, item_id, values, action="risk_draft.rewrite"))
 
     async def regenerate(
@@ -285,7 +285,7 @@ class Drafts:
         await self.asking.counted(actor, ("risk_project", a.project_id))
         kb_ids = [a.kb_id, *([corpus] if corpus else [])]
         (answer,) = await self._ask(person, calls_of(), kb_ids, (("", item["question"]),))
-        values = {**_answered(answer, corpus), "verdict": "open"}
+        values: ItemPatch = {**_answered(answer, corpus), "verdict": "open"}
         return risk_out(await self._change(actor, assessment_id, item_id, values, action="risk_draft.regenerate"))
 
     async def ask(self, actor: Actor, assessment_id: str, item_id: str, body: DraftAskIn) -> DraftRisk:
@@ -299,6 +299,6 @@ class Drafts:
             "id": new_review_id(), "kind": "question", "status": "waiting", "requestedBy": actor.user_id,
             "requestedAt": now_iso(), "question": body.question,
         }  # fmt: skip
-        values = {"verdict": "sent", "reviewId": review["id"]}
+        values: ItemPatch = {"verdict": "sent", "reviewId": review["id"]}
         changed = await self._change(actor, assessment_id, item_id, values, action="risk_draft.ask", question=review)
         return risk_out(changed)

@@ -341,7 +341,7 @@ class RiskProjects(TenantDb):
         return True
 
     async def edit(
-        self, tenant_id: str, team_id: str, project_id: str, *, revision: int, values: dict[str, Any], at: str,
+        self, tenant_id: str, team_id: str, project_id: str, *, revision: int, values: dict[str, str], at: str,
         actor: str, request_id: str,
     ) -> str:  # fmt: skip
         """Writes `values` (name, owner) with the audit entry when `revision` is the saved one: `changed`, `stale` when
