@@ -33,7 +33,11 @@ export function SendSignOffButton({ projectId, name, status }: { projectId: stri
     setError(null);
     setOpen(true);
   };
+  // A double press lands both clicks before isPending disables the button, so the second one is dropped here.
+  const sending = React.useRef(false);
   const sendNow = async () => {
+    if (sending.current) return;
+    sending.current = true;
     reviewId.current ??= newReviewId();
     try {
       await send.mutateAsync(reviewId.current);
@@ -44,6 +48,8 @@ export function SendSignOffButton({ projectId, name, status }: { projectId: stri
       // A refusal ends this id; a lost answer keeps it, so pressing again opens the same review.
       if (e instanceof ApiError && e.status === 409) reviewId.current = null;
       setError(e instanceof ApiError && e.message ? e.message : 'The project was not sent. Try again.');
+    } finally {
+      sending.current = false;
     }
   };
   return (
