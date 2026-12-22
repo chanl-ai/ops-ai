@@ -49,8 +49,11 @@ from .definition import parse
 from .journal import FAILING_PORTS, RunCancelledError
 from .node_types import TypeRegistry
 from .ports import EnginePorts, EventPort, LeaseBusyError, LeasePort
-from .store import TERMINAL, TURN, DefinitionStore, RunRow, RunStore, SqlJournal, Transactions, Work, WorkQueue
+from .store import TERMINAL, DefinitionStore, RunRow, RunStore, SqlJournal, Transactions, Work, WorkQueue
 from .store.clock import now_iso
+from .store.work import TURN
+
+__all__ = ["MAX_PASSES", "TURN", "Worker", "WorkerHost"]
 
 log = get_logger("ops_engine.worker")
 

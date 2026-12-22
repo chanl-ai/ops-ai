@@ -16,8 +16,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from contextlib import AbstractContextManager
 
-from ops_engine.store import Work, WorkQueue
-from ops_engine.worker import TURN
+from ops_engine.store import TURN, Work, WorkQueue
 from ops_service_kit.errors import TooManyRequests
 from ops_service_kit.http import Json
 from ops_service_kit.ids import new_id, now_iso

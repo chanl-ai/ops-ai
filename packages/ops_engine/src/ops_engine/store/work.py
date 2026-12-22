@@ -15,7 +15,8 @@ place that reply holds.
 With `slots` set (a worker's places), two more rules hold with or without a cap. A key holding half of this worker's
 places is passed over while another key has a row to take (the rule `ops_store.jobs` uses), and a key alone in the
 queue may fill them all. Batch rows queue below everything else (BATCH_PRIORITY), and a worker of 3 places or more
-that runs none takes one first, so single runs that keep arriving never hold a batch still.
+that runs none takes one before another run, so single runs that keep arriving never hold a batch still. That place
+gives way to a waiting chat reply and to the half-a-worker rule.
 """
 
 from __future__ import annotations
@@ -106,11 +107,10 @@ class WorkQueue:
             full: list[CapKey] = []
             crowded, batch_first = await self._shares(c, now)
             for _ in range(CAP_TRIES):
-                found = await self._first(c, q.where(w.c.priority < RUN_PRIORITY), now, full) if batch_first else None
-                if found is None and crowded:
-                    found = await self._first(c, q.where(*[_not_key(w, a, b) for a, b in crowded]), now, full)
-                if found is None:
-                    found = await self._first(c, q, now, full)
+                found = None
+                for turn in _turns(q, crowded, batch_first):
+                    if (found := await self._first(c, turn, now, full)) is not None:
+                        break
                 if found is None:
                     return None
                 if self.team_cap is None:
@@ -174,7 +174,7 @@ class WorkQueue:
 
     async def _shares(self, c: Any, now: Any) -> tuple[list[tuple[str, str]], bool]:
         """How this worker's places are shared now: the keys holding at least half of them, and whether a batch row
-        goes first because none is running."""
+        goes before a run because none is running."""
         if self.slots is None:
             return [], False
         w = engine_work
@@ -371,6 +371,19 @@ class WorkQueue:
                 .one()
             )
         return dict(row), created
+
+
+def _turns(q: sa.Select[Any], crowded: list[tuple[str, str]], batch_first: bool) -> list[sa.Select[Any]]:
+    """The due rows in the order a claim looks through them. Keys holding half the worker come after every other key's
+    rows; within each of the two, a reply goes first, then a batch row when `batch_first`, then the queue's order."""
+    w = engine_work
+    others = [q.where(*[_not_key(w, tenant, key) for tenant, key in crowded])] if crowded else []
+    out: list[sa.Select[Any]] = []
+    for rows in (*others, q):
+        if batch_first:
+            out += [rows.where(w.c.priority > RUN_PRIORITY), rows.where(w.c.priority < RUN_PRIORITY)]
+        out.append(rows)
+    return out
 
 
 _RETURNED = (
