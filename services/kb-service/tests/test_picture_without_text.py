@@ -1,13 +1,16 @@
 """A PDF that is only a drawing, by failure mode: with no words in it and no description of its pictures, the file shows
 as a failed document with a PDF parse error, so a person fixes a file that is not broken. With page pictures off,
-documents-service rewrites each unread page's reason, and the drawing fails as a document with no readable text."""
+documents-service rewrites each unread page's reason, and the drawing fails as a document with no readable text;
+drawings have the same empty text, so all but one in a base are left out of search as copies."""
 
 from __future__ import annotations
 
+import io
 import re
 from pathlib import Path
 from typing import Any, cast
 
+from PIL import Image, ImageDraw
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_documents.picture_reading import PictureReading, wants_picture
@@ -77,3 +80,32 @@ async def test_with_page_pictures_off_a_drawing_is_still_indexed_and_says_no_tex
     shown = (item["status"], item.get("errorClass"), item.get("error"), item.get("warning"))
     assert item["status"] == "indexed" and "errorClass" not in item, f"status, errorClass, error, warning: {shown}"
     assert NO_TEXT_FOUND.search(str(item.get("warning"))), f"the item shows no line saying no text was found: {shown}"
+
+
+def _drawing_of(boxes: int) -> bytes:
+    """A one-page PDF of boxes and no words; a different count is a different file."""
+    page = Image.new("L", (620, 877), 255)
+    for n in range(boxes):
+        ImageDraw.Draw(page).rectangle([60, 80 + 150 * n, 300, 180 + 150 * n], outline=0, width=3)
+    out = io.BytesIO()
+    page.save(out, "PDF", resolution=75.0)
+    return out.getvalue()
+
+
+async def test_two_different_drawings_in_one_base_are_not_taken_for_copies_of_each_other(
+    engine: AsyncEngine, tenant: str, tmp_path: Path
+) -> None:
+    intake = KnowledgeFiles(tmp_path)
+    readings = LocalReadings(intake, engine=_NoWords())
+    async with kb_client(engine, tenant, files=intake, readings=readings) as client:
+        owner = "james@harborpine.example"
+        base = data(await client.post("/v1/knowledge-bases", json={"name": "Site plans", "owner": owner}), 201)
+        body = {"type": "file", "name": "Plans", "owner": owner, "kbIds": [base["id"]]}
+        src = data(await client.post("/v1/sources", json=body), 201)
+        await upload(client, src["id"], "floor-plan.pdf", _drawing_of(1))
+        await upload(client, src["id"], "roof-plan.pdf", _drawing_of(3))
+        await client.post(f"/v1/sources/{src['id']}/sync")
+        items = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"]
+    shown = [(i["title"], i["status"], i.get("duplicateOf"), i.get("warning")) for i in items]
+    assert len(items) == 2 and all(i["status"] == "indexed" and "duplicateOf" not in i for i in items), shown
+    assert all(NO_TEXT_FOUND.search(str(i.get("warning"))) for i in items), shown

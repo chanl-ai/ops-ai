@@ -202,6 +202,25 @@ def main() -> None:
             {key: got.get(key) for key in ("status", "errorClass", "error", "warning")},
         )
 
+        sketch = push(k, src["id"], "site-sketch.pdf", pdf([None]), "application/pdf")
+        deadline = time.monotonic() + 180
+        while data(k.get(f"/v1/items/{sketch}"))["status"] not in ("indexed", "failed") and time.monotonic() < deadline:
+            time.sleep(1)
+        both = [data(k.get(f"/v1/items/{i}")) for i in (plan, sketch)]
+        check(
+            "14 two different drawing-only PDFs in one base each stay their own document",
+            all(
+                "duplicateOf" not in d
+                and (
+                    d["status"] == "indexed" and str(d.get("warning", "")).startswith("No text was found")
+                    if OCR
+                    else d["status"] == "failed"
+                )
+                for d in both
+            ),
+            [{key: d.get(key) for key in ("title", "status", "duplicateOf", "warning")} for d in both],
+        )
+
         other = k.get("/v1/items/itm_missing/text")
         check("5 a document the team does not have has no text to show", other.status_code == 404, other.text[:300])
     finish()

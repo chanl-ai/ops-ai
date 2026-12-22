@@ -35,6 +35,8 @@ the fake model describes each picture the same way.
 | S6 | Maya opens the review in the console, chooses a paragraph and sees its lines lit on the page, then chooses a line and sees its paragraph selected | ui | 7-8 | 8 |
 | S8 | With page pictures off, a drawing-only PDF is indexed with a note that no text was found | api | 12 | 12 |
 | S9 | Maya opens a drawing-only PDF, a picture too large to read and a damaged file, and each says what happened | ui | 13 | 13 |
+| S10 | Two different drawing-only PDFs in one base each stay their own document | api | 14 | 14 |
+| S11 | Maya presses Retry on a failed document and it is read again | ui | 15 | 15 |
 | S7 | On a phone a PDF, a markdown file, a CSV and a picture open with their viewer on screen and no tab tapped | ui | 11 | 11 |
 
 ## Preconditions
@@ -57,12 +59,14 @@ Run: `make usecase-test UC=uc-956 LAYER=api`.
 | 5 | Ask for an item the team does not have | 404 |
 | 9 | Push the same review into a restricted source; the alias is cleared only to confidential | Page 2 is not read, and its note says the model is not cleared for this file's sensitivity; no picture is sent |
 | 12 | William turns page pictures off; push a PDF whose one page holds no words | It is indexed with no error class, and its warning starts "No text was found" |
+| 14 | With pictures still off, push a second, different drawing-only PDF into the same base | Both drawings are indexed with their own "No text was found" warning, and neither is marked a duplicate |
 | 6 | `opsai kb text <item>` on a two-page PDF | The heading as `# Claims intake review`, then `[p1 text] The event queue went live…` and `[p2 text] Replay after an outage…`: every page, though the service answers one at a time |
 | 7 | Open `/data/knowledge/documents/{id}` and choose the first paragraph | The paragraph is pressed and its lines are highlighted on page 1 |
 | 8 | Choose a highlighted line on the page | Its paragraph is the one pressed |
 | 10 | Turn to page 2 | `Page 2 of 2`, and the text shows page 2's paragraph only |
 | 11 | At 390 wide open the review, a markdown file, a CSV and a picture | Each one's viewer is on screen, inside the screen's width, with no tab tapped; the text is behind the Text tab |
 | 13 | Open a drawing-only PDF, a picture over 50 million pixels and a damaged PDF in the console | The drawing shows its page and says no text was found, with no failure; the large picture says `No readable text.`; the damaged file says `Parse error.` |
+| 15 | At 390 wide, press Retry on the damaged file | The file is read again (its `processedAt` moves) |
 
 ## Acceptance layers
 

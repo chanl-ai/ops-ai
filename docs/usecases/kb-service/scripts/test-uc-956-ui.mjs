@@ -187,6 +187,8 @@ await withUiStack(
         ['oversize', 'oversize-plan.png', 'image/png', oversize(), '13 a picture too large to read says No readable text, not Parse error', (said) => /No readable text\./.test(said) && !/Parse error/.test(said)],
         ['damaged', 'damaged.pdf', 'application/pdf', Buffer.from('%PDF-1.4\nnot really a pdf'), '13 a damaged file says Parse error', (said) => /Parse error\./.test(said)],
       ];
+      // Step 13 is read at phone width, where the text is behind the Text tab.
+      await page.setViewportSize({ width: 390, height: 844 });
       for (const [key, name, mime, bytes, label, holds] of views) {
         const { item: made } = await post(`/v1/sources/${src.id}/items`, { name, content: bytes.toString('base64'), mime });
         let got;
@@ -198,9 +200,23 @@ await withUiStack(
         await page.goto(`${consoleUrl}/data/knowledge/documents/${made.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
         await page.getByText('Download original').first().waitFor({ timeout: 120_000 }).catch(() => undefined);
         if (key === 'drawing') await page.getByTestId('viewer-page-1').waitFor({ timeout: 30_000 }).catch(() => undefined);
-        const said = (await page.locator('body').innerText()).replace(/\s+/g, ' ');
         const drawn = await page.getByTestId('viewer-page-1').count();
-        check(label, holds(said, drawn), { key, status: got.status, errorClass: got.errorClass, drawn, said: said.slice(0, 600) });
+        if (key === 'drawing') {
+          await page.getByTestId('document-switch').getByRole('tab', { name: 'Text' }).click();
+          await page.getByTestId('document-text').waitFor({ timeout: 60_000 }).catch(() => undefined);
+        }
+        const said = (await page.locator('body').innerText()).replace(/\s+/g, ' ');
+        check(label, holds(said, drawn), { key, status: got.status, errorClass: got.errorClass, warning: got.warning, drawn, said: said.slice(0, 900) });
+        if (key === 'damaged') {
+          // 15 a new try moves the document's processedAt; a sync that passes the failed file by leaves it
+          await page.getByTestId('document-retry').click();
+          let after = got;
+          for (let i = 0; i < 30 && after.processedAt === got.processedAt; i += 1) {
+            await page.waitForTimeout(2000);
+            after = (await (await fetch(`${kb}/v1/items/${made.id}`, { headers: H })).json()).data;
+          }
+          check('15 Retry on a failed document reads that document again', !!got.processedAt && after.processedAt !== got.processedAt, { before: got.processedAt, after: after.processedAt, status: after.status });
+        }
       }
       check('no page errors', errors.length === 0, errors);
       await context.close();
