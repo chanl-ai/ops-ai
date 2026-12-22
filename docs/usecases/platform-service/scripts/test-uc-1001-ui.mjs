@@ -81,8 +81,14 @@ await run(
         await page.getByTestId('risk-projects').locator('[data-slot="popover-trigger"]', { hasText: 'Risk level' }).click();
         const option = page.getByRole('option', { name: 'Critical' });
         const offered = await option.waitFor({ timeout: 10_000 }).then(() => true, () => false);
-        if (offered) await option.click();
-        await page.keyboard.press('Escape');
+        if (offered) {
+          await option.click();
+          // The filter popover applies its draft only on Apply; the table settles on the filtered request.
+          const filtered = page.waitForResponse((r) => /\/v1\/risk\/inventory\?/.test(r.url()) && r.url().includes('riskLevel=critical'), { timeout: 30_000 }).catch(() => null);
+          await page.getByTestId('facet-apply').click();
+          await filtered;
+          await page.waitForLoadState('networkidle').catch(() => {});
+        }
         const kept = offered && (await page.getByTestId('risk-projects').getByText(named).isVisible());
         check('2c the Risk level filter offers Critical and keeps the critical project', kept, { offered, kept });
       }, page);

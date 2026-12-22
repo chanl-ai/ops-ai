@@ -827,6 +827,8 @@ await run(
           .waitForRequest((r) => /\/v1\/risk\/inventory\?/.test(r.url()) && new URL(r.url()).searchParams.getAll('riskLevel').includes(form.unrated.value), { timeout: 30_000 })
           .then(() => true, () => false);
         await page.getByRole('option', { name: new RegExp(form.unrated.label) }).click();
+        // The filter popover applies its draft only on Apply.
+        await page.getByTestId('facet-apply').click();
         seen.asked = await asked;
         await page.waitForLoadState('networkidle').catch(() => {});
         const rows = await page.locator('[data-testid="risk-projects"] tbody tr').allInnerTexts();
