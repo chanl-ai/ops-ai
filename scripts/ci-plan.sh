@@ -11,7 +11,7 @@
 # change that breaks a script test) is first checked here, before staging deploys it. Only a pull request or queue group
 # that changes nothing against its base (CI_TRIVIAL) plans nothing.
 # heavy=false on a pull request (unless CI_FULL=true): the slow jobs (repo, release-proof) then wait for the merge queue and develop pushes, which run them before anything reaches develop.
-# usecases=false and mssql=false on a pull request and a queue group (unless CI_FULL=true): the use-case shards and the SQL Server copies (store-mssql) run on a push to develop, in the nightly (use cases) and by hand.
+# usecases=false and mssql=false on a pull request (unless CI_FULL=true): the use-case shards and the SQL Server copies (store-mssql) run in the merge queue for what the group changed, on a push to develop, in the nightly (use cases) and by hand.
 # The repo job's checks part is `make checks`, so a full plan with heavy=false runs it as ci.yml's `checks` job instead: that job's `if` reads full and heavy, and exactly one of the two runs the list on any plan, except a push to rc/* or hotfix/* (release=true), where the `checks` job's release term and the repo job's checks part both run it.
 # repo_jobs is the repo job's matrix: one entry per suite of the full plan outside the services, plus the check list,
 # the script tests and the SDK/changelog checks, so they run side by side.
@@ -129,21 +129,30 @@ if [ "$full" = true ] || grep -vqE '(\.md$|^docs/)' <<<"$changed" \
 # entries read Markdown and docs/ (known-traps reads CLAUDE.md, md-images reads every page), so a documents-only pull
 # request that skipped them met their first failure in the merge queue.
 if grep -qE '.' <<<"$changed" || [ "$full" = true ]; then echo "checklist=true"; else echo "checklist=false"; fi
-# The four use-case shards and the SQL Server copies are the heaviest jobs, so a pull request and a queue group plan
-# neither, whatever changed (CI_FULL=true, a pull request titled [ci full] or labelled ci:full, asks for both by hand).
-# A push to develop (a full plan) and the nightly's own use-case run still run them, so a red there first shows on the
-# develop push, which holds the staging deploy. golden-ddl (the store key below) and the service tests stay on the queue.
+# The four use-case shards and the SQL Server copies are the heaviest jobs, so a pull request plans neither, whatever
+# changed (CI_FULL=true, a pull request titled [ci full] or labelled ci:full, asks for both by hand). The merge queue plans
+# both for what the group changed: each shard runs only the use cases the diff affects (ci_usecases.py pick), and
+# SQL Server runs one unit per changed service (below), so a store failure shows before a merge, not on the develop push.
+# A push to develop (a full plan) still runs every use case the diff picks and every SQL Server unit; golden-ddl (the store
+# key below) and the service tests stay on the queue.
 light=false
-case "${GITHUB_EVENT_NAME:-}" in pull_request | merge_group) [ "${CI_FULL:-}" = true ] || light=true ;; esac
+if [ "${GITHUB_EVENT_NAME:-}" = pull_request ] && [ "${CI_FULL:-}" != true ]; then light=true; fi
 if [ "$light" = true ]; then echo "usecases=false"; else echo "usecases=true"; fi
 # The SQL Server job runs the store, kit and identity suites and, per service, route tests that reach the database too
-# (platform-service's policies and reply pins among them), so where it runs, any service, package or database script
-# change runs it; documents, the console, the SDK and scripts alone do not.
-if [ "$light" = true ]; then mssql=false; elif [ "$full" = true ]; then mssql=true; else mssql=$(flag '^(services/|packages/|deploy/database/)'); fi
-echo "mssql=$mssql"
-# Its matrix: one entry per unit of scripts/mssql-store-tests.json (the shared packages, each service), all of them
-# whenever the job runs; they run side by side, each with its own SQL Server.
-if [ "$mssql" = true ]; then echo "mssql_jobs=$(python3 scripts/mssql_store_tests.py units)"; else echo "mssql_jobs=[]"; fi
+# (platform-service's policies and reply pins among them). Its matrix is one entry per unit of
+# scripts/mssql-store-tests.json (the shared packages, each service), side by side, each with its own SQL Server: every
+# unit on a full plan that is not a queue group (develop, rc and hotfix pushes, ci:full), and in the queue only the units
+# a change picks (mssql_store_tests.py pick: the changed services, the services the plan reaches through a changed package,
+# the shared packages; every unit for the shared store, the database scripts and the lock file). A queue group that
+# changes a make file picks none, since the develop push runs every unit before staging deploys.
+if [ "$light" = true ]; then mssql_jobs='[]'
+elif [ "$full" = true ] && [ "${GITHUB_EVENT_NAME:-}" != merge_group ]; then mssql_jobs=$(python3 scripts/mssql_store_tests.py units)
+else
+  reached=""; [ "$full" = true ] || reached=$(IFS=,; echo "${services[*]+${services[*]}}")
+  mssql_jobs=$(python3 scripts/mssql_store_tests.py units --for --also "$reached" <<<"$changed")
+fi
+if [ "$mssql_jobs" = '[]' ]; then echo "mssql=false"; else echo "mssql=true"; fi
+echo "mssql_jobs=$mssql_jobs"
 # store: what compiles into a golden SQL Server file under deploy/database/golden/mssql, which ci.yml's golden-ddl job
 # checks. A service's store/ and migrations/, packages/ops_store and deploy/database, plus the chain list and the packages
 # a chain hosts besides its own service (HOSTED in deploy/database/models.py: the engine's store tables and the

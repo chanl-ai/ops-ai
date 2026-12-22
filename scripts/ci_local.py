@@ -42,6 +42,7 @@ from typing import Any
 import atomic_json
 import ci_steps
 import impacted_tests
+import mssql_store_tests
 
 ROOT = Path(__file__).resolve().parents[1]
 # Jobs that are not checks of the change: the plan itself, the joins (ready reads GitHub), the bot's commit of the
@@ -202,11 +203,6 @@ def apply_impacted(jobs: list[Job], changed: list[str], base: str) -> tuple[list
     return kept, f"ci-local: impacted tests only, in {', '.join(members)}" + tail
 
 
-def mssql_files() -> dict[str, list[str]]:
-    """Per service, the store test files ci.yml's store-mssql job runs (scripts/mssql-store-tests.json)."""
-    return json.loads((ROOT / "scripts/mssql-store-tests.json").read_text(encoding="utf-8"))["services"]
-
-
 def mssql_job(changed: list[str]) -> Job | None:
     """The store-mssql job against the shared Fly SQL Server, or None when no changed path is a store or a migration.
 
@@ -216,10 +212,8 @@ def mssql_job(changed: list[str]) -> Job | None:
     hits = [p for p in changed if MSSQL_PATHS.search(p)]
     if not hits:
         return None
-    files = mssql_files()
-    everything = any(p.startswith(("packages/ops_store/", "deploy/database/")) for p in hits)
-    touched = {p.split("/")[1] for p in hits if p.startswith("services/")}
-    services = sorted(files) if everything else sorted(s for s in files if s in touched)
+    files = mssql_store_tests.services()
+    services = [u for u in mssql_store_tests.pick(hits) if u in files]
     job = Job("store-mssql", "store-mssql", commands=[f"{MSSQL_REMOTE} up"])
     job.commands += [f"{MSSQL_REMOTE} test {pkg} -q -rs -p no:cacheprovider" for pkg in MSSQL_PACKAGES]
     job.commands += [f"{MSSQL_REMOTE} test services/{s} -q -p no:cacheprovider {' '.join(files[s])}" for s in services]
