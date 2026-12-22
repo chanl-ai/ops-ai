@@ -130,7 +130,9 @@ export function RiskProjectHubPage({ projectId }: { projectId: string }) {
         icon={FolderKanban}
         title={h.project.name}
         actions={
-          <div className="flex items-center gap-2">
+          // The buttons go straight into the layout's actions row, which wraps them on a phone; a wrapper of our own would
+          // hold them on one line and push the last ones off the screen at 390.
+          <>
             {canEdit && (
               <Button variant="outline" onClick={() => setEditing(true)} data-testid="risk-edit-project-open">
                 <Pencil className="size-4" aria-hidden /> Edit project
@@ -142,7 +144,7 @@ export function RiskProjectHubPage({ projectId }: { projectId: string }) {
             <Button onClick={() => setAsking(true)} title="Ask about this project" data-testid="risk-ask-project">
               <MessageCircleQuestion className="size-4" aria-hidden /> Ask project
             </Button>
-          </div>
+          </>
         }
         description={
           <span data-testid="risk-hub-line">
