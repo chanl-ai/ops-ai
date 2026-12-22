@@ -57,8 +57,9 @@ def _system_line(e: dict[str, Any], unrated: str) -> str:
 
 def _inventory(ns: argparse.Namespace, platform: Any) -> int:
     if ns.verb == "show":
+        unrated = _unrated(platform)
         entry = platform.risk_inventory_entry(ns.project_id)
-        return emit(ns, entry, text=_system_line(entry, _unrated(platform)))
+        return emit(ns, entry, text=_system_line(entry, unrated))
     if ns.verb == "add":
         asked = {"name": ns.name, "kind": ns.kind, "provider": ns.provider, "model": ns.model, "version": ns.version}
         asked |= {"ownerUserId": ns.owner, "residual": ns.risk_level}
@@ -67,8 +68,8 @@ def _inventory(ns: argparse.Namespace, platform: Any) -> int:
     level = ["not_rated"] if ns.not_assessed else None
     kind = [ns.kind] if ns.kind else None
     provider = [ns.provider] if ns.provider else None
+    unrated = _unrated(platform)
     found = every_page(platform.risk_inventory, search=ns.search, kind=kind, provider=provider, risk_level=level)
-    unrated = _unrated(platform) if found else ""
     return emit(ns, found, text="\n".join(_system_line(e, unrated) for e in found) or "No AI systems match.")
 
 
@@ -238,8 +239,9 @@ def _dispatch(ns: argparse.Namespace, ops: OpsAI) -> int:
     if ns.area == "assess":
         return _assess(ns, platform)
     if ns.area == "level":
+        unrated = _unrated(platform)
         done = platform.risk_set_level(ns.project_id, {"riskLevel": ns.risk_level, "reason": ns.reason})
-        before = done["previousLevel"] or _unrated(platform)
+        before = done["previousLevel"] or unrated
         return emit(ns, done, text=f"{ns.project_id}: {before} -> {done['riskLevel']}")
     if ns.area == "evidence":
         made = platform.risk_project_evidence(ns.project_id)
