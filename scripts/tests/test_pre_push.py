@@ -442,7 +442,7 @@ def test_make_flags_handed_down_by_make_push_do_not_turn_a_red_check_green(tmp_p
 
 
 def test_a_push_of_documents_only_from_a_tree_with_no_venv_names_the_missing_install(tmp_path: Path) -> None:
-    """The checks run on the tree's .venv, so a documents-only push needs it too, and says so instead of failing in make."""
+    """The checks run on the tree's .venv, so a documents-only push needs it too, and names it."""
     repo, base = checks_repo(tmp_path, "known-traps")
     done = push_note(repo, base, "fine\n", "a note", extra={"OPS_RUFF": ""})
     assert done.returncode != 0 and ".venv" in done.stdout, done.stdout + done.stderr

@@ -320,7 +320,7 @@ def test_the_queue_runs_sql_server_for_the_changed_services_and_a_pull_request_r
     # A make file in the group plans the full suite; a package in the same group still takes every dependant's unit.
     both = plan(tmp_path, "packages/ops_identity/src/ops_identity/x.py", "make/env.mk", event="merge_group")
     assert json.loads(both["mssql_jobs"]) == json.loads(develop["mssql_jobs"]), both["mssql_jobs"]
-    labelled =plan(tmp_path, *changed, event="pull_request", full="true")
+    labelled = plan(tmp_path, *changed, event="pull_request", full="true")
     assert (_runs("usecases", labelled), _runs("store-mssql", labelled)) == (True, True), labelled
     assert _gate({"plan": "success", "service": "success", "usecases": "skipped", "store-mssql": "skipped"}) == 0
 
