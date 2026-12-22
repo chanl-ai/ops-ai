@@ -115,7 +115,7 @@ DOCS_VERDICT = re.compile(r"Docs review at ([0-9a-f]{9}): (pass|changes)\s*")
 READER_LINE = "`Reader check: <what a reader can now do, or what was removed>`"
 DOCS_SHAPE = f"`Docs review at <first 9 of the head>: pass`, then a line {READER_LINE}"
 READER_CHECK = re.compile(r"Reader check: (\S.*)")
-NEW_PAGE = re.compile(r"docs/guide/.+\.md")
+NEW_PAGE = re.compile(r"^docs/guide/.+\.md$")
 NEW_PAGE_REASON = re.compile(r"^New page reason:[ \t]*(.*)$", re.MULTILINE)
 MIN_WORDS = {"reader check": 3, "new page reason": 5}  # fewer words cannot say what changed, or what was checked
 # The timeline events the gate reads, as gh prints them (one array per page): label changes, comments and formal
@@ -860,33 +860,41 @@ def verdict_reasons(
     covering = covers or verdict_covers(pr, develop, cwd, strong)
     delta = verdict_delta(pr, develop, cwd, strong)
     reasons = verdict_problems(pr, events, permission_of, strong, covering, delta=delta)
-    return reasons + docs_review_problems(pr, events, permission_of, page_paths(develop, cwd), covering)
+    pages, new_pages = page_lists(develop, cwd)
+    return reasons + docs_review_problems(pr, events, permission_of, pages, covering, new_pages=new_pages)
 
 
-def read_page_paths(text: str) -> list[re.Pattern[str]]:
-    """The public-page patterns of config/docs-public-paths.txt: lines `page <regex>`, blank lines and `#` comments
-    skipped. A damaged line, a regex that does not compile or a file with no pattern raises, so a damaged list refuses
-    the queue; an empty one would exempt every pull request from the docs review."""
-    found = []
+def read_page_lists(text: str) -> tuple[list[re.Pattern[str]], list[re.Pattern[str]]]:
+    """The patterns of config/docs-public-paths.txt: `page <regex>` lines (a change to a matching path needs a docs
+    review) and `newpage <regex>` lines (a matching path that is added is a new reader page: it needs the review and a
+    `New page reason:` too; a list with none keeps NEW_PAGE, the guide). Blank lines and `#` comments are skipped. A
+    damaged line, a regex that does not compile or a file with no `page` pattern raises, so a damaged list refuses the
+    queue; an empty one would exempt every pull request from the docs review."""
+    found: dict[str, list[re.Pattern[str]]] = {"page": [], "newpage": []}
     for number, raw in enumerate(text.splitlines(), 1):
         line = raw.strip()
         if not line or line.startswith("#"):
             continue
         kind, _, pattern = line.partition(" ")
-        if kind != "page" or not pattern.strip():
-            raise ValueError(f"{PAGES_FILE} line {number} is not `page <regex>`")
+        if kind not in found or not pattern.strip():
+            raise ValueError(f"{PAGES_FILE} line {number} is not `page <regex>` or `newpage <regex>`")
         try:
-            found.append(re.compile(pattern.strip()))
+            found[kind].append(re.compile(pattern.strip()))
         except re.error as err:
             raise ValueError(f"{PAGES_FILE} line {number}: {err}") from err
-    if not found:
+    if not found["page"]:
         raise ValueError(f"{PAGES_FILE} lists no path")
-    return found
+    return found["page"], found["newpage"] or [NEW_PAGE]
 
 
-def page_paths(develop: str, cwd: str | None = None) -> list[re.Pattern[str]]:
-    """The public-page patterns from `develop`'s copy of the list, so a pull request cannot loosen the list it is judged
-    by. The tree's own copy is read only while develop has none (the pull request that adds the list). Raises
+def read_page_paths(text: str) -> list[re.Pattern[str]]:
+    """The `page` patterns of the list (see read_page_lists)."""
+    return read_page_lists(text)[0]
+
+
+def page_lists(develop: str, cwd: str | None = None) -> tuple[list[re.Pattern[str]], list[re.Pattern[str]]]:
+    """The page and newpage patterns from `develop`'s copy of the list, so a pull request cannot loosen the list it is
+    judged by. The tree's own copy is read only while develop has none (the pull request that adds the list). Raises
     ValueError when no copy can be read or one is damaged, so every caller fails closed."""
     try:
         text = git("show", f"{develop}:{PAGES_FILE}", cwd=cwd)
@@ -895,7 +903,7 @@ def page_paths(develop: str, cwd: str | None = None) -> list[re.Pattern[str]]:
             text = (Path(cwd) if cwd else Path.cwd()).joinpath(PAGES_FILE).read_text()
         except OSError as err:
             raise ValueError(f"{PAGES_FILE} could not be read from {develop} or the checkout") from err
-    return read_page_paths(text)
+    return read_page_lists(text)
 
 
 def docs_review_problems(
@@ -904,21 +912,24 @@ def docs_review_problems(
     permission: Callable[[str], str],
     pages: list[re.Pattern[str]],
     covers: Callable[[str], tuple[bool, str]],
+    *,
+    new_pages: list[re.Pattern[str]] | None = None,
 ) -> list[str]:
     """Why a pull request that changes a public page may not enter the queue; empty when it changes none or holds a
     docs review. The review is the first line of a comment from someone with write access, exactly `Docs review at
     <sha9>: pass` (or `: changes`), and its second line `Reader check:` with at least MIN_WORDS words. The newest such
     comment that speaks for the head (`covers`, the code verdict's rule: only develop merged in, or the same diff)
-    decides: `changes` refuses and a malformed newest line refuses. A page added under docs/guide also needs a
-    `New page reason:` line in the body. GitHub lists at most FILE_LIST_CAP files, so a pull request with that many may
-    hide a page."""
-    page = next((f for f in pr["files"] if any(p.search(f) for p in pages)), None)
+    decides: `changes` refuses and a malformed newest line refuses. A file added where `new_pages` match (the folders of
+    the reader tabs; docs/guide when none are given) is a new page: it needs the review and a `New page reason:` line in
+    the body. GitHub lists at most FILE_LIST_CAP files, so a pull request with that many may hide a page."""
+    new_pages = [NEW_PAGE] if new_pages is None else new_pages
+    added = [f for f in pr.get("added", []) if any(p.search(f) for p in new_pages)]
+    page = next((f for f in pr["files"] if any(p.search(f) for p in pages)), None) or (added[0] if added else None)
     capped = pr["changed_files"] >= FILE_LIST_CAP
     if page is None and not capped:
         return []
     because = page or f"it changes {pr['changed_files']} files and GitHub lists at most {FILE_LIST_CAP}"
     out = []
-    added = [f for f in pr.get("added", []) if NEW_PAGE.fullmatch(f)]
     if added:
         said = [m.group(1).strip() for m in NEW_PAGE_REASON.finditer(pr.get("body") or "")]
         if not any(len(s.split()) >= MIN_WORDS["new page reason"] for s in said):

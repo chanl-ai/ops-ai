@@ -402,12 +402,23 @@ export function docsTabPages() {
  * `pagePaths`. A page another tab places by name stays with that tab.
  */
 export function publicPages(pagePaths) {
+  const named = namedPages();
+  return pagePaths.filter((p) => Boolean(ownerOf(p, named)?.public));
+}
+
+/** The tab that shows a page (relative to docs/), by the rule publicPages uses; undefined when no tab places it. */
+export function tabOfPage(pagePath) {
+  return ownerOf(pagePath, namedPages())?.tab;
+}
+
+function namedPages() {
   const named = new Map();
   for (const t of SITE) for (const g of t.groups) for (const e of walkEntries(g.entries)) if (e.page) named.set(e.page, t);
-  return pagePaths.filter((p) => {
-    const owner = named.get(p) ?? SITE.find((t) => t.groups.some((g) => [...walkEntries(g.entries)].some((e) => (e.folder && under(p, e.folder)) || (e.rest && under(p, e.rest)))));
-    return Boolean(owner?.public);
-  });
+  return named;
+}
+
+function ownerOf(p, named) {
+  return named.get(p) ?? SITE.find((t) => t.groups.some((g) => [...walkEntries(g.entries)].some((e) => (e.folder && under(p, e.folder)) || (e.rest && under(p, e.rest)))));
 }
 
 const allEntries = () => SITE.flatMap((t) => t.groups.flatMap((g) => [...walkEntries(g.entries)]));
