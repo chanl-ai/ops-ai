@@ -28,8 +28,11 @@ PULL_REQUEST = {"GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "pull_request"}
 UNREAD = ("docs/guide/plugins.md", "apps/docs/src/content/a.mdx", "changelog/x.json")
 
 
-def workspace(root: Path) -> Path:
-    """Three members: b depends on a, c depends on nothing."""
+def workspace(base: Path) -> Path:
+    """Three members: b depends on a, c depends on nothing. The tree is a folder of `base`, so a result store kept
+    in `base` is outside it, as the runner's temp folder is outside the checkout."""
+    root = base / "tree"
+    root.mkdir()
     deps = {"a": [], "b": ["pkg-a"], "c": []}
     members = ", ".join(f'"packages/{n}"' for n in deps)
     (root / "pyproject.toml").write_text(f"[tool.uv.workspace]\nmembers = [{members}]\n", encoding="utf-8")
@@ -126,8 +129,11 @@ def test_the_input_set_of_a_member_is_itself_its_dependencies_and_the_root_files
     assert {"services/agents-service", "packages/ops_engine", "uv.lock"} <= set(out)
 
 
-def service_workspace(root: Path) -> Path:
-    """packages/lib, one-service (needs it), two-service (needs nothing) and the files a job's recipe reads."""
+def service_workspace(base: Path) -> Path:
+    """packages/lib, one-service (needs it), two-service (needs nothing) and the files a job's recipe reads, in a
+    folder of `base` so that a result store kept in `base` is outside the tree."""
+    root = base / "tree"
+    root.mkdir()
     deps = {"packages/lib": [], "services/one-service": ["pkg-lib"], "services/two-service": []}
     members = ", ".join(f'"{d}"' for d in deps)
     (root / "pyproject.toml").write_text(f"[tool.uv.workspace]\nmembers = [{members}]\n", encoding="utf-8")
