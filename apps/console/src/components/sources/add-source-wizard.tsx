@@ -329,7 +329,14 @@ export function AddSourceWizard({
         {step === 3 && kind && (
           <div className="flex flex-col gap-4">
             <Section title="Source" actions={<EditLink onClick={() => setStep(1)} />}>
-              <KeyValues rows={[['Kind', kind.title], ['Name', name.trim()], ['Feeds', kb.name]]} />
+              <KeyValues
+                rows={[
+                  ['Kind', kind.title],
+                  ['Name', name.trim()],
+                  ['Feeds', kb.name],
+                  ['Who can read its documents', <span key="access" data-testid="add-source-access">Everyone on the team that uses this base</span>],
+                ]}
+              />
             </Section>
             <Section title="What to include" actions={<EditLink onClick={() => setStep(2)} />}>
               <KeyValues

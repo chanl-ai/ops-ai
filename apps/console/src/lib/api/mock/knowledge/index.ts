@@ -629,6 +629,7 @@ export function createKnowledgeMock(deps: { agentNames: (kbName: string) => stri
             scopeSummary: input.type === 'file' ? plural(fileIds?.length ?? 0, 'uploaded file') : input.name,
             titleFrom: 'source',
             permissions: { mode: 'workspace' },
+            access: 'team',
             deletedAtSource: 'remove',
             staleAfterDays: 365,
             notifyOnFailure: false,

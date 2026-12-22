@@ -255,6 +255,29 @@ def test_kb_add_file_uploads_for_knowledge_and_adds_it_to_the_base(
     assert json.loads(seen[-1].content) == {"fileIds": ["fil_1"]}
 
 
+def test_kb_add_source_sends_the_access_asked_for_and_prints_the_refusal(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    message = "Only team access is available: everyone on the team that uses the base reads its documents."
+
+    def answer(r: httpx.Request) -> httpx.Response:
+        if json.loads(r.content).get("access", "team") != "team":
+            return httpx.Response(
+                400, json={"success": False, "error": {"code": "access_unavailable", "message": message}}
+            )
+        return _ok({"id": "src_1", "access": "team"}, 201)
+
+    seen: list[httpx.Request] = []
+    _use(monkeypatch, "kb", _client(seen, answer))
+    add = ["kb", "add-source", "Fee feed", "--kb", "kb_1", "--json"]
+
+    assert main([*add, "--access", "workspace"]) != 0, "another access made a source"
+    assert f"access_unavailable: {message}" in capsys.readouterr().err
+    assert main([*add, "--access", "team"]) == 0
+    assert main(add) == 0
+    assert [json.loads(r.content).get("access") for r in seen] == ["workspace", "team", None]
+
+
 def test_kb_search_plain_view_prints_each_passages_piece_number_and_place(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

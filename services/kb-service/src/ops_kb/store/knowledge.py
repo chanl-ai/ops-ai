@@ -113,6 +113,9 @@ kb_sources = sa.Table(
     sa.Column("collection", sa.String(120), nullable=False),
     sa.Column("owner", sa.String(200), nullable=False),
     sa.Column("sensitivity", sa.String(16), nullable=False),
+    # Who reads the source's documents. `team` is the only value: everyone on the team that uses a base reads all of it.
+    # Search and the item routes do not read this column; the team boundary is the row security on the team column.
+    sa.Column("access", sa.String(16), nullable=False, server_default="team"),
     sa.Column("status", sa.String(16), nullable=False),
     sa.Column("tags", sa.JSON, nullable=False),
     # File ids in files-service; the source never holds bytes.
@@ -747,6 +750,7 @@ class SourceRow(Out):
     collection: str
     owner: str
     sensitivity: str
+    access: str
     status: str
     tags: list[str]
     file_ids: list[str]
@@ -1012,6 +1016,8 @@ class NewSource(TypedDict):
     collection: str
     owner: str
     sensitivity: str
+    # Left out, the column's default (`team`) applies.
+    access: NotRequired[str]
     status: str
     tags: list[str]
     file_ids: list[str]

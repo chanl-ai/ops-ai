@@ -1,6 +1,7 @@
 """A knowledge base is its team's: a person outside the owning team does not see it in the list, and reading it
 or its documents by id answers 404. By failure mode, with tokens minted as platform-service mints them: the list
-shows another team's base; a read by id answers 200; a sub-route or a document's card answers 200."""
+shows another team's base; a read by id answers 200; a sub-route, a document's card, detail, text or pieces
+answers 200."""
 
 from __future__ import annotations
 
@@ -60,15 +61,34 @@ async def test_another_teams_base_documents_answer_404(kb: httpx.AsyncClient, te
     assert r.status_code == 404, r.text
 
 
-async def test_another_teams_document_card_answers_404(kb: httpx.AsyncClient, tenant: str) -> None:  # noqa: F811
-    base = await _base(kb)
+async def _page(kb: httpx.AsyncClient, base: dict[str, Any]) -> str:  # noqa: F811
+    """The id of one indexed page in `base`."""
     body = {"type": "text", "name": "Card pages", "owner": "james@harborpine.example", "kbIds": [base["id"]]}
     src = (await kb.post("/v1/sources", json=body)).json()["data"]
     page = {"name": "fees.md", "title": "Fees", "text": "# Fees\n\nA wire costs 30 dollars."}
-    item = (await kb.post(f"/v1/sources/{src['id']}/items", json=page)).json()["data"]["item"]["id"]
+    return (await kb.post(f"/v1/sources/{src['id']}/items", json=page)).json()["data"]["item"]["id"]
+
+
+async def test_another_teams_document_card_answers_404(kb: httpx.AsyncClient, tenant: str) -> None:  # noqa: F811
+    base = await _base(kb)
+    item = await _page(kb, base)
     assert (await kb.get(f"/v1/items/{item}/card")).status_code == 200
     r = await kb.get(f"/v1/items/{item}/card", headers=outsider(tenant))
     assert r.status_code == 404 and "team" not in r.text.lower(), r.text
+
+
+async def test_another_teams_document_detail_text_and_pieces_answer_404(
+    kb: httpx.AsyncClient,  # noqa: F811
+    tenant: str,
+) -> None:
+    """Every source reads for the team that uses its base (access `team`), so a person outside it gets nothing from a
+    document's detail, text or pieces. The owner's team reads each."""
+    item = await _page(kb, await _base(kb))
+    for name, path in {"detail": "", "text": "/text", "pieces": "/chunks"}.items():
+        mine = await kb.get(f"/v1/items/{item}{path}")
+        assert mine.status_code == 200, f"{name}: the owning team reads it: {mine.text}"
+        theirs = await kb.get(f"/v1/items/{item}{path}", headers=outsider(tenant))
+        assert theirs.status_code == 404, f"{name}: a person outside the team gets {theirs.status_code}: {theirs.text}"
 
 
 async def test_a_name_is_unique_in_a_team_and_another_teams_id_is_refused_unnamed(
