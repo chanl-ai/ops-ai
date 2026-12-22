@@ -54,6 +54,7 @@ async def _row(signin: SignInRig, project_id: str) -> tuple[str, int]:
     return str(name), int(revision)
 
 
+@pytest.mark.postgresql_only("SQL Server's security policy applies to every login, so row security cannot be left off")
 async def test_an_admin_of_another_team_is_told_not_found_and_the_project_is_unchanged_without_row_security(
     edge: Edge, signin: SignInRig
 ) -> None:
