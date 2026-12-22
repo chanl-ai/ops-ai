@@ -745,6 +745,14 @@ def test_a_flag_value_outside_the_allowed_characters_is_refused_before_any_call_
     assert not failures, failures
 
 
+def test_a_bad_flag_value_in_the_callers_environment_does_not_stop_a_verb_that_sends_no_flags(tmp_path: Path) -> None:
+    """make/env.mk exports the checkout's .env to every box target, and OPS_FLAGS there can be a JSON list. Only the
+    verbs that hand flags to a box refuse such a value; stop and sleep never send them."""
+    for n, verb in enumerate(("stop", "sleep")):
+        got = run(tmp_path / str(n), verb, "ops-ai-box-1", box=("ops-ai-box-1", "cold"), OPS_FLAGS='["a"]')
+        assert got.returncode == 0, (verb, got.stderr)
+
+
 def usecases_on_a_box_whose_stack_is(tmp_path: Path, health: str) -> list[str]:
     """box-usecases against a sprite CLI that runs what the box is sent on stdin, in a fake home with a make that
     records each call. `health` is "up" or "down"; `make up` brings the stack up. Returns the calls in order."""

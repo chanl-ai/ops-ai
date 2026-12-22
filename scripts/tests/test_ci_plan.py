@@ -299,10 +299,9 @@ def test_a_pull_request_skips_the_slow_jobs_that_the_merge_queue_and_develop_run
 def test_the_queue_runs_sql_server_for_the_changed_services_and_a_pull_request_runs_neither_it_nor_use_cases(
     tmp_path: Path,
 ) -> None:
-    """A merge that changed a service's code went red on develop in the SQL Server copy of that service, which only a
-    develop push ran. The queue now plans the use-case shards (each picks only the changed area's use cases) and
-    one SQL Server unit per changed service; a pull request plans neither, a develop push and ci:full plan every unit,
-    and a change that touches no service with a store plans no SQL Server job."""
+    """The queue plans the use-case shards (each picks only the changed area's use cases) and one SQL Server unit per
+    changed service; a pull request plans neither, a develop push and ci:full plan every unit, and a change that
+    touches no service with a store plans no SQL Server job."""
     changed = ("services/kb-service/src/ops_kb/app.py", "services/kb-service/src/ops_kb/store/rows.py")
     pr = plan(tmp_path, *changed, event="pull_request")
     assert (_runs("usecases", pr), _runs("store-mssql", pr), pr["mssql_jobs"]) == (False, False, "[]"), pr
@@ -318,7 +317,10 @@ def test_the_queue_runs_sql_server_for_the_changed_services_and_a_pull_request_r
     develop = plan(tmp_path, *changed, ref="refs/heads/develop", event="push")
     assert (_runs("usecases", develop), _runs("store-mssql", develop)) == (True, True), develop
     assert len(json.loads(develop["mssql_jobs"])) == len(json.loads(plan(tmp_path, "make/env.mk")["mssql_jobs"]))
-    labelled = plan(tmp_path, *changed, event="pull_request", full="true")
+    # A make file in the group plans the full suite; a package in the same group still takes every dependant's unit.
+    both = plan(tmp_path, "packages/ops_identity/src/ops_identity/x.py", "make/env.mk", event="merge_group")
+    assert json.loads(both["mssql_jobs"]) == json.loads(develop["mssql_jobs"]), both["mssql_jobs"]
+    labelled =plan(tmp_path, *changed, event="pull_request", full="true")
     assert (_runs("usecases", labelled), _runs("store-mssql", labelled)) == (True, True), labelled
     assert _gate({"plan": "success", "service": "success", "usecases": "skipped", "store-mssql": "skipped"}) == 0
 
