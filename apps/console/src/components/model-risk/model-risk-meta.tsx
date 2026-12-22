@@ -1,7 +1,7 @@
 'use client';
 
 import { Badge } from '@/components/ui/badge';
-import type { ConditionStatus, FindingSeverity, FindingStatus, ValidationStatus } from '@/lib/types/model-risk';
+import type { ConditionStatus, FindingSeverity, FindingStatus, ValidationStatus } from '@/lib/types/model-validation';
 import { cn } from '@/lib/utils';
 
 export const VALIDATION_STATUS_LABEL: Record<ValidationStatus, string> = {

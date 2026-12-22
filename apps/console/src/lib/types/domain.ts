@@ -577,7 +577,7 @@ export interface Review {
   /** True when the operation being approved needs two approvers; the console asks for a step-up first. Set by the API. */
   stepUp?: boolean;
   /** Present on model validation reviews (second-line approval by Model Risk). */
-  modelValidation?: import('./model-risk').ModelValidationRequest;
+  modelValidation?: import('./model-validation').ModelValidationRequest;
   /** Present on skill publish requests (spec 11). */
   skillPublish?: import('./skills').SkillPublishRequest;
   /** Present on template submissions (spec 12). */
@@ -727,7 +727,7 @@ export interface PublishRequestInfo {
   /** Each pinned agent's eval result for the version being pinned, and the eval gate for the workflow's tier. */
   agentEvals?: import('./evals').AgentEvalPin[];
   evalGate?: import('./evals').EvalGate;
-  modelEntry?: import('./model-risk').PublishModelEntry;
+  modelEntry?: import('./model-validation').PublishModelEntry;
 }
 
 /** Approve, reject or return; or, on a step that offers `options`, one of them. */
@@ -739,7 +739,7 @@ export interface ReviewDecisionInput {
   /** Deciding with an option: the inputs the reviewer set, by the names the option declares; the API validates them. */
   inputs?: Record<string, unknown>;
   /** Model validation only: conditions attached to an approval, and who is deciding (a run-as principal; unset is you). */
-  conditions?: import('./model-risk').ConditionInput[];
+  conditions?: import('./model-validation').ConditionInput[];
   actingAsId?: string;
   /** Reject or return only: propose the reviewed input as a draft case in `testTarget`'s suite. */
   addTestCase?: boolean;
