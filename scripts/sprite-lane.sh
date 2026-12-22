@@ -40,15 +40,19 @@ die() { echo "sprite-lane: $*" >&2; exit 1; }
 sprite_bin() { printf '%s\n' "${SPRITE_BIN:-sprite}"; }
 
 # The install flags become lines of the box's .env, which make reads as assignments: a newline starts another line, `#`
-# cuts the value and `$(` runs a command. Refused here, before any call to the box, whichever verb carries them.
-for flag in OPS_FLAGS OPS_RISK_SOURCE; do
-  case "${!flag:-}" in
-    *[!A-Za-z0-9_,.:-]*)
-      echo "sprite-lane: $flag may hold only letters, digits and _ , . : -" >&2
-      exit 2
-      ;;
-  esac
-done
+# cuts the value and `$(` runs a command. The verbs that send them (up, reset, base, branch, usecases, walk) refuse a bad
+# value before any call to the box; stop, sleep and lock send none, and make/env.mk exports the checkout's .env to them.
+check_flags() {
+  local flag
+  for flag in OPS_FLAGS OPS_RISK_SOURCE; do
+    case "${!flag:-}" in
+      *[!A-Za-z0-9_,.:-]*)
+        echo "sprite-lane: $flag may hold only letters, digits and _ , . : -" >&2
+        exit 2
+        ;;
+    esac
+  done
+}
 
 sprite_name() {
   if [[ "$1" =~ ^ops-ai-[a-z0-9-]{1,40}$ ]]; then printf '%s\n' "$1"; return; fi
@@ -351,6 +355,7 @@ case "${1:-}" in
     ;;
   up | reset)
     verb=$1
+    check_flags
     name=${2:?usage: sprite-lane.sh $verb <name>${verb/reset/}}
     sprite=$(sprite_name "$name")
     branch=${3:-main} gated=${4:-}
@@ -375,6 +380,7 @@ case "${1:-}" in
       < <(cat "$(dirname "$0")/box-stack.sh" "$(dirname "$0")/box-setup.sh")
     ;;
   base)
+    check_flags
     sprite=$(sprite_name "${2:?usage: sprite-lane.sh base <name>}")
     # Before the lock: the nested reset would refuse a stale checkout only after this run took it.
     box_scripts_current
@@ -398,6 +404,7 @@ case "${1:-}" in
     echo "$sprite: base built in $((SECONDS - start))s ($hash)"
     ;;
   branch)
+    check_flags
     sprite=$(sprite_name "${2:?usage: sprite-lane.sh branch <name> <branch>}")
     branch=${3:?usage: sprite-lane.sh branch <name> <branch>}
     box_scripts_current
@@ -425,6 +432,7 @@ case "${1:-}" in
     echo "$sprite: $branch up in $((SECONDS - start))s from the base"
     ;;
   usecases)
+    check_flags
     sprite=$(sprite_name "${2:?usage: sprite-lane.sh usecases <name> [branch] [uc] [layer] | --attach <id>}")
     attach=
     [ "${3:-}" != --attach ] || attach=${4:?usage: sprite-lane.sh usecases <name> --attach <id>}
@@ -556,6 +564,7 @@ case "${1:-}" in
     "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- bash -s -- "$verb" "$@" <"$(dirname "$0")/qa-batch-box.sh"
     ;;
   walk)
+    check_flags
     sprite=$(sprite_name "${2:?usage: sprite-lane.sh walk <name> <routes> [as] [widths]}")
     routes=${3:?usage: sprite-lane.sh walk <name> <routes> [as] [widths]} as=${4:-admin,member} widths=${5:-1440,390}
     exists "$sprite" || die "no box named $sprite"

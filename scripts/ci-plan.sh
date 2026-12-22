@@ -129,26 +129,16 @@ if [ "$full" = true ] || grep -vqE '(\.md$|^docs/)' <<<"$changed" \
 # entries read Markdown and docs/ (known-traps reads CLAUDE.md, md-images reads every page), so a documents-only pull
 # request that skipped them met their first failure in the merge queue.
 if grep -qE '.' <<<"$changed" || [ "$full" = true ]; then echo "checklist=true"; else echo "checklist=false"; fi
-# The four use-case shards and the SQL Server copies are the heaviest jobs, so a pull request plans neither, whatever
-# changed (CI_FULL=true, a pull request titled [ci full] or labelled ci:full, asks for both by hand). The merge queue plans
-# both for what the group changed: each shard runs only the use cases the diff affects (ci_usecases.py pick), and
-# SQL Server runs one unit per changed service (below), so a store failure shows before a merge, not on the develop push.
-# A push to develop (a full plan) still runs every use case the diff picks and every SQL Server unit; golden-ddl (the store
-# key below) and the service tests stay on the queue.
 light=false
 if [ "${GITHUB_EVENT_NAME:-}" = pull_request ] && [ "${CI_FULL:-}" != true ]; then light=true; fi
 if [ "$light" = true ]; then echo "usecases=false"; else echo "usecases=true"; fi
-# The SQL Server job runs the store, kit and identity suites and, per service, route tests that reach the database too
-# (platform-service's policies and reply pins among them). Its matrix is one entry per unit of
-# scripts/mssql-store-tests.json (the shared packages, each service), side by side, each with its own SQL Server: every
-# unit on a full plan that is not a queue group (develop, rc and hotfix pushes, ci:full), and in the queue only the units
-# a change picks (mssql_store_tests.py pick: the changed services, the services the plan reaches through a changed package,
-# the shared packages; every unit for the shared store, the database scripts and the lock file). A queue group that
-# changes a make file picks none, since the develop push runs every unit before staging deploys.
+# SQL Server units (scripts/mssql-store-tests.json): every unit on a full plan that is not a queue group, else the ones
+# mssql_store_tests.py picks for the change. A changed package takes its dependants along, also in a full queue plan.
 if [ "$light" = true ]; then mssql_jobs='[]'
 elif [ "$full" = true ] && [ "${GITHUB_EVENT_NAME:-}" != merge_group ]; then mssql_jobs=$(python3 scripts/mssql_store_tests.py units)
 else
-  reached=""; [ "$full" = true ] || reached=$(IFS=,; echo "${services[*]+${services[*]}}")
+  reached=""
+  if [ "$full" != true ] || grep -q '^packages/' <<<"$changed"; then reached=$(IFS=,; echo "${services[*]+${services[*]}}"); fi
   mssql_jobs=$(python3 scripts/mssql_store_tests.py units --for --also "$reached" <<<"$changed")
 fi
 if [ "$mssql_jobs" = '[]' ]; then echo "mssql=false"; else echo "mssql=true"; fi

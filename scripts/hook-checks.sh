@@ -20,9 +20,12 @@ export UV_NO_SYNC=1
 src=$(ls -d "$export_dir"/packages/*/src "$export_dir"/services/*/src 2>/dev/null | tr '\n' ':')
 log=$(mktemp "${TMPDIR:-/tmp}/ops-hook-checks.XXXXXX") || exit 1
 trap 'rm -f "$log"' EXIT
+# `make push` runs git, and so this script, inside a make recipe: the outer make's flags (-i, or a CHECKS= override) would
+# otherwise reach the inner make and let a red check pass or narrow the list.
+make="env -u MAKEFLAGS -u MFLAGS -u MAKEOVERRIDES -u MAKELEVEL make"
 names=
 if [ $# -gt 0 ]; then
-  listed=$(make -s -C "$export_dir" checks-list 2>/dev/null | cut -f1)
+  listed=$($make -s -C "$export_dir" checks-list 2>/dev/null | cut -f1)
   for n in "$@"; do if printf '%s\n' "$listed" | grep -qx "$n"; then names="$names $n"; fi; done
   [ -n "$names" ] || exit 0
 fi
@@ -31,7 +34,7 @@ set -- STAGED=1 STAGED_FILES="$list" PY="$root/.venv/bin/python" PYRIGHT="$root/
 if [ -n "$names" ]; then set -- "$@" "CHECKS=$names"; fi
 # GIT_DIR lets the history checks read the commits already made, which the export does not have.
 if ! PATH="$bin:$root/.venv/bin:$PATH" GIT_DIR="$(git -C "$root" rev-parse --absolute-git-dir)" PYTHONPATH="${src}$export_dir/deploy/database:$export_dir" \
-  make -s -C "$export_dir" checks "$@" >"$log" 2>&1; then
+  $make -s -C "$export_dir" checks "$@" >"$log" 2>&1; then
   tail -60 "$log"
   exit 1
 fi

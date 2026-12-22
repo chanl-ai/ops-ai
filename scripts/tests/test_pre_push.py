@@ -18,9 +18,9 @@ def git(repo: Path, *args: str) -> str:
     return done.stdout.strip()
 
 
-def push(repo: Path, since: str, to: str) -> subprocess.CompletedProcess[str]:
+def push(repo: Path, since: str, to: str, extra: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
     refs = f"refs/heads/main {to} refs/heads/main {since}\n"
-    env = {"PATH": "/usr/bin:/bin", "OPS_RUFF": RUFF, "HOME": str(repo), "OPS_FULL_HOOK": "1"}
+    env = {"PATH": "/usr/bin:/bin", "OPS_RUFF": RUFF, "HOME": str(repo), "OPS_FULL_HOOK": "1", **(extra or {})}
     return subprocess.run(
         ["sh", str(repo / ".githooks/pre-push")],
         cwd=repo,
@@ -392,6 +392,7 @@ checks-list:
 checks:
 \t@for c in $(CHECKS); do echo "== $$c"; done
 \t@if grep -q PLANTED $$(cat $(STAGED_FILES)); then echo "known-traps: planted offence"; exit 1; fi
+\t@case "$$(command -v uv)" in */.bin/uv) ;; *) echo "uv is not the stand-in"; exit 1 ;; esac
 """
 
 
@@ -408,11 +409,13 @@ def checks_repo(tmp_path: Path, names: str) -> tuple[Path, str]:
     return repo, base
 
 
-def push_note(repo: Path, base: str, text: str, message: str) -> subprocess.CompletedProcess[str]:
+def push_note(
+    repo: Path, base: str, text: str, message: str, extra: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
     (repo / "note.md").write_text(text)
     git(repo, "add", "note.md")
     git(repo, "commit", "-qm", message)
-    return push(repo, base, git(repo, "rev-parse", "HEAD"))
+    return push(repo, base, git(repo, "rev-parse", "HEAD"), extra)
 
 
 def test_a_push_that_fails_a_cheap_check_is_refused_and_a_clean_one_goes_through(tmp_path: Path) -> None:
@@ -428,6 +431,21 @@ def test_a_checkpoint_push_reports_a_red_cheap_check_and_goes_on(tmp_path: Path)
     done = push_note(repo, base, "PLANTED\n", "wip [skip ci]")
     assert done.returncode == 0, done.stdout + done.stderr
     assert "checkpoint push, so it goes on" in done.stdout, done.stdout
+
+
+def test_make_flags_handed_down_by_make_push_do_not_turn_a_red_check_green(tmp_path: Path) -> None:
+    """`make push` runs git, and so this hook, inside a make recipe, which hands its own MAKEFLAGS down: with `i`
+    (ignore errors) the inner `make checks` exits 0 whatever failed."""
+    repo, base = checks_repo(tmp_path, "known-traps")
+    done = push_note(repo, base, "PLANTED\n", "a note", extra={"MAKEFLAGS": "i"})
+    assert done.returncode != 0 and "known-traps: planted offence" in done.stdout, done.stdout + done.stderr
+
+
+def test_a_push_of_documents_only_from_a_tree_with_no_venv_names_the_missing_install(tmp_path: Path) -> None:
+    """The checks run on the tree's .venv, so a documents-only push needs it too, and names it."""
+    repo, base = checks_repo(tmp_path, "known-traps")
+    done = push_note(repo, base, "fine\n", "a note", extra={"OPS_RUFF": ""})
+    assert done.returncode != 0 and ".venv" in done.stdout, done.stdout + done.stderr
 
 
 def test_a_branch_whose_list_lacks_the_cheap_names_still_pushes(tmp_path: Path) -> None:
