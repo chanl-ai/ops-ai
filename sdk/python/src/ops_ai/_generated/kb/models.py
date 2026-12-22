@@ -633,7 +633,7 @@ class SourceHealth(TypedDict, closed=True):
 
 
 class SourceIn(TypedDict, closed=True):
-    access: NotRequired[str]
+    access: NotRequired[str | None]
     aiCeiling: NotRequired[float | None]
     cleaning: NotRequired[dict[str, JsonValue] | None]
     collection: NotRequired[str]

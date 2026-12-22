@@ -1736,8 +1736,10 @@ class KnowledgeService:
         log: list[str] = []
         errors: list[RunError] = []
         status = "success"
+        at: ItemRow | None = None
         try:
             for item in stale:
+                at = item
                 current = (await self.store.runs(tenant, run_id=run_id))[0]
                 if current.cancelled_by:
                     status = "cancelled"
@@ -1765,9 +1767,19 @@ class KnowledgeService:
             status = "failed"
             log.append("Stopped when the service stopped; save the settings again or sync to finish.")
             raise
-        except Exception:
+        except Exception as e:
             status = "failed"
             log.append("Stopped on an error; save the settings again or sync to finish.")
+            # The class and a fixed message only: an exception's own text can carry a document's content.
+            failure: RunError = {
+                "phase": "parse",
+                "errorClass": type(e).__name__,
+                "message": "The rebuild stopped on an unexpected error.",
+            }
+            if at is not None:
+                failure["itemId"], failure["itemTitle"] = at.id, at.title
+            errors.append(failure)
+            logger.exception("kb_rebuild_failed", source=source_id, run=run_id)
             raise
         finally:
             spent_on(counts, log)

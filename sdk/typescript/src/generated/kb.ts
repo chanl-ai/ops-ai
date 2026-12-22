@@ -3317,11 +3317,8 @@ export interface components {
         };
         /** SourceIn */
         SourceIn: {
-            /**
-             * Access
-             * @default team
-             */
-            access: string;
+            /** Access */
+            access?: string | null;
             /** Aiceiling */
             aiCeiling?: number | null;
             /** Cleaning */

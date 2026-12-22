@@ -7261,9 +7261,15 @@
         "additionalProperties": false,
         "properties": {
           "access": {
-            "default": "team",
-            "title": "Access",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Access"
           },
           "aiCeiling": {
             "anyOf": [
