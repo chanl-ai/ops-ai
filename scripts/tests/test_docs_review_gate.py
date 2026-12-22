@@ -249,3 +249,21 @@ def test_a_page_of_any_reader_tab_needs_a_docs_review_not_only_the_guide(path: s
     pr = {"files": [path], "changed_files": 1, "added": [], "body": ""}
     problems = pr_flow.docs_review_problems(pr, [], lambda _a: "write", pages, lambda _s: (True, ""))
     assert any("docs review" in p for p in problems), (path, problems)
+
+
+def test_a_new_page_in_a_folder_of_any_reader_tab_needs_a_docs_review_and_a_new_page_reason() -> None:
+    pages, new_pages = pr_flow.read_page_lists((ROOT / "config/docs-public-paths.txt").read_text())
+
+    def problems(added: list[str], files: list[str] | None = None, body: str = "") -> list[str]:
+        pr = {"files": files or added, "changed_files": 1, "added": added, "body": body}
+        return pr_flow.docs_review_problems(pr, [], lambda _a: "write", pages, lambda _s: (True, ""), new_pages)
+
+    for path in ("docs/deploy/new-page.md", "docs/security/new-page.md", "docs/guide/use-cases/new-page.md"):
+        assert any("New page reason" in p for p in problems([path])), path
+        assert any("docs review" in p for p in problems([path])), path
+    assert not any(
+        "New page reason" in p
+        for p in problems(["docs/deploy/a.md"], body="New page reason: install and upgrade checked, neither fits")
+    )
+    # An existing page of a reader folder that is not a reader page (Contributing) and is only edited needs neither.
+    assert problems([], files=["docs/guide/demo-videos.md"]) == []
