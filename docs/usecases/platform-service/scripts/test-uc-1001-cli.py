@@ -53,7 +53,7 @@ def main() -> int:
         pid = made["id"]
         try:
             code, out = run("risk", "assess", pid, "--show")
-            check("1 opsai risk assess --show says a new project is not assessed yet", code == 0 and "not assessed yet" in out, out)
+            check("1 opsai risk assess --show says a new project is not assessed yet", code == 0 and "Not assessed yet" in out, out)
             code, out = run("risk", "assess", pid, *FLAGS)
             check("2 with --reach left out nothing is sent, exit 2, naming the missing answer", code == 2 and "reach" in out, out)
             code, out = run("risk", "assess", pid, *FLAGS, "--reach", "up_to_10000")

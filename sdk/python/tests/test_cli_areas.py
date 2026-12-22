@@ -390,7 +390,8 @@ def test_risk_inventory_lists_shows_and_adds_an_ai_system_built_elsewhere(
     assert (seen[-1].method, seen[-1].url.path) == ("GET", "/api/platform/v1/risk/inventory")
     assert seen[-1].url.params["provider"] == "Northwind Scoring"
     assert seen[-1].url.params["riskLevel"] == "not_rated"
-    assert "Fraud score model" in capsys.readouterr().out
+    listed = capsys.readouterr().out
+    assert "Fraud score model" in listed and "Not assessed" in listed, listed
     assert main(["risk", "inventory", "show", "rp_fraud"]) == 0
     assert seen[-1].url.path == "/api/platform/v1/risk/inventory/rp_fraud"
     added = ["risk", "inventory", "add", "Fraud score model", "--kind", "model", "--provider", "Northwind Scoring"]
@@ -406,6 +407,18 @@ def test_risk_inventory_lists_shows_and_adds_an_ai_system_built_elsewhere(
         "ownerUserId": "usr_1",
         "usesAi": True,
     }, body
+
+
+def test_risk_level_says_a_project_never_assessed_moved_from_not_assessed(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    seen: list[httpx.Request] = []
+    done = {"projectLevel": "high", "riskLevel": "high", "previousLevel": None}
+    _use(monkeypatch, "risk", _client(seen, lambda _r: _ok(done)))
+    assert main(["risk", "level", "rp_fraud", "high", "--reason", "Pilot in one region"]) == 0
+    assert (seen[-1].method, seen[-1].url.path) == ("PUT", "/api/platform/v1/risk/projects/rp_fraud/risk-level")
+    said = capsys.readouterr().out
+    assert "Not assessed -> high" in said, said
 
 
 def test_models_test_spends_nothing_without_confirm(

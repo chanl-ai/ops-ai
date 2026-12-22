@@ -738,17 +738,20 @@ await run(
         const entry = page.getByTestId('inventory-entry');
         seen.opened = await entry.waitFor({ timeout: 30_000 }).then(() => true, () => false);
         const entryText = seen.opened ? (await entry.innerText()).replace(/\s+/g, ' ') : '';
-        seen.entryFields = ['Orbit Telematics', 'scoring-api', 'v5'].every((w) => entryText.includes(w));
+        seen.entryFields = ['Orbit Telematics', 'scoring-api', 'v5', 'Not assessed'].every((w) => entryText.includes(w));
         seen.projectLink = seen.opened ? await page.getByTestId('inventory-entry-project').getAttribute('href') : null;
         await page.screenshot({ path: join(SHOTS, 'inventory-entry-1440.png') });
         // Each run removes the system it added, through its project page.
         if (seen.projectLink) {
           await page.goto(`${consoleUrl}${seen.projectLink}`, { waitUntil: 'domcontentloaded' });
+          await page.getByTestId('risk-project-delete').waitFor({ timeout: 60_000 });
+          // The project's own page words the empty rating the same way as the inventory.
+          seen.hubLevel = (await page.locator('body').innerText()).includes('Not assessed');
           await page.getByTestId('risk-project-delete').click({ timeout: 60_000 });
           await page.getByTestId('delete-risk-project-confirm-btn').click();
           await page.waitForURL((u) => u.pathname === '/risk', { timeout: 60_000 }).catch(() => {});
         }
-        const ok = seen.listed && seen.fields && seen.dropped === 0 && !seen.scrolls && seen.opened && seen.entryFields && /^\/risk\/hub\/rp_/.test(seen.projectLink ?? '');
+        const ok = seen.listed && seen.fields && seen.dropped === 0 && !seen.scrolls && seen.opened && seen.entryFields && seen.hubLevel && /^\/risk\/hub\/rp_/.test(seen.projectLink ?? '');
         check('20 the AI inventory adds an outside system, lists it Not assessed with its provider and version, and opens it', ok, seen);
       }, page);
 

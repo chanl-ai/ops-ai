@@ -6,11 +6,12 @@ taken; an owner who is not an active member of the team; a kind and subject that
 held by another project; a save recorded without its audit entry, or the entry without the save; a save that
 changes nothing bumping the revision or writing an entry; the project page, the portfolio or the knowledge base
 showing something other than what was saved; an edit accepted on a sample install. Knowledge and agents are faked at
-the HTTP edge; the platform app, its store and its database are real. The gate is the one create has, `access.manage`
-in the acting team: the area has no cell of its own yet.
+the HTTP edge; the platform app, its store and its database are real.
 
-Eleven tests where the budget for a change of this size is ten: the first is a guard that create refuses a member and
-keeps doing so while the edit reuses its gate."""
+The gate is `risk.manage`; naming a new owner also needs `team.manage`.
+
+Twelve tests where the budget for a change of this size is ten: the first is a guard that create refuses a member and
+keeps doing so while the edit reuses its gate, and one is the owner gate's own case."""
 
 from __future__ import annotations
 
@@ -40,6 +41,7 @@ from .test_risk_projects import (  # pyright: ignore[reportPrivateUsage]
     _teammate,  # pyright: ignore[reportPrivateUsage]
     _wire,  # pyright: ignore[reportPrivateUsage]
 )
+from .test_risk_register import _in_security_team  # pyright: ignore[reportPrivateUsage]
 
 PORTFOLIO = "/v1/risk/portfolio"
 
@@ -57,8 +59,9 @@ def edge(stored: None, signin: SignInRig) -> Edge:
 
 @pytest.fixture
 def sample_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Named, not left unset: an install with no source set saves projects.
     monkeypatch.setenv("OPS_FLAGS", '["risk_area"]')
-    monkeypatch.delenv("OPS_RISK_SOURCE", raising=False)
+    monkeypatch.setenv("OPS_RISK_SOURCE", "sample")
 
 
 async def _made(signin: SignInRig, name: str, **more: Any) -> dict[str, Any]:
@@ -243,6 +246,7 @@ async def test_two_saves_from_one_revision_the_second_is_told_stale_and_the_firs
     stale = await _save(signin, project, name="Written over it")
     err = stale.json()["error"]
     assert (stale.status_code, err["code"], err["details"]["revision"]) == (409, "stale_revision", 1), stale.text
+    assert "reload" in err["message"].lower(), stale.text
     await _unchanged(signin, saved)
     assert len(await _updates(signin, project)) == 1
     # Two saves from revision 1 that overlap: each has read revision 1 before either writes. The row is held locked
@@ -299,9 +303,35 @@ async def test_an_owner_who_is_not_an_active_member_of_the_team_is_refused_and_n
         r = await _save(signin, project, ownerUserId=owner)
         assert (r.status_code, r.json()["error"]["code"]) == (400, "validation_failed"), (who, r.text)
         assert r.json()["error"]["details"]["field"] == "ownerUserId", (who, r.text)
+        assert "in this team" in r.json()["error"]["message"], (who, "the words say to pick someone in the team", r.text)
     await _unchanged(signin, project)
     assert await _updates(signin) == []
     assert _ok(await _save(signin, project, ownerUserId=mate))["ownerUserId"] == mate
+
+
+async def test_a_risk_manager_without_team_manage_renames_a_project_but_cannot_name_a_new_owner(
+    edge: Edge, signin: SignInRig
+) -> None:
+    project = await _made(signin, "Collections scoring model")
+    mate = await _teammate(signin, f"edit-handover@{signin.zone}")
+    role = await signin.public.post(
+        "/v1/roles",
+        json={"name": "Risk only", "permissions": [{"area": "risk", "action": "manage", "scope": "all"}]},
+        headers=signin.admin,
+    )
+    assert role.status_code == 201, role.text
+    manager = await _in_security_team(signin, f"edit-manager@{signin.zone}", "viewer", role.json()["data"]["id"])
+    refused = await _save(signin, project, manager, ownerUserId=mate)
+    assert (refused.status_code, refused.json()["error"]["code"]) == (403, "admin_required"), refused.text
+    await _unchanged(signin, project)
+    assert await _updates(signin) == []
+    # The same person's other edits go through, the owner they send back as it is included.
+    renamed = _ok(await _save(signin, project, manager, name="Collections scoring v2", ownerUserId=project["ownerUserId"]))
+    assert (renamed["name"], renamed["revision"], renamed["ownerUserId"]) == (
+        "Collections scoring v2",
+        1,
+        project["ownerUserId"],
+    ), renamed
 
 
 async def test_a_kind_and_subject_that_disagree_or_are_not_free_are_refused_and_a_projects_own_subject_is_not_taken(

@@ -231,6 +231,21 @@ async def test_an_assessment_and_a_hand_set_level_read_as_edits_with_a_line_that
     assert exported.status_code == 200 and lines["risk_project.risk_level_set"] in exported.text, exported.text
 
 
+async def test_a_level_set_by_hand_on_a_project_not_yet_assessed_reads_from_not_assessed(
+    edge: Edge, signin: SignInRig
+) -> None:
+    project = await _project(signin, "Treasury forecasting model")
+    reason = "Treasury signs it off for every desk."
+    level = f"{PROJECTS}/{project['id']}/risk-level"
+    set_ = await signin.public.put(level, json={"riskLevel": "high", "reason": reason}, headers=signin.admin)
+    assert set_.status_code == 200 and set_.json()["data"]["previousLevel"] is None, set_.text
+    edited = await signin.public.get("/v1/audit", params={"kind": "edited"}, headers=signin.admin)
+    lines = {e["action"]: e["summary"] for e in edited.json()["data"]["data"]}
+    assert lines.get("risk_project.risk_level_set") == (
+        f"Set the risk level of Treasury forecasting model from Not assessed to high by hand: {reason}"
+    ), lines
+
+
 async def test_only_the_projects_team_with_risk_manage_submits_and_only_its_admin_sets_a_level(
     edge: Edge, signin: SignInRig
 ) -> None:
