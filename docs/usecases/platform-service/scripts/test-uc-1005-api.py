@@ -47,7 +47,7 @@ with scratch() as run, client("platform", "admin") as admin, client("platform", 
             (got.status_code, disposition, got.text[:300]),
         )
 
-        f = got.json() if got.status_code == 200 else {}
+        f = data(got) if got.status_code == 200 else {}
         entries = f.get("auditEntries") or []
         docs = f.get("documents")
         counts = f.get("counts") or {}

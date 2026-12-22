@@ -760,7 +760,9 @@ await run(
         await page.screenshot({ path: join(SHOTS, 'inventory-entry-1440.png') });
         // Each run removes the system it added, through its project page.
         if (seen.projectLink) {
-          await page.goto(`${consoleUrl}${seen.projectLink}`, { waitUntil: 'domcontentloaded' });
+          // A project with a base of its own opens on Documents; its level and risk-hub are on Overview.
+          await page.goto(`${consoleUrl}${seen.projectLink}?tab=overview`, { waitUntil: 'domcontentloaded' });
+          await page.getByTestId('risk-hub').waitFor({ timeout: 60_000 });
           await page.getByTestId('risk-project-delete').waitFor({ timeout: 60_000 });
           // The project's own page words the empty rating the same way as the inventory.
           seen.hubLevel = (await page.locator('body').innerText()).includes('Not assessed');
@@ -837,7 +839,8 @@ await run(
 
       const edited = await seedAssessedProject();
       const openHub = async () => {
-        await page.goto(`${consoleUrl}/risk/hub/${edited.id}`, { waitUntil: 'domcontentloaded' });
+        // risk-hub exists on Overview only; a project with its own base opens on Documents.
+        await page.goto(`${consoleUrl}/risk/hub/${edited.id}?tab=overview`, { waitUntil: 'domcontentloaded' });
         await page.getByTestId('risk-hub').waitFor({ timeout: 60_000 });
       };
       const signOff = page.getByTestId('risk-send-sign-off');
