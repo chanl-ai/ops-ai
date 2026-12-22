@@ -953,6 +953,8 @@ await withUiStack(
       // The editor's own save must not draw it again: a dialog opened while the save is on its way stays open, with what
       // was typed in it, and the text typed before it is still on the form.
       {
+        // Earlier edits on this page have saves of their own; let them land so this save is the only one in flight.
+        await page.locator('[data-testid="save-state"][data-state="saved"]').waitFor({ timeout: 30_000 });
         await caretAtLineEnd(page, 'Last step.');
         await page.keyboard.type(' Then close.', { delay: 40 });
         const ownSave = armed(page.waitForResponse((r) => r.request().method() === 'PUT' && r.url() === `${agents}/v1/skills/${wideSkill.id}/draft`, { timeout: 60_000 }));
