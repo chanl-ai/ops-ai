@@ -169,6 +169,7 @@ for (const f of files) {
   //     onAdded, onCreated or onSaved prop. A list that opens the new item's own page instead is listed with its reason.
   const OPENS_THE_NEW_ITEM = {
     'src/app/build/agents/page.tsx': 'opens the new agent',
+    'src/components/risk/portfolio-page.tsx': 'opens the new risk project',
     'src/app/build/skills/page.tsx': 'opens the new skill',
     'src/app/data/tools/custom/page.tsx': 'opens the new module',
     'src/app/build/guardrails/page.tsx': 'opens the new guardrail',

@@ -123,6 +123,36 @@ export function useCreateRiskProject() {
   });
 }
 
+export type RiskProjectEdit = NonNullable<NonNullable<Parameters<Platform['risk_edit_project']>[0]>['body']>;
+
+/** The saved project with its `revision`, which the edit form sends back. */
+export const useRiskProject = (projectId: string, wanted = true) => {
+  const on = useFlag('risk_area');
+  return useTeamQuery({
+    queryKey: [...RISK, 'project', projectId],
+    queryFn: () => sdk((ops) => ops.raw.platform.risk_get_project({ path: { project_id: projectId } })),
+    enabled: on && wanted && Boolean(projectId),
+  });
+};
+
+/**
+ * Saves the fields that changed on a project. The body carries the revision the form was filled from: a save made by
+ * someone else since then is refused as `stale_revision`, and the form reloads the project rather than overwrite it.
+ */
+export function useEditRiskProject(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: RiskProjectEdit) => sdk((ops) => ops.raw.platform.risk_edit_project({ path: { project_id: projectId }, body })),
+    onSuccess: (saved) => {
+      qc.setQueryData([...RISK, 'project', projectId], saved);
+      return qc.invalidateQueries({ queryKey: RISK });
+    },
+    onError: (e) => {
+      if ((e as { code?: string }).code === 'stale_revision') void qc.invalidateQueries({ queryKey: [...RISK, 'project', projectId] });
+    },
+  });
+}
+
 /** Deletes a project and its documents (team.manage); the Portfolio and every risk read refresh after. */
 export function useDeleteRiskProject() {
   const qc = useQueryClient();
@@ -223,16 +253,50 @@ export const useRiskAssessment = (projectId: string) => {
   });
 };
 
-/** Saves a project's five answers; the level they give replaces the project's level wherever risk is shown. */
+export type RiskAssessmentForm = Data<'risk_assessment_form'>;
+export type RiskFormQuestion = RiskAssessmentForm['questions'][number];
+export type RiskFormLevel = RiskAssessmentForm['levels'][number];
+
+/**
+ * The one list of intake questions (each answer with its words and points), the risk levels highest first, and the
+ * words for a project with no level. Every risk screen reads its questions and level words from here.
+ */
+export const useRiskAssessmentForm = () => {
+  const on = useFlag('risk_area');
+  return useTeamQuery({
+    queryKey: [...RISK, 'assessment-form'],
+    queryFn: () => sdk((ops) => ops.raw.platform.risk_assessment_form()),
+    enabled: on,
+    staleTime: Infinity,
+  });
+};
+
+/**
+ * Saves a project's five answers; the level they give replaces the project's level wherever risk is shown. The caller
+ * keeps `id` until a save succeeds, so pressing Save again after a lost answer returns the first save instead of a
+ * second assessment.
+ */
 export function useSubmitRiskAssessment(projectId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (answers: RiskAssessmentAnswers) =>
-      sdk((ops) => ops.raw.platform.risk_submit_assessment({ path: { project_id: projectId }, body: { answers } })),
+    mutationFn: ({ id, answers }: { id: string; answers: RiskAssessmentAnswers }) =>
+      sdk((ops) => ops.raw.platform.risk_submit_assessment({ path: { project_id: projectId }, body: { id, answers } })),
     onSuccess: (saved) => {
       qc.setQueryData([...RISK, 'project', projectId, 'assessment'], saved);
       return qc.invalidateQueries({ queryKey: RISK });
     },
+  });
+}
+
+/**
+ * Sends a project for sign-off: a waiting review on its latest assessment and the project moved to In review. The
+ * caller keeps `id` (rr_...) until a send succeeds, so a retry after a lost answer opens one review.
+ */
+export function useRequestRiskSignOff(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => sdk((ops) => ops.raw.platform.risk_request_sign_off({ path: { project_id: projectId }, body: { id } })),
+    onSuccess: () => Promise.all([qc.invalidateQueries({ queryKey: RISK }), qc.invalidateQueries({ queryKey: ['reviews'] })]),
   });
 }
 

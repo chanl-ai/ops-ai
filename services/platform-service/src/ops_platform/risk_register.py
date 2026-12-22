@@ -18,10 +18,9 @@ from ops_service_kit.http import In, ListPage, Out
 from ops_service_kit.ids import now_iso
 from ops_service_kit.listing import ListParams
 
-from .risk_projects import RiskProject, project_out
 from .store.members import Actor
 from .store.risk_entries import Column, EntryRecord, RiskEntries
-from .store.risk_projects import ProjectConflict, RiskProjects
+from .store.risk_projects import RiskProjects
 from .teams import Members
 
 Band = Literal["high", "medium", "low"]
@@ -89,12 +88,6 @@ class RiskEntryPatch(In):
 
 class RiskCloseIn(In):
     revision: int
-
-
-class ProjectEditIn(In):
-    revision: int
-    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)] | None = None
-    owner: UserId | None = Field(default=None, description="A user id from GET /v1/risk/owner-options.")
 
 
 class RiskEntry(Out):
@@ -240,25 +233,3 @@ class Register:
         if outcome == "stale":
             raise Conflict(STALE, code="stale_revision", details={"revision": saved.revision})
         return entry_out(saved)
-
-    async def edit_project(self, actor: Actor, project_id: str, body: ProjectEditIn) -> RiskProject:
-        if not self.stored:
-            raise sample_refusal("Projects")
-        sent = body.model_dump(exclude={"revision"}, exclude_unset=True, exclude_none=True)
-        await self._owner(actor, sent.get("owner"))
-        values = {_COLUMN.get(k, k): v for k, v in sent.items()}
-        try:
-            outcome = await self.projects.edit(
-                actor.tenant_id, actor.team_id, project_id, revision=body.revision, values=values, at=now_iso(),
-                actor=actor.user_id, request_id=actor.request_id,
-            )  # fmt: skip
-        except ProjectConflict as e:
-            raise Conflict("Another project in this team has that name.", code="name_taken") from e
-        if outcome == "missing":
-            raise NotFound(_NO_PROJECT)
-        if outcome == "stale":
-            raise Conflict(STALE, code="stale_revision")
-        saved = await self.projects.one(actor.tenant_id, actor.team_id, project_id)
-        if saved is None:
-            raise NotFound(_NO_PROJECT)
-        return project_out(saved)

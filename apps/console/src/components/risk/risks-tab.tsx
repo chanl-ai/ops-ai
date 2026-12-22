@@ -93,7 +93,7 @@ export function RisksTab({ projectId, source }: { projectId: string; source: 'sa
         cell: ({ row }) => (
           <span className="whitespace-nowrap tabular-nums" data-testid={`risk-row-rating-${row.original.id}`}>
             {row.original.inherentScore} →{' '}
-            {row.original.residualScore == null ? <span className="text-muted-foreground">Not rated</span> : row.original.residualScore}
+            {row.original.residualScore == null ? <span className="text-muted-foreground">No score</span> : row.original.residualScore}
           </span>
         ),
         enableHiding: false,

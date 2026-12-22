@@ -13,6 +13,7 @@ from typing import Any, Literal
 
 import sqlalchemy as sa
 from pydantic import JsonValue
+from sqlalchemy.exc import IntegrityError
 
 from ops_service_kit.http import ListPage
 from ops_service_kit.ids import new_id
@@ -33,6 +34,10 @@ REVIEW_REQUESTED = "risk_review.requested"
 SignOff = Literal["created", "same", "missing", "no_assessment", "waiting", "approved"]
 Decided = Literal["applied", "not_needed"]
 _OPEN = {"waiting", "approved", "rejected"}
+
+
+class AssessmentIdTaken(Exception):
+    """The client's assessment id is already saved with other answers, on another project or in another team."""
 
 
 @dataclass(frozen=True)
@@ -69,10 +74,12 @@ def _key(tenant_id: str, team_id: str, project_id: str) -> tuple[Any, ...]:
 class RiskAssessments(TenantDb):
     async def submit(
         self, tenant_id: str, team_id: str, a: AssessmentRecord, *, actor: str, request_id: str
-    ) -> LatestAssessment | None:
+    ) -> LatestAssessment | Literal["same"] | None:
         """Saves the intake and its audit entry, and sets the project's level from it unless a team admin set the level
         by hand: that level and its reason stand until an admin changes them, and the intake keeps its own level beside
-        them. None when the team holds no such project, with nothing saved."""
+        them. None when the team holds no such project, with nothing saved. "same" when this id is already saved on
+        the project with these answers: the check runs under the project's row lock, so two overlapping retries save
+        once. AssessmentIdTaken when the id is saved with other answers, on another project or in another team."""
         key = _key(tenant_id, team_id, a.project_id)
         async with self.team_tx(tenant_id, team_id) as c:
             row = (
@@ -86,6 +93,17 @@ class RiskAssessments(TenantDb):
             if row is None:
                 return None
             name, level, source, reason, status = row
+            held = (
+                await c.execute(
+                    sa.select(_A.project_id, _A.answers).where(
+                        _A.tenant_id == tenant_id, _A.id == a.id, team_visible(risk_assessments)
+                    )
+                )
+            ).first()
+            if held is not None:
+                if str(held[0]) == a.project_id and dict(held[1]) == a.answers:
+                    return "same"
+                raise AssessmentIdTaken(a.id)
             kept = source == "manual"
             if not kept:
                 level, source, reason = a.level, "assessment", None
@@ -103,11 +121,17 @@ class RiskAssessments(TenantDb):
                 )
             )
             # Its requests go out below, so the start-up hand-over never sends them again.
-            await c.execute(
-                risk_assessments.insert().values(
-                    tenant_id=tenant_id, team_id=team_id, handed_over_at=a.created_at, **a.__dict__
-                )
-            )
+            try:
+                async with self.attempt(c):
+                    await c.execute(
+                        risk_assessments.insert().values(
+                            tenant_id=tenant_id, team_id=team_id, handed_over_at=a.created_at, **a.__dict__
+                        )
+                    )
+            except IntegrityError as e:
+                # Another team's assessment holds the id, out of this team's sight; leaving the block undoes the
+                # project update above.
+                raise AssessmentIdTaken(a.id) from e
             for r in a.reviews:
                 await review_requested(
                     c, r, tenant_id=tenant_id, team_id=team_id, project_id=a.project_id, assessment_id=a.id,

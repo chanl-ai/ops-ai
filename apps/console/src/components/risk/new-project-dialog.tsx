@@ -22,31 +22,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@/components/ui/switch';
 import { useCan, useHolders, useWorkspaceIdentity } from '@/hooks/me-queries';
 import { fixedOptions, riskOwnerOptions, riskSubjectOptions } from '@/hooks/options-queries';
-import { useCreateRiskProject, useRiskBusinessLines } from '@/hooks/risk-queries';
-import { type CreateRefusal, idSpent, newProjectBody, placeRefusal } from '@/lib/risk-new-project';
+import { useCreateRiskProject, useRiskAssessmentForm, useRiskBusinessLines } from '@/hooks/risk-queries';
+import { type CreateRefusal, idSpent, KIND_CHOICES, needsSubject, newProjectBody, placeRefusal, projectFields } from '@/lib/risk-new-project';
 
-const KINDS = ['outside_system', 'vendor_feature', 'model', 'built_here', 'other'] as const;
-const KIND_CHOICES = [
-  { value: 'outside_system', title: 'Outside system', description: 'A system your company runs outside Ops AI' },
-  { value: 'vendor_feature', title: 'Vendor feature', description: 'An AI feature inside a vendor’s product' },
-  { value: 'model', title: 'Model', description: 'A model your company trains or buys' },
-  { value: 'built_here', title: 'Agent or workflow built here', description: 'Pick it below; the project follows its changes' },
-  { value: 'other', title: 'Something else', description: 'Any other change the second line reviews' },
-];
-
-const schema = z
-  .object({
-    name: z.string().trim().min(1, 'Name the project.').max(120, 'Keep the name to 120 characters or fewer.'),
-    kind: z.enum(KINDS, { error: 'Choose what kind of project this is.' }),
-    subject: z.object({ id: z.string(), label: z.string() }).nullable(),
-    businessLine: z.string(),
-    residual: z.enum(['unrated', 'high', 'medium', 'low']),
-    usesAi: z.boolean(),
-    owner: z.object({ id: z.string(), label: z.string() }).nullable(),
-  })
-  .superRefine((v, ctx) => {
-    if (v.kind === 'built_here' && !v.subject) ctx.addIssue({ code: 'custom', path: ['subject'], message: 'Pick the agent or workflow this project stands for.' });
-  });
+const schema = z.object({ ...projectFields, residual: z.enum(['unrated', 'high', 'medium', 'low']) }).superRefine(needsSubject);
 type Values = z.input<typeof schema>;
 const EMPTY = { name: '', kind: '' as unknown as Values['kind'], subject: null, businessLine: '', residual: 'unrated', usesAi: true, owner: null } satisfies Values;
 
@@ -61,6 +40,7 @@ const newProjectId = () => `rp_${Array.from(crypto.getRandomValues(new Uint8Arra
 export function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const router = useRouter();
   const create = useCreateRiskProject();
+  const assessmentForm = useRiskAssessmentForm();
   const { lines, known } = useRiskBusinessLines();
   const canSettings = useCan('team', 'manage') === true;
   const lineHolders = useHolders('team', 'manage', known && lines.length === 0 && !canSettings);
@@ -261,10 +241,15 @@ export function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpen
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="unrated">Not rated</SelectItem>
-                      <SelectItem value="high">High</SelectItem>
-                      <SelectItem value="medium">Medium</SelectItem>
-                      <SelectItem value="low">Low</SelectItem>
+                      <SelectItem value="unrated">{assessmentForm.data?.unrated.label ?? '—'}</SelectItem>
+                      {/* A new project starts at one of the levels the form allows on create; critical comes only from an assessment. */}
+                      {assessmentForm.data?.levels
+                        .filter((l) => l.onCreate)
+                        .map((l) => (
+                          <SelectItem key={l.value} value={l.value}>
+                            {l.label}
+                          </SelectItem>
+                        ))}
                     </SelectContent>
                   </Select>
                 )}

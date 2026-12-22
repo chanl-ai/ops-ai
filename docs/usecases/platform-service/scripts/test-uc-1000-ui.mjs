@@ -55,6 +55,23 @@ async function seedRiskState() {
   await send(priya.platform, '/v1/risk/projects', CARD_PROJECT);
 }
 
+// A project with a saved assessment, so Request sign-off has something to send; made through the public routes.
+const SIGN_OFF = '**/v1/risk/projects/*/sign-off';
+const LOWEST = { decides: 'internal', personalData: 'no', actsOnOutput: 'advice', vendorModel: 'no', reach: 'under_100' };
+const tag = (prefix, n) => `${prefix}_${Array.from({ length: n }, () => 'abcdefghijklmnopqrstuvwxyz0123456789'[Math.floor(Math.random() * 36)]).join('')}`;
+async function seedAssessedProject() {
+  const priya = uiTarget('admin', { email: ADMIN, password: PASSWORD });
+  const send = async (path, body) => {
+    const res = await fetch(`${priya.platform}${path}`, { method: 'POST', headers: await priya.headers(), body: JSON.stringify(body) });
+    const text = await res.text();
+    if (res.status !== 200 && res.status !== 201) throw new Error(`setup: POST ${path} answered ${res.status}: ${text.slice(0, 300)}`);
+    return JSON.parse(text).data;
+  };
+  const project = await send('/v1/risk/projects', { id: tag('rp', 12), name: 'Edit and send model', kind: 'model', usesAi: true });
+  await send(`/v1/risk/projects/${project.id}/assessments`, { id: tag('ra', 12), answers: LOWEST });
+  return project;
+}
+
 // OPS_LANE_CONSOLE_URL: a lane's own running stack that `make demo-risk` seeded, used as it is; else the harness starts
 // one and seeds it (with OPS_USECASE_BASE_URL, a deployed one is used as it is).
 const lane = process.env.OPS_LANE_CONSOLE_URL?.replace(/\/+$/, '');
@@ -289,11 +306,11 @@ await run(
       }, page);
 
       await step('10 a role that manages the team but not AI Risk sees one no-access message in its settings', async () => {
-        // A custom role with team.manage and without access.manage: Priya's own permissions with that one cell taken out,
+        // A custom role with team.manage and without risk.manage, the cell AI Risk is gated on: Priya's own permissions with that one cell taken out,
         // in this browser only. The page must refuse once, never show a card whose read the server refuses.
         const ME = '**/v1/me';
         const drop = (v) =>
-          Array.isArray(v) ? v.filter((x) => !(x && x.area === 'access' && x.action === 'manage')).map(drop) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, drop(x)])) : v;
+          Array.isArray(v) ? v.filter((x) => !(x && x.area === 'risk' && x.action === 'manage')).map(drop) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, drop(x)])) : v;
         await page.route(ME, async (route) => {
           const real = await route.fetch();
           await route.fulfill({ response: real, body: JSON.stringify(drop(await real.json())) });
@@ -738,18 +755,191 @@ await run(
         const entry = page.getByTestId('inventory-entry');
         seen.opened = await entry.waitFor({ timeout: 30_000 }).then(() => true, () => false);
         const entryText = seen.opened ? (await entry.innerText()).replace(/\s+/g, ' ') : '';
-        seen.entryFields = ['Orbit Telematics', 'scoring-api', 'v5'].every((w) => entryText.includes(w));
+        seen.entryFields = ['Orbit Telematics', 'scoring-api', 'v5', 'Not assessed'].every((w) => entryText.includes(w));
         seen.projectLink = seen.opened ? await page.getByTestId('inventory-entry-project').getAttribute('href') : null;
         await page.screenshot({ path: join(SHOTS, 'inventory-entry-1440.png') });
         // Each run removes the system it added, through its project page.
         if (seen.projectLink) {
-          await page.goto(`${consoleUrl}${seen.projectLink}`, { waitUntil: 'domcontentloaded' });
+          // A project with a base of its own opens on Documents; its level and risk-hub are on Overview.
+          await page.goto(`${consoleUrl}${seen.projectLink}?tab=overview`, { waitUntil: 'domcontentloaded' });
+          await page.getByTestId('risk-hub').waitFor({ timeout: 60_000 });
+          await page.getByTestId('risk-project-delete').waitFor({ timeout: 60_000 });
+          // The project's own page words the empty rating the same way as the inventory.
+          seen.hubLevel = (await page.locator('body').innerText()).includes('Not assessed');
           await page.getByTestId('risk-project-delete').click({ timeout: 60_000 });
           await page.getByTestId('delete-risk-project-confirm-btn').click();
           await page.waitForURL((u) => u.pathname === '/risk', { timeout: 60_000 }).catch(() => {});
         }
-        const ok = seen.listed && seen.fields && seen.dropped === 0 && !seen.scrolls && seen.opened && seen.entryFields && /^\/risk\/hub\/rp_/.test(seen.projectLink ?? '');
+        const ok = seen.listed && seen.fields && seen.dropped === 0 && !seen.scrolls && seen.opened && seen.entryFields && seen.hubLevel && /^\/risk\/hub\/rp_/.test(seen.projectLink ?? '');
         check('20 the AI inventory adds an outside system, lists it Not assessed with its provider and version, and opens it', ok, seen);
+      }, page);
+
+      // The one list of questions and levels, as the server hands it out: the screens below must show these words and no
+      // copy of their own.
+      const readForm = async () => {
+        const priya = uiTarget('admin', { email: ADMIN, password: PASSWORD });
+        const res = await fetch(`${priya.platform}/v1/risk/assessment-form`, { headers: await priya.headers() });
+        if (res.status !== 200) throw new Error(`GET /v1/risk/assessment-form answered ${res.status}: ${(await res.text()).slice(0, 200)}`);
+        return (await res.json()).data;
+      };
+
+      await step('20b the Assessment tab, the project page and the Portfolio use the server’s questions and say Not assessed for a project with no level', async () => {
+        await page.unrouteAll({ behavior: 'ignoreErrors' });
+        const form = await readForm();
+        const seen = { unrated: form.unrated, differ: [], serverSays: form.unrated.label === 'Not assessed' };
+        // The card project was saved with no level and nothing here assesses it, so its tab asks the questions.
+        await page.goto(`${consoleUrl}/risk/hub/${CARD_PROJECT.id}?tab=assessment`, { waitUntil: 'domcontentloaded' });
+        await page.getByTestId('risk-assessment-questions').waitFor({ timeout: 60_000 });
+        for (const q of form.questions) {
+          const legend = (await page.getByTestId(`risk-question-${q.key}`).locator('legend').innerText().catch(() => '')).trim();
+          const options = [];
+          for (const o of q.options) options.push((await page.locator(`label[for="risk-${q.key}-${o.value}"]`).innerText().catch(() => '')).trim());
+          if (legend !== q.label || options.join('|') !== q.options.map((o) => o.label).join('|')) seen.differ.push({ key: q.key, legend, options });
+        }
+        await page.screenshot({ path: join(SHOTS, 'assessment-questions-1440.png'), fullPage: true });
+        // The project page and the Portfolio row read the same words, and neither keeps the older ones, and the server sends the same label.
+        await page.goto(`${consoleUrl}/risk/hub/${CARD_PROJECT.id}?tab=overview`, { waitUntil: 'domcontentloaded' });
+        await page.locator('main h1').first().waitFor({ timeout: 60_000 });
+        await page.waitForLoadState('networkidle').catch(() => {});
+        const overview = await page.locator('main').innerText();
+        seen.overview = { says: overview.includes('Not assessed'), old: overview.includes('Not rated') };
+        await page.goto(`${consoleUrl}/risk`, { waitUntil: 'domcontentloaded' });
+        const row = page.locator('tr', { has: page.getByTestId(`risk-project-link-${CARD_PROJECT.id}`) });
+        const rowText = await row.innerText({ timeout: 60_000 }).catch(() => '');
+        seen.row = { says: rowText.includes('Not assessed'), old: rowText.includes('Not rated') };
+        await page.screenshot({ path: join(SHOTS, 'not-rated-1440.png') });
+        const ok = seen.differ.length === 0 && seen.serverSays && seen.overview.says && !seen.overview.old && seen.row.says && !seen.row.old;
+        check('20b the Assessment tab, the project page and the Portfolio use the server’s questions and say Not assessed for a project with no level', ok, seen);
+      }, page);
+
+      await step('20c the Portfolio filters its projects on the server and offers the server’s levels', async () => {
+        await page.unrouteAll({ behavior: 'ignoreErrors' });
+        const form = await readForm();
+        const seen = {};
+        await page.goto(`${consoleUrl}/risk`, { waitUntil: 'domcontentloaded' });
+        await page.getByTestId('risk-projects').waitFor({ timeout: 60_000 });
+        await page.getByRole('button', { name: /Risk level/ }).first().click();
+        const offered = (await page.getByRole('option').allInnerTexts()).map((t) => t.split('\n')[0].trim()).sort();
+        const wanted = [...form.levels.map((l) => l.label), form.unrated.label].sort();
+        seen.choices = { offered, wanted };
+        // Picking Not rated sends the filter to the inventory route, which the list pages and filters on the server.
+        const asked = page
+          .waitForRequest((r) => /\/v1\/risk\/inventory\?/.test(r.url()) && new URL(r.url()).searchParams.getAll('riskLevel').includes(form.unrated.value), { timeout: 30_000 })
+          .then(() => true, () => false);
+        await page.getByRole('option', { name: new RegExp(form.unrated.label) }).click();
+        // The filter popover applies its draft only on Apply.
+        await page.getByTestId('facet-apply').click();
+        seen.asked = await asked;
+        await page.waitForLoadState('networkidle').catch(() => {});
+        const rows = await page.locator('[data-testid="risk-projects"] tbody tr').allInnerTexts();
+        seen.rows = rows.length;
+        seen.others = rows.filter((t) => !t.includes(form.unrated.label)).length;
+        await page.screenshot({ path: join(SHOTS, 'portfolio-filtered-1440.png') });
+        const ok = offered.join('|') === wanted.join('|') && seen.asked && seen.rows > 0 && seen.others === 0;
+        check('20c the Portfolio filters its projects on the server and offers the server’s levels', ok, seen);
+      }, page);
+
+      const edited = await seedAssessedProject();
+      const openHub = async () => {
+        // risk-hub exists on Overview only; a project with its own base opens on Documents.
+        await page.goto(`${consoleUrl}/risk/hub/${edited.id}?tab=overview`, { waitUntil: 'domcontentloaded' });
+        await page.getByTestId('risk-hub').waitFor({ timeout: 60_000 });
+      };
+      const signOff = page.getByTestId('risk-send-sign-off');
+
+      await step('23 Edit project renames the project and the page shows the new name', async () => {
+        await openHub();
+        await page.getByTestId('risk-edit-project-open').click();
+        await page.getByTestId('risk-edit-project').waitFor({ timeout: 30_000 });
+        await page.getByLabel('Name').fill('Edit and send model v2');
+        await page.getByTestId('risk-project-save').click();
+        await page.getByRole('heading', { name: 'Edit and send model v2' }).waitFor({ timeout: 30_000 });
+        check('23 Edit project renames the project and the page shows the new name', true, {});
+      }, page);
+
+      await step('24 Request sign-off asks first, shows a refusal in the dialog, and two presses send one review', async () => {
+        await openHub();
+        const sent = [];
+        let refuse = true;
+        await page.route(SIGN_OFF, async (route) => {
+          sent.push(route.request().postDataJSON().id);
+          if (refuse) {
+            return route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ success: false, error: { code: 'sign_off_waiting', message: 'A sign-off is already waiting for this project.' } }) });
+          }
+          await new Promise((r) => setTimeout(r, 1500));
+          return route.continue();
+        });
+        await signOff.click();
+        const sentBeforeConfirm = sent.length;
+        const confirm = page.getByTestId('risk-send-sign-off-confirm');
+        await confirm.waitFor({ timeout: 10_000 });
+        await confirm.click();
+        const refusal = await page.getByTestId('risk-send-sign-off-error').innerText({ timeout: 10_000 });
+        const stillOpen = await confirm.isVisible();
+        refuse = false;
+        await confirm.dblclick();
+        await page.getByText('Sent Edit and send model v2 for sign-off').waitFor({ timeout: 30_000 }).catch(() => {});
+        await page.unroute(SIGN_OFF);
+        check(
+          '24 Request sign-off asks first, shows a refusal in the dialog, and two presses send one review',
+          sentBeforeConfirm === 0 && refusal.includes('already waiting') && stillOpen && sent.slice(1).length === 1 && new Set(sent).size === 2,
+          { sentBeforeConfirm, refusal, stillOpen, sent },
+        );
+      }, page);
+
+      await step('25 the Request sign-off button is disabled with its reason while a sign-off waits', async () => {
+        await openHub();
+        const disabled = await signOff.isDisabled();
+        await signOff.locator('xpath=..').hover();
+        const reason = await page.getByRole('tooltip').innerText({ timeout: 10_000 }).catch(() => '');
+        check('25 the Request sign-off button is disabled with its reason while a sign-off waits', disabled && reason.includes('already waiting'), { disabled, reason });
+        await page.screenshot({ path: join(SHOTS, 'sign-off-waiting-1440.png') });
+      }, page);
+
+      await step('30 on sample data the project page offers neither Edit project nor Request sign-off', async () => {
+        await page.unrouteAll({ behavior: 'ignoreErrors' });
+        // The page's own reply says sample, in this browser only: the buttons follow the reply, not the install.
+        const HUB = `**/v1/risk/projects/${edited.id}/hub`;
+        await page.route(HUB, async (route) => {
+          const real = await route.fetch();
+          const body = await real.json();
+          if (body?.data && typeof body.data === 'object') body.data.source = 'sample';
+          else body.source = 'sample';
+          await route.fulfill({ response: real, body: JSON.stringify(body) });
+        });
+        await page.goto(`${consoleUrl}/risk/hub/${edited.id}`, { waitUntil: 'domcontentloaded' });
+        // A sample project keeps the single Overview page, marked Sample data; the header is drawn once it is there.
+        const seen = { rendered: await page.getByTestId('risk-hub').waitFor({ timeout: 60_000 }).then(() => true, () => false) };
+        seen.sample = await page.getByText('Sample data', { exact: true }).isVisible();
+        seen.edit = await page.getByTestId('risk-edit-project-open').count();
+        seen.signOff = await signOff.count();
+        await page.screenshot({ path: join(SHOTS, 'sample-no-edit-1440.png') });
+        await page.unroute(HUB);
+        check('30 on sample data the project page offers neither Edit project nor Request sign-off', seen.rendered && seen.sample && seen.edit === 0 && seen.signOff === 0, seen);
+      }, page);
+
+      await step('31 a member of the team without AI Risk sees no Edit project and no Request sign-off, at 1440 and 390', async () => {
+        // Their own sign-in, in a browser of its own; their page errors are not Priya's (step 21).
+        const memberErrors = [];
+        const member = await consoleSignIn(browser, consoleUrl, MEMBER, PASSWORD, memberErrors);
+        const seen = {};
+        try {
+          for (const w of [1440, 390]) {
+            await member.setViewportSize({ width: w, height: w === 390 ? 844 : 1000 });
+            await member.goto(`${consoleUrl}/risk/hub/${edited.id}?tab=overview`, { waitUntil: 'domcontentloaded' });
+            await member.waitForLoadState('networkidle').catch(() => {});
+            seen[w] = {
+              hub: await member.getByTestId('risk-hub').count(),
+              edit: await member.getByTestId('risk-edit-project-open').count(),
+              signOff: await member.getByTestId('risk-send-sign-off').count(),
+            };
+            await member.screenshot({ path: join(SHOTS, `member-no-edit-${w}.png`) });
+          }
+        } finally {
+          await member.context().close();
+        }
+        const ok = [1440, 390].every((w) => seen[w].hub === 0 && seen[w].edit === 0 && seen[w].signOff === 0);
+        check('31 a member of the team without AI Risk sees no Edit project and no Request sign-off, at 1440 and 390', ok, seen);
       }, page);
 
       check('21 no page error', errors.length === 0, errors.slice(0, 3));

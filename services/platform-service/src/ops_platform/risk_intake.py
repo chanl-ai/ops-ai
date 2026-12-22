@@ -18,7 +18,7 @@ may set the level by hand instead, with a reason the audit entry keeps.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal, get_args
 
 from pydantic import StringConstraints
 
@@ -29,7 +29,13 @@ from ops_service_kit.listing import ListParams
 
 from .risk import Level, RiskProjectHub
 from .store.members import Actor
-from .store.risk_assessments import AssessmentRecord, LatestAssessment, RiskAssessments, new_review_id
+from .store.risk_assessments import (
+    AssessmentIdTaken,
+    AssessmentRecord,
+    LatestAssessment,
+    RiskAssessments,
+    new_review_id,
+)
 from .teams import Members
 
 Decides = Literal["internal", "customers", "person"]
@@ -38,15 +44,49 @@ ActsOnOutput = Literal["advice", "checked_first", "unchecked"]
 VendorModel = Literal["no", "yes"]
 Reach = Literal["under_100", "up_to_10000", "over_10000"]
 
-POINTS: dict[str, dict[str, int]] = {
-    "decides": {"internal": 0, "customers": 2, "person": 4},
-    "personalData": {"no": 0, "not_sure": 1, "yes": 2},
-    "actsOnOutput": {"advice": 0, "checked_first": 1, "unchecked": 3},
-    "vendorModel": {"no": 0, "yes": 1},
-    "reach": {"under_100": 0, "up_to_10000": 1, "over_10000": 3},
-}
-# The lowest points of each band, highest band first.
-BANDS: tuple[tuple[int, Level], ...] = ((11, "critical"), (7, "high"), (4, "medium"), (0, "low"))
+# The one list of questions: key, the words a person reads, and each answer with its words and points, in the order
+# every screen asks them. The request types above are checked against it at import, so the two cannot drift.
+QUESTIONS: tuple[tuple[str, str, Any, tuple[tuple[str, str, int], ...]], ...] = (
+    ("decides", "Whose decisions does it shape?", Decides, (
+        ("internal", "Only our own staff's work", 0),
+        ("customers", "Decisions about customers", 2),
+        ("person", "Decisions about one named person", 4),
+    )),
+    ("personalData", "Does it read personal data?", PersonalData, (
+        ("no", "No", 0), ("not_sure", "Not sure", 1), ("yes", "Yes", 2),
+    )),
+    ("actsOnOutput", "What happens to what it produces?", ActsOnOutput, (
+        ("advice", "A person reads it as advice", 0),
+        ("checked_first", "A person checks it before it is used", 1),
+        ("unchecked", "It is used without a check", 3),
+    )),
+    ("vendorModel", "Does it use a model from an outside vendor?", VendorModel, (("no", "No", 0), ("yes", "Yes", 1))),
+    ("reach", "How many people does it reach?", Reach, (
+        ("under_100", "Under 100", 0), ("up_to_10000", "Up to 10,000", 1), ("over_10000", "Over 10,000", 3),
+    )),
+)  # fmt: skip
+# The one list of levels, highest first: value, words, the lowest points of its band, and whether a new project may
+# start at it (critical comes only from an assessment or a team admin).
+LEVELS: tuple[tuple[Level, str, int, bool], ...] = (
+    ("critical", "Critical", 11, False),
+    ("high", "High", 7, True),
+    ("medium", "Medium", 4, True),
+    ("low", "Low", 0, True),
+)
+StartLevel = Literal["high", "medium", "low"]
+# A project with no level yet, as the inventory filter takes it and every screen words it (decided 2026-12-21).
+UNRATED: tuple[Literal["not_rated"], str] = ("not_rated", "Not assessed")
+# What the inventory's level filter takes: each level, or the unrated row.
+LevelFilter = Literal["critical", "high", "medium", "low", "not_rated"]
+
+POINTS: dict[str, dict[str, int]] = {key: {v: p for v, _, p in answers} for key, _, _, answers in QUESTIONS}
+BANDS: tuple[tuple[int, Level], ...] = tuple((low, value) for value, _, low, _ in LEVELS)
+
+for _key, _, _kind, _answers in QUESTIONS:
+    assert get_args(_kind) == tuple(v for v, _, _ in _answers), f"{_key}: the request type and the table disagree"
+assert get_args(Level) == tuple(v for v, *_ in LEVELS), "Level and the levels table disagree"
+assert get_args(StartLevel) == tuple(v for v, _, _, start in LEVELS if start), "StartLevel and the table disagree"
+assert get_args(LevelFilter) == (*get_args(Level), UNRATED[0]), "LevelFilter and the table disagree"
 
 ReviewKind = Literal["privacy", "vendor", "sign_off", "question"]
 # waiting until decided; ended when a retake replaced it; asked_again when sign-off asked for it afresh.
@@ -61,8 +101,56 @@ class AssessmentAnswers(In):
     reach: Reach
 
 
+AssessmentId = Annotated[str, StringConstraints(pattern=r"^ra_[A-Za-z0-9]{6,40}$")]
+
+
 class AssessmentIn(In):
+    # Sent by the client so a retry is safe: the same answers again answer 200, other answers 409 `already_created`.
+    id: AssessmentId | None = None
     answers: AssessmentAnswers
+
+
+class FormOption(Out):
+    value: str
+    label: str
+    points: int
+
+
+class FormQuestion(Out):
+    key: str
+    label: str
+    options: list[FormOption]
+
+
+class FormLevel(Out):
+    value: Level
+    label: str
+    min_points: int
+    on_create: bool
+
+
+class FormUnrated(Out):
+    value: Literal["not_rated"]
+    label: str
+
+
+class AssessmentForm(Out):
+    """The questions in the order they are asked, the levels highest first, and the words for a project with none."""
+
+    questions: list[FormQuestion]
+    levels: list[FormLevel]
+    unrated: FormUnrated
+
+
+def assessment_form() -> AssessmentForm:
+    return AssessmentForm(
+        questions=[
+            FormQuestion(key=k, label=w, options=[FormOption(value=v, label=a, points=p) for v, a, p in answers])
+            for k, w, _, answers in QUESTIONS
+        ],
+        levels=[FormLevel(value=v, label=w, min_points=low, on_create=start) for v, w, low, start in LEVELS],
+        unrated=FormUnrated(value=UNRATED[0], label=UNRATED[1]),
+    )
 
 
 class AssessmentReview(Out):
@@ -201,14 +289,15 @@ class Intake:
     people: Members
     stored: bool
 
-    async def submit(self, actor: Actor, project_id: str, body: AssessmentIn) -> RiskAssessment:
+    async def submit(self, actor: Actor, project_id: str, body: AssessmentIn) -> tuple[int, RiskAssessment]:
+        """201 with the saved assessment, or 200 with it when the same id comes again with the same answers."""
         if not self.stored:
             raise _sample_refusal()
         answers = body.answers.model_dump(by_alias=True)
         points, level = score(answers)
         at = now_iso()
         made = AssessmentRecord(
-            id=new_id("ra"),
+            id=body.id or new_id("ra"),
             project_id=project_id,
             answers=answers,
             points=points,
@@ -217,12 +306,25 @@ class Intake:
             created_by=actor.user_id,
             created_at=at,
         )
-        saved = await self.store.submit(
-            actor.tenant_id, actor.team_id, made, actor=actor.user_id, request_id=actor.request_id
+        taken = Conflict(
+            "An assessment with this id was saved with other answers. Reload the project to see it.",
+            code="already_created",
+            details={"assessmentId": made.id},
         )
+        try:
+            saved = await self.store.submit(
+                actor.tenant_id, actor.team_id, made, actor=actor.user_id, request_id=actor.request_id
+            )
+        except AssessmentIdTaken as e:
+            raise taken from e
         if saved is None:
             raise NotFound(_NO_PROJECT)
-        return _out(saved)
+        if saved == "same":
+            again = await self.store.one(actor.tenant_id, actor.team_id, project_id, made.id)
+            if again is None:
+                raise taken
+            return 200, _out(again)
+        return 201, _out(saved)
 
     async def history(self, actor: Actor, project_id: str, params: ListParams) -> ListPage[PastAssessment]:
         """One page of the project's assessments, newest first; 404 when the team holds no such project."""

@@ -125,7 +125,9 @@ async def test_the_file_holds_the_project_its_assessment_and_only_its_own_audit_
     assert r.headers["content-type"].startswith("application/json"), r.headers
     assert "attachment" in r.headers["content-disposition"], r.headers
     assert f'filename="{project["id"]}-evidence-' in r.headers["content-disposition"], r.headers
-    body = r.json()
+    # Wrapped as every other route is, so a client that reads `data` saves the file and not an empty one.
+    assert r.json()["success"] is True and set(r.json()) == {"success", "data"}, list(r.json())
+    body = r.json()["data"]
     assert body["generatedAt"] and body["requestedBy"], body
     assert body["counts"]["auditEntries"] == len(body["auditEntries"]), body["counts"]
     assert body["project"]["project"]["id"] == project["id"], body["project"]
@@ -142,7 +144,7 @@ async def test_each_download_writes_its_own_audit_entry(edge: Edge, signin: Sign
     audit = await signin.public.get("/v1/audit?action=risk_project.evidence_exported", headers=signin.admin)
     entries = audit.json()["data"]["data"]
     assert [e["targetId"] for e in entries] == [project["id"]], entries
-    second = (await _download(signin, project["id"])).json()
+    second = (await _download(signin, project["id"])).json()["data"]
     # The file never holds the entry its own download writes, so two downloads of an unchanged project match.
     assert "risk_project.evidence_exported" in json.dumps(second["auditEntries"]), second["auditEntries"]
     assert sum(e["action"] == "risk_project.evidence_exported" for e in second["auditEntries"]) == 1
@@ -258,7 +260,7 @@ async def test_an_account_admin_gets_only_this_teams_entries_about_this_project(
     r = await _download(signin, pid)
 
     assert r.status_code == 200, r.text
-    entries = r.json()["auditEntries"]
+    entries = r.json()["data"]["auditEntries"]
     assert [(e["action"], e["targetKind"], e["targetId"], e["teamId"]) for e in entries] == [
         ("risk_project.created", "risk_project", pid, team)
     ], entries
@@ -273,7 +275,7 @@ async def test_documents_are_listed_as_the_caller_sees_them_in_knowledge(edge: E
     ]
     r = await _download(signin, project["id"])
     assert r.status_code == 200, r.text
-    body = r.json()
+    body = r.json()["data"]
     assert [d["id"] for d in body["documents"]] == ["itm_1", "itm_2"], body["documents"]
     assert body["counts"]["documents"] == 2 and body["documentsNotice"] is None, body
     # Knowledge was asked as the person, so it decides what they may open.
@@ -287,7 +289,7 @@ async def test_a_caller_knowledge_refuses_gets_no_documents_and_a_notice(edge: E
     kb.refused.add(signin.admin["Authorization"])
     r = await _download(signin, project["id"])
     assert r.status_code == 200, r.text
-    body = r.json()
+    body = r.json()["data"]
     assert body["documents"] is None and "Knowledge" in body["documentsNotice"], body
     assert "Secret.pdf" not in r.text
 
@@ -297,7 +299,7 @@ async def test_a_base_deleted_in_knowledge_gives_no_documents_and_says_so(edge: 
     del edge.kb.bases[project["kbId"]]
     r = await _download(signin, project["id"])
     assert r.status_code == 200, r.text
-    body = r.json()
+    body = r.json()["data"]
     assert body["documents"] is None and "deleted in Knowledge" in body["documentsNotice"], body
 
 

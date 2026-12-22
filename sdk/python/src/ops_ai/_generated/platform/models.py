@@ -39,6 +39,7 @@ class AssessmentAnswers(TypedDict, closed=True):
 
 class AssessmentIn(TypedDict, closed=True):
     answers: AssessmentAnswers
+    id: NotRequired[str | None]
 
 
 class AssessmentReview(TypedDict, closed=True):
@@ -344,6 +345,30 @@ class FlagOut(TypedDict, closed=True):
 
 class ForgotIn(TypedDict, closed=True):
     email: str
+
+
+class FormLevel(TypedDict, closed=True):
+    label: str
+    minPoints: int
+    onCreate: bool
+    value: Literal["critical", "high", "medium", "low"]
+
+
+class FormOption(TypedDict, closed=True):
+    label: str
+    points: int
+    value: str
+
+
+class FormQuestion(TypedDict, closed=True):
+    key: str
+    label: str
+    options: list[FormOption]
+
+
+class FormUnrated(TypedDict, closed=True):
+    label: str
+    value: Literal["not_rated"]
 
 
 class GrantOut(TypedDict, closed=True):
@@ -661,12 +686,6 @@ class ProjectCategory(TypedDict, closed=True):
     name: str
     residual: Literal["critical", "high", "medium", "low"]
     risks: int
-
-
-class ProjectEditIn(TypedDict, closed=True):
-    name: NotRequired[str | None]
-    owner: NotRequired[str | None]
-    revision: int
 
 
 class ProjectRow(TypedDict, closed=True):
@@ -1295,6 +1314,12 @@ class ApiKeySummary(TypedDict, closed=True):
     teamId: str
 
 
+class AssessmentForm(TypedDict, closed=True):
+    levels: list[FormLevel]
+    questions: list[FormQuestion]
+    unrated: FormUnrated
+
+
 class AuditEventIn(TypedDict, closed=True):
     actor: str
     key: str
@@ -1347,6 +1372,11 @@ class EnvelopeAccessCheckOut(TypedDict, closed=True):
 
 class EnvelopeApiKeyOut(TypedDict, closed=True):
     data: ApiKeyOut
+    success: Literal[True]
+
+
+class EnvelopeAssessmentForm(TypedDict, closed=True):
+    data: AssessmentForm
     success: Literal[True]
 
 
@@ -1568,7 +1598,17 @@ class InventoryEntry(TypedDict, closed=True):
     provider: str | None
     riskLevel: Literal["critical", "high", "medium", "low"] | None
     source: Literal["built_here", "added"]
+    status: Literal[
+        "scoping",
+        "drafting",
+        "in_review",
+        "evidence_gaps",
+        "mitigation_overdue",
+        "approved",
+        "changes_needed",
+    ]
     subject: RiskSubjectRef | None
+    usesAi: bool
     version: str | None
 
 
@@ -1747,6 +1787,16 @@ class RiskProject(TypedDict, closed=True):
     subject: RiskSubjectRef | None
     usesAi: bool
     version: NotRequired[str | None]
+
+
+class RiskProjectEditIn(TypedDict, closed=True):
+    businessLine: NotRequired[str | None]
+    kind: NotRequired[Literal["agent", "workflow", "outside_system", "vendor_feature", "model"] | None]
+    name: NotRequired[str | None]
+    ownerUserId: NotRequired[str | None]
+    revision: int
+    subject: NotRequired[SubjectIn | None]
+    usesAi: NotRequired[bool | None]
 
 
 class RiskProjectHub(TypedDict, closed=True):
@@ -1942,6 +1992,11 @@ class RiskEvidence(TypedDict, closed=True):
 
 class EnvelopePermissionsOut(TypedDict, closed=True):
     data: PermissionsOut
+    success: Literal[True]
+
+
+class EnvelopeRiskEvidence(TypedDict, closed=True):
+    data: RiskEvidence
     success: Literal[True]
 
 

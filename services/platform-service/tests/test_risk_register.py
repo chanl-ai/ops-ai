@@ -5,13 +5,13 @@ again on a second run; another team's or another project's risks, assessments an
 from a stale copy overwriting a newer one; a retried create saving twice; counts, bands and ratings disagreeing with
 the saved risks, or a rating taken from the client; a project approved while a sign-off waits, or left approved after a
 risk changes; a drafted risk accepted twice, a half-written draft after a failed answer, or a draft that slips past the
-hourly ask limit; an owner who is not a member of the team; a sample install accepting a write. Knowledge and agents
-are faked at the HTTP edge; the platform app, its store and its database are real.
+hourly ask limit; a sample install accepting a write. Knowledge and agents are faked at the HTTP edge; the platform
+app, its store and its database are real. A project's own edit (stale copy, owner) is in test_risk_project_edit.py.
 
 Pinned here, because the plan does not fix them: request and reply field names (`id` is the client's record id,
-`revision`, `likelihood`, `impact`, `residualLikelihood`, `residualImpact`, `dueOn`, `origin`, `owner`), the error codes
-`stale_revision`, `already_created`, `no_assessment`, `sign_off_waiting`, `owner_not_member`, and the permission cell
-`risk.manage`. Not covered here: the review decision route and the workflow (T3, T8, T9's decision legs, T14, T15)."""
+`revision`, `likelihood`, `impact`, `residualLikelihood`, `residualImpact`, `dueOn`, `origin`), the error codes
+`stale_revision`, `already_created`, `no_assessment`, `sign_off_waiting`, and the permission cell `risk.manage`.
+Not covered here: the review decision route and the workflow (T3, T8, T9's decision legs, T14, T15)."""
 
 from __future__ import annotations
 
@@ -369,9 +369,7 @@ async def test_another_team_or_another_project_reaches_none_of_a_projects_risks_
 
 
 # T5
-async def test_a_risk_or_project_changed_from_a_stale_copy_is_refused_with_the_reload_words(
-    rig: Rig, signin: SignInRig
-) -> None:
+async def test_a_risk_changed_from_a_stale_copy_is_refused_with_the_reload_words(rig: Rig, signin: SignInRig) -> None:
     project = await _project(signin, "Claims triage")
     risk = await _add(signin, project["id"])
     path = f"{PROJECTS}/{project['id']}/risks/{risk['id']}"
@@ -384,13 +382,6 @@ async def test_a_risk_or_project_changed_from_a_stale_copy_is_refused_with_the_r
     )
     assert (stale.status_code, stale.json()["error"]["code"]) == (409, "stale_revision"), stale.text
     assert "reload" in stale.json()["error"]["message"].lower(), stale.text
-    assert "revision" in project, project
-    edit = {"name": "Claims triage v2", "revision": project["revision"]}
-    assert (
-        await signin.public.patch(f"{PROJECTS}/{project['id']}", json=edit, headers=signin.admin)
-    ).status_code == 200
-    old = await signin.public.patch(f"{PROJECTS}/{project['id']}", json=edit, headers=signin.admin)
-    assert (old.status_code, old.json()["error"]["code"]) == (409, "stale_revision"), old.text
 
 
 # T6
@@ -536,25 +527,6 @@ async def test_a_person_with_fewer_asks_left_than_the_draft_has_questions_is_ref
     _made, refused = await _drafted(signin, rig)
     assert (refused.status_code, refused.json()["error"]["code"]) == (429, "ask_limit"), refused.text
     assert rig.kb.asked == []
-
-
-# T12
-async def test_an_owner_who_is_not_a_member_of_the_team_is_refused_with_the_words_to_pick_a_member(
-    rig: Rig, signin: SignInRig
-) -> None:
-    project = await _project(signin, "Claims triage")
-    owners = (await signin.public.get("/v1/risk/owner-options", headers=signin.admin)).json()["data"]["data"]
-    stranger = await signin.person(f"stranger@{signin.zone}", role="viewer")
-    path = f"{PROJECTS}/{project['id']}"
-    member = await signin.public.patch(
-        path, json={"owner": owners[0]["id"], "revision": project["revision"]}, headers=signin.admin
-    )
-    assert member.status_code == 200, member.text
-    refused = await signin.public.patch(
-        path, json={"owner": stranger, "revision": member.json()["data"]["revision"]}, headers=signin.admin
-    )
-    assert (refused.status_code, refused.json()["error"]["code"]) == (400, "owner_not_member"), refused.text
-    assert "member" in refused.json()["error"]["message"].lower(), refused.text
 
 
 # T13

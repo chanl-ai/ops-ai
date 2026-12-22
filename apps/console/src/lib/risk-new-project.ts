@@ -1,4 +1,31 @@
+import { z } from 'zod';
+
 import type { NewRiskProject } from '@/hooks/risk-queries';
+
+/** The kinds a person picks between in the New project and Edit project forms. */
+export const KINDS = ['outside_system', 'vendor_feature', 'model', 'built_here', 'other'] as const;
+export const KIND_CHOICES = [
+  { value: 'outside_system', title: 'Outside system', description: 'A system your company runs outside Ops AI' },
+  { value: 'vendor_feature', title: 'Vendor feature', description: 'An AI feature inside a vendor’s product' },
+  { value: 'model', title: 'Model', description: 'A model your company trains or buys' },
+  { value: 'built_here', title: 'Agent or workflow built here', description: 'Pick it below; the project follows its changes' },
+  { value: 'other', title: 'Something else', description: 'Any other change the second line reviews' },
+];
+
+/** The fields both project forms hold; the New project form adds the rating. */
+export const projectFields = {
+  name: z.string().trim().min(1, 'Name the project.').max(120, 'Keep the name to 120 characters or fewer.'),
+  kind: z.enum(KINDS, { error: 'Choose what kind of project this is.' }),
+  subject: z.object({ id: z.string(), label: z.string() }).nullable(),
+  businessLine: z.string(),
+  usesAi: z.boolean(),
+  owner: z.object({ id: z.string(), label: z.string() }).nullable(),
+};
+
+/** A project built here stands for one agent or workflow, so the form asks for it. */
+export function needsSubject(v: { kind: string; subject: unknown }, ctx: z.RefinementCtx): void {
+  if (v.kind === 'built_here' && !v.subject) ctx.addIssue({ code: 'custom', path: ['subject'], message: 'Pick the agent or workflow this project stands for.' });
+}
 
 /** What the New project form holds when Create is pressed. `subject` ids are `agent:<id>` or `workflow:<id>`. */
 export interface NewProjectValues {
