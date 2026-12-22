@@ -38,7 +38,9 @@ if ! PATH="$bin:$root/.venv/bin:$PATH" GIT_DIR="$(git -C "$root" rev-parse --abs
   tail -60 "$log"
   exit 1
 fi
-if [ -n "$names" ] && grep -qE '^(apps/docs/src/lib/nav\.mjs|docs/|config/docs-public-paths\.txt)' "$list" \
+# Which paths are reader pages is decided by the one list, config/docs-public-paths.txt (its `page <regex>` lines), not here.
+pages="$export_dir/config/docs-public-paths.txt"
+if [ -n "$names" ] && [ -f "$pages" ] && sed -n 's/^page //p' "$pages" | grep -qEf /dev/stdin "$list" \
   && [ -d "$root/node_modules" ] && [ -d "$root/apps/docs/node_modules" ]; then
   ln -sfn "$root/node_modules" "$export_dir/node_modules"
   ln -sfn "$root/apps/docs/node_modules" "$export_dir/apps/docs/node_modules"
