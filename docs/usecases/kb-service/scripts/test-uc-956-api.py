@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+import real_documents as docs
 from docx import Document
 from PIL import Image, ImageDraw
 from reportlab.lib.pagesizes import LETTER
@@ -180,6 +181,20 @@ def main() -> None:
             [p["readBy"] for p in merger["pages"]] == ["text", "none"]
             and merger["notes"] == ["Page 2 was not read. Not described: the model is not cleared for this file's sensitivity."],
             {"pages": merger["pages"], "notes": merger["notes"]},
+        )
+
+        # Pictures go off again: documents-service then writes its own reason on each unread page.
+        off = people.put("/v1/policies/pageImages", json={"value": False}, headers=bearer(session, "team_ops"))
+        if off.status_code != 200:
+            raise SystemExit(f"FAIL the team's pageImages policy was not turned off: {off.text[:300]}")
+        plan = push(k, src["id"], "floor-plan.pdf", docs.blank_scan(), "application/pdf")
+        deadline = time.monotonic() + 180
+        while (got := data(k.get(f"/v1/items/{plan}")))["status"] not in ("indexed", "failed") and time.monotonic() < deadline:
+            time.sleep(1)
+        check(
+            "12 with page pictures off, a drawing-only PDF is indexed with a note that no text was found",
+            got["status"] == "indexed" and not got.get("errorClass") and str(got.get("warning", "")).startswith("No text was found"),
+            {key: got.get(key) for key in ("status", "errorClass", "error", "warning")},
         )
 
         other = k.get("/v1/items/itm_missing/text")
