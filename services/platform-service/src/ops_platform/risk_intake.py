@@ -69,7 +69,7 @@ LEVELS: tuple[tuple[Level, str, int, bool], ...] = (
 )
 StartLevel = Literal["high", "medium", "low"]
 # A project with no level yet, as the inventory filter takes it and every screen words it (decided 2026-12-21).
-UNRATED: tuple[Literal["not_rated"], str] = ("not_rated", "Not rated")
+UNRATED: tuple[Literal["not_rated"], str] = ("not_rated", "Not assessed")
 # What the inventory's level filter takes: each level, or the unrated row.
 LevelFilter = Literal["critical", "high", "medium", "low", "not_rated"]
 

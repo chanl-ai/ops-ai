@@ -92,7 +92,7 @@ def summary(row: AuditEntryRow) -> str:
             + (f"; the level set by hand stays {d['keptLevel']}" if d.get("keptLevel") else "")
         ),
         "risk_project.risk_level_set": lambda: (
-            f"Set the risk level of {d.get('name') or target} from {d.get('from') or 'not rated'} to {d.get('to')}"
+            f"Set the risk level of {d.get('name') or target} from {d.get('from') or 'Not assessed'} to {d.get('to')}"
             f" by hand: {d.get('reason')}"
         ),
         "risk.ask": lambda: (

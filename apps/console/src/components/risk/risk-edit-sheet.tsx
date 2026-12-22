@@ -327,7 +327,7 @@ function RatingField({
               <SelectValue placeholder="Choose 1 to 5" />
             </SelectTrigger>
             <SelectContent>
-              {clearable && <SelectItem value="none">Not rated</SelectItem>}
+              {clearable && <SelectItem value="none">Not assessed</SelectItem>}
               {RATINGS.map((r) => (
                 <SelectItem key={r} value={r}>
                   {words[r]}
@@ -346,7 +346,7 @@ function Score({ score, testId }: { score: number | null; testId: string }) {
     <p className="flex items-center gap-2 text-sm" data-testid={testId}>
       <span className="text-muted-foreground">Score</span>
       {score === null ? (
-        <span className="text-muted-foreground">Not rated</span>
+        <span className="text-muted-foreground">Not assessed</span>
       ) : (
         <>
           <span className="font-medium tabular-nums">{score}</span>

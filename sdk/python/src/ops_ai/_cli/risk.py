@@ -46,7 +46,7 @@ def _new_assessment_id() -> str:
 
 def _system_line(e: dict[str, Any]) -> str:
     made = " ".join(str(e[k]) for k in ("provider", "model", "version") if e.get(k))
-    level = e.get("riskLevel") or "not rated"
+    level = e.get("riskLevel") or "Not assessed"
     return f"{e['id']}  {e['name']}  {made or '-'}  {level}  {e['source']}"
 
 
@@ -84,7 +84,7 @@ def _assess(ns: argparse.Namespace, platform: Any) -> int:
     if ns.show:
         a = platform.risk_latest_assessment(ns.project_id)
         if a is None:
-            return emit(ns, None, text=f"{ns.project_id}: not assessed yet")
+            return emit(ns, None, text=f"{ns.project_id}: Not assessed yet")
     else:
         missing = [_flag(q) for q in ANSWERED if getattr(ns, q) is None]
         if missing:
@@ -232,7 +232,7 @@ def _dispatch(ns: argparse.Namespace, ops: OpsAI) -> int:
         return _assess(ns, platform)
     if ns.area == "level":
         done = platform.risk_set_level(ns.project_id, {"riskLevel": ns.risk_level, "reason": ns.reason})
-        before = done["previousLevel"] or "not rated"
+        before = done["previousLevel"] or "Not assessed"
         return emit(ns, done, text=f"{ns.project_id}: {before} -> {done['riskLevel']}")
     if ns.area == "evidence":
         made = platform.risk_project_evidence(ns.project_id)

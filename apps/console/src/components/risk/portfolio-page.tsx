@@ -69,7 +69,7 @@ const UNTRACKED_PROJECT = new Set(['risks', 'documents']);
 const columnKey = <T,>(c: ColumnDef<T>) => c.id ?? ('accessorKey' in c ? String(c.accessorKey) : '');
 
 const RESIDUAL_RANK = { critical: 0, high: 1, medium: 2, low: 3 } as const;
-// Not rated sorts after every rated project and filters as the form's unrated value.
+// Not assessed sorts after every rated project and filters as the form's unrated value.
 const rank = (level: RiskProjectRow['residual']) => (level ? RESIDUAL_RANK[level] : 4);
 const UNRATED = 'not_rated' satisfies RiskAssessmentForm['unrated']['value'];
 const levelOptions = (form: RiskAssessmentForm | undefined) =>
