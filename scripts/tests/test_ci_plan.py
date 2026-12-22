@@ -18,6 +18,7 @@ from typing import Any
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import ci_cache  # pyright: ignore[reportMissingImports]
 import ci_local
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -27,7 +28,13 @@ CLEAN_MAKE_ENV = {k: v for k, v in os.environ.items() if k not in ("MAKEFLAGS", 
 
 
 def plan(
-    tmp_path: Path, *changed: str, ref: str = "", full: str = "", event: str = "", trivial: str = ""
+    tmp_path: Path,
+    *changed: str,
+    ref: str = "",
+    full: str = "",
+    event: str = "",
+    trivial: str = "",
+    extra_env: dict[str, str] | None = None,
 ) -> dict[str, str]:
     listed = tmp_path / "changed.txt"
     listed.write_text("\n".join(changed) + "\n", encoding="utf-8")
@@ -40,6 +47,7 @@ def plan(
             "CI_FULL": full,
             "GITHUB_EVENT_NAME": event,
             "CI_TRIVIAL": trivial,
+            **(extra_env or {}),
         },
         capture_output=True,
         text=True,
@@ -799,3 +807,26 @@ def test_the_plan_job_checks_out_the_test_merge_so_head_caret_one_is_the_base_ti
     steps = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]["plan"]["steps"]
     checkout = next(s for s in steps if str(s.get("uses", "")).startswith("actions/checkout"))
     assert checkout.get("with") == {"fetch-depth": 0}, checkout  # no `ref:`: the default is refs/pull/N/merge
+
+
+def test_a_pull_request_drops_a_service_job_that_has_a_green_result_and_a_changed_input_runs_it(tmp_path: Path) -> None:
+    store = tmp_path / "store"
+    change = "services/kb-service/src/ops_kb/app.py"
+    pr = {"event": "pull_request", "extra_env": {"CI_CACHE_DIR": str(store)}}
+    cold = plan(tmp_path, change, **pr)
+    keys = json.loads(cold["cache_keys"])
+    assert "kb-service verify" in keys and cold["reused"] == "[]", cold
+    ci_cache.record(ci_cache.DirStore(store), keys["kb-service verify"], "success", ci_cache_develop_push())
+    warm = plan(tmp_path, change, **pr)
+    assert (json.loads(warm["service_jobs"]), json.loads(warm["reused"])) == ([], ["kb-service verify"]), warm
+    # A setting the job declares changes the hash, so the same plan with another value runs it.
+    other = {"CI_CACHE_DIR": str(store), "OPS_DATABASE_URL": "postgresql://elsewhere/ops"}
+    missed = plan(tmp_path, change, event="pull_request", extra_env=other)
+    assert [j["service"] for j in json.loads(missed["service_jobs"])] == ["kb-service"], missed
+    # A push to develop is a full plan that always runs, whatever the store holds.
+    push = plan(tmp_path, change, event="push", ref="refs/heads/develop", extra_env={"CI_CACHE_DIR": str(store)})
+    assert push["reused"] == "[]" and any(j["service"] == "kb-service" for j in json.loads(push["service_jobs"])), push
+
+
+def ci_cache_develop_push() -> dict[str, str]:
+    return {"GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "push", "GITHUB_REF": "refs/heads/develop"}
