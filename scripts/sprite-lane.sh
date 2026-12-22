@@ -359,7 +359,8 @@ case "${1:-}" in
     standin_address "$sprite"
     # box-stack.sh goes in front: it holds the stack start box-setup.sh calls, the same one a use-case run uses.
     sprite_exec "$sprite" \
-      env "BRANCH=$branch" "OPS_PUBLIC_ORIGIN=$origin" "BOX_RESET=$reset_flag" "SHA=$gated" bash -s \
+      env "BRANCH=$branch" "OPS_PUBLIC_ORIGIN=$origin" "BOX_RESET=$reset_flag" \
+      "OPS_FLAGS=${OPS_FLAGS:-}" "OPS_RISK_SOURCE=${OPS_RISK_SOURCE:-}" "SHA=$gated" bash -s \
       < <(cat "$(dirname "$0")/box-stack.sh" "$(dirname "$0")/box-setup.sh")
     ;;
   base)
@@ -550,6 +551,11 @@ case "${1:-}" in
     guard_restart "$sprite"
     hold_box "$sprite"
     resume_services "$sprite"
+    # The install flags this walk asked for (make box-walk FLAGS= RISK_SOURCE=); the box restarts its stack only when
+    # they changed, so an empty pair clears what an earlier walk turned on.
+    "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- \
+      env "OPS_FLAGS=${OPS_FLAGS:-}" "OPS_RISK_SOURCE=${OPS_RISK_SOURCE:-}" bash -s flags \
+      <"$(dirname "$0")/box-stack.sh" || die "could not set the install flags in $sprite"
     # The walk runs inside the box against the box's own console on localhost, where dev sign-in works; through the
     # public address the console shows the demo picker, and the Mac may not run a console. The console's API calls
     # go to the public address behind the box gate, so the browser carries the gate's cookie for it.

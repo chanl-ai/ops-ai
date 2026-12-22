@@ -38,18 +38,18 @@ box-base: ## Build develop on the box once and save it as the box's base checkpo
 	@[ -n "$${NAME:-}" ] || { echo "make box-base: name the box, e.g. NAME=ops-ai-box-1"; exit 2; }
 	@bash $(ROOT)/scripts/sprite-lane.sh base "$$NAME"
 
-box-branch: ## Restore the base checkpoint and bring BRANCH up on it (an incremental install, not a fresh one) [refused while the box is held by another owner or busy]
+box-branch: ## Restore the base checkpoint and bring BRANCH up on it (an incremental install, not a fresh one); FLAGS= and RISK_SOURCE= set the box's install flags (e.g. FLAGS=risk_area RISK_SOURCE=stored), none when empty [refused while the box is held by another owner or busy]
 	@[ -n "$${NAME:-}" ] && [ -n "$${BRANCH:-}" ] || { echo "make box-branch: name the box and the branch, e.g. NAME=ops-ai-box-1 BRANCH=feat/x"; exit 2; }
-	@bash $(ROOT)/scripts/sprite-lane.sh branch "$$NAME" "$$BRANCH"
+	@env OPS_FLAGS="$${FLAGS:-}" OPS_RISK_SOURCE="$${RISK_SOURCE:-}" bash $(ROOT)/scripts/sprite-lane.sh branch "$$NAME" "$$BRANCH"
 
 box-usecases: ## Run use cases in the box on BRANCH (default develop), UC= and LAYER= optional, APPROVED_REAL_CALLS=<n> for real model calls (the model key comes through the box's token, make box-secrets-token), CONVERTER=1 to run the document converter worker for use cases that convert decks and Word pages (installs LibreOffice on the box when missing); the run starts detached on the box and is followed with short polls (ended as failed after BOX_RUN_LIMIT seconds, default 43200; refused with the id of a run already going), its id is printed first and ATTACH=<id> follows a run that is already going; logs land in .logs/usecases/
 	@[ -n "$${NAME:-}" ] || { echo "make box-usecases: name the box, e.g. NAME=ops-ai-box-1"; exit 2; }
 	@if [ -n "$${ATTACH:-}" ]; then bash $(ROOT)/scripts/sprite-lane.sh usecases "$$NAME" --attach "$$ATTACH"; \
 	else bash $(ROOT)/scripts/sprite-lane.sh usecases "$$NAME" "$${BRANCH:-develop}" "$${UC:-}" "$${LAYER:-}"; fi
 
-box-walk: ## Walk console routes inside the box against its own console (dev sign-in works there): make box-walk NAME=ops-ai-box-1 ROUTES="/work /tools" [AS=admin,member] [WIDTHS=1440,390] [OWNER=]; screenshots and report land in .logs/agents/ [refused while the box is held by another owner or busy]
+box-walk: ## Walk console routes inside the box against its own console (dev sign-in works there): make box-walk NAME=ops-ai-box-1 ROUTES="/work /tools" [AS=admin,member] [WIDTHS=1440,390] [OWNER=] [FLAGS=risk_area] [RISK_SOURCE=stored]; the flags are set on the box first (none when empty) and its stack restarts when they change; screenshots and report land in .logs/agents/ [refused while the box is held by another owner or busy]
 	@[ -n "$${NAME:-}" ] && [ -n "$${ROUTES:-}" ] || { echo "make box-walk: name the box and the routes, e.g. NAME=ops-ai-box-1 ROUTES=/work"; exit 2; }
-	@bash $(ROOT)/scripts/sprite-lane.sh walk "$$NAME" "$$ROUTES" "$${AS:-admin,member}" "$${WIDTHS:-1440,390}"
+	@env OPS_FLAGS="$${FLAGS:-}" OPS_RISK_SOURCE="$${RISK_SOURCE:-}" bash $(ROOT)/scripts/sprite-lane.sh walk "$$NAME" "$$ROUTES" "$${AS:-admin,member}" "$${WIDTHS:-1440,390}"
 
 box-secrets-token: ## Give the box its own read-only secrets token (SECRETS_PROJECT/SECRETS_CONFIG, default ops-ai/dev, named after the box) in ~/box/secrets-token; never printed; revokes its older ones first; needs OPS_BOX_TOKEN_CMD, OPS_BOX_TOKEN_REVOKE_CMD and OPS_BOX_SECRETS_RUN
 	@[ -n "$${NAME:-}" ] || { echo "make box-secrets-token: name the box, e.g. NAME=ops-ai-box-1"; exit 2; }

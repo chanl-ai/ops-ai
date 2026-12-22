@@ -6,6 +6,8 @@
 #   bash -s ensure <box-stack.sh   start the stack if it is not up, else leave it running
 #   bash -s start  <box-stack.sh   start it whatever its state (setup, after an install or a reset)
 #   bash -s side   <box-stack.sh   only start the side services a sleep or restart left stopped (box-usecases, box-walk)
+#   bash -s flags  <box-stack.sh   write OPS_FLAGS and OPS_RISK_SOURCE into .env and restart the stack if they changed
+#                                  (box-walk)
 #   bash -s browser <folder> <box-stack.sh   install the Chromium the checkout in <folder> (relative to the box's home)
 #                                            asks for; box-usecases runs it for uc. It never starts the stack.
 
@@ -108,6 +110,21 @@ box_stack_up() {
   echo "stack: up"
 }
 
+# The install flags a walk or branch asked for (OPS_FLAGS, OPS_RISK_SOURCE) into ./.env, which make/env.mk reads on
+# every make run. An empty value removes the line an earlier run wrote, so each run gets the flags it asks for and a
+# box keeps no flag nobody typed. Succeeds only when the file changed: the stack reads .env at start, so the caller
+# restarts it then and only then.
+box_env_flags() {
+  local before after
+  touch .env
+  before=$(grep -E '^(OPS_FLAGS|OPS_RISK_SOURCE)=' .env || true)
+  sed -i '/^OPS_FLAGS=/d;/^OPS_RISK_SOURCE=/d' .env
+  [ -z "${OPS_FLAGS:-}" ] || printf 'OPS_FLAGS=%s\n' "$OPS_FLAGS" >>.env
+  [ -z "${OPS_RISK_SOURCE:-}" ] || printf 'OPS_RISK_SOURCE=%s\n' "$OPS_RISK_SOURCE" >>.env
+  after=$(grep -E '^(OPS_FLAGS|OPS_RISK_SOURCE)=' .env || true)
+  [ "$before" != "$after" ]
+}
+
 # Sent on its own (not in front of box-setup.sh): act on the mode given.
 if [ -n "${1:-}" ]; then
   # A box that slept comes back with its background loops hours late; health then only warns on them.
@@ -119,12 +136,19 @@ if [ -n "${1:-}" ]; then
       box_browser "$PWD"
       exit $?
       ;;
-    ensure | start | side) ;;
+    ensure | start | side | flags) ;;
     # An unknown word would otherwise reach box_stack_up and start the stack.
-    *) echo "box-stack.sh: unknown mode '$1' (ensure, start, side or browser)" >&2; exit 2 ;;
+    *) echo "box-stack.sh: unknown mode '$1' (ensure, start, side, flags or browser)" >&2; exit 2 ;;
   esac
   cd ~/ops-ai || exit 1
   if [ "$1" = side ]; then box_side_up; exit $?; fi
+  if [ "$1" = flags ]; then
+    box_env_flags || exit 0
+    echo "stack: install flags changed, restarting it"
+    make -s down KEEP_DB=1 >/dev/null 2>&1 || true
+    box_stack_up start
+    exit $?
+  fi
   [ "$1" != ensure ] || box_db_unsynced
   box_stack_up "$1"
   exit $?
