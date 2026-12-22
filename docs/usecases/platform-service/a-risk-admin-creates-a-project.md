@@ -36,6 +36,7 @@ returns the matching passages without writing an answer.
 | S7 | Priya gives a new project to James, picked by name in New project, and the hub names him as owner | ui | 16 | 16 |
 | S8 | Priya makes James the owner through the API; owning it opens nothing to him, and an owner outside the team is refused | api | 11-13 | 13 |
 | S9 | Priya renames the project and gives it to James; a save from an old revision is refused; each save is in the audit log; a builder cannot edit | api | 18-22 | 21 |
+| S10 | Priya renames the project from its page and sends it for sign-off: the send asks first, shows a refusal in the dialog, opens one review for two presses, and the button then says why it is off | ui | 23-25 | 24 |
 
 ## Preconditions
 
@@ -66,6 +67,9 @@ returns the matching passages without writing an answer.
 | 20 | Priya saves a name again from revision 0 | 409 `stale_revision`, `details.revision` 2; the project still has the name of step 18 |
 | 21 | Priya reads the audit log for `risk_project.updated` on the project | One entry for each save of steps 18 and 19, holding the old and the new name |
 | 22 | James edits the project | 403; the project reads back as step 19 left it |
+| 23 | Priya opens Edit project on an assessed project's page, renames it and saves | The page shows the new name |
+| 24 | Priya presses Request sign-off, confirms while the route refuses, then confirms twice at once | Nothing is sent before the confirm; the refusal shows in the dialog, which stays open; the two presses send one review id |
+| 25 | Priya reopens the page | Request sign-off is disabled and its tooltip says a sign-off is already waiting |
 
 Steps 14 to 17 are in the console script of this use case.
 

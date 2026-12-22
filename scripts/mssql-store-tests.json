@@ -88,7 +88,8 @@
       "tests/test_risk_project_edit.py",
       "tests/test_risk_assessment.py",
       "tests/test_risk_assessment_form.py",
-      "tests/test_risk_evidence.py"
+      "tests/test_risk_evidence.py",
+      "tests/test_risk_intake_overlap.py"
     ],
     "tools-service": [
       "tests/test_policed_tables.py",

@@ -55,6 +55,23 @@ async function seedRiskState() {
   await send(priya.platform, '/v1/risk/projects', CARD_PROJECT);
 }
 
+// A project with a saved assessment, so Request sign-off has something to send; made through the public routes.
+const SIGN_OFF = '**/v1/risk/projects/*/sign-off';
+const LOWEST = { decides: 'internal', personalData: 'no', actsOnOutput: 'advice', vendorModel: 'no', reach: 'under_100' };
+const tag = (prefix, n) => `${prefix}_${Array.from({ length: n }, () => 'abcdefghijklmnopqrstuvwxyz0123456789'[Math.floor(Math.random() * 36)]).join('')}`;
+async function seedAssessedProject() {
+  const priya = uiTarget('admin', { email: ADMIN, password: PASSWORD });
+  const send = async (path, body) => {
+    const res = await fetch(`${priya.platform}${path}`, { method: 'POST', headers: await priya.headers(), body: JSON.stringify(body) });
+    const text = await res.text();
+    if (res.status !== 200 && res.status !== 201) throw new Error(`setup: POST ${path} answered ${res.status}: ${text.slice(0, 300)}`);
+    return JSON.parse(text).data;
+  };
+  const project = await send('/v1/risk/projects', { id: tag('rp', 12), name: 'Edit and send model', kind: 'model', usesAi: true });
+  await send(`/v1/risk/projects/${project.id}/assessments`, { id: tag('ra', 12), answers: LOWEST });
+  return project;
+}
+
 // OPS_LANE_CONSOLE_URL: a lane's own running stack that `make demo-risk` seeded, used as it is; else the harness starts
 // one and seeds it (with OPS_USECASE_BASE_URL, a deployed one is used as it is).
 const lane = process.env.OPS_LANE_CONSOLE_URL?.replace(/\/+$/, '');
@@ -816,6 +833,62 @@ await run(
         await page.screenshot({ path: join(SHOTS, 'portfolio-filtered-1440.png') });
         const ok = offered.join('|') === wanted.join('|') && seen.asked && seen.rows > 0 && seen.others === 0;
         check('20c the Portfolio filters its projects on the server and offers the server’s levels', ok, seen);
+      }, page);
+
+      const edited = await seedAssessedProject();
+      const openHub = async () => {
+        await page.goto(`${consoleUrl}/risk/hub/${edited.id}`, { waitUntil: 'domcontentloaded' });
+        await page.getByTestId('risk-hub').waitFor({ timeout: 60_000 });
+      };
+      const signOff = page.getByTestId('risk-send-sign-off');
+
+      await step('23 Edit project renames the project and the page shows the new name', async () => {
+        await openHub();
+        await page.getByTestId('risk-edit-project-open').click();
+        await page.getByTestId('risk-edit-project').waitFor({ timeout: 30_000 });
+        await page.getByLabel('Name').fill('Edit and send model v2');
+        await page.getByTestId('risk-project-save').click();
+        await page.getByRole('heading', { name: 'Edit and send model v2' }).waitFor({ timeout: 30_000 });
+        check('23 Edit project renames the project and the page shows the new name', true, {});
+      }, page);
+
+      await step('24 Request sign-off asks first, shows a refusal in the dialog, and two presses send one review', async () => {
+        await openHub();
+        const sent = [];
+        let refuse = true;
+        await page.route(SIGN_OFF, async (route) => {
+          sent.push(route.request().postDataJSON().id);
+          if (refuse) {
+            return route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ success: false, error: { code: 'sign_off_waiting', message: 'A sign-off is already waiting for this project.' } }) });
+          }
+          await new Promise((r) => setTimeout(r, 1500));
+          return route.continue();
+        });
+        await signOff.click();
+        const sentBeforeConfirm = sent.length;
+        const confirm = page.getByTestId('risk-send-sign-off-confirm');
+        await confirm.waitFor({ timeout: 10_000 });
+        await confirm.click();
+        const refusal = await page.getByTestId('risk-send-sign-off-error').innerText({ timeout: 10_000 });
+        const stillOpen = await confirm.isVisible();
+        refuse = false;
+        await confirm.dblclick();
+        await page.getByText('Sent Edit and send model v2 for sign-off').waitFor({ timeout: 30_000 }).catch(() => {});
+        await page.unroute(SIGN_OFF);
+        check(
+          '24 Request sign-off asks first, shows a refusal in the dialog, and two presses send one review',
+          sentBeforeConfirm === 0 && refusal.includes('already waiting') && stillOpen && sent.slice(1).length === 1 && new Set(sent).size === 2,
+          { sentBeforeConfirm, refusal, stillOpen, sent },
+        );
+      }, page);
+
+      await step('25 the Request sign-off button is disabled with its reason while a sign-off waits', async () => {
+        await openHub();
+        const disabled = await signOff.isDisabled();
+        await signOff.locator('xpath=..').hover();
+        const reason = await page.getByRole('tooltip').innerText({ timeout: 10_000 }).catch(() => '');
+        check('25 the Request sign-off button is disabled with its reason while a sign-off waits', disabled && reason.includes('already waiting'), { disabled, reason });
+        await page.screenshot({ path: join(SHOTS, 'sign-off-waiting-1440.png') });
       }, page);
 
       check('21 no page error', errors.length === 0, errors.slice(0, 3));
