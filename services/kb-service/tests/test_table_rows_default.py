@@ -332,14 +332,16 @@ async def test_a_source_whose_items_cannot_be_rebuilt_starts_no_run_on_the_passe
     engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """An item that fails to rebuild, or has no stored file to rebuild from, stays built under the old settings, so
-    each pass would find it again and start a run: one a minute for ever. The one with no file still gets its steps."""
+    each pass would find it again and start a run: one a minute for ever. The one with no file still gets its steps.
+    The stopped run says which document stopped it and the kind of error, never the error's own text."""
     intake = KnowledgeFiles(Path(mkdtemp(prefix="kb-files-")))
     monkeypatch.setenv(SWITCH, "false")
     async with kb_client(engine, tenant, files=intake) as old:
         kb_id = await base(old, "Wire fees")
         failing = await fee_source(old, kb_id, "Fee pages")
         no_file = await fee_source(old, kb_id, "Fee pages from an app")
-        file_id = data(await old.get(f"/v1/sources/{failing['id']}/items"))["data"][0]["fileId"]
+        item = data(await old.get(f"/v1/sources/{failing['id']}/items"))["data"][0]
+        file_id = item["fileId"]
     await _as_first_built(engine, tenant, failing["id"])
     await _without_file(engine, tenant, no_file["id"])
 
@@ -359,6 +361,11 @@ async def test_a_source_whose_items_cannot_be_rebuilt_starts_no_run_on_the_passe
         no_file_steps = data(await client.get(f"/v1/sources/{no_file['id']}"))["ingest"]["strategies"]
     assert len(failing_runs) == 1, f"a run on every pass: {failing_runs}"
     assert failing_runs[0]["status"] == "failed", failing_runs
+    reasons = [
+        (e.get("errorClass"), e.get("message"), e.get("itemId"), e.get("itemTitle")) for e in failing_runs[0]["errors"]
+    ]
+    assert reasons == [("RuntimeError", "The rebuild stopped on an unexpected error.", item["id"], item["title"])]
+    assert "cannot be split" not in str(failing_runs[0]), "the run carries the error's own text"
     assert no_file_runs == [] and no_file_steps == [*WITH_ROWS, "card"], (no_file_runs, no_file_steps)
 
 

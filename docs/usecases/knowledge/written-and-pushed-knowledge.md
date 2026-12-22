@@ -238,6 +238,35 @@ done
 Expected: every passage line of the plain view reads `<score> <title> #<piece number> <place>: <text>`, with the piece
 number and place the JSON gives for that passage.
 
+### 7. A source is read by the team that uses the base
+
+Team access is the only access there is. Asking for any other is refused with the reason, so nobody is left thinking a
+source is open to more people than it is.
+
+```python tab="Python" tab-group="language"
+with pytest.raises(BadRequest) as closed:
+    ops.knowledge.add_source("Everyone", [handbook["id"]], access="workspace")
+assert closed.value.code == "access_unavailable"
+assert "Only team access is available" in closed.value.message
+```
+
+```ts tab="TypeScript"
+await assert.rejects(ops.knowledge.addSource('Everyone', [handbook.id], { access: 'workspace' }), {
+  code: 'access_unavailable',
+  message: /Only team access is available/,
+});
+```
+
+```bash tab="CLI"
+if closed=$(opsai kb add-source Everyone --kb "$HANDBOOK" --access workspace 2>&1); then
+  echo "a source with access workspace was made: $closed"
+  exit 1
+fi
+grep -q '^access_unavailable: .*Only team access is available' <<<"$closed"
+```
+
+Expected: refused with `access_unavailable`; no source is made.
+
 ## Gaps
 
 No product gap is open for this page's steps: the named knowledge calls, `opsai kb create`, `add-source` and `push`, and the
@@ -255,6 +284,8 @@ extracts these tabs and runs them (`make usecase-extract`), so the registry keep
 > of uc-986 (`kb-service/scripts/test-uc-986-cli.py`) runs the same check against a real kb-service reply, and the SDK
 > test `test_kb_search_plain_view_prints_each_passages_piece_number_and_place` in `test_cli_areas.py` runs it on a
 > reply made by hand. Both fail with the command's search view put back to the one that ignores passages.
+
+> Step 7 fails if `opsai kb add-source` drops `--access`: the command makes a team source and exits 0.
 
 ## In the console
 
