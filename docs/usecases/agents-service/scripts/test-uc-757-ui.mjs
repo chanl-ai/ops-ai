@@ -46,6 +46,9 @@ await withUiStack(
     const browser = await chromium.launch();
     const errors = [];
     const failed = [];
+    // True only while step 16 aborts the agent spec save on purpose; the one request it fails is excused, nothing else.
+    let abortingSpecSave = false;
+    const abortedOnPurpose = (r) => abortingSpecSave && r.method() === 'PUT' && /\/v1\/agents\/[^/]+\/spec$/.test(r.url()) && r.failure()?.errorText === 'net::ERR_FAILED';
     const watch = (page, who) => {
       page.on('pageerror', (e) => errors.push(`${who}: ${e.message} ${(e.stack ?? '').split('\n').slice(1, 4).join(' ')}`));
       // React's warnings arrive as a format string with `%s`; the arguments name the components.
@@ -58,7 +61,7 @@ await withUiStack(
       // So is a link's prefetch (`_rsc`) the browser drops when the page is left before it answers.
       // Likewise a static chunk or a GET the browser cancels when the walk navigates away; only ERR_ABORTED is excused.
       const dropped = (r) => (r.method() === 'POST' && /\/(?:chat\/threads\/[^/]+\/messages|v1\/threads\/[^/]+\/runs\/stream)$/.test(r.url())) || ((/[?&]_rsc=/.test(r.url()) || /\/_next\/static\//.test(r.url()) || r.method() === 'GET') && r.failure()?.errorText === 'net::ERR_ABORTED');
-      page.on('requestfailed', (r) => !dropped(r) && failed.push(`${who}: ${r.method()} ${r.url()} ${r.failure()?.errorText}`));
+      page.on('requestfailed', (r) => !dropped(r) && !abortedOnPurpose(r) && failed.push(`${who}: ${r.method()} ${r.url()} ${r.failure()?.errorText}`));
       // A save refused because someone else saved first (409) is the step under test, for the agent and the skill draft.
       const stale = (r) => r.status() === 409 && ((r.request().method() === 'PUT' && /\/v1\/agents\/[^/]+\/spec$/.test(r.url())) || (r.request().method() === 'PUT' && /\/v1\/skills\/[^/]+\/draft$/.test(r.url())));
       // The walk's policy change ends the pages' tokens, so a page's next call answers 401 and the console renews the
@@ -337,6 +340,7 @@ await withUiStack(
       await page.locator('[data-testid="save-state"][data-state="saved"]').waitFor({ timeout: 30_000 });
 
       await backToAgent();
+      abortingSpecSave = true;
       await page.route(/\/v1\/agents\/[^/]+\/spec/, (route) => (route.request().method() === 'PUT' ? route.abort() : route.continue()));
       try {
         await page.locator('#ag-thinking').click();
@@ -351,6 +355,7 @@ await withUiStack(
         check('16 when the save fails, Back asks to Save and leave or Discard, and Discard drops the change', asked && offers.saveAndLeave === 1 && offers.discard === 1 && leftByBack && kept === 'high', { asked, offers, leftByBack, thinking: kept });
       } finally {
         await page.unroute(/\/v1\/agents\/[^/]+\/spec/);
+        abortingSpecSave = false;
       }
       await page.goto(`${consoleUrl}/build/agents/${agent.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
 
