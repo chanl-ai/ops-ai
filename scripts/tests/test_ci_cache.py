@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -258,21 +259,18 @@ def test_no_step_of_ci_yml_stores_a_result_on_a_pull_request_or_after_a_red_step
 
 def test_a_pull_request_reads_only_develops_entries_and_a_release_or_ci_full_run_reads_nothing(tmp_path: Path) -> None:
     asked: list[list[str]] = []
-
-    def gh(args: list[str]) -> str:
-        asked.append(args)
-        return json.dumps(
-            {
-                "actions_caches": [
-                    {"key": "ci-result-mine", "ref": "refs/pull/9/merge"},
-                    {"key": "ci-result-develops", "ref": "refs/heads/develop"},
-                ]
-            }
-        )
-
-    store = ci_cache.ActionsCacheStore("o/r", gh)
+    caches = [
+        {"key": "ci-result-mine", "ref": "refs/pull/9/merge", "created_at": MADE},
+        {"key": "ci-result-develops", "ref": "refs/heads/develop", "created_at": MADE},
+    ]
+    store = ci_cache.ActionsCacheStore("o/r", github(caches, [ci_run("push", "develop")], asked))
     assert store.get("ci-result-mine") is None, "an entry a pull request made is not develop's"
-    assert store.get("ci-result-develops") == {"conclusion": "success"}
+    assert store.get("ci-result-develops") == {
+        "conclusion": "success",
+        "run": "7001",
+        "url": RUN_URL,
+        "source": "develop",
+    }
     assert "ref=refs/heads/develop" in asked[0]
     with pytest.raises(ci_cache.NotCI):
         store.put("ci-result-x", {"conclusion": "success"})
@@ -295,3 +293,98 @@ def test_a_cache_list_that_is_not_the_expected_json_runs_the_job_and_says_so(tmp
     [job] = ci_cache.plan_jobs(SHARDS[:1], {}, store, service_workspace(tmp_path), DEVELOP_PUSH)
     assert not job.reuse and job.key, "the job runs and still stores its result"
     assert "the cache could not be asked" in job.reason, job.reason
+
+
+RUN_URL = "https://github.com/o/r/actions/runs/7001"
+MADE = "2026-12-22T01:20:00Z"  # inside the run that ci_run makes: 01:00 to 01:30
+QUEUE_BRANCH = "gh-readonly-queue/develop/pr-5-abc"
+QUEUE_REF = f"refs/heads/{QUEUE_BRANCH}"
+
+
+def github(
+    caches: list[dict[str, str]], runs: list[dict[str, Any]], asked: list[list[str]] | None = None
+) -> Callable[[list[str]], str]:
+    """A `gh api` stand-in: the Actions cache list answers with `caches` and the CI workflow's run list with `runs`,
+    whatever filters the call names, so what the store keeps of them is its own check."""
+
+    def gh(args: list[str]) -> str:
+        if asked is not None:
+            asked.append(args)
+        endpoint = next(a for a in args if a.startswith("repos/o/r/"))
+        if endpoint == "repos/o/r/actions/caches":
+            return json.dumps({"actions_caches": caches})
+        if endpoint == "repos/o/r/actions/workflows/ci.yml/runs":
+            return json.dumps({"workflow_runs": runs})
+        raise AssertionError(f"unexpected endpoint {endpoint}")
+
+    return gh
+
+
+def ci_run(event: str, branch: str, **over: str) -> dict[str, Any]:
+    return {
+        "id": 7001,
+        "html_url": RUN_URL,
+        "event": event,
+        "head_branch": branch,
+        "status": "completed",
+        "conclusion": "success",
+        "created_at": "2026-12-22T01:00:00Z",
+        "updated_at": "2026-12-22T01:30:00Z",
+        **over,
+    }
+
+
+@pytest.mark.parametrize(
+    ("ref", "runs", "source"),
+    [
+        ("refs/heads/develop", [ci_run("push", "develop")], "develop"),
+        (QUEUE_REF, [ci_run("merge_group", QUEUE_BRANCH)], "queue"),
+        (QUEUE_REF, [ci_run("push", QUEUE_BRANCH)], None),
+        (QUEUE_REF, [ci_run("merge_group", QUEUE_BRANCH, conclusion="failure")], None),
+        (QUEUE_REF, [ci_run("merge_group", "gh-readonly-queue/develop/pr-6-def")], None),
+        (QUEUE_REF, [ci_run("merge_group", QUEUE_BRANCH, updated_at="2026-12-22T01:10:00Z")], None),
+        (QUEUE_REF, [], None),
+    ],
+    ids=[
+        "develop's own push",
+        "a merge queue run",
+        "a branch pushed by a person under the queue's prefix",
+        "a queue run that failed",
+        "a queue run of another ref",
+        "a run that ended before the entry was made",
+        "no run at all",
+    ],
+)
+def test_an_entry_is_reused_only_when_a_successful_gate_run_made_it(
+    ref: str, runs: list[dict[str, Any]], source: str | None
+) -> None:
+    """A ref name proves nothing: anyone with write access can push gh-readonly-queue/... and save an entry from a
+    workflow of their own. The entry counts when the CI workflow's run on that ref is a successful merge_group run (or a
+    push to develop) that was running when the entry was made."""
+    caches = [{"key": "ci-result-k", "ref": ref, "created_at": MADE}]
+    got = ci_cache.ActionsCacheStore("o/r", github(caches, runs), queue_entries=True).get("ci-result-k")
+    expected = {"conclusion": "success", "run": "7001", "url": RUN_URL, "source": source}
+    assert got == (expected if source else None)
+
+
+def test_a_reused_job_carries_the_run_that_stored_its_result_and_where_it_came_from(tmp_path: Path) -> None:
+    root = service_workspace(tmp_path)
+    key = ci_cache.plan_jobs(SHARDS[:1], {}, None, root, {})[0].key
+    caches = [{"key": key, "ref": QUEUE_REF, "created_at": MADE}]
+    store = ci_cache.ActionsCacheStore("o/r", github(caches, [ci_run("merge_group", QUEUE_BRANCH)]), queue_entries=True)
+    [job] = ci_cache.plan_jobs(SHARDS[:1], {}, store, root, DEVELOP_PUSH)
+    assert (job.reuse, job.url, job.source) == (True, RUN_URL, "queue")
+
+
+def test_a_list_of_runs_that_cannot_be_read_runs_the_job_and_says_so(tmp_path: Path) -> None:
+    root = service_workspace(tmp_path)
+    key = ci_cache.plan_jobs(SHARDS[:1], {}, None, root, {})[0].key
+
+    def gh(args: list[str]) -> str:
+        if any(a.endswith("/actions/caches") for a in args):
+            return json.dumps({"actions_caches": [{"key": key, "ref": QUEUE_REF, "created_at": MADE}]})
+        raise ci_cache.StoreUnavailable("API rate limit exceeded")
+
+    [job] = ci_cache.plan_jobs(SHARDS[:1], {}, ci_cache.ActionsCacheStore("o/r", gh, True), root, DEVELOP_PUSH)
+    assert not job.reuse and job.key, "the job runs and still stores its result"
+    assert "API rate limit exceeded" in job.reason, job.reason

@@ -820,17 +820,17 @@ def test_a_pull_request_drops_a_service_job_that_has_a_green_result_and_a_change
     pr = {"event": "pull_request", "extra_env": {"CI_CACHE_DIR": str(store)}}
     cold = plan(tmp_path, change, **pr)
     keys = json.loads(cold["cache_keys"])
-    assert "kb-service verify" in keys and cold["reused"] == "[]", cold
+    assert "kb-service verify" in keys and cold["reused"] == "{}", cold
     ci_cache.record(ci_cache.DirStore(store), keys["kb-service verify"], "success", ci_cache_develop_push())
     warm = plan(tmp_path, change, **pr)
-    assert (json.loads(warm["service_jobs"]), json.loads(warm["reused"])) == ([], ["kb-service verify"]), warm
+    assert (json.loads(warm["service_jobs"]), json.loads(warm["reused"])) == ([], {"kb-service verify": ""}), warm
     # A setting the job declares changes the hash, so the same plan with another value runs it.
     other = {"CI_CACHE_DIR": str(store), "OPS_DATABASE_URL": "postgresql://elsewhere/ops"}
     missed = plan(tmp_path, change, event="pull_request", extra_env=other)
     assert [j["service"] for j in json.loads(missed["service_jobs"])] == ["kb-service"], missed
     # A release branch is a full plan that always runs, whatever the store holds.
     push = plan(tmp_path, change, event="push", ref="refs/heads/rc/1.0.0", extra_env={"CI_CACHE_DIR": str(store)})
-    assert push["reused"] == "[]" and any(j["service"] == "kb-service" for j in json.loads(push["service_jobs"])), push
+    assert push["reused"] == "{}" and any(j["service"] == "kb-service" for j in json.loads(push["service_jobs"])), push
 
 
 def ci_cache_develop_push() -> dict[str, str]:
@@ -845,8 +845,25 @@ def test_a_ci_full_pull_request_reads_nothing_so_it_runs_every_service_job(tmp_p
     for key in json.loads(cold["cache_keys"]).values():
         ci_cache.record(ci_cache.DirStore(store), key, "success", ci_cache_develop_push())
     warm = plan(tmp_path, "docs/guide/x.md", **pr)
-    assert warm["reused"] == "[]", warm["reused"]
+    assert warm["reused"] == "{}", warm["reused"]
     assert warm["service_jobs"] == cold["service_jobs"] != "[]"
+
+
+QUEUE_RUN_URL = "https://github.com/o/r/actions/runs/7001"
+
+
+def queue_run(branch: str, event: str = "merge_group") -> dict[str, Any]:
+    """The CI workflow's run that was going while the entries were made (01:00 to 01:30; they say 01:20)."""
+    return {
+        "id": 7001,
+        "html_url": QUEUE_RUN_URL,
+        "event": event,
+        "head_branch": branch,
+        "status": "completed",
+        "conclusion": "success",
+        "created_at": "2026-12-22T01:00:00Z",
+        "updated_at": "2026-12-22T01:30:00Z",
+    }
 
 
 def test_develops_plan_after_a_merge_reuses_the_queues_entry_and_a_pull_request_does_not(tmp_path: Path) -> None:
@@ -854,29 +871,51 @@ def test_develops_plan_after_a_merge_reuses_the_queues_entry_and_a_pull_request_
     that exact input hash passed on the tree develop now holds."""
     fake = tmp_path / "bin"
     fake.mkdir()
-    (fake / "gh").write_text('#!/usr/bin/env bash\ncat "$FAKE_GH_CACHES"\n')
+    (fake / "gh").write_text(
+        "#!/usr/bin/env bash\n"
+        'case "$*" in\n'
+        '  *actions/workflows/ci.yml/runs*) cat "$FAKE_GH_RUNS" ;;\n'
+        '  *actions/caches*) cat "$FAKE_GH_CACHES" ;;\n'
+        '  *) echo "unexpected gh call: $*" >&2; exit 1 ;;\n'
+        "esac\n"
+    )
     (fake / "gh").chmod(0o755)
-    caches = tmp_path / "caches.json"
+    caches, runs = tmp_path / "caches.json", tmp_path / "runs.json"
     caches.write_text('{"actions_caches": []}')
+    runs.write_text('{"workflow_runs": []}')
     env = {
         "CI_CACHE_LOOKUP": "gh",
         "GITHUB_REPOSITORY": "o/r",
         "FAKE_GH_CACHES": str(caches),
+        "FAKE_GH_RUNS": str(runs),
         "PATH": f"{fake}{os.pathsep}{os.environ['PATH']}",
     }
     change = "services/kb-service/src/ops_kb/app.py"
     develop = {"event": "push", "ref": "refs/heads/develop", "extra_env": env}
     cold = plan(tmp_path, change, **develop)
-    assert cold["reused"] == "[]", cold["reused"]
-    queue_ref = "refs/heads/gh-readonly-queue/develop/pr-5-abc"
-    queued = [{"key": k, "ref": queue_ref} for k in json.loads(cold["cache_keys"]).values()]
+    assert cold["reused"] == "{}", cold["reused"]
+    queue_branch = "gh-readonly-queue/develop/pr-5-abc"
+    made = "2026-12-22T01:20:00Z"
+    queued = [
+        {"key": k, "ref": f"refs/heads/{queue_branch}", "created_at": made}
+        for k in json.loads(cold["cache_keys"]).values()
+    ]
     caches.write_text(json.dumps({"actions_caches": queued}))
+    # The entries alone prove nothing: a branch pushed under the queue's prefix can save them too. With no queue run
+    # behind them, develop runs every job.
+    runs.write_text(json.dumps({"workflow_runs": [queue_run(queue_branch, event="push")]}))
+    forged = plan(tmp_path, change, **develop)
+    assert forged["reused"] == "{}" and forged["service_jobs"] == cold["service_jobs"], forged
+    runs.write_text(json.dumps({"workflow_runs": [queue_run(queue_branch)]}))
     warm = plan(tmp_path, change, **develop)
     assert json.loads(warm["service_jobs"]) == [], warm["service_jobs"]
-    assert sorted(json.loads(warm["reused"])) == sorted(json.loads(cold["cache_keys"])), warm["reused"]
+    assert json.loads(warm["reused"]) == dict.fromkeys(json.loads(cold["cache_keys"]), QUEUE_RUN_URL), warm
+    # The log of a plan that skipped a job says which run holds its result and where it came from.
+    assert "kb-service verify reused" in warm["stderr"] and "queue" in warm["stderr"], warm["stderr"]
+    assert "7001" in warm["stderr"] and QUEUE_RUN_URL in warm["stderr"], warm["stderr"]
     # A pull request reads develop's entries only, so an entry the queue made is not one it may reuse.
     pr = plan(tmp_path, change, event="pull_request", extra_env=env)
-    assert pr["reused"] == "[]" and "kb-service" in pr["service_jobs"], pr
+    assert pr["reused"] == "{}" and "kb-service" in pr["service_jobs"], pr
 
 
 def fake_gh_that_fails(tmp_path: Path, message: str) -> dict[str, str]:
