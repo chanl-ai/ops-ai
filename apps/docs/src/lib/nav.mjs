@@ -13,7 +13,8 @@ import { repoIndex } from './repo.mjs';
  * entry places, keeping its subfolders. Icons are lucide names. Groups with `open` start expanded.
  *
  * Docs, Deploy and operate, Security and Reference are for people using Ops AI; how the code is built goes in
- * Contributing. `public: true` marks the tabs whose pages scripts/check-public-pages.mjs holds to the user-page rules.
+ * Contributing. `public: true` marks the reader tabs, the four for people using Ops AI, whose pages
+ * scripts/check-public-pages.mjs holds to the user-page rules.
  */
 export const SITE = [
   {
@@ -118,6 +119,7 @@ export const SITE = [
     tab: 'Deploy and operate',
     icon: 'server',
     description: 'Install, upgrade and run Ops AI',
+    public: true,
     groups: [
       {
         group: 'Choose a deployment',
