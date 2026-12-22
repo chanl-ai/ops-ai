@@ -8,6 +8,9 @@ import type { SaveStatus } from '@/lib/save-state-gate';
 /** What to do with a refused save: send the change again on the newest copy, stop with a note, or neither. */
 export type Refusal = { resend: true } | { stale: string } | null;
 
+/** How one save ended: `again` means the newest copy was read and the same change may be sent once more. */
+type Ended = 'stored' | 'again' | 'refused';
+
 export interface AutosaveOptions<R> {
   /** The change waiting to be saved, as a string that differs whenever the change does; null when nothing waits. */
   waiting: string | null;
@@ -55,7 +58,7 @@ export function useAutosave<R>(o: AutosaveOptions<R>) {
   const latest = React.useRef(o);
   latest.current = o;
   // One save at a time: a second one would name the copy the first is replacing.
-  const flight = React.useRef<Promise<void> | null>(null);
+  const flight = React.useRef<Promise<Ended> | null>(null);
   // Set from a save that landed until the page draws its copy: what `settledOn` was when it was sent.
   const landed = React.useRef<{ on: unknown } | null>(null);
   const redrawn = React.useRef<(() => void)[]>([]);
@@ -64,9 +67,9 @@ export function useAutosave<R>(o: AutosaveOptions<R>) {
     redrawn.current.splice(0).forEach((go) => go());
   }, [o.settledOn]);
 
-  const sendWaiting = React.useCallback(async () => {
+  const sendWaiting = React.useCallback(async (): Promise<Ended> => {
     const { waiting: sent, send, onSaved, refusal, readNewest, settledOn } = latest.current;
-    if (!sent) return;
+    if (!sent) return 'stored';
     setSaving(true);
     try {
       const result = await send();
@@ -75,6 +78,7 @@ export function useAutosave<R>(o: AutosaveOptions<R>) {
       setFailed(null);
       resent.current = null;
       onSaved?.(result, sent);
+      return 'stored';
     } catch (e) {
       const refused = refusal?.(e) ?? null;
       if (refused && 'resend' in refused && readNewest && resent.current !== sent) {
@@ -82,12 +86,17 @@ export function useAutosave<R>(o: AutosaveOptions<R>) {
         setRereading(true);
         await readNewest().catch(() => undefined);
         setRereading(false);
-      } else if (refused && 'stale' in refused) {
+        // Sending again before the page draws the copy just read would name the old one.
+        if (latest.current.settledOn === settledOn) landed.current = { on: settledOn };
+        return 'again';
+      }
+      if (refused && 'stale' in refused) {
         setStale(refused.stale);
       } else {
         latest.current.onError?.(e);
         setFailed({ key: sent, message: e instanceof Error ? e.message : 'The change was not saved' });
       }
+      return 'refused';
     } finally {
       setSaving(false);
     }
@@ -113,19 +122,32 @@ export function useAutosave<R>(o: AutosaveOptions<R>) {
 
   // Settles once everything waiting has been sent: a page that leaves after it (a run started) loses no later change.
   const saveNow = React.useCallback(
-    async function save(): Promise<void> {
+    async function save(): Promise<Ended> {
       const running = flight.current;
       if (running) {
-        await running;
+        const ended = await running;
         await drawn();
-        if (openNow.current || flight.current) await save();
-        return;
+        return openNow.current || flight.current ? save() : ended;
       }
       flight.current = (landed.current ? drawn().then(sendWaiting) : sendWaiting()).finally(() => (flight.current = null));
-      await flight.current;
+      return flight.current;
     },
     [drawn, sendWaiting],
   );
+
+  /** Sends until nothing waits. True once the service holds everything that was waiting, false when a save was refused. */
+  const storeAll = React.useCallback(async (): Promise<boolean> => {
+    setFailed(null);
+    for (;;) {
+      const sent = latest.current.waiting;
+      const ended = await saveNow();
+      await drawn();
+      if (ended === 'refused') return false;
+      // A page may still show a stored change as waiting, when the service keeps it in another form.
+      if (ended === 'stored' && latest.current.waiting === sent) return true;
+      if (!openNow.current && !flight.current) return ended === 'stored';
+    }
+  }, [drawn, saveNow]);
 
   React.useEffect(() => {
     if (!open) return;
@@ -166,7 +188,7 @@ export function useAutosave<R>(o: AutosaveOptions<R>) {
     reading: rereading,
     /** What `LeaveGuard` needs to store the change before the person leaves by a link. */
     leave: {
-      save: () => (setFailed(null), void saveNow()),
+      save: storeAll,
       canSave: o.enabled && (!!o.waiting || saving) && !o.paused && !stale,
       failed: !!failedNow,
     },

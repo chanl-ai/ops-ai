@@ -9,7 +9,8 @@ import { useLeaveGuard } from '@/hooks/use-leave-guard';
 
 /** How a page that saves itself stores its change before the person leaves (`useAutosave().leave`). */
 export interface LeaveSave {
-  save: () => void;
+  /** Resolves once the save has ended: true when the change is stored. */
+  save: () => Promise<boolean>;
   /** The change can be sent: it is valid, and nobody else saved first. */
   canSave: boolean;
   /** The last save of this change did not go through. */
@@ -35,8 +36,14 @@ export function LeaveGuard({ unsaved, failed, within, autosave }: { unsaved: boo
   const router = useRouter();
   const [to, setTo] = React.useState<string | null>(null);
   const [backAsked, setBackAsked] = React.useState(false);
-  // Where the person is going once the change is stored; `null` as `to` is the browser's Back.
-  const [going, setGoing] = React.useState<{ to: string | null } | null>(null);
+  // Where the person is going once the change is stored; `null` as `to` is the browser's Back. The last place asked for
+  // wins, and a page that has gone by another way sends them nowhere.
+  const going = React.useRef<{ to: string | null } | null>(null);
+  React.useEffect(() => {
+    return () => {
+      going.current = null;
+    };
+  }, []);
   // Set as the dialog closes because the person is leaving, so Back's extra history entry is not put back.
   const leaving = React.useRef(false);
   useLeaveGuard(unsaved);
@@ -50,12 +57,6 @@ export function LeaveGuard({ unsaved, failed, within, autosave }: { unsaved: boo
   auto.current = autosave;
 
   const ask = React.useCallback((target: string | null) => (target === null ? setBackAsked(true) : setTo(target)), []);
-  const leave = React.useCallback((target: string | null) => {
-    const a = auto.current;
-    if (!a?.canSave || a.failed) return ask(target);
-    setGoing({ to: target });
-    a.save();
-  }, [ask]);
   const go = React.useCallback(
     (target: string | null) => {
       if (target !== null) return router.push(target);
@@ -64,12 +65,29 @@ export function LeaveGuard({ unsaved, failed, within, autosave }: { unsaved: boo
     },
     [router],
   );
-  const stuck = !autosave?.canSave || autosave.failed;
-  React.useEffect(() => {
-    if (!going) return;
-    if (!unsaved) (setGoing(null), go(going.to));
-    else if (stuck) (setGoing(null), ask(going.to));
-  }, [going, unsaved, stuck, go, ask]);
+  const saveThenGo = React.useCallback(
+    async (target: string | null, save: LeaveSave['save']) => {
+      const asked = going.current;
+      going.current = { to: target };
+      if (asked) return;
+      const stored = await save();
+      const next = going.current as { to: string | null } | null;
+      going.current = null;
+      if (!next) return;
+      // Text typed during the save that cannot be sent, such as an emptied required field, is still only on this page.
+      if (stored && !(unsavedNow.current && !auto.current?.canSave)) go(next.to);
+      else ask(next.to);
+    },
+    [ask, go],
+  );
+  const leave = React.useCallback(
+    (target: string | null) => {
+      const a = auto.current;
+      if (!a?.canSave || a.failed) return ask(target);
+      void saveThenGo(target, a.save);
+    },
+    [ask, saveThenGo],
+  );
   React.useEffect(() => {
     if (!unsaved || entry.current) return;
     entry.current = true;
@@ -130,8 +148,7 @@ export function LeaveGuard({ unsaved, failed, within, autosave }: { unsaved: boo
               data-testid="leave-guard-save"
               onClick={() => {
                 leaving.current = true;
-                setGoing({ to: backAsked ? null : to });
-                autosave.save();
+                void saveThenGo(backAsked ? null : to, autosave.save);
               }}
             >
               Save and leave
