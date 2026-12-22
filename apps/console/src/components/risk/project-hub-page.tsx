@@ -35,6 +35,7 @@ import { DeleteProjectButton } from './delete-project-button';
 import { DownloadEvidenceButton } from './download-evidence-button';
 import { type AskClosed, RiskAskSheet, useReopenAsk } from './risk-ask-sheet';
 import { outOf, SampleSourceBadge } from './risk-parts';
+import { RisksTab } from './risks-tab';
 
 const CHANNEL_WORDS = { chat: 'Chat', email: 'Email', ops_ai: 'Assistant' } as const;
 const WEIGHT_WORDS = { authoritative: 'Authoritative', regulation: 'Regulation', reference: 'Reference' } as const;
@@ -155,6 +156,7 @@ export function RiskProjectHubPage({ projectId }: { projectId: string }) {
         <PageTabPanel value={tab}>
           {tab === 'overview' && <HubBody h={h} />}
           {tab === 'assessment' && <AssessmentTab projectId={projectId} projectName={h.project.name} />}
+          {tab === 'risks' && <RisksTab projectId={projectId} source={h.source} />}
           {(tab === 'documents' || tab === 'sources') && <ProjectBase tab={tab} kb={kb} canBuild={canBuild} />}
         </PageTabPanel>
       </PageLayout>
@@ -162,9 +164,9 @@ export function RiskProjectHubPage({ projectId }: { projectId: string }) {
   );
 }
 
-const TABS = ['overview', 'assessment', 'documents', 'sources'] as const;
+const TABS = ['overview', 'assessment', 'risks', 'documents', 'sources'] as const;
 type Tab = (typeof TABS)[number];
-const TAB_WORDS: Record<Tab, string> = { overview: 'Overview', assessment: 'Assessment', documents: 'Documents', sources: 'Sources' };
+const TAB_WORDS: Record<Tab, string> = { overview: 'Overview', assessment: 'Assessment', risks: 'Risks', documents: 'Documents', sources: 'Sources' };
 
 /**
  * The project's own knowledge base, as the Knowledge page shows it: the same Documents and Sources tabs, reading the base
@@ -200,8 +202,8 @@ export function ProjectBase({ tab, kb, canBuild }: { tab: 'documents' | 'sources
 
 function HubBody({ h }: { h: RiskProjectHub }) {
   const s = h.stats;
-  // A saved project has its documents and the Ask today; assessments, risks, required documents and activity are not
-  // saved yet, so their counts would read as measured zeros.
+  // A saved project has its assessment, risk register, documents and the Ask today; required documents and activity are
+  // not saved yet, so their counts would read as measured zeros.
   if (h.source === 'stored')
     return (
       <div className="space-y-6" data-testid="risk-hub">
@@ -212,9 +214,9 @@ function HubBody({ h }: { h: RiskProjectHub }) {
           <CardHeader>
             <CardTitle className="text-base font-medium">What works today</CardTitle>
             <CardDescription>
-              Answer five questions on the Assessment tab to rate the project, add its documents on the Documents tab, and use Ask to question them
-              together with the Policy library. Risks by category, required documents and activity come in a later release; until then they are not
-              tracked.
+              Answer five questions on the Assessment tab to rate the project, record its risks on the Risks tab, add its documents on the Documents
+              tab, and use Ask to question them together with the Policy library. Required documents and activity come in a later release; until then
+              they are not tracked.
             </CardDescription>
           </CardHeader>
         </Card>

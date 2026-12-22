@@ -58,6 +58,7 @@ follow each route.
 - `GET /v1/access/holders`, `GET /v1/policies`, `GET /v1/policies/{key}`, `GET /v1/people/{personId}/role-grants`, `GET /v1/people/{personId}/permissions`, `GET /v1/people-names`, `GET /v1/team-names`: who may read. Nothing for any role but Chat user, whose screens read none of these. Follow: none. Old form works: no, for a chat user only: 403 `admin_required`.
 - `GET /v1/teams`: reply, paging and order. Read `data.data` and follow `pagination.hasNext`, or ask by `ids` or `search`. Follow: console `apps/console/src/hooks/use-team.ts` (the current and own team by `ids`, the switcher, palette and team fields search through `teamOptions` in `hooks/options-queries.ts`, labels through `useTeamsNamed`); a person whose remembered team is gone lands on their own team, else the first by name instead of the first they joined; both SDK `teams` nouns follow pages; uc-164, `docs/usecases/lib/capture_demo.mjs` and `scripts/demo-salesforce/walk.mjs` search by name. Old form works: no.
 - `PUT /v1/policies/riskBusinessLines`: 400 past 50. A caller that set more than 50 lines sends 50 or fewer. Old form works: partly.
+- Every `/v1/risk/*` route a person calls: permission. A custom role that should reach AI Risk without managing access gains `risk.manage` on the roles page. Old form works: yes, for every role that held `access.manage` at the migration.
 
 ### kb-service
 

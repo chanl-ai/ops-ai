@@ -55,13 +55,13 @@ _KEY_RANGE_LOCK = "WITH (UPDLOCK, HOLDLOCK)"
 LOCK_HINTS = frozenset({_ROW_LOCK, _CLAIM_LOCK, _KEY_RANGE_LOCK})
 
 
-def locked[S: sa.Select[Any]](query: S, table: sa.FromClause) -> S:
+def locked[S: sa.Select[*tuple[Any, ...]]](query: S, table: sa.FromClause) -> S:
     """`query` with the rows it reads from `table` locked until the transaction ends: FOR UPDATE on PostgreSQL,
     UPDLOCK and ROWLOCK on SQL Server. Both forms are attached; each dialect renders only its own."""
     return query.with_for_update().with_hint(table, _ROW_LOCK, "mssql")
 
 
-def claim[S: sa.Select[Any]](query: S, table: sa.FromClause) -> S:
+def claim[S: sa.Select[*tuple[Any, ...]]](query: S, table: sa.FromClause) -> S:
     """A queue claim: like `locked`, and rows another transaction holds are skipped rather than waited for (SKIP
     LOCKED, READPAST). `query` orders and limits its rows itself, so the oldest due row is taken first everywhere.
     Only `table`'s rows are locked, so `query` may join a grouped subquery (PostgreSQL refuses FOR UPDATE on one)."""

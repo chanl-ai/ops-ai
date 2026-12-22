@@ -3,6 +3,7 @@ run here after the gateway has allowed the call instead of inside the Runtime.""
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol, cast
@@ -11,13 +12,21 @@ from ops_agent_kernel.ports import ToolOutcome
 from ops_agents.activities.catalog import Catalog
 from ops_agents.activities.tools import LocalToolExecutor
 from ops_email import MailNotConfiguredError, MailSender, OutboundMessage
-from ops_identity import ActingForPerson, Principal, ServiceCallError, ServiceClient, ServiceUnreachable, principal_of
+from ops_identity import (
+    ActingForPerson,
+    Principal,
+    ServiceCallError,
+    ServiceClient,
+    ServiceUnreachable,
+    principal_of,
+    segment,
+)
 from ops_service_kit.errors import ApiError
 from ops_service_kit.http import Json, JsonValue
 
 from .file_tools import FileTools
 from .knowledge_tools import KnowledgeSearch
-from .modules.review_events import APPLY_ACCESS
+from .modules.review_events import APPLY_ACCESS, APPLY_RISK_REVIEW
 from .modules.seed import FILE_TOOL_NAMES, KNOWLEDGE_TOOL_NAMES, WORKSPACE_TOOL_NAMES
 
 if TYPE_CHECKING:
@@ -27,6 +36,17 @@ if TYPE_CHECKING:
 # The local executor refuses a write without a token. By the time a call reaches it the gateway has decided, so
 # this marker only says so; the token itself was checked by OPA.
 DECIDED = "gateway-allowed"
+# The 4xx answers that say AI Risk did not look at the decision (timed out, busy), retried like a 5xx.
+RISK_RETRY_STATUSES = frozenset({408, 429})
+# The waits before each retry of an AI Risk that did not answer (5xx, 408, 429 or no answer). The retry is here, not the
+# workflow's: a step retry of a reviewed write would need a second approval token, and the decision route answers the
+# same decision on the same review id once. Three calls of at most 5 s and these waits fit the tool's 20 s limit.
+RISK_RETRY_WAITS_S = (0.5, 2.0)
+# The code of an AI Risk decision AI Risk never answered on any try: not recorded, so it may be applied again. The
+# risk_review workflow opens the review again on it.
+NOT_RECORDED = "not_recorded"
+# What the reopened review tells the reviewer.
+RETRY_NOTE = "Couldn't record the decision in AI Risk because it did not answer. Decide again to try once more."
 
 
 @dataclass(frozen=True)
@@ -95,6 +115,7 @@ class LocalToolRunner:
         file_tools: FileTools | None = None,
         knowledge: KnowledgeSearch | None = None,
         workspace: PlatformTools | None = None,
+        platform: ServiceClient | None = None,
     ) -> None:
         """`mail` is the install's own sender (ops_email.EmailProviders), for a send_reply that names no mailbox;
         without one, or with none configured, such a send fails with that reason. `mailbox_sender(tenant, team,
@@ -102,7 +123,8 @@ class LocalToolRunner:
         send_reply names `mailbox`. `cases` is agents-service, where open_case opens a case in the caller's team.
         `file_tools` reads the caller's team's files and documents through documents-service; `knowledge` searches
         its knowledge bases through kb-service. `workspace` runs the Workspace app's tools (mcp_tools.WORKSPACE) as
-        the person the call acts for."""
+        the person the call acts for. `platform` is platform-service, as this service with `risk:manage`, where
+        apply_risk_review hands an AI Risk review's decision back."""
         self.tools = LocalToolExecutor(catalog)
         self.mail = mail
         self.mailbox_sender = mailbox_sender
@@ -111,6 +133,7 @@ class LocalToolRunner:
         self.file_tools = file_tools
         self.knowledge = knowledge
         self.workspace = workspace
+        self.platform = platform
 
     async def run(self, tool: str, arguments: Mapping[str, JsonValue], *, key: str, caller: ToolCaller) -> ToolOutcome:
         # send_acknowledgement sends the same way; it is declared a write that runs at once (seed.SENDS).
@@ -139,6 +162,8 @@ class LocalToolRunner:
             return await self._workspace(tool, arguments, caller)
         if tool == APPLY_ACCESS:
             return await self._apply_access(arguments, caller)
+        if tool == APPLY_RISK_REVIEW:
+            return await self._apply_risk_review(arguments, caller)
         return await self.tools.execute(tool, cast(Json, arguments), key=key, approval_token=DECIDED)
 
     async def _workspace(self, tool: str, arguments: Mapping[str, JsonValue], caller: ToolCaller) -> ToolOutcome:
@@ -179,6 +204,45 @@ class LocalToolRunner:
         except ApiError as e:
             return ToolOutcome(False, {"error": str(e), "code": e.code})
         return ToolOutcome(True, {"approvalId": approval["id"], "status": approval["status"]})
+
+    async def _apply_risk_review(self, arguments: Mapping[str, JsonValue], caller: ToolCaller) -> ToolOutcome:
+        """An AI Risk review's decision, handed to platform-service's decision route in the call's team. Who decided
+        is the person the verified approval token names. AI Risk's refusal is the answer, sent once; an AI Risk that
+        did not answer is called again after each of RISK_RETRY_WAITS_S, then the call fails with NOT_RECORDED."""
+        if self.platform is None:
+            return ToolOutcome(False, {"error": "This tools-service hands no AI Risk decisions back: platform-service "
+            "is not set."})  # fmt: skip
+        if not caller.approvers:
+            return ToolOutcome(False, {"error": "An AI Risk decision needs the approval of the person who made it."})
+        if not caller.team_id:
+            return ToolOutcome(False, {"error": "An AI Risk decision acts in a team; this call acts in none."})
+        body: dict[str, JsonValue] = {
+            "projectId": arguments["projectId"],
+            "assessmentId": arguments["assessmentId"],
+            "decision": arguments["decision"],
+            "decider": caller.approvers[0],
+        }
+        if arguments.get("reason"):
+            body["reason"] = arguments["reason"]
+        try:
+            path = f"/v1/risk/reviews/{segment(str(arguments['reviewId']))}/decision"
+        except ValueError:
+            return ToolOutcome(False, {"error": "The review id is not one id.", "code": "validation_failed"})
+        for wait in (*RISK_RETRY_WAITS_S, None):
+            try:
+                answer = await self.platform.post(path, body, tenant=caller.tenant_id, team=caller.team_id)
+            except ServiceCallError as e:
+                if e.status < 500 and e.status not in RISK_RETRY_STATUSES:
+                    return ToolOutcome(False, {"error": str(e), "code": e.code, "status": e.status})
+                if wait is None:
+                    return ToolOutcome(False, {"error": str(e), "code": NOT_RECORDED, "message": RETRY_NOTE})
+            except ServiceUnreachable as e:
+                if wait is None:
+                    return ToolOutcome(False, {"error": str(e), "code": NOT_RECORDED, "message": RETRY_NOTE})
+            else:
+                return ToolOutcome(True, cast(Json, answer))
+            await asyncio.sleep(wait)
+        raise AssertionError("unreachable: the last attempt returns")
 
     async def _open_case(self, arguments: Mapping[str, JsonValue], key: str, caller: ToolCaller) -> ToolOutcome:
         """A case in the caller's team, keyed by the call so a retried call finds the case it opened."""

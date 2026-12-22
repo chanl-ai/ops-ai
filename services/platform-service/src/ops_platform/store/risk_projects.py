@@ -12,10 +12,11 @@ from dataclasses import dataclass
 from typing import Any
 
 import sqlalchemy as sa
-from pydantic import BaseModel
+from pydantic import BaseModel, JsonValue
 from sqlalchemy.exc import IntegrityError
 
 from ops_service_kit.listing import ListParams
+from ops_store.dialect import locked
 from ops_store.listing import ListPage, list_page
 from ops_store.rows import one
 from ops_store.team_scope import team_visible
@@ -282,10 +283,12 @@ class RiskProjects(TenantDb):
         since: str,
         most: int,
         request_id: str,
+        count: int = 1,
     ) -> str | None:
-        """Writes the person's `risk.ask` entry for `target` (kind, id) unless they already have `most` since `since`;
-        then returns the oldest of those entries' times, which says when the next one is allowed. The count and the
-        write share one transaction; two Asks at the same moment may both pass, one over the limit."""
+        """Writes `count` `risk.ask` entries for `target` (kind, id), one per question, unless that would take the
+        person past `most` since `since`; then returns the oldest of their entries' times (or `since` when they have
+        none), which says when the next one is allowed. The count and the writes share one transaction; two Asks at
+        the same moment may both pass, one over the limit."""
         e = audit_entries.c
         async with self.team_tx(tenant_id, team_id) as c:
             recent = (
@@ -296,19 +299,20 @@ class RiskProjects(TenantDb):
                     .limit(most)
                 )
             ).all()
-            if len(recent) >= most:
-                return str(recent[0][0])
-            await record(
-                c,
-                tenant_id=tenant_id,
-                team_id=team_id,
-                actor=actor,
-                action=ASK,
-                target_kind=target[0],
-                target_id=target[1],
-                request_id=request_id,
-                detail={},
-            )
+            if len(recent) + count > most:
+                return str(recent[0][0]) if recent else since
+            for _ in range(count):
+                await record(
+                    c,
+                    tenant_id=tenant_id,
+                    team_id=team_id,
+                    actor=actor,
+                    action=ASK,
+                    target_kind=target[0],
+                    target_id=target[1],
+                    request_id=request_id,
+                    detail={},
+                )
         return None
 
     async def delete(self, tenant_id: str, team_id: str, project_id: str, *, actor: str, request_id: str) -> bool:
@@ -336,6 +340,47 @@ class RiskProjects(TenantDb):
                 detail={"name": gone[0], "kbId": gone[1]},
             )
         return True
+
+    async def edit(
+        self, tenant_id: str, team_id: str, project_id: str, *, revision: int, values: dict[str, str], at: str,
+        actor: str, request_id: str,
+    ) -> str:  # fmt: skip
+        """Writes `values` (name, owner) with the audit entry when `revision` is the saved one: `changed`, `stale` when
+        another change came first, `missing` when the team holds no such project. ProjectConflict on a name taken."""
+        key = (
+            risk_projects.c.tenant_id == tenant_id,
+            risk_projects.c.team_id == team_id,
+            risk_projects.c.id == project_id,
+            team_visible(risk_projects),
+        )
+        async with self.team_tx(tenant_id, team_id) as c:
+            held = (
+                await c.execute(
+                    locked(sa.select(risk_projects.c.name, risk_projects.c.revision).where(*key), risk_projects)
+                )
+            ).first()
+            if held is None:
+                return "missing"
+            if held[1] != revision:
+                return "stale"
+            written = {**values, **({"name_key": values["name"].lower()} if "name" in values else {})}
+            try:
+                async with self.attempt(c):
+                    await c.execute(
+                        risk_projects.update().where(*key).values(**written, revision=revision + 1, updated_at=at)
+                    )
+            except IntegrityError as e:
+                found = _held_by(e)
+                if found is None:
+                    raise
+                raise ProjectConflict(project_id, found) from e
+            changed: list[JsonValue] = [*sorted(values)]
+            await record(
+                c, tenant_id=tenant_id, team_id=team_id, actor=actor, action="risk_project.updated",
+                target_kind="risk_project", target_id=project_id, request_id=request_id,
+                detail={"name": str(values.get("name", held[0])), "fields": changed},
+            )  # fmt: skip
+        return "changed"
 
     async def insert(self, tenant_id: str, p: RiskProjectRecord, *, actor: str, request_id: str) -> None:
         """Saves `p` and its audit entry together. ProjectConflict when a row already holds its id, name or subject."""

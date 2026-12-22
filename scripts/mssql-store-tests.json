@@ -81,7 +81,10 @@
       "tests/test_step_up.py",
       "tests/test_role_assignments.py",
       "tests/test_risk_projects.py",
-      "tests/test_risk_corpus.py"
+      "tests/test_risk_corpus.py",
+      "tests/test_risk_register.py",
+      "tests/test_risk_reviews.py",
+      "tests/test_risk_list_paging.py"
     ],
     "tools-service": [
       "tests/test_policed_tables.py",

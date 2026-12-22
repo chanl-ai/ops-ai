@@ -641,6 +641,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `guide/use-cases/invite-people-and-run-a-team.md` | Use case: create a team, invite people, change their roles and remove them |
 | `guide/use-cases/tune-and-retire-a-knowledge-base.md` | Use case: turn on rerank and question rewrite, read the trace, and retire a knowledge base |
 | `guide/use-cases/read-the-tool-call-log.md` | Use case: read the tool call log and a tool's activity, refusals included |
+| `guide/use-cases/keep-a-risk-register.md` | Use case: keep a project's risk register from the CLI or SDK, and decide its privacy, vendor and sign-off reviews |
 | `guide/integrations/overview.md` | Integrations: the apps Ops AI ships with and the sign-in kinds |
 | `guide/integrations/salesforce.md` | Salesforce: turn it on, what it brings, settings, permissions asked, sign-in errors, limits |
 | `guide/integrations/github.md` | GitHub: turn it on, what it brings, settings, permissions asked, sign-in errors, limits |
@@ -781,3 +782,4 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/agents-service/a-document-read-lists-every-field.md` | uc-1006: A document read lists every field in its order with a mark for how it was read, and shows lists and groups in place |
 | `usecases/platform-service/record-what-each-kind-of-api.md` | uc-1007: Record what each kind of API key reaches |
 | `usecases/kb-service/a-source-whose-document-failed-to.md` | uc-1008: A source whose document failed to read says Degraded with the count |
+| `usecases/platform-service/a-risk-admin-keeps-a-risk.md` | uc-1010: A risk admin keeps a risk register |
