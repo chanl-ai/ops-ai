@@ -9,7 +9,7 @@ import asyncio
 from collections.abc import Iterable
 from itertools import groupby
 
-from ops_engine.store import DefinitionStore, RunStore
+from ops_engine.store import BATCH_PRIORITY, DefinitionStore, RunStore
 from ops_service_kit.errors import Unprocessable
 from ops_service_kit.logging import get_logger
 from ops_store import background, isolation
@@ -59,6 +59,7 @@ async def start_pending(db: AsyncEngine, *, limit: int = PER_TICK) -> int:
                         run_key=run_key(batch_id, row.row, row.attempt),
                         created_by=row.created_by,
                         started_via=BATCH_VIA,
+                        priority=BATCH_PRIORITY,
                     )
                 except Unprocessable as e:
                     # The upload checked every row against this version, so this is a row stored before that check:

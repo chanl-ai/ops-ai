@@ -84,6 +84,7 @@ target docs/usecases/agents-service/scripts/test-uc-565-api.py: not on the runne
 target docs/usecases/agents-service/scripts/test-uc-566-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/agents-service/scripts/test-uc-567-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/agents-service/scripts/test-uc-568-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
+target docs/usecases/agents-service/scripts/test-uc-1012-api.py: starts its own agents service and worker because it sets the team cap and holds rows with a tool mock; a run on the shared stack cannot change either, so it stays local until the runner can start a stack with settings
 target docs/usecases/agents-service/scripts/test-uc-590-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/agents-service/scripts/test-uc-610-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/agents-service/scripts/test-uc-619-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
