@@ -6,7 +6,8 @@ streams it, renewing the claim beside the thread's lease. When that process dies
 worker takes the row (ops_engine/worker.py `_turn`) and continues the thread from its last checkpoint here, with the
 turn's id as the key of its model calls and writes (graphs/metering.py `step_calls`): the re-run pays for no model
 call twice and sends no write under a new key. The row's `run_id` is its thread; its payload names the turn (the
-reply's first run id). A team at its cap is refused at enqueue with `team_at_capacity`, and a turn past
+reply's first run id). A team with as many replies running as its cap is refused at enqueue with `team_at_capacity`
+(its workflow runs are counted apart and refuse no reply), and a turn past
 `turn_deadline_seconds` from when it was queued is ended rather than continued.
 """
 
@@ -41,7 +42,7 @@ def turn_queue(rt: Runtime) -> WorkQueue:
 
 
 async def refuse_at_capacity(rt: Runtime, team_id: str) -> None:
-    """Refuses a new reply while the team's live claims are at its cap, before the reply takes its thread."""
+    """Refuses a new reply while the team's running replies are at its cap, before the reply takes its thread."""
     cap = rt.settings.engine_team_cap
     if cap is not None and await turn_queue(rt).live(team_id) >= cap:
         raise TooManyRequests(AT_CAPACITY, code="team_at_capacity")

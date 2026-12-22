@@ -24,14 +24,17 @@ from .runs import (
 from .steps import SqlJournal
 from .tables import ENGINE_BUILD, RUN_PREFIX, metadata
 from .tx import Transactions
-from .work import Work, WorkQueue
+from .work import BATCH_PRIORITY, RUN_PRIORITY, TURN, Work, WorkQueue
 
 __all__ = [
+    "BATCH_PRIORITY",
     "CHILD_PREFIX",
     "ENGINE_BUILD",
     "REDRIVABLE",
     "RUN_PREFIX",
+    "RUN_PRIORITY",
     "TERMINAL",
+    "TURN",
     "DefinitionGoneError",
     "DefinitionRow",
     "DefinitionStore",

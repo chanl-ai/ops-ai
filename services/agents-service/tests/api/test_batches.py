@@ -17,12 +17,13 @@ from langgraph.checkpoint.memory import InMemorySaver
 
 from ops_agents.api.batches import start_pending
 from ops_agents.api.engine_runs import start_run
-from ops_agents.store.batches import run_key
+from ops_agents.store.batches import Batches, run_key
 from ops_agents.store.engine import EngineTransactions
 from ops_agents.store.tenancy import tenant_scope
 from ops_engine.store import DefinitionStore, RunStore
 from ops_engine.store.tables import engine_runs
 from ops_engine.worker import Worker
+from ops_store import isolation
 from tests.api.test_engine_transactions import checkouts
 from tests.api.test_forms import flow, runs_of
 from tests.api.test_team_default_agent import Stack, stack  # noqa: F401  # pyright: ignore[reportUnusedImport]
@@ -409,3 +410,17 @@ async def test_a_chat_reply_queued_behind_a_batch_is_taken_before_the_batchs_row
     thread = await queue_turn(rt.db, TENANT, "team_cards")
     first = await first_taken(turn_worker(rt.db, Runs()))
     assert thread in first, f"the reply waits behind the batch: {len(first)} places went to {first}"
+
+
+async def test_a_second_teams_batch_starts_beside_a_longer_one_made_first(stack: Stack) -> None:  # noqa: F811
+    c, _ = stack
+    rt, _ = wired(c)
+    store = Batches(rt.db)
+    for team, size in (("team_ops", 30), ("team_cards", 3)):
+        with isolation.scope(TENANT, team):
+            await store.create(
+                team_id=team, workflow_id=WID, version=1, mode="live", file_id="file_1", file_name="claims.csv",
+                created_by="james@harborpine.example", rows=[{"claim_ref": f"HM-{i}"} for i in range(size)],
+            )  # fmt: skip
+    first = await store.pending(6)
+    assert sorted((r.team_id, r.row) for r in first) == [(t, n) for t in ("team_cards", "team_ops") for n in (1, 2, 3)]

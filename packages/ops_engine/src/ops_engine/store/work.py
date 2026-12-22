@@ -8,7 +8,14 @@ when none is set). With `team_cap` set, a key whose rows already run on `team_ca
 team at its cap never holds back another, and among the rest the oldest row of the highest priority goes first, read
 in the order of one index (ix_engine_work_claim) rather than sorted per claim. Only claimed rows with a live lease
 count; a run waiting for a person, an event or a timer has no claimed row and takes no slot. The cap is exact: the
-last check runs under a lock on the key (`ops_store.dialect.lock_key`).
+last check runs under a lock on the key (`ops_store.dialect.lock_key`). A key's chat replies and its runs are counted
+apart, each up to the cap: a batch never refuses the team's chat, and a workflow a reply starts never waits for the
+place that reply holds.
+
+With `slots` set (a worker's places), two more rules hold with or without a cap. A key holding half of this worker's
+places is passed over while another key has a row to take (the rule `ops_store.jobs` uses), and a key alone in the
+queue may fill them all. Batch rows queue below everything else (BATCH_PRIORITY), and a worker of 3 places or more
+that runs none takes one first, so single runs that keep arriving never hold a batch still.
 """
 
 from __future__ import annotations
@@ -36,6 +43,16 @@ from .tx import CLAIM_WORK, Transactions
 CAP_TRIES = 3
 # Rows a claim reads before it locks one; another claim holding them all at once is what makes it come back empty.
 CANDIDATES = 16
+# A chat reply's kind of row: its run_id is the thread, its payload names the turn. The host runs it (worker.py).
+TURN = "turn"
+# Higher goes first. A person waits on a reply; nobody waits on one row of a batch.
+TURN_PRIORITY, RUN_PRIORITY, BATCH_PRIORITY = 10, 0, -10
+# Places a worker needs before it keeps one for a batch row; with fewer, that row would hold half of them or more.
+BATCH_PLACE_FROM = 3
+
+
+# What a cap counts: the tenant, the key and whether the row is a chat reply (1) or a run's (0).
+CapKey = tuple[str, str, int]
 
 
 @dataclass(frozen=True)
@@ -63,10 +80,12 @@ class WorkQueue:
         *,
         team_cap: int | None = None,
         skip_kinds: tuple[str, ...] = (),
+        slots: int | None = None,
     ) -> None:
-        """`skip_kinds`: kinds this worker cannot run (a chat turn on a worker with no model), left for one that can."""
+        """`skip_kinds`: kinds this worker cannot run (a chat turn on a worker with no model), left for one that can.
+        `slots`: how many rows this owner runs at once, for sharing them between teams; None shares nothing."""
         self.tx, self.owner, self.ttl, self.build, self.team_cap = tx, owner, ttl, build, team_cap
-        self.skip_kinds = skip_kinds
+        self.skip_kinds, self.slots = skip_kinds, slots
 
     async def claim(self) -> Work | None:
         w = engine_work
@@ -78,26 +97,32 @@ class WorkQueue:
             )
             # Read in ix_engine_work_claim's order, so the claim stops at the first row it may take.
             q = (
-                cast(sa.Select[Any], sa.select(w.c.id, w.c.tenant_id, _key(w).label("key")))
+                cast(sa.Select[Any], sa.select(w.c.id, w.c.tenant_id, _key(w).label("key"), _chat(w).label("chat")))
                 .where(due, w.c.build == self.build, w.c.lapses <= MAX_LAPSES)
                 .order_by(w.c.priority.desc(), w.c.id)
             )
             if self.skip_kinds:
                 q = q.where(w.c.kind.not_in(self.skip_kinds))
-            full: list[tuple[str, str]] = []
+            full: list[CapKey] = []
+            crowded, batch_first = await self._shares(c, now)
             for _ in range(CAP_TRIES):
-                found = await self._first(c, q, now, full)
+                found = await self._first(c, q.where(w.c.priority < RUN_PRIORITY), now, full) if batch_first else None
+                if found is None and crowded:
+                    found = await self._first(c, q.where(*[_not_key(w, a, b) for a, b in crowded]), now, full)
+                if found is None:
+                    found = await self._first(c, q, now, full)
                 if found is None:
                     return None
                 if self.team_cap is None:
                     break
                 # Two workers can each read the key one under its cap; the second waits here and reads the first's.
-                await lock_key(c, f"engine_work_cap:{found.tenant_id}:{found.key}")
-                held = self._running(now, found.tenant_id, found.key)
+                taken: CapKey = (found.tenant_id, found.key, int(found.chat))
+                await lock_key(c, f"engine_work_cap:{found.tenant_id}:{found.key}:{taken[2]}")
+                held = self._running(now, taken)
                 if not any(int(r.n) >= self.team_cap for r in (await c.execute(held)).all()):
                     break
                 # That key filled while this claim waited: the next key under its cap is taken instead.
-                full.append((found.tenant_id, found.key))
+                full.append(taken)
             else:
                 return None
             row = (
@@ -118,9 +143,10 @@ class WorkQueue:
         return _work(row)
 
     async def live(self, key: str) -> int:
-        """Live claims under one cap key (a team) in the acting tenant: what a refusal at enqueue reads."""
+        """Chat replies under a live claim for one cap key (a team) in the acting tenant: what a refusal at enqueue
+        reads. The team's runs have their own places, so they refuse no reply."""
         async with self.tx.tenant_tx() as c:
-            held = self._running(db_now(c), self.tx.tenant(), key)
+            held = self._running(db_now(c), (self.tx.tenant(), key, 1))
             return sum(int(r.n) for r in (await c.execute(held)).all())
 
     async def open_of(self, run_id: str, kind: str) -> bool:
@@ -146,7 +172,32 @@ class WorkQueue:
             )
             return (await c.execute(q.limit(1))).first() is not None
 
-    async def _first(self, c: Any, q: sa.Select[Any], now: Any, full: list[tuple[str, str]]) -> Any:
+    async def _shares(self, c: Any, now: Any) -> tuple[list[tuple[str, str]], bool]:
+        """How this worker's places are shared now: the keys holding at least half of them, and whether a batch row
+        goes first because none is running."""
+        if self.slots is None:
+            return [], False
+        w = engine_work
+        q = (
+            sa.select(
+                w.c.tenant_id,
+                _key(w).label("key"),
+                sa.func.count().label("n"),
+                sa.func.sum(sa.case((w.c.priority < RUN_PRIORITY, 1), else_=0)).label("batch"),
+            )
+            .where(
+                w.c.status == "claimed",
+                w.c.claimed_by == self.owner,
+                w.c.lease_expires_at >= now,
+                w.c.build == self.build,
+            )
+            .group_by(w.c.tenant_id, _key(w))
+        )
+        held = (await c.execute(q)).all()
+        crowded = [(str(r.tenant_id), str(r.key)) for r in held if int(r.n) * 2 >= self.slots]
+        return crowded, self.slots >= BATCH_PLACE_FROM and not any(int(r.batch) for r in held)
+
+    async def _first(self, c: Any, q: sa.Select[Any], now: Any, full: list[CapKey]) -> Any:
         """The first row of `q` this claim may take, locked: with a cap, one whose key is under it and not in
         `full`. The first CANDIDATES ids are read without a lock, and only they are locked: SQL Server keeps an
         update lock on every row a locking read touches, so one claim reading every due row would hold them all and a
@@ -155,10 +206,13 @@ class WorkQueue:
         if self.team_cap is not None:
             running = self._running(now).subquery("running")
             q = q.select_from(
-                w.outerjoin(running, sa.and_(running.c.tenant_id == w.c.tenant_id, running.c.key == _key(w)))
+                w.outerjoin(
+                    running,
+                    sa.and_(running.c.tenant_id == w.c.tenant_id, running.c.key == _key(w), running.c.chat == _chat(w)),
+                )
             ).where(sa.func.coalesce(running.c.n, 0) < self.team_cap)
-            for tenant, key in full:
-                q = q.where(sa.not_(sa.and_(w.c.tenant_id == tenant, _key(w) == key)))
+            for tenant, key, chat in full:
+                q = q.where(sa.or_(_not_key(w, tenant, key), _chat(w) != chat))
         for _ in range(CAP_TRIES):
             ids = (await c.execute(q.with_only_columns(w.c.id).limit(CANDIDATES))).scalars().all()
             if not ids:
@@ -169,19 +223,19 @@ class WorkQueue:
             # Every candidate was taken, or its key filled, since they were read: read the next ones.
         return None
 
-    def _running(self, now: Any, tenant: str | None = None, key: str | None = None) -> sa.Select[Any]:
-        """Live claims per tenant and key: what the cap counts. A lapsed claim's worker is gone, so it is not
-        counted."""
+    def _running(self, now: Any, only: CapKey | None = None) -> sa.Select[Any]:
+        """Live claims per tenant and key, replies apart from runs: what the cap counts. A lapsed claim's worker is
+        gone, so it is not counted."""
         b = engine_work.alias("busy")
         q = cast(
             sa.Select[Any],
-            sa.select(b.c.tenant_id, _key(b).label("key"), sa.func.count().label("n")).where(
+            sa.select(b.c.tenant_id, _key(b).label("key"), _chat(b).label("chat"), sa.func.count().label("n")).where(
                 b.c.status == "claimed", b.c.lease_expires_at >= now, b.c.build == self.build
             ),
         )
-        if tenant is not None and key is not None:
-            q = q.where(b.c.tenant_id == tenant, _key(b) == key)
-        return q.group_by(b.c.tenant_id, _key(b))
+        if only is not None:
+            q = q.where(b.c.tenant_id == only[0], _key(b) == only[1], _chat(b) == only[2])
+        return q.group_by(b.c.tenant_id, _key(b), _chat(b))
 
     async def due(self) -> int:
         """How many rows wait to be claimed now, for the workflow worker's heartbeat."""
@@ -293,7 +347,7 @@ class WorkQueue:
                         build=self.build,
                         available_at=now + after_seconds,
                         attempts=1 if claimed else 0,
-                        priority=0,
+                        priority=TURN_PRIORITY if kind == TURN else RUN_PRIORITY,
                         created_at=now_iso(),
                         # The run's team, read in the same statement, so no caller has to name it.
                         team_id=team_id
@@ -349,3 +403,13 @@ def _key(t: sa.FromClause) -> sa.ColumnElement[str]:
     queued before it); a row with neither counts under ''. The empty string is literal SQL so the GROUP BY repeats the
     select's expression exactly; a bound value would be a second parameter PostgreSQL does not match."""
     return sa.func.coalesce(t.c.concurrency_key, t.c.team_id, sa.literal_column("''"))
+
+
+def _chat(t: sa.FromClause) -> sa.ColumnElement[int]:
+    """1 for a chat reply's row, 0 for a run's: literal SQL for the reason `_key` gives."""
+    one, zero = sa.literal_column("1", sa.Integer), sa.literal_column("0", sa.Integer)
+    return sa.case((t.c.kind == sa.literal_column(f"'{TURN}'"), one), else_=zero)
+
+
+def _not_key(t: sa.FromClause, tenant: str, key: str) -> sa.ColumnElement[bool]:
+    return sa.not_(sa.and_(t.c.tenant_id == tenant, _key(t) == key))

@@ -1,9 +1,10 @@
 """The fair claim on engine_work and the paged run reconciler, by failure mode: one team at its cap holds back another;
-a run waiting for a person takes one of its team's slots; two workers take one row, or a team passes its cap when they
-claim at once (on SQL Server too); behind 5,000 rows of a team at its cap, a claimer that lost the cap check takes no
-work though another team's row waits; the reconciler sends a statement past SQL Server's 2,100 parameters; a step begins
-while a cancel holds its run's row (SQL Server rendered no lock hint, so the second session neither waited nor
-skipped)."""
+a run waiting for a person takes one of its team's slots; one team fills a worker while another waits, or a team alone
+cannot fill it; single runs that keep arriving hold a batch still; two workers take one row, or a team passes its cap
+when they claim at once (on SQL Server too); behind 5,000 rows of a team at its cap, a claimer that lost the cap check
+takes no work though another team's row waits; the reconciler sends a statement past SQL Server's 2,100 parameters; a
+step begins while a cancel holds its run's row (SQL Server rendered no lock hint, so the second session neither waited
+nor skipped)."""
 
 from __future__ import annotations
 
@@ -23,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_en
 from ops_agents.store.engine import EngineTransactions
 from ops_agents.store.tenancy import tenant_scope
 from ops_engine.journal import RunCancelledError, StepRow
-from ops_engine.store import SqlJournal, WorkQueue, reconciler
+from ops_engine.store import BATCH_PRIORITY, SqlJournal, WorkQueue, reconciler
 from ops_engine.store.clock import now_iso
 from ops_engine.store.tables import engine_runs, engine_work
 from ops_store.dialect import db_epoch, locked
@@ -64,8 +65,9 @@ def ids() -> tuple[str, str]:
 
 
 async def rows(
-    engine: AsyncEngine, tenant: str, build: str, *teams: str, status: str = "queued", lease_s: float | None = None
-) -> list[int]:
+    engine: AsyncEngine, tenant: str, build: str, *teams: str, status: str = "queued", lease_s: float | None = None,
+    priority: int = 0,
+) -> list[int]:  # fmt: skip
     """One due work row per team named, oldest first; `lease_s` gives each a live claim that long."""
     out: list[int] = []
     async with in_tenant(engine, tenant) as c:
@@ -82,6 +84,7 @@ async def rows(
                 "available_at": 0.0,
                 "attempts": 0,
                 "lapses": 0,
+                "priority": priority,
                 "created_at": now_iso(),
             }
             if lease_s is not None:
@@ -103,6 +106,29 @@ async def test_one_team_at_its_cap_does_not_hold_back_another(engine: AsyncEngin
     taken = [await q.claim() for _ in range(3)]
     # team_a's older rows wait behind its one running row; team_b's newer row is claimed next.
     assert [t.id if t else None for t in taken] == [a1, b1, None]
+
+
+def four_places(engine: AsyncEngine, build: str) -> WorkQueue:
+    return WorkQueue(EngineTransactions(engine), "w1", ttl=30, build=build, slots=4)
+
+
+async def test_a_team_leaves_half_a_worker_to_another_and_fills_it_alone(engine: AsyncEngine) -> None:
+    tenant, build = ids()
+    a = await rows(engine, tenant, build, *["team_a"] * 5)
+    (b,) = await rows(engine, tenant, build, "team_b")
+    q = four_places(engine, build)
+    taken = [await q.claim() for _ in range(4)]
+    # team_b's newer row takes the third place; with nobody else waiting, team_a takes the fourth.
+    assert [t.id if t else None for t in taken] == [a[0], a[1], b, a[2]]
+
+
+async def test_a_batch_keeps_one_place_while_single_runs_keep_arriving(engine: AsyncEngine) -> None:
+    tenant, build = ids()
+    batch = await rows(engine, tenant, build, *["team_a"] * 3, priority=BATCH_PRIORITY)
+    single = await rows(engine, tenant, build, *["team_b", "team_c"] * 3)
+    q = four_places(engine, build)
+    taken = [await q.claim() for _ in range(4)]
+    assert [t.id if t else None for t in taken] == [batch[0], *single[:3]]
 
 
 async def test_a_run_waiting_for_a_person_takes_no_slot(engine: AsyncEngine) -> None:
