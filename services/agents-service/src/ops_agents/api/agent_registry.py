@@ -29,7 +29,7 @@ from ops_agents.activities.catalog import (
     WidgetPinRule,
 )
 from ops_service_kit.errors import Conflict, NotFound, Unprocessable
-from ops_service_kit.http import Json, JsonValue
+from ops_service_kit.http import Json, JsonList, JsonValue
 from ops_service_kit.logging import get_logger
 from ops_service_kit.narrow import json_list, json_object
 from ops_store import isolation
@@ -41,9 +41,11 @@ from ..store.agent_registry import (
     AgentRow,
     AgentVersionRow,
     PublishRequestRow,
+    changes_between,
 )
 from ..store.graphs import GraphStore
 from ..store.tenancy import SERVE_PUBLISHED
+from ..store.versioned import change_list
 from .auth import Principal, caller_of
 from .deps import Runtime
 from .review_text import requester
@@ -334,8 +336,11 @@ def model_settings_of(spec: Json) -> dict[str, float | int | str]:
     return {str(k): v for k, v in held.items() if isinstance(v, int | float | str) and not isinstance(v, bool)}
 
 
-def agent_review_body(agent_id: str, spec: Json, row: AgentRow, v: AgentVersionRow, *, note: str, by: str) -> Json:
-    """The body of an `agent_publish` review for version `v`."""
+def agent_review_body(
+    agent_id: str, spec: Json, row: AgentRow, v: AgentVersionRow, *, live: Json | None, note: str, by: str
+) -> Json:
+    """The body of an `agent_publish` review for version `v`; `live` is the spec of the published version, None
+    when there is none. The changes are listed against `live`: the version before `v` may be a rejected draft."""
     s = cast(AgentSpec, spec)
     return {
         "agentId": agent_id,
@@ -352,7 +357,7 @@ def agent_review_body(agent_id: str, spec: Json, row: AgentRow, v: AgentVersionR
         "published": None,
         "failing": 0,
         "blockers": [],
-        "changes": v.changes,
+        "changes": cast(JsonList, change_list(None if live is None else changes_between(live, spec))),
         # The reviewer approves what callers may change along with the agent itself.
         "limits": wire_limits(limits_of(spec)),
         # And sees each pinned guardrail with its switch: one off is not checked once this version is live.
@@ -407,7 +412,7 @@ async def seed_agent_version(
             go_live(rt, agent_id, n, spec)
         return
     v = await reg.version(agent_id, n)
-    body = {**agent_review_body(agent_id, spec, row, v, note=note, by=by), **decision.record()}
+    body = {**agent_review_body(agent_id, spec, row, v, live=live, note=note, by=by), **decision.record()}
     await reg.open_request("agent", agent_id, n, note=note, by=by, body=body, approved=False)
 
 

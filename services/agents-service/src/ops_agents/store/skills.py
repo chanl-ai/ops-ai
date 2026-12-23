@@ -31,7 +31,7 @@ from ops_store.team_scope import any_team, team_visible
 from .agent_registry import digest_of, refuse_stale
 from .base import metadata
 from .tenancy import OWNER, current_tenant
-from .versioned import VersionedRegistry
+from .versioned import VersionedRegistry, change_list
 
 registry_skills = sa.Table(
     "registry_skills",
@@ -318,7 +318,7 @@ class SkillRegistry(VersionedRegistry[SkillRow, SkillVersionRow]):
                     digest=digest_of(content),
                     tokens=tokens_of(content),
                     note="Seeded" if published else "",
-                    changes=["Created"],
+                    changes=change_list(None),
                     saved_at=at,
                     saved_by=by,
                     published_at=at if published else None,
@@ -356,7 +356,7 @@ class SkillRegistry(VersionedRegistry[SkillRow, SkillVersionRow]):
             }
             if newest.published_at is not None:
                 n += 1
-            changes = await self.change_list(c, skill_id, n, lambda v: changes_between(v.content, content))
+            changes = await self.changed_in(c, skill_id, n, lambda v: changes_between(v.content, content))
             if newest.published_at is None:
                 await c.execute(
                     registry_skill_versions.update()

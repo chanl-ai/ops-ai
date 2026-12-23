@@ -31,7 +31,7 @@ from .base import metadata
 from .evals import eval_runs
 from .graphs import graph_threads, mine
 from .tenancy import HELPER_VIEWS, OWNER, SERVE_PUBLISHED, UNIQUE_KEY, current_tenant
-from .versioned import VersionedRegistry
+from .versioned import VersionedRegistry, change_list
 
 registry_agents = sa.Table(
     "registry_agents",
@@ -685,7 +685,7 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
                 spec=spec,
                 digest=digest_of(spec),
                 note="Seeded" if published else "",
-                changes=["Created"],
+                changes=change_list(None),
                 saved_at=at,
                 saved_by=by,
                 published_at=at if published else None,
@@ -720,7 +720,7 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
                 refuse_stale(base, n, digest_of(newest.spec), saved_by=newest.saved_by, saved_at=newest.saved_at)
             asked = await publish_requested(c, "agent", agent_id, n, newest.saved_at)
             if newest.published_at is None and not asked:
-                changes = await self.change_list(c, agent_id, n, lambda v: changes_between(v.spec, spec))
+                changes = await self.changed_in(c, agent_id, n, lambda v: changes_between(v.spec, spec))
                 await c.execute(
                     v.update()
                     .where(v.c.agent_id == agent_id, v.c.version == n)
@@ -742,7 +742,7 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
                         spec=spec,
                         digest=digest_of(spec),
                         note=note,
-                        changes=await self.change_list(c, agent_id, n, lambda v: changes_between(v.spec, spec)),
+                        changes=await self.changed_in(c, agent_id, n, lambda v: changes_between(v.spec, spec)),
                         saved_at=at,
                         saved_by=by,
                     )
