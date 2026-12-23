@@ -12,13 +12,15 @@ from test_qa_batch_box import Box
 def test_uc_refuses_a_box_that_does_not_hold_this_tree_and_logs_no_walk(tmp_path: Path) -> None:
     """A pass on files or a commit other than the Mac tree's would be logged for a commit nobody walked."""
     box = LocalBox(tmp_path)
+    calm = tmp_path / "calm-loadavg"
+    calm.write_text("0.50 0.50 0.50 1/100 1\n")
     (box.mac / "a.txt").write_text("edited here, never synced\n")
-    unsynced = box.lane("uc", "ops-ai-box-1", "uc-1")
+    unsynced = box.lane("uc", "ops-ai-box-1", "uc-1", BOX_LOADAVG=str(calm), BOX_CORES="4")
     box.git(box.mac, "checkout", "-q", "--", "a.txt")
     (box.mac / "e.txt").write_text("e\n")
     box.git(box.mac, "add", "-A")
     box.git(box.mac, "commit", "-q", "-m", "a commit the box lacks")
-    other_head = box.lane("uc", "ops-ai-box-1", "uc-1")
+    other_head = box.lane("uc", "ops-ai-box-1", "uc-1", BOX_LOADAVG=str(calm), BOX_CORES="4")
     for why, done in (("an edit that was not synced", unsynced), ("a commit the box lacks", other_head)):
         said = done.stdout + done.stderr
         assert done.returncode != 0 and "box-sync" in said, (why, said)
