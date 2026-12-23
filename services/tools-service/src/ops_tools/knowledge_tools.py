@@ -7,6 +7,7 @@ the tool gateway as the platform's local tools do, so grants, the call log and t
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any, cast
 
 from ops_agent_kernel.ports import ToolOutcome
@@ -17,6 +18,16 @@ from ops_service_kit.http import Json
 # that says so.
 ALL_TEAM = "allTeamKnowledgeBases"
 NAME_THEM = "Name the knowledge bases to search (collections), or ask for all of the team's (allTeamKnowledgeBases)."
+NO_GRANT = "Name the knowledge bases this call may search."
+
+
+@dataclass(frozen=True)
+class KnowledgeGrant:
+    """The bases the call's caller was given (ids or names), or every base of its team: set by the service that
+    starts the call or by an MCP link's record, never read from the arguments."""
+
+    bases: tuple[str, ...] = ()
+    all_team: bool = False
 
 
 class KnowledgeSearch:
@@ -24,7 +35,11 @@ class KnowledgeSearch:
         """`kb` calls kb-service as tools-service with `knowledge:view`; each call names the run's tenant and team."""
         self.kb = kb
 
-    async def run(self, arguments: Json, *, tenant: str, team: str | None) -> ToolOutcome:
+    async def run(
+        self, arguments: Json, *, tenant: str, team: str | None, grant: KnowledgeGrant | None = None
+    ) -> ToolOutcome:
+        """`grant` narrows the search to what the caller was given; None narrows nothing (a person, who may already
+        search every base of the team in kb-service)."""
         if not team:
             return ToolOutcome(False, {"error": "A knowledge base belongs to a team; this call acts in none."})
         query = str(arguments.get("query") or "").strip()
@@ -43,6 +58,22 @@ class KnowledgeSearch:
             if unknown:
                 return ToolOutcome(False, {"error": f"The team has no knowledge base {', '.join(unknown)}."})
             ids = list(dict.fromkeys(by.get(n) or by[n.lower()] for n in named)) or [str(b["id"]) for b in bases]
+            refused: list[Json] = []
+            if grant is not None and not grant.all_team:
+                given = {by.get(g) or by.get(g.lower()) for g in grant.bases}
+                if not grant.bases:
+                    return ToolOutcome(False, {"error": NO_GRANT})
+                if named:
+                    titles = {str(b["id"]): str(b["name"]) for b in bases}
+                    refused = [
+                        {"kbId": i, "reason": f"This agent is not given the knowledge base {titles[i]}."}
+                        for i in ids
+                        if i not in given
+                    ]
+                ids = [i for i in ids if i in given]
+                if not ids:
+                    why = " ".join(str(r["reason"]) for r in refused) or NO_GRANT
+                    return ToolOutcome(False, {"error": why, **({"refused": refused} if refused else {})})
             if not ids:
                 return ToolOutcome(True, {"passages": [], "note": "The team has no knowledge bases yet."})
             # No count: the bases' own retrieval settings decide how many passages return.
@@ -67,4 +98,4 @@ class KnowledgeSearch:
             }
             for p in cast(list[Json], found.get("passages") or [])
         ]
-        return ToolOutcome(True, {"passages": passages})
+        return ToolOutcome(True, {"passages": passages, **({"refused": refused} if refused else {})})

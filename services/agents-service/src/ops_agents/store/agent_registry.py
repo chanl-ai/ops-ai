@@ -19,6 +19,7 @@ from ops_service_kit.listing import ListParams
 from ops_service_kit.names import SLUG_SUFFIX
 from ops_service_kit.names import slugify as kit_slugify
 from ops_store import Guarantee, isolation
+from ops_store.audit import record as record_audit
 from ops_store.dialect import json_text
 from ops_store.listing import LISTED, ListPage, list_page
 from ops_store.rows import one
@@ -30,6 +31,7 @@ from ops_store.team_scope import any_team, team_visible
 from .base import metadata
 from .evals import eval_runs
 from .graphs import graph_threads, mine
+from .outbox import agents_outbox
 from .tenancy import HELPER_VIEWS, OWNER, SERVE_PUBLISHED, UNIQUE_KEY, current_tenant
 from .versioned import VersionedRegistry
 
@@ -695,7 +697,31 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
             )
         )
         await hold_pins(c, aid, team_id, spec.get("skillPins"))
+        await self._audit_all_team(c, aid, team_id, by=by, before={}, after=spec)
         return aid
+
+    async def _audit_all_team(
+        self, c: AsyncConnection, agent_id: str, team_id: str, *, by: str, before: Json, after: Json
+    ) -> None:
+        """The widest knowledge grant turned on or off leaves an audit entry, on the connection of the save."""
+        now = bool(after.get("allTeamKnowledgeBases"))
+        if bool(before.get("allTeamKnowledgeBases")) == now:
+            return
+        name = str(after.get("name") or agent_id)
+        await record_audit(
+            c,
+            agents_outbox,
+            tenant_id=current_tenant(),
+            team_id=team_id,
+            actor=by,
+            action="agent.knowledge.all_team",
+            target_kind="agent",
+            target_id=agent_id,
+            summary=f"Gave {name} all of the team's knowledge bases"
+            if now
+            else f"Took all of the team's knowledge bases from {name}",
+            detail={"allTeamKnowledgeBases": now},
+        )
 
     async def save(
         self, agent_id: str, spec: Json, *, by: str, note: str = "", base: tuple[int, str] | None = None
@@ -754,6 +780,7 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
                 registry_agents.update().where(registry_agents.c.id == agent_id).values(version=n, updated_at=at)
             )
             await hold_pins(c, agent_id, row.team_id, spec.get("skillPins"))
+            await self._audit_all_team(c, agent_id, str(row.team_id), by=by, before=newest.spec, after=spec)
         return n
 
     async def discard_draft(self, agent_id: str) -> int:

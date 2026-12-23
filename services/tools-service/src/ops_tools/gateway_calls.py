@@ -25,6 +25,7 @@ from ops_service_kit.logging import get_logger
 from .auth import SIGNED_AS, SIGNED_WITH, Authenticator, SignedAs
 from .environments import TEST
 from .executor import ConsoleRan, ConsoleRefused, Executor, Trial, invalid_fields
+from .knowledge_tools import KnowledgeGrant
 from .limits import amount_refusal
 from .modules.directory import Sees
 from .modules.policy import OwnRequests, WriteApprovals
@@ -63,6 +64,8 @@ class CallRequest:
     approval_token: str | None = None
     # The person the call acts for, from a verified acting-for token; never from `run_context`.
     acting_for: ActingForPerson | None = None
+    # The knowledge bases the caller was given, from its service or its MCP link; never from `input`.
+    grant: KnowledgeGrant | None = None
     # The person's own yes to a test run that asks them first, from the console's approval card. Honoured only on the
     # console channel, only for the answer "ask the person", and only for the person the call acts for.
     confirmed: bool = False
@@ -724,7 +727,7 @@ class GatewayCalls:
                 args,
                 own,
                 key=req.key,
-                caller=ToolCaller.of(caller, acting_for=req.acting_for),
+                caller=ToolCaller.of(caller, acting_for=req.acting_for, grant=req.grant),
                 environment=ctx.get("environment"),
                 **shown,
             )
@@ -772,7 +775,7 @@ class GatewayCalls:
             req.input,
             own,
             key=req.key,
-            caller=ToolCaller.of(caller, approvers=approvers, acting_for=req.acting_for),
+            caller=ToolCaller.of(caller, approvers=approvers, acting_for=req.acting_for, grant=req.grant),
             environment=ctx.get("environment"),
             **shown,
         )
