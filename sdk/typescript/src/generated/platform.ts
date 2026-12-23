@@ -5374,6 +5374,8 @@ export interface components {
             businessLines: components["schemas"]["BusinessLine"][];
             /** Categories */
             categories: components["schemas"]["CategoryMix"][];
+            /** Nottracked */
+            notTracked?: string[] | null;
             origin: components["schemas"]["OriginMix"];
             /** Projects */
             projects: components["schemas"]["ProjectRow"][];
@@ -5450,6 +5452,8 @@ export interface components {
             documentGroups: components["schemas"]["DocumentGroup"][];
             /** Kbid */
             kbId?: string | null;
+            /** Nottracked */
+            notTracked?: string[] | null;
             project: components["schemas"]["ProjectRow"];
             /**
              * Source

@@ -87,6 +87,9 @@ class RiskProjectRecord:
     provider: str | None = None
     model: str | None = None
     version: str | None = None
+    # Set by a sign-off request and by its approval; a change that reopens the project keeps the last approval time.
+    sign_off_requested_at: str | None = None
+    approved_at: str | None = None
     # Read with the row, never saved: the owner's name, or None once the person is no longer in the workspace.
     owner_name: str | None = None
 

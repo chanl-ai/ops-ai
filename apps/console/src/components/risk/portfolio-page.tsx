@@ -3,7 +3,7 @@
 import * as React from 'react';
 import Link from 'next/link';
 import type { ColumnDef } from '@tanstack/react-table';
-import { AlertTriangle, Bot, CheckCircle2, ChartBar, Clock, FolderKanban, Gauge, Hourglass, MessageCircleQuestion, Plus } from 'lucide-react';
+import { AlertTriangle, Bot, CheckCircle2, ChartBar, Clock, FolderKanban, Gauge, MessageCircleQuestion, Plus } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from 'recharts';
 
 import { Button } from '@/components/ui/button';
@@ -230,6 +230,29 @@ export function RiskPortfolioPage() {
   );
 }
 
+// StatCard's look, with the footer inside the same block as the label and number, so the tile reads (and is read by
+// assistive tech) as one unit; a text value such as "No sign-offs yet" is drawn smaller and muted.
+function CountTile({ label, value, icon: Icon, footer }: { label: string; value: number | string; icon: typeof Gauge; footer: string }) {
+  return (
+    <Card className="gap-0 bg-gradient-to-t from-primary/5 to-card py-0 shadow-xs dark:bg-card dark:from-transparent">
+      <div className="space-y-1 p-6">
+        <div className="flex items-start justify-between gap-2">
+          <span className="truncate text-sm text-muted-foreground">{label}</span>
+          <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-md bg-muted/50">
+            <Icon className="h-4 w-4 text-muted-foreground" aria-hidden />
+          </div>
+        </div>
+        {typeof value === 'number' ? (
+          <div className="text-2xl font-semibold tabular-nums tracking-tight">{value.toLocaleString()}</div>
+        ) : (
+          <div className="text-base font-medium text-muted-foreground">{value}</div>
+        )}
+        <div className="pt-3 text-sm font-medium">{footer}</div>
+      </div>
+    </Card>
+  );
+}
+
 function PortfolioBody({ p, onNewProject }: { p: RiskPortfolio; onNewProject?: () => void }) {
   const form = useRiskAssessmentForm();
   const s = p.summary;
@@ -244,11 +267,17 @@ function PortfolioBody({ p, onNewProject }: { p: RiskPortfolio; onNewProject?: (
   return (
     <div className="space-y-6" data-testid="risk-portfolio">
       {stored ? (
+        // Every number is counted on the server over the whole team; the table's filters leave them alone.
         <StatCardGrid>
-          <StatCard label="Projects" value={p.projects.length} icon={FolderKanban} footer={{ text: `${p.businessLines.length} business ${p.businessLines.length === 1 ? 'line' : 'lines'}` }} />
-          <StatCard label="Risk level critical" value={p.residualMix.critical} icon={Gauge} footer={{ text: `${p.residualMix.high} high, ${p.residualMix.medium} medium, ${p.residualMix.low} low` }} />
-          <StatCard label="In review" value={s.projectsInReview} icon={CheckCircle2} footer={{ text: `${plural(s.projectsInReview, 'project')} waiting on the second line` }} />
-          <StatCard label="Using AI" value={s.projectsUsingAi} icon={Bot} footer={{ text: `of ${plural(p.projects.length, 'project')}` }} />
+          <CountTile label="Projects" value={p.projects.length} icon={FolderKanban} footer={`Uses AI: ${s.projectsUsingAi} of ${p.projects.length}`} />
+          <CountTile label="High or critical" value={p.residualMix.critical + p.residualMix.high} icon={Gauge} footer={`of ${plural(p.projects.length, 'project')}, ${p.residualMix.critical} critical`} />
+          <CountTile label="Open risks" value={s.openRisks} icon={AlertTriangle} footer={`${s.mitigationsOverdue} overdue on ${plural(s.projectsWithOverdueMitigations, 'project')}`} />
+          <CountTile
+            label="Median days to sign-off"
+            value={p.notTracked?.includes('medianDaysToSignOff') ? 'No sign-offs yet' : s.medianDaysToSignOff}
+            icon={CheckCircle2}
+            footer={`${plural(s.openQuestions, 'open question')}, ${s.questionsOlderThanAWeek} older than a week`}
+          />
         </StatCardGrid>
       ) : (
       <StatCardGrid>
@@ -257,19 +286,6 @@ function PortfolioBody({ p, onNewProject }: { p: RiskPortfolio; onNewProject?: (
         <StatCard label="Median days to sign-off" value={s.medianDaysToSignOff} icon={CheckCircle2} footer={{ text: `Was ${s.previousMedianDaysToSignOff} days last quarter`, subtext: `${plural(s.projectsUsingAi, 'project')} ${s.projectsUsingAi === 1 ? 'uses' : 'use'} AI` }} />
         <StatCard label="Mitigations overdue" value={s.mitigationsOverdue} icon={Clock} footer={{ text: `On ${plural(s.projectsWithOverdueMitigations, 'project')}`, subtext: `${plural(s.openQuestions, 'open question')}, ${s.questionsOlderThanAWeek} older than a week` }} />
       </StatCardGrid>
-      )}
-
-      {stored && (
-        <Card data-testid="risk-not-tracked">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base font-medium">
-              <Hourglass className="h-4 w-4 text-muted-foreground" aria-hidden /> Not tracked yet
-            </CardTitle>
-            <CardDescription>
-              Open risks, risk appetite, days to sign-off, overdue mitigations and approved documents are counted once assessments are saved, which comes in a later release. Until then this page counts projects only.
-            </CardDescription>
-          </CardHeader>
-        </Card>
       )}
 
       {!stored && (

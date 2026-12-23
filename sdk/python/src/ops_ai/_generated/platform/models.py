@@ -1755,6 +1755,7 @@ class RiskPortfolio(TypedDict, closed=True):
     attention: list[Attention]
     businessLines: list[BusinessLine]
     categories: list[CategoryMix]
+    notTracked: NotRequired[list[str] | None]
     origin: OriginMix
     projects: list[ProjectRow]
     residualMix: LevelMix
@@ -1805,6 +1806,7 @@ class RiskProjectHub(TypedDict, closed=True):
     categories: list[ProjectCategory]
     documentGroups: list[DocumentGroup]
     kbId: NotRequired[str | None]
+    notTracked: NotRequired[list[str] | None]
     project: ProjectRow
     source: Literal["sample", "stored"]
     sources: list[KnowledgeSource]

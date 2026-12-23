@@ -10,8 +10,10 @@ change when the install switches.
 from __future__ import annotations
 
 import json
+import statistics
 from collections import Counter
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
 from typing import Literal, Protocol, cast
@@ -23,6 +25,7 @@ from pydantic.alias_generators import to_camel
 from ops_service_kit.http import Out
 from ops_service_kit.settings import Settings
 
+from .store.risk_assessments import RiskAssessments
 from .store.risk_entries import OpenEntry, RiskEntries
 from .store.risk_projects import RiskProjectRecord, RiskProjects
 
@@ -130,6 +133,8 @@ class RiskPortfolio(Out):
     attention: list[Attention]
     # Highest residual first.
     projects: list[ProjectRow]
+    # The summary fields the saved source does not measure yet, by reply name; each reads 0. None on the sample source.
+    not_tracked: list[str] | None = None
 
 
 class ProjectStats(Out):
@@ -205,6 +210,8 @@ class RiskProjectHub(Out):
     # GET /v1/risk/corpus.
     kb_id: str | None = None
     subject: RiskSubject | None = None
+    # The stats the saved source does not measure yet, by reply name; each reads 0. None on the sample source.
+    not_tracked: list[str] | None = None
 
 
 class DraftQuestion(Out):
@@ -402,6 +409,29 @@ def _band(score: int) -> Literal["high", "medium", "low"]:
     return next(b for low, b in _BANDS if score >= low)
 
 
+# What the saved source answers 0 for because the install does not measure it yet, by reply field name.
+_PORTFOLIO_NOT_TRACKED = (
+    "aboveAppetite", "aboveAppetiteChange", "documentsApproved", "openRisksChange", "previousMedianDaysToSignOff",
+)  # fmt: skip
+_HUB_NOT_TRACKED = ("aboveAppetite", "documentsApproved")
+
+
+def _days_since(at: str | None, day: date) -> int:
+    """Whole days from a saved timestamp's date to `day`; 0 when the timestamp is missing."""
+    return (day - datetime.fromisoformat(at).date()).days if at else 0
+
+
+def _median_days(projects: list[RiskProjectRecord]) -> int | None:
+    """The median whole days from sign-off request to approval over the projects ever approved, or None when none was.
+    A project reopened by a change keeps its last approval; one asked again since then counts once approved again."""
+    days = [
+        (datetime.fromisoformat(p.approved_at) - datetime.fromisoformat(p.sign_off_requested_at)).days
+        for p in projects
+        if p.approved_at and p.sign_off_requested_at and p.approved_at >= p.sign_off_requested_at
+    ]
+    return round(statistics.median(days)) if days else None
+
+
 def _row(p: RiskProjectRecord, risks: list[OpenEntry] | None = None) -> ProjectRow:
     origins = Counter(e.origin for e in risks or [])
     return ProjectRow(
@@ -422,24 +452,35 @@ def _row(p: RiskProjectRecord, risks: list[OpenEntry] | None = None) -> ProjectR
 
 @dataclass(frozen=True)
 class StoredRiskSource:
-    """Each team's saved projects (`risk_projects`) and their open risks (`risk_entries`), counted here from the saved
-    rows. Documents are not saved yet, so every count they feed is 0; nothing sample is mixed in, and each answer says
-    `stored`."""
+    """Each team's saved projects (`risk_projects`), their open risks (`risk_entries`) and the questions waiting on them
+    (`risk_assessments`), counted here from the saved rows. What the install does not measure yet (risk appetite,
+    documents, change since last quarter) reads 0 and is named in `not_tracked`; nothing sample is mixed in, and each
+    answer says `stored`."""
 
     store: RiskProjects
     entries: RiskEntries
+    assessments: RiskAssessments
+    # The day overdue mitigations and week-old questions are judged on; tests pass a fixed day.
+    today: Callable[[], date] = field(default=date.today)
 
     async def portfolio(self, tenant_id: str, team_id: str) -> RiskPortfolio:
         saved = await self.store.of_team(tenant_id, team_id)
         open_risks = await self.entries.open_of_team(tenant_id, team_id)
+        questions = await self.assessments.waiting_questions(tenant_id, team_id)
         by_project: dict[str, list[OpenEntry]] = {}
         for e in open_risks:
             by_project.setdefault(e.project_id, []).append(e)
         rows = sorted((_row(p, by_project.get(p.id)) for p in saved), key=lambda r: _residual_rank(r.residual))
         mix = Counter(r.residual for r in rows)
-        lines = Counter(p.business_line for p in saved if p.business_line)
-        today = date.today().isoformat()
+        day = self.today()
+        today = day.isoformat()
         overdue = [e for e in open_risks if e.due_on is not None and e.due_on < today]
+        median = _median_days(saved)
+        not_tracked = [*_PORTFOLIO_NOT_TRACKED, *(["medianDaysToSignOff"] if median is None else [])]
+        lines: dict[str, list[RiskProjectRecord]] = {}
+        for p in saved:
+            if p.business_line:
+                lines.setdefault(p.business_line, []).append(p)
         bands: dict[str, Counter[str]] = {}
         for e in open_risks:
             bands.setdefault(e.category, Counter())[_band(e.score)] += 1
@@ -449,16 +490,16 @@ class StoredRiskSource:
             summary=RiskSummary(
                 open_risks=len(open_risks),
                 open_risks_change=0,
-                above_appetite=sum(_band(e.score) == "high" for e in open_risks),
+                above_appetite=0,
                 above_appetite_change=0,
                 projects_in_review=sum(r.status == "in_review" for r in rows),
                 projects_using_ai=sum(r.uses_ai for r in rows),
-                median_days_to_sign_off=0,
+                median_days_to_sign_off=median or 0,
                 previous_median_days_to_sign_off=0,
                 mitigations_overdue=len(overdue),
                 projects_with_overdue_mitigations=len({e.project_id for e in overdue}),
-                open_questions=0,
-                questions_older_than_a_week=0,
+                open_questions=len(questions),
+                questions_older_than_a_week=sum(_days_since(at, day) > 7 for _, at in questions),
             ),
             residual_mix=LevelMix(
                 critical=mix["critical"], high=mix["high"], medium=mix["medium"], low=mix["low"], total=len(rows)
@@ -466,8 +507,14 @@ class StoredRiskSource:
             origin=OriginMix(internal=origins["internal"], third_party=origins["third_party"], total=len(open_risks)),
             weeks=[],
             business_lines=[
-                BusinessLine(name=n, projects=c, open_risks=0, above_appetite=0, median_days_to_sign_off=0)
-                for n, c in sorted(lines.items())
+                BusinessLine(
+                    name=n,
+                    projects=len(each),
+                    open_risks=sum(len(by_project.get(p.id, [])) for p in each),
+                    above_appetite=0,
+                    median_days_to_sign_off=_median_days(each) or 0,
+                )
+                for n, each in sorted(lines.items())
             ],
             categories=[
                 CategoryMix(name=n, high=b["high"], medium=b["medium"], low=b["low"], total=b.total())
@@ -475,13 +522,15 @@ class StoredRiskSource:
             ],
             attention=[],
             projects=rows,
+            not_tracked=not_tracked,
         )
 
     async def project_hub(self, tenant_id: str, team_id: str, project_id: str) -> RiskProjectHub | None:
         p = await self.store.one(tenant_id, team_id, project_id)
         if p is None:
             return None
-        risks = [e for e in await self.entries.open_of_team(tenant_id, team_id) if e.project_id == project_id]
+        risks = await self.entries.open_of_project(tenant_id, team_id, project_id)
+        questions = await self.assessments.waiting_questions(tenant_id, team_id, project_id)
         row = _row(p, risks)
         scores: dict[str, list[int]] = {}
         for e in risks:
@@ -491,7 +540,7 @@ class StoredRiskSource:
             project=row,
             stats=ProjectStats(
                 residual=cast(Level | None, p.residual),
-                above_appetite=sum(_band(e.score) == "high" for e in risks),
+                above_appetite=0,
                 risks=len(risks),
                 internal_risks=row.internal_risks,
                 third_party_risks=row.third_party_risks,
@@ -499,8 +548,9 @@ class StoredRiskSource:
                 documents_required=0,
                 documents_in_review=0,
                 documents_drafting=0,
-                open_questions=0,
-                questions_waiting_on_project=0,
+                # A waiting question is sent to the project team, so each one waits on the project.
+                open_questions=len(questions),
+                questions_waiting_on_project=len(questions),
             ),
             categories=[
                 ProjectCategory(name=n, risks=len(each), residual=_band(max(each)))
@@ -517,6 +567,7 @@ class StoredRiskSource:
                 if p.subject_kind and p.subject_id
                 else None
             ),
+            not_tracked=list(_HUB_NOT_TRACKED),
         )  # fmt: skip
 
     async def draft(self, tenant_id: str, team_id: str, assessment_id: str) -> RiskAssessmentDraft | None:
@@ -524,13 +575,15 @@ class StoredRiskSource:
         return None
 
 
-def source_for(settings: Settings, store: RiskProjects, entries: RiskEntries) -> RiskSource:
+def source_for(
+    settings: Settings, store: RiskProjects, entries: RiskEntries, assessments: RiskAssessments
+) -> RiskSource:
     """The one place the Risk area's source is chosen (settings.risk_source)."""
     match settings.risk_source:
         case "sample":
             return SampleRiskSource.from_file(settings.risk_sample_file)
         case "stored":
-            return StoredRiskSource(store, entries)
+            return StoredRiskSource(store, entries, assessments)
 
 
 def risk_source(request: Request) -> RiskSource:

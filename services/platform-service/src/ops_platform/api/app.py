@@ -646,7 +646,7 @@ def create_public_app(
 
     risk_projects = RiskProjects(store.db)
     risk_entries = RiskEntries(store.db)
-    app.state.risk_source = risk_source_for(settings, risk_projects, risk_entries)
+    app.state.risk_source = risk_source_for(settings, risk_projects, risk_entries, RiskAssessments(store.db))
     install_risk_routes(
         app,
         acting,

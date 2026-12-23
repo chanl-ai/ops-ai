@@ -7923,6 +7923,20 @@
             "title": "Categories",
             "type": "array"
           },
+          "notTracked": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nottracked"
+          },
           "origin": {
             "$ref": "#/components/schemas/OriginMix"
           },
@@ -8254,6 +8268,20 @@
               }
             ],
             "title": "Kbid"
+          },
+          "notTracked": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nottracked"
           },
           "project": {
             "$ref": "#/components/schemas/ProjectRow"

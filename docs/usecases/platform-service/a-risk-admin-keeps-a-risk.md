@@ -31,6 +31,7 @@ fix, close the risk, and send the intake. It assumes the stack runs with the AI 
 | S2 | The admin rates what is left and closes the risk; an edit from an older copy is refused | api | 5-7 | 6 |
 | S3 | The intake asks for its reviews, each with an id, and only the Reviews queue's tool decides them | api | 8-9 | 9 |
 | S4 | A team member without AI Risk cannot read or add risks | api | 10 | 10 |
+| S7 | The Portfolio counts the open risks and overdue mitigations from the register | api | 11-12 | 12 |
 | S5 | The admin keeps the register and sends the intake with the Python SDK | sdk | 2-8 | 6 |
 | S6 | The admin keeps the register with `opsai risk register` | cli | 2-7 | 6 |
 
@@ -55,10 +56,12 @@ fix, close the risk, and send the intake. It assumes the stack runs with the AI 
 | 8 | The admin sends the intake with personal data and a vendor model | 201; a privacy and a vendor review, each waiting with its own id |
 | 9 | The admin calls the decision route directly | 403 `service_required` |
 | 10 | The builder reads and adds risks | 403 for each |
+| 11 | The admin adds three more open risks, one due yesterday | The Portfolio reads 3 more open risks, 1 more overdue mitigation and 1 more project with one |
+| 12 | The admin closes one of the three | The Portfolio reads 2 more open risks than before step 11; the overdue counts stay |
 
 The sdk and cli layers run steps 2 to 7 with the same expectations; the SDK raises `Conflict` with code
 `stale_revision` at step 6, and the CLI exits non-zero naming it. The sdk layer also runs step 8. Steps 9 and 10 need
-a second role's session, so they run in the api layer only.
+a second role's session, and steps 11 and 12 read the Portfolio route, so they run in the api layer only.
 
 ## Acceptance layers
 
