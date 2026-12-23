@@ -3,10 +3,11 @@ console owns the shape of (retrieval, access, ingest) are documented as objects;
 
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from typing import Annotated, Literal, cast
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
+from ops_service_kit.errors import ValidationFailed
 from ops_service_kit.http import In, Json, JsonValue, ListResult, Out
 from ops_service_kit.names import Name
 
@@ -809,15 +810,36 @@ class ItemWithDetail(Item):
     settings_used: ItemSettingsUsed | None = None
 
 
-class QueryIn(In):
+# Fields a search once accepted and never read. A value in one is refused by name, so no caller believes it narrowed
+# what it got; an empty one is dropped.
+UNREAD_SEARCH_FIELDS = ("settings", "overrides", "runtime", "runAsId", "run_as_id")
+
+
+class Narrowed(In):
+    """What a caller may ask of one search, on top of each base's own settings and only ever stricter than them."""
+
     question: str
     # Only pieces of this collection, on top of the base's own scope (the Test sheet's filter).
     collection: str | None = Field(default=None, min_length=1, max_length=120)
-    # Sent by the console's QueryInput; not run yet, so accepted and ignored.
-    settings: Json | None = None
-    overrides: Json | None = None
-    runtime: Json | None = None
-    run_as_id: str | None = None
+    # Only pieces whose metadata passes these, on top of the base's own filters.
+    filters: FilterGroup | None = None
+    # The least score a piece needs in the keyword and in the meaning lane; below the base's own it changes nothing.
+    threshold: float | None = Field(default=None, ge=0, le=1)
+    meaning_threshold: float | None = Field(default=None, ge=0, le=1)
+
+    @model_validator(mode="before")
+    @classmethod
+    def refuse_unread(cls, sent: object) -> object:
+        if not isinstance(sent, dict):
+            return sent
+        body = dict(cast(Json, sent))
+        for name in UNREAD_SEARCH_FIELDS:
+            if body.pop(name, None) not in (None, "", {}):
+                raise ValidationFailed(f"A search does not take {name}.", code="unsupported_field")
+        return body
+
+
+class QueryIn(Narrowed):
     also_kb_ids: list[str] | None = None
 
 
@@ -847,18 +869,10 @@ class WrittenItem(Out):
     item: Item
 
 
-class SearchIn(In):
+class SearchIn(Narrowed):
     kb_ids: list[str]
-    question: str
     # At most this many pieces; left out, the bases' own limit (their retrieval settings' chunkLimit) decides.
     limit: int | None = Field(default=None, ge=1, le=20)
-    # Only pieces of this collection, on top of each base's own scope (the Test sheet's filter).
-    collection: str | None = Field(default=None, min_length=1, max_length=120)
-    # Sent by the console's RetrieveInput; not run yet, so accepted and ignored.
-    settings: Json | None = None
-    overrides: Json | None = None
-    runtime: Json | None = None
-    run_as_id: str | None = None
 
 
 class PassageOut(Out):

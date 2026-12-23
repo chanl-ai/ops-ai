@@ -78,6 +78,7 @@ from .schemas import (
     AnswerSettings,
     IndexJob,
     ItemReading,
+    Narrowed,
     PassageOut,
     PreviewIn,
     ReadingPage,
@@ -2757,7 +2758,7 @@ class KnowledgeService:
         return await self.store.team_bases(who.tenant_id, who.team_id)
 
     async def search(
-        self, who: Who, kb_ids: list[str], question: str, *, limit: int | None = None, collection: str | None = None
+        self, who: Who, kb_ids: list[str], question: str, *, limit: int | None = None, asked: Narrowed | None = None
     ) -> Json:
         """Passages for `question` across `kb_ids` in the caller's tenant, best first, by the bases' own retrieval
         settings; empty when nothing reaches the threshold. Unknown ids are refused, never silently searched as empty,
@@ -2769,7 +2770,7 @@ class KnowledgeService:
         if missing := [k for k in kb_ids if k not in readable and k not in retired]:
             raise NotFound(f"No knowledge base with id {missing[0]}.")
         live = [k for k in dict.fromkeys(kb_ids) if k in readable]
-        found = await self._retrieve(tenant, [readable[k] for k in live], question, limit=limit, collection=collection)
+        found = await self._retrieve(tenant, [readable[k] for k in live], question, limit=limit, asked=asked)
         out = found_out(found).model_dump(by_alias=True, exclude_unset=True)
         answers: dict[str, Answer] = {k: settings_of(readable[k])["answer"] for k in live}
         out["answers"] = answers
@@ -2782,14 +2783,16 @@ class KnowledgeService:
         question: str,
         *,
         limit: int | None = None,
-        collection: str | None = None,
+        asked: Narrowed | None = None,
         rerank: bool = False,
     ) -> Found:
         """The one search every caller goes through: the question rewritten when a base asks, the lanes, then the best
         fused pieces reranked when a base asks and the caller allows it. Only the query route allows it: scoring 20
         pieces took 3 to 4 s against a search route whose callers wait 5 s (tools-service), so the search route never
         reranks. A step that fails leaves the search as it was and says why."""
-        how = search_settings(bases, limit=limit, collection=collection)
+        how = search_settings(bases, limit=limit)
+        if asked is not None:
+            how = narrowed(how, asked)
         steps = steps_for(
             [{**narrow.an_object(DEFAULT_RETRIEVAL, "retrieval"), **b.retrieval} for b in bases], self.query_alias
         )
@@ -2875,7 +2878,7 @@ class KnowledgeService:
         rerank["ms"] = ms_since(started)
         return dataclasses.replace(found, passages=passages, rerank=rerank)
 
-    async def query(self, who: Who, kb_id: str, question: str, *, collection: str | None = None) -> QueryView:
+    async def query(self, who: Who, kb_id: str, question: str, *, asked: Narrowed | None = None) -> QueryView:
         """The query route and the console's Playground: the passages one knowledge base returns for a question, with
         each lane's score, which lanes ran, and the embedding tokens the question cost. A base whose answer shape is
         answer_with_citations also gets an answer written from the passages (`_written`); when no model can write one,
@@ -2886,7 +2889,7 @@ class KnowledgeService:
         if b.last_refreshed_at is None:
             raise Conflict("This knowledge base has not indexed anything yet; sync a source first.", code="not_indexed")
         started = datetime.now(UTC)
-        found = await self._retrieve(who.tenant_id, [b], question, collection=collection, rerank=True)
+        found = await self._retrieve(who.tenant_id, [b], question, asked=asked, rerank=True)
         passages = found.passages
         sources = {s.id: s for s in await self.store.sources(who.tenant_id)}
         items = {i.id: i for i in await self.store.items(who.tenant_id)}
@@ -4476,12 +4479,12 @@ def scope_of(r: Retrieval) -> Scope:
     )
 
 
-def search_settings(bases: list[BaseRow], *, limit: int | None = None, collection: str | None = None) -> Search:
+def search_settings(bases: list[BaseRow], *, limit: int | None = None) -> Search:
     """One search over several bases: the lanes any of them asks for, the lowest threshold, the mean weight toward
     meaning and the largest piece limit, so no base gets less than it asks; `limit` caps the pieces further. Scopes do
-    not merge: each base keeps its own, and `collection` narrows them all."""
+    not merge: each base keeps its own."""
     if not bases:
-        return Search(limit=limit or int(DEFAULT_RETRIEVAL["chunkLimit"]), collection=collection)
+        return Search(limit=limit or int(DEFAULT_RETRIEVAL["chunkLimit"]))
     settings = [RETRIEVAL({**narrow.an_object(DEFAULT_RETRIEVAL, "retrieval"), **b.retrieval}) for b in bases]
     lanes: tuple[Lane, ...] = tuple(dict.fromkeys(lane for r in settings for lane in lanes_for(str(r["searchMode"]))))
     most = max(int(r["chunkLimit"]) for r in settings)
@@ -4492,7 +4495,20 @@ def search_settings(bases: list[BaseRow], *, limit: int | None = None, collectio
         weight=sum(float(r["hybridWeight"]) for r in settings) / len(settings),
         limit=min(most, limit) if limit else most,
         scopes={b.id: scope_of(r) for b, r in zip(bases, settings, strict=True)},
-        collection=collection,
+    )
+
+
+def narrowed(how: Search, asked: Narrowed) -> Search:
+    """`how` with what the request asks on top: its collection and conditions, and its floors where they are higher
+    than the bases' own, so a request never widens a search."""
+    filters = asked.filters
+    return dataclasses.replace(
+        how,
+        collection=asked.collection,
+        match=filters.match if filters else "all",
+        conditions=tuple((c.key, c.op, c.value) for c in filters.conditions) if filters else (),
+        threshold=max(how.threshold, asked.threshold or 0.0),
+        meaning_threshold=max(how.meaning_threshold, asked.meaning_threshold or 0.0),
     )
 
 

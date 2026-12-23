@@ -466,11 +466,10 @@ class PublicLink(TypedDict, closed=True):
 class QueryIn(TypedDict, closed=True):
     alsoKbIds: NotRequired[list[str] | None]
     collection: NotRequired[str | None]
-    overrides: NotRequired[dict[str, JsonValue] | None]
+    filters: NotRequired[FilterGroup | None]
+    meaningThreshold: NotRequired[float | None]
     question: str
-    runAsId: NotRequired[str | None]
-    runtime: NotRequired[dict[str, JsonValue] | None]
-    settings: NotRequired[dict[str, JsonValue] | None]
+    threshold: NotRequired[float | None]
 
 
 class Reader(TypedDict, closed=True):
@@ -585,13 +584,12 @@ class SearchCost(TypedDict, closed=True):
 
 class SearchIn(TypedDict, closed=True):
     collection: NotRequired[str | None]
+    filters: NotRequired[FilterGroup | None]
     kbIds: list[str]
     limit: NotRequired[int | None]
-    overrides: NotRequired[dict[str, JsonValue] | None]
+    meaningThreshold: NotRequired[float | None]
     question: str
-    runAsId: NotRequired[str | None]
-    runtime: NotRequired[dict[str, JsonValue] | None]
-    settings: NotRequired[dict[str, JsonValue] | None]
+    threshold: NotRequired[float | None]
 
 
 class SkippedLane(TypedDict, closed=True):
