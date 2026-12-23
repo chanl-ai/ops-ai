@@ -34,6 +34,7 @@ for a in "$@"; do case "$a" in MSG=*) msg=${a#MSG=} ;; esac; done
 case " $* " in
   *" commit "*) git add -A && git commit -q -m "${msg:-change}" ;;
   *" uc "*)
+    echo "$*" >> "$HOME/make-uc-args"
     for s in story-a story-b; do
       mkdir -p "test-results/$s"; : > "test-results/$s/video.webm"; : > "test-results/$s/trace.zip"
     done
@@ -151,6 +152,20 @@ def test_uc_brings_each_storys_video_and_trace_and_the_report_back_under_logs_on
         assert (done.returncode == 0) == (rc == "0"), (rc, done.stdout + done.stderr)
         assert fetched == ["report.json", "trace.zip", "trace.zip", "video.webm", "video.webm"], (rc, fetched)
         shutil.rmtree(box.mac / ".logs")
+
+
+def test_uc_runs_the_ui_layer_unless_the_api_layer_is_asked_for_and_refuses_any_other(tmp_path: Path) -> None:
+    """A Gherkin use case runs at the api layer too; the verb ran LAYER=ui whatever was asked."""
+    layers = {}
+    for n, given in enumerate(((), ("api",), ("cli",))):  # a run logs a walk, so each asks a fresh box
+        (tmp_path / str(n)).mkdir()
+        box = LocalBox(tmp_path / str(n))
+        done = box.lane("uc", "ops-ai-box-1", "uc-1", *given)
+        made = box.home / "make-uc-args"
+        layers[given] = (done.returncode, made.read_text() if made.exists() else "", done.stdout + done.stderr)
+    assert layers[()][0] == 0 and "LAYER=ui" in layers[()][1], layers[()]
+    assert layers[("api",)][0] == 0 and "LAYER=api" in layers[("api",)][1], layers[("api",)]
+    assert layers[("cli",)][0] != 0 and "ui or api" in layers[("cli",)][2] and not layers[("cli",)][1], layers[("cli",)]
 
 
 def test_open_refuses_a_port_already_held_names_what_holds_it_and_sends_nothing_to_the_box(tmp_path: Path) -> None:

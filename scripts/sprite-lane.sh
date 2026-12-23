@@ -788,6 +788,8 @@ case "${1:-}" in
     sprite=$(sprite_name "${2:?usage: sprite-lane.sh uc <name> <use cases>}")
     uc=${3:?usage: sprite-lane.sh uc <name> <use cases>}
     case "$uc" in [0-9]*) uc="uc-$uc" ;; esac
+    layer=${4:-ui}
+    case "$layer" in ui | api) ;; *) die "the layer is ui or api (got $layer)" ;; esac
     exists "$sprite" || die "no box named $sprite"
     lane_tree
     hold_box "$sprite"
@@ -815,9 +817,9 @@ case "${1:-}" in
     # root for the report); each run starts from none, so what comes back is this run's.
     script='cd ~/ops-ai && export PATH="$HOME/box/bin:/usr/lib/postgresql/18/bin:$PATH" UV_PYTHON=3.12 OPS_INFRA=external OPS_BOX=1 &&
       rm -rf test-results packages/usecase-bdd/test-results && mkdir -p test-results &&
-      make uc UC="$UC" TARGET=local LAYER=ui OUT=test-results/report.json'
+      make uc UC="$UC" TARGET=local LAYER="$LAYER" OUT=test-results/report.json'
     rc=0
-    box_detached "$sprite" "$id" "$scratch" "" "sprite-lane.sh run $2 --attach " "$script" "UC=$uc" || rc=$?
+    box_detached "$sprite" "$id" "$scratch" "" "sprite-lane.sh run $2 --attach " "$script" "UC=$uc" "LAYER=$layer" || rc=$?
     if [ "$rc" -ne 75 ]; then
       mkdir -p "$ev"
       "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- bash -c \
