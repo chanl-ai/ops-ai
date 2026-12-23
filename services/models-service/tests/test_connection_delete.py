@@ -132,6 +132,27 @@ async def test_the_shared_connection_is_deleted_only_by_a_holder_of_the_install_
     assert not await held()
 
 
+async def test_an_owner_without_the_install_right_cannot_delete_the_shared_connection(
+    accounts: tuple[Account, Account],
+) -> None:
+    """Owner alone does not carry install.manage (the built-in grid leaves it out); only the install account's Owner,
+    whose stored grid has it, deletes the install's shared connection."""
+    a, _ = accounts
+    shared = f"prov_shared_{uuid4().hex[:8]}"
+    providers = Providers(a.engine)
+    with isolation.scope(SHARED_SCOPE, None):
+        row = {"id": shared, "name": f"install-{shared}", "type": "scripted", "base_url": None, "key_ref": None}
+        assert await providers.create({**row, "created_at": now_iso()})  # type: ignore[typeddict-item]
+    app = create_models_app(a.engine)
+    app.dependency_overrides[current_principal] = people(a.tenant, owner=True)
+    app.dependency_overrides[current_tenant_caller] = people(a.tenant, owner=True)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://models") as owner:
+        refused = await owner.delete(f"/v1/models/providers/{shared}", params=INSTALL)
+    assert refused.status_code == 403 and refused.json()["error"]["code"] == "install_only", refused.text
+    with isolation.scope(SHARED_SCOPE, None):
+        assert await providers.get(shared) is not None, "an Owner without install.manage deleted the shared connection"
+
+
 async def test_a_connection_an_alias_is_served_from_is_refused_naming_the_aliases(
     accounts: tuple[Account, Account],
 ) -> None:
