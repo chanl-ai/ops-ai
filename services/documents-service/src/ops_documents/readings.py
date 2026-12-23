@@ -33,6 +33,7 @@ from ops_documents.picture_reading import (
     PICTURE_RETRIES,
     PictureReading,
     as_read,
+    lost_reason,
     not_described,
     stricter,
     wants_picture,
@@ -317,7 +318,8 @@ class Readings:
                 row = await self._carried(await self.store.get(who.team, digest, READER_VERSION, key))
                 done = row is not None and row.status == "done"
                 pages = await self.store.pages(who.team, digest, READER_VERSION, key) if done else None
-            if row is not None and pages is not None:
+            again = pages is not None and lost_reason(pages)
+            if row is not None and pages is not None and not again:
                 # A drawing tried again reads the whole file again when it works, so no picture retry is wanted too.
                 if not await self._redraw_if_due(who, file, row):
                     await self._retry_if_due(who, file, row)
@@ -349,8 +351,9 @@ class Readings:
         # The queued row commits before the task that reads it starts, so the task finds it.
         async with isolation.request_transaction():
             row = await self.store.queue(
-                digest, READER_VERSION, key, file_id=file.id, team=who.team, actor=who.actor, at=self.clock()
-            )
+                digest, READER_VERSION, key, file_id=file.id, team=who.team, actor=who.actor, at=self.clock(),
+                again=again,
+            )  # fmt: skip
         if row.status in PENDING:
             await self._later(row)
         return 202, answer_of(row, file_id)
@@ -367,7 +370,8 @@ class Readings:
     ) -> Json:
         """The reading as it is now, with its pages (or one page) once done; status `none` when never asked for.
         `withhold` serves no page Markdown, for a person in a team that masks personal data: the Markdown is free text
-        that no field name says anything about, so it is left out and `markdownWithheld` says why."""
+        that no field name says anything about, so it is left out and `markdownWithheld` says why. Looking calls no
+        model: refused pictures are described again only when the reading is asked for (`ask`)."""
         file = await self.files.readable(who, file_id)
         digest = self._digest(file)
         level = None if pictures is None else stricter(file.sensitivity, pictures)
@@ -375,8 +379,6 @@ class Readings:
         if key is None:
             return await self._without_policy(who, file, settings, level, page=page)
         row = await self._carried(await self.store.get(who.team, digest, READER_VERSION, key))
-        if row is not None and row.status == "done":
-            await self._retry_if_due(who, file, row)
         if row is None:
             mode, language = settings.ocr, settings.language
             return {"fileId": file_id, "digest": digest, "status": "none", "readerVersion": READER_VERSION,

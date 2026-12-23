@@ -2125,6 +2125,8 @@ export interface components {
             text: string;
             /** Turn */
             turn?: number | null;
+            /** Unreadcode */
+            unreadCode?: string | null;
             /** Unreadreason */
             unreadReason?: string | null;
             /** Warnings */

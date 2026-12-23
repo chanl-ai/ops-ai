@@ -31,7 +31,6 @@ from ops_identity import Principal, ServiceUnreachable
 from ops_ingest import InvalidIngestError, ParsedDocument, SplitResult, split, validate_settings
 from ops_ingest.metadata import Sensitivity, resolve_metadata
 from ops_ingest.models import AI_STEPS, SPLIT_AI_STEPS, IngestApproval, IngestSettings, IngestStrategy
-from ops_ingest.reading.images import NOTHING_FOUND
 from ops_ingest.rules import ItemFacts, evaluate_rules
 from ops_ingest.split import LEGACY_DOCUMENTS_SPLIT, ai_step_allowed, document_digest
 from ops_ingest.strategies.faq import piece_digest
@@ -2233,7 +2232,7 @@ class KnowledgeService:
             "page_readers": readers,
             "lines": lines,
             "indexed_with": self.key_of(s),
-            "content_digest": None if error else document_digest(doc, split_settings(settings)),
+            "content_digest": None if error else _text_digest(doc, split_settings(settings), existing.digest),
             "processed_at": datetime.now(UTC),
         }
         await self.store.reindex(who.tenant_id, existing.id, values, chunks)
@@ -2518,7 +2517,7 @@ class KnowledgeService:
         a fetched item), `extra` adds a fetched item's marker, parent and address, and `title_given` is the system's
         own title for it."""
         now = datetime.now(UTC)
-        cleaned = document_digest(doc, split_settings(self.settings_of(s)))
+        cleaned = _text_digest(doc, split_settings(self.settings_of(s)), digest)
         if (
             existing is not None
             and existing.status == "indexed"
@@ -2573,7 +2572,7 @@ class KnowledgeService:
             "read_with": read_with,
             "page_readers": readers,
             "indexed_with": None if error else self.key_of(s),
-            "content_digest": None if error else document_digest(doc, split_settings(settings)),
+            "content_digest": None if error else _text_digest(doc, split_settings(settings), digest),
             "duplicate_of": None,
             **(extra or {}),
         }
@@ -3057,7 +3056,7 @@ class KnowledgeService:
             if i is None or s is None or not i.file_id:
                 return item_id, None
             try:
-                answer = await readings.reading(
+                answer = await readings.reading_now(
                     who.tenant_id,
                     source_team(s),
                     i.file_id,
@@ -3311,7 +3310,7 @@ class KnowledgeService:
         try:
             ocr = self.settings_of(s).parsing.ocr
             answer = ReadingAnswer.model_validate(
-                await self.readings.reading(
+                await self.readings.reading_now(
                     who.tenant_id, source_team(s), item.file_id, ocr=ocr, pictures=s.sensitivity
                 )
             )
@@ -3859,7 +3858,7 @@ class KnowledgeService:
         answer: Json | None = None
         if i.file_id and self.readings is not None:
             try:
-                answer = await self.readings.reading(
+                answer = await self.readings.reading_now(
                     who.tenant_id, source_team(s), i.file_id, ocr=settings.parsing.ocr, pictures=s.sensitivity
                 )
             except (DocumentsRefused, ServiceUnreachable):
@@ -3919,7 +3918,7 @@ class KnowledgeService:
             return None
         settings = self.settings_of(s)
         try:
-            answer = await self.readings.reading(
+            answer = await self.readings.reading_now(
                 who.tenant_id, source_team(s), i.file_id, ocr=settings.parsing.ocr, pictures=s.sensitivity
             )
         except (DocumentsRefused, ServiceUnreachable):
@@ -4327,12 +4326,18 @@ def _empty(doc: ParsedDocument) -> tuple[str, str]:
     return ("parse", "The document has no text to index.")
 
 
+def _text_digest(doc: ParsedDocument, settings: IngestSettings, file_digest: str) -> str:
+    """What two documents, or two versions of one, are compared by: their cleaned text, or with no text (a drawing) the
+    file's own digest, so that two drawings are never taken for copies of each other."""
+    return document_digest(doc, settings) if doc.plain_text().strip() else file_digest
+
+
 def _drawing(doc: ParsedDocument) -> bool:
     """A document with no passages whose every unread page was looked at (the picture was read for words) and holds
     none: a floor plan or a photograph, which no upload could improve, so it is indexed with a warning. A page nobody
     looked at (text recognition off, an image too large to read) is not one: its words may be there."""
     pages = doc.pages_without_text
-    return bool(pages) and {f"Page {p} was not read: {NOTHING_FOUND}." for p in pages} <= set(doc.warnings)
+    return bool(pages) and set(pages) <= set(doc.pages_without_words)
 
 
 def _pages(pages: list[int]) -> str:

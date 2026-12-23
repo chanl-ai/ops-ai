@@ -1,7 +1,9 @@
 // uc-956 open a document beside the text read from it, ui layer: docs/usecases/kb-service/open-a-document-beside-the-text.md, story S6 (steps 7-8).
 // Signed in as James on the demo stack: a pushed two-paragraph PDF opens beside its text; a paragraph lights its lines on the page and a line selects its paragraph.
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { crc32, deflateSync } from 'node:zlib';
 
 import { KB_PORT, PLATFORM_PORT, ROOT, check, chromium, finish, shootBothWidths, withUiStack } from '@ops-ai/usecase-runner/harness';
 
@@ -41,6 +43,42 @@ function pdf(
   out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${at.map((n) => `${String(n).padStart(10, '0')} 00000 n \n`).join('')}`;
   out += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
   return Buffer.from(out, 'latin1');
+}
+
+// Whether this machine reads scans: where it cannot, nobody looked at the blank page, so it fails instead.
+const OCR = (() => {
+  try {
+    execFileSync('which', ['tesseract'], { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+})();
+// A one-page PDF that holds no words at all, as uc-096 uploads.
+const DRAWING = Buffer.from(
+  '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n' +
+    '3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]>>endobj\n' +
+    'xref\n0 4\n0000000000 65535 f \n0000000009 00000 n \n0000000052 00000 n \n0000000101 00000 n \n' +
+    'trailer<</Size 4/Root 1 0 R>>\nstartxref\n164\n%%EOF\n',
+);
+// A white 1-bit PNG of 64 million pixels, over the reader's limit of 50 million: a picture nobody can look at.
+function oversize(side = 8000) {
+  const chunk = (type, body) => {
+    const named = Buffer.concat([Buffer.from(type), body]);
+    const out = Buffer.alloc(named.length + 8);
+    out.writeUInt32BE(body.length, 0);
+    named.copy(out, 4);
+    out.writeUInt32BE(crc32(named), named.length + 4);
+    return out;
+  };
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(side, 0);
+  head.writeUInt32BE(side, 4);
+  head[8] = 1;
+  const row = Buffer.alloc(1 + side / 8, 0xff);
+  row[0] = 0;
+  const rows = Buffer.concat(Array.from({ length: side }, () => row));
+  return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', head), chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]);
 }
 
 await withUiStack(
@@ -142,6 +180,43 @@ await withUiStack(
         const drawn = await viewer.waitFor({ state: 'visible', timeout: 120_000 }).then(() => true, () => false);
         const box = drawn ? await viewer.boundingBox() : null;
         check(`11 at 390 wide the ${key} opens with its viewer on screen and no tab tapped`, drawn && !!box && box.x >= 0 && box.x + box.width <= 391, { key, drawn, box });
+      }
+      // 13 what a file with no words, a picture too large to read and a damaged file say when opened
+      const views = [
+        ['drawing', 'floor-plan.pdf', 'application/pdf', DRAWING, '13 a drawing-only PDF opens with its page and a note that no text was found, not a failure', (said, drawn) => (OCR ? /no text was found/i.test(said) && !/No readable text|Parse error|could not be read\./.test(said) && drawn > 0 : /No readable text\./.test(said))],
+        ['oversize', 'oversize-plan.png', 'image/png', oversize(), '13 a picture too large to read says No readable text, not Parse error', (said) => /No readable text\./.test(said) && !/Parse error/.test(said)],
+        ['damaged', 'damaged.pdf', 'application/pdf', Buffer.from('%PDF-1.4\nnot really a pdf'), '13 a damaged file says Parse error', (said) => /Parse error\./.test(said)],
+      ];
+      // Step 13 is read at phone width, where the text is behind the Text tab.
+      await page.setViewportSize({ width: 390, height: 844 });
+      for (const [key, name, mime, bytes, label, holds] of views) {
+        const { item: made } = await post(`/v1/sources/${src.id}/items`, { name, content: bytes.toString('base64'), mime });
+        let got;
+        for (let i = 0; i < 90; i += 1) {
+          got = (await (await fetch(`${kb}/v1/items/${made.id}`, { headers: H })).json()).data;
+          if (['indexed', 'failed'].includes(got.status)) break;
+          await page.waitForTimeout(2000);
+        }
+        await page.goto(`${consoleUrl}/data/knowledge/documents/${made.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await page.getByText('Download original').first().waitFor({ timeout: 120_000 }).catch(() => undefined);
+        if (key === 'drawing') await page.getByTestId('viewer-page-1').waitFor({ timeout: 30_000 }).catch(() => undefined);
+        const drawn = await page.getByTestId('viewer-page-1').count();
+        if (key === 'drawing') {
+          await page.getByTestId('document-switch').getByRole('tab', { name: 'Text' }).click();
+          await page.getByTestId('document-text').waitFor({ timeout: 60_000 }).catch(() => undefined);
+        }
+        const said = (await page.locator('body').innerText()).replace(/\s+/g, ' ');
+        check(label, holds(said, drawn), { key, status: got.status, errorClass: got.errorClass, warning: got.warning, drawn, said: said.slice(0, 900) });
+        if (key === 'damaged') {
+          // 15 a new try moves the document's processedAt; a sync that passes the failed file by leaves it
+          await page.getByTestId('document-retry').click();
+          let after = got;
+          for (let i = 0; i < 30 && after.processedAt === got.processedAt; i += 1) {
+            await page.waitForTimeout(2000);
+            after = (await (await fetch(`${kb}/v1/items/${made.id}`, { headers: H })).json()).data;
+          }
+          check('15 Retry on a failed document reads that document again', !!got.processedAt && after.processedAt !== got.processedAt, { before: got.processedAt, after: after.processedAt, status: after.status });
+        }
       }
       check('no page errors', errors.length === 0, errors);
       await context.close();

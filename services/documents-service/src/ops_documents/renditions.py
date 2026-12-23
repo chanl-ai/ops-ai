@@ -242,7 +242,7 @@ def undrawn(mime: str, page: Page) -> Page:
     would otherwise read as an empty slide."""
     if mime != PPTX or page.text.strip() or page.source == "none":
         return page
-    return page.model_copy(update={"source": "none", "blocks": [], "unread_reason": NOT_DRAWN})
+    return page.model_copy(update={"source": "none", "blocks": [], "unread_reason": NOT_DRAWN, "unread_code": None})
 
 
 def _boxed(page: Page) -> Page:
