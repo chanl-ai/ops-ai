@@ -2968,7 +2968,7 @@ export interface components {
             /** Aboveappetite */
             aboveAppetite: number;
             /** Mediandaystosignoff */
-            medianDaysToSignOff: number;
+            medianDaysToSignOff: number | null;
             /** Name */
             name: string;
             /** Openrisks */
@@ -5374,6 +5374,8 @@ export interface components {
             businessLines: components["schemas"]["BusinessLine"][];
             /** Categories */
             categories: components["schemas"]["CategoryMix"][];
+            /** Nottracked */
+            notTracked?: string[] | null;
             origin: components["schemas"]["OriginMix"];
             /** Projects */
             projects: components["schemas"]["ProjectRow"][];
@@ -5450,6 +5452,8 @@ export interface components {
             documentGroups: components["schemas"]["DocumentGroup"][];
             /** Kbid */
             kbId?: string | null;
+            /** Nottracked */
+            notTracked?: string[] | null;
             project: components["schemas"]["ProjectRow"];
             /**
              * Source
@@ -5522,6 +5526,8 @@ export interface components {
             aboveAppetite: number;
             /** Aboveappetitechange */
             aboveAppetiteChange: number;
+            /** Highorcritical */
+            highOrCritical?: number | null;
             /** Mediandaystosignoff */
             medianDaysToSignOff: number;
             /** Mitigationsoverdue */
