@@ -570,7 +570,7 @@ case "${1:-}" in
     # /health in 90 seconds (server.py answers it without soffice, so the install is checked on its own), ends the run red.
     script='cd ~/uc && export PATH="$HOME/box/bin:/usr/lib/postgresql/18/bin:$PATH" UV_PYTHON=3.12 OPS_STACK_TREE="$HOME/ops-ai" && rm -rf .logs/usecases && mkdir -p .logs/usecases
        secrets=(); [ -n "${APPROVED_REAL_CALLS:-}" ] && [ -x ~/box/secrets-run ] && [ -f ~/box/secrets-token ] && secrets=(~/box/secrets-run)
-       export OPS_PG_PORT=5432 OPS_INFRA=external
+       export OPS_PG_PORT=5432 OPS_INFRA=external OPS_BOX=1
        if [ -n "${CONVERTER:-}" ]; then
          # The package lists date from when the base was saved; once the mirrors drop those versions the install fails.
          command -v soffice >/dev/null || { sudo DEBIAN_FRONTEND=noninteractive apt-get update -qq >/dev/null; sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libreoffice-writer libreoffice-impress >/dev/null; }
