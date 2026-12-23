@@ -1245,8 +1245,15 @@
             "type": "integer"
           },
           "medianDaysToSignOff": {
-            "title": "Mediandaystosignoff",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mediandaystosignoff"
           },
           "name": {
             "title": "Name",
@@ -8545,6 +8552,17 @@
           "aboveAppetiteChange": {
             "title": "Aboveappetitechange",
             "type": "integer"
+          },
+          "highOrCritical": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Highorcritical"
           },
           "medianDaysToSignOff": {
             "title": "Mediandaystosignoff",

@@ -40,6 +40,10 @@ export interface StatCardProps extends VariantProps<typeof statCardVariants> {
   };
   className?: string;
   loading?: boolean;
+  /** Draws the footer inside the label block, so label, number and footer read (and are read aloud) as one unit. */
+  inlineFooter?: boolean;
+  /** Draws the value smaller and muted: for words such as "No sign-offs yet" in place of a number. */
+  mutedValue?: boolean;
 }
 
 export function StatCard({
@@ -53,6 +57,8 @@ export function StatCard({
   variant = 'default',
   className,
   loading = false,
+  inlineFooter = false,
+  mutedValue = false,
 }: StatCardProps) {
   const resolvedLabel = label || title || '';
   const showSkeleton = loading || value === undefined;
@@ -81,9 +87,18 @@ export function StatCard({
         {/* Value */}
         {showSkeleton ? (
           <div className="mt-2 h-9 w-28 animate-pulse rounded-md bg-muted" />
+        ) : mutedValue ? (
+          <div className="mt-1 text-base font-medium text-muted-foreground">{value}</div>
         ) : (
           <div className="mt-1 text-2xl font-semibold tabular-nums tracking-tight @[250px]/card:text-3xl">
             {value}
+          </div>
+        )}
+
+        {inlineFooter && footer && !showSkeleton && (
+          <div className="pt-3 pb-6 text-sm">
+            <div className="font-medium">{footer.text}</div>
+            {footer.subtext && <div className="text-muted-foreground">{footer.subtext}</div>}
           </div>
         )}
 
@@ -97,7 +112,7 @@ export function StatCard({
       </div>
 
       {/* Footer — hidden for compact variant */}
-      {!isCompact && footer && !showSkeleton && (
+      {!isCompact && !inlineFooter && footer && !showSkeleton && (
         <div className="flex flex-col gap-1.5 px-6 pb-6 pt-4 text-sm">
           <div className="line-clamp-1 flex gap-2 font-medium">
             {footer.text}
@@ -110,7 +125,7 @@ export function StatCard({
       )}
 
       {/* Bottom padding when no footer */}
-      {(isCompact || !footer || showSkeleton) && <div className="pb-6" />}
+      {(isCompact || !footer || showSkeleton) && !(inlineFooter && footer && !showSkeleton) && <div className="pb-6" />}
     </div>
   );
 }

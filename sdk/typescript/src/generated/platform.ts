@@ -2968,7 +2968,7 @@ export interface components {
             /** Aboveappetite */
             aboveAppetite: number;
             /** Mediandaystosignoff */
-            medianDaysToSignOff: number;
+            medianDaysToSignOff: number | null;
             /** Name */
             name: string;
             /** Openrisks */
@@ -5526,6 +5526,8 @@ export interface components {
             aboveAppetite: number;
             /** Aboveappetitechange */
             aboveAppetiteChange: number;
+            /** Highorcritical */
+            highOrCritical?: number | null;
             /** Mediandaystosignoff */
             medianDaysToSignOff: number;
             /** Mitigationsoverdue */

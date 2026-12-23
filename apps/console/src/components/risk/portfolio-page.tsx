@@ -60,11 +60,16 @@ const lineColumns: ColumnDef<BusinessLine>[] = [
   { accessorKey: 'projects', header: () => <div className="text-right">Projects</div>, cell: ({ row }) => num(row.original.projects) },
   { accessorKey: 'openRisks', header: () => <div className="text-right">Open</div>, cell: ({ row }) => num(row.original.openRisks) },
   { accessorKey: 'aboveAppetite', header: () => <div className="text-right">Above appetite</div>, cell: ({ row }) => num(row.original.aboveAppetite) },
-  { accessorKey: 'medianDaysToSignOff', header: () => <div className="text-right">Days to sign-off</div>, cell: ({ row }) => num(row.original.medianDaysToSignOff) },
+  {
+    accessorKey: 'medianDaysToSignOff',
+    header: () => <div className="text-right">Days to sign-off</div>,
+    // Null: no project on this line has been signed off yet.
+    cell: ({ row }) => (row.original.medianDaysToSignOff == null ? <div className="text-right text-muted-foreground">None yet</div> : num(row.original.medianDaysToSignOff)),
+  },
 ];
 
-// A saved install counts projects only; risks, sign-off times and documents come with saved assessments.
-const UNTRACKED_LINE = new Set(['openRisks', 'aboveAppetite', 'medianDaysToSignOff']);
+// What a saved install does not measure per business line yet; appetite comes with the appetite settings.
+const UNTRACKED_LINE = new Set(['aboveAppetite']);
 const UNTRACKED_PROJECT = new Set(['risks', 'documents']);
 const columnKey = <T,>(c: ColumnDef<T>) => c.id ?? ('accessorKey' in c ? String(c.accessorKey) : '');
 
@@ -230,29 +235,6 @@ export function RiskPortfolioPage() {
   );
 }
 
-// StatCard's look, with the footer inside the same block as the label and number, so the tile reads (and is read by
-// assistive tech) as one unit; a text value such as "No sign-offs yet" is drawn smaller and muted.
-function CountTile({ label, value, icon: Icon, footer }: { label: string; value: number | string; icon: typeof Gauge; footer: string }) {
-  return (
-    <Card className="gap-0 bg-gradient-to-t from-primary/5 to-card py-0 shadow-xs dark:bg-card dark:from-transparent">
-      <div className="space-y-1 p-6">
-        <div className="flex items-start justify-between gap-2">
-          <span className="truncate text-sm text-muted-foreground">{label}</span>
-          <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-md bg-muted/50">
-            <Icon className="h-4 w-4 text-muted-foreground" aria-hidden />
-          </div>
-        </div>
-        {typeof value === 'number' ? (
-          <div className="text-2xl font-semibold tabular-nums tracking-tight">{value.toLocaleString()}</div>
-        ) : (
-          <div className="text-base font-medium text-muted-foreground">{value}</div>
-        )}
-        <div className="pt-3 text-sm font-medium">{footer}</div>
-      </div>
-    </Card>
-  );
-}
-
 function PortfolioBody({ p, onNewProject }: { p: RiskPortfolio; onNewProject?: () => void }) {
   const form = useRiskAssessmentForm();
   const s = p.summary;
@@ -269,14 +251,16 @@ function PortfolioBody({ p, onNewProject }: { p: RiskPortfolio; onNewProject?: (
       {stored ? (
         // Every number is counted on the server over the whole team; the table's filters leave them alone.
         <StatCardGrid>
-          <CountTile label="Projects" value={p.projects.length} icon={FolderKanban} footer={`Uses AI: ${s.projectsUsingAi} of ${p.projects.length}`} />
-          <CountTile label="High or critical" value={p.residualMix.critical + p.residualMix.high} icon={Gauge} footer={`of ${plural(p.projects.length, 'project')}, ${p.residualMix.critical} critical`} />
-          <CountTile label="Open risks" value={s.openRisks} icon={AlertTriangle} footer={`${s.mitigationsOverdue} overdue on ${plural(s.projectsWithOverdueMitigations, 'project')}`} />
-          <CountTile
+          <StatCard inlineFooter label="Projects" value={p.projects.length.toLocaleString()} icon={FolderKanban} footer={{ text: `Uses AI: ${s.projectsUsingAi} of ${p.projects.length}` }} />
+          <StatCard inlineFooter label="High or critical" value={(s.highOrCritical ?? 0).toLocaleString()} icon={Gauge} footer={{ text: `of ${plural(p.projects.length, 'project')}, ${p.residualMix.critical} critical` }} />
+          <StatCard inlineFooter label="Open risks" value={s.openRisks.toLocaleString()} icon={AlertTriangle} footer={{ text: `${s.mitigationsOverdue} overdue on ${plural(s.projectsWithOverdueMitigations, 'project')}` }} />
+          <StatCard
+            inlineFooter
+            mutedValue={p.notTracked?.includes('medianDaysToSignOff')}
             label="Median days to sign-off"
-            value={p.notTracked?.includes('medianDaysToSignOff') ? 'No sign-offs yet' : s.medianDaysToSignOff}
+            value={p.notTracked?.includes('medianDaysToSignOff') ? 'No sign-offs yet' : s.medianDaysToSignOff.toLocaleString()}
             icon={CheckCircle2}
-            footer={`${plural(s.openQuestions, 'open question')}, ${s.questionsOlderThanAWeek} older than a week`}
+            footer={{ text: `${plural(s.openQuestions, 'open question')}, ${s.questionsOlderThanAWeek} older than a week` }}
           />
         </StatCardGrid>
       ) : (

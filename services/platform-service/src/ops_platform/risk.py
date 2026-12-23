@@ -55,6 +55,8 @@ class RiskSummary(Out):
     projects_with_overdue_mitigations: int
     open_questions: int
     questions_older_than_a_week: int
+    # Projects whose risk level is high or critical, counted here so no reader sums the mix.
+    high_or_critical: int | None = None
 
 
 class LevelMix(Out):
@@ -83,7 +85,8 @@ class BusinessLine(Out):
     projects: int
     open_risks: int
     above_appetite: int
-    median_days_to_sign_off: int
+    # None: no project on this line has been signed off, so there is nothing to measure.
+    median_days_to_sign_off: int | None
 
 
 class CategoryMix(Out):
@@ -133,7 +136,8 @@ class RiskPortfolio(Out):
     attention: list[Attention]
     # Highest residual first.
     projects: list[ProjectRow]
-    # The summary fields the saved source does not measure yet, by reply name; each reads 0. None on the sample source.
+    # The fields the saved source does not measure yet, by reply name; each reads 0. None on the sample source. A
+    # business line with nothing to measure says so itself, with a null median.
     not_tracked: list[str] | None = None
 
 
@@ -349,7 +353,7 @@ class SampleRiskSource:
         rows = sorted((x.row() for x in self.data.projects), key=lambda r: _residual_rank(r.residual))
         return RiskPortfolio(
             source="sample",
-            summary=p.summary,
+            summary=p.summary.model_copy(update={"high_or_critical": p.residual_mix.critical + p.residual_mix.high}),
             residual_mix=p.residual_mix,
             origin=p.origin,
             weeks=p.weeks,
@@ -409,11 +413,13 @@ def _band(score: int) -> Literal["high", "medium", "low"]:
     return next(b for low, b in _BANDS if score >= low)
 
 
-# What the saved source answers 0 for because the install does not measure it yet, by reply field name.
+# What the saved source answers 0 for because the install does not measure it yet, by reply field name: summary and
+# stats fields, plus each project row's documentsApproved and documentsRequired.
 _PORTFOLIO_NOT_TRACKED = (
-    "aboveAppetite", "aboveAppetiteChange", "documentsApproved", "openRisksChange", "previousMedianDaysToSignOff",
+    "aboveAppetite", "aboveAppetiteChange", "documentsApproved", "documentsRequired", "openRisksChange",
+    "previousMedianDaysToSignOff",
 )  # fmt: skip
-_HUB_NOT_TRACKED = ("aboveAppetite", "documentsApproved")
+_HUB_NOT_TRACKED = ("aboveAppetite", "documentsApproved", "documentsRequired", "documentsInReview", "documentsDrafting")
 
 
 def _days_since(at: str | None, day: date) -> int:
@@ -422,8 +428,9 @@ def _days_since(at: str | None, day: date) -> int:
 
 
 def _median_days(projects: list[RiskProjectRecord]) -> int | None:
-    """The median whole days from sign-off request to approval over the projects ever approved, or None when none was.
-    A project reopened by a change keeps its last approval; one asked again since then counts once approved again."""
+    """The median whole days from sign-off request to approval over the projects that carry an approval, or None when
+    none does. A reopened project's approval time is cleared, so it counts again only once approved again; a project
+    approved the day it was sent counts as 0."""
     days = [
         (datetime.fromisoformat(p.approved_at) - datetime.fromisoformat(p.sign_off_requested_at)).days
         for p in projects
@@ -500,6 +507,7 @@ class StoredRiskSource:
                 projects_with_overdue_mitigations=len({e.project_id for e in overdue}),
                 open_questions=len(questions),
                 questions_older_than_a_week=sum(_days_since(at, day) > 7 for _, at in questions),
+                high_or_critical=mix["critical"] + mix["high"],
             ),
             residual_mix=LevelMix(
                 critical=mix["critical"], high=mix["high"], medium=mix["medium"], low=mix["low"], total=len(rows)
@@ -512,7 +520,7 @@ class StoredRiskSource:
                     projects=len(each),
                     open_risks=sum(len(by_project.get(p.id, [])) for p in each),
                     above_appetite=0,
-                    median_days_to_sign_off=_median_days(each) or 0,
+                    median_days_to_sign_off=_median_days(each),
                 )
                 for n, each in sorted(lines.items())
             ],

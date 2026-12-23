@@ -142,7 +142,7 @@ class BreakGlassOut(TypedDict, closed=True):
 
 class BusinessLine(TypedDict, closed=True):
     aboveAppetite: int
-    medianDaysToSignOff: int
+    medianDaysToSignOff: int | None
     name: str
     openRisks: int
     projects: int
@@ -909,6 +909,7 @@ class RiskSubjectRef(TypedDict, closed=True):
 class RiskSummary(TypedDict, closed=True):
     aboveAppetite: int
     aboveAppetiteChange: int
+    highOrCritical: NotRequired[int | None]
     medianDaysToSignOff: int
     mitigationsOverdue: int
     openQuestions: int
