@@ -190,3 +190,22 @@ def test_a_sheet_table_reads_a_row_to_a_line_so_a_target_matches_its_measure() -
     )
     block = json_object(json_list(json_object(json_list(got["sections"])[0])["blocks"])[0])
     assert block["text"] == "Measure | Target | Owner\nReads on time | 99.5 percent | Tomas Varga", block["text"]
+
+
+def test_a_reading_that_counts_no_pages_and_says_nothing_of_paging_is_not_paged() -> None:
+    """Read as paged, a file without pages gets page numbers, and all but one "page" of its text is hidden."""
+
+    def block(number: int, text: str) -> Json:
+        return {"id": f"p{number}.b0", "kind": "paragraph", "text": text, "box": [0, 0, 1, 1]}
+
+    answer: Json = {
+        "status": "done",
+        "facts": {},
+        "pages": [
+            {"number": 1, "source": "text", "blocks": [block(1, "Wires are held.")]},
+            {"number": 2, "source": "text", "blocks": [block(2, "Holds clear at five.")]},
+        ],
+    }
+    got = item_text("it1", "f1", "text/plain", answer, Cleaning())
+    shown = [json_object(b)["text"] for s in json_list(got["sections"]) for b in json_list(json_object(s)["blocks"])]
+    assert got["paged"] is False and shown == ["Wires are held.", "Holds clear at five."], got
