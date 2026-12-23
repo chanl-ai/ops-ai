@@ -8,6 +8,9 @@ from __future__ import annotations
 import asyncio
 import importlib.util
 import json
+import subprocess
+import sys
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -280,25 +283,53 @@ def _set_policy(url: str, tenant: str, key: str, value: Any) -> None:
     asyncio.run(_run(url, tenant, [(update, {})]))
 
 
-def test_a_value_a_person_set_after_the_first_downgrade_survives_the_second(
-    database_url: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("OPS_DATABASE_URL", database_url)
+@pytest.fixture
+def own_database(database_url: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
+    """A database no other test has written to (a clone of the suite's template, made by scripts/test_db.py), with
+    OPS_DATABASE_URL pointing at it. In a shared one, another test's tenant writes audit entries in the second upgrade,
+    which makes that run the latest and hides an earlier run's entries from this test's tenant."""
+    if sa.engine.make_url(database_url).get_backend_name() != "postgresql":
+        pytest.skip("clones a PostgreSQL template")
+    url = sa.engine.make_url(database_url)
+    own = url.set(database=f"{url.database}_{new_id('own')[-8:]}").render_as_string(hide_password=False)
+    script = next(
+        p / "scripts" / "test_db.py"
+        for p in Path(__file__).resolve().parents
+        if (p / "scripts" / "test_db.py").exists()
+    )
+    subprocess.run(
+        [sys.executable, str(script), own, "--service", "platform-service"],
+        check=True,
+        capture_output=True,
+    )
+    monkeypatch.setenv("OPS_DATABASE_URL", own)
+    try:
+        yield own
+    finally:
+        admin = create_async_engine(url.set(database="postgres"), isolation_level="AUTOCOMMIT")
+
+        async def drop() -> None:
+            async with admin.connect() as c:
+                await c.execute(sa.text(f'DROP DATABASE IF EXISTS "{sa.engine.make_url(own).database}" WITH (FORCE)'))
+            await admin.dispose()
+
+        asyncio.run(drop())
+
+
+def test_a_value_a_person_set_after_the_first_downgrade_survives_the_second(own_database: str) -> None:
+    url = own_database
     tenant = new_id("ten")
     command.downgrade(alembic_config(), BEFORE)
-    try:
-        _seed_policies(database_url, tenant, {"requesterMayDecide": True})
-        command.upgrade(alembic_config(), "head")
-        command.downgrade(alembic_config(), BEFORE)
-        # A plain true is stored by its parts: the workspace default.
-        assert _state(database_url, [tenant])[0] == {tenant: {"*": True}}
-        _set_policy(database_url, tenant, "requesterMayDecide", {"*": False})
-        command.upgrade(alembic_config(), "head")
-        command.downgrade(alembic_config(), BEFORE)
-        # The first run's entry says the value was on; the person's later choice is the one that stands.
-        assert _state(database_url, [tenant])[0] == {tenant: {"*": False}}
-    finally:
-        command.upgrade(alembic_config(), "head")
+    _seed_policies(url, tenant, {"requesterMayDecide": True})
+    command.upgrade(alembic_config(), "head")
+    command.downgrade(alembic_config(), BEFORE)
+    # A plain true is stored by its parts: the workspace default.
+    assert _state(url, [tenant])[0] == {tenant: {"*": True}}
+    _set_policy(url, tenant, "requesterMayDecide", {"*": False})
+    command.upgrade(alembic_config(), "head")
+    command.downgrade(alembic_config(), BEFORE)
+    # The first run's entry says the value was on; the person's later choice is the one that stands.
+    assert _state(url, [tenant])[0] == {tenant: {"*": False}}
 
 
 def test_an_app_changes_edit_made_after_the_upgrade_survives_the_downgrade(
