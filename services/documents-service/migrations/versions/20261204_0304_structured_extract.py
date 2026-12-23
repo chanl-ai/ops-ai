@@ -38,15 +38,11 @@ def _false() -> str:
 
 
 def downgrade() -> None:
-    # A path longer than the old width cannot be kept whole, so the downgrade stops rather than cut it.
-    length = "LEN" if op.get_bind().dialect.name == "mssql" else "LENGTH"
-    longest = op.get_bind().execute(sa.text(f"SELECT MAX({length}(field)) FROM extraction_corrections")).scalar()
-    if longest is not None and int(longest) > 128:
-        raise RuntimeError(f"a correction's field is {longest} characters; the old column holds 128")
-    op.drop_column("document_type_versions", "instructions")
+    # First, since it can refuse: both databases stop with an error, not a cut value, when a path is longer than 128.
     op.alter_column(
         "extraction_corrections", "field", type_=sa.String(128), existing_type=sa.String(256), existing_nullable=False
     )
+    op.drop_column("document_type_versions", "instructions")
     # SQL Server refuses to drop a column that holds a default; the helper drops one only if it is there.
     if op.get_context().dialect.name == "mssql":
         op.execute(mssql_drop_default_ddl("extraction_corrections", "action"))

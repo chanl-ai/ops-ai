@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-22",
+  "title": "The database rollback script runs to the end",
+  "description": "The downgrade script now covers every 2.0.0 step and gives each workspace back its own approval roles and policies.",
+  "tag": "fix"
+}
