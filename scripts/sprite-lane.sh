@@ -689,7 +689,7 @@ case "${1:-}" in
     git ls-files -z -co --exclude-standard | while IFS= read -r -d '' f; do
       if [ -e "$f" ] || [ -L "$f" ]; then printf '%s\0' "$f"; fi
     done >"$manifest"
-    COPYFILE_DISABLE=1 tar -cz --null -T "$manifest" -f "$tgz" || die "could not pack the files of $PWD"
+    COPYFILE_DISABLE=1 tar -cz --no-xattrs --null -T "$manifest" -f "$tgz" || die "could not pack the files of $PWD"
     sprite_exec "$sprite" bash -c "$BOX_SYNC_SH" <"$tgz" || die "could not send the files to $sprite"
     rm -f "$manifest" "$tgz"
     # 2. The commit: the box must hold this tree's HEAD to build a commit on it. A commit pushed to origin comes with a
