@@ -846,12 +846,17 @@ case "${1:-}" in
     box_detached "$sprite" "$id" "$scratch" "" "sprite-lane.sh run $2 --attach " "$script" "UC=$uc" || rc=$?
     if [ "$rc" -ne 75 ]; then
       mkdir -p "$ev"
-      copy_evidence "$sprite" "$ev" || true
+      copied=0
+      copy_evidence "$sprite" "$ev" || copied=1
       videos=$(find "$ev" -name '*.webm' | wc -l | tr -d ' ')
       traces=$(find "$ev" -name 'trace.zip' | wc -l | tr -d ' ')
       echo "evidence: $ev ($videos video(s), $traces trace(s)); the run's log: $scratch/run.log"
       if [ "$rc" -eq 0 ] && { [ "$videos" -eq 0 ] || [ "$traces" -eq 0 ]; }; then
         echo "sprite-lane: the run passed but left no video or no trace; not counting it" >&2
+        rc=1
+      fi
+      if [ "$rc" -eq 0 ] && [ "$copied" -ne 0 ]; then
+        echo "sprite-lane: the run passed but its evidence did not all come back (the files named above); not counting it" >&2
         rc=1
       fi
     fi
