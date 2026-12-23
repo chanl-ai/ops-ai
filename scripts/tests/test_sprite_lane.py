@@ -1313,3 +1313,44 @@ def test_a_checkout_behind_develop_on_the_box_scripts_is_refused_before_it_touch
     git_in(repo, here, "commit", "-q", "-am", "the branch edits it")
     code, said, calls = send_from(repo, here, "up", "ops-ai-box-1")
     assert code == 0 and calls, (code, said, calls)
+
+
+def test_copy_evidence_fetches_each_file_alone_and_fetches_a_dropped_one_again(tmp_path: Path) -> None:
+    """A dropped connection used to lose the whole tar stream; now only the file in flight is fetched again."""
+    bin_dir, log, drops = tmp_path / "bin", tmp_path / "log", tmp_path / "drops"
+    bin_dir.mkdir()
+    (bin_dir / "sprite").write_text(
+        "#!/bin/sh\n"
+        f'printf "%s\\n" "$*" >> "{log}"\n'
+        'case "$1" in\n'
+        '  list) printf "ops-ai-box-1   \\n" ;;\n'
+        '  exec) case "$*" in\n'
+        '    *find*) printf "test-results/a/video.webm\\ntest-results/b/trace.zip\\n" ;;\n'
+        f'    *"video.webm"*) echo video-bytes ;;\n'
+        f'    *"trace.zip"*) if [ ! -e "{drops}" ]; then : > "{drops}"; '
+        'echo "Error: connection closed" >&2; exit 1; fi; echo trace-bytes ;;\n'
+        "  esac ;;\n"
+        "esac\n"
+    )
+    (bin_dir / "sprite").chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "SPRITE_ORG": "chanl",
+        "OWNER": "builder-a",
+        "COPY_RETRY_WAIT": "0",
+    }
+    dest = tmp_path / "out"
+    out = subprocess.run(
+        ["bash", str(SCRIPT), "copy-evidence", "ops-ai-box-1", str(dest)],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert out.returncode == 0, out.stderr
+    assert (dest / "test-results/a/video.webm").read_text() == "video-bytes\n"
+    assert (dest / "test-results/b/trace.zip").read_text() == "trace-bytes\n"
+    assert log.read_text().count("trace.zip") == 2
+    assert not list(dest.rglob("*.part"))

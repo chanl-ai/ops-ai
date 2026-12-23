@@ -97,6 +97,32 @@ box_scripts_current() {
 # fails the call before the command starts (the CLI's own line "Error: failed to start sprite command: failed to
 # connect ...", never the command's output); only then is it tried again (retry_wait, BOX_RUN_TRIES). Any other failure returns at once: a command that started is never rerun.
 # Stdin is kept in a file so a retry sends the same script.
+COPY_TRIES=4
+# Brings a run's test-results folders from the box into <dest>, one file per call: a connection that drops loses only the
+# file in flight, which is fetched again (COPY_TRIES tries, COPY_RETRY_WAIT seconds apart). A file that never arrives is
+# named on stderr and makes the return status 1; the others are kept.
+copy_evidence() { # <sprite> <dest>
+  local sprite=$1 dest=$2 list f try missed=0
+  list=$(sprite_exec "$sprite" bash -c \
+    'cd "$HOME/ops-ai" && for x in test-results packages/usecase-bdd/test-results; do [ -d "$x" ] && find "$x" -type f; done; true' </dev/null) \
+    || { echo "sprite-lane: could not list the evidence on $sprite" >&2; return 1; }
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    mkdir -p "$dest/$(dirname "$f")"
+    for ((try = 1; try <= COPY_TRIES; try++)); do
+      if "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- bash -c 'cat "$HOME/ops-ai/$1"' _ "$f" </dev/null >"$dest/$f.part" 2>/dev/null; then
+        mv "$dest/$f.part" "$dest/$f"
+        continue 2
+      fi
+      rm -f "$dest/$f.part"
+      sleep "${COPY_RETRY_WAIT:-2}"
+    done
+    echo "sprite-lane: could not copy $f from $sprite after $COPY_TRIES tries" >&2
+    missed=1
+  done <<<"$list"
+  return "$missed"
+}
+
 sprite_exec() { # <sprite> <command...>
   local sprite=$1 in err rc tries=0
   shift
@@ -780,6 +806,10 @@ case "${1:-}" in
     code=$(curl -s -o /dev/null -m 20 -w '%{http_code}' "http://localhost:$port/login" || true)
     [ "$code" = 200 ] || echo "open: the page answered $code; make box-dev NAME=$2 serves the console at this address" >&2
     ;;
+  copy-evidence)
+    sprite=$(sprite_name "${2:?usage: sprite-lane.sh copy-evidence <name> <folder>}")
+    copy_evidence "$sprite" "${3:?usage: sprite-lane.sh copy-evidence <name> <folder>}"
+    ;;
   uc)
     sprite=$(sprite_name "${2:?usage: sprite-lane.sh uc <name> <use cases>}")
     uc=${3:?usage: sprite-lane.sh uc <name> <use cases>}
@@ -816,9 +846,7 @@ case "${1:-}" in
     box_detached "$sprite" "$id" "$scratch" "" "sprite-lane.sh run $2 --attach " "$script" "UC=$uc" || rc=$?
     if [ "$rc" -ne 75 ]; then
       mkdir -p "$ev"
-      "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- bash -c \
-        'cd "$HOME/ops-ai" && d=; for x in test-results packages/usecase-bdd/test-results; do [ -d "$x" ] && d="$d $x"; done; [ -z "$d" ] || tar -cz $d' \
-        </dev/null | tar -xz -C "$ev" 2>/dev/null || true
+      copy_evidence "$sprite" "$ev" || true
       videos=$(find "$ev" -name '*.webm' | wc -l | tr -d ' ')
       traces=$(find "$ev" -name 'trace.zip' | wc -l | tr -d ' ')
       echo "evidence: $ev ($videos video(s), $traces trace(s)); the run's log: $scratch/run.log"

@@ -474,7 +474,7 @@ async function recordContext(context: BrowserContext): Promise<BrowserContext> {
   if (tracing.has(context)) return context;
   const path = caseDir(ROOT, scriptCase(), 'trace', `context-${++contextCount}`, 'trace.zip');
   try {
-    await context.tracing.start({ screenshots: true, snapshots: true });
+    await context.tracing.start({ screenshots: true, snapshots: false, sources: false }); // DOM snapshots made a 61-step run's traces 108 MB
   } catch {
     return context; // the script's own trace is running
   }
