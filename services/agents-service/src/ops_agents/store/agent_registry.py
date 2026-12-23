@@ -783,7 +783,7 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
             await self._audit_all_team(c, agent_id, str(row.team_id), by=by, before=newest.spec, after=spec)
         return n
 
-    async def discard_draft(self, agent_id: str) -> int:
+    async def discard_draft(self, agent_id: str, *, by: str) -> int:
         """Drops every version newer than the live one and points the agent back at it; returns the live version. The
         live version and the history up to it are untouched. Decided requests that named a dropped version stay as
         review history; the next draft takes the same number, and `publish_requested` tells its requests from theirs by
@@ -821,6 +821,7 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
                     eval_runs.c.version > live,
                 )
             )
+            dropped_spec = (await self.newest(c, agent_id, row.version)).spec
             await c.execute(v.delete().where(v.c.agent_id == agent_id, v.c.version > live))
             await c.execute(
                 registry_agents.update()
@@ -829,6 +830,8 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
             )
             kept = await self.newest(c, agent_id, live)
             await hold_pins(c, agent_id, row.team_id, kept.spec.get("skillPins"))
+            # A dropped draft's all-team grant ends with it, so the log says so.
+            await self._audit_all_team(c, agent_id, str(row.team_id), by=by, before=dropped_spec, after=kept.spec)
         return live
 
     async def publish(self, agent_id: str, version: int, *, by: str | None, review_id: str) -> None:
