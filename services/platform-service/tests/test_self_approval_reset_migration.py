@@ -399,6 +399,8 @@ def test_a_team_id_that_exists_only_in_another_workspace_is_not_looked_up_across
             ],
         )
     )
+    team_row = "SELECT * FROM teams WHERE id = :id"
+    (team_before,) = asyncio.run(_run(url, other, [(team_row, {"id": team})]))
     # A team id is unique in the database, so the policy names a team of the other workspace and none of its own.
     command.upgrade(alembic_config(), "head")
     (entries,) = asyncio.run(
@@ -414,7 +416,10 @@ def test_a_team_id_that_exists_only_in_another_workspace_is_not_looked_up_across
             ],
         )
     )
-    # The audit entry names the team in its detail, and links no team, since its workspace has none by that id.
-    assert [(t, _value(d)["team"]) for t, d in entries] == [(None, team)]
-    (kept,) = asyncio.run(_run(url, other, [("SELECT name_key, status FROM teams WHERE id = :id", {"id": team})]))
-    assert [tuple(r) for r in kept] == [("ops", "active")]
+    # One entry names the team in its detail and links no team, since its workspace has none by that id; the other
+    # records the workspace default added as false.
+    assert sorted(((t, _value(d)["team"]) for t, d in entries), key=str) == sorted(
+        [(None, None), (None, team)], key=str
+    )
+    (team_after,) = asyncio.run(_run(url, other, [(team_row, {"id": team})]))
+    assert [tuple(r) for r in team_after] == [tuple(r) for r in team_before] != []
