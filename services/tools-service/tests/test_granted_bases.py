@@ -14,9 +14,11 @@ import httpx
 import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from ops_tools.code_runs import CodeExecutor, code_signer
+from ops_tools.knowledge_tools import NO_GRANT, KnowledgeGrant
 from ops_tools.modules.seed import load
 from ops_tools.store.modules import ModuleStore
-from ops_tools.tools import LocalToolRunner
+from ops_tools.tools import LocalToolRunner, ToolCaller
 
 from . import conftest
 from .conftest import build_app, opa_client, service_headers
@@ -124,3 +126,56 @@ async def test_an_mcp_link_reads_only_the_bases_it_was_made_with(stack: Stack, k
         await c.call_tool("search_knowledge", {"query": "salary bands", "collections": [GIVEN]})
     assert NOT_GIVEN in str(other), other
     assert searched(kb) == {GIVEN}, (everything, kb.asked)
+
+
+async def test_an_mcp_link_made_with_no_bases_searches_nothing(stack: Stack, kb: FakeKb) -> None:
+    async with _rest(stack, "linker") as rest:
+        link = await rest.post(
+            "/v1/mcp-links",
+            json={"name": "No bases", "tools": [{"id": "search_knowledge", "label": "Search knowledge"}]},
+        )
+    assert link.status_code == 201, link.text
+    path = f"/mcp/{TEAM}/no-bases"
+    async with stack.app.router.lifespan_context(stack.app), _session(stack, "linker", path) as c:
+        named = await c.call_tool("search_knowledge", {"query": "salary bands", "collections": [GIVEN]})
+        everything = await c.call_tool("search_knowledge", {"query": "salary bands", "allTeamKnowledgeBases": True})
+    assert kb.asked == [], (named, everything, kb.asked)
+    assert NO_GRANT in str(named) and NO_GRANT in str(everything), (named, everything)
+
+
+async def test_a_code_run_s_own_search_reads_only_what_the_run_was_given(
+    engine: AsyncEngine, seed: dict[str, Any], tenant: str, catalog_tools: list[dict[str, Any]], kb: FakeKb
+) -> None:
+    """The function's `ops.call` comes back on its own route with the run's token, which carries the bases the call
+    that started the run was given; a run given none has none."""
+    await load(ModuleStore(engine), seed, tenant_id=tenant, now=datetime.now(UTC), catalog=catalog_tools)
+    code = CodeExecutor(None, code_signer("test-secrets-key"))
+    operation: Any = {"name": "lookup", "access": "read"}
+    function: Any = {"source": "def main(i): ...", "bindings": ["search_knowledge"]}
+
+    def token(key: str, grant: KnowledgeGrant | None) -> str:
+        caller = ToolCaller(tenant_id=tenant, team_id=OPS, sub="service:agents", kind="service", grant=grant)
+        return code.token(operation, function, caller, key, "test", module_team=OPS)
+
+    async with opa_client() as opa:
+        app = build_app(engine, seed, tenant, opa=opa, code=code)
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://tools") as client,
+        ):
+
+            async def search(run: str, collection: str) -> httpx.Response:
+                return await client.post(
+                    "/v1/code-runs/calls",
+                    json={"tool": "search_knowledge", "input": {"query": "salary bands", "collections": [collection]}},
+                    headers={**service_headers(tenant, "runner", ["tools:run"], team=OPS), "X-Code-Run": run},
+                )
+
+            nothing = await search(token("run-none", None), GIVEN)
+            assert kb.asked == [] and NO_GRANT in nothing.text, (nothing.text, kb.asked)
+            given = token("run-given", KnowledgeGrant((GIVEN,)))
+            other = await search(given, OTHER)
+            own = await search(given, GIVEN)
+    assert NOT_GIVEN in other.text, other.text
+    assert own.status_code == 200 and own.json()["data"]["ok"] is True, own.text
+    assert searched(kb) == {GIVEN}, kb.asked
