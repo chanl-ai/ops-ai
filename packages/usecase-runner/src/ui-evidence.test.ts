@@ -3,11 +3,11 @@
 // The fixture is a tiny script against a static page: no stack, no database of its own.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { after, before, mock, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { BASE_URL_VAR, DB_VAR, PORT_VARS } from './isolation.ts';
@@ -114,19 +114,27 @@ test('a run that opens no browser leaves no video and no empty file', async () =
 // make box-uc runs `make uc UC=… TARGET=local LAYER=ui OUT=test-results/report.json` in the box's checkout and copies back
 // test-results and packages/usecase-bdd/test-results; nothing else comes back to .logs/uc/.
 test('make uc on an old use case id runs its .mjs script and leaves its video and trace where box-uc copies from', async () => {
-  const readme = join(CHECKOUT, 'docs/usecases/README.md');
-  const original = readFileSync(readme, 'utf8');
-  const script = join(CHECKOUT, 'docs/usecases/agents-service/scripts/test-uc-9001-ui.mjs');
-  const results = [join(CHECKOUT, 'test-results'), join(CHECKOUT, 'packages/usecase-bdd/test-results')];
+  // The run writes the README row, the script and test-results into its tree, so it runs in a copy of the checkout in a
+  // temp dir; the checkout's own README and test-results are never touched. The installed packages are linked, not copied.
+  const copy = mkdtempSync(join(tmpdir(), 'ucmake-'));
+  cpSync(CHECKOUT, copy, {
+    recursive: true,
+    verbatimSymlinks: true,
+    filter: (src) => !['.git', 'node_modules', 'test-results', '.cl'].includes(basename(src)) || src.includes('/packages/'),
+  });
+  symlinkSync(join(CHECKOUT, 'node_modules'), join(copy, 'node_modules'));
+  const readme = join(copy, 'docs/usecases/README.md');
+  const script = join(copy, 'docs/usecases/agents-service/scripts/test-uc-9001-ui.mjs');
+  const results = [join(copy, 'test-results'), join(copy, 'packages/usecase-bdd/test-results')];
   for (const d of results) rmSync(d, { recursive: true, force: true });
   mkdirSync(results[0]!); // the box's script makes it before the run
-  writeFileSync(readme, `${original.replace(/\n*$/, '')}\n${ROW}\n`);
+  writeFileSync(readme, `${readFileSync(readme, 'utf8').replace(/\n*$/, '')}\n${ROW}\n`);
   writeFileSync(script, FIXTURE);
   try {
     const env: NodeJS.ProcessEnv = { ...process.env, FIXTURE_MODE: 'pass', FIXTURE_URL: pageUrl };
     for (const k of [...PORT_VARS, DB_VAR, BASE_URL_VAR, 'OPS_EVIDENCE_DIR']) delete env[k];
     const out = await new Promise<string>((done) =>
-      execFile('make', ['-C', CHECKOUT, 'uc', 'UC=uc-9001', 'TARGET=local', 'LAYER=ui', 'OUT=test-results/report.json'], { env, timeout: 240_000 }, (_e, stdout, stderr) => done(`${stdout}\n${stderr}`)),
+      execFile('make', ['-C', copy, 'uc', 'UC=uc-9001', 'TARGET=local', 'LAYER=ui', 'OUT=test-results/report.json'], { env, timeout: 240_000 }, (_e, stdout, stderr) => done(`${stdout}\n${stderr}`)),
     );
     assert.doesNotMatch(out, /No tests found/);
     assert.match(out, /PASS the first context shows the heading/);
@@ -134,8 +142,6 @@ test('make uc on an old use case id runs its .mjs script and leaves its video an
     assert.equal(videos(left).length, 2, `videos: ${left.join(', ')}`);
     assert.equal(traces(left).length, 2, `traces: ${left.join(', ')}`);
   } finally {
-    writeFileSync(readme, original);
-    rmSync(script, { force: true });
-    for (const d of results) rmSync(d, { recursive: true, force: true });
+    rmSync(copy, { recursive: true, force: true });
   }
 });
