@@ -32,7 +32,7 @@ from ops_ingest.models import (
     SplitCounts,
     SplitResult,
 )
-from ops_ingest.strategies.base import SplitContext
+from ops_ingest.strategies.base import SplitContext, set_furniture_apart
 from ops_ingest.strategies.clean import clean_document
 from ops_ingest.strategies.context_headers import add_context_headers
 from ops_ingest.strategies.faq import add_faq
@@ -186,6 +186,7 @@ class Pipeline:
                 ctx.notes.append("This document has no tables, so it was split as text.")
 
         include_tables = not rows
+        document, furniture = set_furniture_apart(document)
         if "fixed" in strategies:
             chunks.extend(split_fixed(document, ctx, include_tables=include_tables))
         elif "topic" in strategies and ai("topic"):
@@ -198,6 +199,8 @@ class Pipeline:
         # Text first, then rows, in document order within each; numbered once all are known. A document card reads a
         # document's first pieces, so a long table numbered ahead of the text would make the card from the table.
         chunks.extend(row_chunks)
+        # Last, so a document card, which reads the first pieces, is not made from page footers.
+        chunks.extend(furniture)
         for i, chunk in enumerate(chunks):
             chunk.index = i
             chunk.tokens = ctx.count(chunk.text)
