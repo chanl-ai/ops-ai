@@ -33,7 +33,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from ops_access import can
 from ops_agents.activities.overrides import limits_for, parse, resolve
-from ops_contracts.chat import BudgetAnswer, ChatThreadInput, SendInput
+from ops_contracts.chat import BudgetAnswer, ChatThreadInput, FeedbackInput, SendInput
 from ops_identity import CurrentPrincipal
 from ops_identity.fastapi import Tx
 from ops_service_kit.errors import (
@@ -649,6 +649,15 @@ async def send(rt: Rt, caller: Caller, deployment_id: str, thread_id: str, body:
     return EventSourceResponse(turn, sep="\n", ping=15)
 
 
+@widget_router.patch("/threads/{thread_id}/messages/{message_id}")
+async def feedback(  # noqa: PLR0917 - FastAPI reads each parameter from the signature
+    rt: Rt, tx: Tx, caller: Caller, thread_id: str, message_id: str, body: FeedbackInput
+) -> JSONResponse:
+    """A thumbs up or down on an answer in the page's own conversation; another person's is not found."""
+    await _widget_thread(rt, caller.session, thread_id)
+    return await chat_routes.feedback(rt, caller.session.principal(), thread_id, message_id, body, tx)
+
+
 @widget_router.post("/threads/{thread_id}/budget")
 async def budget(rt: Rt, caller: Caller, thread_id: str, body: BudgetAnswer) -> JSONResponse:
     """Continue a spent conversation budget, as the conversation's owner; raising is chat.manage, which no widget
@@ -722,7 +731,7 @@ class WidgetCors:
                 status_code=204,
                 headers={
                     "Access-Control-Allow-Origin": origin,
-                    "Access-Control-Allow-Methods": "GET, POST",
+                    "Access-Control-Allow-Methods": "GET, POST, PATCH",
                     "Access-Control-Allow-Headers": "Authorization, Content-Type, X-Widget-Session, Accept",
                     "Access-Control-Max-Age": "600",
                     "Vary": "Origin",
