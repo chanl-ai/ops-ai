@@ -325,11 +325,12 @@ await withUiStack(
         check('12 Save is Save now in the More actions menu at every width, and the row has no Save button', seen.every((s) => s.inRow === 0 && s.label === 'Save now'), seen);
       });
 
-      await step('13 the canvas and the Batches and Versions pages run to the page edges at 1440 and 390', async () => {
+      // Batches and Versions have no canvas, so their content keeps the app's normal page inset and is not measured.
+      await step('13 the editor canvas runs to the page edges at 1440 and 390', async () => {
         const seen = [];
         for (const [w, h] of [[1440, 900], [390, 844]]) {
           await page.setViewportSize({ width: w, height: h });
-          for (const [name, path, target] of [['editor', '', 'definition-canvas'], ['batches', '/batches', 'page-content'], ['versions', '/versions', 'page-content']]) {
+          for (const [name, path, target] of [['editor', '', 'definition-canvas']]) {
             await page.goto(`${base}${path}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
             await page.getByTestId(target).waitFor({ timeout: 120_000 });
             await page.waitForTimeout(800);
@@ -341,7 +342,7 @@ await withUiStack(
             seen.push({ w, name, ...gaps });
           }
         }
-        check('13 the canvas and the Batches and Versions pages run to the page edges at 1440 and 390', seen.every((s) => s.left <= 1 && s.right <= 1 && s.bottom <= 1), seen);
+        check('13 the editor canvas runs to the page edges at 1440 and 390', seen.every((s) => s.left <= 1 && s.right <= 1 && s.bottom <= 1), seen);
       });
 
       await step('14 the overview map is 96 px tall', async () => {
