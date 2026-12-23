@@ -95,3 +95,20 @@ def test_a_make_function_typed_as_flags_runs_nothing_on_the_callers_machine(tmp_
             if marker.exists():
                 ran[f"{verb} {typed}"] = "the command in the value ran"
     assert not ran, ran
+
+
+def test_the_new_box_targets_reach_their_verbs_with_the_box_name_and_typed_values_as_text(tmp_path: Path) -> None:
+    """box-open, box-dev, box-sync, box-uc and box-commit are the verbs of the lane box workflow. Each hands the box
+    script its verb and the box name first, a typed UC= or MSG= as one argument whatever quotes it holds, and refuses
+    to start without NAME."""
+    for target, verb in (("box-open", "open"), ("box-dev", "dev"), ("box-sync", "sync")):
+        got = make_box(tmp_path, target, "NAME=ops-ai-box-2")
+        assert got[:2] == [verb, "ops-ai-box-2"], (target, got)
+    ran = make_box(tmp_path, "box-uc", "NAME=ops-ai-box-2", f"UC={PAYLOAD}")
+    assert ran[:2] == ["uc", "ops-ai-box-2"] and PAYLOAD in ran, ran
+    committed = make_box(tmp_path, "box-commit", "NAME=ops-ai-box-2", f"MSG={PAYLOAD}")
+    assert committed[:2] == ["commit", "ops-ai-box-2"] and PAYLOAD in committed, committed
+    for target in ("box-open", "box-dev", "box-sync", "box-uc", "box-commit"):
+        bare = run_make_box(tmp_path, target)
+        assert bare.returncode != 0 and "NAME" in bare.stdout + bare.stderr, (target, bare.stdout, bare.stderr)
+    assert not (tmp_path / "pwned").exists()
