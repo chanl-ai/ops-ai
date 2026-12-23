@@ -1062,7 +1062,7 @@ def create_models_app(
     @app.delete(
         "/v1/models/providers/{provider_id}",
         name="delete",
-        dependencies=[connections_guard],
+        dependencies=[Depends(connections_caller)],
         tags=["providers"],
         status_code=204,
         response_class=Response,
