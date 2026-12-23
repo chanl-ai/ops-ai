@@ -593,7 +593,8 @@ case "${1:-}" in
     rc=0
     box_detached "$sprite" "$id" "$out" "$attach" "make box-usecases NAME=$2 ATTACH=" "$script" "UC=$uc" "LAYER=$layer" \
       BOX_RUN_KEEP=uc/.logs/usecases ${APPROVED_REAL_CALLS:+"APPROVED_REAL_CALLS=$APPROVED_REAL_CALLS"} \
-      ${CONVERTER:+"CONVERTER=$CONVERTER"} || rc=$?
+      ${CONVERTER:+"CONVERTER=$CONVERTER"} ${OPS_FLAGS:+"OPS_FLAGS=$OPS_FLAGS"} \
+      ${OPS_RISK_SOURCE:+"OPS_RISK_SOURCE=$OPS_RISK_SOURCE"} || rc=$?
     # This run's own results: the box copied ~/uc/.logs/usecases into the run's folder (BOX_RUN_KEEP) when the script ended,
     # and the folder came back with it. ~/uc/.logs/usecases itself holds whichever run ended last, so an earlier run's id
     # would bring back another run's results. Not when the polls gave up: the box did not answer them, the run is not over.
