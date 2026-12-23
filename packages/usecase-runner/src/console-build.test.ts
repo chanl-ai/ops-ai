@@ -87,15 +87,27 @@ import { claimLock } from ${JSON.stringify(new URL('./console-build.ts', import.
 const at = Number(process.argv[2]);
 while (Date.now() < at) {}
 process.stdout.write(String(claimLock(process.argv[1])));
+// Stays alive until the test closes its stdin: a run that has claimed the lock and exited leaves a dead owner, which a
+// later starter rightly takes over, so a winner that exits makes a second winner.
+process.stdin.resume();
 `;
 
-function claimer(lock: string, at: number): Promise<string> {
-  return new Promise((done) => {
-    const child = spawn(process.execPath, ['--input-type=module', '-e', CLAIMER, lock, String(at)], { stdio: ['ignore', 'pipe', 'inherit'] });
+interface Claim {
+  answer: Promise<string>;
+  release: () => void;
+}
+
+function claimer(lock: string, at: number): Claim {
+  const child = spawn(process.execPath, ['--input-type=module', '-e', CLAIMER, lock, String(at)], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const answer = new Promise<string>((done) => {
     let out = '';
-    child.stdout.on('data', (b) => (out += b));
+    child.stdout.on('data', (b) => {
+      out += b;
+      if (out === 'true' || out === 'false') done(out);
+    });
     child.on('exit', () => done(out));
   });
+  return { answer, release: () => child.stdin.end() };
 }
 
 test('of several live runs racing for one stale lock, exactly one takes it', { timeout: 60_000 }, async () => {
@@ -105,7 +117,10 @@ test('of several live runs racing for one stale lock, exactly one takes it', { t
     const lock = join(dir, `console-build-${i}.lock`);
     oldLock(lock, 60_000);
     const at = Date.now() + 800;
-    const won = await Promise.all(Array.from({ length: 8 }, () => claimer(lock, at)));
+    // One run starts 500 ms after the rest, every time, so it looks at the lock once the winner has claimed it.
+    const claims = Array.from({ length: 8 }, (_, n) => claimer(lock, n === 0 ? at + 500 : at));
+    const won = await Promise.all(claims.map((c) => c.answer));
+    for (const c of claims) c.release();
     // A run whose fresh lock another moved aside dies writing its owner file and prints nothing.
     assert.ok(won.every((w) => w === 'true' || w === 'false'), `trial ${i}: a run crashed: ${JSON.stringify(won)}`);
     assert.equal(won.filter((w) => w === 'true').length, 1, `trial ${i}: ${won.join(' ')}`);

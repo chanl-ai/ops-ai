@@ -544,7 +544,11 @@ case "${1:-}" in
       # Use cases on client() run against the stack `make up` started in ~/ops-ai, not a stack of their own. A box that
       # was stopped or restarted comes back with it down, so it is started with box-setup.sh's own start (box-stack.sh).
       # That start also turns the box's disk syncs off and tolerates background loops that are hours late after a sleep.
-      sprite_exec "$sprite" bash -s ensure <"$(dirname "$0")/box-stack.sh" \
+      # The stack reads OPS_FLAGS and OPS_RISK_SOURCE from ~/ops-ai/.env, not from the run's env, so ensure writes them
+      # there first (the stack restarts only when they changed), as box-walk's flags step does.
+      "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- \
+        env "OPS_FLAGS=${OPS_FLAGS:-}" "OPS_RISK_SOURCE=${OPS_RISK_SOURCE:-}" bash -s ensure \
+        <"$(dirname "$0")/box-stack.sh" \
         || die "the box's stack did not come up (log ~/box/up.log in $sprite)"
       # What an earlier run left under ~/uc: a use case cut at its limit ends only its make, and its node runner, uv and
       # service processes go on there and slow this run. No run is going (refused above), so whatever is there is left over.
@@ -593,7 +597,8 @@ case "${1:-}" in
     rc=0
     box_detached "$sprite" "$id" "$out" "$attach" "make box-usecases NAME=$2 ATTACH=" "$script" "UC=$uc" "LAYER=$layer" \
       BOX_RUN_KEEP=uc/.logs/usecases ${APPROVED_REAL_CALLS:+"APPROVED_REAL_CALLS=$APPROVED_REAL_CALLS"} \
-      ${CONVERTER:+"CONVERTER=$CONVERTER"} || rc=$?
+      ${CONVERTER:+"CONVERTER=$CONVERTER"} ${OPS_FLAGS:+"OPS_FLAGS=$OPS_FLAGS"} \
+      ${OPS_RISK_SOURCE:+"OPS_RISK_SOURCE=$OPS_RISK_SOURCE"} || rc=$?
     # This run's own results: the box copied ~/uc/.logs/usecases into the run's folder (BOX_RUN_KEEP) when the script ended,
     # and the folder came back with it. ~/uc/.logs/usecases itself holds whichever run ended last, so an earlier run's id
     # would bring back another run's results. Not when the polls gave up: the box did not answer them, the run is not over.
