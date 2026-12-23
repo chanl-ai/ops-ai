@@ -252,7 +252,7 @@ function PortfolioBody({ p, onNewProject }: { p: RiskPortfolio; onNewProject?: (
         // Every number is counted on the server over the whole team; the table's filters leave them alone.
         <StatCardGrid>
           <StatCard inlineFooter label="Projects" value={p.projects.length.toLocaleString()} icon={FolderKanban} footer={{ text: `Uses AI: ${s.projectsUsingAi} of ${p.projects.length}` }} />
-          <StatCard inlineFooter label="High or critical" value={(p.residualMix.critical + p.residualMix.high).toLocaleString()} icon={Gauge} footer={{ text: `of ${plural(p.projects.length, 'project')}, ${p.residualMix.critical} critical` }} />
+          <StatCard inlineFooter label="High or critical" value={(s.highOrCritical ?? 0).toLocaleString()} icon={Gauge} footer={{ text: `of ${plural(p.projects.length, 'project')}, ${p.residualMix.critical} critical` }} />
           <StatCard inlineFooter label="Open risks" value={s.openRisks.toLocaleString()} icon={AlertTriangle} footer={{ text: `${s.mitigationsOverdue} overdue on ${plural(s.projectsWithOverdueMitigations, 'project')}` }} />
           <StatCard
             inlineFooter
