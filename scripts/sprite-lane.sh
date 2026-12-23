@@ -572,6 +572,10 @@ case "${1:-}" in
     script='cd ~/uc && export PATH="$HOME/box/bin:/usr/lib/postgresql/18/bin:$PATH" UV_PYTHON=3.12 OPS_STACK_TREE="$HOME/ops-ai" && rm -rf .logs/usecases && mkdir -p .logs/usecases
        secrets=(); [ -n "${APPROVED_REAL_CALLS:-}" ] && [ -x ~/box/secrets-run ] && [ -f ~/box/secrets-token ] && secrets=(~/box/secrets-run)
        export OPS_PG_PORT=5432 OPS_INFRA=external OPS_BOX=1
+       # The console is built to call its public address (OPS_PUBLIC_ORIGIN in the stack tree), which from inside the box is
+       # behind the box gate; the ui browser sends those calls to the local front door instead, as box-walk does.
+       origin=$(sed -n "s/^OPS_PUBLIC_ORIGIN=//p" ~/ops-ai/.env | tail -1)
+       case "$origin" in http*://localhost*) ;; http*) export UC_API_FROM="$origin" UC_API_TO=http://127.0.0.1:8082 ;; esac
        if [ -n "${CONVERTER:-}" ]; then
          # The package lists date from when the base was saved; once the mirrors drop those versions the install fails.
          command -v soffice >/dev/null || { sudo DEBIAN_FRONTEND=noninteractive apt-get update -qq >/dev/null; sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libreoffice-writer libreoffice-impress >/dev/null; }
