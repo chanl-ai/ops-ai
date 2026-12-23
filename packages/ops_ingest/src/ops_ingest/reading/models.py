@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from pydantic.alias_generators import to_camel
 
 #: Part of every stored reading's key. Raised whenever the output for the same bytes and settings changes, so an old
@@ -160,6 +160,13 @@ class FileFacts(_Model):
     #: Characters a parser dropped as page furniture.
     removed_chars: int = 0
     warnings: list[str] = Field(default_factory=list[str])
+
+    @model_validator(mode="after")
+    def unpaged_without_pages(self) -> FileFacts:
+        """A reading that counts no pages and says nothing of paging has none to cite."""
+        if "paged" not in self.model_fields_set and not self.page_count:
+            self.paged = False
+        return self
 
 
 class UnreadPage(_Model):

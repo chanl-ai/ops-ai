@@ -119,7 +119,9 @@ def item_text(
     if answer.get("status") != "done":
         return {**empty, "status": "reading", "notes": [NOT_READ_YET]}
     pages = [json_object(p) for p in json_list(answer.get("pages"))]
-    paged = bool(json_object(answer.get("facts")).get("paged", True))
+    facts = json_object(answer.get("facts"))
+    # A reading that says nothing of paging is paged only when it counts pages.
+    paged = bool(facts.get("paged", facts.get("pageCount")))
     dropped = dropped_by(cleaning, pages)
     sections: JsonList = []
     stack: list[tuple[int, str]] = []
