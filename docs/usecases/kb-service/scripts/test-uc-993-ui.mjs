@@ -126,6 +126,18 @@ await withUiStack(
       await retry.click();
       const status = await synced;
       check('6 Retry on a failed document syncs its source', status >= 200 && status < 300, status);
+      // 8 the owner dialog and the verify toast promise only what happens: no stale notice, no new review date
+      await sheetOf(okRow.id);
+      await page.getByRole('button', { name: 'Set owner' }).click({ timeout: 30_000 });
+      const ownerDialog = page.getByRole('dialog').filter({ hasText: 'Save owner' });
+      const ownerSays = (await ownerDialog.innerText({ timeout: 30_000 })).replace(/\s+/g, ' ');
+      check('8 the owner dialog says the owner answers for what the document says', ownerSays.includes('The owner answers for what this document says.'), ownerSays);
+      await ownerDialog.getByRole('button', { name: 'Cancel' }).click();
+      await page.getByRole('button', { name: 'Mark verified' }).click({ timeout: 30_000 });
+      const toast = page.locator('[data-sonner-toast]').filter({ hasText: /Marked .+ verified/ });
+      const toastSays = (await toast.innerText({ timeout: 30_000 }).catch(() => '')).replace(/\s+/g, ' ');
+      check('8b the verify toast promises no review date', toastSays !== '' && !/review/i.test(toastSays), toastSays);
+
       // 7 a view-only member sees no Mark verified, Set owner or Delete in the sheet
       const viewerPage = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
       viewerPage.on('pageerror', (e) => errors.push(`viewer: ${e.message}`));
