@@ -28,6 +28,7 @@ const LABEL: Record<SaveStatus, string> = { saved: 'Saved', unsaved: 'Unsaved', 
  * The one save status in a record page's header: Saved, Unsaved, Saving… or Not saved (with Retry when it can).
  * A fixed width so the buttons after it do not move when the word changes. `compact` is for a header of one row: below
  * 1024px a save that is well shows as its icon, and Retry is an icon below 1280px; the words stay for a screen reader.
+ * Retry sits outside the live region, so a change of state reads out the state alone.
  */
 export function SaveState({ status, detail, onRetry, compact = false, className }: { status: SaveStatus; detail?: string | null; onRetry?: () => void; compact?: boolean; className?: string }) {
   const shown = useSettledStatus(status);
@@ -35,14 +36,15 @@ export function SaveState({ status, detail, onRetry, compact = false, className 
   const canRetry = shown === 'failed' && !!onRetry;
   return (
     <span
-      role="status"
       data-testid="save-state"
       data-state={shown}
       title={detail ?? undefined}
       className={cn('inline-flex h-9 w-28 shrink-0 sm:w-36 items-center justify-end gap-1.5 whitespace-nowrap text-sm', compact && 'h-8 w-auto sm:w-auto lg:min-w-20', bad ? 'text-destructive-text' : 'text-muted-foreground', className)}
     >
-      {shown === 'saving' ? <Loader2 className="size-3.5 animate-spin" /> : bad ? <AlertTriangle className={cn('size-3.5', compact && canRetry && 'max-sm:hidden')} /> : shown === 'saved' ? <Check className="size-3.5" /> : compact ? <CircleDashed className="size-3.5 lg:hidden" /> : null}
-      {compact ? <span className={canRetry ? undefined : bad ? 'max-sm:sr-only' : 'max-lg:sr-only'}>{LABEL[shown]}</span> : LABEL[shown]}
+      <span role="status" className="inline-flex items-center gap-1.5">
+        {shown === 'saving' ? <Loader2 className="size-3.5 animate-spin" /> : bad ? <AlertTriangle className={cn('size-3.5', compact && canRetry && 'max-sm:hidden')} /> : shown === 'saved' ? <Check className="size-3.5" /> : compact ? <CircleDashed className="size-3.5 lg:hidden" /> : null}
+        {compact ? <span className={canRetry ? undefined : bad ? 'max-sm:sr-only' : 'max-lg:sr-only'}>{LABEL[shown]}</span> : LABEL[shown]}
+      </span>
       {canRetry && (
         <Button type="button" variant={compact ? 'outline' : 'ghost'} size="sm" onClick={onRetry} title={compact ? 'Retry' : undefined} aria-label={compact ? 'Not saved, retry' : undefined} data-testid="save-state-retry">
           <RotateCcw className="size-3.5" /> {compact ? <span className="max-xl:sr-only">Retry</span> : 'Retry'}
