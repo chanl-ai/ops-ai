@@ -80,18 +80,26 @@ function statusLine({ version, stage, liveVersion, paused }: Lifecycle): string 
   return `Version ${version} · ${STAGE_LABEL[stage]}${other}`;
 }
 
+/** The menu item that opened a dialog is gone when the dialog closes, so focus goes back to the menu's button. */
+const focusOn = (button: React.RefObject<HTMLButtonElement | null>) => (e: Event) => {
+  e.preventDefault();
+  button.current?.focus();
+};
+
 /**
  * The header's More actions menu, on every tab of a workflow and for everyone who may view it: where the versions stand in
  * words, the page's own items, and About with the description and the digest that pins exactly what runs.
  */
-export function WorkflowMenu({ lifecycle, note, children }: { lifecycle: Lifecycle; note?: string; children?: React.ReactNode }) {
+export function WorkflowMenu({ lifecycle, note, children, buttonRef }: { lifecycle: Lifecycle; note?: string; children?: React.ReactNode; /** For a dialog that one of `children` opens. */ buttonRef?: React.RefObject<HTMLButtonElement | null> }) {
+  const ownRef = React.useRef<HTMLButtonElement>(null);
+  const button = buttonRef ?? ownRef;
   const [about, setAbout] = React.useState(false);
   const { description } = lifecycle.definition;
   return (
     <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button type="button" variant="outline" size="sm" aria-label="More actions" title="More actions" data-testid="definition-more">
+          <Button ref={button} type="button" variant="outline" size="sm" aria-label="More actions" title="More actions" data-testid="definition-more">
             <MoreHorizontal />
           </Button>
         </DropdownMenuTrigger>
@@ -106,7 +114,7 @@ export function WorkflowMenu({ lifecycle, note, children }: { lifecycle: Lifecyc
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      <DialogShell open={about} onOpenChange={setAbout} size="sm" title={lifecycle.name || lifecycle.definition.name} description={statusLine(lifecycle)}>
+      <DialogShell open={about} onOpenChange={setAbout} onCloseAutoFocus={focusOn(button)} size="sm" title={lifecycle.name || lifecycle.definition.name} description={statusLine(lifecycle)}>
         <div className="flex flex-col gap-4 text-sm" data-testid="definition-about-panel">
           <p className="break-words whitespace-pre-line">{(typeof description === 'string' && description) || 'No description.'}</p>
           {lifecycle.digest && (
@@ -171,6 +179,8 @@ export function LifecycleActions({
   const publishable = !review && (changed || stage === 'draft');
   const failed = !!save?.failed;
   const locked = useLockReason('workflows', 'publish', !canPublish && failed);
+  const publishBlocked = saving || !canPublish;
+  const menuButton = React.useRef<HTMLButtonElement>(null);
   return (
     <>
       {publishable && (
@@ -184,7 +194,7 @@ export function LifecycleActions({
           )}
         </span>
       )}
-      <WorkflowMenu lifecycle={lifecycle} note={problemsNote}>
+      <WorkflowMenu lifecycle={lifecycle} note={problemsNote} buttonRef={menuButton}>
         {save && (
           <DropdownMenuItem onSelect={save.onSave} disabled={save.disabled || save.saving} data-testid="definition-save-menu">
             <Save /> Save now
@@ -196,11 +206,18 @@ export function LifecycleActions({
           </DropdownMenuItem>
         )}
         {failed && publishable && (
-          <DropdownMenuItem className="sm:hidden" onSelect={onPublish} disabled={saving || !canPublish} data-testid="definition-publish-menu">
+          // Marked disabled by hand: the arrow keys skip a `disabled` item, and its reason would never be read out.
+          <DropdownMenuItem
+            className="sm:hidden"
+            aria-disabled={publishBlocked || undefined}
+            data-disabled={publishBlocked ? '' : undefined}
+            onSelect={(e) => (publishBlocked ? e.preventDefault() : onPublish())}
+            data-testid="definition-publish-menu"
+          >
             <Rocket />
             <span>
               Publish
-              {(saving || !canPublish) && <span className="block text-xs">{canPublish ? 'Your change is not saved yet.' : locked}</span>}
+              {publishBlocked && <span className="block text-xs">{canPublish ? 'Your change is not saved yet.' : locked}</span>}
             </span>
           </DropdownMenuItem>
         )}
@@ -218,6 +235,7 @@ export function LifecycleActions({
             setError(undefined);
           }
         }}
+        onCloseAutoFocus={focusOn(menuButton)}
         size="sm"
         title={confirm === 'pause' ? 'Pause live runs' : 'Resume live runs'}
         description={

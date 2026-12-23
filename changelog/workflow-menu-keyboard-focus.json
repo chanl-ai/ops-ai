@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-23",
+  "title": "Workflow menu works better by keyboard",
+  "description": "Closing About, Pause or Resume returns you to the More actions button. A screen reader can now read why Publish is unavailable.",
+  "tag": "fix"
+}
