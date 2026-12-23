@@ -36,7 +36,7 @@ and a vendor review waiting. She then sets it to High because the pilot runs in 
 | S6 | Through the SDK, five answers give the level, and a level set by hand reads back with its reason | sdk | 1-4 | 4 |
 | S7 | Through the CLI, a missing answer sends nothing, five answers print the level, and the level is set by hand | cli | 1-4 | 4 |
 | S9 | Through the CLI, `opsai risk projects send` refuses a project with no assessment, sends an assessed one to In review, and refuses a second send while one waits, each refusal exiting non-zero in the route's words | cli | 11-13 | 13 |
-| S10 | The Portfolio and the project page count the questions waiting on the project team, and the sign-off time once a project is approved | api | 12-15 (api) | 15 (api) |
+| S10 | The Portfolio and the project page count the questions waiting on the project team, and the sign-off time once a project is approved | api | 12-15 | 15 |
 | S8 | On the Assessment tab, Save waits for every answer, five answers save as Critical, and the level is set by hand only with a reason | ui | 1-4 | 4 |
 
 ## Preconditions
