@@ -9,7 +9,7 @@
 unexport FLAGS RISK_SOURCE
 box_flags = env OPS_FLAGS='$(subst ','\'',$(value FLAGS))' OPS_RISK_SOURCE='$(subst ','\'',$(value RISK_SOURCE))'
 
-.PHONY: box-up box-url box-status box-check box-sleep box-stop box-reset box-base box-branch box-usecases box-lock box-unlock box-lock-status box-secrets-token box-walk box-open box-dev box-sync box-uc box-commit box-idle-sleep qa-batch
+.PHONY: box-up box-url box-status box-check box-sleep box-stop box-reset box-base box-branch box-usecases box-lock box-unlock box-lock-status box-secrets-token box-walk box-open box-dev box-prod box-sync box-uc box-commit box-idle-sleep qa-batch
 
 ##@ Cloud boxes (NAME=ops-ai-box-1; the verbs that drive a box take its lock for OWNER=, default <user>@<checkout folder>)
 
@@ -67,6 +67,10 @@ box-sync: ## Make the box's checkout the same files and commit as this tree (cha
 box-dev: ## Serve the box's console from the dev server (a polling file watcher) at the local address and forward nothing yet; box-open forwards it [refused while the box is held by another owner or busy]
 	@[ -n "$${NAME:-}" ] || { echo "make box-dev: name the box, e.g. NAME=ops-ai-box-2"; exit 2; }
 	@bash $(ROOT)/scripts/sprite-lane.sh dev "$$NAME"
+
+box-prod: ## Put the box's console back in production mode (undo box-dev; also what a failed box-dev does): the public address again, the second routing proxy stopped [refused while the box is held by another owner or busy]
+	@[ -n "$${NAME:-}" ] || { echo "make box-prod: name the box, e.g. NAME=ops-ai-box-2"; exit 2; }
+	@bash $(ROOT)/scripts/sprite-lane.sh prod "$$NAME"
 
 box-open: ## Forward the box's local address to http://localhost:5N00 on this Mac (N from the box name; BOX_OPEN_PORT= for another), refused when the port is held (names the holder), closed after 30 idle minutes (BOX_OPEN_IDLE seconds)
 	@[ -n "$${NAME:-}" ] || { echo "make box-open: name the box, e.g. NAME=ops-ai-box-2"; exit 2; }

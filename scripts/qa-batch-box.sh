@@ -124,10 +124,15 @@ box_cores() { echo "${BOX_CORES:-$(nproc 2>/dev/null || getconf _NPROCESSORS_ONL
 # True when the load $1 is above $2 times the cores.
 load_over() { awk -v l="$1" -v m="$2" -v c="$(box_cores)" 'BEGIN { exit !(l + 0 > m * c) }'; }
 
+# The check is for a real box (it has sprite-env) or a load injected for a test (BOX_LOADAVG). Anywhere else, a laptop or
+# a CI runner running the tests, the machine's own /proc/loadavg says nothing about a box and is never read.
+load_applies() { command -v sprite-env >/dev/null 2>&1 || [ -n "${BOX_LOADAVG:-}" ]; }
+
 # A heavy run starts only on a box whose load is not above its cores: one more run on a loaded box slows every use
 # case into its time limit. Prints the refusal and returns 1.
 load_ok() {
   local load
+  load_applies || return 0
   load=$(box_load)
   load_over "$load" 1 || return 0
   echo "refused: the box's load is $load, above its $(box_cores) cores; start the run once it falls" >&2
@@ -140,6 +145,7 @@ load_ok() {
 # helper functions with declare -f.
 watch_load() { # <run folder>
   local d=${1%/} since= load
+  load_applies || return 0
   while [ "$(cat "$d/status" 2>/dev/null)" = running ]; do
     load=$(box_load)
     if load_over "$load" 2; then
@@ -245,7 +251,7 @@ case "$cmd" in
     ' run "$d" "$script" >/dev/null 2>&1 </dev/null &
     echo $! >"$d/pid"
     # The watchdog beside the run: it ends a run that keeps the box's load above twice its cores (watch_load).
-    "${starter[@]}" bash -c "$(declare -f box_load box_cores load_over argv alive descendants kill_tree watch_load); watch_load \"\$1\"" \
+    "${starter[@]}" bash -c "$(declare -f box_load box_cores load_over load_applies argv alive descendants kill_tree watch_load); watch_load \"\$1\"" \
       watch "$d" >/dev/null 2>&1 </dev/null &
     # Until the new process has become the wrapper its command line is this shell's, and a poll would call the run lost.
     for _ in $(seq 50); do alive "$d" && break; [ "$(cat "$d/status")" = running ] || break; sleep 0.1; done

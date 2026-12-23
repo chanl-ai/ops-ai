@@ -526,6 +526,7 @@ case "${1:-}" in
       # alone does not stop it, because a lock goes stale 45 minutes after the session that held it is gone.
       going=$(box_script "$sprite" running) || die "could not ask $sprite whether a run is going"
       [ -z "$going" ] || die "run $going is still running on $sprite; follow it with: make box-usecases NAME=$2 ATTACH=$going"
+      box_load_ok "$sprite"
       # A separate worktree of the branch, ~/uc, beside the box's checkout: ~/ops-ai is never cleaned or force-checked-out.
       # It is made once and moved to the branch's tip on each run. Each use case starts its own stack on its own ports and
       # database, so the box's console is not rebuilt. The box must have been set up once (make box-up or box-branch).
@@ -646,6 +647,7 @@ case "${1:-}" in
     exists "$sprite" || die "no box named $sprite"
     guard_restart "$sprite"
     hold_box "$sprite"
+    box_load_ok "$sprite"
     resume_services "$sprite"
     # The install flags this walk asked for (make box-walk FLAGS= RISK_SOURCE=); the box restarts its stack only when
     # they changed, so an empty pair clears what an earlier walk turned on.
@@ -684,6 +686,16 @@ case "${1:-}" in
     hold_box "$sprite"
     going=$(box_script "$sprite" running) || die "could not ask $sprite whether a run is going"
     [ -z "$going" ] || die "run $going is still running on $sprite; a sync under it would change what it tests"
+    # 0. A commit made on the box and never brought here would lose its branch when the box is put on this tree's commit
+    #    below: the commits of the box's HEAD that no remote has and this tree lacks are named, and nothing is moved.
+    stray=$(sprite_exec "$sprite" bash -c 'git -C "$HOME/ops-ai" log --format="%H %h %s" HEAD --not --remotes' </dev/null) \
+      || die "could not read the commits on $sprite"
+    lost=
+    while read -r full short subject; do
+      [ -n "$full" ] || continue
+      git cat-file -e "$full^{commit}" 2>/dev/null || lost="$lost  $short $subject"$'\n'
+    done <<<"$stray"
+    [ -z "$lost" ] || die "$sprite holds commits that this tree lacks and no remote has; a sync would orphan them:"$'\n'"${lost}bring them here first (git fetch from the box's bundle) or drop them on the box"
     # 1. The files: every one git sees here that exists, as a tarball; the box drops the ones this tree no longer has.
     manifest=$(mktemp) tgz=$(mktemp)
     git ls-files -z -co --exclude-standard | while IFS= read -r -d '' f; do
@@ -731,6 +743,15 @@ case "${1:-}" in
       || die "the box's console did not come up in dev mode (above)"
     echo "dev: $sprite serves its console in dev mode at port $port; make box-open NAME=$2 forwards it to http://localhost:$port"
     ;;
+  prod)
+    sprite=$(sprite_name "${2:?usage: sprite-lane.sh prod <name>}")
+    exists "$sprite" || die "no box named $sprite"
+    box_scripts_current
+    guard_restart "$sprite"
+    hold_box "$sprite"
+    sprite_exec "$sprite" bash -s prod <"$(dirname "$0")/box-stack.sh" || die "the box's console did not come back in production mode (above)"
+    echo "prod: $sprite serves its production console again; the local address is closed on the box"
+    ;;
   open)
     sprite=$(sprite_name "${2:?usage: sprite-lane.sh open <name>}")
     port=$(box_port "$sprite")
@@ -769,13 +790,22 @@ case "${1:-}" in
     going=$(box_script "$sprite" running) || die "could not ask $sprite whether a run is going"
     [ -z "$going" ] || die "run $going is still running on $sprite; follow it with: sprite-lane.sh run $2 --attach $going"
     box_load_ok "$sprite"
+    # The walk line this run writes is for this tree's commit, so the box must hold this commit and these files: checked
+    # before anything starts, after clearing the last run's results (a stand-in box does not ignore them).
+    sprite_exec "$sprite" bash -c 'cd "$HOME/ops-ai" && rm -rf test-results packages/usecase-bdd/test-results' </dev/null \
+      || die "could not clear $sprite's old results"
+    mac_hash=$(tree_hash)
+    box_head=$(sprite_exec "$sprite" bash -c 'git -C "$HOME/ops-ai" rev-parse HEAD' </dev/null) || die "could not read $sprite's commit"
+    box_hash=$(box_tree_hash "$sprite") || die "could not read $sprite's tree"
+    if [ "$box_head" != "$(git rev-parse HEAD)" ] || [ "$box_hash" != "$mac_hash" ]; then
+      die "$sprite does not hold this tree and its commit (box ${box_head:0:9} $box_hash, here $(git rev-parse --short HEAD) $mac_hash); run make box-sync NAME=$2 first. No run was started and no walk is logged"
+    fi
     resume_services "$sprite"
     sprite_exec "$sprite" bash -s ensure <"$(dirname "$0")/box-stack.sh" || die "the box's stack did not come up (log ~/box/up.log in $sprite)"
     id=$(date +%Y%m%d-%H%M%S)
     # The run's own folder (its log and status) is scratch; what stays is the evidence under .logs/uc.
     scratch=$(mktemp -d)
     ev=".logs/uc/$sprite-$id"
-    mac_hash=$(tree_hash)
     # The video, trace and screenshots of each story land in test-results (packages/usecase-bdd for the runner, the checkout's
     # root for the report); each run starts from none, so what comes back is this run's.
     script='cd ~/ops-ai && export PATH="$HOME/box/bin:/usr/lib/postgresql/18/bin:$PATH" UV_PYTHON=3.12 OPS_INFRA=external OPS_BOX=1 &&

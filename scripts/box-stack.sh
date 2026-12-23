@@ -250,7 +250,17 @@ if [ -n "${1:-}" ]; then
     echo "stack: did not start with the new install flags; .env holds the old ones again" >&2
     exit 1
   fi
-  if [ "$1" = dev ] || [ "$1" = prod ]; then box_console_mode "$1"; exit $?; fi
+  if [ "$1" = prod ]; then box_console_mode prod; exit $?; fi
+  if [ "$1" = dev ]; then
+    rc=0
+    box_console_mode dev || rc=$?
+    [ "$rc" = 0 ] && exit 0
+    # A dev run that failed after it rewrote .env would leave the box serving a console that never came up, and the next
+    # run's preview with it: the production lines go back (the console build behind them is the box's usual start).
+    echo "box-stack: dev mode failed (exit $rc); putting the production console back" >&2
+    box_console_mode prod >&2 || echo "box-stack: the production console did not come back; run make box-prod" >&2
+    exit "$rc"
+  fi
   [ "$1" != ensure ] || box_db_unsynced
   box_stack_up "$1"
   exit $?

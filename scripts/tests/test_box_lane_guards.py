@@ -46,7 +46,7 @@ def test_walk_and_usecases_refuse_a_loaded_box_before_they_start_anything(tmp_pa
     box = Box(tmp_path)
     load = tmp_path / "loadavg"
     load.write_text("5.20 3.00 2.00 1/100 999\n")
-    stand_in = {"BOX_LOADAVG": str(load), "BOX_CORES": "4"}
+    stand_in = {"BOX_LOADAVG": str(load), "BOX_CORES": "4", "BOX_STALE_OK": "1"}
     for verb in (("walk", "ops-ai-box-1", "/work"), ("usecases", "ops-ai-box-1", "develop", "uc-1")):
         done = box.lane(*verb, **stand_in)
         said = done.stdout + done.stderr
