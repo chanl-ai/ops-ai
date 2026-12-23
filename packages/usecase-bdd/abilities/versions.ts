@@ -22,7 +22,7 @@ export class Versions {
   async createSkill(name: string): Promise<Thing> {
     const slug = `${this.t.prefix}-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
     const made = await this.http.as('James', 'POST', 'agents', '/v1/skills', {
-      name: `${this.t.prefix} ${name}`, slug, instructions: 'Refund in full.', guardrails: [],
+      name: `${this.t.prefix} ${name}`, slug, useWhen: 'A person asks for a refund', instructions: 'Refund in full.', guardrails: [],
     });
     return { kind: 'skill', id: made.id, name };
   }
@@ -87,7 +87,10 @@ export class Versions {
   /** The team's publish review set to "always" for agents, as Settings > Policies does; the value to put back is returned. */
   async reviewEveryAgentPublish(): Promise<() => Promise<unknown>> {
     const path = '/v1/policies/publishReview';
-    const before = ((await this.http.as('Priya', 'GET', 'platform', path).catch(() => null)) as any)?.value ?? {};
+    const held = ((await this.http.as('Priya', 'GET', 'platform', path).catch(() => null)) as any)?.value ?? {};
+    // Only area-to-mode pairs go back: anything else the read carries is not part of the setting.
+    const areas = ['agents', 'workflows', 'guardrails', 'skills', 'widgets', 'tools'], modes = ['always', 'major', 'never'];
+    const before = Object.fromEntries(Object.entries(held).filter(([k, m]) => areas.includes(k) && modes.includes(m as string)));
     await this.http.as('Priya', 'PUT', 'platform', path, { value: { ...before, agents: 'always' } });
     // A policy change refreshes every token, so each person signs in again on their next step.
     this.http.forget();
@@ -106,16 +109,17 @@ export class VersionsUi extends Versions {
   private signedIn = false;
   private async signIn() {
     if (this.signedIn) return;
-    const { email, password } = this.t.people.James;
+    const { email, password } = this.t.people.Maya;
     await this.page.goto(`${this.t.console}/login`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
     await this.page.getByLabel('Work email').fill(email);
     await this.page.getByLabel('Password').fill(password);
     await this.page.getByTestId('login-submit').click();
-    await this.page.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 60_000 });
+    await this.page.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 60_000 })
+      .catch(async (e) => { await this.shot('sign-in did not leave the login page'); throw e; });
     this.signedIn = true;
   }
 
-  /** The tab as James sees it: the version picked, and the "What changed" lines under it. */
+  /** The tab as Maya reads it: the version picked, and the "What changed" lines under it. */
   async changes(thing: Thing, version: number): Promise<string[]> {
     await this.signIn();
     const page = this.page;
@@ -137,17 +141,10 @@ export class VersionsUi extends Versions {
   /** The approver's page for the request is opened and shot as evidence; the lines judged are read from the request
    *  through the api, so this layer proves the page opens for Maya, not what its text says. */
   async requested(requestId: string): Promise<string[]> {
-    const { email, password } = this.t.people.Maya;
-    await this.page.context().clearCookies();
-    await this.page.goto(`${this.t.console}/login`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-    await this.page.getByLabel('Work email').fill(email);
-    await this.page.getByLabel('Password').fill(password);
-    await this.page.getByTestId('login-submit').click();
-    await this.page.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 60_000 });
+    await this.signIn();
     await this.page.goto(`${this.t.console}/work/tasks?review=${requestId}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
     await this.page.waitForTimeout(2000);
     await this.shot('the request as Maya opens it');
-    this.signedIn = false;
     return super.requested(requestId);
   }
 
