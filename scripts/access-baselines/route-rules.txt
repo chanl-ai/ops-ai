@@ -7,6 +7,7 @@ agents GET /v1/forms/public/{slug}
 agents GET /v1/widget/{deployment_id}/config
 agents GET /v1/widget/{deployment_id}/threads/{thread_id}
 agents GET /widget/v1.js
+agents PATCH /v1/widget/{deployment_id}/threads/{thread_id}/messages/{message_id}
 agents POST /v1/forms/public/{slug}/files
 agents POST /v1/forms/public/{slug}/submit
 agents POST /v1/runs/{run_id}/steps/{step}/resume
