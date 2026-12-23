@@ -9,7 +9,7 @@ keep their own level and leave the hand-set one in place until an admin sets ano
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any, Literal, TypedDict
 
 import sqlalchemy as sa
 from pydantic import JsonValue
@@ -34,6 +34,14 @@ REVIEW_REQUESTED = "risk_review.requested"
 SignOff = Literal["created", "same", "missing", "no_assessment", "waiting", "approved"]
 Decided = Literal["applied", "not_needed"]
 _OPEN = {"waiting", "approved", "rejected"}
+
+
+class _HeldReview(TypedDict, total=False):
+    """The fields the waiting-questions read takes from one review kept in an assessment's reviews list."""
+
+    kind: str
+    status: str
+    requestedAt: str | None
 
 
 class AssessmentIdTaken(Exception):
@@ -163,7 +171,7 @@ class RiskAssessments(TenantDb):
             rows = (await c.execute(sa.select(_A.project_id, _A.reviews).where(*where))).all()
         waiting: list[tuple[str, str | None]] = []
         for pid, reviews in rows:
-            held: list[dict[str, Any]] = list(reviews or [])
+            held: list[_HeldReview] = list(reviews or [])
             for r in held:
                 if r.get("kind") == "question" and r.get("status") == "waiting":
                     at = r.get("requestedAt")
