@@ -15,6 +15,7 @@ from collections.abc import Iterator
 from typing import Any, Literal
 
 from pptx import Presentation
+from pptx.enum.shapes import PP_PLACEHOLDER
 from pptx.exc import PackageNotFoundError
 from pptx.shapes.group import GroupShape
 
@@ -23,6 +24,7 @@ from ops_ingest.parsers.builder import DocumentBuilder
 
 PPTX_MIME = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
 NOTES_HEADING = "Notes"
+_FOOTERS = (PP_PLACEHOLDER.FOOTER, PP_PLACEHOLDER.SLIDE_NUMBER, PP_PLACEHOLDER.DATE)
 
 
 class UnreadableDeckError(ValueError):
@@ -75,7 +77,8 @@ def _slide(builder: DocumentBuilder, slide: Any, page: int, keep: bool) -> None:
         elif shape.has_chart:
             _chart(builder, shape.chart, page, keep)
         elif shape.has_text_frame:
-            builder.paragraph(shape.text_frame.text, page)
+            furniture = shape.is_placeholder and shape.placeholder_format.type in _FOOTERS
+            builder.paragraph(shape.text_frame.text, page, furniture=furniture)
     if notes.strip():
         builder.heading(NOTES_HEADING, 2, page)
         builder.paragraph(notes, page)
