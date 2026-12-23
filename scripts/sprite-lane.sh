@@ -98,26 +98,41 @@ box_scripts_current() {
 # connect ...", never the command's output); only then is it tried again (retry_wait, BOX_RUN_TRIES). Any other failure returns at once: a command that started is never rerun.
 # Stdin is kept in a file so a retry sends the same script.
 COPY_TRIES=4
-# Brings a run's test-results folders from the box into <dest>, one file per call: a connection that drops loses only the
-# file in flight, which is fetched again (COPY_TRIES tries, COPY_RETRY_WAIT seconds apart). A file that never arrives is
-# named on stderr and makes the return status 1; the others are kept.
+# Brings a run's test-results folders from the box into <dest>. The box packs them into one gzip tar cut into 20 MB parts;
+# each part is fetched alone and fetched again when the connection drops (COPY_TRIES tries, COPY_RETRY_WAIT seconds
+# apart), so a drop loses one part, not the set. Every file the box listed that is not in <dest> afterwards is named on
+# stderr and makes the return status 1; the others are kept.
 copy_evidence() { # <sprite> <dest>
-  local sprite=$1 dest=$2 list f try missed=0
+  local sprite=$1 dest=$2 list parts p f try missed=0 tmp
   list=$(sprite_exec "$sprite" bash -c \
     'cd "$HOME/ops-ai" && for x in test-results packages/usecase-bdd/test-results; do [ -d "$x" ] && find "$x" -type f; done; true' </dev/null) \
     || { echo "sprite-lane: could not list the evidence on $sprite" >&2; return 1; }
-  while IFS= read -r f; do
-    [ -n "$f" ] || continue
-    mkdir -p "$dest/$(dirname "$f")"
+  [ -n "$list" ] || return 0
+  parts=$(sprite_exec "$sprite" bash -c \
+    'cd "$HOME/ops-ai" && d= && for x in test-results packages/usecase-bdd/test-results; do [ -d "$x" ] && d="$d $x"; done
+     rm -rf "$HOME/box/evidence-parts" && mkdir -p "$HOME/box/evidence-parts" &&
+     tar -cz $d | split -b 20m - "$HOME/box/evidence-parts/part-" && ls "$HOME/box/evidence-parts"' </dev/null) \
+    || { echo "sprite-lane: could not pack the evidence on $sprite" >&2; return 1; }
+  mkdir -p "$dest"
+  tmp=$(mktemp -d)
+  for p in $parts; do
     for ((try = 1; try <= COPY_TRIES; try++)); do
-      if "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- bash -c 'cat "$HOME/ops-ai/$1"' _ "$f" </dev/null >"$dest/$f.part" 2>/dev/null; then
-        mv "$dest/$f.part" "$dest/$f"
+      if "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- bash -c 'cat "$HOME/box/evidence-parts/$1"' _ "$p" </dev/null >"$tmp/$p" 2>/dev/null; then
         continue 2
       fi
-      rm -f "$dest/$f.part"
+      rm -f "$tmp/$p"
       sleep "${COPY_RETRY_WAIT:-2}"
     done
-    echo "sprite-lane: could not copy $f from $sprite after $COPY_TRIES tries" >&2
+    echo "sprite-lane: could not fetch evidence part $p from $sprite after $COPY_TRIES tries" >&2
+  done
+  # A part that never came leaves the stream cut short; what unpacks before the cut is kept.
+  # shellcheck disable=SC2046
+  { cd "$tmp" && [ -n "$(ls)" ] && cat $(ls); } 2>/dev/null | tar -xz -C "$dest" 2>/dev/null || true
+  rm -rf "$tmp"
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    [ -e "$dest/$f" ] && continue
+    echo "sprite-lane: could not copy $f from $sprite" >&2
     missed=1
   done <<<"$list"
   return "$missed"

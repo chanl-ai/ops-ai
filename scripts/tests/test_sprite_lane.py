@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import os
 import shutil
 import socket
@@ -1315,20 +1316,35 @@ def test_a_checkout_behind_develop_on_the_box_scripts_is_refused_before_it_touch
     assert code == 0 and calls, (code, said, calls)
 
 
-def test_copy_evidence_fetches_each_file_alone_and_fetches_a_dropped_one_again(tmp_path: Path) -> None:
-    """A dropped connection used to lose the whole tar stream; now only the file in flight is fetched again."""
-    bin_dir, log, drops = tmp_path / "bin", tmp_path / "log", tmp_path / "drops"
+def evidence_box(tmp_path: Path, drops_of_second_part: int) -> tuple[dict[str, str], Path]:
+    """A sprite CLI whose box holds a packed evidence folder in two parts; the second part's first fetches fail."""
+    bin_dir, parts, count = tmp_path / "bin", tmp_path / "parts", tmp_path / "fetches"
     bin_dir.mkdir()
+    parts.mkdir()
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+        for name, body in (
+            ("test-results/a/video.webm", b"video-bytes" * 500),
+            ("test-results/b/trace.zip", os.urandom(4000)),
+        ):
+            info = tarfile.TarInfo(name)
+            info.size = len(body)
+            tar.addfile(info, io.BytesIO(body))
+    data = buf.getvalue()
+    (parts / "part-aa").write_bytes(data[: len(data) // 2])
+    (parts / "part-ab").write_bytes(data[len(data) // 2 :])
     (bin_dir / "sprite").write_text(
         "#!/bin/sh\n"
-        f'printf "%s\\n" "$*" >> "{log}"\n'
         'case "$1" in\n'
         '  list) printf "ops-ai-box-1   \\n" ;;\n'
         '  exec) case "$*" in\n'
+        '    *"-- busy"*) echo free ;;\n'
         '    *find*) printf "test-results/a/video.webm\\ntest-results/b/trace.zip\\n" ;;\n'
-        f'    *"video.webm"*) echo video-bytes ;;\n'
-        f'    *"trace.zip"*) if [ ! -e "{drops}" ]; then : > "{drops}"; '
-        'echo "Error: connection closed" >&2; exit 1; fi; echo trace-bytes ;;\n'
+        '    *split*) printf "part-aa\\npart-ab\\n" ;;\n'
+        "    *) for a; do last=$a; done\n"
+        f'       if [ "$last" = part-ab ]; then echo x >> "{count}"; n=$(wc -l < "{count}")\n'
+        f'         if [ "$n" -le {drops_of_second_part} ]; then echo "Error: connection closed" >&2; exit 1; fi; fi\n'
+        f'       cat "{parts}/$last" ;;\n'
         "  esac ;;\n"
         "esac\n"
     )
@@ -1340,17 +1356,28 @@ def test_copy_evidence_fetches_each_file_alone_and_fetches_a_dropped_one_again(t
         "OWNER": "builder-a",
         "COPY_RETRY_WAIT": "0",
     }
-    dest = tmp_path / "out"
-    out = subprocess.run(
-        ["bash", str(SCRIPT), "copy-evidence", "ops-ai-box-1", str(dest)],
-        cwd=ROOT,
-        env=env,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    return env, count
+
+
+def copy_evidence(tmp_path: Path, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    cmd = ["bash", str(SCRIPT), "copy-evidence", "ops-ai-box-1", str(tmp_path / "out")]
+    return subprocess.run(cmd, cwd=ROOT, env=env, capture_output=True, text=True, check=False)
+
+
+def test_copy_evidence_fetches_a_dropped_part_again_and_unpacks_the_whole_set(tmp_path: Path) -> None:
+    """A dropped connection used to lose the whole stream; now only the part in flight is fetched again."""
+    env, count = evidence_box(tmp_path, drops_of_second_part=2)
+    out = copy_evidence(tmp_path, env)
     assert out.returncode == 0, out.stderr
-    assert (dest / "test-results/a/video.webm").read_text() == "video-bytes\n"
-    assert (dest / "test-results/b/trace.zip").read_text() == "trace-bytes\n"
-    assert log.read_text().count("trace.zip") == 2
-    assert not list(dest.rglob("*.part"))
+    assert (tmp_path / "out/test-results/a/video.webm").read_bytes() == b"video-bytes" * 500
+    assert len((tmp_path / "out/test-results/b/trace.zip").read_bytes()) == 4000
+    assert len(count.read_text().splitlines()) == 3
+
+
+def test_copy_evidence_fails_and_names_a_file_that_never_arrives(tmp_path: Path) -> None:
+    """box-uc counts a run only when all its evidence came back, so a missed file must fail the copy and be named."""
+    env, _ = evidence_box(tmp_path, drops_of_second_part=99)
+    out = copy_evidence(tmp_path, env)
+    assert out.returncode != 0
+    assert "could not fetch evidence part part-ab" in out.stderr
+    assert "could not copy test-results/b/trace.zip" in out.stderr
