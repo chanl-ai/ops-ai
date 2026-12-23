@@ -8,8 +8,9 @@ entry (also for a tenant that stored nothing) and for each team that stored a va
 part (its app-change part stays), and writes one `policy.reset` audit entry per team reset and one per tenant
 default, with actor `migration:<revision>`. A second run finds every value false and writes nothing. An audit
 entry's id is made by the database from the revision, tenant, key and time of the run. The downgrade puts back
-each value from the latest run's audit entries. Both ways are set-based SQL per dialect, so they render as offline
-SQL for a DBA.
+each value from the latest run's audit entries, only where this revision wrote the row last, so a value a person
+set since stays. A tenant left with no value gets false at `*`, for the same 1.1.0 default. Of a floor only the
+self-approval part goes back. Both ways are set-based SQL per dialect, so they render as offline SQL for a DBA.
 
 Revision ID: 20261220_1300_self_approve_reset
 Revises: 20261220_1200_self_approval_cell
@@ -186,7 +187,7 @@ def statements(dialect: str, at: str) -> list[str]:
 LATEST = f"a.actor = '{ACTOR}' AND a.at = (SELECT MAX(b.at) FROM audit_entries b WHERE b.actor = '{ACTOR}')"
 
 
-def _postgres_back() -> list[str]:
+def _postgres_back(at: str) -> list[str]:
     entries = (
         "(SELECT COALESCE(a.detail ->> 'team', '*') AS slot, a.detail -> 'before' AS part FROM audit_entries a"
         f" WHERE {LATEST} AND a.tenant_id = p.tenant_id AND a.target_id = '{KEY}')"
@@ -196,16 +197,22 @@ def _postgres_back() -> list[str]:
         f" WHERE NOT EXISTS (SELECT 1 FROM {entries} s WHERE s.slot = e.key)"
         f" UNION ALL SELECT s.slot, s.part FROM {entries} s WHERE json_typeof(s.part) <> 'null') x)"
     )
-    where = f"WHERE p.key = '{KEY}' AND EXISTS (SELECT 1 FROM {entries} s)"
+    closed = "CAST('{\"*\": false}' AS JSON)"
+    floor = "(CASE WHEN json_typeof(p.value) = 'object' THEN p.value END)"
     return [
-        "UPDATE policies p SET value = a.detail -> 'before' FROM audit_entries a"
+        "UPDATE policies p SET value = (SELECT json_object_agg(x.k, x.v) FROM (SELECT e.key AS k, e.value AS v"
+        f" FROM json_each({floor}) e WHERE e.key <> '{KEY}'"
+        f" UNION ALL SELECT '{KEY}', a.detail -> 'before' -> '{KEY}') x) FROM audit_entries a"
         f" WHERE {LATEST} AND a.target_id = '{FLOOR}' AND a.tenant_id = p.tenant_id AND p.key = '{FLOOR}'",
-        f"DELETE FROM policies p {where} AND {value} IS NULL",
-        f"UPDATE policies p SET value = {value} {where}",
+        f"UPDATE policies p SET value = COALESCE({value}, {closed})"
+        f" WHERE p.key = '{KEY}' AND p.updated_by = '{ACTOR}' AND EXISTS (SELECT 1 FROM {entries} s)",
+        f"INSERT INTO policies (tenant_id, key, value, updated_by, updated_at) SELECT t.id, '{KEY}',"
+        f" {closed}, '{ACTOR}', {at} FROM tenants t"
+        f" WHERE NOT EXISTS (SELECT 1 FROM policies p WHERE p.tenant_id = t.id AND p.key = '{KEY}')",
     ]
 
 
-def _mssql_back() -> list[str]:
+def _mssql_back(at: str) -> list[str]:
     # OPENJSON's key column has a binary collation of its own; every name and part takes it, so ids that differ only in
     # case stay apart and no join of two texts mixes collations, which SQL Server refuses.
     binary = "COLLATE Latin1_General_BIN2"
@@ -221,26 +228,34 @@ def _mssql_back() -> list[str]:
         f" {as_json('b')} AS part FROM audit_entries a CROSS APPLY OPENJSON(a.detail) b"
         f" WHERE {LATEST} AND a.tenant_id = p.tenant_id AND a.target_id = '{KEY}' AND b.[key] = 'before')"
     )
+    members = "STRING_AGG(CAST(CONCAT('\"', STRING_ESCAPE(x.k, 'json'), '\": ', x.v) AS NVARCHAR(MAX)), ', ')"
+    # No member at all aggregates to NULL: the tenant stored no value, and it gets false at `*`.
     value = (
-        "(SELECT CONCAT('{', STRING_AGG(CAST(CONCAT('\"', STRING_ESCAPE(x.k, 'json'), '\": ', x.v) AS NVARCHAR(MAX)),"
-        f" ', '), '}}') FROM (SELECT e.[key] {binary} AS k, {as_json('e')} AS v FROM OPENJSON({MS_PARTS}) e"
+        f"(SELECT CONCAT('{{', COALESCE({members}, '\"*\": false'), '}}')"
+        f" FROM (SELECT e.[key] {binary} AS k, {as_json('e')} AS v FROM OPENJSON({MS_PARTS}) e"
         f" WHERE NOT EXISTS (SELECT 1 FROM {entries} s WHERE s.slot = e.[key] {binary})"
         f" UNION ALL SELECT s.slot, s.part FROM {entries} s WHERE s.kind <> 0) x)"
     )
-    where = f"WHERE p.[key] = '{KEY}' AND EXISTS (SELECT 1 FROM {entries} s)"
+    floor = "(CASE WHEN (ISJSON(p.value, OBJECT) = 1) THEN p.value END)"
     return [
-        f"UPDATE p SET value = b.[value] FROM policies p JOIN audit_entries a ON a.tenant_id = p.tenant_id"
-        f" CROSS APPLY OPENJSON(a.detail) b WHERE {LATEST} AND a.target_id = '{FLOOR}' AND p.[key] = '{FLOOR}'"
-        " AND b.[key] = 'before'",
-        f"DELETE p FROM policies p {where} AND {value} = '{{}}'",
-        f"UPDATE p SET value = {value} FROM policies p {where}",
+        f"UPDATE p SET value = (SELECT CONCAT('{{', {members}, '}}')"
+        f" FROM (SELECT e.[key] {binary} AS k, {as_json('e')} AS v FROM OPENJSON({floor}) e WHERE e.[key] <> '{KEY}'"
+        f" UNION ALL SELECT b.[key] {binary}, {as_json('b')}) x)"
+        " FROM policies p JOIN audit_entries a ON a.tenant_id = p.tenant_id"
+        f" CROSS APPLY OPENJSON(a.detail, '$.before') b WHERE {LATEST} AND a.target_id = '{FLOOR}'"
+        f" AND p.[key] = '{FLOOR}' AND b.[key] = '{KEY}'",
+        f"UPDATE p SET value = {value} FROM policies p"
+        f" WHERE p.[key] = '{KEY}' AND p.updated_by = '{ACTOR}' AND EXISTS (SELECT 1 FROM {entries} s)",
+        f"INSERT INTO policies (tenant_id, [key], value, updated_by, updated_at) SELECT t.id, '{KEY}',"
+        f" '{{\"*\": false}}', '{ACTOR}', {at} FROM tenants t"
+        f" WHERE NOT EXISTS (SELECT 1 FROM policies p WHERE p.tenant_id = t.id AND p.[key] = '{KEY}')",
     ]
 
 
-def restores(dialect: str) -> list[str]:
-    """The downgrade's writes, in order: the floors as they were, then each tenant's value with every part the latest
-    run reset put back, deleted when no part is left (the tenant stored none)."""
-    return _mssql_back() if dialect == "mssql" else _postgres_back()
+def restores(dialect: str, at: str) -> list[str]:
+    """The downgrade's writes, in order: the floors' self-approval part, each tenant's value with every part the
+    latest run reset put back, then false at `*` for every tenant with no value, since 1.1.0 reads none as on."""
+    return _mssql_back(at) if dialect == "mssql" else _postgres_back(at)
 
 
 def _over_every_tenant(dialect: str, statements: list[str]) -> list[str]:
@@ -269,5 +284,6 @@ def upgrade() -> None:
 def downgrade() -> None:
     """The audit entries stay, since the audit log is append-only."""
     dialect = op.get_bind().dialect.name
-    for statement in _over_every_tenant(dialect, restores(dialect)):
+    before, at = clock(dialect)
+    for statement in _over_every_tenant(dialect, [*before, *restores(dialect, at)]):
         op.execute(statement)
