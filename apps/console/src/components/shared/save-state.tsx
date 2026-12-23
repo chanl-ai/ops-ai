@@ -42,9 +42,9 @@ export function SaveState({ status, detail, onRetry, compact = false, className 
       className={cn('inline-flex h-9 w-28 shrink-0 sm:w-36 items-center justify-end gap-1.5 whitespace-nowrap text-sm', compact && 'h-8 w-auto sm:w-auto lg:min-w-20', bad ? 'text-destructive-text' : 'text-muted-foreground', className)}
     >
       {shown === 'saving' ? <Loader2 className="size-3.5 animate-spin" /> : bad ? <AlertTriangle className={cn('size-3.5', compact && canRetry && 'max-sm:hidden')} /> : shown === 'saved' ? <Check className="size-3.5" /> : compact ? <CircleDashed className="size-3.5 lg:hidden" /> : null}
-      {compact ? <span className={bad ? 'max-sm:sr-only' : 'max-lg:sr-only'}>{LABEL[shown]}</span> : LABEL[shown]}
+      {compact ? <span className={canRetry ? undefined : bad ? 'max-sm:sr-only' : 'max-lg:sr-only'}>{LABEL[shown]}</span> : LABEL[shown]}
       {canRetry && (
-        <Button type="button" variant={compact ? 'outline' : 'ghost'} size="sm" onClick={onRetry} title={compact ? 'Retry' : undefined} data-testid="save-state-retry">
+        <Button type="button" variant={compact ? 'outline' : 'ghost'} size="sm" onClick={onRetry} title={compact ? 'Retry' : undefined} aria-label={compact ? 'Not saved, retry' : undefined} data-testid="save-state-retry">
           <RotateCcw className="size-3.5" /> {compact ? <span className="max-xl:sr-only">Retry</span> : 'Retry'}
         </Button>
       )}

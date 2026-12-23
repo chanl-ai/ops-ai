@@ -255,7 +255,8 @@ function EditorBody({ definition: initial, types, validation, validateError = nu
           ...old,
           id: n.id,
           type: 'definition' as const,
-          position: n.position ?? old?.position ?? { x: 0, y: 0 },
+          // The checks can answer while a step is held; it stays under the pointer until the drag ends and is written back.
+          position: (old?.dragging ? old.position : n.position) ?? old?.position ?? { x: 0, y: 0 },
           selected: old ? !!old.selected : n.id === selectedId,
           data: { ...definitionNodeData(n, t, def.nodes), hasError: errorNodes.has(n.id), hasWarning: warnNodes.has(n.id) },
         };
@@ -490,7 +491,7 @@ function EditorBody({ definition: initial, types, validation, validateError = nu
       // It names no mode: the dialog chooses it, on Test for a person who may test.
       test={
         !readOnly && (
-          <Button type="button" variant="outline" size="sm" title="Start run" onClick={() => setRunOpen(true)} data-testid="definition-start-run">
+          <Button type="button" variant="outline" size="sm" className={save?.hidden ? 'max-sm:hidden' : undefined} title="Start run" onClick={() => setRunOpen(true)} data-testid="definition-start-run">
             <Play /> <span className="max-xl:sr-only">Start run</span>
           </Button>
         )
@@ -504,7 +505,7 @@ function EditorBody({ definition: initial, types, validation, validateError = nu
             <WorkflowMenu lifecycle={lifecycle} note={problemsNote} />
           </>
         ) : (
-          <LifecycleActions problemsNote={problemsNote} lifecycle={lifecycle} changed={changed} saving={saving} save={save} onPublish={() => setPublishOpen(true)} onSetPaused={setPaused} pausing={pausing} canPublish={canPublish !== false} />
+          <LifecycleActions problemsNote={problemsNote} lifecycle={lifecycle} changed={changed} saving={saving} save={save} onPublish={() => setPublishOpen(true)} onSetPaused={setPaused} pausing={pausing} canPublish={canPublish !== false} onStartRun={() => setRunOpen(true)} />
         )
       }
     />

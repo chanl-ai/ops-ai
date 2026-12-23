@@ -4,7 +4,7 @@ import * as React from 'react';
 import Link from 'next/link';
 import { Info, MoreHorizontal, Pause, Play, Rocket, Save, UserCheck } from 'lucide-react';
 
-import { LockedReason } from '@/components/shared/locked-reason';
+import { LockedReason, useLockReason } from '@/components/shared/locked-reason';
 import { DialogShell } from '@/components/shared/dialog-shell';
 import { CopyId } from '@/components/shared/setting/copy-field';
 import { LoadingButton } from '@/components/shared/loading-button';
@@ -147,6 +147,7 @@ export function LifecycleActions({
   canPublish = true,
   problemsNote,
   save,
+  onStartRun,
 }: {
   lifecycle: Lifecycle;
   /** The working copy differs from the newest version. */
@@ -160,27 +161,47 @@ export function LifecycleActions({
   pausing: boolean;
   /** What the checks came to, for the menu: the header's chip is hidden below 1280px while there is nothing to read. */
   problemsNote?: string;
-  /** Save on a phone, where the row has no room for its button. */
-  save?: { onSave: () => void; disabled?: boolean };
+  /** Save on a phone, where the row has no room for its button. While a save has failed (`hidden`) Start run and Publish join it there. */
+  save?: { onSave: () => void; disabled?: boolean; hidden?: boolean };
+  onStartRun: () => void;
 }) {
   const [confirm, setConfirm] = React.useState<'pause' | 'resume' | null>(null);
   const [error, setError] = React.useState<string>();
   const { stage, liveVersion, paused, review } = lifecycle;
+  const publishable = !review && (changed || stage === 'draft');
+  const failed = !!save?.hidden;
+  const locked = useLockReason('workflows', 'publish', !canPublish && failed);
   return (
     <>
-      {!review &&
-        (changed || stage === 'draft') &&
-        (!canPublish ? (
-          <LockedReason area="workflows" action="publish" label="Publish" size="sm" compact />
-        ) : (
-          <Button type="button" size="sm" onClick={onPublish} disabled={saving} title={saving ? 'Saving your change first' : 'Publish'} data-testid="definition-publish">
-            <Rocket /> <span className="max-xl:sr-only">Publish</span>
-          </Button>
-        ))}
+      {publishable && (
+        <span className={cn('contents', failed && 'max-sm:hidden')}>
+          {!canPublish ? (
+            <LockedReason area="workflows" action="publish" label="Publish" size="sm" compact />
+          ) : (
+            <Button type="button" size="sm" onClick={onPublish} disabled={saving} title={saving ? 'Saving your change first' : 'Publish'} data-testid="definition-publish">
+              <Rocket /> <span className="max-xl:sr-only">Publish</span>
+            </Button>
+          )}
+        </span>
+      )}
       <WorkflowMenu lifecycle={lifecycle} note={problemsNote}>
         {save && (
           <DropdownMenuItem className="sm:hidden" onSelect={save.onSave} disabled={save.disabled} data-testid="definition-save-menu">
             <Save /> Save
+          </DropdownMenuItem>
+        )}
+        {failed && (
+          <DropdownMenuItem className="sm:hidden" onSelect={onStartRun} data-testid="definition-start-run-menu">
+            <Play /> Start run
+          </DropdownMenuItem>
+        )}
+        {failed && publishable && (
+          <DropdownMenuItem className="sm:hidden" onSelect={onPublish} disabled={saving || !canPublish} data-testid="definition-publish-menu">
+            <Rocket />
+            <span>
+              Publish
+              {(saving || !canPublish) && <span className="block text-xs">{canPublish ? 'Your change is not saved yet.' : locked}</span>}
+            </span>
           </DropdownMenuItem>
         )}
         {liveVersion !== null && (
