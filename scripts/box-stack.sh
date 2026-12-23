@@ -119,8 +119,7 @@ box_stack_up() {
 # every make run. An empty value removes the line an earlier run wrote, so each run gets the flags it asks for and a
 # box keeps no flag nobody typed. Returns 0 when the file changed (the stack reads .env at start, so the caller
 # restarts it then and only then), 1 when it did not, and 2 for a value make would misread (a newline, `#`, `$(`):
-# the file is then left as it was. BOX_FLAGS_BEFORE keeps the old lines for box_env_flags_restore.
-BOX_FLAGS_BEFORE=
+# the file is then left as it was.BOX_FLAGS_BEFORE=
 box_env_flags() {
   local flag after
   for flag in OPS_FLAGS OPS_RISK_SOURCE; do
@@ -138,13 +137,6 @@ box_env_flags() {
   [ -z "${OPS_RISK_SOURCE:-}" ] || printf 'OPS_RISK_SOURCE=%s\n' "$OPS_RISK_SOURCE" >>.env
   after=$(grep -E '^(OPS_FLAGS|OPS_RISK_SOURCE)=' .env || true)
   [ "$BOX_FLAGS_BEFORE" != "$after" ] || return 1
-}
-
-# Puts back the lines box_env_flags replaced, so a start that failed on the new flags is retried by the next run that
-# asks for them instead of being read as nothing changed.
-box_env_flags_restore() {
-  sed -i '/^OPS_FLAGS=/d;/^OPS_RISK_SOURCE=/d' .env
-  [ -z "$BOX_FLAGS_BEFORE" ] || printf '%s\n' "$BOX_FLAGS_BEFORE" >>.env
 }
 
 # The lines of .env that decide how the console is served, rewritten without sed -i (GNU and BSD sed disagree on it).
@@ -236,6 +228,9 @@ if [ -n "${1:-}" ]; then
     *) echo "box-stack.sh: unknown mode '$1' (ensure, start, side, flags, dev, prod or browser)" >&2; exit 2 ;;
   esac
   cd ~/ops-ai || exit 1
+  # A caller that names the flags (even empty) wants them in .env before the stack is checked: ensure becomes flags,
+  # which checks the stack too.
+  if [ "$1" = ensure ] && [ -n "${OPS_FLAGS+x}${OPS_RISK_SOURCE+x}" ]; then set -- flags; fi
   if [ "$1" = side ]; then box_side_up; exit $?; fi
   if [ "$1" = flags ]; then
     rc=0
@@ -246,8 +241,14 @@ if [ -n "${1:-}" ]; then
     echo "stack: install flags changed, restarting it"
     make -s down KEEP_DB=1 >/dev/null 2>&1 || true
     if box_stack_up start; then exit 0; fi
-    box_env_flags_restore
-    echo "stack: did not start with the new install flags; .env holds the old ones again" >&2
+    # The flags stay written: putting the old ones back left .env and the running stack disagreeing (a console that is
+    # slow to build with the new flags fails make up's check while the stack comes up behind it). Wait for the stack
+    # as box-dev waits for its console.
+    for _ in $(seq "${BOX_DEV_WAIT:-240}"); do
+      if box_stack_healthy; then echo "stack: up with the new install flags"; exit 0; fi
+      sleep 1
+    done
+    echo "stack: not healthy ${BOX_DEV_WAIT:-240}s after starting with the install flags; the flags stay in .env (health: $HOME/box/health.log, start: $HOME/box/up.log)" >&2
     exit 1
   fi
   if [ "$1" = prod ]; then box_console_mode prod; exit $?; fi

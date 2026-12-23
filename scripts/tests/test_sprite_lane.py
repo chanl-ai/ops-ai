@@ -217,12 +217,15 @@ def box_usecases_in_a_fake_home(
     converter: str = "",
     port: int = 8780,
     soffice: bool = True,
+    flags: dict[str, str] | None = None,
 ) -> list[str]:
     """Runs `usecases` with a sprite whose use-case exec really runs, in a fake box home, against a fake make and a
-    fake converter worker, and waits for the run to end. A box with a token also has the secrets runner
-    `make box-secrets-token` writes. Every other exec is only logged. `port` is where the run looks for the worker:
-    8780 plus OPS_PORT_OFFSET. With `soffice` False the box has no LibreOffice until its package install runs, which
-    the fake privileged runner answers by making one."""
+    fake converter worker, and waits for the run to end. With `flags` (OPS_FLAGS and OPS_RISK_SOURCE as the caller
+    gives them, empty included) the fake make also logs a `makeenv` line naming the ones set in its environment; the
+    sprite stand-in drops both from the laptop's environment first, as `sprite exec` does. A box with a token also has
+    the secrets runner `make box-secrets-token` writes. Every other exec is only logged. `port` is where the run looks
+    for the worker: 8780 plus OPS_PORT_OFFSET. With `soffice` False the box has no LibreOffice until its package
+    install runs, which the fake privileged runner answers by making one."""
     home, bin_dir, log = tmp_path / "home", tmp_path / "bin", tmp_path / "log"
     (home / "uc").mkdir(parents=True, exist_ok=True)
     (home / "box").mkdir()
@@ -246,9 +249,18 @@ def box_usecases_in_a_fake_home(
         '  list) echo "ops-ai-b-x" ;;\n'
         '  api) printf \'Calling API\\n{"url":"https://b-x.sprites.app/","status":"warm"}\' ;;\n'
         '  exec) while [ "$1" != "--" ]; do shift; done; shift\n'
-        f'    case "$*" in *usecase-test*) HOME="{home}" "$@" ;; *) echo "exec $*" >>"{log}" ;; esac ;;\n'
+        '    case "$*" in\n'
+        f'      *usecase-test*) env -u OPS_FLAGS -u OPS_RISK_SOURCE HOME="{home}" "$@" ;;\n'
+        f'      *) echo "exec $*" >>"{log}" ;;\n'
+        "    esac ;;\n"
         "esac",
-        "make": f'echo "make $*" >>"{log}"',
+        "make": f'echo "make $*" >>"{log}"'
+        + (
+            '\necho makeenv ${OPS_FLAGS+"OPS_FLAGS=$OPS_FLAGS"} '
+            f'${{OPS_RISK_SOURCE+"OPS_RISK_SOURCE=$OPS_RISK_SOURCE"}} >>"{log}"'
+            if flags is not None
+            else ""
+        ),
         "sudo": sudo,
     }
     if soffice:
@@ -261,6 +273,7 @@ def box_usecases_in_a_fake_home(
     env["CONVERTER"] = converter
     env["OPS_PORT_OFFSET"] = str(port - 8780)
     env["FAKE_CONVERTER_LOG"] = str(log)
+    env.update(flags or {})
     subprocess.run(
         ["bash", str(SCRIPT), "usecases", "ops-ai-b-x", "develop", "uc-988", "sdk"],
         cwd=ROOT,
@@ -271,7 +284,30 @@ def box_usecases_in_a_fake_home(
     )
     # The verb returns once it stops following the run, while the detached run is still writing the log.
     wait_for_the_runs_to_end(home)
-    return [c for c in log.read_text().splitlines() if c.startswith(("secrets-run ", "make ", "converter ", "sudo "))]
+    return [
+        c
+        for c in log.read_text().splitlines()
+        if c.startswith(("secrets-run ", "make ", "converter ", "sudo ", "makeenv"))
+    ]
+
+
+def test_usecases_hands_the_stack_flags_to_the_use_case_run_on_the_box(tmp_path: Path) -> None:
+    """make box-uc gives the script OPS_FLAGS and OPS_RISK_SOURCE like box-walk does. `sprite exec` carries no laptop
+    environment, so a run not handed them has the risk routes off on the box and every AI Risk use case gets a 404."""
+    flags = {"OPS_FLAGS": "risk_area", "OPS_RISK_SOURCE": "stored"}
+    assert box_usecases_in_a_fake_home(tmp_path, None, flags=flags) == [
+        "make usecase-test UC=uc-988 LAYER=sdk",
+        "makeenv OPS_FLAGS=risk_area OPS_RISK_SOURCE=stored",
+    ]
+
+
+def test_usecases_sends_no_stack_flags_when_none_are_set(tmp_path: Path) -> None:
+    """make passes an unset flag as an empty string; the run on the box must see it unset, not set to nothing."""
+    flags = {"OPS_FLAGS": "", "OPS_RISK_SOURCE": ""}
+    assert box_usecases_in_a_fake_home(tmp_path, None, flags=flags) == [
+        "make usecase-test UC=uc-988 LAYER=sdk",
+        "makeenv",
+    ]
 
 
 def test_usecases_reads_the_box_secrets_only_for_an_approved_run_on_a_box_with_a_token(tmp_path: Path) -> None:
@@ -745,7 +781,7 @@ def test_a_flag_value_outside_the_allowed_characters_is_refused_before_any_call_
     assert not failures, failures
 
 
-def usecases_on_a_box_whose_stack_is(tmp_path: Path, health: str) -> list[str]:
+def usecases_on_a_box_whose_stack_is(tmp_path: Path, health: str, flags: dict[str, str] | None = None) -> list[str]:
     """box-usecases against a sprite CLI that runs what the box is sent on stdin, in a fake home with a make that
     records each call. `health` is "up" or "down"; `make up` brings the stack up. Returns the calls in order."""
     bin_dir, calls, home = tmp_path / "bin", tmp_path / "calls", tmp_path / "home"
@@ -771,7 +807,7 @@ def usecases_on_a_box_whose_stack_is(tmp_path: Path, health: str) -> list[str]:
         '  api) printf \'{"url":"https://b-x.sprites.app/","status":"cold"}\' ;;\n'
         '  exec) case "$*" in\n'
         '    *VERB=take*) echo "box locked by x" ;;\n'
-        f'    *"bash -s ensure"*) HOME="{home}" bash -s ensure ;;\n'
+        f'    *"bash -s ensure"*) while [ "$1" != -- ]; do shift; done; shift; HOME="{home}" "$@" ;;\n'
         f'    *usecase-test*) echo usecase-test >> "{calls}" ;;\n'
         "  esac ;;\n"
         "esac\n"
@@ -780,6 +816,7 @@ def usecases_on_a_box_whose_stack_is(tmp_path: Path, health: str) -> list[str]:
         (bin_dir / exe).chmod(0o755)
     env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "SPRITE_ORG": "chanl", "OWNER": "qa"}
     env["BOX_STACK_SETTLE"] = "0"
+    env.update(flags or {})
     args = ["bash", str(SCRIPT), "usecases", "ops-ai-box-1", "develop", "uc-984", "api"]
     out = subprocess.run(args, cwd=tmp_path, env=env, capture_output=True, text=True, check=False)
     # The run itself is detached and polled; this fake box answers no poll, so only the stack check is read here.
@@ -791,6 +828,15 @@ def test_usecases_starts_a_box_stack_that_is_down_before_the_run(tmp_path: Path)
     """Use cases on client() run against the stack `make up` started. After the box restarted, its stack was down and
     nothing brought it back, so a run went straight to the script and met Connection refused at sign-in."""
     assert usecases_on_a_box_whose_stack_is(tmp_path, "down") == ["health", "up", "usecase-test"]
+
+
+def test_usecases_writes_the_stack_flags_where_the_stack_reads_them(tmp_path: Path) -> None:
+    """Use cases on client() hit the stack started in ~/ops-ai, which reads OPS_FLAGS and OPS_RISK_SOURCE from that
+    tree's .env. The flags reached the run's own env only, so the stack had none and risk routes answered 404."""
+    flags = {"OPS_FLAGS": "risk_area", "OPS_RISK_SOURCE": "stored"}
+    usecases_on_a_box_whose_stack_is(tmp_path, "up", flags)
+    written = (tmp_path / "home" / "ops-ai" / ".env").read_text().split()
+    assert "OPS_FLAGS=risk_area" in written and "OPS_RISK_SOURCE=stored" in written, written
 
 
 def test_usecases_leaves_a_running_box_stack_alone(tmp_path: Path) -> None:
