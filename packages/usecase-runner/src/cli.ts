@@ -15,6 +15,7 @@ import { scaffold } from './scaffold.ts';
 import { extract, parsePage, runPage } from './page.ts';
 import { execFileSync } from 'node:child_process';
 import { buildIndex, formatList, inArea, writeIndex } from './usecase-index.ts';
+import { knownSecrets, scrubKnown } from './secrets.ts';
 import { updateReport } from './update.ts';
 import { findDoc, formatSteps, formatStories, loadRun, logPath, parseSteps, saveGreen, saveLog, saveRun, storiesOf, StoryError, type SavedRun } from './stories.ts';
 
@@ -153,7 +154,7 @@ async function runAll(
           const saved: SavedRun = { id: uc.id, layer, at: new Date().toISOString(), exit: code, checks, branch: gitOut(root, ['branch', '--show-current']), where, ...(where === 'local' ? { commit: headCommit(root) } : {}) };
           saveRun(root, saved);
           if (v.pass) saveGreen(root, saved);
-          saveLog(root, uc.id, layer, output, where);
+          saveLog(root, uc.id, layer, scrubKnown(output, knownSecrets(env)), where);
           const steps = r.kind !== 'page' && doc ? parseSteps(readFileSync(join(root, doc), 'utf8')) : [];
           const skipped = checks.skipped ?? [];
           const skips = skipped.length ? `\n  ${skipped.length} step${skipped.length === 1 ? '' : 's'} not run:\n${skipped.map((s) => `    ${s}`).join('\n')}` : '';

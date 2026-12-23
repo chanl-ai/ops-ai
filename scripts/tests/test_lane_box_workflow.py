@@ -38,6 +38,7 @@ case " $* " in
       mkdir -p "test-results/$s"; : > "test-results/$s/video.webm"; : > "test-results/$s/trace.zip"
     done
     echo '{}' > test-results/report.json
+    [ -z "$TRACE_UNREADABLE" ] || chmod 000 test-results/story-b/trace.zip
     exit "${UC_RC:-0}" ;;
 esac
 exit 0
@@ -151,6 +152,16 @@ def test_uc_brings_each_storys_video_and_trace_and_the_report_back_under_logs_on
         assert (done.returncode == 0) == (rc == "0"), (rc, done.stdout + done.stderr)
         assert fetched == ["report.json", "trace.zip", "trace.zip", "video.webm", "video.webm"], (rc, fetched)
         shutil.rmtree(box.mac / ".logs")
+
+
+def test_uc_fails_a_passing_run_when_a_file_of_its_evidence_never_arrives_and_names_the_file(tmp_path: Path) -> None:
+    """box-uc counts a run only when all its evidence came back, so a missed file fails the command even when the use
+    cases passed, and the message names it."""
+    box = LocalBox(tmp_path)
+    done = box.lane("uc", "ops-ai-box-1", "uc-1", UC_RC="0", TRACE_UNREADABLE="1", COPY_RETRY_WAIT="0")
+    said = done.stdout + done.stderr
+    assert done.returncode != 0, said
+    assert "could not copy test-results/story-b/trace.zip" in said
 
 
 def test_open_refuses_a_port_already_held_names_what_holds_it_and_sends_nothing_to_the_box(tmp_path: Path) -> None:

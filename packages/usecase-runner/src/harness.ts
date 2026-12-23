@@ -3,7 +3,7 @@
 // console dev server whose chat points at it, so a browser test never reaches a model provider or another session's
 // console.
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { networkInterfaces, tmpdir } from 'node:os';
 import { createConnection } from 'node:net';
 import { join, resolve } from 'node:path';
@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 
 import { ensureConsoleBuild, materializeConsoleBuild, processAlive } from './console-build.ts';
 import { caseDir } from './evidence.ts';
+import { DEMO_PASSWORD, FAKE_OPENAI_KEY, INVITED_PASSWORD, SIGNIN_SECRET, knownSecrets, learnSecret, learnTokens } from './secrets.ts';
 import { BASE_URL_VAR, pgUrl } from './isolation.ts';
 import { commandFor } from './run.ts';
 export { requireStagingOrigin } from './deployed.ts';
@@ -41,13 +42,12 @@ export const MODELS_PORT = Number(process.env.OPS_USECASE_MODELS_PORT ?? 8794);
 export const IDP_PORT = Number(process.env.OPS_USECASE_IDP_PORT ?? 8797);
 export const RUNNER_PORT = Number(process.env.OPS_USECASE_RUNNER_PORT ?? 8789);
 /** The OIDC client secret name a `signIn` stack's platform-service holds. */
-export const SIGNIN_SECRET = 'uc-oidc';
+export { SIGNIN_SECRET, FAKE_OPENAI_KEY, INVITED_PASSWORD, learnSecret as registerSecret };
 const FAKE_OPENAI_PORT = Number(process.env.OPS_USECASE_FAKE_OPENAI_PORT ?? 8795);
 /** The committed fake-OpenAI rules (the levy's and the demo's); services/models-service/scripts/fake_openai reads `<folder>/script.json`. */
 const DEMO_RULES = 'services/models-service/seed/demo-fake-openai';
-/** The provider key the run's fake OpenAI expects from a connection that names one (FAKE_OPENAI_API_KEY): a use case
- * saves it on Settings > Model providers and proves it reaches the provider. A stub, never a real key. */
-export const FAKE_OPENAI_KEY = 'sk-usecase-fake-openai';
+// FAKE_OPENAI_KEY (secrets.ts): the provider key the run's fake OpenAI expects from a connection that names one
+// (FAKE_OPENAI_API_KEY): a use case saves it on Settings > Model providers and proves it reaches the provider. A stub.
 /** platform-service's dev seed: the demo's builder and Security approver, and the dev password. */
 const JAMES = 'j.richardson@harborpine.example';
 const NADIA = 'n.petrov@harborpine.example';
@@ -55,7 +55,6 @@ const NADIA = 'n.petrov@harborpine.example';
 const SAM = 's.adeyemi@harborpine.example';
 // The workspace admin, who can make teams: the sample team installer signs in as them.
 const WANJIRU = 'w.kamau@harborpine.example';
-const DEMO_PASSWORD = 'northfield-demo';
 const CONSOLE_DIST_DIR = `node_modules/.cache/next-usecase-${CONSOLE_PORT}`;
 // The run's own tsconfig, beside its build directory, relative to apps/console.
 const CONSOLE_TSCONFIG = `node_modules/.cache/tsconfig-usecase-${CONSOLE_PORT}.json`;
@@ -252,8 +251,6 @@ export async function proveDomains(provider: { verification?: { domain: string; 
   }
 }
 
-/** The password every person a use case invites sets when accepting. */
-export const INVITED_PASSWORD = "an invited person's password";
 
 /**
  * A person made the way a bank makes one: `adminEmail`, signed in with the demo password, invites `email`
@@ -264,12 +261,15 @@ export async function invitePerson(adminEmail: string, email: string, role: stri
   const platform = `http://127.0.0.1:${PLATFORM_PORT}`;
   const json = { 'Content-Type': 'application/json' };
   const signIn = (await (await fetch(`${platform}/v1/auth/sign-in`, { method: 'POST', headers: json, body: JSON.stringify({ email: adminEmail, password: DEMO_PASSWORD }) })).json()) as { data?: { token?: string } };
+  learnSecret(signIn.data?.token);
   const headers = { ...json, Authorization: `Bearer ${signIn.data?.token}`, 'X-Team-Id': team };
   const invited = (await (await fetch(`${platform}/v1/settings/members/invite`, { method: 'POST', headers, body: JSON.stringify({ emails: [email], role }) })).json()) as { data?: { invites?: { token?: string }[] } };
   const token = invited.data?.invites?.[0]?.token;
+  learnSecret(token);
   if (!token) throw new Error(`inviting ${email} as ${role}: ${JSON.stringify(invited).slice(0, 300)}`);
   const name = email.split('@')[0].replace(/\./g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
   const accepted = (await (await fetch(`${platform}/v1/invites/${token}/accept`, { method: 'POST', headers: json, body: JSON.stringify({ name, password: INVITED_PASSWORD }) })).json()) as { data?: { token?: string } };
+  learnSecret(accepted.data?.token);
   if (!accepted.data?.token) throw new Error(`accepting ${email}: ${JSON.stringify(accepted).slice(0, 300)}`);
   return accepted.data.token;
 }
@@ -287,7 +287,9 @@ async function signInRole(role: string): Promise<Issued> {
   if (!email || role.startsWith('_')) throw new Error(`asRole: ${role} is not a dev role (dev-roles.json)`);
   const r = await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/auth/sign-in`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: DEMO_PASSWORD }) });
   if (r.status !== 200) throw new Error(`asRole: ${email} could not sign in (${r.status})`);
-  return ((await r.json()) as { data: Issued }).data;
+  const issued = ((await r.json()) as { data: Issued }).data;
+  learnTokens(issued);
+  return issued;
 }
 
 /**
@@ -303,6 +305,7 @@ export async function asRole(role: string, team?: string): Promise<Record<string
 }
 
 export async function consoleSignIn(browser: import('playwright').Browser, consoleUrl: string, email: string, password: string, errors: string[]): Promise<import('playwright').Page> {
+  learnSecret(password);
   const page = await (await browser.newContext({ viewport: { width: 1440, height: 1000 } })).newPage();
   page.on('pageerror', (e) => errors.push(`${email}: ${e.message}`));
   await page.goto(`${consoleUrl}/login`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
@@ -443,14 +446,112 @@ async function signInContext(context: BrowserContext): Promise<BrowserContext> {
   return context;
 }
 
+/** The use case a script belongs to, from its file name (test-uc-224-ui.mjs); folders for a script run by hand are under "adhoc". */
+function scriptCase(): string {
+  return /test-(uc-\d+)-/.exec(process.argv[1] ?? '')?.[1] ?? 'adhoc';
+}
+
+/** Contexts whose trace is still running, with the file it goes to once the context or its browser closes. */
+const tracing = new Map<BrowserContext, string>();
+let contextCount = 0;
+let harCount = 0;
+
+/** HAR files this run asked for, scrubbed once their context has closed and Playwright has written them. */
+const harPending = new Set<string>();
+
+/**
+ * Evidence goes on public pull requests, so a trace or HAR is scrubbed of passwords, tokens, cookies and authorization
+ * headers (scripts/scrub_evidence.py) before anything keeps it. A file that cannot be scrubbed is deleted, not kept.
+ */
+function scrubEvidence(paths: string[]): void {
+  const present = paths.filter((p) => existsSync(p));
+  if (!present.length) return;
+  try {
+    // The values to remove by exact match go in on stdin, not argv, which any process on the machine can read.
+    execFileSync('python3', [fileURLToPath(new URL('../../../scripts/scrub_evidence.py', import.meta.url)), '--secrets-stdin', ...present], {
+      input: JSON.stringify(knownSecrets()),
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+  } catch (error) {
+    for (const p of present) rmSync(p, { force: true });
+    console.error(`evidence not kept, it could not be scrubbed: ${present.join(', ')}: ${String((error as Error).message).slice(0, 200)}`);
+  }
+}
+
+function scrubHars(): void {
+  // Playwright writes a HAR when its context closes; one whose context is still open is not on disk yet and stays pending.
+  const written = [...harPending].filter((p) => existsSync(p));
+  for (const p of written) harPending.delete(p);
+  scrubEvidence(written);
+}
+
+/** Stops a context's trace into its file, scrubbed. Kept on a failed run too: nothing here deletes a good one. */
+async function saveTrace(context: BrowserContext): Promise<void> {
+  const path = tracing.get(context);
+  if (!path) return;
+  tracing.delete(context);
+  await context.tracing.stop({ path }).catch(() => {});
+  scrubEvidence([path]);
+}
+
+/**
+ * Every context a script opens records a video (Playwright writes it when the context closes) and a trace into the run's
+ * evidence folder, unless the script already chose its own video folder or started its own trace.
+ */
+/** The video is the viewport scaled to fit 640 px: Playwright's own default (800 px) made a long run's videos up to 16 MB. */
+function videoSize(viewport: { width: number; height: number } | null | undefined): { width: number; height: number } {
+  const { width, height } = viewport ?? { width: 1280, height: 720 };
+  const scale = Math.min(1, 640 / Math.max(width, height));
+  const even = (n: number) => Math.max(2, Math.round((n * scale) / 2) * 2);
+  return { width: even(width), height: even(height) };
+}
+
+function withRecording<O extends { recordVideo?: unknown; recordHar?: unknown; viewport?: { width: number; height: number } | null }>(options: O | undefined): O {
+  const given = (options ?? {}) as O;
+  if (given.recordVideo) return given;
+  // The trace carries actions and console only; the network goes to a HAR without bodies, written when the context closes.
+  const har = given.recordHar ?? { path: caseDir(ROOT, scriptCase(), 'network', `context-${++harCount}.har`), content: 'omit' };
+  if (!given.recordHar) harPending.add((har as { path: string }).path);
+  return { ...given, recordVideo: { dir: caseDir(ROOT, scriptCase(), 'video'), size: videoSize(given.viewport) }, recordHar: har };
+}
+
+async function recordContext(context: BrowserContext): Promise<BrowserContext> {
+  if (tracing.has(context)) return context;
+  const path = caseDir(ROOT, scriptCase(), 'trace', `context-${++contextCount}`, 'trace.zip');
+  try {
+    await context.tracing.start({ screenshots: false, snapshots: false, sources: false }); // screenshots and DOM snapshots made a 61-step run's traces 108 MB; the video holds the visuals
+  } catch {
+    return context; // the script's own trace is running
+  }
+  tracing.set(context, path);
+  const close = context.close.bind(context);
+  context.close = async (...args) => {
+    await saveTrace(context);
+    const closed = await close(...args);
+    scrubHars();
+    return closed;
+  };
+  return context;
+}
+
 function watchBrowser(browser: Browser): Browser {
   const newContext = browser.newContext.bind(browser);
   const newPage = browser.newPage.bind(browser);
-  browser.newContext = async (...args) => signInContext(watchContext(await newContext(...args)));
+  const close = browser.close.bind(browser);
+  browser.newContext = async (...args) => signInContext(watchContext(await recordContext(await newContext(withRecording(args[0])))));
   browser.newPage = async (...args) => {
-    const page = await newPage(...args);
-    await signInContext(watchContext(page.context()));
+    const page = await newPage(withRecording(args[0]));
+    await signInContext(watchContext(await recordContext(page.context())));
     return page;
+  };
+  browser.close = async (...args) => {
+    // Closed one by one here so each video is finished on disk before the browser goes.
+    for (const context of browser.contexts()) {
+      if (tracing.has(context)) await context.close().catch(() => {});
+    }
+    const closed = await close(...args);
+    scrubHars();
+    return closed;
   };
   return browser;
 }
@@ -490,7 +591,8 @@ export const chromium: typeof playwrightChromium = new Proxy(playwrightChromium,
   get(target, key) {
     if (key === 'launch') return async (...args: Parameters<typeof target.launch>) => watchBrowser(await target.launch(...args));
     if (key === 'launchPersistentContext')
-      return async (...args: Parameters<typeof target.launchPersistentContext>) => signInContext(watchContext(await target.launchPersistentContext(...args)));
+      return async (...args: Parameters<typeof target.launchPersistentContext>) =>
+        signInContext(watchContext(await recordContext(await target.launchPersistentContext(args[0], withRecording(args[1])))));
     const value: unknown = Reflect.get(target, key, target);
     return typeof value === 'function' ? value.bind(target) : value;
   },
@@ -954,6 +1056,8 @@ export function uiTarget(role: string, local: { email: string; password: string;
     const res = await fetch(`${platform}/v1/auth/sign-in`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password }) });
     const token = ((await res.json()) as { data?: { token?: string } }).data?.token;
     if (!res.ok || !token) throw new Error(`setup: ${role} cannot sign in (${res.status})`);
+    learnSecret(password);
+    learnSecret(token);
     return token;
   };
   if (!origin) {

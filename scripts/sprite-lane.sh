@@ -97,6 +97,76 @@ box_scripts_current() {
 # fails the call before the command starts (the CLI's own line "Error: failed to start sprite command: failed to
 # connect ...", never the command's output); only then is it tried again (retry_wait, BOX_RUN_TRIES). Any other failure returns at once: a command that started is never rerun.
 # Stdin is kept in a file so a retry sends the same script.
+COPY_TRIES=4
+part_sum() { # <file>: its sha256
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1
+}
+# Brings a run's test-results folders from the box into <dest>. The box packs them into one gzip tar cut into 2 MB parts
+# (the box's connection does not carry 20 MB in one go); each part is fetched alone, checked against the box's sha256 and
+# fetched again into a fresh file when it drops or differs (COPY_TRIES tries, COPY_RETRY_WAIT seconds apart), so a drop
+# loses one part, not the set. Every file the box listed that is not in <dest> afterwards is named on
+# stderr and makes the return status 1; the others are kept.
+copy_evidence() { # <sprite> <dest>
+  local sprite=$1 dest=$2 list parts p f want got try missed=0 tmp all why rc sum ok
+  # One "<bytes> <path>" line per file, from the box; a file the box cannot read is -1, so it is never counted as kept.
+  list=$(sprite_exec "$sprite" bash -c \
+    'cd "$HOME/ops-ai" && for x in test-results packages/usecase-bdd/test-results; do
+       [ -d "$x" ] && find "$x" -type f | while IFS= read -r f; do
+         if [ -r "$f" ]; then printf "%s %s\n" "$(wc -c <"$f" | tr -d " ")" "$f"; else printf -- "-1 %s\n" "$f"; fi
+       done
+     done; true' </dev/null) \
+    || { echo "sprite-lane: could not list the evidence on $sprite" >&2; return 1; }
+  [ -n "$list" ] || return 0
+  # One "<sha256>  <part>" line per 2 MB part, from the box.
+  parts=$(sprite_exec "$sprite" bash -c \
+    'cd "$HOME/ops-ai" && d= && for x in test-results packages/usecase-bdd/test-results; do [ -d "$x" ] && d="$d $x"; done
+     rm -rf "$HOME/box/evidence-parts" && mkdir -p "$HOME/box/evidence-parts" &&
+     tar -cz $d 2>/dev/null | split -b 2m - "$HOME/box/evidence-parts/part-" &&
+     cd "$HOME/box/evidence-parts" && { sha256sum part-* 2>/dev/null || shasum -a 256 part-*; }' </dev/null) \
+    || { echo "sprite-lane: could not pack the evidence on $sprite" >&2; return 1; }
+  mkdir -p "$dest"
+  tmp=$(mktemp -d)
+  while read -r sum p; do
+    [ -n "$p" ] || continue
+    ok=0
+    for ((try = 1; try <= COPY_TRIES; try++)); do
+      # A part is kept only when its sha256 is the box's; a short or garbled one is fetched again into a fresh file.
+      if "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- bash -c 'cat "$HOME/box/evidence-parts/$1"' _ "$p" </dev/null >"$tmp/$p" 2>/dev/null \
+        && [ "$(part_sum "$tmp/$p")" = "$sum" ]; then
+        ok=1
+        break
+      fi
+      rm -f "$tmp/$p"
+      sleep "${COPY_RETRY_WAIT:-2}"
+    done
+    if [ "$ok" -ne 1 ]; then
+      echo "sprite-lane: could not fetch evidence part $p from $sprite after $COPY_TRIES tries" >&2
+      missed=1
+    fi
+  done <<<"$parts"
+  # A part that never came leaves the stream cut short; what unpacks before the cut is kept but the copy still fails.
+  all=$(mktemp)
+  # shellcheck disable=SC2046
+  (cd "$tmp" && [ -n "$(ls)" ] && cat $(ls)) >"$all" 2>/dev/null
+  # gzip -t exits 2 for a warning only (zero padding after the stream, which tar's block size can add); 1 is a cut stream.
+  why=$(gzip -t "$all" 2>&1) && rc=0 || rc=$?
+  if [ "$rc" -ne 0 ] && [ "$rc" -ne 2 ]; then
+    echo "sprite-lane: the evidence archive from $sprite is cut short or damaged (${why:-no data}; $(wc -c <"$all" | tr -d ' ') bytes)" >&2
+    missed=1
+  fi
+  tar -xz -C "$dest" <"$all" 2>/dev/null || true
+  rm -rf "$tmp" "$all"
+  # Each file must be as long as the box says; a cut-short video is not a kept one.
+  while read -r want f; do
+    [ -n "$f" ] || continue
+    got=$({ wc -c <"$dest/$f"; } 2>/dev/null | tr -d ' ') || got=
+    [ "${got:--2}" = "$want" ] && continue
+    echo "sprite-lane: could not copy $f from $sprite (box $want bytes, here ${got:-none})" >&2
+    missed=1
+  done <<<"$list"
+  return "$missed"
+}
+
 sprite_exec() { # <sprite> <command...>
   local sprite=$1 in err rc tries=0
   shift
@@ -780,6 +850,10 @@ case "${1:-}" in
     code=$(curl -s -o /dev/null -m 20 -w '%{http_code}' "http://localhost:$port/login" || true)
     [ "$code" = 200 ] || echo "open: the page answered $code; make box-dev NAME=$2 serves the console at this address" >&2
     ;;
+  copy-evidence)
+    sprite=$(sprite_name "${2:?usage: sprite-lane.sh copy-evidence <name> <folder>}")
+    copy_evidence "$sprite" "${3:?usage: sprite-lane.sh copy-evidence <name> <folder>}"
+    ;;
   uc)
     sprite=$(sprite_name "${2:?usage: sprite-lane.sh uc <name> <use cases>}")
     uc=${3:?usage: sprite-lane.sh uc <name> <use cases>}
@@ -816,14 +890,17 @@ case "${1:-}" in
     box_detached "$sprite" "$id" "$scratch" "" "sprite-lane.sh run $2 --attach " "$script" "UC=$uc" || rc=$?
     if [ "$rc" -ne 75 ]; then
       mkdir -p "$ev"
-      "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- bash -c \
-        'cd "$HOME/ops-ai" && d=; for x in test-results packages/usecase-bdd/test-results; do [ -d "$x" ] && d="$d $x"; done; [ -z "$d" ] || tar -cz $d' \
-        </dev/null | tar -xz -C "$ev" 2>/dev/null || true
+      copied=0
+      copy_evidence "$sprite" "$ev" || copied=1
       videos=$(find "$ev" -name '*.webm' | wc -l | tr -d ' ')
       traces=$(find "$ev" -name 'trace.zip' | wc -l | tr -d ' ')
       echo "evidence: $ev ($videos video(s), $traces trace(s)); the run's log: $scratch/run.log"
       if [ "$rc" -eq 0 ] && { [ "$videos" -eq 0 ] || [ "$traces" -eq 0 ]; }; then
         echo "sprite-lane: the run passed but left no video or no trace; not counting it" >&2
+        rc=1
+      fi
+      if [ "$rc" -eq 0 ] && [ "$copied" -ne 0 ]; then
+        echo "sprite-lane: the run passed but its evidence did not all come back (the files named above); not counting it" >&2
         rc=1
       fi
     fi
