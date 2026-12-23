@@ -138,8 +138,22 @@ await run(
         await page.setViewportSize({ width: 390, height: 900 });
         const narrow = await read();
         await page.setViewportSize({ width: 1440, height: 900 });
-        const ok = oldCard === 0 && Object.values(wide).every(Boolean) && Object.values(narrow).every(Boolean);
-        check('1 the Portfolio shows the four counted tiles from the reply, and no Not tracked yet card', ok, { oldCard, wide, narrow });
+        // The server's High or critical is the same number as the mix's critical plus high on any real data, so it is
+        // altered in this browser only: a console that summed the mix would show the old number, not the server's.
+        const told = reply.summary.highOrCritical + 37;
+        await page.route('**/v1/risk/portfolio', async (route) => {
+          const real = await route.fetch();
+          const body = await real.json();
+          body.data = { ...body.data, summary: { ...body.data.summary, highOrCritical: told } };
+          await route.fulfill({ response: real, body: JSON.stringify(body) });
+        });
+        await page.goto(`${consoleUrl}/risk`, { waitUntil: 'domcontentloaded' });
+        await page.getByTestId('risk-portfolio').waitFor({ timeout: 60_000 });
+        const tile = await portfolio.getByText('High or critical', { exact: true }).first().locator('xpath=../..').innerText().catch(() => '');
+        await page.unroute('**/v1/risk/portfolio');
+        const fromServer = tile.includes(String(told));
+        const ok = oldCard === 0 && Object.values(wide).every(Boolean) && Object.values(narrow).every(Boolean) && fromServer;
+        check('1 the Portfolio shows the four counted tiles from the reply, and no Not tracked yet card', ok, { oldCard, wide, narrow, fromServer, told, tile });
       }, page);
 
       await step('2 an answer written while the sheet is closed is there on reopening', async () => {
