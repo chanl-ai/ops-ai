@@ -51,6 +51,9 @@ from .node_types import TypeRegistry
 from .ports import EnginePorts, EventPort, LeaseBusyError, LeasePort
 from .store import TERMINAL, DefinitionStore, RunRow, RunStore, SqlJournal, Transactions, Work, WorkQueue
 from .store.clock import now_iso
+from .store.work import TURN
+
+__all__ = ["MAX_PASSES", "TURN", "Worker", "WorkerHost"]
 
 log = get_logger("ops_engine.worker")
 
@@ -106,8 +109,6 @@ def pass_wait(attempts: int, retry_after: float | None) -> float:
 # The review deadline when the host gives none: the workspace setting's own default.
 DEFAULT_REVIEW_HOURS = 8.0
 
-# A chat reply as queue work: its row's run_id is the thread, its payload names the turn. The host runs it.
-TURN = "turn"
 # What a turn that ran out of time says: on its row, and through the host on the reply.
 TURN_TOO_LONG = "The reply took too long, so it was stopped."
 
@@ -127,7 +128,8 @@ class WorkerHost:
     run_scope: Callable[[str], AbstractContextManager[object]]
     owner: str
     concurrency: int = 4
-    # Work rows one team (or concurrency key) may run at once across every worker; None for no cap (work.py).
+    # Work rows one team (or concurrency key) may run at once across every worker, its chat replies counted apart from
+    # its runs; None for no cap (work.py).
     team_cap: int | None = None
     # Called with the run before its pass, inside the pass's own task: the host records the run's team, so what the
     # pass sends on (a tool call's service token) names the team the run belongs to, as a person's request would.
@@ -218,6 +220,7 @@ class Worker:
             host.leases.ttl,
             team_cap=host.team_cap,
             skip_kinds=() if host.turn is not None else (TURN,),
+            slots=host.concurrency,
         )
         self.runs = RunStore(host.tx)
         self.definitions = DefinitionStore(host.tx)

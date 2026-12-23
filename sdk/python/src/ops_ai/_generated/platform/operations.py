@@ -537,12 +537,39 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "risk_accept_item": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/risk/assessments/{assessment_id}/draft/items/{item_id}/accept",
+        "pathParams": ["assessment_id", "item_id"],
+        "query": [],
+        "stream": False,
+    },
     "risk_add_business_line": {
         "body": "json",
         "headers": [],
         "method": "POST",
         "path": "/v1/risk/business-lines",
         "pathParams": [],
+        "query": [],
+        "stream": False,
+    },
+    "risk_add_entry": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/risk/projects/{project_id}/risks",
+        "pathParams": ["project_id"],
+        "query": [],
+        "stream": False,
+    },
+    "risk_ask_item": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/risk/assessments/{assessment_id}/draft/items/{item_id}/ask",
+        "pathParams": ["assessment_id", "item_id"],
         "query": [],
         "stream": False,
     },
@@ -573,12 +600,30 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "risk_assessment_form": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/risk/assessment-form",
+        "pathParams": [],
+        "query": [],
+        "stream": False,
+    },
     "risk_business_lines": {
         "body": None,
         "headers": [],
         "method": "GET",
         "path": "/v1/risk/business-lines",
         "pathParams": [],
+        "query": [],
+        "stream": False,
+    },
+    "risk_close_entry": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/risk/projects/{project_id}/risks/{risk_id}/close",
+        "pathParams": ["project_id", "risk_id"],
         "query": [],
         "stream": False,
     },
@@ -609,10 +654,55 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "risk_decide_review": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/risk/reviews/{review_id}/decision",
+        "pathParams": ["review_id"],
+        "query": [],
+        "stream": False,
+    },
     "risk_delete_project": {
         "body": None,
         "headers": [],
         "method": "DELETE",
+        "path": "/v1/risk/projects/{project_id}",
+        "pathParams": ["project_id"],
+        "query": [],
+        "stream": False,
+    },
+    "risk_edit_entry": {
+        "body": "json",
+        "headers": [],
+        "method": "PATCH",
+        "path": "/v1/risk/projects/{project_id}/risks/{risk_id}",
+        "pathParams": ["project_id", "risk_id"],
+        "query": [],
+        "stream": False,
+    },
+    "risk_edit_project": {
+        "body": "json",
+        "headers": [],
+        "method": "PATCH",
+        "path": "/v1/risk/projects/{project_id}",
+        "pathParams": ["project_id"],
+        "query": [],
+        "stream": False,
+    },
+    "risk_get_assessment": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/risk/projects/{project_id}/assessments/{assessment_id}",
+        "pathParams": ["project_id", "assessment_id"],
+        "query": [],
+        "stream": False,
+    },
+    "risk_get_project": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
         "path": "/v1/risk/projects/{project_id}",
         "pathParams": ["project_id"],
         "query": [],
@@ -656,6 +746,24 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "risk_list_assessments": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/risk/projects/{project_id}/assessments",
+        "pathParams": ["project_id"],
+        "query": ["page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
+        "stream": False,
+    },
+    "risk_make_draft": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/risk/assessments/{assessment_id}/draft",
+        "pathParams": ["assessment_id"],
+        "query": [],
+        "stream": False,
+    },
     "risk_owner_options": {
         "body": None,
         "headers": [],
@@ -672,6 +780,15 @@ OPERATIONS: dict[str, Operation] = {
         "path": "/v1/risk/portfolio",
         "pathParams": [],
         "query": [],
+        "stream": False,
+    },
+    "risk_project_activity": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/risk/projects/{project_id}/activity",
+        "pathParams": ["project_id"],
+        "query": ["page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
         "stream": False,
     },
     "risk_project_evidence": {
@@ -699,6 +816,42 @@ OPERATIONS: dict[str, Operation] = {
         "path": "/v1/risk/provider-options",
         "pathParams": [],
         "query": ["search", "cursor", "limit", "ids"],
+        "stream": False,
+    },
+    "risk_regenerate_item": {
+        "body": None,
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/risk/assessments/{assessment_id}/draft/items/{item_id}/regenerate",
+        "pathParams": ["assessment_id", "item_id"],
+        "query": [],
+        "stream": False,
+    },
+    "risk_register": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/risk/projects/{project_id}/risks",
+        "pathParams": ["project_id"],
+        "query": ["page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
+        "stream": False,
+    },
+    "risk_request_sign_off": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/risk/projects/{project_id}/sign-off",
+        "pathParams": ["project_id"],
+        "query": [],
+        "stream": False,
+    },
+    "risk_rewrite_item": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/risk/assessments/{assessment_id}/draft/items/{item_id}/rewrite",
+        "pathParams": ["assessment_id", "item_id"],
+        "query": [],
         "stream": False,
     },
     "risk_set_level": {
@@ -1445,10 +1598,47 @@ class Operations:
         "Ask Portfolio"
         return self._t.call(SERVICE, OPERATIONS["risk_ask_portfolio"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
+    def risk_assessment_form(self) -> AssessmentForm:
+        "Assessment Form"
+        return self._t.call(SERVICE, OPERATIONS["risk_assessment_form"], {}, {}, {}, None)  # type: ignore[no-any-return]
+
     def risk_assessment_draft(self, assessment_id: str) -> RiskAssessmentDraft:
         "Assessment Draft"
         return self._t.call(
             SERVICE, OPERATIONS["risk_assessment_draft"], {"assessment_id": assessment_id}, {}, {}, None
+        )  # type: ignore[no-any-return]
+
+    def risk_make_draft(self, assessment_id: str, body: DraftMakeIn) -> RiskAssessmentDraft:
+        "Make Draft"
+        return self._t.call(SERVICE, OPERATIONS["risk_make_draft"], {"assessment_id": assessment_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    def risk_accept_item(self, assessment_id: str, item_id: str, body: DraftAcceptIn) -> RiskEntry:
+        "Accept Item"
+        return self._t.call(
+            SERVICE, OPERATIONS["risk_accept_item"], {"assessment_id": assessment_id, "item_id": item_id}, {}, {}, body
+        )  # type: ignore[no-any-return]
+
+    def risk_ask_item(self, assessment_id: str, item_id: str, body: DraftAskIn) -> DraftRisk:
+        "Ask Item"
+        return self._t.call(
+            SERVICE, OPERATIONS["risk_ask_item"], {"assessment_id": assessment_id, "item_id": item_id}, {}, {}, body
+        )  # type: ignore[no-any-return]
+
+    def risk_regenerate_item(self, assessment_id: str, item_id: str) -> DraftRisk:
+        "Regenerate Item"
+        return self._t.call(
+            SERVICE,
+            OPERATIONS["risk_regenerate_item"],
+            {"assessment_id": assessment_id, "item_id": item_id},
+            {},
+            {},
+            None,
+        )  # type: ignore[no-any-return]
+
+    def risk_rewrite_item(self, assessment_id: str, item_id: str, body: DraftRewriteIn) -> DraftRisk:
+        "Rewrite Item"
+        return self._t.call(
+            SERVICE, OPERATIONS["risk_rewrite_item"], {"assessment_id": assessment_id, "item_id": item_id}, {}, {}, body
         )  # type: ignore[no-any-return]
 
     def risk_business_lines(self) -> BusinessLinesOut:
@@ -1532,9 +1722,45 @@ class Operations:
         "Create Project"
         return self._t.call(SERVICE, OPERATIONS["risk_create_project"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
+    def risk_get_project(self, project_id: str) -> RiskProject:
+        "Get Project"
+        return self._t.call(SERVICE, OPERATIONS["risk_get_project"], {"project_id": project_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    def risk_edit_project(self, project_id: str, body: RiskProjectEditIn) -> RiskProject:
+        "Edit Project"
+        return self._t.call(SERVICE, OPERATIONS["risk_edit_project"], {"project_id": project_id}, {}, {}, body)  # type: ignore[no-any-return]
+
     def risk_delete_project(self, project_id: str) -> Any:
         "Delete Project"
         return self._t.call(SERVICE, OPERATIONS["risk_delete_project"], {"project_id": project_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    def risk_project_activity(
+        self,
+        project_id: str,
+        *,
+        page: int | None = None,
+        page_size: int | None = None,
+        search: str | None = None,
+        sort_by: str | None = None,
+        sort_order: str | None = None,
+        ids: list[str] | None = None,
+    ) -> ListResultRiskActivityEntry:
+        "Project Activity"
+        return self._t.call(
+            SERVICE,
+            OPERATIONS["risk_project_activity"],
+            {"project_id": project_id},
+            {
+                "page": page,
+                "pageSize": page_size,
+                "search": search,
+                "sortBy": sort_by,
+                "sortOrder": sort_order,
+                "ids": ids,
+            },
+            {},
+            None,
+        )  # type: ignore[no-any-return]
 
     def risk_ask_project(self, project_id: str, body: RiskAskIn) -> RiskAnswer:
         "Ask Project"
@@ -1544,9 +1770,48 @@ class Operations:
         "Latest Assessment"
         return self._t.call(SERVICE, OPERATIONS["risk_latest_assessment"], {"project_id": project_id}, {}, {}, None)  # type: ignore[no-any-return]
 
+    def risk_list_assessments(
+        self,
+        project_id: str,
+        *,
+        page: int | None = None,
+        page_size: int | None = None,
+        search: str | None = None,
+        sort_by: str | None = None,
+        sort_order: str | None = None,
+        ids: list[str] | None = None,
+    ) -> ListResultPastAssessment:
+        "List Assessments"
+        return self._t.call(
+            SERVICE,
+            OPERATIONS["risk_list_assessments"],
+            {"project_id": project_id},
+            {
+                "page": page,
+                "pageSize": page_size,
+                "search": search,
+                "sortBy": sort_by,
+                "sortOrder": sort_order,
+                "ids": ids,
+            },
+            {},
+            None,
+        )  # type: ignore[no-any-return]
+
     def risk_submit_assessment(self, project_id: str, body: AssessmentIn) -> RiskAssessment:
         "Submit Assessment"
         return self._t.call(SERVICE, OPERATIONS["risk_submit_assessment"], {"project_id": project_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    def risk_get_assessment(self, project_id: str, assessment_id: str) -> RiskAssessment:
+        "Get Assessment"
+        return self._t.call(
+            SERVICE,
+            OPERATIONS["risk_get_assessment"],
+            {"project_id": project_id, "assessment_id": assessment_id},
+            {},
+            {},
+            None,
+        )  # type: ignore[no-any-return]
 
     def risk_project_evidence(self, project_id: str) -> RiskEvidence:
         "Project Evidence"
@@ -1559,6 +1824,54 @@ class Operations:
     def risk_set_level(self, project_id: str, body: RiskLevelIn) -> RiskLevelOut:
         "Set Level"
         return self._t.call(SERVICE, OPERATIONS["risk_set_level"], {"project_id": project_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    def risk_register(
+        self,
+        project_id: str,
+        *,
+        page: int | None = None,
+        page_size: int | None = None,
+        search: str | None = None,
+        sort_by: str | None = None,
+        sort_order: str | None = None,
+        ids: list[str] | None = None,
+    ) -> ListResultRiskEntry:
+        "Register"
+        return self._t.call(
+            SERVICE,
+            OPERATIONS["risk_register"],
+            {"project_id": project_id},
+            {
+                "page": page,
+                "pageSize": page_size,
+                "search": search,
+                "sortBy": sort_by,
+                "sortOrder": sort_order,
+                "ids": ids,
+            },
+            {},
+            None,
+        )  # type: ignore[no-any-return]
+
+    def risk_add_entry(self, project_id: str, body: RiskEntryIn) -> RiskEntry:
+        "Add Entry"
+        return self._t.call(SERVICE, OPERATIONS["risk_add_entry"], {"project_id": project_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    def risk_edit_entry(self, project_id: str, risk_id: str, body: RiskEntryPatch) -> RiskEntry:
+        "Edit Entry"
+        return self._t.call(
+            SERVICE, OPERATIONS["risk_edit_entry"], {"project_id": project_id, "risk_id": risk_id}, {}, {}, body
+        )  # type: ignore[no-any-return]
+
+    def risk_close_entry(self, project_id: str, risk_id: str, body: RiskCloseIn) -> RiskEntry:
+        "Close Entry"
+        return self._t.call(
+            SERVICE, OPERATIONS["risk_close_entry"], {"project_id": project_id, "risk_id": risk_id}, {}, {}, body
+        )  # type: ignore[no-any-return]
+
+    def risk_request_sign_off(self, project_id: str, body: SignOffIn) -> RiskProject:
+        "Request Sign Off"
+        return self._t.call(SERVICE, OPERATIONS["risk_request_sign_off"], {"project_id": project_id}, {}, {}, body)  # type: ignore[no-any-return]
 
     def risk_provider_options(
         self,
@@ -1577,6 +1890,10 @@ class Operations:
             {},
             None,
         )  # type: ignore[no-any-return]
+
+    def risk_decide_review(self, review_id: str, body: DecisionIn) -> DecisionOut:
+        "Decide Review"
+        return self._t.call(SERVICE, OPERATIONS["risk_decide_review"], {"review_id": review_id}, {}, {}, body)  # type: ignore[no-any-return]
 
     def risk_subject_options(
         self,
@@ -2293,10 +2610,49 @@ class AsyncOperations:
         "Ask Portfolio"
         return await self._t.call(SERVICE, OPERATIONS["risk_ask_portfolio"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
+    async def risk_assessment_form(self) -> AssessmentForm:
+        "Assessment Form"
+        return await self._t.call(SERVICE, OPERATIONS["risk_assessment_form"], {}, {}, {}, None)  # type: ignore[no-any-return]
+
     async def risk_assessment_draft(self, assessment_id: str) -> RiskAssessmentDraft:
         "Assessment Draft"
         return await self._t.call(
             SERVICE, OPERATIONS["risk_assessment_draft"], {"assessment_id": assessment_id}, {}, {}, None
+        )  # type: ignore[no-any-return]
+
+    async def risk_make_draft(self, assessment_id: str, body: DraftMakeIn) -> RiskAssessmentDraft:
+        "Make Draft"
+        return await self._t.call(
+            SERVICE, OPERATIONS["risk_make_draft"], {"assessment_id": assessment_id}, {}, {}, body
+        )  # type: ignore[no-any-return]
+
+    async def risk_accept_item(self, assessment_id: str, item_id: str, body: DraftAcceptIn) -> RiskEntry:
+        "Accept Item"
+        return await self._t.call(
+            SERVICE, OPERATIONS["risk_accept_item"], {"assessment_id": assessment_id, "item_id": item_id}, {}, {}, body
+        )  # type: ignore[no-any-return]
+
+    async def risk_ask_item(self, assessment_id: str, item_id: str, body: DraftAskIn) -> DraftRisk:
+        "Ask Item"
+        return await self._t.call(
+            SERVICE, OPERATIONS["risk_ask_item"], {"assessment_id": assessment_id, "item_id": item_id}, {}, {}, body
+        )  # type: ignore[no-any-return]
+
+    async def risk_regenerate_item(self, assessment_id: str, item_id: str) -> DraftRisk:
+        "Regenerate Item"
+        return await self._t.call(
+            SERVICE,
+            OPERATIONS["risk_regenerate_item"],
+            {"assessment_id": assessment_id, "item_id": item_id},
+            {},
+            {},
+            None,
+        )  # type: ignore[no-any-return]
+
+    async def risk_rewrite_item(self, assessment_id: str, item_id: str, body: DraftRewriteIn) -> DraftRisk:
+        "Rewrite Item"
+        return await self._t.call(
+            SERVICE, OPERATIONS["risk_rewrite_item"], {"assessment_id": assessment_id, "item_id": item_id}, {}, {}, body
         )  # type: ignore[no-any-return]
 
     async def risk_business_lines(self) -> BusinessLinesOut:
@@ -2380,9 +2736,45 @@ class AsyncOperations:
         "Create Project"
         return await self._t.call(SERVICE, OPERATIONS["risk_create_project"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
+    async def risk_get_project(self, project_id: str) -> RiskProject:
+        "Get Project"
+        return await self._t.call(SERVICE, OPERATIONS["risk_get_project"], {"project_id": project_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    async def risk_edit_project(self, project_id: str, body: RiskProjectEditIn) -> RiskProject:
+        "Edit Project"
+        return await self._t.call(SERVICE, OPERATIONS["risk_edit_project"], {"project_id": project_id}, {}, {}, body)  # type: ignore[no-any-return]
+
     async def risk_delete_project(self, project_id: str) -> Any:
         "Delete Project"
         return await self._t.call(SERVICE, OPERATIONS["risk_delete_project"], {"project_id": project_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    async def risk_project_activity(
+        self,
+        project_id: str,
+        *,
+        page: int | None = None,
+        page_size: int | None = None,
+        search: str | None = None,
+        sort_by: str | None = None,
+        sort_order: str | None = None,
+        ids: list[str] | None = None,
+    ) -> ListResultRiskActivityEntry:
+        "Project Activity"
+        return await self._t.call(
+            SERVICE,
+            OPERATIONS["risk_project_activity"],
+            {"project_id": project_id},
+            {
+                "page": page,
+                "pageSize": page_size,
+                "search": search,
+                "sortBy": sort_by,
+                "sortOrder": sort_order,
+                "ids": ids,
+            },
+            {},
+            None,
+        )  # type: ignore[no-any-return]
 
     async def risk_ask_project(self, project_id: str, body: RiskAskIn) -> RiskAnswer:
         "Ask Project"
@@ -2394,10 +2786,49 @@ class AsyncOperations:
             SERVICE, OPERATIONS["risk_latest_assessment"], {"project_id": project_id}, {}, {}, None
         )  # type: ignore[no-any-return]
 
+    async def risk_list_assessments(
+        self,
+        project_id: str,
+        *,
+        page: int | None = None,
+        page_size: int | None = None,
+        search: str | None = None,
+        sort_by: str | None = None,
+        sort_order: str | None = None,
+        ids: list[str] | None = None,
+    ) -> ListResultPastAssessment:
+        "List Assessments"
+        return await self._t.call(
+            SERVICE,
+            OPERATIONS["risk_list_assessments"],
+            {"project_id": project_id},
+            {
+                "page": page,
+                "pageSize": page_size,
+                "search": search,
+                "sortBy": sort_by,
+                "sortOrder": sort_order,
+                "ids": ids,
+            },
+            {},
+            None,
+        )  # type: ignore[no-any-return]
+
     async def risk_submit_assessment(self, project_id: str, body: AssessmentIn) -> RiskAssessment:
         "Submit Assessment"
         return await self._t.call(
             SERVICE, OPERATIONS["risk_submit_assessment"], {"project_id": project_id}, {}, {}, body
+        )  # type: ignore[no-any-return]
+
+    async def risk_get_assessment(self, project_id: str, assessment_id: str) -> RiskAssessment:
+        "Get Assessment"
+        return await self._t.call(
+            SERVICE,
+            OPERATIONS["risk_get_assessment"],
+            {"project_id": project_id, "assessment_id": assessment_id},
+            {},
+            {},
+            None,
         )  # type: ignore[no-any-return]
 
     async def risk_project_evidence(self, project_id: str) -> RiskEvidence:
@@ -2413,6 +2844,56 @@ class AsyncOperations:
     async def risk_set_level(self, project_id: str, body: RiskLevelIn) -> RiskLevelOut:
         "Set Level"
         return await self._t.call(SERVICE, OPERATIONS["risk_set_level"], {"project_id": project_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    async def risk_register(
+        self,
+        project_id: str,
+        *,
+        page: int | None = None,
+        page_size: int | None = None,
+        search: str | None = None,
+        sort_by: str | None = None,
+        sort_order: str | None = None,
+        ids: list[str] | None = None,
+    ) -> ListResultRiskEntry:
+        "Register"
+        return await self._t.call(
+            SERVICE,
+            OPERATIONS["risk_register"],
+            {"project_id": project_id},
+            {
+                "page": page,
+                "pageSize": page_size,
+                "search": search,
+                "sortBy": sort_by,
+                "sortOrder": sort_order,
+                "ids": ids,
+            },
+            {},
+            None,
+        )  # type: ignore[no-any-return]
+
+    async def risk_add_entry(self, project_id: str, body: RiskEntryIn) -> RiskEntry:
+        "Add Entry"
+        return await self._t.call(SERVICE, OPERATIONS["risk_add_entry"], {"project_id": project_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    async def risk_edit_entry(self, project_id: str, risk_id: str, body: RiskEntryPatch) -> RiskEntry:
+        "Edit Entry"
+        return await self._t.call(
+            SERVICE, OPERATIONS["risk_edit_entry"], {"project_id": project_id, "risk_id": risk_id}, {}, {}, body
+        )  # type: ignore[no-any-return]
+
+    async def risk_close_entry(self, project_id: str, risk_id: str, body: RiskCloseIn) -> RiskEntry:
+        "Close Entry"
+        return await self._t.call(
+            SERVICE, OPERATIONS["risk_close_entry"], {"project_id": project_id, "risk_id": risk_id}, {}, {}, body
+        )  # type: ignore[no-any-return]
+
+    async def risk_request_sign_off(self, project_id: str, body: SignOffIn) -> RiskProject:
+        "Request Sign Off"
+        return await self._t.call(
+            SERVICE, OPERATIONS["risk_request_sign_off"], {"project_id": project_id}, {}, {}, body
+        )  # type: ignore[no-any-return]
 
     async def risk_provider_options(
         self,
@@ -2431,6 +2912,10 @@ class AsyncOperations:
             {},
             None,
         )  # type: ignore[no-any-return]
+
+    async def risk_decide_review(self, review_id: str, body: DecisionIn) -> DecisionOut:
+        "Decide Review"
+        return await self._t.call(SERVICE, OPERATIONS["risk_decide_review"], {"review_id": review_id}, {}, {}, body)  # type: ignore[no-any-return]
 
     async def risk_subject_options(
         self,

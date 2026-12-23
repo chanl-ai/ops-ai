@@ -18,6 +18,7 @@ from typing import Any
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import ci_cache  # pyright: ignore[reportMissingImports]
 import ci_local
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -26,9 +27,21 @@ ROOT = Path(__file__).resolve().parents[2]
 CLEAN_MAKE_ENV = {k: v for k, v in os.environ.items() if k not in ("MAKEFLAGS", "MFLAGS", "MAKELEVEL")}
 
 
+class PlanOutput(dict[str, str]):
+    """The key=value lines ci-plan.sh prints, and in `stderr` its notices and warnings (the plan job's log)."""
+
+    stderr: str = ""
+
+
 def plan(
-    tmp_path: Path, *changed: str, ref: str = "", full: str = "", event: str = "", trivial: str = ""
-) -> dict[str, str]:
+    tmp_path: Path,
+    *changed: str,
+    ref: str = "",
+    full: str = "",
+    event: str = "",
+    trivial: str = "",
+    extra_env: dict[str, str] | None = None,
+) -> PlanOutput:
     listed = tmp_path / "changed.txt"
     listed.write_text("\n".join(changed) + "\n", encoding="utf-8")
     out = subprocess.run(
@@ -40,12 +53,15 @@ def plan(
             "CI_FULL": full,
             "GITHUB_EVENT_NAME": event,
             "CI_TRIVIAL": trivial,
+            **(extra_env or {}),
         },
         capture_output=True,
         text=True,
         check=True,
     )
-    return dict(line.split("=", 1) for line in out.stdout.splitlines() if "=" in line)
+    printed = PlanOutput(line.split("=", 1) for line in out.stdout.splitlines() if "=" in line)
+    printed.stderr = out.stderr
+    return printed
 
 
 def verify_pool() -> set[str]:
@@ -147,7 +163,8 @@ def _gate(needs: dict[str, str]) -> int:
 
 def test_one_check_named_ci_ok_waits_for_every_other_job_whatever_they_did() -> None:
     job, others = _ci_ok()
-    assert (job.get("name"), job.get("if")) == ("ci-ok", "always()"), job
+    # Runs whatever the other jobs did, except for a draft, which has no job to judge (its conclusion is `skipped`).
+    assert (job.get("name"), job.get("if")) == ("ci-ok", "always() && github.event.pull_request.draft != true"), job
     assert set(job["needs"]) == others, set(job["needs"]) ^ others
 
 
@@ -176,8 +193,9 @@ def test_a_merge_queue_run_is_planned_like_a_pull_request_from_the_queue_base() 
     assert "github.event.merge_group.base_sha" in ci["env"]["BASE_SHA"], ci["env"]["BASE_SHA"]
     # The last-green plan belongs to a push only; a queue run taking it would be planned from an old commit.
     assert 'GITHUB_EVENT_NAME" = push' in _plan_step()["run"]
-    # ci-ok runs always and waits on every job, so it reports on the queue's run.
-    assert ci["jobs"]["ci-ok"]["if"] == "always()" and "plan" in ci["jobs"]["ci-ok"]["needs"]
+    # ci-ok runs on every run but a draft's (a queue run has no pull request) and waits on every job, so it reports on
+    # the queue's run.
+    assert ci["jobs"]["ci-ok"]["if"].startswith("always()") and "plan" in ci["jobs"]["ci-ok"]["needs"]
 
 
 def test_the_plan_of_a_main_push_starts_from_the_last_green_commit_not_the_event_before() -> None:
@@ -250,13 +268,13 @@ def _runs(job: str, p: dict[str, str]) -> bool:
 
 
 def test_a_pull_request_skips_the_slow_jobs_that_the_merge_queue_and_develop_run(tmp_path: Path) -> None:
-    # A service change plans store-mssql for the queue; a change of the make files plans the full repo job.
+    # A change of the make files plans the full repo job, which waits for the queue and develop.
     for changed in ("services/kb-service/src/ops_kb/app.py", "make/env.mk"):
         pr = plan(tmp_path, changed, event="pull_request")
         assert (pr["heavy"], _runs("store-mssql", pr), _runs("repo", pr)) == ("false", False, False), pr
         for event in ("merge_group", "push"):
             assert plan(tmp_path, changed, event=event)["heavy"] == "true"
-    # SQL Server never runs on a pull request, a store change included; the queue runs it whenever the plan says mssql.
+    # SQL Server runs on neither a pull request nor the queue, a store change included (a develop push runs it).
     for changed in (
         "services/kb-service/migrations/versions/kb_0042_x.py",
         "services/kb-service/src/ops_kb/store/rows.py",
@@ -268,15 +286,30 @@ def test_a_pull_request_skips_the_slow_jobs_that_the_merge_queue_and_develop_run
     ):
         pr = plan(tmp_path, changed, event="pull_request")
         queue = plan(tmp_path, changed, event="merge_group")
-        assert (pr["store"], _runs("store-mssql", pr), _runs("store-mssql", queue)) == ("true", False, True), changed
+        assert (pr["store"], _runs("store-mssql", pr), _runs("store-mssql", queue)) == ("true", False, False), changed
         # The golden SQL Server DDL needs no server, so a pull request and the queue both run it on a store change.
         assert (_runs("golden-ddl", pr), _runs("golden-ddl", queue)) == (True, True), changed
-    assert _runs("store-mssql", plan(tmp_path, "services/kb-service/src/ops_kb/app.py", event="merge_group"))
-    assert not _runs("store-mssql", plan(tmp_path, "docs/x.md", event="merge_group"))
     assert _runs("repo", plan(tmp_path, "make/env.mk", event="push"))
     # Labelled ci:full, a pull request still runs everything, SQL Server included.
     assert _runs("repo", plan(tmp_path, "make/env.mk", event="pull_request", full="true"))
     assert _runs("store-mssql", plan(tmp_path, "make/env.mk", event="pull_request", full="true"))
+
+
+def test_the_queue_and_a_pull_request_plan_no_use_case_shards_and_no_sql_server_copies(tmp_path: Path) -> None:
+    """The use-case shards and the SQL Server copies are the queue's heaviest jobs. A push to develop (a full plan) and
+    a pull request labelled ci:full still run them; a pull request and a queue group plan neither, whatever changed,
+    while the service tests, golden-ddl and the check list stay, and ci-ok passes both skipped."""
+    changed = ("services/kb-service/src/ops_kb/app.py", "services/kb-service/src/ops_kb/store/rows.py")
+    for event in ("merge_group", "pull_request"):
+        p = plan(tmp_path, *changed, event=event)
+        assert (_runs("usecases", p), _runs("store-mssql", p), p["mssql_jobs"]) == (False, False, "[]"), (event, p)
+    queue = plan(tmp_path, *changed, event="merge_group")
+    assert (_runs("service", queue), _runs("golden-ddl", queue), _runs("checks", queue)) == (True, True, True), queue
+    develop = plan(tmp_path, *changed, ref="refs/heads/develop", event="push")
+    assert (_runs("usecases", develop), _runs("store-mssql", develop)) == (True, True), develop
+    labelled = plan(tmp_path, *changed, event="pull_request", full="true")
+    assert (_runs("usecases", labelled), _runs("store-mssql", labelled)) == (True, True), labelled
+    assert _gate({"plan": "success", "service": "success", "usecases": "skipped", "store-mssql": "skipped"}) == 0
 
 
 # The jobs that read the import contracts (.importlinter), the lint-imports entry of `make checks`: the checks job and
@@ -405,7 +438,10 @@ def test_a_develop_push_plans_every_suite_whatever_changed(tmp_path: Path) -> No
     assert (p["heavy"], p["release"]) == ("true", "false"), p
 
 
-def test_a_draft_pull_request_runs_no_job_but_ci_ok_still_reports() -> None:
+def test_a_draft_pull_request_runs_no_job_and_ci_ok_is_skipped_not_failed() -> None:
+    """21 of the 60 newest failed pull request runs failed only ci-ok, for being a draft that ran nothing by design.
+    A skipped job counts as passed for a required check but is not `success` to box_gate and make queue, which read the
+    conclusion, so a draft's head is neither red nor a pass."""
     jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
     assert "pull_request.draft != true" in jobs["plan"]["if"], jobs["plan"]["if"]
     assert "pull_request.draft != true" in jobs["ready"]["if"], jobs["ready"]["if"]
@@ -423,7 +459,8 @@ def test_a_draft_pull_request_runs_no_job_but_ci_ok_still_reports() -> None:
         ):
             continue
         assert "plan" in job["needs"] and "always()" not in str(job.get("if")), name
-    assert jobs["ci-ok"]["if"] == "always()" and jobs["ci-ok"]["needs"][0] == "plan"
+    assert jobs["ci-ok"]["if"] == "always() && github.event.pull_request.draft != true", jobs["ci-ok"]["if"]
+    assert jobs["ci-ok"]["needs"][0] == "plan"
     assert "push" in jobs["staging"]["if"] and "generated" in jobs["generated-commit"]["needs"]
 
 
@@ -710,56 +747,11 @@ def test_the_ready_gate_runs_without_the_modules_of_the_pull_request(tmp_path: P
         assert out.returncode == 1 and "job checks is failure" in out.stdout, (queue_run, out.stdout, out.stderr[-300:])
 
 
-def test_a_queue_group_of_docs_or_tests_only_skips_the_use_case_shards(tmp_path: Path) -> None:
-    """The pull request's own run already ran the use cases its diff picks; in the queue, a group that changes only
-    docs, use-case scripts or tests spent four browser runners again for nothing. A group with any other file runs them,
-    and a pull request's own run always does."""
-    docs = ("docs/architecture/x.md", "docs/usecases/console/scripts/test-uc-1-ui.mjs", "README.md")
-    tests = ("services/agents-service/tests/test_chat.py", "apps/console/src/a.test.tsx", "scripts/tests/test_x.py")
-    mixed = ("docs/architecture/x.md", "services/agents-service/tests/test_chat.py", "services/kb-service/src/a.py")
-    assert plan(tmp_path, *docs, event="merge_group")["usecases"] == "false"
-    assert plan(tmp_path, *tests, event="merge_group")["usecases"] == "false"
-    assert plan(tmp_path, *mixed, event="merge_group")["usecases"] == "true"
-    # A page under a route named tests, and the use-case harness, are code the shards exercise.
-    for code in ("apps/console/src/app/build/skills/[id]/tests/page.tsx", "docs/usecases/lib/runner.mjs"):
-        assert plan(tmp_path, "docs/architecture/x.md", code, event="merge_group")["usecases"] == "true", code
-    assert plan(tmp_path, *docs, event="pull_request")["usecases"] == "true"
-    wf = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
-    assert "needs.plan.outputs.usecases == 'true'" in wf["usecases"]["if"]
-
-
-def test_a_queue_group_that_moves_code_into_docs_still_runs_the_use_case_shards(tmp_path: Path) -> None:
-    """With rename detection the diff named only the new path under docs/, so a moved module read as a docs change."""
-    repo = tmp_path / "repo"
-    (repo / "scripts").mkdir(parents=True)
-    (repo / "scripts" / "ci-plan.sh").write_text((ROOT / "scripts" / "ci-plan.sh").read_text())
-    (repo / "scripts" / "verify-changed.sh").write_text("#!/bin/sh\n")  # plans no service: only the diff is judged
-    (repo / "scripts" / "verify-changed.sh").chmod(0o755)
-    (repo / "apps" / "x").mkdir(parents=True)
-    (repo / "apps" / "x" / "a.py").write_text("print('a module long enough to be seen as the same file')\n" * 5)
-    git = ["git", "-c", "user.email=t@t", "-c", "user.name=t"]
-    subprocess.run([*git, "init", "-q"], cwd=repo, check=True)
-    subprocess.run([*git, "add", "-A"], cwd=repo, check=True)
-    subprocess.run([*git, "commit", "-qm", "base"], cwd=repo, check=True)
-    (repo / "docs").mkdir()
-    subprocess.run([*git, "mv", "apps/x/a.py", "docs/a.md"], cwd=repo, check=True)
-    subprocess.run([*git, "commit", "-qm", "move"], cwd=repo, check=True)
-    out = subprocess.run(
-        ["bash", "scripts/ci-plan.sh", "HEAD~1"],
-        cwd=repo,
-        env={**CLEAN_MAKE_ENV, "GITHUB_EVENT_NAME": "merge_group"},
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    assert "usecases=true" in out.stdout.splitlines(), out.stdout
-
-
 def _pull_request_test_merge(tmp_path: Path, pr_file: str) -> tuple[Path, str]:
     """A repo shaped like a pull request's checkout: develop gained a Makefile change after the PR's base (A), and HEAD
     is the test merge of the PR's commit into develop's tip, first parent the tip. Returns (repo, A)."""
     repo = tmp_path / "repo"
-    for name in ("ci-plan.sh", "verify-changed.sh"):
+    for name in ("ci-plan.sh", "verify-changed.sh", "ci_cache.py", "dependants.py"):
         (repo / "scripts").mkdir(parents=True, exist_ok=True)
         (repo / "scripts" / name).write_text((ROOT / "scripts" / name).read_text())
     (repo / "scripts" / "verify-changed.sh").chmod(0o755)
@@ -767,6 +759,11 @@ def _pull_request_test_merge(tmp_path: Path, pr_file: str) -> tuple[Path, str]:
     (repo / "make" / "python.mk").write_text("VERIFY_POOL = pool-a\n")
     (repo / "services" / "a-service").mkdir(parents=True)
     (repo / "services" / "a-service" / "Makefile").write_text("verify:\n\t@true\n")
+    # The result cache reads the workspace and the settings each service declares (scripts/ci_cache.py).
+    (repo / "pyproject.toml").write_text('[tool.uv.workspace]\nmembers = ["services/a-service"]\n')
+    (repo / "services" / "a-service" / "pyproject.toml").write_text('[project]\nname = "ops-a-service"\n')
+    (repo / "config").mkdir()
+    (repo / "config" / "ci-cache-settings.json").write_text("{}\n")
     (repo / "Makefile").write_text("# v1\n")
     git = ["git", "-c", "user.email=t@t", "-c", "user.name=t"]
 
@@ -823,3 +820,130 @@ def test_the_plan_job_checks_out_the_test_merge_so_head_caret_one_is_the_base_ti
     steps = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]["plan"]["steps"]
     checkout = next(s for s in steps if str(s.get("uses", "")).startswith("actions/checkout"))
     assert checkout.get("with") == {"fetch-depth": 0}, checkout  # no `ref:`: the default is refs/pull/N/merge
+
+
+def test_a_pull_request_drops_a_service_job_that_has_a_green_result_and_a_changed_input_runs_it(tmp_path: Path) -> None:
+    store = tmp_path / "store"
+    change = "services/kb-service/src/ops_kb/app.py"
+    pr = {"event": "pull_request", "extra_env": {"CI_CACHE_DIR": str(store)}}
+    cold = plan(tmp_path, change, **pr)
+    keys = json.loads(cold["cache_keys"])
+    assert "kb-service verify" in keys and cold["reused"] == "{}", cold
+    ci_cache.record(ci_cache.DirStore(store), keys["kb-service verify"], "success", ci_cache_develop_push())
+    warm = plan(tmp_path, change, **pr)
+    assert (json.loads(warm["service_jobs"]), json.loads(warm["reused"])) == ([], {"kb-service verify": ""}), warm
+    # A setting the job declares changes the hash, so the same plan with another value runs it.
+    other = {"CI_CACHE_DIR": str(store), "OPS_DATABASE_URL": "postgresql://elsewhere/ops"}
+    missed = plan(tmp_path, change, event="pull_request", extra_env=other)
+    assert [j["service"] for j in json.loads(missed["service_jobs"])] == ["kb-service"], missed
+    # A release branch is a full plan that always runs, whatever the store holds.
+    push = plan(tmp_path, change, event="push", ref="refs/heads/rc/1.0.0", extra_env={"CI_CACHE_DIR": str(store)})
+    assert push["reused"] == "{}" and any(j["service"] == "kb-service" for j in json.loads(push["service_jobs"])), push
+
+
+def ci_cache_develop_push() -> dict[str, str]:
+    return {"GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "push", "GITHUB_REF": "refs/heads/develop"}
+
+
+def test_a_ci_full_pull_request_reads_nothing_so_it_runs_every_service_job(tmp_path: Path) -> None:
+    """[ci full] and the ci:full label are how a person forces the suites for a change outside every input set."""
+    store = tmp_path / "store"
+    pr = {"event": "pull_request", "full": "true", "extra_env": {"CI_CACHE_DIR": str(store)}}
+    cold = plan(tmp_path, "docs/guide/x.md", **pr)
+    for key in json.loads(cold["cache_keys"]).values():
+        ci_cache.record(ci_cache.DirStore(store), key, "success", ci_cache_develop_push())
+    warm = plan(tmp_path, "docs/guide/x.md", **pr)
+    assert warm["reused"] == "{}", warm["reused"]
+    assert warm["service_jobs"] == cold["service_jobs"] != "[]"
+
+
+QUEUE_RUN_URL = "https://github.com/o/r/actions/runs/7001"
+
+
+def queue_run(branch: str, event: str = "merge_group") -> dict[str, Any]:
+    """The CI workflow's run that was going while the entries were made (01:00 to 01:30; they say 01:20)."""
+    return {
+        "id": 7001,
+        "html_url": QUEUE_RUN_URL,
+        "event": event,
+        "head_branch": branch,
+        "status": "completed",
+        "conclusion": "success",
+        "created_at": "2026-12-22T01:00:00Z",
+        "updated_at": "2026-12-22T01:30:00Z",
+    }
+
+
+def test_develops_plan_after_a_merge_reuses_the_queues_entry_and_a_pull_request_does_not(tmp_path: Path) -> None:
+    """The queue saves on its own ref, which develop cannot restore from; the cache list shows it, and its entry says
+    that exact input hash passed on the tree develop now holds."""
+    fake = tmp_path / "bin"
+    fake.mkdir()
+    (fake / "gh").write_text(
+        "#!/usr/bin/env bash\n"
+        'case "$*" in\n'
+        '  *actions/workflows/ci.yml/runs*) cat "$FAKE_GH_RUNS" ;;\n'
+        '  *actions/caches*) cat "$FAKE_GH_CACHES" ;;\n'
+        '  *) echo "unexpected gh call: $*" >&2; exit 1 ;;\n'
+        "esac\n"
+    )
+    (fake / "gh").chmod(0o755)
+    caches, runs = tmp_path / "caches.json", tmp_path / "runs.json"
+    caches.write_text('{"actions_caches": []}')
+    runs.write_text('{"workflow_runs": []}')
+    env = {
+        "CI_CACHE_LOOKUP": "gh",
+        "GITHUB_REPOSITORY": "o/r",
+        "FAKE_GH_CACHES": str(caches),
+        "FAKE_GH_RUNS": str(runs),
+        "PATH": f"{fake}{os.pathsep}{os.environ['PATH']}",
+    }
+    change = "services/kb-service/src/ops_kb/app.py"
+    develop = {"event": "push", "ref": "refs/heads/develop", "extra_env": env}
+    cold = plan(tmp_path, change, **develop)
+    assert cold["reused"] == "{}", cold["reused"]
+    queue_branch = "gh-readonly-queue/develop/pr-5-abc"
+    made = "2026-12-22T01:20:00Z"
+    queued = [
+        {"key": k, "ref": f"refs/heads/{queue_branch}", "created_at": made}
+        for k in json.loads(cold["cache_keys"]).values()
+    ]
+    caches.write_text(json.dumps({"actions_caches": queued}))
+    # The entries alone prove nothing: a branch pushed under the queue's prefix can save them too. With no queue run
+    # behind them, develop runs every job.
+    runs.write_text(json.dumps({"workflow_runs": [queue_run(queue_branch, event="push")]}))
+    forged = plan(tmp_path, change, **develop)
+    assert forged["reused"] == "{}" and forged["service_jobs"] == cold["service_jobs"], forged
+    runs.write_text(json.dumps({"workflow_runs": [queue_run(queue_branch)]}))
+    warm = plan(tmp_path, change, **develop)
+    assert json.loads(warm["service_jobs"]) == [], warm["service_jobs"]
+    assert json.loads(warm["reused"]) == dict.fromkeys(json.loads(cold["cache_keys"]), QUEUE_RUN_URL), warm
+    # The log of a plan that skipped a job says which run holds its result and where it came from.
+    assert "kb-service verify reused" in warm.stderr and "queue" in warm.stderr, warm.stderr
+    assert "7001" in warm.stderr and QUEUE_RUN_URL in warm.stderr, warm.stderr
+    # A pull request reads develop's entries only, so an entry the queue made is not one it may reuse.
+    pr = plan(tmp_path, change, event="pull_request", extra_env=env)
+    assert pr["reused"] == "{}" and "kb-service" in pr["service_jobs"], pr
+
+
+def fake_gh_that_fails(tmp_path: Path, message: str) -> dict[str, str]:
+    """A `gh` on the PATH that exits 1 with `message`, as it does when the API rate-limits the token."""
+    fake = tmp_path / "bin-fails"
+    fake.mkdir()
+    (fake / "gh").write_text(f'#!/usr/bin/env bash\necho "{message}" >&2\nexit 1\n')
+    (fake / "gh").chmod(0o755)
+    return {"CI_CACHE_LOOKUP": "gh", "GITHUB_REPOSITORY": "o/r", "PATH": f"{fake}{os.pathsep}{os.environ['PATH']}"}
+
+
+def test_a_cache_list_that_fails_leaves_every_job_running_and_the_warning_names_the_cause(tmp_path: Path) -> None:
+    """The cache is an optimisation: a rate limit, a timeout or a down API must cost the saving, never a skipped suite
+    or a red plan."""
+    develop = {"event": "push", "ref": "refs/heads/develop"}
+    without = plan(tmp_path, "make/env.mk", **develop)
+    failing = plan(
+        tmp_path, "make/env.mk", **develop, extra_env=fake_gh_that_fails(tmp_path, "API rate limit exceeded")
+    )
+    assert failing["service_jobs"] == without["service_jobs"] != "[]", "a job was dropped because the list failed"
+    assert not json.loads(failing["reused"]), failing["reused"]
+    assert json.loads(failing["cache_keys"]) == json.loads(without["cache_keys"]), "the jobs still store their result"
+    assert "::warning" in failing.stderr and "API rate limit exceeded" in failing.stderr, failing.stderr

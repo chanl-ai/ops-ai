@@ -186,6 +186,18 @@ def check(name: str, ok: bool, detail: Any = "") -> bool:
     return ok
 
 
+def house_check(name: str, ok: bool, detail: Any = "") -> bool:
+    """A check the harness makes for itself (what the run made is deleted, what earlier runs left is swept). A pass prints
+    HOUSE, which the runner does not count as one of the script's checks and finish() does not count either, so a script
+    whose own checks never ran cannot pass on the harness's. A failure prints FAIL and fails the run."""
+    if ok:
+        print(f"HOUSE {name}", flush=True)
+    else:
+        _tally["failed"] += 1
+        print(f"FAIL {name}: {detail}", flush=True)
+    return ok
+
+
 def service_headers(
     audience: str,
     *,
@@ -1156,6 +1168,25 @@ def data(res: httpx.Response) -> Any:
     return body.get("data") if isinstance(body, dict) else None
 
 
+def require_risk_stack(api: httpx.Client) -> None:
+    """The AI Risk api scripts need a stack started with OPS_FLAGS=risk_area and OPS_RISK_SOURCE=stored. With the area
+    off every risk route answers 404 and with sample data every save answers 409, which would read as a failure of the
+    first step; this names the missing setting and ends the run instead."""
+    route = api.get("/v1/risk/portfolio")
+    if route.status_code == 404:
+        reason = "risk_area flag off: start the stack with OPS_FLAGS=risk_area OPS_RISK_SOURCE=stored"
+    else:
+        source = data(route).get("source") if route.status_code == 200 and isinstance(data(route), dict) else None
+        reason = (
+            f"risk source is {source}, not stored: start the stack with OPS_RISK_SOURCE=stored"
+            if source not in (None, "stored")
+            else ""
+        )
+    if reason:
+        check("0 the stack has AI Risk on with saved data", False, f"{reason} (GET /v1/risk/portfolio {route.status_code})")
+        finish()
+
+
 # The brief editor's headings, in the order the prompt reads them, as the spec's section kinds and headings.
 _BRIEF_HEADINGS = (
     ("purpose", "purpose", "Purpose"),
@@ -1570,7 +1601,7 @@ class Scratch:
                 self.left.append(self._line(client, path))
         if mine:
             self._write()
-            check("everything the run made is deleted", not left, left)
+            house_check("everything the run made is deleted", not left, left)
 
     def sweep_left(self) -> None:
         """Deletes what earlier runs of this use case left on the deployed host: a killed run never reached cleanup,
@@ -1606,7 +1637,7 @@ class Scratch:
             else:
                 ledger.unlink()
         if swept:
-            check("what earlier runs left is deleted before this run starts", not kept_all, kept_all)
+            house_check("what earlier runs left is deleted before this run starts", not kept_all, kept_all)
 
     @staticmethod
     def _delete(url: str, prefix: str) -> str:

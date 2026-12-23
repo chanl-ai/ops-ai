@@ -3,14 +3,17 @@ and a run with a failed check that ends green."""
 
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / "keep_going.sh"
 
 
-def run(*args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run([str(SCRIPT), *args], capture_output=True, text=True, check=False)
+def run(*args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [str(SCRIPT), *args], capture_output=True, text=True, check=False, env={**os.environ, **(env or {})}
+    )
 
 
 def test_every_check_runs_and_the_report_lists_each_failure_and_fails(tmp_path: Path) -> None:
@@ -22,6 +25,21 @@ def test_every_check_runs_and_the_report_lists_each_failure_and_fails(tmp_path: 
     report = run("--report", failed)
     assert report.returncode == 1, report.stdout
     assert "2 check(s) failed" in report.stdout and "(exit 1)" in report.stdout and "(exit 3)" in report.stdout
+
+
+def test_on_github_a_failed_check_is_named_in_an_annotation_and_the_job_summary(tmp_path: Path) -> None:
+    """The log of 44 of the 60 failed queue runs could not be read, so which entry of the check list failed was
+    unknown. An annotation and the job summary are read through the API and the run page, not the log."""
+    failed, summary = str(tmp_path / "failed"), tmp_path / "summary.md"
+    github = {"GITHUB_ACTIONS": "true", "GITHUB_STEP_SUMMARY": str(summary)}
+    first = run(failed, "sh", "-c", "echo 100%; exit 3", env=github)
+    assert "::error title=Check failed::" in first.stdout, first.stdout
+    assert "(exit 3)" in first.stdout.split("::error title=Check failed::")[1], "the annotation names the command"
+    assert "100%25" in first.stdout, "a % in the command is escaped the way workflow commands need"
+    run("--report", failed, env=github)
+    assert "exit 3" in summary.read_text(), "the job summary lists the failed check"
+    local = run(str(tmp_path / "other"), "sh", "-c", "exit 1", env={"GITHUB_ACTIONS": ""})
+    assert "::error" not in local.stdout, "off GitHub the output is what it was"
 
 
 def test_a_run_whose_checks_all_pass_reports_green(tmp_path: Path) -> None:

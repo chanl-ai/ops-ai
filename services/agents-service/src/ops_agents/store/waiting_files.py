@@ -15,7 +15,7 @@ from ops_service_kit.ids import now_iso
 from ops_store import Guarantee
 from ops_store.rows import rows
 from ops_store.schema import TEAM_OWNED, TENANT_SCOPED
-from ops_store.team_scope import team_visible
+from ops_store.team_scope import any_team, team_visible
 
 from .base import metadata
 from .tenancy import RuntimeStore, current_tenant
@@ -61,7 +61,8 @@ class WaitingFiles(RuntimeStore):
         async with self.tx() as c:
             held: set[str] = set(
                 (await c.execute(sa.select(w.c.item_key).where(
-                    w.c.tenant_id == current_tenant(), w.c.workflow_id == workflow_id, w.c.item_key.in_(keys)
+                    w.c.tenant_id == current_tenant(), w.c.workflow_id == workflow_id, w.c.item_key.in_(keys),
+                    any_team(w, "the files this workflow already holds, skipped by key; never shown"),
                 ))).scalars()
             ) if keys else set()  # fmt: skip
             fresh = [f for f in files if str(f["itemKey"]) not in held]
@@ -109,7 +110,10 @@ class WaitingFiles(RuntimeStore):
     async def take(self, workflow_id: str, group_key: str) -> list[WaitingFile]:
         """The files a group holds, removed in the same transaction, so two checks cannot both take them."""
         w = batch_waiting_files
-        mine = (w.c.tenant_id == current_tenant(), w.c.workflow_id == workflow_id, w.c.group_key == group_key)
+        mine = (
+            w.c.tenant_id == current_tenant(), w.c.workflow_id == workflow_id, w.c.group_key == group_key,
+            any_team(w, "a ready group's files, taken by the collector for the workflow's own batch"),
+        )  # fmt: skip
         async with self.tx() as c:
             taken = await rows(c, sa.select(w.c.item_key, w.c.input).where(*mine).order_by(w.c.held_at, w.c.item_key),
                                WaitingFile)  # fmt: skip

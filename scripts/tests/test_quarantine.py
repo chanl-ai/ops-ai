@@ -22,7 +22,14 @@ TODAY = dt.date.today()
 
 def _check(tmp_path: Path, expires: dt.date, *flags: str) -> subprocess.CompletedProcess[str]:
     listed = tmp_path / "quarantine.json"
-    entry = {"id": "uc-12", "owner": "maya", "expires": str(expires), "reason": "flaky", "added": str(TODAY)}
+    entry = {
+        "id": "uc-12",
+        "owner": "maya",
+        "expires": str(expires),
+        "reason": "flaky",
+        "added": str(TODAY),
+        "issue": 760,
+    }
     listed.write_text(json.dumps({"entries": [entry]}), encoding="utf-8")
     return subprocess.run(
         [sys.executable, "scripts/quarantine.py", "--file", str(listed), "check", *flags],
@@ -49,9 +56,39 @@ def test_the_dated_check_warns_three_days_ahead_without_failing(tmp_path: Path) 
     assert later.returncode == 0 and "in 4 days" not in later.stdout, later.stdout
 
 
-def test_an_entry_past_its_date_still_covers_its_test_until_it_is_removed() -> None:
-    old = {"entries": [{"id": "uc-12", "owner": "maya", "expires": "2026-12-01", "added": "2026-11-26"}]}
-    assert quarantine.active(old) == {"uc-12"}
+def test_an_entry_past_its_date_covers_nothing_so_its_test_gates_again() -> None:
+    old = {"entries": [{"id": "uc-12", "owner": "maya", "expires": "2026-12-01", "added": "2026-11-26", "issue": 700}]}
+    assert quarantine.active(old, today=dt.date(2026, 12, 2)) == set()
+    assert quarantine.active(old, today=dt.date(2026, 12, 1)) == {"uc-12"}  # the date itself still holds
+
+
+def test_a_layer_entry_covers_only_its_layer_and_a_bare_run_is_not_covered_by_it() -> None:
+    held = {"uc-30:ui"}
+    assert quarantine.covers(held, "uc-30:ui")
+    assert not quarantine.covers(held, "uc-30:api")
+    assert not quarantine.covers(held, "uc-30"), (
+        "a bare run names no layer, so a ui entry must not hide its failing api layer"
+    )
+    assert quarantine.covers({"uc-30"}, "uc-30:api"), "an entry for the whole use case covers each of its layers"
+
+
+def test_an_entry_names_the_github_issue_that_tracks_it(tmp_path: Path) -> None:
+    today = dt.date(2026, 12, 21)
+    entry = {"id": "uc-12", "owner": "maya", "expires": "2026-12-28", "added": "2026-12-21"}
+    assert any("issue" in p for p in quarantine.problems({"entries": [entry]}, today))
+    assert any("issue" in p for p in quarantine.problems({"entries": [{**entry, "issue": "none"}]}, today))
+    assert quarantine.problems({"entries": [{**entry, "issue": 760}]}, today) == []
+    listed = tmp_path / "quarantine.json"
+    listed.write_text(json.dumps({"entries": []}), encoding="utf-8")
+    add = [sys.executable, "scripts/quarantine.py", "--file", str(listed), "add", "uc-9", "--owner", "maya", "--until"]
+    until = str(dt.date.today() + dt.timedelta(days=3))
+    refused = subprocess.run([*add, until, "--why", "flaky"], cwd=ROOT, capture_output=True, text=True, check=False)
+    assert refused.returncode != 0 and "--issue" in refused.stderr, refused.stderr
+    named = subprocess.run(
+        [*add, until, "--why", "flaky", "--issue", "760"], cwd=ROOT, capture_output=True, text=True, check=False
+    )
+    assert named.returncode == 0, named.stdout + named.stderr
+    assert json.loads(listed.read_text(encoding="utf-8"))["entries"][0]["issue"] == 760
 
 
 def test_the_nightly_enforces_the_dates_and_the_check_list_does_not() -> None:

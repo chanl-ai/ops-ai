@@ -113,6 +113,9 @@ kb_sources = sa.Table(
     sa.Column("collection", sa.String(120), nullable=False),
     sa.Column("owner", sa.String(200), nullable=False),
     sa.Column("sensitivity", sa.String(16), nullable=False),
+    # Who reads the source's documents. `team` is the only value: everyone on the team that uses a base reads all of it.
+    # Search and the item routes do not read this column; the team boundary is the row security on the team column.
+    sa.Column("access", sa.String(16), nullable=False, server_default="team"),
     sa.Column("status", sa.String(16), nullable=False),
     sa.Column("tags", sa.JSON, nullable=False),
     # File ids in files-service; the source never holds bytes.
@@ -747,6 +750,7 @@ class SourceRow(Out):
     collection: str
     owner: str
     sensitivity: str
+    access: str
     status: str
     tags: list[str]
     file_ids: list[str]
@@ -1012,6 +1016,8 @@ class NewSource(TypedDict):
     collection: str
     owner: str
     sensitivity: str
+    # Left out, the column's default (`team`) applies.
+    access: NotRequired[str]
     status: str
     tags: list[str]
     file_ids: list[str]
@@ -1897,7 +1903,11 @@ class KnowledgeStore(Store):
             q = q.where(i.c.status == only_if)
         async with self.tx() as c:
             if late:
-                source = sa.select(i.c.source_id).where(i.c.tenant_id == tenant, i.c.id == item_id)
+                source = sa.select(i.c.source_id).where(
+                    i.c.tenant_id == tenant,
+                    i.c.id == item_id,
+                    any_team(i, "the source of the item being written, to lock it; never shown"),
+                )
                 await _hold_source(c, tenant, (await c.execute(source)).scalar_one())
             written = (await c.execute(q.values(**values))).rowcount > 0
             if written and late:
@@ -2061,7 +2071,11 @@ class KnowledgeStore(Store):
                     values = RunChanges(**values)  # a copy: the caller's dict keeps what it sent
                     values["counts"] = open_counts
             if open_counts and open_counts.get("reading"):
-                q = sa.select(r.c.source_id, r.c.trigger, r.c.status).where(r.c.tenant_id == tenant, r.c.id == run_id)
+                q = sa.select(r.c.source_id, r.c.trigger, r.c.status).where(
+                    r.c.tenant_id == tenant,
+                    r.c.id == run_id,
+                    any_team(r, "the run being written, to recount it; never shown"),
+                )
                 run = (await c.execute(q)).one()
                 await _hold_source(c, tenant, run.source_id)
                 ended = await _ended_readings(c, tenant, run_id)
@@ -2346,7 +2360,8 @@ async def _hold_source(c: AsyncConnection, tenant: str, source_id: str) -> None:
     JSON value, so every writer of a run's counts takes this lock first (then items, then runs): two readings ending
     at once each count."""
     s = kb_sources
-    await c.execute(locked(sa.select(s.c.id).where(s.c.tenant_id == tenant, s.c.id == source_id), s))
+    held = any_team(s, "a row lock on the source by id so two readings count once; reads nothing")
+    await c.execute(locked(sa.select(s.c.id).where(s.c.tenant_id == tenant, s.c.id == source_id, held), s))
 
 
 def _is_spend(key: str) -> bool:
@@ -2371,7 +2386,12 @@ async def _ended_readings(c: AsyncConnection, tenant: str, run_id: str) -> dict[
     i = kb_items
     q = (
         sa.select(i.c.status, sa.func.count())
-        .where(i.c.tenant_id == tenant, i.c.reading_run == run_id, i.c.status.in_(("failed", "indexed")))
+        .where(
+            i.c.tenant_id == tenant,
+            i.c.reading_run == run_id,
+            i.c.status.in_(("failed", "indexed")),
+            any_team(i, "the run's own item counts by status, for the run's totals; never shown"),
+        )
         .group_by(i.c.status)
     )
     return {str(status): int(n) for status, n in (await c.execute(q)).all()}

@@ -2,14 +2,18 @@
 """The flaky-test quarantine: a checked-in list (config/quarantine.json) CI reads.
 
     python3 scripts/quarantine.py list
-    python3 scripts/quarantine.py add <id> --owner NAME --until YYYY-MM-DD --why TEXT
+    python3 scripts/quarantine.py add <id> --owner NAME --until YYYY-MM-DD --why TEXT --issue NUMBER
     python3 scripts/quarantine.py remove <id>
     python3 scripts/quarantine.py check          # exit 1 on a bad entry or one past its date; warn 3 days before
     python3 scripts/quarantine.py check --shape  # only the entries' shape, never a date (make checks)
     python3 scripts/quarantine.py --self-test
 
 An id is a use case (`uc-123`), or one of its layers (`uc-123:ui`). A quarantined use case still runs, but its
-failure does not fail the run (scripts/ci_usecases.py). An entry covers its test until it is removed.
+failure does not fail the run (scripts/ci_usecases.py). An entry names the GitHub issue that tracks its fix (`issue`, a
+number: the repository is public, so no tracker id). A whole-use-case entry covers every layer; a layer entry covers
+only that layer, and a run that names no layer is not covered by it (CI runs such a use case one layer at a time). An
+entry covers its test until its `expires` date has passed, and not after: the test gates again, so a date cannot be
+forgotten.
 
 A pull request that edits a quarantined use case's script runs it ungated, unless its entry sets
 `"keep_when_touched": true` (a known red with its own fix) and names that fix in `"card"` (the card's title; the
@@ -67,6 +71,8 @@ def problems(data: dict[str, Any], today: dt.date, dates: bool = False) -> list[
         except ValueError:
             out.append(f"{uid}: expires is not a YYYY-MM-DD date")
             continue
+        if not has_issue(e):
+            out.append(f"{uid}: no issue (the number of the GitHub issue that tracks the fix)")
         added = str(e.get("added", ""))
         since = dt.date.fromisoformat(added) if re.fullmatch(r"\d{4}-\d{2}-\d{2}", added) else today
         if (until - since).days > MAX_DAYS:
@@ -91,9 +97,27 @@ def due_soon(data: dict[str, Any], today: dt.date) -> list[str]:
     return out
 
 
-def active(data: dict[str, Any]) -> set[str]:
-    """Ids that do not gate a run. Every listed entry counts, past its date or not: the nightly reports the date."""
-    return {e["id"] for e in data.get("entries", [])}
+def has_issue(entry: dict[str, Any]) -> bool:
+    """The entry's `issue` is a positive GitHub issue number, as a number or the digits of one."""
+    issue = entry.get("issue")
+    if isinstance(issue, bool):
+        return False
+    return (isinstance(issue, int) and issue > 0) or (isinstance(issue, str) and issue.isdigit() and int(issue) > 0)
+
+
+def active(data: dict[str, Any], today: dt.date | None = None) -> set[str]:
+    """Ids that do not gate a run: the entries whose `expires` date is today or later. An entry past its date, or with
+    no readable date, covers nothing, so its test gates again and the date is enforced on every run without a check
+    that turns red at midnight (`check --shape` never reads a date)."""
+    day = today or dt.date.today()
+    out: set[str] = set()
+    for e in data.get("entries", []):
+        try:
+            if dt.date.fromisoformat(str(e.get("expires", ""))) >= day:
+                out.add(e["id"])
+        except ValueError:
+            continue
+    return out
 
 
 def keeps(entry: dict[str, Any]) -> bool:
@@ -124,18 +148,19 @@ def norm(item: str) -> str:
 
 
 def covers(ids: set[str], item: str) -> bool:
-    """`uc-1` quarantines every layer of uc-1; `uc-1:ui` only that layer. CI runs bare ids (the pick emits `uc-1`),
-    and a bare run carries no layer, so a `uc-1:ui` entry quarantines every layer of uc-1 there: a failing api layer is
-    covered too. Run an id with its layer (`uc-1:api`) to have the entry cover only that layer."""
+    """`uc-1` quarantines every layer of uc-1; `uc-1:ui` only that layer. A run that names no layer (`uc-1`) is covered
+    by the whole-use-case entry alone: a layer entry would hide a failing layer it never named, so CI runs a use case
+    that has layer entries one layer at a time (scripts/ci_usecases.py by_layer)."""
     held = {norm(i) for i in ids}
     item = norm(item)
-    base = item.partition(":")[0]
-    return item in held or base in held or (":" not in item and any(h.partition(":")[0] == base for h in held))
+    return item in held or item.partition(":")[0] in held
 
 
-def add(data: dict[str, Any], uid: str, who: tuple[str, str, str], today: dt.date) -> None:
-    """`who` is (owner, until, why)."""
+def add(data: dict[str, Any], uid: str, who: tuple[str, str, str], today: dt.date, issue: int) -> None:
+    """`who` is (owner, until, why); `issue` is the GitHub issue number that tracks the fix."""
     owner, until, why = who
+    if issue < 1:
+        raise SystemExit("quarantine: ISSUE is the number of the GitHub issue that tracks the fix")
     if not ID.match(uid):
         raise SystemExit(f"quarantine: '{uid}' is not a use case id (uc-123 or uc-123:layer)")
     when = dt.date.fromisoformat(until)
@@ -146,7 +171,9 @@ def add(data: dict[str, Any], uid: str, who: tuple[str, str, str], today: dt.dat
     if not owner.strip() or not why.strip():
         raise SystemExit("quarantine: OWNER and WHY are required")
     data["entries"] = [e for e in data.get("entries", []) if e["id"] != uid]
-    data["entries"].append({"id": uid, "owner": owner, "expires": until, "reason": why, "added": str(today)})
+    data["entries"].append(
+        {"id": uid, "owner": owner, "expires": until, "reason": why, "issue": issue, "added": str(today)}
+    )
 
 
 def remove(data: dict[str, Any], uid: str) -> bool:
@@ -158,28 +185,37 @@ def remove(data: dict[str, Any], uid: str) -> bool:
 def self_test() -> int:
     today = dt.date(2026, 11, 26)
     data: dict[str, Any] = {"entries": []}
-    add(data, "uc-12", ("maya", "2026-12-10", "times out on a cold runner"), today)
-    add(data, "uc-30:ui", ("lee", "2026-12-01", "screenshot race"), today)
+    add(data, "uc-12", ("maya", "2026-12-10", "times out on a cold runner"), today, 700)
+    add(data, "uc-30:ui", ("lee", "2026-12-01", "screenshot race"), today, 701)
     ok = [
         problems(data, today) == [],
-        active(data) == {"uc-12", "uc-30:ui"},
-        covers({"uc-30:ui"}, "uc-30") and covers({"uc-12"}, "uc-012"),  # a padded registry id is the same use case
-        problems({"entries": [{"id": "uc-1", "owner": "a", "expires": "2027-06-01", "added": "2026-11-26"}]}, today)
+        active(data, today) == {"uc-12", "uc-30:ui"},
+        covers({"uc-12"}, "uc-012"),  # a padded registry id is the same use case
+        problems(
+            {"entries": [{"id": "uc-1", "owner": "a", "expires": "2027-06-01", "added": "2026-11-26", "issue": 5}]},
+            today,
+        )
         == ["uc-1: expires 2027-06-01 is more than 30 days after 2026-11-26"],
         ID.match("uc-workflows-1:api") is not None,
         covers({"uc-12"}, "uc-12:api") and covers({"uc-30:ui"}, "uc-30:ui") and not covers({"uc-30:ui"}, "uc-30:api"),
-        # An entry past its date still covers its test; only the dated check reports it.
-        active(data) == {"uc-12", "uc-30:ui"},
+        not covers({"uc-30:ui"}, "uc-30"),  # a layer entry never covers a run that names no layer
+        # An entry past its date covers nothing, so its test gates again; the dated check reports it too.
+        active(data, dt.date(2026, 12, 2)) == {"uc-12"},
         not any("expired" in p for p in problems(data, dt.date(2026, 12, 2))),
         any("expired" in p for p in problems(data, dt.date(2026, 12, 2), dates=True)),
         due_soon(data, dt.date(2026, 11, 28)) == ["uc-30:ui: expires 2026-12-01, in 3 days (owner lee)"],
-        problems({"entries": [{"id": "uc-1", "owner": "", "expires": "2026-12-01"}]}, today) == ["uc-1: no owner"],
-        any("not a YYYY" in p for p in problems({"entries": [{"id": "uc-1", "owner": "a"}]}, today)),
+        problems({"entries": [{"id": "uc-1", "owner": "", "expires": "2026-12-01", "issue": 5}]}, today)
+        == ["uc-1: no owner"],
+        any("not a YYYY" in p for p in problems({"entries": [{"id": "uc-1", "owner": "a", "issue": 5}]}, today)),
+        any(
+            "no issue" in p
+            for p in problems({"entries": [{"id": "uc-1", "owner": "a", "expires": "2026-12-01"}]}, today)
+        ),
         remove(data, "uc-12") and not remove(data, "uc-12"),
     ]
     for bad in (("uc-9", "a", "2027-06-01", "w"), ("uc-9", "", "2026-12-01", "w"), ("x", "a", "2026-12-01", "w")):
         try:
-            add(data, bad[0], bad[1:], today)
+            add(data, bad[0], bad[1:], today, 5)
             ok.append(False)
         except SystemExit:
             ok.append(True)
@@ -207,6 +243,7 @@ def main(argv: list[str]) -> int:
     a.add_argument("--owner", required=True)
     a.add_argument("--until", required=True)
     a.add_argument("--why", required=True)
+    a.add_argument("--issue", required=True, type=int, help="the number of the GitHub issue that tracks the fix")
     r = sub.add_parser("remove")
     r.add_argument("id")
     args = ap.parse_args(argv)
@@ -214,7 +251,7 @@ def main(argv: list[str]) -> int:
     data = load(args.file)
     if args.cmd == "list":
         for e in data["entries"]:
-            print(f"{e['id']:12} {e['expires']}  {e['owner']}  {e.get('reason', '')}")
+            print(f"{e['id']:12} {e['expires']}  #{e.get('issue', '?'):<4} {e['owner']}  {e.get('reason', '')}")
         print(f"{len(data['entries'])} quarantined")
         return 0
     if args.cmd == "check":
@@ -227,7 +264,7 @@ def main(argv: list[str]) -> int:
         print(f"quarantine: {len(data['entries'])} entries, {len(found)} problems")
         return 1 if found else 0
     if args.cmd == "add":
-        add(data, args.id, (args.owner, args.until, args.why), today)
+        add(data, args.id, (args.owner, args.until, args.why), today, args.issue)
         save(data, args.file)
         print(f"quarantine: {args.id} until {args.until}, owner {args.owner}")
         return 0

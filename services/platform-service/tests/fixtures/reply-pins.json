@@ -2940,6 +2940,19 @@
               ],
               "scope": "all",
               "securityTeamOnly": false
+            },
+            {
+              "action": "manage",
+              "area": "risk",
+              "roles": [
+                {
+                  "id": "admin",
+                  "name": "Admin",
+                  "via": "person"
+                }
+              ],
+              "scope": "all",
+              "securityTeamOnly": false
             }
           ],
           "teamId": "<team>",
@@ -5745,6 +5758,19 @@
         {
           "action": "manage",
           "area": "team",
+          "roles": [
+            {
+              "id": "admin",
+              "name": "Admin",
+              "via": "person"
+            }
+          ],
+          "scope": "all",
+          "securityTeamOnly": false
+        },
+        {
+          "action": "manage",
+          "area": "risk",
           "roles": [
             {
               "id": "admin",
@@ -8691,6 +8717,19 @@
             ],
             "scope": "all",
             "securityTeamOnly": false
+          },
+          {
+            "action": "manage",
+            "area": "risk",
+            "roles": [
+              {
+                "id": "admin",
+                "name": "Admin",
+                "via": "person"
+              }
+            ],
+            "scope": "all",
+            "securityTeamOnly": false
           }
         ],
         "teamId": "<team>",
@@ -11505,6 +11544,19 @@
         ],
         "scope": "all",
         "securityTeamOnly": false
+      },
+      {
+        "action": "manage",
+        "area": "risk",
+        "roles": [
+          {
+            "id": "admin",
+            "name": "Admin",
+            "via": "person"
+          }
+        ],
+        "scope": "all",
+        "securityTeamOnly": false
       }
     ]
   },
@@ -11579,6 +11631,7 @@
             "mcp": "cxdemprv",
             "memory": "cxdEmprv",
             "reviews": "cxdemprv",
+            "risk": "m",
             "secrets_egress": "cxdemprv",
             "settings": "cxdemprv",
             "skills": "cxdemprv",
@@ -12086,6 +12139,12 @@
           "view": null
         },
         "area": "team"
+      },
+      {
+        "actions": {
+          "manage": null
+        },
+        "area": "risk"
       }
     ],
     "id": "builder",
@@ -13273,6 +13332,12 @@
           "view": null
         },
         "area": "team"
+      },
+      {
+        "actions": {
+          "manage": null
+        },
+        "area": "risk"
       }
     ],
     "id": "<role>",
@@ -13353,7 +13418,7 @@
         "description": "Everything in the team: every area and action. Actions held in the Security team still need a role there.",
         "id": "admin",
         "name": "Admin",
-        "permissionCount": 216
+        "permissionCount": 217
       },
       {
         "assignmentCount": 0,
@@ -13528,6 +13593,7 @@
             "mcp": "cxdemprv",
             "memory": "cxdEmprv",
             "reviews": "cxdemprv",
+            "risk": "m",
             "secrets_egress": "cxdemprv",
             "settings": "cxdemprv",
             "skills": "cxdemprv",

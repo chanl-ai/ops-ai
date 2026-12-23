@@ -1,6 +1,0 @@
-{
-  "date": "2026-12-13",
-  "title": "Chat loads with its own frame",
-  "description": "Opening a chat shows the chat's header and message box while it loads, and the agent's name appears as a placeholder, not the wrong agent.",
-  "tag": "fix"
-}

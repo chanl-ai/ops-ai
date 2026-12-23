@@ -9,7 +9,7 @@ import { hasCorrections, type ReadConfirmed, type ReadEdits } from '@/components
 import { useDecideReview } from '@/hooks/queries';
 import { correctedRecords } from '@/lib/read-state';
 import type { PublishBlocker } from '@/lib/types/references';
-import type { ConditionInput } from '@/lib/types/model-risk';
+import type { ConditionInput } from '@/lib/types/model-validation';
 import type { Review, ReviewDecision, ReviewOption } from '@/lib/types/domain';
 
 /**

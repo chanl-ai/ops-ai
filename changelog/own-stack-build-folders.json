@@ -1,1 +1,0 @@
-{"date": "2026-12-18", "title": "A second local stack starts beside the first", "description": "A stack with its own build folders now starts its console and embed beside a running make up from the same checkout.", "tag": "fix"}

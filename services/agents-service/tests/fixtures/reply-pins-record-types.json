@@ -583,6 +583,18 @@
         "data": [
           {
             "copiedFrom": null,
+            "description": "Approve or reject an AI Risk project's assessment review.",
+            "id": "risk_review",
+            "name": "AI Risk review",
+            "origin": "seed",
+            "publishedVersion": 1,
+            "teamId": "team_ops",
+            "updatedAt": "<timeZ>",
+            "updatedBy": "seed",
+            "version": 1
+          },
+          {
+            "copiedFrom": null,
             "description": "Enter the details a workflow needs to go on.",
             "id": "data_entry",
             "name": "Data entry",
@@ -672,7 +684,7 @@
           "hasPrev": false,
           "page": 1,
           "pageSize": 20,
-          "total": 7,
+          "total": 8,
           "totalPages": 1
         }
       },

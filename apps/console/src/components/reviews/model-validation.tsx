@@ -19,7 +19,7 @@ import { plural } from '@/lib/format';
 import type { Review, ReviewDecision, Risk, ValidationSummary } from '@/lib/types/domain';
 import type { AgentEvalPin } from '@/lib/types/evals';
 import { cn } from '@/lib/utils';
-import type { ConditionInput } from '@/lib/types/model-risk';
+import type { ConditionInput } from '@/lib/types/model-validation';
 
 const SCOPE_LABEL = { initial: 'First validation', periodic: 'Periodic revalidation', tier_change: 'Tier change' } as const;
 

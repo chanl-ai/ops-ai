@@ -18,7 +18,9 @@ export AREA LAYER
 
 ##@ Use cases
 
-# At most USECASE_SLOTS runs on this Mac at once (each starts its own stack); the rest wait for a slot.
+# At most USECASE_SLOTS runs on this Mac at once (each starts its own stack); the rest wait for a slot. The first run
+# of a machine fixes the number in /tmp/ops-ai-slots/usecase.cap; a later caller's USECASE_SLOTS cannot raise it
+# (scripts/at-most.py), so change it by editing that file, never by passing a larger number.
 USECASE_SLOTS ?= 3
 usecase-test-run = python3 scripts/at-most.py $(USECASE_SLOTS) usecase -- $(USECASE)
 # ENV=staging runs the use cases the Deployed column marks safe (any layer their row lists) against your staging app (STG_APP from
@@ -70,8 +72,8 @@ usecase-runner-test: ## Type-check and test packages/usecase-runner
 usecase-pick: ## The use cases CI runs for a change, from the file-to-use-case map: make usecase-pick [BASE=origin/develop] [HEAD=HEAD]
 	@python3 scripts/ci_usecases.py pick --base "$$(git merge-base "$${BASE:-origin/develop}" $(or $(HEAD),HEAD))" --head $(or $(HEAD),HEAD)
 
-quarantine: ## Flaky use cases CI runs but does not gate on: make quarantine | quarantine ADD=uc-12[:layer] OWNER=<name> UNTIL=YYYY-MM-DD WHY=<reason> | quarantine REMOVE=uc-12 | quarantine CHECK=1
-	@if [ -n "$(ADD)" ]; then python3 scripts/quarantine.py add "$(ADD)" --owner "$(OWNER)" --until "$(UNTIL)" --why "$(WHY)"; \
+quarantine: ## Flaky use cases CI runs but does not gate on: make quarantine | quarantine ADD=uc-12[:layer] OWNER=<name> UNTIL=YYYY-MM-DD WHY=<reason> ISSUE=<GitHub issue number> | quarantine REMOVE=uc-12 | quarantine CHECK=1
+	@if [ -n "$(ADD)" ]; then python3 scripts/quarantine.py add "$(ADD)" --owner "$(OWNER)" --until "$(UNTIL)" --why "$(WHY)" --issue "$(ISSUE)"; \
 	elif [ -n "$(REMOVE)" ]; then python3 scripts/quarantine.py remove "$(REMOVE)"; \
 	elif [ -n "$(CHECK)" ]; then python3 scripts/quarantine.py check; \
 	else python3 scripts/quarantine.py list; fi
@@ -81,9 +83,9 @@ uc-impacted: ## The core UI use cases plus the ones the change since BASE touche
 	@ids="$(UC_IDS)"; [ -n "$$ids" ] || ids="$$(python3 scripts/uc_impacted.py --base "$${BASE:-origin/develop}" $(if $(MAX),--max $(MAX)) --ids)"; \
 	  free=$$(memory_pressure -Q 2>/dev/null | grep -o '[0-9]*%' | tr -d %); n=$(WORKERS); \
 	  [ -n "$$n" ] || { if [ "$${free:-0}" -gt 30 ]; then n=4; else n=2; fi; }; echo "workers: $$n (free memory $${free:-unknown}%)"; \
-	  out=$${UC_OUT:-/tmp/uc-impacted}; rm -rf "$$out"; mkdir -p "$$out"; \
+	  out=$${UC_OUT:-$$(mktemp -d "$${TMPDIR:-/tmp}/uc-impacted.XXXXXX")}; mkdir -p "$$out"; \
 	  pids=""; k=0; while [ $$k -lt $$n ]; do \
-	    OPS_PLUGINS_REPO="$${OPS_PLUGINS_REPO:-$(abspath $(STACK_HOME)/../ops-ai-plugins)}" OPS_EVIDENCE_DIR="$$out/evidence" USECASE_SLOTS=$$((n + 2)) QA_RUNNER=1 VERIFY_RUN="python3 scripts/uc_shard.py $$out $$ids" scripts/verify-head.sh > "$$out/worker$$k.log" 2>&1 & pids="$$pids $$!"; k=$$((k + 1)); done; \
+	    OPS_PLUGINS_REPO="$${OPS_PLUGINS_REPO:-$(abspath $(STACK_HOME)/../ops-ai-plugins)}" OPS_EVIDENCE_DIR="$$out/evidence" QA_RUNNER=1 VERIFY_RUN="python3 scripts/uc_shard.py $$out $$ids" scripts/verify-head.sh > "$$out/worker$$k.log" 2>&1 & pids="$$pids $$!"; k=$$((k + 1)); done; \
 	  rc=0; for p in $$pids; do wait $$p || rc=1; done; \
 	  python3 scripts/uc_impacted.py --summary "$$out" $(if $(VERBOSE),--verbose); r=$$?; [ $$rc -eq 0 ] && [ $$r -eq 0 ]
 

@@ -255,6 +255,29 @@ def test_kb_add_file_uploads_for_knowledge_and_adds_it_to_the_base(
     assert json.loads(seen[-1].content) == {"fileIds": ["fil_1"]}
 
 
+def test_kb_add_source_sends_the_access_asked_for_and_prints_the_refusal(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    message = "Only team access is available: everyone on the team that uses the base reads its documents."
+
+    def answer(r: httpx.Request) -> httpx.Response:
+        if json.loads(r.content).get("access", "team") != "team":
+            return httpx.Response(
+                400, json={"success": False, "error": {"code": "access_unavailable", "message": message}}
+            )
+        return _ok({"id": "src_1", "access": "team"}, 201)
+
+    seen: list[httpx.Request] = []
+    _use(monkeypatch, "kb", _client(seen, answer))
+    add = ["kb", "add-source", "Fee feed", "--kb", "kb_1", "--json"]
+
+    assert main([*add, "--access", "workspace"]) != 0, "another access made a source"
+    assert f"access_unavailable: {message}" in capsys.readouterr().err
+    assert main([*add, "--access", "team"]) == 0
+    assert main(add) == 0
+    assert [json.loads(r.content).get("access") for r in seen] == ["workspace", "team", None]
+
+
 def test_kb_search_plain_view_prints_each_passages_piece_number_and_place(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -385,12 +408,19 @@ def test_risk_inventory_lists_shows_and_adds_an_ai_system_built_elsewhere(
     seen: list[httpx.Request] = []
     entry = {"id": "rp_fraud", "name": "Fraud score model", "kind": "model", "source": "added", "riskLevel": None}
     page = {"data": [entry], "pagination": {"page": 1, "total": 1}, "facets": {}}
-    _use(monkeypatch, "risk", _client(seen, lambda r: _ok(page if r.url.path.endswith("inventory") else entry)))
+
+    def answer(r: httpx.Request) -> httpx.Response:
+        if r.url.path.endswith("assessment-form"):
+            return _ok(ASSESSMENT_FORM)
+        return _ok(page if r.url.path.endswith("inventory") else entry)
+
+    _use(monkeypatch, "risk", _client(seen, answer))
     assert main(["risk", "inventory", "list", "--provider", "Northwind Scoring", "--not-assessed"]) == 0
     assert (seen[-1].method, seen[-1].url.path) == ("GET", "/api/platform/v1/risk/inventory")
     assert seen[-1].url.params["provider"] == "Northwind Scoring"
     assert seen[-1].url.params["riskLevel"] == "not_rated"
-    assert "Fraud score model" in capsys.readouterr().out
+    listed = capsys.readouterr().out
+    assert "Fraud score model" in listed and "Not assessed" in listed, listed
     assert main(["risk", "inventory", "show", "rp_fraud"]) == 0
     assert seen[-1].url.path == "/api/platform/v1/risk/inventory/rp_fraud"
     added = ["risk", "inventory", "add", "Fraud score model", "--kind", "model", "--provider", "Northwind Scoring"]
@@ -406,6 +436,105 @@ def test_risk_inventory_lists_shows_and_adds_an_ai_system_built_elsewhere(
         "ownerUserId": "usr_1",
         "usesAi": True,
     }, body
+
+
+def test_risk_level_says_a_project_never_assessed_moved_from_not_assessed(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    seen: list[httpx.Request] = []
+    done = {"projectLevel": "high", "riskLevel": "high", "previousLevel": None}
+    _use(
+        monkeypatch,
+        "risk",
+        _client(seen, lambda r: _ok(ASSESSMENT_FORM if r.url.path.endswith("assessment-form") else done)),
+    )
+    assert main(["risk", "level", "rp_fraud", "high", "--reason", "Pilot in one region"]) == 0
+    assert (seen[-1].method, seen[-1].url.path) == ("PUT", "/api/platform/v1/risk/projects/rp_fraud/risk-level")
+    said = capsys.readouterr().out
+    assert "Not assessed -> high" in said, said
+
+
+def _form_question(key: str, label: str, *values: str) -> dict[str, Any]:
+    return {
+        "key": key,
+        "label": label,
+        "options": [{"value": v, "label": v, "points": i} for i, v in enumerate(values)],
+    }
+
+
+# The words are the server's, and none is the CLI's own: a screen that prints them has read them from the route.
+ASSESSMENT_FORM = {
+    "questions": [
+        _form_question("decides", "Which regulator reads the output?", "internal", "customers", "person"),
+        _form_question("personalData", "Is any of it personal?", "no", "not_sure", "yes"),
+        _form_question("actsOnOutput", "Who acts on the output?", "advice", "checked_first", "unchecked"),
+        _form_question("vendorModel", "Is the model bought in?", "no", "yes"),
+        _form_question("reach", "How far does it reach?", "under_100", "up_to_10000", "over_10000"),
+    ],
+    "levels": [{"value": "low", "label": "Low", "minPoints": 0, "onCreate": True}],
+    "unrated": {"value": "not_rated", "label": "Not assessed"},
+}
+
+
+def test_risk_assess_sends_a_wrong_answer_to_the_server_and_prints_its_refusal_and_questions_come_from_it(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    seen: list[httpx.Request] = []
+    message = "answers.decides: choose one of internal, customers, person."
+    refused = {"success": False, "error": {"code": "validation_failed", "message": message, "status": 400}}
+    _use(
+        monkeypatch,
+        "risk",
+        _client(seen, lambda r: _ok(ASSESSMENT_FORM) if r.method == "GET" else httpx.Response(400, json=refused)),
+    )
+    wrong = ["--decides", "robots", "--personal-data", "no", "--acts-on-output", "advice", "--vendor-model", "no"]
+    try:
+        code = main(["risk", "assess", "rp_card", *wrong, "--reach", "under_100"])
+    except SystemExit as stop:  # argparse refusing with its own list is the failure, not a way out of the test
+        code = stop.code
+    # The server is the only judge of an answer: the request goes out as typed, and its refusal is what is printed.
+    assert [(r.method, r.url.path) for r in seen] == [("POST", "/api/platform/v1/risk/projects/rp_card/assessments")]
+    body = json.loads(seen[-1].content)
+    assert body["answers"]["decides"] == "robots" and body["id"].startswith("ra_"), body
+    assert code == 2
+    assert "choose one of internal, customers, person" in capsys.readouterr().err
+    assert main(["risk", "assess", "--questions"]) == 0
+    assert (seen[-1].method, seen[-1].url.path) == ("GET", "/api/platform/v1/risk/assessment-form")
+    shown = capsys.readouterr().out
+    assert all(q["label"] in shown for q in ASSESSMENT_FORM["questions"]), shown
+    assert all(o["value"] in shown for q in ASSESSMENT_FORM["questions"] for o in q["options"]), shown
+
+
+def test_risk_inventory_and_owners_lists_show_every_page_and_not_the_first(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    systems = [
+        {"id": f"rp_{n}", "name": f"System {n}", "kind": "model", "source": "added", "riskLevel": None} for n in "123"
+    ]
+
+    def answer(r: httpx.Request) -> httpx.Response:
+        if r.url.path.endswith("assessment-form"):
+            return _ok(ASSESSMENT_FORM)
+        if r.url.path.endswith("/inventory"):
+            page = int(r.url.params.get("page", "1"))
+            more = {
+                "page": page,
+                "pageSize": 2,
+                "total": 3,
+                "totalPages": 2,
+                "hasNext": page == 1,
+                "hasPrev": page == 2,
+            }
+            return _ok({"data": systems[:2] if page == 1 else systems[2:], "pagination": more, "facets": {}})
+        if r.url.params.get("cursor"):
+            return _ok({"data": [{"id": "usr_2", "label": "Sam Idowu"}], "nextCursor": None})
+        return _ok({"data": [{"id": "usr_1", "label": "Rosa Okafor"}], "nextCursor": "after_rosa"})
+
+    _use(monkeypatch, "risk", _client([], answer))
+    assert main(["risk", "inventory", "list"]) == 0
+    assert "System 3" in capsys.readouterr().out
+    assert main(["risk", "owners"]) == 0
+    assert "Sam Idowu" in capsys.readouterr().out
 
 
 def test_models_test_spends_nothing_without_confirm(

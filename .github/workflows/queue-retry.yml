@@ -1,9 +1,14 @@
-# What happens when a merge queue run of ci.yml finishes red. The first failure of a head queues it again, so it lands
-# on a fresh batch built on develop's tip: rerunning the old batch repeated a red carried by a pull request ahead of it
-# (a known flaky use case is already covered by scripts/ci_usecases.py and config/quarantine.json). A second failure of
-# the same head comments on the pull request with each failed job, its first error line and the pull requests ahead in
-# the batch, and leaves it out; a new push gets one more try. Without a queue token (below), or when GitHub refuses it,
-# the first failure is handed to a person the same way. A failed push run on develop, which runs every job, is
+# What happens when a merge queue run of ci.yml finishes red. A first failure that is a fault of the runner or the
+# network queues the head again, so it lands on a fresh batch built on develop's tip: rerunning the old batch repeated a
+# red carried by a pull request ahead of it (a known flaky use case is already covered by scripts/ci_usecases.py and
+# config/quarantine.json). A red the code carries is not retried, since a retry lands on the same red: the pull request
+# is handed to a person at once. A head goes back only while its review still holds (the gate `make queue` applies); one
+# whose label or verdict no longer does is handed to a person with the reason. A second failure of the same head
+# comments on the pull request with each failed job, its first error line and the pull requests ahead in the batch, and
+# leaves it out; a new push gets one more try. A job that failed in this queue run and in the one before it opens an
+# issue labelled queue-paused (hence issues: write below), and while one is open nothing is put back. Without a queue
+# token (below), or when GitHub refuses it, the first failure is handed to a person the same way. A failed push run on
+# develop, which runs every job, is
 # rerun once and never commented on: it has no pull request. Decisions: scripts/pr_flow.py queue-failure.
 # A workflow_run workflow starts only from the default branch, so this does nothing until it is on main.
 name: queue-retry
@@ -24,11 +29,17 @@ jobs:
     permissions:
       actions: write
       contents: read
+      # Opens and lists the queue-paused issue, and creates its label.
+      issues: write
       pull-requests: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The checkout is the default branch, which holds no develop. The review gate asked before a head is put back reads
+      # the strong-path list from develop and compares diffs against its tip (pr_flow.py review_reasons_of).
+      - name: Develop, for the review gate
+        run: git fetch -q origin +develop:refs/remotes/origin/develop
       # A token made for this run from the repository's GitHub App (secrets QUEUE_APP_ID, QUEUE_APP_KEY): an enqueue made
       # with the workflow's own token starts no merge_group run, and an installation token expires after an hour, so one
       # is made per run and revoked when the job ends. Only a failed queue run needs it, and it carries pull requests
@@ -52,6 +63,8 @@ jobs:
           QUEUE_TOKEN: ${{ steps.queue-app.outputs.token }}
           # Whether both secrets exist (true or false), never their values.
           QUEUE_APP_SET: ${{ secrets.QUEUE_APP_ID != '' && secrets.QUEUE_APP_KEY != '' }}
+          # Develop as the fetch step left it, for the review gate's strong paths and diffs.
+          QUEUE_BASE: origin/develop
           RUN: ${{ github.event.workflow_run.id }}
           ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
           CONCLUSION: ${{ github.event.workflow_run.conclusion }}

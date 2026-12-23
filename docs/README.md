@@ -164,7 +164,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `architecture/standards/data-access.md` | Standards: data access (`DA1` to `DA13`): one transaction per request, Core statements, paging in SQL, indexes, migrations, retention |
 | `architecture/standards/api-and-models.md` | Standards: API contracts and models (`AP1` to `AP7`, `MD1` to `MD4`): typed, authenticated, idempotent routes; `extra="forbid"`; one model per contract |
 | `architecture/standards/events-and-workers.md` | Standards: events, the relay and workers (`EV1` to `EV6`): outbox in the same transaction, one relay, idempotent receivers, loop health |
-| `architecture/standards/console-and-sdk.md` | Standards: console, SDKs and CLI (`UI1` to `UI7`): no browser-side joins, hooks only, server paging, generated SDKs |
+| `architecture/standards/console-and-sdk.md` | Standards: console, SDKs and CLI (`UI1` to `UI8`): no browser-side joins, hooks only, server paging, generated SDKs |
 | `architecture/standards/observability.md` | Standards: errors, logging and observability (`OB1` to `OB6`): kit logging, one request line with ids, typed errors, up and ready, timeouts |
 | `architecture/standards/security.md` | Standards: security (`SC1` to `SC6`): two gateways, audit in the same transaction, write-only secrets, dependencies, nothing committed that identifies a customer |
 | `architecture/standards/testing.md` | Standards: tests (`TS1` to `TS8`): failure modes first, a budget per change, seen failing once, public seams, use cases per layer |
@@ -641,6 +641,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `guide/use-cases/invite-people-and-run-a-team.md` | Use case: create a team, invite people, change their roles and remove them |
 | `guide/use-cases/tune-and-retire-a-knowledge-base.md` | Use case: turn on rerank and question rewrite, read the trace, and retire a knowledge base |
 | `guide/use-cases/read-the-tool-call-log.md` | Use case: read the tool call log and a tool's activity, refusals included |
+| `guide/use-cases/keep-a-risk-register.md` | Use case: keep a project's risk register from the CLI or SDK, and decide its privacy, vendor and sign-off reviews |
 | `guide/integrations/overview.md` | Integrations: the apps Ops AI ships with and the sign-in kinds |
 | `guide/integrations/salesforce.md` | Salesforce: turn it on, what it brings, settings, permissions asked, sign-in errors, limits |
 | `guide/integrations/github.md` | GitHub: turn it on, what it brings, settings, permissions asked, sign-in errors, limits |
@@ -781,4 +782,6 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/agents-service/a-document-read-lists-every-field.md` | uc-1006: A document read lists every field in its order with a mark for how it was read, and shows lists and groups in place |
 | `usecases/platform-service/record-what-each-kind-of-api.md` | uc-1007: Record what each kind of API key reaches |
 | `usecases/kb-service/a-source-whose-document-failed-to.md` | uc-1008: A source whose document failed to read says Degraded with the count |
+| `usecases/platform-service/a-risk-admin-keeps-a-risk.md` | uc-1010: A risk admin keeps a risk register |
 | `usecases/kb-service/add-word-forms-and-macro-enabled.md` | uc-1011: Add Word forms and macro-enabled Office files |
+| `usecases/agents-service/fair-run-turns.md` | uc-1012: Fair run turns |

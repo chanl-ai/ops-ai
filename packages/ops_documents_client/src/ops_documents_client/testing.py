@@ -1,26 +1,63 @@
 """documents-service's readings and extractions as services call them through DocumentsClient, faked with httpx
-MockTransport so a service's tests never boot documents-service. It keeps what the real service promises: one reading
-per file and OCR choice, a file with no text read with its page listed as unread, a file read in the background
+MockTransport so a service's tests never boot documents-service. It keeps what the real service promises: a route
+answers 403 `scope_required` to a token without the `documents:<action>` it needs (`ROUTE_SCOPES`), one reading per
+file and OCR choice, a file with no text read with its page listed as unread, a file read in the background
 answering 202 and finishing after `polls` polls, and one extraction per Idempotency-Key (the key with another request
 is 409)."""
 
 from __future__ import annotations
 
+import base64
 import json
-from collections.abc import Sequence
+import re
 from dataclasses import dataclass, field
-from typing import TypedDict, cast
+from typing import NamedTuple, TypedDict
 
 import httpx
 
 from ops_documents_client import DocumentsClient
 from ops_identity import ServiceClient, dev_service_signer
-from ops_policy.tokens import claims_of
 from ops_service_kit.http import Json, JsonList, PageJSON
 
 
 def _error(status: int, code: str, message: str) -> httpx.Response:
     return httpx.Response(status, json={"success": False, "error": {"code": code, "message": message}})
+
+
+class RouteScope(NamedTuple):
+    method: str
+    # `{name}` stands for one path segment.
+    path: str
+    action: str
+
+
+# The `documents:<action>` each route the fake answers needs, as documents-service's `service_scope(...)` gives it.
+# `handle` decides from this table, and documents-service's tests/test_fake_scopes_match.py sends every row to the real
+# app, so a row cannot drift from the service.
+ROUTE_SCOPES: tuple[RouteScope, ...] = (
+    RouteScope("GET", "/v1/document-types", "view"),
+    RouteScope("POST", "/v1/documents/readings", "run"),
+    RouteScope("GET", "/v1/documents/readings/{file}", "view"),
+    RouteScope("POST", "/v1/documents/extractions", "run"),
+    RouteScope("POST", "/v1/documents/extractions/{extraction}/corrections", "edit"),
+    RouteScope("GET", "/v1/documents/extractions/{extraction}", "view"),
+    RouteScope("POST", "/v1/documents/splits", "run"),
+    RouteScope("GET", "/v1/documents/splits/{split}", "view"),
+)
+
+
+def _needed(request: httpx.Request) -> str | None:
+    """The action the route needs, or None for a route the fake does not answer."""
+    for route in ROUTE_SCOPES:
+        if route.method == request.method and re.fullmatch(re.sub(r"\{\w+\}", "[^/]+", route.path), request.url.path):
+            return route.action
+    return None
+
+
+def _scopes(request: httpx.Request) -> list[str]:
+    """The scopes the request's service token claims."""
+    body = request.headers.get("Authorization", "").removeprefix("Bearer ").split(".")[1]
+    return list(json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4))).get("scopes") or [])
 
 
 class FakeType(TypedDict):
@@ -126,6 +163,9 @@ class FakeDocumentsService:
     def handle(self, request: httpx.Request) -> httpx.Response:
         if self.refuse is not None:
             return _error(*self.refuse)
+        needed = _needed(request)
+        if needed is not None and f"documents:{needed}" not in _scopes(request):
+            return _error(403, "scope_required", f"This service token does not hold the documents:{needed} scope.")
         path = request.url.path
         if request.method == "GET" and path == "/v1/document-types":
             return httpx.Response(200, json={"data": self._types_page(int(request.url.params.get("page", "1")))})
@@ -158,9 +198,6 @@ class FakeDocumentsService:
                 return httpx.Response(202, json={"data": {"id": held["id"], "status": "running"}})
             return httpx.Response(200, json={"data": self._answer(held["id"], body["fileId"])})
         if request.method == "POST" and path.startswith("/v1/documents/extractions/") and path.endswith("/corrections"):
-            # documents-service opens this route only to a token holding documents:edit (service_scope("edit")).
-            if "documents:edit" not in _token_scopes(request):
-                return _error(403, "scope_required", "This service token does not hold the documents:edit scope.")
             extraction_id = path.split("/")[-2]
             self.corrections.setdefault(extraction_id, []).append(json.loads(request.content))
             return httpx.Response(200, json={"data": {"id": extraction_id, "status": "done"}})
@@ -186,18 +223,9 @@ class FakeDocumentsService:
             return httpx.Response(200, json={"data": self._split(found[0])})
         return _error(404, "no_route", f"{request.method} {path} is not faked")
 
-    def client(self, *, service: str = "agents", scopes: Sequence[str] = ("documents:run",)) -> DocumentsClient:
-        """A client signing its calls as `service` holding `scopes`; give the caller's real scopes to see a route
-        refuse what the caller lacks."""
+    def client(self, *, service: str = "agents", scopes: list[str] | None = None) -> DocumentsClient:
+        """A client claiming `scopes`: `documents:view` and `documents:run` unless given, as
+        `DocumentsClient.from_settings` does. A service's test passes the scopes that service claims."""
         http = httpx.AsyncClient(transport=httpx.MockTransport(self.handle), base_url="http://documents")
-        return DocumentsClient(ServiceClient(http, dev_service_signer(), service, "documents", list(scopes)))
-
-
-def _token_scopes(request: httpx.Request) -> list[str]:
-    """The scopes the request's service token carries, read from its claims (the fake trusts its own signer)."""
-    token = request.headers.get("Authorization", "").partition(" ")[2]
-    if token.count(".") < 1:
-        return []
-    claims = claims_of(token)
-    found: object = claims.get("scopes") or claims.get("scope") or []
-    return found.split() if isinstance(found, str) else [str(x) for x in cast(list[object], found)]
+        granted = scopes if scopes is not None else ["documents:view", "documents:run"]
+        return DocumentsClient(ServiceClient(http, dev_service_signer(), service, "documents", granted))

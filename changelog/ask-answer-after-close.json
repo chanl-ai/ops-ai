@@ -1,6 +1,0 @@
-{
-  "date": "2026-12-14",
-  "title": "An answer still arrives after the Ask is closed",
-  "description": "An answer that arrives after the Ask or Test sheet closes is kept, a reload offers Try again, and sign-out clears saved questions.",
-  "tag": "fix"
-}

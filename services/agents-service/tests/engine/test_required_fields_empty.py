@@ -227,7 +227,7 @@ async def test_values_typed_on_approve_reach_the_read_as_corrections_by_the_deci
     rt.policies = Policies(None)
     documents = FakeDocumentsService()
     # The worker's own scopes: the corrections route refuses a token without documents:edit.
-    client = documents.client(scopes=DOCUMENTS_SCOPES)
+    client = documents.client(scopes=list(DOCUMENTS_SCOPES))
     w.host.ports.documents = DocumentsExtractions(client, EngineTransactions(engine))
     typed: Any = [{"values": {"invoice": "NWF-88213", "total": "1,940.00"}}]
     with tenant_scope(tenant):

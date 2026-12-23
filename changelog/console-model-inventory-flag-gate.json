@@ -1,6 +1,0 @@
-{
-  "date": "2026-12-15",
-  "title": "Model inventory hidden while sample data is off",
-  "description": "The Model inventory under Evals shows sample data, so it only appears on installs that turn on sample data.",
-  "tag": "fix"
-}

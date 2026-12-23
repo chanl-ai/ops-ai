@@ -968,7 +968,10 @@ class FilesStore(Store):
         if not file_ids:
             return {}
         q = sa.select(files.c.id, files.c.digest).where(
-            files.c.tenant_id == isolation.tenant(), files.c.id.in_(list(file_ids)), files.c.digest.is_not(None)
+            files.c.tenant_id == isolation.tenant(),
+            files.c.id.in_(list(file_ids)),
+            files.c.digest.is_not(None),
+            any_team(files, "digests of files the caller already names by id, to tell a changed file; never shown"),
         )
         async with self.tx() as c:
             return {str(r[0]): str(r[1]) for r in await c.execute(q)}
