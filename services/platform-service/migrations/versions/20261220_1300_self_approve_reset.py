@@ -9,8 +9,9 @@ part (its app-change part stays), and writes one `policy.reset` audit entry per 
 default, with actor `migration:<revision>`. A second run finds every value false and writes nothing. An audit
 entry's id is made by the database from the revision, tenant, key and time of the run. The downgrade puts back
 each value from the latest run's audit entries, only where this revision wrote the row last, so a value a person
-set since stays. A tenant left with no value gets false at `*`, for the same 1.1.0 default. Of a floor only the
-self-approval part goes back. Both ways are set-based SQL per dialect, so they render as offline SQL for a DBA.
+set since stays. A tenant whose stored value had no `*` keeps the false this revision added there, and a tenant
+with no value gets it, for the same 1.1.0 default. Of a floor only the self-approval part goes back. Both ways are
+set-based SQL per dialect, so they render as offline SQL for a DBA.
 
 Revision ID: 20261220_1300_self_approve_reset
 Revises: 20261220_1200_self_approval_cell
@@ -194,7 +195,8 @@ def _postgres_back(at: str) -> list[str]:
     )
     value = (
         f"(SELECT json_object_agg(x.k, x.v) FROM (SELECT e.key AS k, e.value AS v FROM json_each({PG_PARTS}) e"
-        f" WHERE NOT EXISTS (SELECT 1 FROM {entries} s WHERE s.slot = e.key)"
+        # An entry with no value before is the default the upgrade added: it stays false.
+        f" WHERE NOT EXISTS (SELECT 1 FROM {entries} s WHERE s.slot = e.key AND json_typeof(s.part) <> 'null')"
         f" UNION ALL SELECT s.slot, s.part FROM {entries} s WHERE json_typeof(s.part) <> 'null') x)"
     )
     closed = "CAST('{\"*\": false}' AS JSON)"
@@ -229,11 +231,12 @@ def _mssql_back(at: str) -> list[str]:
         f" WHERE {LATEST} AND a.tenant_id = p.tenant_id AND a.target_id = '{KEY}' AND b.[key] = 'before')"
     )
     members = "STRING_AGG(CAST(CONCAT('\"', STRING_ESCAPE(x.k, 'json'), '\": ', x.v) AS NVARCHAR(MAX)), ', ')"
-    # No member at all aggregates to NULL: the tenant stored no value, and it gets false at `*`.
+    # No member at all aggregates to NULL, and a value with no part reads as on, so it gets false at `*`.
     value = (
         f"(SELECT CONCAT('{{', COALESCE({members}, '\"*\": false'), '}}')"
         f" FROM (SELECT e.[key] {binary} AS k, {as_json('e')} AS v FROM OPENJSON({MS_PARTS}) e"
-        f" WHERE NOT EXISTS (SELECT 1 FROM {entries} s WHERE s.slot = e.[key] {binary})"
+        # An entry with no value before is the default the upgrade added: it stays false.
+        f" WHERE NOT EXISTS (SELECT 1 FROM {entries} s WHERE s.slot = e.[key] {binary} AND s.kind <> 0)"
         f" UNION ALL SELECT s.slot, s.part FROM {entries} s WHERE s.kind <> 0) x)"
     )
     floor = "(CASE WHEN (ISJSON(p.value, OBJECT) = 1) THEN p.value END)"
