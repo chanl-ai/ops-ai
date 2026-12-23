@@ -17,6 +17,7 @@ connection names goes through and is flagged on the connection and in the call l
 | S3 | An install sets OPENAI_API_TYPE=azure with its endpoint, version and region, and the stack's default model is that resource; a missing api-version stops models-service naming it | cli | 7-8 | 8 |
 | S4 | A resource answering from another region than the connection names still answers, flagged on the connection and in the call log | api | 5 | 5 |
 | S5 | No answer, list, call log or refusal shows the key, and a connection with a missing or old api-version is refused | api | 6 | 6 |
+| S6 | An account admin deletes a connection: refused naming the aliases while one is served from it, then deleted with its retired alias versions, and with its saved key when no other connection signs in with it | api, ui | 15-16 | 16 |
 
 ## Preconditions
 
@@ -46,14 +47,16 @@ No real Azure resource is called: none is available to this repository, so a rea
 | 12 | An alias on it is called, and Sam reloads | 200; the region reads Answered from Sweden Central |
 | 13 | A connection in westeurope is called, and Sam reloads | 200; its row reads Answered from Sweden Central, expected westeurope |
 | 14 | James, a builder of Operations, opens the page and tries the API | The page says only an account admin sees it; list and create answer 403 |
+| 15 | Delete `claims-azure` while `uc605-claims` is served from it; give the alias a version on `claims-azure-v1`; delete again | 409 `connection_in_use` naming `uc605-claims`, and the alias still answers; then 204, the connection is gone, the alias keeps version 2 only, and it answers with the key both connections share |
+| 16 | Sam picks Delete on `uc605-ui`'s row, then again once its alias is on another connection | A notice names `uc605-ui-claims` and the row stays; then the row and the key `UC605-UI` are gone, and `AZURE_UC605`, which another connection uses, stays |
 
 ## Acceptance layers
 
 | Layer | Script | State |
 |---|---|---|
-| api | `models-service/scripts/test-uc-605-api.py` | passing, `make usecase-test UC=uc-605 LAYER=api` (2026-10-31) |
+| api | `models-service/scripts/test-uc-605-api.py` | passing, `make usecase-test UC=uc-605 LAYER=api` (2026-10-31); step 15 added 2026-12-23, not run yet |
 | cli | `models-service/scripts/test-uc-605-cli.py` | passing, `make usecase-test UC=uc-605 LAYER=cli` (2026-10-31) |
-| ui | `models-service/scripts/test-uc-605-ui.mjs` | passing, `make usecase-test UC=uc-605 LAYER=ui` (2026-10-31) |
+| ui | `models-service/scripts/test-uc-605-ui.mjs` | passing, `make usecase-test UC=uc-605 LAYER=ui` (2026-10-31); step 16 added 2026-12-23, not run yet |
 
 ## Non-vacuous check
 

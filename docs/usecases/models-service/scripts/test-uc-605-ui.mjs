@@ -1,4 +1,4 @@
-// uc-605 A team runs its agents on its own Azure OpenAI resource, ui layer: steps 9-14 of
+// uc-605 A team runs its agents on its own Azure OpenAI resource, ui layer: steps 9-14 and 16 of
 // docs/usecases/models-service/a-team-connects-azure-openai.md. The run's own demo stack: platform sign-in,
 // models-service and the fake OpenAI, whose Azure paths answer only FAKE_OPENAI_KEY in `api-key` and say they run in
 // Sweden Central. Sam is the account admin (an admin on the Security team); James is a builder of Operations.
@@ -124,6 +124,26 @@ await withUiStack(
       const page2 = await builder.content();
       check('14 a builder sees no connection on the page and cannot list or add one', theirs.status === 403 && add.status === 403 && !page2.includes(NAME), { list: theirs.status, add: add.status });
       check('no page shows the key', !(await page.content()).includes(FAKE_OPENAI_KEY) && !page2.includes(FAKE_OPENAI_KEY));
+      const keyNames = async () => (await data(await fetch(`${models}/v1/provider-keys?pageSize=50`, { headers: N }))).data.map((k) => k.name);
+      const askDelete = async () => {
+        await row.getByRole('button', { name: 'Open menu' }).click();
+        await page.getByRole('menuitem', { name: 'Delete' }).click();
+        await page.getByTestId('delete-connection-confirm-btn').click();
+      };
+      await askDelete();
+      await see(page, /serves uc605-ui-claims/, 'delete-refused');
+      await page.screenshot({ path: join(SHOTS, 'delete-refused-1440.png'), fullPage: true });
+      const kept = await providerId(NAME);
+      await page.getByTestId('delete-connection-cancel-btn').click();
+      await data(await fetch(`${models}/v1/models/aliases/uc605-ui-claims/versions`, { method: 'POST', headers: S, body: JSON.stringify({ providerId: west.id, modelId: 'claims-gpt4o', clearedSensitivity: 'confidential', inputPerMillion: '2.5', outputPerMillion: '10' }) }));
+      const before = await keyNames();
+      await askDelete();
+      await row.waitFor({ state: 'detached', timeout: 30_000 });
+      await page.getByTestId('delete-connection-dialog').waitFor({ state: 'detached', timeout: 30_000 });
+      await page.screenshot({ path: join(SHOTS, 'deleted-1440.png'), fullPage: true });
+      const after = await keyNames();
+      const saved = NAME.toUpperCase();
+      check('16 deleting a connection an alias uses is refused naming the alias; once the alias moves on, the row and its own key go and the shared key stays', !!kept && !(await providerId(NAME)) && before.includes(saved) && !after.includes(saved) && after.includes(KEY), { kept, before, after });
       check('no page errors', errors.length === 0, errors.slice(0, 3));
     } finally {
       await browser.close();
