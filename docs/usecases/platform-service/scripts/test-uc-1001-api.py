@@ -85,6 +85,41 @@ with scratch() as run, client("platform", "admin") as admin, client("platform", 
 
         seen = {"read": member.get(f"{path}/assessment").status_code, "answer": member.post(f"{path}/assessments", json={"answers": ANSWERS}).status_code}
         check("10 a builder of the team is refused reading and answering the assessment (403 each)", set(seen.values()) == {403}, seen)
+
+        shown = data(admin.get("/v1/risk/portfolio"))
+        approved = [p for p in shown.get("projects", []) if p.get("status") == "approved"]
+        listed = "medianDaysToSignOff" in (shown.get("notTracked") or [])
+        median = shown.get("summary", {}).get("medianDaysToSignOff")
+        check(
+            "11 the sign-off time is listed as not tracked while no project is approved, and a number above 0 once one is, never a 0",
+            listed == (not approved) and (listed or (median or 0) > 0),
+            {"approved": len(approved), "listed": listed, "median": median},
+        )
+
+        def waiting() -> tuple[int, int, int]:
+            stats = data(admin.get(f"{path}/hub")).get("stats", {})
+            overall = data(admin.get("/v1/risk/portfolio")).get("summary", {}).get("openQuestions", -1)
+            return (overall, stats.get("openQuestions", -1), stats.get("questionsWaitingOnProject", -1))
+
+        none_yet = waiting()
+        aid = data(admin.get(f"{path}/assessment")).get("id")
+        made_draft = admin.post(f"/v1/risk/assessments/{aid}/draft", json={"id": "rd_" + new_id()[3:]})
+        items = data(made_draft).get("questions", []) if made_draft.status_code in (200, 201) else []
+        asked = admin.post(f"/v1/risk/assessments/{aid}/draft/items/{items[0].get('id') if items else 'di_none'}/ask", json={"question": "Who reads every flagged claim?"})
+        one = waiting()
+        check(
+            "12 one question sent to the project team: the portfolio reads one more waiting, the hub reads 1 and 1 waiting on the project",
+            made_draft.status_code in (200, 201) and asked.status_code == 200 and (one[0] - none_yet[0], one[1], one[2]) == (1, 1, 1),
+            {"draft": made_draft.status_code, "ask": asked.status_code, "before": none_yet, "after": one},
+        )
+
+        retaken = admin.post(f"{path}/assessments", json={"answers": ANSWERS})
+        ended = waiting()
+        check(
+            "13 a retake ends the waiting question: the hub reads 0 and 0, and the portfolio is back to where it was",
+            retaken.status_code == 201 and (ended[0], ended[1], ended[2]) == (none_yet[0], 0, 0),
+            {"retake": retaken.status_code, "before": none_yet, "ended": ended},
+        )
     finally:
         gone = admin.delete(path)
         check("the project this run made is deleted", gone.status_code in (200, 204), gone.text[:200])
