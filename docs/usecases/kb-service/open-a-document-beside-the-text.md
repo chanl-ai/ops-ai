@@ -60,6 +60,8 @@ Run: `make usecase-test UC=uc-956 LAYER=api`.
 | 9 | Push the same review into a restricted source; the alias is cleared only to confidential | Page 2 is not read, and its note says the model is not cleared for this file's sensitivity; no picture is sent |
 | 12 | William turns page pictures off; push a PDF whose one page holds no words | It is indexed with no error class, and its warning starts "No text was found" |
 | 14 | With pictures still off, push a second, different drawing-only PDF into the same base | Both drawings are indexed with their own "No text was found" warning, and neither is marked a duplicate |
+| 16 | Push a two-page PDF with a "Page n of 2" footer whose first page ends mid-sentence, and read its text (written, not run) | The footer is its own text; no paragraph reads "Page 1 of 2 adjusters" |
+| 17 | Read the warning and the text of step 12's drawing-only PDF, where the server reads scans (written, not run) | The warning is "No text was found in the picture of page 1, so agents cannot cite it."; the text view is `done`, not a failure |
 | 6 | `opsai kb text <item>` on a two-page PDF | The heading as `# Claims intake review`, then `[p1 text] The event queue went live…` and `[p2 text] Replay after an outage…`: every page, though the service answers one at a time |
 | 7 | Open `/data/knowledge/documents/{id}` and choose the first paragraph | The paragraph is pressed and its lines are highlighted on page 1 |
 | 8 | Choose a highlighted line on the page | Its paragraph is the one pressed |

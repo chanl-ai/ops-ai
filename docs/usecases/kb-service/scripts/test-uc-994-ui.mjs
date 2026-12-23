@@ -1,6 +1,7 @@
 // uc-994 a document says what it is and what it claims, ui layer: docs/usecases/kb-service/a-document-says-what-it-is.md.
 // One note is pushed to a source whose card step runs on the fake OpenAI; once its AI steps are approved the rebuild writes
 // the card, and the run sheet in Sync history lists that run's model calls by step under its total.
+import { readFileSync } from 'node:fs';
 import { KB_PORT, PLATFORM_PORT, check, chromium, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
 
 const kb = `http://127.0.0.1:${KB_PORT}`;
@@ -59,6 +60,27 @@ await withUiStack(
       const a1440 = await sheet(admin, 1440);
       const a390 = await sheet(admin, 390);
       check('2 an admin sees the card calls under Model use at 1440 and at 390, with no sideways scroll', shows(a1440, 1440) && shows(a390, 390), { a1440, a390, want });
+      // A scanned file is read in the background, so its card calls are made after the run that left it reading.
+      const listRuns = async () => { const l = await call('GET', `/v1/sources/${src.id}/runs`); return Array.isArray(l) ? l : (l?.data ?? l?.items ?? []); };
+      const cards = (r) => r.counts?.['modelCalls.card'] ?? 0;
+      const before = new Map((await listRuns()).map((r) => [r.id, cards(r)]));
+      const scan = readFileSync(new URL('../../../../packages/ops_ingest/tests/fixtures/scanned.pdf', import.meta.url)).toString('base64');
+      const { item } = await call('POST', `/v1/sources/${src.id}/items`, { name: 'site-scan.pdf', content: scan, mime: 'application/pdf' });
+      let late;
+      for (let i = 0; i < 180 && !late; i += 1) {
+        await new Promise((r) => setTimeout(r, 1000));
+        if ((await call('GET', `/v1/items/${item.id}`)).status !== 'indexed') continue;
+        late = (await listRuns()).find((r) => r.status !== 'running' && cards(r) > (before.get(r.id) ?? 0));
+      }
+      let lateShown = [];
+      if (late) {
+        await admin.setViewportSize({ width: 1440, height: 900 });
+        await admin.goto(`${consoleUrl}/data/sources/${src.id}?tab=history&run=${late.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await admin.getByTestId('run-sheet').waitFor({ timeout: 60_000 });
+        lateShown = (await admin.getByTestId('run-model-step').allInnerTexts()).map((r) => r.replace(/\s+/g, ' ').trim());
+      }
+      check('4 the model calls of a file read after its sync show on a run sheet', !!late && lateShown.some((r) => /^cards\b/i.test(r) && r.includes(`${cards(late)} call`)), { late: late?.counts, lateShown });
+
       const member = await signIn(browser, MEMBER, consoleUrl, errors);
       const m1440 = await sheet(member, 1440);
       const m390 = await sheet(member, 390);

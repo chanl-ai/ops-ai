@@ -62,6 +62,18 @@ def pdf(pages: list[str | None]) -> bytes:
     return out.getvalue()
 
 
+def footed(pages: list[str]) -> bytes:
+    """A text page per string, each with a "Page n of m" footer at the bottom."""
+    out = io.BytesIO()
+    c = Canvas(out, pagesize=LETTER)
+    for number, line in enumerate(pages, start=1):
+        c.drawString(72, 700, line)
+        c.drawString(280, 40, f"Page {number} of {len(pages)}")
+        c.showPage()
+    c.save()
+    return out.getvalue()
+
+
 def note() -> bytes:
     """A decision note the way people write them: bold lines, no heading styles."""
     doc = Document()
@@ -220,6 +232,25 @@ def main() -> None:
             ),
             [{key: d.get(key) for key in ("title", "status", "duplicateOf", "warning")} for d in both],
         )
+
+        halves = ["The event queue carries every claim photo to the", "adjusters within five minutes of upload."]
+        footer = blocks(text_of(k, push(k, src["id"], "footed.pdf", footed(halves), "application/pdf")))
+        said = [b["text"] for b in footer]
+        check(
+            "16 a PDF's page footer stays its own text and takes no words from the next page",
+            any("Page 1 of 2" in t for t in said) and not any("Page 1 of 2 adjusters" in t for t in said),
+            said,
+        )
+
+        if OCR:
+            warning = data(k.get(f"/v1/items/{plan}")).get("warning")
+            drawing = data(k.get(f"/v1/items/{plan}/text"))
+            check(
+                "17 a drawing-only PDF's warning names its page, and its text view does not call it a failure",
+                warning == "No text was found in the picture of page 1, so agents cannot cite it."
+                and drawing["status"] == "done",
+                {"warning": warning, "text": drawing},
+            )
 
         other = k.get("/v1/items/itm_missing/text")
         check("5 a document the team does not have has no text to show", other.status_code == 404, other.text[:300])
