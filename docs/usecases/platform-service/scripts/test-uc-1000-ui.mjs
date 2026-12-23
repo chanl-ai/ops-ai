@@ -120,7 +120,7 @@ await run(
         // Each tile's text is its label, its number and its footer, all from the reply the server sent.
         const tiles = {
           'Projects': [String(reply.projects.length), /uses AI/i],
-          'High or critical': [String(reply.residualMix.critical + reply.residualMix.high), null],
+          'High or critical': [String(s.highOrCritical), null],
           'Open risks': [String(s.openRisks), new RegExp(`${s.mitigationsOverdue}\\s+overdue`, 'i')],
           'Median days to sign-off': [medianListed ? null : String(s.medianDaysToSignOff), medianListed ? /No sign-offs yet/i : new RegExp(`${s.openQuestions}\\s+open question`, 'i')],
         };

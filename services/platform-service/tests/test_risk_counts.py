@@ -191,11 +191,15 @@ async def test_each_business_line_counts_its_own_projects(rig: Rig, signin: Sign
         "Lending one": ("Lending", 5),
     }
     ids: dict[str, str] = {}
+    for name in approved:
+        ids[name] = (await _project(signin, name))["id"]
+    # The risks go in before the approvals: a risk written to an approved project reopens it.
+    for name, count in (("Cards one", 2), ("Lending one", 1)):
+        for _ in range(count):
+            await _add(signin, ids[name])
     for name, (line, days) in approved.items():
-        made = await _project(signin, name)
-        ids[name] = made["id"]
         await _set_project(
-            signin, team, made["id"], business_line=line, status="approved",
+            signin, team, ids[name], business_line=line, status="approved",
             sign_off_requested_at=_at("2026-12-01"), approved_at=_at(f"2026-12-{1 + days:02d}"),
         )  # fmt: skip
     reopened = await _project(signin, "Cards reopened")
@@ -203,9 +207,6 @@ async def test_each_business_line_counts_its_own_projects(rig: Rig, signin: Sign
         signin, team, reopened["id"], business_line="Cards", status="changes_needed",
         sign_off_requested_at=_at("2026-12-01"), approved_at=None,
     )  # fmt: skip
-    for name, count in (("Cards one", 2), ("Lending one", 1)):
-        for _ in range(count):
-            await _add(signin, ids[name])
 
     portfolio = await _portfolio(signin, signin.admin)
     lines = {row["name"]: row for row in portfolio["businessLines"]}
@@ -217,3 +218,11 @@ async def test_each_business_line_counts_its_own_projects(rig: Rig, signin: Sign
     assert portfolio["summary"]["medianDaysToSignOff"] == 5 and "medianDaysToSignOff" not in (
         portfolio.get("notTracked") or []
     ), portfolio
+
+    # A risk written to an approved project reopens it and clears its approval time, so it leaves the median: Lending
+    # has no sign-off left (null, not 0) and the four become three (2, 5 and 9).
+    await _add(signin, ids["Lending one"])
+    after = await _portfolio(signin, signin.admin)
+    lending = next(row for row in after["businessLines"] if row["name"] == "Lending")
+    assert (lending["openRisks"], lending["medianDaysToSignOff"]) == (2, None), lending
+    assert after["summary"]["medianDaysToSignOff"] == 5, after["summary"]

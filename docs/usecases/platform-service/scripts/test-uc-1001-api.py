@@ -87,12 +87,12 @@ with scratch() as run, client("platform", "admin") as admin, client("platform", 
         check("10 a builder of the team is refused reading and answering the assessment (403 each)", set(seen.values()) == {403}, seen)
 
         shown = data(admin.get("/v1/risk/portfolio"))
-        approved = [p for p in shown.get("projects", []) if p.get("status") == "approved"]
+        approved = [p for p in shown.get("projects", []) if p.get("approvedAt")]
         listed = "medianDaysToSignOff" in (shown.get("notTracked") or [])
         median = shown.get("summary", {}).get("medianDaysToSignOff")
         check(
-            "11 the sign-off time is listed as not tracked while no project is approved, and a number above 0 once one is, never a 0",
-            listed == (not approved) and (listed or (median or 0) > 0),
+            "11 the sign-off time is listed as not tracked while no project has an approval time, and a whole number once one has (a same-day sign-off reads 0), never a 0 for none",
+            listed == (not approved) and (listed or isinstance(median, int)),
             {"approved": len(approved), "listed": listed, "median": median},
         )
 
