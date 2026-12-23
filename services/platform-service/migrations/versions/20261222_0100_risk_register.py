@@ -19,7 +19,6 @@ Revises: 20261220_1300_self_approve_reset
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from typing import Any
 
 import sqlalchemy as sa
@@ -75,15 +74,11 @@ def _policed(names: tuple[str, ...]) -> list[sa.Table]:
     return [sa.Table(n, md, key.get(n, sa.Column("tenant_id", sa.String(64))), info=TENANT_SCOPED) for n in names]
 
 
-def _every_tenant(c: sa.Connection, work: Callable[[sa.Connection], None]) -> None:
-    """`work` over every tenant's rows: a deploy migrates with no tenant context, and on SQL Server the security
-    policies show such a login no row, so each policed table's policy is set aside for the transaction and put back."""
-    before, after = backfill_ddl(_policed(POLICED), c.dialect.name, chain=CHAIN, kind="tenant")
-    for statement in before:
-        c.execute(sa.text(statement))
-    work(c)
-    for statement in after:
-        c.execute(sa.text(statement))
+def _over_every_tenant(dialect: str, statements: list[str]) -> list[str]:
+    """`statements` with each policed table's isolation set aside (`backfill_ddl`), since a deploy migrates with no
+    tenant context and SQL Server's security policies would show it no row."""
+    before, after = backfill_ddl(_policed(POLICED), dialect, chain=CHAIN, kind="tenant")
+    return [*before, *statements, *after]
 
 
 # The roles this revision gives the cell: each holding `access.manage` and no `risk.manage` yet.
@@ -96,25 +91,28 @@ MISSING = (
 
 def grants(dialect: str) -> list[str]:
     """`risk.manage` (all) to every role in MISSING, as plain SQL so the revision renders for a DBA bundle. A changed
-    tenant's version rises once, so the bump runs before the insert empties MISSING. The writes run with each policed
-    table's isolation set aside (`backfill_ddl`), since a deploy migrates with no tenant context."""
-    before, after = backfill_ddl(_policed(POLICED), dialect, chain=CHAIN, kind="tenant")
-    return [
-        *before,
-        f"UPDATE tenants SET permission_version = permission_version + 1 WHERE id IN (SELECT p.tenant_id {MISSING})",
-        "INSERT INTO role_permissions (tenant_id, role_id, area, action, scope) "
-        f"SELECT p.tenant_id, p.role_id, 'risk', 'manage', 'all' {MISSING}",
-        *after,
-    ]
+    tenant's version rises once, so the bump runs before the insert empties MISSING."""
+    return _over_every_tenant(
+        dialect,
+        [
+            "UPDATE tenants SET permission_version = permission_version + 1"
+            f" WHERE id IN (SELECT p.tenant_id {MISSING})",
+            "INSERT INTO role_permissions (tenant_id, role_id, area, action, scope) "
+            f"SELECT p.tenant_id, p.role_id, 'risk', 'manage', 'all' {MISSING}",
+        ],
+    )
 
 
-def _revoke(c: sa.Connection) -> None:
-    tenants = [t for (t,) in c.execute(sa.text("SELECT DISTINCT tenant_id FROM role_permissions WHERE area = 'risk'"))]
-    c.execute(sa.text("DELETE FROM role_permissions WHERE area = 'risk'"))
-    for tenant in sorted(tenants):
-        c.execute(
-            sa.text("UPDATE tenants SET permission_version = permission_version + 1 WHERE id = :t"), {"t": tenant}
-        )
+def revokes(dialect: str) -> list[str]:
+    """Every `risk` cell gone, as plain SQL like `grants`; the version bump runs before the delete empties its rows."""
+    return _over_every_tenant(
+        dialect,
+        [
+            "UPDATE tenants SET permission_version = permission_version + 1"
+            " WHERE id IN (SELECT tenant_id FROM role_permissions WHERE area = 'risk')",
+            "DELETE FROM role_permissions WHERE area = 'risk'",
+        ],
+    )
 
 
 def upgrade() -> None:
@@ -203,7 +201,8 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     dialect = op.get_bind().dialect.name
-    _every_tenant(op.get_bind(), _revoke)
+    for statement in revokes(dialect):
+        op.execute(statement)
     # A SQL Server security policy is schema-bound to its table: DROP TABLE is refused while it stands.
     if dialect in ("postgresql", "mssql"):
         for table in (_marked(DRAFTS), _marked(ENTRIES)):

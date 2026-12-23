@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-22",
+  "title": "The database rollback to 1.3.0 runs to the end",
+  "description": "The rollback script now runs every step back to 1.3.0. Each team gets its Approve own requests setting back, or off if it had none.",
+  "tag": "fix"
+}
