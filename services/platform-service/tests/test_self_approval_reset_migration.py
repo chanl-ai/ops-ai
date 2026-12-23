@@ -249,3 +249,77 @@ def test_a_tenant_with_no_stored_value_reads_admin_only_after_the_downgrade(
         assert values[valued] == {"lending": True}
     finally:
         command.upgrade(alembic_config(), "head")
+
+
+def _seed_policies(url: str, tenant: str, stored: dict[str, Any]) -> None:
+    now = now_iso()
+    writes: list[tuple[Any, dict[str, Any]]] = [
+        (
+            "INSERT INTO tenants (id, name, status, allowed_domains, created_at) VALUES (:t, :t, 'active', '[]', :now)",
+            {"t": tenant, "now": now},
+        )
+    ]
+    writes += [
+        (
+            policies.insert().values(
+                tenant_id=tenant, key=key, value=value, updated_by="dana@lending.test", updated_at=now
+            ),
+            {},
+        )
+        for key, value in stored.items()
+    ]
+    asyncio.run(_run(url, tenant, writes))
+
+
+def _set_policy(url: str, tenant: str, key: str, value: Any) -> None:
+    update = (
+        policies.update()
+        .where(policies.c.tenant_id == tenant, policies.c.key == key)
+        .values(value=value, updated_by="sam@lending.test", updated_at=now_iso())
+    )
+    asyncio.run(_run(url, tenant, [(update, {})]))
+
+
+def test_a_value_a_person_set_after_the_first_downgrade_survives_the_second(
+    database_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("OPS_DATABASE_URL", database_url)
+    tenant = new_id("ten")
+    command.downgrade(alembic_config(), BEFORE)
+    try:
+        _seed_policies(database_url, tenant, {"requesterMayDecide": True})
+        command.upgrade(alembic_config(), "head")
+        command.downgrade(alembic_config(), BEFORE)
+        # A plain true is stored by its parts: the workspace default.
+        assert _state(database_url, [tenant])[0] == {tenant: {"*": True}}
+        _set_policy(database_url, tenant, "requesterMayDecide", {"*": False})
+        command.upgrade(alembic_config(), "head")
+        command.downgrade(alembic_config(), BEFORE)
+        # The first run's entry says the value was on; the person's later choice is the one that stands.
+        assert _state(database_url, [tenant])[0] == {tenant: {"*": False}}
+    finally:
+        command.upgrade(alembic_config(), "head")
+
+
+def test_an_app_changes_edit_made_after_the_upgrade_survives_the_downgrade(
+    database_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("OPS_DATABASE_URL", database_url)
+    tenant = new_id("ten")
+    command.downgrade(alembic_config(), BEFORE)
+    try:
+        _seed_policies(
+            database_url,
+            tenant,
+            {
+                "requesterMayDecide": {"lending": True},
+                "approvalsFloor": {"requesterMayDecide": False, "appChanges": "reviewer"},
+            },
+        )
+        command.upgrade(alembic_config(), "head")
+        _set_policy(database_url, tenant, "approvalsFloor", {"appChanges": "admin"})
+        command.downgrade(alembic_config(), BEFORE)
+        # Only the self-approval part goes back; the app-change part keeps the edit.
+        assert _state(database_url, [tenant])[1] == {tenant: {"requesterMayDecide": False, "appChanges": "admin"}}
+    finally:
+        command.upgrade(alembic_config(), "head")
