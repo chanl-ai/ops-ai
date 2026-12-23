@@ -6,6 +6,7 @@ why; and a file without pages (Markdown, Word) claims places on a page it does n
 from __future__ import annotations
 
 import io
+import re
 from pathlib import Path
 from typing import Any
 
@@ -291,38 +292,27 @@ def test_a_page_footer_kept_by_the_cleaning_is_not_the_text_a_next_page_runs_on_
     assert any("adjusters within five minutes." in t for t in texts), texts
 
 
-def footer_pdf() -> bytes:
-    """Three pages, each with a "Page n of 3" footer. Page 1 ends mid-sentence and page 2 carries it on."""
-    out = io.BytesIO()
-    c = Canvas(out, pagesize=LETTER)
-    pages = [
-        ["The event queue went live in three regions and carries every claim photo to the"],
-        ["adjusters within five minutes of upload."],
-        ["Replay after an outage takes about an hour."],
-    ]
-    for number, lines in enumerate(pages, start=1):
-        c.setFont("Helvetica", 11)
-        for i, line in enumerate(lines):
-            c.drawString(72, 700 - 14 * i, line)
-        c.drawString(280, 40, f"Page {number} of 3")
-        c.showPage()
-    c.save()
-    return out.getvalue()
+# Three pages with a "Page n of 3" footer; page 1 ends mid-sentence and page 2 carries it on. The console use case
+# uc-994 pushes the same file.
+FOOTED = Path(__file__).parent / "fixtures" / "page-footers.pdf"
 
 
-async def test_a_pdf_s_kept_page_footer_does_not_run_into_the_next_page_s_words(
+async def test_a_pdf_s_page_number_footer_is_in_neither_the_indexed_text_nor_the_text_view(
     engine: AsyncEngine, tenant: str, tmp_path: Path
 ) -> None:
-    """A PDF's reading marks no block as furniture, so the guard for a kept footer never fired and the Text tab showed
-    "Page 1 of 3 adjusters within five minutes of upload" as one paragraph."""
+    """The footer was indexed and shown as the document's words, and the Text tab read "Page 1 of 3 adjusters within
+    five minutes of upload"."""
     intake = KnowledgeFiles(tmp_path)
     readings = LocalReadings(intake)
     async with kb_client(engine, tenant, files=intake, readings=readings) as client:
-        src, _ = await base_with(client, ("footer.pdf", footer_pdf()))
+        src, _ = await base_with(client, ("footer.pdf", FOOTED.read_bytes()))
         await client.post(f"/v1/sources/{src['id']}/sync")
         item = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"][0]
-        shown = [data(await client.get(f"/v1/items/{item['id']}/text", params={"page": page})) for page in (1, 2)]
+        stored = data(await client.get(f"/v1/items/{item['id']}"))["detail"]
+        shown = [data(await client.get(f"/v1/items/{item['id']}/text", params={"page": page})) for page in (1, 2, 3)]
     texts = [[str(b["text"]) for b in _blocks(got)] for got in shown]
-    assert any("Page 1 of 3" in t for t in texts[0]), ("the footer is kept", texts)
-    glued = [t for page in texts for t in page if "Page 1 of 3 adjusters" in t]
-    assert not glued, glued
+    indexed = [str(stored["content"]), *(str(c) for c in stored["chunks"])]
+    assert any("five minutes" in t for t in indexed), indexed
+    assert any(t.startswith("adjusters within") or "to the adjusters within" in t for t in texts[1]), texts
+    footers = [t for t in [*indexed, *(t for page in texts for t in page)] if re.search(r"Page \d of 3", t)]
+    assert not footers, footers

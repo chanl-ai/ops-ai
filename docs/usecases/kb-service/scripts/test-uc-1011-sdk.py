@@ -40,10 +40,10 @@ def converter_url() -> str:
 
 
 def text(kb_api: Any, item_id: str) -> str:
-    """Every page's words of the item's reading, joined."""
+    """Every page's words of the item's reading, headings included (a slide's title is one), joined."""
     first = kb_api.items_get_text(item_id)
     pages = [first, *(kb_api.items_get_text(item_id, page=n) for n in range(2, len(first["pages"]) + 1))]
-    return " ".join(b["text"] for t in pages for s in t["sections"] for b in s["blocks"])
+    return " ".join(w for t in pages for s in t["sections"] for w in (*s["headingPath"], *(b["text"] for b in s["blocks"])))
 
 
 def main() -> None:

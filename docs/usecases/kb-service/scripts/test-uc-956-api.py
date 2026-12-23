@@ -237,8 +237,8 @@ def main() -> None:
         footer = blocks(text_of(k, push(k, src["id"], "footed.pdf", footed(halves), "application/pdf")))
         said = [b["text"] for b in footer]
         check(
-            "16 a PDF's page footer stays its own text and takes no words from the next page",
-            any("Page 1 of 2" in t for t in said) and not any("Page 1 of 2 adjusters" in t for t in said),
+            "16 a PDF's page number footer is not in its text, and the next page's words are whole",
+            any("adjusters within" in t for t in said) and not any("of 2" in t for t in said),
             said,
         )
 

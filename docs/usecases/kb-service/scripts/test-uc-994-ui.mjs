@@ -81,6 +81,25 @@ await withUiStack(
       }
       check('4 the model calls of a file read after its sync show on a run sheet', !!late && lateShown.some((r) => /^cards\b/i.test(r) && r.includes(`${cards(late)} call`)), { late: late?.counts, lateShown });
 
+      // A kept page number footer ran into the next page's words ("Page 1 of 3 adjusters within five minutes").
+      const footed = readFileSync(new URL('../../../../services/kb-service/tests/fixtures/page-footers.pdf', import.meta.url)).toString('base64');
+      const { item: paged } = await call('POST', `/v1/sources/${src.id}/items`, { name: 'footed.pdf', content: footed, mime: 'application/pdf' });
+      for (let i = 0; i < 120 && (await call('GET', `/v1/items/${paged.id}`)).status !== 'indexed'; i += 1) await new Promise((r) => setTimeout(r, 1000));
+      await admin.setViewportSize({ width: 1440, height: 900 });
+      await admin.goto(`${consoleUrl}/data/knowledge/documents/${paged.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      const text = admin.getByTestId('document-text');
+      const words = async () => (await text.locator('[data-block]').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
+      await text.locator('[data-block]').first().waitFor({ timeout: 60_000 });
+      const first = await words();
+      await admin.getByTestId('document-page-next').click();
+      await text.getByText('adjusters within').first().waitFor({ timeout: 60_000 });
+      const second = await words();
+      check(
+        '5 the text view shows no page number footer, and the next page\'s words start a clean block',
+        [...first, ...second].every((t) => !/Page \d+ of \d+/.test(t)) && second.some((t) => t.startsWith('adjusters within') || t.includes('to the adjusters within')),
+        { first, second },
+      );
+
       const member = await signIn(browser, MEMBER, consoleUrl, errors);
       const m1440 = await sheet(member, 1440);
       const m390 = await sheet(member, 390);
