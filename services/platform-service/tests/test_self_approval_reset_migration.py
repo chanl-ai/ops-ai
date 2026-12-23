@@ -354,3 +354,22 @@ def test_an_app_changes_edit_made_after_the_upgrade_survives_the_downgrade(
         assert _state(database_url, [tenant])[1] == {tenant: {"requesterMayDecide": False, "appChanges": "admin"}}
     finally:
         command.upgrade(alembic_config(), "head")
+
+
+def test_a_team_only_value_gets_the_workspace_default_off_and_a_stored_default_stays(
+    database_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("OPS_DATABASE_URL", database_url)
+    teams_only, with_default = new_id("ten"), new_id("ten")
+    command.downgrade(alembic_config(), BEFORE)
+    try:
+        _seed_policies(database_url, teams_only, {"requesterMayDecide": {"team_ops": True}})
+        _seed_policies(database_url, with_default, {"requesterMayDecide": {"*": True, "team_ops": True}})
+        command.upgrade(alembic_config(), "head")
+        command.downgrade(alembic_config(), BEFORE)
+        values = _state(database_url, [teams_only, with_default])[0]
+        # A value with no `*` reads the workspace default, on, in 1.3.0: other teams could approve their own requests.
+        assert values[teams_only] == {"team_ops": True, "*": False}
+        assert values[with_default] == {"*": True, "team_ops": True}
+    finally:
+        command.upgrade(alembic_config(), "head")
