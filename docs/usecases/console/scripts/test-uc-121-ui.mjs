@@ -353,6 +353,68 @@ await withUiStack(
         check('14 the overview map is 96 px tall', !!box && Math.abs(box.height - 96) <= 2, box);
       });
 
+      // 15. A refused save on a phone: the row says Not saved with a Retry whose name says so, Start run and Publish move
+      // into More actions (Publish off, with its reason readable by a screen reader), and Cmd/Ctrl+S saves.
+      await step('15 on a phone a refused save shows Not saved and Retry, moves Start run and Publish into More actions, and Cmd/Ctrl+S saves', async () => {
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.goto(base, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await canvas.locator('[data-testid="definition-node"]').first().waitFor({ timeout: 120_000 });
+        await page.waitForTimeout(800);
+        const answers = [];
+        const noted = (r) => r.request().method() === 'PUT' && /\/working-copy/.test(r.url()) && answers.push(r.status());
+        page.on('response', noted);
+        let refuse = true;
+        await page.route(/\/working-copy/, (route) =>
+          refuse && route.request().method() === 'PUT'
+            ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'internal_error', message: 'The save failed.' } }) })
+            : route.continue(),
+        );
+        try {
+          const first = canvas.locator('[data-testid="definition-node"]').first();
+          const box = await first.boundingBox();
+          await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+          await page.mouse.down();
+          await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + 60, { steps: 8 });
+          await page.mouse.up();
+          const state = page.getByTestId('save-state');
+          const end = Date.now() + 30_000;
+          while (Date.now() < end && (await state.getAttribute('data-state')) !== 'failed') await page.waitForTimeout(100);
+          const seen = { failed: (await state.getAttribute('data-state')) === 'failed' };
+          const word = await state.getByText('Not saved', { exact: true }).boundingBox();
+          seen.rowSays = !!word && word.width > 8;
+          seen.retryName = await page.getByRole('button', { name: 'Not saved, retry', exact: true }).isVisible();
+          seen.runInRow = await page.locator('[data-testid="definition-start-run"]:visible').count();
+          seen.publishInRow = await page.locator('[data-testid="definition-publish"]:visible').count();
+          await page.getByTestId('definition-more').click({ timeout: 8_000 });
+          seen.runInMenu = await page.getByTestId('definition-start-run-menu').isVisible();
+          const publish = page.getByTestId('definition-publish-menu');
+          seen.publishInMenu = await publish.isVisible();
+          seen.publishOff = (await publish.getAttribute('aria-disabled')) === 'true';
+          // The reason is read by a screen reader when it is the item's description, or part of the item's name.
+          seen.reason = await publish.evaluate((el) => {
+            const described = (el.getAttribute('aria-describedby') ?? '').split(/\s+/).map((id) => document.getElementById(id)?.textContent ?? '').join(' ');
+            return /not saved/i.test(described) || /not saved/i.test(el.getAttribute('aria-label') ?? '');
+          });
+          seen.reasonInName = (await page.getByRole('menuitem', { name: /publish.*not saved/i }).count()) > 0;
+          seen.reachable = seen.reason || seen.reasonInName;
+          await page.keyboard.press('Escape');
+          refuse = false;
+          const before = answers.length;
+          await page.keyboard.press('ControlOrMeta+s');
+          const saveEnd = Date.now() + 30_000;
+          while (Date.now() < saveEnd && (await state.getAttribute('data-state')) !== 'saved') await page.waitForTimeout(100);
+          seen.keySaves = (await state.getAttribute('data-state')) === 'saved' && answers.slice(before).includes(200);
+          check(
+            '15 on a phone a refused save shows Not saved and Retry, moves Start run and Publish into More actions, and Cmd/Ctrl+S saves',
+            seen.failed && seen.rowSays && seen.retryName && seen.runInRow === 0 && seen.publishInRow === 0 && seen.runInMenu && seen.publishInMenu && seen.publishOff && seen.reachable && seen.keySaves,
+            { ...seen, answers },
+          );
+        } finally {
+          page.off('response', noted);
+          await page.unroute(/\/working-copy/);
+        }
+      });
+
       check('no page errors', errors.length === 0, errors);
     } finally {
       await browser.close();
