@@ -873,6 +873,8 @@ class SearchIn(Narrowed):
     kb_ids: list[str]
     # At most this many pieces; left out, the bases' own limit (their retrieval settings' chunkLimit) decides.
     limit: int | None = Field(default=None, ge=1, le=20)
+    # How long the caller will still wait: the search's model steps end inside it, or inside kb's own wait when shorter.
+    deadline_ms: int | None = Field(default=None, ge=1)
 
 
 class PassageOut(Out):

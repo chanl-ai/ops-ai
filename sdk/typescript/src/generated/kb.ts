@@ -3046,6 +3046,8 @@ export interface components {
         SearchIn: {
             /** Collection */
             collection?: string | null;
+            /** Deadlinems */
+            deadlineMs?: number | null;
             filters?: components["schemas"]["FilterGroup"] | null;
             /** Kbids */
             kbIds: string[];

@@ -7,6 +7,7 @@ the tool gateway as the platform's local tools do, so grants, the call log and t
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
 from typing import Any, cast
 
@@ -19,6 +20,8 @@ from ops_service_kit.http import Json
 ALL_TEAM = "allTeamKnowledgeBases"
 NAME_THEM = "Name the knowledge bases to search (collections), or ask for all of the team's (allTeamKnowledgeBases)."
 NO_GRANT = "Name the knowledge bases this call may search."
+# How long this tool waits for its knowledge. kb-service is told what is left of it, so a rerank ends inside it.
+SEARCH_WAIT_MS = 5000
 
 
 @dataclass(frozen=True)
@@ -45,6 +48,7 @@ class KnowledgeSearch:
         query = str(arguments.get("query") or "").strip()
         if not query:
             return ToolOutcome(False, {"error": "Say what to search for."})
+        started = time.monotonic()
         try:
             bases = cast(list[Json], await self.kb.get("/v1/knowledge-bases/refs", tenant=tenant, team=team))
             named = [str(c).strip() for c in cast(list[Any], arguments.get("collections") or []) if str(c).strip()]
@@ -77,7 +81,8 @@ class KnowledgeSearch:
             if not ids:
                 return ToolOutcome(True, {"passages": [], "note": "The team has no knowledge bases yet."})
             # No count: the bases' own retrieval settings decide how many passages return.
-            body = {"kbIds": ids, "question": query}
+            left_ms = max(1, SEARCH_WAIT_MS - int((time.monotonic() - started) * 1000))
+            body = {"kbIds": ids, "question": query, "deadlineMs": left_ms}
             found = cast(Json, await self.kb.post("/v1/knowledge-bases/search", body, tenant=tenant, team=team))
         except (ServiceCallError, ServiceUnreachable) as e:
             # Said plainly, so the agent says knowledge is unavailable instead of answering as if nothing matched.
@@ -98,4 +103,6 @@ class KnowledgeSearch:
             }
             for p in cast(list[Json], found.get("passages") or [])
         ]
-        return ToolOutcome(True, {"passages": passages, **({"refused": refused} if refused else {})})
+        # Whether the passages were reranked, or why not, so a trace of this call says so.
+        rerank = {"rerank": found["rerank"]} if found.get("rerank") else {}
+        return ToolOutcome(True, {"passages": passages, **rerank, **({"refused": refused} if refused else {})})

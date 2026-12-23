@@ -584,6 +584,7 @@ class SearchCost(TypedDict, closed=True):
 
 class SearchIn(TypedDict, closed=True):
     collection: NotRequired[str | None]
+    deadlineMs: NotRequired[int | None]
     filters: NotRequired[FilterGroup | None]
     kbIds: list[str]
     limit: NotRequired[int | None]

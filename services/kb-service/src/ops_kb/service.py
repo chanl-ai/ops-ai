@@ -58,6 +58,7 @@ from .files import FileIntake, FileMissing, FileNotScanned, FileRejected, Stored
 from .origin import Origin, source_team
 from .people import FORMER_MEMBER, PeopleDirectory, is_person_key
 from .query_steps import (
+    RERANK_MARGIN_S,
     RERANK_POOL,
     RERANK_SYSTEM,
     REWRITE_MODES,
@@ -2758,19 +2759,30 @@ class KnowledgeService:
         return await self.store.team_bases(who.tenant_id, who.team_id)
 
     async def search(
-        self, who: Who, kb_ids: list[str], question: str, *, limit: int | None = None, asked: Narrowed | None = None
+        self,
+        who: Who,
+        kb_ids: list[str],
+        question: str,
+        *,
+        limit: int | None = None,
+        asked: Narrowed | None = None,
+        deadline_ms: int | None = None,
     ) -> Json:
         """Passages for `question` across `kb_ids` in the caller's tenant, best first, by the bases' own retrieval
         settings; empty when nothing reaches the threshold. Unknown ids are refused, never silently searched as empty,
         and a base a person may not read is unknown to them; a retired base is skipped, so an agent that still names it
-        answers from its other bases. `limit`, when given, caps the pieces below what the bases allow."""
+        answers from its other bases. `limit`, when given, caps the pieces below what the bases allow, and
+        `deadline_ms`, the caller's remaining wait, shortens the search's own."""
         tenant = who.tenant_id
         readable = {b.id: b for b in await self.readable_bases(who)}
         retired = await self.store.retired(tenant, [k for k in kb_ids if k not in readable])
         if missing := [k for k in kb_ids if k not in readable and k not in retired]:
             raise NotFound(f"No knowledge base with id {missing[0]}.")
         live = [k for k in dict.fromkeys(kb_ids) if k in readable]
-        found = await self._retrieve(tenant, [readable[k] for k in live], question, limit=limit, asked=asked)
+        within_s = self.search_wait_s if deadline_ms is None else min(self.search_wait_s, deadline_ms / 1000)
+        found = await self._retrieve(
+            tenant, [readable[k] for k in live], question, limit=limit, asked=asked, within_s=within_s
+        )
         out = found_out(found).model_dump(by_alias=True, exclude_unset=True)
         answers: dict[str, Answer] = {k: settings_of(readable[k])["answer"] for k in live}
         out["answers"] = answers
@@ -2784,12 +2796,12 @@ class KnowledgeService:
         *,
         limit: int | None = None,
         asked: Narrowed | None = None,
-        rerank: bool = False,
+        within_s: float | None = None,
     ) -> Found:
         """The one search every caller goes through: the question rewritten when a base asks, the lanes, then the best
-        fused pieces reranked when a base asks and the caller allows it. Only the query route allows it: scoring 20
-        pieces took 3 to 4 s against a search route whose callers wait 5 s (tools-service), so the search route never
-        reranks. A step that fails leaves the search as it was and says why."""
+        fused pieces reranked when a base asks. `within_s` is set for a caller that is waiting (the search route): the
+        whole search, rerank included, ends inside it and scores twice the piece limit; without it the rerank has its
+        own wait and a larger pool. A step that fails leaves the search as it was and says why."""
         how = search_settings(bases, limit=limit)
         if asked is not None:
             how = narrowed(how, asked)
@@ -2798,7 +2810,7 @@ class KnowledgeService:
         )
         searched: str = question
         rewrite: RewriteTrace | None = None
-        deadline = asyncio.get_running_loop().time() + self.search_wait_s
+        deadline = asyncio.get_running_loop().time() + (self.search_wait_s if within_s is None else within_s)
         if steps.rewrite_alias is not None:
             started = time.monotonic()
             rewrite = {"asked": question, "rewritten": None}
@@ -2816,12 +2828,14 @@ class KnowledgeService:
                 searched = question
                 rewrite["skipped"] = "timeout"
             rewrite["ms"] = ms_since(started)
-        pool = dataclasses.replace(how, limit=max(how.limit, RERANK_POOL)) if steps.rerank_alias and rerank else how
+        scored = max(how.limit, RERANK_POOL) if within_s is None else 2 * how.limit
+        pool = dataclasses.replace(how, limit=scored) if steps.rerank_alias else how
         found = await self.retriever.search(tenant, [b.id for b in bases], searched, pool, deadline=deadline)
         found = dataclasses.replace(found, rewrite=rewrite)
-        if steps.rerank_alias is None or not rerank:
+        if steps.rerank_alias is None:
             return found
-        return await self._reranked(tenant, found, searched, steps.rerank_alias, how.limit)
+        by = None if within_s is None else deadline - RERANK_MARGIN_S
+        return await self._reranked(tenant, found, searched, steps.rerank_alias, how.limit, by=by)
 
     async def _scores(
         self, tenant: str, question: str, texts: list[str], alias: str, *, deadline: float | None = None
@@ -2850,9 +2864,12 @@ class KnowledgeService:
             have = {**have, **fresh}
         return [have.get(d, 0.0) for d in digests]
 
-    async def _reranked(self, tenant: str, found: Found, question: str, alias: str, limit: int) -> Found:
+    async def _reranked(
+        self, tenant: str, found: Found, question: str, alias: str, limit: int, *, by: float | None = None
+    ) -> Found:
         """The fused pieces in the order the reranker scores them, cut to the bases' limit; the fused order cut to it
-        when the reranker cannot answer."""
+        when the reranker cannot answer. `by` is the time on the event loop's clock a waiting caller's rerank ends;
+        with none left, no call is made."""
         started = time.monotonic()
         pool = found.passages
         rerank: RerankTrace = {"ran": False, "model": alias, "scored": 0}
@@ -2861,7 +2878,10 @@ class KnowledgeService:
             try:
                 if self.query_model is None:
                     raise QueryStepFailed("no_query_model")
-                deadline = asyncio.get_running_loop().time() + self.rerank_wait_s
+                now = asyncio.get_running_loop().time()
+                deadline = now + self.rerank_wait_s if by is None else by
+                if deadline <= now:
+                    raise QueryStepFailed("timeout")
                 async with asyncio.timeout_at(deadline):
                     scores = await self._scores(
                         tenant, question, [_judged_text(p) for p in pool], alias, deadline=deadline
@@ -2889,7 +2909,7 @@ class KnowledgeService:
         if b.last_refreshed_at is None:
             raise Conflict("This knowledge base has not indexed anything yet; sync a source first.", code="not_indexed")
         started = datetime.now(UTC)
-        found = await self._retrieve(who.tenant_id, [b], question, asked=asked, rerank=True)
+        found = await self._retrieve(who.tenant_id, [b], question, asked=asked)
         passages = found.passages
         sources = {s.id: s for s in await self.store.sources(who.tenant_id)}
         items = {i.id: i for i in await self.store.items(who.tenant_id)}
@@ -2990,7 +3010,7 @@ class KnowledgeService:
             raise NotFound(f"No knowledge base with id {ids[0]}.")
         bases = [readable[k] for k in ids if k in readable]
         started = time.monotonic()
-        found = await self._retrieve(who.tenant_id, bases, question, rerank=True)
+        found = await self._retrieve(who.tenant_id, bases, question)
         passages = found.passages
         retrieval_ms = ms_since(started)
         w = await self._answer_from(who.tenant_id, question, passages, bases[0])
