@@ -31,9 +31,11 @@ usecase-env = $(if $(filter staging,$(ENV)),. $(ROOT)/deploy/fly/stg_env.sh; OPS
 # (scripts/stack.sh head-fresh; OPS_REQUIRE_FRESH=1 refuses). Staging runs skip it.
 usecase-fresh = $(if $(filter staging,$(ENV)),,bash $(STACK) head-fresh && )
 usecase-test: ## Run use cases: make usecase-test UC=<id> LAYER=api|sdk|cli|ui (both optional; needs make db-up); a script on client()/scratch() runs against the stack `make up` started (ENV=local, default); ENV=staging runs one marked safe, on any layer it lists, against staging as its role accounts, creating and deleting its own data
+	@$(call files_only_refuse,box-uc)
 	@$(usecase-fresh)$(usecase-env)$(usecase-test-run) test $(if $(UC),--uc $(UC)) $${LAYER:+--layer "$$LAYER"}
 
 usecase-batch: ## Run a list of use cases in parallel, USECASE_SLOTS at a time: make usecase-batch UCS="uc-013:ui uc-607:api uc-590" (id or id:layer; one log each under .logs/usecases/batch/)
+	@$(call files_only_refuse,box-uc)
 	@$(usecase-fresh)python3 scripts/usecase_batch.py --slots $(USECASE_SLOTS) $(UCS)
 
 usecase-extract: ## A use case page's code as one file per tab (Python, TypeScript, CLI) under .logs/usecases/pages/: make usecase-extract UC=<id>
@@ -96,6 +98,7 @@ usecase-update: ## Where a use case's doc and scripts are, and the steps changed
 	@$(USECASE) update $(UC)
 
 usecase-run: ## Run one use case with each step in plain words: make usecase-run UC=<id> [LAYER=api|sdk|cli|ui]
+	@$(call files_only_refuse,box-uc)
 	@$(usecase-fresh)$(usecase-test-run) run $(UC) $${LAYER:+"$$LAYER"}
 
 usecase-index: ## Rebuild docs/usecases/index.md from the registry and docs

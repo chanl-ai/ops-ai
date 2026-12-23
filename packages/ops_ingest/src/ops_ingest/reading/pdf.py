@@ -31,7 +31,6 @@ from PIL import Image
 from ops_ingest.reading.drawing import draw
 from ops_ingest.reading.forms import page_fields
 from ops_ingest.reading.images import (
-    NOTHING_FOUND,
     OCR_OFF,
     Engines,
     as_words,
@@ -41,6 +40,7 @@ from ops_ingest.reading.images import (
     quality,
 )
 from ops_ingest.reading.models import (
+    NO_WORDS,
     Block,
     Box,
     Cell,
@@ -405,7 +405,7 @@ class PdfFile:
             )
         read.image_share = share
         read.form_fields = fields
-        if read.source == "none" and read.unread_reason == NOTHING_FOUND and fields:
+        if read.unread_code == NO_WORDS and fields:
             read.warnings.append("The page has no text, but its form fields were read.")
         read.duration_ms = round((time.perf_counter() - started) * 1000)
         return read

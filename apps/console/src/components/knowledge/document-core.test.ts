@@ -15,6 +15,12 @@ test('a document that failed to read says why in plain words and offers a retry'
   assert.match(core.notices[0].body, /Parse error\. .*sync the source/);
 });
 
+test('a file with no text that could be read is labelled no readable text, never a parse error', () => {
+  const core = documentCore({ ...base, status: 'failed', error: '1 page has no text that could be read. Upload a PDF with selectable text, or the original document.', errorClass: 'no_text' });
+  assert.match(core.notices[0].body, /^No readable text\. /);
+  assert.doesNotMatch(core.notices[0].body, /Parse/);
+});
+
 test('a document that read fine has no notice and no retry', () => {
   assert.deepEqual(documentCore(base).notices, []);
 });

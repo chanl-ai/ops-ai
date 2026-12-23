@@ -665,6 +665,7 @@ class ReadingPage(TypedDict, closed=True):
     source: Literal["text", "ocr", "mixed", "model", "none"]
     text: NotRequired[str]
     turn: NotRequired[int | None]
+    unreadCode: NotRequired[str | None]
     unreadReason: NotRequired[str | None]
     warnings: NotRequired[list[str]]
     width: NotRequired[float | None]

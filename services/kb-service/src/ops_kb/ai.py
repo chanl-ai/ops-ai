@@ -59,8 +59,11 @@ class ModelsIngest:
     calls: int = 0
     input_tokens: int = 0
     output_tokens: int = 0
+    # Calls by step (`kb:card` as `card`), so the run says what each step cost apart from the others.
+    by_step: dict[str, int] = field(default_factory=dict[str, int])
 
     def complete(self, prompt: str, *, alias: str, max_tokens: int, step: str | None = None) -> str:
+        before = self.inner.calls
         try:
             return self.inner.complete(prompt, alias=alias, max_tokens=max_tokens, step=step)
         except ModelCallError as e:
@@ -71,6 +74,9 @@ class ModelsIngest:
                 raise ModelReplyUnusable(e.code) from e
             raise ModelUnavailable(e.code) from e
         finally:
+            if made := self.inner.calls - before:
+                name = (step or self.inner.step).removeprefix("kb:")
+                self.by_step[name] = self.by_step.get(name, 0) + made
             self.calls, self.input_tokens, self.output_tokens = (
                 self.inner.calls,
                 self.inner.input_tokens,
@@ -128,7 +134,9 @@ class AiRun:
         c = self.client
         if c is None or not c.calls:
             return {}
-        return {"modelCalls": c.calls, "inputTokens": c.input_tokens, "outputTokens": c.output_tokens}
+        # A run's counts are whole numbers by name, so each step's calls is its own `modelCalls.<step>` count.
+        steps = {f"modelCalls.{k}": n for k, n in c.by_step.items()} if isinstance(c, ModelsIngest) else {}
+        return {"modelCalls": c.calls, "inputTokens": c.input_tokens, "outputTokens": c.output_tokens, **steps}
 
 
 CURRENT: ContextVar[AiRun | None] = ContextVar("kb_ai_run", default=None)

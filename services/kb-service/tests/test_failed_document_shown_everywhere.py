@@ -42,8 +42,8 @@ from ops_service_kit.settings import Settings
 from ops_store import isolation
 
 from .conftest import kb_client
-from .pdfs import HARDSHIP, RATES, blank_scan_pdf
-from .readings_fake import LocalReadings
+from .pdfs import DAMAGED_PDF, HARDSHIP, RATES, blank_scan_pdf
+from .readings_fake import LocalReadings, NoWords
 from .test_bases_and_sources import data
 from .test_cleaning import PAGE, html_file, source_in
 from .test_item_text import DIAGRAM, _NoWords, review_pdf  # pyright: ignore[reportPrivateUsage]
@@ -55,11 +55,11 @@ from .test_tool_sources import source as tool_source
 from .test_tool_sources import sync as tool_sync
 
 
-async def base_with_a_failed_scan(client: httpx.AsyncClient) -> str:
+async def base_with_a_failed_document(client: httpx.AsyncClient) -> str:
     src = await file_source(client)
     body = {"name": "Teller", "owner": "maya@harborpine.example", "sourceIds": [src["id"]]}
     kb = data(await client.post("/v1/knowledge-bases", json=body), 201)
-    await upload(client, src["id"], "scan.pdf", blank_scan_pdf())
+    await upload(client, src["id"], "broken.pdf", DAMAGED_PDF)
     run = data(await client.post(f"/v1/sources/{src['id']}/sync"))
     assert run["counts"]["failed"] == 1, run
     return str(kb["id"])
@@ -67,14 +67,49 @@ async def base_with_a_failed_scan(client: httpx.AsyncClient) -> str:
 
 async def test_a_base_whose_only_document_failed_does_not_say_never_indexed(client: httpx.AsyncClient) -> None:
     """fails-when: the base header says "Never indexed" (health "never") while its one document is failed."""
-    kb = data(await client.get(f"/v1/knowledge-bases/{await base_with_a_failed_scan(client)}"))
+    kb = data(await client.get(f"/v1/knowledge-bases/{await base_with_a_failed_document(client)}"))
     assert kb["health"] != "never" and "Never indexed" not in kb["healthReasons"], kb["healthReasons"]
     assert any("failed" in reason for reason in kb["healthReasons"]), kb["healthReasons"]
 
 
+async def test_a_base_whose_only_document_is_a_drawing_is_not_degraded(
+    engine: AsyncEngine, tenant: str, tmp_path: Any
+) -> None:
+    """fails-when: a document with no text on any page (a floor plan) counts as a failure, so its base says degraded
+    beside a document the person has nothing to fix in."""
+    intake = KnowledgeFiles(tmp_path)
+    async with kb_client(engine, tenant, files=intake, readings=LocalReadings(intake, engine=NoWords())) as client:
+        src = await file_source(client)
+        body = {"name": "Plans", "owner": "maya@harborpine.example", "sourceIds": [src["id"]]}
+        kb = data(await client.post("/v1/knowledge-bases", json=body), 201)
+        await upload(client, src["id"], "floor-plan.pdf", blank_scan_pdf())
+        run = data(await client.post(f"/v1/sources/{src['id']}/sync"))
+        got = data(await client.get(f"/v1/knowledge-bases/{kb['id']}"))
+        again = data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    assert run["counts"]["failed"] == 0, run
+    assert got["health"] == "healthy" and got["stats"]["failures"] == 0, (got["health"], got["stats"])
+    # Indexed like any document: a second sync leaves it alone rather than reading it again every time.
+    assert (again["counts"]["unchanged"], again["counts"]["upserted"], again["counts"]["failed"]) == (1, 0, 0), again
+
+
+async def test_a_scan_nobody_looked_at_is_not_a_drawing(engine: AsyncEngine, tenant: str, tmp_path: Any) -> None:
+    """fails-when: a scanned page the reader was told not to look at (text recognition off for the source) is indexed
+    as a drawing, so its words are lost with no sign a person can act on."""
+    intake = KnowledgeFiles(tmp_path)
+    async with kb_client(engine, tenant, files=intake, readings=LocalReadings(intake, engine=NoWords())) as client:
+        src = await file_source(client)
+        data(await client.patch(f"/v1/sources/{src['id']}", json={"parsing": {"ocr": "off"}}))
+        await upload(client, src["id"], "scan.pdf", blank_scan_pdf())
+        run = data(await client.post(f"/v1/sources/{src['id']}/sync"))
+        items = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"]
+    assert run["counts"]["failed"] == 1, run
+    assert items[0]["status"] == "failed" and "no text that could be read" in items[0]["error"], items[0]
+    assert items[0]["errorClass"] == "no_text", items[0]
+
+
 async def test_the_documents_badge_counts_what_the_documents_table_lists(client: httpx.AsyncClient) -> None:
     """fails-when: the base's stats.documents is 0 while the documents list holds the failed document."""
-    kb_id = await base_with_a_failed_scan(client)
+    kb_id = await base_with_a_failed_document(client)
     table = data(await client.get(f"/v1/knowledge-bases/{kb_id}/documents"))
     kb = data(await client.get(f"/v1/knowledge-bases/{kb_id}"))
     assert kb["stats"]["documents"] == table["pagination"]["total"] == 1, (kb["stats"], table["pagination"])
@@ -85,7 +120,7 @@ async def test_the_source_page_gives_a_base_with_a_failed_document_the_health_th
 ) -> None:
     """fails-when: the source page's Used by row judges the base without its counts and says "never" for a base
     whose only document failed, while the base itself says "degraded"."""
-    kb = data(await client.get(f"/v1/knowledge-bases/{await base_with_a_failed_scan(client)}"))
+    kb = data(await client.get(f"/v1/knowledge-bases/{await base_with_a_failed_document(client)}"))
     source = data(await client.get(f"/v1/sources/{kb['sources'][0]['sourceId']}"))
     assert kb["health"] == "degraded", kb["health"]
     assert [(r["id"], r["health"]) for r in source["readers"]] == [(kb["id"], "degraded")], source["readers"]

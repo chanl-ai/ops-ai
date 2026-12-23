@@ -149,6 +149,11 @@ You can do three things on this page, in any order:
 The address carries the page, as in `?page=3`, so a reload or a link you share opens the same page. A page number
 beyond the last opens the last page.
 
+A paragraph that runs on from the bottom of one page to the top of the next shows as one paragraph on both pages, and
+choosing it highlights its lines on both. The two parts are joined only when the first ends without closing punctuation
+and the second starts with a lower-case letter. A page that ends in a phone number, a link or a label therefore keeps it
+as its own paragraph.
+
 A page with no text of its own, such as a diagram, goes to a model that writes out its words and describes it. A page
 that text recognition (OCR) read as very little text, such as the labels of a diagram, goes to the model too.
 
@@ -171,8 +176,12 @@ A file that cannot be read stops processing and shows the reason on the document
 | Reason shown | What to do |
 |---|---|
 | The file is locked with a password. This covers a PDF that needs a password to open and a Word, Excel or PowerPoint file saved with one | Upload a copy saved without a password |
-| A number of pages have no text that could be read | Upload a PDF with selectable text, or the original document. A scan on a server without OCR gets the same message without a page count |
+| A number of pages have no text that could be read (the document is labelled "No readable text", where a locked or damaged file is labelled "Parse") | Upload a PDF with selectable text, or the original document. A scan on a server without OCR gets the same message without a page count |
 | The document has no text to index | Check that the file is the right one |
+
+A file made only of pictures (a floor plan, a photograph) is not a failure. Every page was looked at and none holds
+words, so the document is indexed with no passages and a note that no text was found in its pictures. Nothing needs
+fixing; agents cannot cite it.
 
 ### Read a document card
 
@@ -225,6 +234,7 @@ const card = await ops.knowledge.card(itemId);
 
 The service answers one page of text at a time, and the command joins the pages for you. Without a page, `text` of a
 paged file returns only the first page. The reply's `pages` field lists the file's pages, so you can ask for the rest.
+A paragraph that runs over a page break is in the reply for each page it is on, with the same id.
 A card reply has `status` set to `none`, with a `reason`, when no card was written for the current text.
 
 ## Add AI steps to a source
@@ -257,6 +267,11 @@ it, from 0.1 to 500. The console has no control for it, so send it in a source u
 operator reads the cost from the models service's call log
 ([Model calls](../security/model-calls.md)), where likely questions appear under the step `kb:questions` and cards under
 `kb:card`.
+
+Each sync's run sheet shows its **Model use**: the number of calls and the tokens in and out, and under it the calls
+of each step, **Cards** and **Likely questions**. The run's counts in the API hold the same split, with
+`modelCalls.card` for cards and `modelCalls.questions` for likely questions and FAQ drafts. When a file is still being read at the end of its sync, the calls made once its reading finishes are added to
+that sync's run.
 
 ## Delete one document
 

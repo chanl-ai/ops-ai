@@ -23,6 +23,7 @@ import contextlib
 import hashlib
 import io
 import json
+import os
 import re
 import subprocess
 import sys
@@ -637,7 +638,9 @@ def main(argv: list[str]) -> int:
         )
         held = without_own(held, own, layers, quarantine.kept_when_touched(listed))
     ids = by_layer(ids, held, layers)
-    results = run_ids(ids, args.slots, args.timeout, held=held, out=args.out)
+    # A cloud box (OPS_BOX=1) has 8 cores and 8 GB: more than two runs at once drove one to load 123.
+    slots = min(args.slots, 2) if os.environ.get("OPS_BOX") == "1" else args.slots
+    results = run_ids(ids, slots, args.timeout, held=held, out=args.out)
     failed = [x for x in results if x["status"] == "failed"]
     print(
         f"{sum(x['status'] == 'passed' for x in results)} passed, {len(failed)} failed, "

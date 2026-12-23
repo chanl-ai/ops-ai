@@ -4,8 +4,10 @@ team's card is in test_team_isolation and test_kb_isolation."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 
@@ -19,6 +21,7 @@ from ops_identity.fastapi import DEV_TEAM
 from ops_kb.ai import AiClient, ModelsIngest, models_clients
 from ops_kb.cards import shown_claims, write_card
 from ops_kb.files import KnowledgeFiles
+from ops_kb.store import knowledge as knowledge_store
 from ops_kb.store.knowledge import KnowledgeStore, PieceWrite, kb_items
 from ops_service_kit.http import JsonValue
 from ops_service_kit.narrow import json_object
@@ -30,6 +33,7 @@ from .pdfs import policy_pdf
 from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
 from .test_likely_questions import SECTIONS, FakeAi, finished, questions_on
+from .test_readings import documents
 from .test_sync import file_source, upload
 
 CARD = {
@@ -345,6 +349,22 @@ async def test_a_card_call_is_billed_under_its_own_step_on_the_sync_s_run(
             200, json={"choices": [{"message": {"content": words.complete(prompt, alias="m", max_tokens=9)}}]}
         )
 
+    files = KnowledgeFiles(tmp_path)
+    clients = _models_on(answer)
+    async with kb_client(engine, tenant, files=files, readings=LocalReadings(files), ai_clients=clients) as client:
+        src = await file_source(client)
+        await cards_on(client, src)
+        approved = data(await client.post(f"/v1/sources/{src['id']}/ai-approval", json={"decision": "approve"}))
+        rebuild = await finished(client, approved["rebuild"]["id"])
+    assert {(step, card) for step, card, _ in sent} == {("kb:questions", False), ("kb:card", True)}, sent
+    assert len({run for _, _, run in sent}) == 1, sent
+    # The run says how many calls each step made, so a card's calls are read apart from likely questions.
+    by_step = {k: v for k, v in rebuild["counts"].items() if k.startswith("modelCalls.")}
+    assert by_step == {"modelCalls.card": 1, "modelCalls.questions": len(SECTIONS)}, rebuild["counts"]
+
+
+def _models_on(answer: Any) -> Any:
+    """The real models client per run, its HTTP answered by `answer`."""
     make = models_clients(Endpoint(url=HttpUrl("http://models")), "mk")
 
     def clients(tenant: str, run_id: str, ceiling: float) -> AiClient:
@@ -354,11 +374,114 @@ async def test_a_card_call_is_billed_under_its_own_step_on_the_sync_s_run(
         )
         return run
 
+    return clients
+
+
+async def test_a_card_written_when_a_late_reading_ends_counts_on_the_run_that_left_it_reading(
+    engine: AsyncEngine, tenant: str, tmp_path: Path
+) -> None:
+    """A reading that ends after its sync writes the card in a run of its own, whose spend was never saved: the
+    card's call then showed on no run at all."""
+    words = CardAi([], False, 5.0, 0.01)
+
+    def answer(r: httpx.Request) -> httpx.Response:
+        prompt = str(json.loads(r.content)["messages"][0]["content"])
+        reply = words.complete(prompt, alias="m", max_tokens=9)
+        return httpx.Response(200, json={"choices": [{"message": {"content": reply}}]})
+
     files = KnowledgeFiles(tmp_path)
-    async with kb_client(engine, tenant, files=files, readings=LocalReadings(files), ai_clients=clients) as client:
+    readings = LocalReadings(files)
+    async with kb_client(engine, tenant, files=files, readings=readings, ai_clients=_models_on(answer)) as client:
         src = await file_source(client)
         await cards_on(client, src)
         approved = data(await client.post(f"/v1/sources/{src['id']}/ai-approval", json={"decision": "approve"}))
         await finished(client, approved["rebuild"]["id"])
-    assert {(step, card) for step, card, _ in sent} == {("kb:questions", False), ("kb:card", True)}, sent
-    assert len({run for _, _, run in sent}) == 1, sent
+        before = set(data(await client.get(f"/v1/sources/{src['id']}"))["config"]["fileIds"])
+        changed = [*SECTIONS[:2], ("International wires", "Wires abroad now also need the purpose of the payment.")]
+        await upload(client, src["id"], "wires.pdf", policy_pdf("Wire handbook", changed))
+        (fid,) = set(data(await client.get(f"/v1/sources/{src['id']}"))["config"]["fileIds"]) - before
+        readings.pending[fid] = 1
+        run = data(await client.post(f"/v1/sources/{src['id']}/sync"))
+        event = {"name": "reading.finished", "key": f"reading.finished:{fid}", "teamId": DEV_TEAM}
+        done = await client.post("/v1/events", json={**event, "payload": {"fileId": fid}}, headers=documents(tenant))
+        after = data(await client.get(f"/v1/sync-runs/{run['id']}"))
+    assert run["counts"].get("reading") == 1 and done.json()["data"]["items"] == 1, (run["counts"], done.text)
+    assert after["counts"].get("modelCalls.card") == 1, after["counts"]
+
+
+async def test_a_late_reading_s_spend_on_a_run_still_running_survives_the_run_s_own_writes(
+    engine: AsyncEngine, tenant: str, tmp_path: Path
+) -> None:
+    """A reading can end while the run that left it reading is still going: that run then writes its progress and
+    its end from its own counts, which never saw the late spend."""
+    files = KnowledgeFiles(tmp_path)
+    async with kb_client(engine, tenant, files=files, readings=LocalReadings(files)) as client:
+        src = await file_source(client)
+    store, opened = KnowledgeStore(engine), {"total": 2, "checked": 0, "rebuilt": 0, "reading": 0, "failed": 0}
+    with acting_as(DEV_TEAM):
+        run = await store.add_run(
+            {
+                "tenant_id": tenant,
+                "id": "run_late_spend",
+                "source_id": src["id"],
+                "trigger": "settings",
+                "started_at": datetime.now(UTC),
+                "duration_sec": 0.0,
+                "status": "running",
+                "counts": opened,
+                "errors": [],
+                "log": [],
+                "started_by": "dev@ops.ai",
+            }
+        )
+        await store.add_to_run(tenant, src["id"], run["id"], {"modelCalls": 1, "modelCalls.card": 1})
+        await store.update_run(tenant, run["id"], {"counts": {**opened, "checked": 1, "rebuilt": 1}})
+        own = {**opened, "checked": 2, "rebuilt": 2, "modelCalls": 3, "modelCalls.questions": 3}
+        await store.update_run(tenant, run["id"], {"status": "success", "counts": own})
+        (ended,) = await store.runs(tenant, run_id=run["id"])
+    assert ended.counts.get("modelCalls") == 4 and ended.counts.get("modelCalls.card") == 1, ended.counts
+
+
+async def test_a_late_reading_s_spend_added_while_the_run_writes_its_progress_survives(
+    engine: AsyncEngine, tenant: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The run's progress write reads the late spend held on the row, then writes the counts whole: spend added
+    between that read and the write would be dropped unless the add waits for the write."""
+    files = KnowledgeFiles(tmp_path)
+    async with kb_client(engine, tenant, files=files, readings=LocalReadings(files)) as client:
+        src = await file_source(client)
+    store, opened = KnowledgeStore(engine), {"total": 2, "checked": 0, "rebuilt": 0, "reading": 0, "failed": 0}
+    read, go = asyncio.Event(), asyncio.Event()
+    late_spend = vars(knowledge_store)["_late_spend"]
+
+    async def paused(*args: Any) -> dict[str, int]:
+        found = await late_spend(*args)
+        read.set()
+        await go.wait()
+        return found
+
+    monkeypatch.setattr("ops_kb.store.knowledge._late_spend", paused)
+    with acting_as(DEV_TEAM):
+        run = await store.add_run(
+            {
+                "tenant_id": tenant,
+                "id": "run_late_spend_race",
+                "source_id": src["id"],
+                "trigger": "settings",
+                "started_at": datetime.now(UTC),
+                "duration_sec": 0.0,
+                "status": "running",
+                "counts": opened,
+                "errors": [],
+                "log": [],
+                "started_by": "dev@ops.ai",
+            }
+        )
+        progress = asyncio.create_task(store.update_run(tenant, run["id"], {"counts": {**opened, "checked": 1}}))
+        await asyncio.wait_for(read.wait(), 10)
+        late = asyncio.create_task(store.add_to_run(tenant, src["id"], run["id"], {"modelCalls.card": 1}))
+        await asyncio.sleep(0.3)
+        go.set()
+        await asyncio.wait_for(asyncio.gather(progress, late), 10)
+        (now,) = await store.runs(tenant, run_id=run["id"])
+    assert now.counts.get("modelCalls.card") == 1 and now.counts.get("checked") == 1, now.counts

@@ -97,6 +97,8 @@ class ParsedDocument(_Model):
     ocr_pages: list[int] = Field(default_factory=list[int])
     #: 1-based page numbers with no text layer that were not OCR'd.
     pages_without_text: list[int] = Field(default_factory=list[int])
+    #: Those of `pages_without_text` whose picture was read for words and holds none.
+    pages_without_words: list[int] = Field(default_factory=list[int])
     #: Characters dropped by boilerplate removal during parsing.
     removed_chars: int = 0
     warnings: list[str] = Field(default_factory=list[str])
