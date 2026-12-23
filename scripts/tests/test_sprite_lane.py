@@ -280,7 +280,11 @@ def box_usecases_in_a_fake_home(
     )
     # The verb returns once it stops following the run, while the detached run is still writing the log.
     wait_for_the_runs_to_end(home)
-    return [c for c in log.read_text().splitlines() if c.startswith(("secrets-run ", "make ", "converter ", "sudo ", "makeenv"))]
+    return [
+        c
+        for c in log.read_text().splitlines()
+        if c.startswith(("secrets-run ", "make ", "converter ", "sudo ", "makeenv"))
+    ]
 
 
 def test_usecases_hands_the_stack_flags_to_the_use_case_run_on_the_box(tmp_path: Path) -> None:
@@ -810,7 +814,7 @@ def usecases_on_a_box_whose_stack_is(tmp_path: Path, health: str, flags: dict[st
     env["BOX_STACK_SETTLE"] = "0"
     env.update(flags or {})
     args = ["bash", str(SCRIPT), "usecases", "ops-ai-box-1", "develop", "uc-984", "api"]
-    out =subprocess.run(args, cwd=tmp_path, env=env, capture_output=True, text=True, check=False)
+    out = subprocess.run(args, cwd=tmp_path, env=env, capture_output=True, text=True, check=False)
     # The run itself is detached and polled; this fake box answers no poll, so only the stack check is read here.
     assert "stack: " in out.stdout + out.stderr or calls.exists(), out.stdout + out.stderr
     return calls.read_text().split()
