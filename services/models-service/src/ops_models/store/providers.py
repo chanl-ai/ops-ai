@@ -87,6 +87,12 @@ class ConnectionDelete(Out):
     unused_key: str | None = None
 
 
+def _signs_in_with(key_ref: str | sa.ScalarSelect[str | None]) -> sa.ColumnElement[bool]:
+    """The one rule for which connections use a saved key: a create, a key delete and a connection delete all
+    decide by it."""
+    return t.c.key_ref == key_ref
+
+
 class Providers(Store):
     role = ROLE
     # A connection's name is unique in its account, so two creates of one name cannot both land (CAS). A delete
@@ -117,6 +123,12 @@ class Providers(Store):
     async def get(self, provider_id: str) -> ProviderRow | None:
         async with self.tx() as c:
             return await one(c, sa.select(*SHOWN).where(mine(), t.c.id == provider_id), ProviderRow)
+
+    async def using_key(self, key_ref: str) -> list[str]:
+        """The names of the account's connections that sign in with the key, in order."""
+        q = sa.select(t.c.name).where(mine(), _signs_in_with(key_ref)).order_by(t.c.name)
+        async with self.tx() as c:
+            return list((await c.execute(q)).scalars())
 
     async def create(self, row: NewProvider) -> bool:
         """Adds a connection; False, and nothing written, when one with the same name exists."""
@@ -153,7 +165,7 @@ class Providers(Store):
             # (Aliases._bindable), so none is bound to this one after the check below.
             sharing = (
                 sa.select(t.c.id, t.c.name, t.c.key_ref)
-                .where(mine(), sa.or_(t.c.id == provider_id, t.c.key_ref == key_ref))
+                .where(mine(), sa.or_(t.c.id == provider_id, _signs_in_with(key_ref)))
                 .order_by(t.c.id)
             )
             held = (await c.execute(locked(sharing, t))).all()

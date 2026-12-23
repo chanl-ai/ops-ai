@@ -938,7 +938,7 @@ def create_models_app(
             # Saving a key value is an account admin's, whoever calls: the rule PUT /v1/provider-keys/{name} holds to.
             account_admin(p)
             # New secrets under a name another connection signs in with would change that connection's key unseen.
-            using = [r.name for r in (await providers.page(ListParams(), key_ref=body.key_ref)).data]
+            using = await providers.using_key(str(body.key_ref))
             if using:
                 raise Conflict(
                     f"Provider connection {', '.join(using)} signs in with key {body.key_ref}; name another key, or "
@@ -1402,7 +1402,7 @@ def create_models_app(
         """Deletes a key no provider connection names; 409 naming the connection that still does."""
         account_admin(p)
         with isolation.scope(tenant, None):
-            using = [r.name for r in (await providers.page(ListParams(), key_ref=name)).data]
+            using = await providers.using_key(name)
             if using:
                 raise Conflict(f"Provider connection {', '.join(using)} signs in with {name}.", code="key_in_use")
             if not await key_vault.delete(tenant, name):
