@@ -815,7 +815,9 @@ case "${1:-}" in
     ev=".logs/uc/$sprite-$id"
     # The video, trace and screenshots of each story land in test-results (packages/usecase-bdd for the runner, the checkout's
     # root for the report); each run starts from none, so what comes back is this run's.
-    script='cd ~/ops-ai && export PATH="$HOME/box/bin:/usr/lib/postgresql/18/bin:$PATH" UV_PYTHON=3.12 OPS_INFRA=external OPS_BOX=1 &&
+    # The box stack is started with DEMO_MODEL=fake (box-stack.sh), so @model stories may run: without UC_MODEL the target
+    # reads its model as unknown and skips them.
+    script='cd ~/ops-ai && export PATH="$HOME/box/bin:/usr/lib/postgresql/18/bin:$PATH" UV_PYTHON=3.12 OPS_INFRA=external OPS_BOX=1 UC_MODEL=stand-in &&
       rm -rf test-results packages/usecase-bdd/test-results && mkdir -p test-results &&
       make uc UC="$UC" TARGET=local LAYER="$LAYER" OUT=test-results/report.json'
     rc=0

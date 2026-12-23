@@ -34,7 +34,7 @@ for a in "$@"; do case "$a" in MSG=*) msg=${a#MSG=} ;; esac; done
 case " $* " in
   *" commit "*) git add -A && git commit -q -m "${msg:-change}" ;;
   *" uc "*)
-    echo "$*" >> "$HOME/make-uc-args"
+    echo "$* UC_MODEL=${UC_MODEL:-}" >> "$HOME/make-uc-args"
     for s in story-a story-b; do
       mkdir -p "test-results/$s"; : > "test-results/$s/video.webm"; : > "test-results/$s/trace.zip"
     done
@@ -164,6 +164,7 @@ def test_uc_runs_the_ui_layer_unless_the_api_layer_is_asked_for_and_refuses_any_
         made = box.home / "make-uc-args"
         layers[given] = (done.returncode, made.read_text() if made.exists() else "", done.stdout + done.stderr)
     assert layers[()][0] == 0 and "LAYER=ui" in layers[()][1], layers[()]
+    assert "UC_MODEL=stand-in" in layers[()][1], layers[()]  # the box stack's model is the stand-in; @model stories run
     assert layers[("api",)][0] == 0 and "LAYER=api" in layers[("api",)][1], layers[("api",)]
     assert layers[("cli",)][0] != 0 and "ui or api" in layers[("cli",)][2] and not layers[("cli",)][1], layers[("cli",)]
 
