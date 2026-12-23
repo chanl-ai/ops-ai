@@ -143,3 +143,67 @@ def test_every_team_reads_admin_only_after_the_revision_with_one_audit_row_per_r
     assert audit == sorted([(stored, "lending"), (stored, "claims"), (stored, None), (empty, None)], key=str)
     _again(database_url)
     assert _state(database_url, [stored, empty]) == (values, floors, audit)
+
+
+def test_two_tenants_each_get_back_their_own_values_after_up_down_up_down(
+    database_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("OPS_DATABASE_URL", database_url)
+    lending, outage, empty, now = new_id("ten"), new_id("ten"), new_id("ten"), now_iso()
+    before = {
+        lending: {
+            "requesterMayDecide": {"lending": True, "claims": {"reviews": True}},
+            "approvalsFloor": {"requesterMayDecide": False, "appChanges": "reviewer"},
+        },
+        outage: {"requesterMayDecide": {"outage": True}},
+        empty: {},
+    }
+    command.downgrade(alembic_config(), BEFORE)
+    try:
+        for tenant, stored in before.items():
+            writes: list[tuple[Any, dict[str, Any]]] = [
+                (
+                    "INSERT INTO tenants (id, name, status, allowed_domains, created_at) "
+                    "VALUES (:t, :t, 'active', '[]', :now)",
+                    {"t": tenant, "now": now},
+                )
+            ]
+            writes += [
+                (
+                    policies.insert().values(
+                        tenant_id=tenant, key=key, value=value, updated_by="dana@lending.test", updated_at=now
+                    ),
+                    {},
+                )
+                for key, value in stored.items()
+            ]
+            asyncio.run(_run(database_url, tenant, writes))
+        tenants = [lending, outage, empty]
+        command.upgrade(alembic_config(), "head")
+        command.downgrade(alembic_config(), BEFORE)
+        values, floors, _ = _state(database_url, tenants)
+        assert values == {t: s["requesterMayDecide"] for t, s in before.items() if "requesterMayDecide" in s}
+        assert floors == {lending: before[lending]["approvalsFloor"]}
+        # A value changes while the revision is rolled back; the next rollback restores the latest run's entry.
+        edited = {"lending": True, "claims": True}
+        asyncio.run(
+            _run(
+                database_url,
+                lending,
+                [
+                    (
+                        policies.update()
+                        .where(policies.c.tenant_id == lending, policies.c.key == "requesterMayDecide")
+                        .values(value=edited),
+                        {},
+                    )
+                ],
+            )
+        )
+        command.upgrade(alembic_config(), "head")
+        command.downgrade(alembic_config(), BEFORE)
+        values, floors, _ = _state(database_url, tenants)
+        assert values == {lending: edited, outage: {"outage": True}}
+        assert floors == {lending: before[lending]["approvalsFloor"]}
+    finally:
+        command.upgrade(alembic_config(), "head")
