@@ -233,7 +233,7 @@ await withUiStack(
           check('9 Paused still shows in the row at every width, with a failed save as well', seen.every((s) => s.worst.stage?.stage === 'paused' && s.worst.stage.shown && s.withFailure.stage?.stage === 'paused' && s.withFailure.stage.shown), seen.map((s) => ({ w: s.w, worst: s.worst.stage, withFailure: s.withFailure.stage })));
         });
 
-        await step('9b About in the More actions menu shows the description, at 1440 and 390', async () => {
+        await step('9b About in the More actions menu shows the description, and Esc gives focus back to More actions, at 1440 and 390', async () => {
           const got = [];
           for (const [w, h] of [[1440, 900], [390, 844]]) {
             await page.setViewportSize({ width: w, height: h });
@@ -243,10 +243,29 @@ await withUiStack(
             const there = opened && (await item.count()) === 1;
             if (there) await item.click();
             const shown = there && (await page.locator('[role="dialog"], [data-radix-popper-content-wrapper]').filter({ hasText: ABOUT }).first().waitFor({ timeout: 5_000 }).then(() => true, () => false));
-            got.push({ w, there, shown });
             await page.keyboard.press('Escape');
+            const focusEnd = Date.now() + 2_000;
+            let focused = null;
+            while (Date.now() < focusEnd && focused !== 'definition-more') {
+              focused = await page.evaluate(() => document.activeElement?.getAttribute('data-testid') ?? document.activeElement?.tagName ?? null);
+              if (focused !== 'definition-more') await page.waitForTimeout(100);
+            }
+            // The Resume dialog opens from a menu item too: Esc must give focus back the same way.
+            await page.getByTestId('definition-more').click({ timeout: 8_000 }).catch(() => undefined);
+            const resume = page.getByTestId('definition-resume-menu');
+            const resumeThere = (await resume.count()) === 1;
+            if (resumeThere) await resume.click();
+            await page.getByRole('dialog').waitFor({ timeout: 5_000 }).catch(() => undefined);
+            await page.keyboard.press('Escape');
+            const resumeEnd = Date.now() + 2_000;
+            let resumeFocused = null;
+            while (Date.now() < resumeEnd && resumeFocused !== 'definition-more') {
+              resumeFocused = await page.evaluate(() => document.activeElement?.getAttribute('data-testid') ?? document.activeElement?.tagName ?? null);
+              if (resumeFocused !== 'definition-more') await page.waitForTimeout(100);
+            }
+            got.push({ w, there, shown, focused, resumeThere, resumeFocused });
           }
-          check('9b About in the More actions menu shows the description, at 1440 and 390', got.every((g) => g.there && g.shown), got);
+          check('9b About in the More actions menu shows the description, and Esc gives focus back to More actions, at 1440 and 390', got.every((g) => g.there && g.shown && g.focused === 'definition-more' && g.resumeThere && g.resumeFocused === 'definition-more'), got);
         });
 
         await step('10 a cut-off name can be read whole by keyboard and by touch', async () => {
@@ -397,7 +416,18 @@ await withUiStack(
           });
           seen.reasonInName = (await page.getByRole('menuitem', { name: /publish.*not saved/i }).count()) > 0;
           seen.reachable = seen.reason || seen.reasonInName;
+          // The arrow keys must land on the blocked Publish, or a keyboard user never hears its reason.
+          const walk = [];
+          for (let i = 0; i < 8 && walk[walk.length - 1] !== 'definition-publish-menu'; i += 1) {
+            await page.keyboard.press('ArrowDown');
+            await page.waitForTimeout(150);
+            walk.push(await page.evaluate(() => document.activeElement?.getAttribute('data-testid') ?? document.activeElement?.tagName ?? null));
+          }
+          seen.keyboardReachesPublish = walk.includes('definition-publish-menu');
+          seen.walk = walk;
           await page.keyboard.press('Escape');
+          // Retry sits outside the live region, so a change of state reads out the state alone.
+          seen.retryInLiveRegion = await page.locator('[role="status"] [data-testid="save-state-retry"]').count();
           refuse = false;
           const before = answers.length;
           await page.keyboard.press('ControlOrMeta+s');
@@ -406,7 +436,7 @@ await withUiStack(
           seen.keySaves = (await state.getAttribute('data-state')) === 'saved' && answers.slice(before).includes(200);
           check(
             '15 on a phone a refused save shows Not saved and Retry, moves Start run and Publish into More actions, and Cmd/Ctrl+S saves',
-            seen.failed && seen.rowSays && seen.retryName && seen.runInRow === 0 && seen.publishInRow === 0 && seen.runInMenu && seen.publishInMenu && seen.publishOff && seen.reachable && seen.keySaves,
+            seen.failed && seen.rowSays && seen.retryName && seen.runInRow === 0 && seen.publishInRow === 0 && seen.runInMenu && seen.publishInMenu && seen.publishOff && seen.reachable && seen.keyboardReachesPublish && seen.retryInLiveRegion === 0 && seen.keySaves,
             { ...seen, answers },
           );
         } finally {
