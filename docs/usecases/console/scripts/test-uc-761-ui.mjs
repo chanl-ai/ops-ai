@@ -745,6 +745,155 @@ await withUiStack(
         }
       });
 
+      // Drag and selection: the step follows the pointer from the first pixel; a press whose furthest point stays under
+      // 4 px is a click; Command-click and a Shift box select several steps that move together in one save.
+      const yOfDone = async () => (await onScreen()).find((n) => n.name.includes('Done')).y;
+      const frame = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => r(undefined))));
+      for (const px of [4, 6]) {
+        await step(`calm 13c a ${px} px drag keeps the step within 1 px of the pointer at every move, then saves once`, async () => {
+          await restore(baseline);
+          await open();
+          await settle();
+          const before = saves.length;
+          const box = await stepCard('Done').boundingBox();
+          const was = await yOfDone();
+          await page.mouse.move(box.x + 40, box.y + 12);
+          await page.mouse.down();
+          const follow = [];
+          for (let i = 1; i <= px; i += 1) {
+            await page.mouse.move(box.x + 40, box.y + 12 + i);
+            await frame();
+            follow.push(Math.round(((await yOfDone()) - was) * 10) / 10);
+          }
+          const early = saves.length - before;
+          await page.mouse.up();
+          await until(async () => saves.length > before, 'the save after release', 10_000).catch(() => undefined);
+          await settle();
+          await page.waitForTimeout(IDLE_MS);
+          const within = follow.every((d, i) => Math.abs(d - (i + 1)) <= 1);
+          const smooth = follow.every((d, i) => Math.abs(d - (i ? follow[i - 1] : 0)) <= 2);
+          check(`calm 13c a ${px} px drag keeps the step within 1 px of the pointer at every move, then saves once`, within && smooth && early === 0 && saves.length - before === 1, { follow, early, saves: saves.length - before });
+        });
+      }
+
+      await step('calm 13d a click and a slip open the panel and save nothing, and leave no undo step', async () => {
+        await restore(baseline);
+        await open();
+        await settle();
+        const sheet = page.getByTestId('step-sheet');
+        // A real move first, so an undo has something to take back.
+        await dragStep('Done', 80);
+        await until(async () => posOf(await stored(), 'done') !== posOf(baseline, 'done'), 'the move to be stored', 10_000);
+        await settle();
+        const moved = posOf(await stored(), 'done');
+        const at = await yOfDone();
+        const before = saves.length;
+        const box = await stepCard('Done').boundingBox();
+        const press = async (path) => {
+          await page.mouse.move(box.x + 40, box.y + 12);
+          await page.mouse.down();
+          for (const [dx, dy] of path) await page.mouse.move(box.x + 40 + dx, box.y + 12 + dy);
+          await page.mouse.up();
+        };
+        // A plain click, then a slip whose furthest point is 3 px: out to 3 and back to 1.
+        await press([]);
+        const clickOpened = await sheet.waitFor({ timeout: 3_000 }).then(() => true, () => false);
+        await page.keyboard.press('Escape');
+        await sheet.waitFor({ state: 'hidden', timeout: 5_000 }).catch(() => undefined);
+        await press([[0, 2], [0, 3], [0, 1]]);
+        const slipOpened = await sheet.waitFor({ timeout: 3_000 }).then(() => true, () => false);
+        const slipAt = await yOfDone();
+        await page.waitForTimeout(IDLE_MS);
+        const sent = saves.length - before;
+        await page.keyboard.press('Escape');
+        await sheet.waitFor({ state: 'hidden', timeout: 5_000 }).catch(() => undefined);
+        // One undo takes back the real move, not a move made by the click or the slip.
+        await page.getByTestId('definition-canvas').focus();
+        await page.keyboard.press('Control+z');
+        const undone = await until(async () => posOf(await stored(), 'done') === posOf(baseline, 'done'), 'the undo to be stored', 10_000).then(() => true, () => false);
+        check('calm 13d a click and a slip open the panel and save nothing, and leave no undo step', clickOpened && slipOpened && sent === 0 && Math.abs(slipAt - at) <= 0.5 && undone, { clickOpened, slipOpened, sent, at, slipAt, moved, undone });
+      });
+
+      await step('calm 13e a press that went 5 px and came back to 2 px moves the step 2 px and saves once', async () => {
+        await restore(baseline);
+        await open();
+        await settle();
+        const before = saves.length;
+        const box = await stepCard('Done').boundingBox();
+        const was = await yOfDone();
+        await page.mouse.move(box.x + 40, box.y + 12);
+        await page.mouse.down();
+        for (const dy of [1, 2, 3, 4, 5, 4, 3, 2]) await page.mouse.move(box.x + 40, box.y + 12 + dy);
+        await page.mouse.up();
+        await until(async () => saves.length > before, 'the save after release', 10_000).catch(() => undefined);
+        await settle();
+        await page.waitForTimeout(IDLE_MS);
+        const shifted = (await yOfDone()) - was;
+        const opened = await page.getByTestId('step-sheet').count();
+        check('calm 13e a press that went 5 px and came back to 2 px moves the step 2 px and saves once', Math.abs(shifted - 2) <= 1 && saves.length - before === 1 && opened === 0, { shifted, saves: saves.length - before, opened });
+      });
+
+      const NAMES = ['Limit asked', 'Note the new limit', 'Done'];
+      const IDS = ['start', 'note', 'done'];
+      const groupMove = async (select, zoomedOut) => {
+        await restore(baseline);
+        await open();
+        await settle();
+        if (zoomedOut) {
+          await page.getByTestId('definition-canvas').focus();
+          await page.keyboard.press('-');
+          await page.keyboard.press('-');
+          await page.waitForTimeout(600);
+        }
+        await select();
+        const selected = await page.locator('.react-flow__node.selected').count();
+        const panel = await page.getByTestId('step-sheet').count();
+        const was = await onScreen();
+        const before = saves.length;
+        const box = await stepCard('Done').boundingBox();
+        await page.mouse.move(box.x + 40, box.y + 12);
+        await page.mouse.down();
+        await page.mouse.move(box.x + 40, box.y + 12 + 80, { steps: 8 });
+        await page.mouse.up();
+        await until(async () => saves.length > before, 'the group save', 10_000).catch(() => undefined);
+        await settle();
+        await page.waitForTimeout(1_000);
+        const now = await onScreen();
+        const shifts = NAMES.map((n) => Math.round((now.find((x) => x.name.includes(n)).y - was.find((x) => x.name.includes(n)).y) * 10) / 10);
+        const after = await stored();
+        const storedShifts = IDS.map((id) => after.nodes.find((n) => n.id === id).position.y - baseline.nodes.find((n) => n.id === id).position.y);
+        const same = (list) => Math.max(...list) - Math.min(...list) <= 1;
+        const kept = await page.locator('.react-flow__node.selected').count();
+        return { ok: selected === 3 && panel === 0 && same(shifts) && same(storedShifts) && shifts[0] > 20 && saves.length - before === 1 && kept === 3, detail: { selected, panel, shifts, storedShifts, saves: saves.length - before, kept } };
+      };
+      const metaClickAll = async () => {
+        for (const n of NAMES) await stepCard(n).click({ modifiers: ['ControlOrMeta'], timeout: 5_000 }).catch(() => undefined);
+      };
+      const shiftBox = async () => {
+        const boxes = await Promise.all(NAMES.map((n) => stepCard(n).boundingBox()));
+        const left = Math.min(...boxes.map((b) => b.x)) - 20;
+        const top = Math.min(...boxes.map((b) => b.y)) - 40;
+        const right = Math.max(...boxes.map((b) => b.x + b.width)) + 20;
+        const bottom = Math.max(...boxes.map((b) => b.y + b.height)) + 30;
+        await page.keyboard.down('Shift');
+        await page.mouse.move(left, top);
+        await page.mouse.down();
+        await page.mouse.move(right, bottom, { steps: 10 });
+        await page.mouse.up();
+        await page.keyboard.up('Shift');
+      };
+      for (const zoomedOut of [false, true]) {
+        const at = zoomedOut ? 'zoomed out' : 'at the opening zoom';
+        await step(`calm 13f Command-click on three steps selects them, opens no panel, and one drag moves all three in one save, ${at}`, async () => {
+          const r = await groupMove(metaClickAll, zoomedOut);
+          check(`calm 13f Command-click on three steps selects them, opens no panel, and one drag moves all three in one save, ${at}`, r.ok, r.detail);
+        });
+        await step(`calm 13g a Shift box selects three steps, opens no panel, and one drag moves all three in one save, ${at}`, async () => {
+          const r = await groupMove(shiftBox, zoomedOut);
+          check(`calm 13g a Shift box selects three steps, opens no panel, and one drag moves all three in one save, ${at}`, r.ok, r.detail);
+        });
+      }
+
       check('no page errors', errors.length === 0, errors);
     } finally {
       await browser.close();
