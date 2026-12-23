@@ -776,6 +776,53 @@ await withUiStack(
         });
       }
 
+      await step('calm 13c2 a checks answer that lands in the middle of a 6 px drag leaves the step under the pointer', async () => {
+        // A workflow with no working copy yet reads its checks once on open (POST /workflows/definitions/validate).
+        const DRAG_ID = `${ID}_held`;
+        const made = await fetch(`${agents}/v1/workflows/definitions`, { method: 'POST', headers: J, body: JSON.stringify({ definition: { ...WORKFLOW, id: DRAG_ID } }) });
+        if (!made.ok) throw new Error(`the second workflow was not stored: ${made.status}`);
+        const doneY = async () => ((await (await fetch(`${agents}/v1/workflows/definitions/${DRAG_ID}`, { headers: J })).json()).data.definition.nodes.find((n) => n.id === 'done').position.y);
+        const y0 = await doneY();
+        let release;
+        const held = new Promise((r) => (release = r));
+        let asked = false;
+        await page.route(/\/workflows\/definitions\/validate/, async (route) => {
+          asked = true;
+          await held;
+          await route.continue();
+        });
+        try {
+          await page.goto(`${consoleUrl}/build/workflows/definitions/${DRAG_ID}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+          await page.locator('[data-testid="definition-node"]').first().waitFor({ timeout: 120_000 });
+          await until(async () => asked, 'the checks read to be held', 15_000);
+          await page.waitForTimeout(500);
+          const before = saves.length;
+          const was = await yOfDone();
+          const box = await stepCard('Done').boundingBox();
+          await page.mouse.move(box.x + 40, box.y + 12);
+          await page.mouse.down();
+          for (let i = 1; i <= 6; i += 1) await page.mouse.move(box.x + 40, box.y + 12 + i);
+          await frame();
+          const underPointer = (await yOfDone()) - was;
+          // The held answer lands now, with the button still down.
+          const answered = page.waitForResponse((r) => /\/workflows\/definitions\/validate/.test(r.url()), { timeout: 15_000 }).catch(() => undefined);
+          release();
+          await answered;
+          await frame();
+          await page.waitForTimeout(400);
+          const afterAnswer = (await yOfDone()) - was;
+          await page.mouse.up();
+          await until(async () => saves.length > before, 'the save after release', 10_000).catch(() => undefined);
+          await settle();
+          await page.waitForTimeout(IDLE_MS);
+          const stored = (await doneY()) - y0;
+          check('calm 13c2 a checks answer that lands in the middle of a 6 px drag leaves the step under the pointer', Math.abs(underPointer - 6) <= 1 && Math.abs(afterAnswer - 6) <= 1 && Math.abs(stored - 6) <= 1 && saves.length - before === 1, { underPointer, afterAnswer, stored, saves: saves.length - before });
+        } finally {
+          release();
+          await page.unroute(/\/workflows\/definitions\/validate/);
+        }
+      });
+
       await step('calm 13d a click and a slip open the panel and save nothing, and leave no undo step', async () => {
         await restore(baseline);
         await open();
