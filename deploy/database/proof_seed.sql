@@ -38,7 +38,8 @@ $seed$;
 -- team policies with different values, so a downgrade that mixes tenants or restores the wrong run shows in check 2c.
 -- t1 and t2 are the tenants above; loan_desk is a custom role in both, builder holds the cell in t2 only.
 INSERT INTO tenants (id, name, status, allowed_domains, created_at) VALUES
-  ('t1', 't1', 'active', '[]', '2026-11-16T00:00:00Z'), ('t2', 't2', 'active', '[]', '2026-11-16T00:00:00Z');
+  ('t1', 't1', 'active', '[]', '2026-11-16T00:00:00Z'), ('t2', 't2', 'active', '[]', '2026-11-16T00:00:00Z'),
+  ('t3', 't3', 'active', '[]', '2026-11-16T00:00:00Z');
 INSERT INTO roles (tenant_id, id, name, builtin, description, created_at) VALUES
   ('t1', 'admin', 'admin', false, '', '2026-11-16T00:00:00Z'),
   ('t1', 'loan_desk', 'loan_desk', false, '', '2026-11-16T00:00:00Z'),
@@ -52,7 +53,9 @@ INSERT INTO role_permissions (tenant_id, role_id, area, action, scope) VALUES
 INSERT INTO policies (tenant_id, key, value, updated_by, updated_at) VALUES
   ('t1', 'requesterMayDecide', '{"lending": true, "claims": {"reviews": true}}', 'dana@lending.test', '2026-11-16T00:00:00Z'),
   ('t1', 'approvalsFloor', '{"requesterMayDecide": false, "appChanges": "reviewer"}', 'dana@lending.test', '2026-11-16T00:00:00Z'),
-  ('t2', 'requesterMayDecide', '{"outage": true}', 'dana@lending.test', '2026-11-16T00:00:00Z');
+  ('t2', 'requesterMayDecide', '{"outage": true}', 'dana@lending.test', '2026-11-16T00:00:00Z'),
+  -- t3 stores its own workspace default (on), which a downgrade keeps; t1 and t2 store none and come back off.
+  ('t3', 'requesterMayDecide', '{"*": true, "outage": true}', 'dana@lending.test', '2026-11-16T00:00:00Z');
 -- documents 20261204_0304: a path of exactly the old width goes down whole.
 INSERT INTO extraction_corrections (tenant_id, extraction_id, field, original, original_confidence, corrected,
   corrected_by, corrected_at, team) VALUES
