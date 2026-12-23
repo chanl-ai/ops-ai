@@ -94,11 +94,21 @@ await withUiStack(
       await admin.getByTestId('document-page-next').click();
       await text.getByText('adjusters within').first().waitFor({ timeout: 60_000 });
       const second = await words();
+      const merged = (t) => /Page \d+ of \d+/.test(t) && t.replace(/Page \d+ of \d+/g, '').trim() !== '';
       check(
-        '5 the text view shows no page number footer, and the next page\'s words start a clean block',
-        [...first, ...second].every((t) => !/Page \d+ of \d+/.test(t)) && second.some((t) => t.startsWith('adjusters within') || t.includes('to the adjusters within')),
+        '5 a kept page number footer is a block of its own, and the next page\'s words start a clean block',
+        ![...first, ...second].some(merged) && second.some((t) => t.startsWith('adjusters within') || t.includes('to the adjusters within')),
         { first, second },
       );
+
+      const tidy = await call('POST', '/v1/sources', { type: 'push', name: `Tidied ${TAG}`, kbIds: [base.id] });
+      await call('PATCH', `/v1/sources/${tidy.id}`, { cleaning: { furniture: true } });
+      const { item: cleaned } = await call('POST', `/v1/sources/${tidy.id}/items`, { name: 'footed-tidy.pdf', content: footed, mime: 'application/pdf' });
+      for (let i = 0; i < 120 && (await call('GET', `/v1/items/${cleaned.id}`)).status !== 'indexed'; i += 1) await new Promise((r) => setTimeout(r, 1000));
+      await admin.goto(`${consoleUrl}/data/knowledge/documents/${cleaned.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      await text.locator('[data-block]').first().waitFor({ timeout: 60_000 });
+      const tidied = await words();
+      check('6 with page furniture cleaned, the text view shows no page number footer', tidied.every((t) => !/Page \d+ of \d+/.test(t)), tidied);
 
       const member = await signIn(browser, MEMBER, consoleUrl, errors);
       const m1440 = await sheet(member, 1440);

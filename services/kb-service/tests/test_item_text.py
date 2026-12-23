@@ -297,22 +297,28 @@ def test_a_page_footer_kept_by_the_cleaning_is_not_the_text_a_next_page_runs_on_
 FOOTED = Path(__file__).parent / "fixtures" / "page-footers.pdf"
 
 
-async def test_a_pdf_s_page_number_footer_is_in_neither_the_indexed_text_nor_the_text_view(
-    engine: AsyncEngine, tenant: str, tmp_path: Path
+@pytest.mark.parametrize("cleaned", [False, True], ids=["footer kept", "footer cleaned"])
+async def test_a_pdf_s_page_number_footer_never_merges_into_another_block(
+    engine: AsyncEngine, tenant: str, tmp_path: Path, cleaned: bool
 ) -> None:
-    """The footer was indexed and shown as the document's words, and the Text tab read "Page 1 of 3 adjusters within
-    five minutes of upload"."""
+    """The footer was indexed inside the words around it ("photo to the Page 1 of 3 adjusters"). With furniture
+    cleaning on it is dropped; kept, it is a block of its own on its own page."""
     intake = KnowledgeFiles(tmp_path)
     readings = LocalReadings(intake)
     async with kb_client(engine, tenant, files=intake, readings=readings) as client:
         src, _ = await base_with(client, ("footer.pdf", FOOTED.read_bytes()))
+        data(await client.patch(f"/v1/sources/{src['id']}", json={"cleaning": {"furniture": cleaned}}))
         await client.post(f"/v1/sources/{src['id']}/sync")
         item = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"][0]
         stored = data(await client.get(f"/v1/items/{item['id']}"))["detail"]
         shown = [data(await client.get(f"/v1/items/{item['id']}/text", params={"page": page})) for page in (1, 2, 3)]
     texts = [[str(b["text"]) for b in _blocks(got)] for got in shown]
-    indexed = [str(stored["content"]), *(str(c) for c in stored["chunks"])]
-    assert any("five minutes" in t for t in indexed), indexed
-    assert any(t.startswith("adjusters within") or "to the adjusters within" in t for t in texts[1]), texts
-    footers = [t for t in [*indexed, *(t for page in texts for t in page)] if re.search(r"Page \d of 3", t)]
-    assert not footers, footers
+    blocks = [*(str(c["text"]) for c in stored["chunks"]), *(t for page in texts for t in page)]
+    assert any("five minutes" in t for t in blocks), blocks
+    number = re.compile(r"Page \d of 3")
+    merged = [t for t in blocks if number.search(t) and number.sub("", t).strip()]
+    assert not merged, merged
+    if cleaned:
+        assert not [t for t in blocks if number.search(t)], blocks
+    else:
+        assert all(f"Page {n} of 3" in texts[n - 1] for n in (1, 2, 3)), texts

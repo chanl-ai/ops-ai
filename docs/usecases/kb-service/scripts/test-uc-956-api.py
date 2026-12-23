@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 import io
+import re
 import shutil
 import tempfile
 import time
@@ -237,9 +238,19 @@ def main() -> None:
         footer = blocks(text_of(k, push(k, src["id"], "footed.pdf", footed(halves), "application/pdf")))
         said = [b["text"] for b in footer]
         check(
-            "16 a PDF's page number footer is not in its text, and the next page's words are whole",
-            any("adjusters within" in t for t in said) and not any("of 2" in t for t in said),
+            "16 a PDF's kept page number footer is a block of its own, never merged with other words",
+            any("adjusters within" in t for t in said)
+            and all(re.sub(r"Page \d of 2", "", t).strip() == "" for t in said if "of 2" in t),
             said,
+        )
+
+        tidy = data(k.post("/v1/sources", json={"type": "push", "name": "Tidied files", "kbIds": [base["id"]]}))
+        data(k.patch(f"/v1/sources/{tidy['id']}", json={"cleaning": {"furniture": True}}))
+        cleaned = blocks(text_of(k, push(k, tidy["id"], "footed-tidy.pdf", footed(halves), "application/pdf")))
+        check(
+            "18 with page furniture cleaned, no page number footer is in the text",
+            any("adjusters within" in b["text"] for b in cleaned) and not any("of 2" in b["text"] for b in cleaned),
+            cleaned,
         )
 
         if OCR:
