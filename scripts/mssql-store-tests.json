@@ -82,6 +82,8 @@
       "tests/test_api_keys.py",
       "tests/test_step_up.py",
       "tests/test_role_assignments.py",
+      "tests/test_self_approval_migration.py",
+      "tests/test_self_approval_reset_migration.py",
       "tests/test_risk_projects.py",
       "tests/test_risk_corpus.py",
       "tests/test_risk_register.py",
