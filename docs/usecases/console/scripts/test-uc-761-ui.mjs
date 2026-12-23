@@ -781,7 +781,10 @@ await withUiStack(
         const DRAG_ID = `${ID}_held`;
         const made = await fetch(`${agents}/v1/workflows/definitions`, { method: 'POST', headers: J, body: JSON.stringify({ definition: { ...WORKFLOW, id: DRAG_ID } }) });
         if (!made.ok) throw new Error(`the second workflow was not stored: ${made.status}`);
-        const doneY = async () => ((await (await fetch(`${agents}/v1/workflows/definitions/${DRAG_ID}`, { headers: J })).json()).data.definition.nodes.find((n) => n.id === 'done').position.y);
+        const doneY = async () => {
+          const v = (await (await fetch(`${agents}/v1/workflows/definitions/${DRAG_ID}`, { headers: J })).json()).data;
+          return (v.workingCopy?.definition ?? v.definition).nodes.find((n) => n.id === 'done').position.y;
+        };
         const y0 = await doneY();
         let release;
         const held = new Promise((r) => (release = r));
@@ -815,8 +818,11 @@ await withUiStack(
           await until(async () => saves.length > before, 'the save after release', 10_000).catch(() => undefined);
           await settle();
           await page.waitForTimeout(IDLE_MS);
+          // The stored position is in canvas units; the canvas draws it at its zoom, so the move on screen is stored * zoom.
+          const zoom = await page.locator('.react-flow__viewport').evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).a);
           const stored = (await doneY()) - y0;
-          check('calm 13c2 a checks answer that lands in the middle of a 6 px drag leaves the step under the pointer', Math.abs(underPointer - 6) <= 1 && Math.abs(afterAnswer - 6) <= 1 && Math.abs(stored - 6) <= 1 && saves.length - before === 1, { underPointer, afterAnswer, stored, saves: saves.length - before });
+          const storedOnScreen = stored * zoom;
+          check('calm 13c2 a checks answer that lands in the middle of a 6 px drag leaves the step under the pointer', Math.abs(underPointer - 6) <= 1 && Math.abs(afterAnswer - 6) <= 1 && Math.abs(storedOnScreen - 6) <= 1 && saves.length - before === 1, { underPointer, afterAnswer, stored, zoom, storedOnScreen, saves: saves.length - before });
         } finally {
           release();
           await page.unroute(/\/workflows\/definitions\/validate/);
