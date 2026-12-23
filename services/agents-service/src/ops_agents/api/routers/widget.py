@@ -670,20 +670,15 @@ async def budget(rt: Rt, caller: Caller, thread_id: str, body: BudgetAnswer) -> 
 TenantQuery: TypeAlias = Annotated[str, Query(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")]  # noqa: UP040
 
 
-@config_router.get("/config", response_model=Envelope[WidgetConfigOut])
-async def public_config(
+async def config_deployment(
     rt: Rt,
-    _: Tx,
     request: Request,
     deployment_id: str,
     tenant: TenantQuery,
     authorization: Annotated[str | None, Header()] = None,
-) -> JSONResponse:
-    """What the embed app needs before any session exists: the agent's name and starter questions, whether the
-    widget is paused, and the origins it builds `Content-Security-Policy: frame-ancestors` from. It answers a
-    request whose Origin the deployment lists (the embed app forwards the framing page's), the console's own origin
-    (its preview), or a server holding this deployment's mint key; anything else is 403. It names no team or tenant,
-    and an unknown deployment, or one in another tenant, is 404."""
+) -> Json:
+    """Who may read a widget's config: a page on an origin the deployment lists, the console's own origin (its
+    preview), or a server holding the deployment's mint key."""
     isolation.enter(tenant, None, kind=WIDGET)
     row = await _named_deployment(rt, deployment_id)
     if row is None:
@@ -698,6 +693,19 @@ async def public_config(
         request.state.widget_origin = console
     else:
         request.state.widget_origin = allowed(row, origin)
+    return row
+
+
+ConfigDeployment: TypeAlias = Annotated[Json, Depends(config_deployment)]  # noqa: UP040
+
+
+@config_router.get("/config", response_model=Envelope[WidgetConfigOut])
+async def public_config(rt: Rt, _: Tx, row: ConfigDeployment) -> JSONResponse:
+    """What the embed app needs before any session exists: the agent's name and starter questions, whether the
+    widget is paused, and the origins it builds `Content-Security-Policy: frame-ancestors` from. It answers a
+    request whose Origin the deployment lists (the embed app forwards the framing page's), the console's own origin
+    (its preview), or a server holding this deployment's mint key; anything else is 403. It names no team or tenant,
+    and an unknown deployment, or one in another tenant, is 404."""
     agent = await pinned_definition(rt, str(row["agent_id"]), await served_version(rt, row))
     body = WidgetConfigOut(
         agent_name=agent.name if agent else str(row["agent_id"]),

@@ -4,17 +4,10 @@ agents GET /embed/v1.js
 agents GET /health
 agents GET /health/background
 agents GET /v1/forms/public/{slug}
-agents GET /v1/widget/{deployment_id}/config
-agents GET /v1/widget/{deployment_id}/threads/{thread_id}
 agents GET /widget/v1.js
-agents PATCH /v1/widget/{deployment_id}/threads/{thread_id}/messages/{message_id}
 agents POST /v1/forms/public/{slug}/files
 agents POST /v1/forms/public/{slug}/submit
 agents POST /v1/runs/{run_id}/steps/{step}/resume
-agents POST /v1/widget-deployments/{deployment_id}/sessions
-agents POST /v1/widget/{deployment_id}/threads
-agents POST /v1/widget/{deployment_id}/threads/{thread_id}/budget
-agents POST /v1/widget/{deployment_id}/threads/{thread_id}/messages
 documents GET /health
 documents GET /health/background
 files GET /health
