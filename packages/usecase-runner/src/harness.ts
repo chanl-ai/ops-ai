@@ -443,14 +443,66 @@ async function signInContext(context: BrowserContext): Promise<BrowserContext> {
   return context;
 }
 
+/** The use case a script belongs to, from its file name (test-uc-224-ui.mjs); folders for a script run by hand are under "adhoc". */
+function scriptCase(): string {
+  return /test-(uc-\d+)-/.exec(process.argv[1] ?? '')?.[1] ?? 'adhoc';
+}
+
+/** Contexts whose trace is still running, with the file it goes to once the context or its browser closes. */
+const tracing = new Map<BrowserContext, string>();
+let contextCount = 0;
+
+/** Stops a context's trace into its file. Kept on a failed run too: nothing here deletes it. */
+async function saveTrace(context: BrowserContext): Promise<void> {
+  const path = tracing.get(context);
+  if (!path) return;
+  tracing.delete(context);
+  await context.tracing.stop({ path }).catch(() => {});
+}
+
+/**
+ * Every context a script opens records a video (Playwright writes it when the context closes) and a trace into the run's
+ * evidence folder, unless the script already chose its own video folder or started its own trace.
+ */
+function withRecording<O extends { recordVideo?: unknown }>(options: O | undefined): O {
+  const given = (options ?? {}) as O;
+  if (given.recordVideo) return given;
+  return { ...given, recordVideo: { dir: caseDir(ROOT, scriptCase(), 'video') } };
+}
+
+async function recordContext(context: BrowserContext): Promise<BrowserContext> {
+  if (tracing.has(context)) return context;
+  const path = caseDir(ROOT, scriptCase(), 'trace', `context-${++contextCount}`, 'trace.zip');
+  try {
+    await context.tracing.start({ screenshots: true, snapshots: true });
+  } catch {
+    return context; // the script's own trace is running
+  }
+  tracing.set(context, path);
+  const close = context.close.bind(context);
+  context.close = async (...args) => {
+    await saveTrace(context);
+    return close(...args);
+  };
+  return context;
+}
+
 function watchBrowser(browser: Browser): Browser {
   const newContext = browser.newContext.bind(browser);
   const newPage = browser.newPage.bind(browser);
-  browser.newContext = async (...args) => signInContext(watchContext(await newContext(...args)));
+  const close = browser.close.bind(browser);
+  browser.newContext = async (...args) => signInContext(watchContext(await recordContext(await newContext(withRecording(args[0])))));
   browser.newPage = async (...args) => {
-    const page = await newPage(...args);
-    await signInContext(watchContext(page.context()));
+    const page = await newPage(withRecording(args[0]));
+    await signInContext(watchContext(await recordContext(page.context())));
     return page;
+  };
+  browser.close = async (...args) => {
+    // Closed one by one here so each video is finished on disk before the browser goes.
+    for (const context of browser.contexts()) {
+      if (tracing.has(context)) await context.close().catch(() => {});
+    }
+    return close(...args);
   };
   return browser;
 }
@@ -490,7 +542,8 @@ export const chromium: typeof playwrightChromium = new Proxy(playwrightChromium,
   get(target, key) {
     if (key === 'launch') return async (...args: Parameters<typeof target.launch>) => watchBrowser(await target.launch(...args));
     if (key === 'launchPersistentContext')
-      return async (...args: Parameters<typeof target.launchPersistentContext>) => signInContext(watchContext(await target.launchPersistentContext(...args)));
+      return async (...args: Parameters<typeof target.launchPersistentContext>) =>
+        signInContext(watchContext(await recordContext(await target.launchPersistentContext(args[0], withRecording(args[1])))));
     const value: unknown = Reflect.get(target, key, target);
     return typeof value === 'function' ? value.bind(target) : value;
   },
