@@ -17,7 +17,8 @@ connection names goes through and is flagged on the connection and in the call l
 | S3 | An install sets OPENAI_API_TYPE=azure with its endpoint, version and region, and the stack's default model is that resource; a missing api-version stops models-service naming it | cli | 7-8 | 8 |
 | S4 | A resource answering from another region than the connection names still answers, flagged on the connection and in the call log | api | 5 | 5 |
 | S5 | No answer, list, call log or refusal shows the key, and a connection with a missing or old api-version is refused | api | 6 | 6 |
-| S6 | An account admin deletes a connection: refused naming the aliases while one is served from it, then deleted with its retired alias versions, and with its saved key when no other connection signs in with it | api, ui | 15-16 | 16 |
+| S6 | An account admin deletes a connection through the API: refused naming the aliases while one is served from it, then deleted with its retired alias versions, while a key another connection signs in with stays | api | 15 | 15 |
+| S7 | An account admin deletes a connection from its row: a notice names the alias that uses it, and once the alias moves on the row goes with its own saved key | ui | 16 | 16 |
 
 ## Preconditions
 
