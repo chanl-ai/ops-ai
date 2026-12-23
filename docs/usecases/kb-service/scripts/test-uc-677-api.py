@@ -62,6 +62,12 @@ def main() -> None:
                 "ranked": [(p["title"], p.get("reranked")) for p in ranked.get("passages", [])],
             },
         )
+        answered = search(k, base["id"], "domestic wire")
+        check(
+            "2b with rerank on, the search agents use follows the model's scores too and says it reranked",
+            answered.get("rerank", {}).get("ran") is True and answered["passages"][0]["title"] == "Wire fees",
+            {"rerank": answered.get("rerank"), "titles": [p["title"] for p in answered.get("passages", [])]},
+        )
         data(k.patch(f"/v1/knowledge-bases/{base['id']}", json={"retrieval": {"rerank": False}}))
         unranked = data(k.post(f"/v1/knowledge-bases/{base['id']}/query", json={"question": "domestic wire"}))
         check(
