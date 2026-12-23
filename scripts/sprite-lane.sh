@@ -103,15 +103,20 @@ COPY_TRIES=4
 # apart), so a drop loses one part, not the set. Every file the box listed that is not in <dest> afterwards is named on
 # stderr and makes the return status 1; the others are kept.
 copy_evidence() { # <sprite> <dest>
-  local sprite=$1 dest=$2 list parts p f try missed=0 tmp
+  local sprite=$1 dest=$2 list parts p f want got try missed=0 tmp all why rc
+  # One "<bytes> <path>" line per file, from the box; a file the box cannot read is -1, so it is never counted as kept.
   list=$(sprite_exec "$sprite" bash -c \
-    'cd "$HOME/ops-ai" && for x in test-results packages/usecase-bdd/test-results; do [ -d "$x" ] && find "$x" -type f; done; true' </dev/null) \
+    'cd "$HOME/ops-ai" && for x in test-results packages/usecase-bdd/test-results; do
+       [ -d "$x" ] && find "$x" -type f | while IFS= read -r f; do
+         if [ -r "$f" ]; then printf "%s %s\n" "$(wc -c <"$f" | tr -d " ")" "$f"; else printf -- "-1 %s\n" "$f"; fi
+       done
+     done; true' </dev/null) \
     || { echo "sprite-lane: could not list the evidence on $sprite" >&2; return 1; }
   [ -n "$list" ] || return 0
   parts=$(sprite_exec "$sprite" bash -c \
     'cd "$HOME/ops-ai" && d= && for x in test-results packages/usecase-bdd/test-results; do [ -d "$x" ] && d="$d $x"; done
      rm -rf "$HOME/box/evidence-parts" && mkdir -p "$HOME/box/evidence-parts" &&
-     tar -cz $d | split -b 20m - "$HOME/box/evidence-parts/part-" && ls "$HOME/box/evidence-parts"' </dev/null) \
+     tar -cz $d 2>/dev/null | split -b 20m - "$HOME/box/evidence-parts/part-" && ls "$HOME/box/evidence-parts"' </dev/null) \
     || { echo "sprite-lane: could not pack the evidence on $sprite" >&2; return 1; }
   mkdir -p "$dest"
   tmp=$(mktemp -d)
@@ -124,15 +129,26 @@ copy_evidence() { # <sprite> <dest>
       sleep "${COPY_RETRY_WAIT:-2}"
     done
     echo "sprite-lane: could not fetch evidence part $p from $sprite after $COPY_TRIES tries" >&2
+    missed=1
   done
-  # A part that never came leaves the stream cut short; what unpacks before the cut is kept.
+  # A part that never came leaves the stream cut short; what unpacks before the cut is kept but the copy still fails.
+  all=$(mktemp)
   # shellcheck disable=SC2046
-  { cd "$tmp" && [ -n "$(ls)" ] && cat $(ls); } 2>/dev/null | tar -xz -C "$dest" 2>/dev/null || true
-  rm -rf "$tmp"
-  while IFS= read -r f; do
+  (cd "$tmp" && [ -n "$(ls)" ] && cat $(ls)) >"$all" 2>/dev/null
+  # gzip -t exits 2 for a warning only (zero padding after the stream, which tar's block size can add); 1 is a cut stream.
+  why=$(gzip -t "$all" 2>&1) && rc=0 || rc=$?
+  if [ "$rc" -ne 0 ] && [ "$rc" -ne 2 ]; then
+    echo "sprite-lane: the evidence archive from $sprite is cut short or damaged (${why:-no data}; $(wc -c <"$all" | tr -d ' ') bytes)" >&2
+    missed=1
+  fi
+  tar -xz -C "$dest" <"$all" 2>/dev/null || true
+  rm -rf "$tmp" "$all"
+  # Each file must be as long as the box says; a cut-short video is not a kept one.
+  while read -r want f; do
     [ -n "$f" ] || continue
-    [ -e "$dest/$f" ] && continue
-    echo "sprite-lane: could not copy $f from $sprite" >&2
+    got=$({ wc -c <"$dest/$f"; } 2>/dev/null | tr -d ' ') || got=
+    [ "${got:--2}" = "$want" ] && continue
+    echo "sprite-lane: could not copy $f from $sprite (box $want bytes, here ${got:-none})" >&2
     missed=1
   done <<<"$list"
   return "$missed"

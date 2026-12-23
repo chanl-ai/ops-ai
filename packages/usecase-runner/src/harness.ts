@@ -451,6 +451,7 @@ function scriptCase(): string {
 /** Contexts whose trace is still running, with the file it goes to once the context or its browser closes. */
 const tracing = new Map<BrowserContext, string>();
 let contextCount = 0;
+let harCount = 0;
 
 /** Stops a context's trace into its file. Kept on a failed run too: nothing here deletes it. */
 async function saveTrace(context: BrowserContext): Promise<void> {
@@ -464,10 +465,12 @@ async function saveTrace(context: BrowserContext): Promise<void> {
  * Every context a script opens records a video (Playwright writes it when the context closes) and a trace into the run's
  * evidence folder, unless the script already chose its own video folder or started its own trace.
  */
-function withRecording<O extends { recordVideo?: unknown }>(options: O | undefined): O {
+function withRecording<O extends { recordVideo?: unknown; recordHar?: unknown }>(options: O | undefined): O {
   const given = (options ?? {}) as O;
   if (given.recordVideo) return given;
-  return { ...given, recordVideo: { dir: caseDir(ROOT, scriptCase(), 'video') } };
+  // The trace carries actions and console only; the network goes to a HAR without bodies, written when the context closes.
+  const har = given.recordHar ?? { path: caseDir(ROOT, scriptCase(), 'network', `context-${++harCount}.har`), content: 'omit' };
+  return { ...given, recordVideo: { dir: caseDir(ROOT, scriptCase(), 'video') }, recordHar: har };
 }
 
 async function recordContext(context: BrowserContext): Promise<BrowserContext> {

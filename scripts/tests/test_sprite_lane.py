@@ -1316,7 +1316,7 @@ def test_a_checkout_behind_develop_on_the_box_scripts_is_refused_before_it_touch
     assert code == 0 and calls, (code, said, calls)
 
 
-def evidence_box(tmp_path: Path, drops_of_second_part: int) -> tuple[dict[str, str], Path]:
+def evidence_box(tmp_path: Path, drops_of_second_part: int, cut_short: bool = False) -> tuple[dict[str, str], Path]:
     """A sprite CLI whose box holds a packed evidence folder in two parts; the second part's first fetches fail."""
     bin_dir, parts, count = tmp_path / "bin", tmp_path / "parts", tmp_path / "fetches"
     bin_dir.mkdir()
@@ -1339,12 +1339,13 @@ def evidence_box(tmp_path: Path, drops_of_second_part: int) -> tuple[dict[str, s
         '  list) printf "ops-ai-box-1   \\n" ;;\n'
         '  exec) case "$*" in\n'
         '    *"-- busy"*) echo free ;;\n'
-        '    *find*) printf "test-results/a/video.webm\\ntest-results/b/trace.zip\\n" ;;\n'
+        '    *find*) printf "5500 test-results/a/video.webm\\n4000 test-results/b/trace.zip\\n" ;;\n'
         '    *split*) printf "part-aa\\npart-ab\\n" ;;\n'
         "    *) for a; do last=$a; done\n"
         f'       if [ "$last" = part-ab ]; then echo x >> "{count}"; n=$(wc -l < "{count}")\n'
         f'         if [ "$n" -le {drops_of_second_part} ]; then echo "Error: connection closed" >&2; exit 1; fi; fi\n'
-        f'       cat "{parts}/$last" ;;\n'
+        f'       if [ "$last" = part-ab ] && [ -n "{int(cut_short) or ""}" ]; then head -c 50 "{parts}/$last"; '
+        f'else cat "{parts}/$last"; fi ;;\n'
         "  esac ;;\n"
         "esac\n"
     )
@@ -1380,4 +1381,13 @@ def test_copy_evidence_fails_and_names_a_file_that_never_arrives(tmp_path: Path)
     out = copy_evidence(tmp_path, env)
     assert out.returncode != 0
     assert "could not fetch evidence part part-ab" in out.stderr
+    assert "could not copy test-results/b/trace.zip" in out.stderr
+
+
+def test_copy_evidence_fails_when_the_archive_arrives_cut_short(tmp_path: Path) -> None:
+    """A part that arrives short is not a kept video: the archive check and the size check both refuse it."""
+    env, _ = evidence_box(tmp_path, drops_of_second_part=0, cut_short=True)
+    out = copy_evidence(tmp_path, env)
+    assert out.returncode != 0
+    assert "cut short or damaged" in out.stderr
     assert "could not copy test-results/b/trace.zip" in out.stderr
