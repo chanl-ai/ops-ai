@@ -217,9 +217,12 @@ def box_usecases_in_a_fake_home(
     converter: str = "",
     port: int = 8780,
     soffice: bool = True,
+    flags: dict[str, str] | None = None,
 ) -> list[str]:
     """Runs `usecases` with a sprite whose use-case exec really runs, in a fake box home, against a fake make and a
-    fake converter worker, and waits for the run to end. A box with a token also has the secrets runner
+    fake converter worker, and waits for the run to end. With `flags` (OPS_FLAGS and OPS_RISK_SOURCE as the caller
+    gives them, empty included) the fake make also logs a `makeenv` line naming the ones set in its environment; the
+    sprite stand-in drops both from the laptop's environment first, as `sprite exec` does. A box with a token also has the secrets runner
     `make box-secrets-token` writes. Every other exec is only logged. `port` is where the run looks for the worker:
     8780 plus OPS_PORT_OFFSET. With `soffice` False the box has no LibreOffice until its package install runs, which
     the fake privileged runner answers by making one."""
@@ -246,9 +249,14 @@ def box_usecases_in_a_fake_home(
         '  list) echo "ops-ai-b-x" ;;\n'
         '  api) printf \'Calling API\\n{"url":"https://b-x.sprites.app/","status":"warm"}\' ;;\n'
         '  exec) while [ "$1" != "--" ]; do shift; done; shift\n'
-        f'    case "$*" in *usecase-test*) HOME="{home}" "$@" ;; *) echo "exec $*" >>"{log}" ;; esac ;;\n'
+        f'    case "$*" in *usecase-test*) env -u OPS_FLAGS -u OPS_RISK_SOURCE HOME="{home}" "$@" ;; *) echo "exec $*" >>"{log}" ;; esac ;;\n'
         "esac",
-        "make": f'echo "make $*" >>"{log}"',
+        "make": f'echo "make $*" >>"{log}"'
+        + (
+            f'\necho makeenv ${{OPS_FLAGS+"OPS_FLAGS=$OPS_FLAGS"}} ${{OPS_RISK_SOURCE+"OPS_RISK_SOURCE=$OPS_RISK_SOURCE"}} >>"{log}"'
+            if flags is not None
+            else ""
+        ),
         "sudo": sudo,
     }
     if soffice:
@@ -261,6 +269,7 @@ def box_usecases_in_a_fake_home(
     env["CONVERTER"] = converter
     env["OPS_PORT_OFFSET"] = str(port - 8780)
     env["FAKE_CONVERTER_LOG"] = str(log)
+    env.update(flags or {})
     subprocess.run(
         ["bash", str(SCRIPT), "usecases", "ops-ai-b-x", "develop", "uc-988", "sdk"],
         cwd=ROOT,
@@ -271,7 +280,26 @@ def box_usecases_in_a_fake_home(
     )
     # The verb returns once it stops following the run, while the detached run is still writing the log.
     wait_for_the_runs_to_end(home)
-    return [c for c in log.read_text().splitlines() if c.startswith(("secrets-run ", "make ", "converter ", "sudo "))]
+    return [c for c in log.read_text().splitlines() if c.startswith(("secrets-run ", "make ", "converter ", "sudo ", "makeenv"))]
+
+
+def test_usecases_hands_the_stack_flags_to_the_use_case_run_on_the_box(tmp_path: Path) -> None:
+    """make box-uc gives the script OPS_FLAGS and OPS_RISK_SOURCE like box-walk does. `sprite exec` carries no laptop
+    environment, so a run not handed them has the risk routes off on the box and every AI Risk use case gets a 404."""
+    flags = {"OPS_FLAGS": "risk_area", "OPS_RISK_SOURCE": "stored"}
+    assert box_usecases_in_a_fake_home(tmp_path, None, flags=flags) == [
+        "make usecase-test UC=uc-988 LAYER=sdk",
+        "makeenv OPS_FLAGS=risk_area OPS_RISK_SOURCE=stored",
+    ]
+
+
+def test_usecases_sends_no_stack_flags_when_none_are_set(tmp_path: Path) -> None:
+    """make passes an unset flag as an empty string; the run on the box must see it unset, not set to nothing."""
+    flags = {"OPS_FLAGS": "", "OPS_RISK_SOURCE": ""}
+    assert box_usecases_in_a_fake_home(tmp_path, None, flags=flags) == [
+        "make usecase-test UC=uc-988 LAYER=sdk",
+        "makeenv",
+    ]
 
 
 def test_usecases_reads_the_box_secrets_only_for_an_approved_run_on_a_box_with_a_token(tmp_path: Path) -> None:
