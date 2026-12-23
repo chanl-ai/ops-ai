@@ -85,7 +85,7 @@ function CanvasTab({ view, types }: { view: DefinitionView; types: EngineNodeTyp
   const { mutateAsync: startByFormAsync } = useStartWorkflow();
   const { mutateAsync: publishAsync } = usePublishWorkingCopy(id);
   const { mutateAsync: pauseAsync, isPending: pausing } = useSetDefinitionPaused(id);
-  const header = { ...workflowHeader(id, view, { liveChip: false }), ...layout };
+  const header = { ...workflowHeader(id, view), ...layout };
   // The canvas opens on the copy read when the page opened (or reloaded). A save puts the saved copy in the cache;
   // handing it back to the editor would lay the steps out again and remount it, closing the open step mid-edit.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -129,8 +129,8 @@ function CanvasTab({ view, types }: { view: DefinitionView; types: EngineNodeTyp
         onChange={copy.onChange}
         changed={!!view.workingCopy || copy.unsaved}
         saving={copy.unsaved}
-        saveState={canBuild ? <SaveState status={copy.state} detail={copy.stale ?? copy.error} onRetry={copy.retry} /> : undefined}
-        save={canBuild ? { onSave: copy.saveNow, disabled: !copy.unsaved || !!copy.stale, saving: copy.state === 'saving' } : undefined}
+        saveState={canBuild ? <SaveState compact status={copy.state} detail={copy.stale ?? copy.error} onRetry={copy.retry} /> : undefined}
+        save={canBuild ? { onSave: copy.saveNow, disabled: !copy.unsaved || !!copy.stale, saving: copy.state === 'saving', hidden: copy.state === 'failed' } : undefined}
         startRun={startRun}
         startByHand={startByHand}
         lifecycle={view}
@@ -139,7 +139,6 @@ function CanvasTab({ view, types }: { view: DefinitionView; types: EngineNodeTyp
         setPaused={pauseAsync}
         pausing={pausing}
         readOnly={!canBuild || !!outdated}
-        readOnlyNote={outdated ? 'Nothing is saved until you choose below.' : undefined}
         canPublish={canPublish}
         frame={({ actions, canvas }) => (
           <PageLayout {...header} actions={actions}>
@@ -158,7 +157,7 @@ function CanvasTab({ view, types }: { view: DefinitionView; types: EngineNodeTyp
                 }
               >
                 <p>
-                  {outdatedNote(outdated, theirs)} Reload to start from it, or copy {theirs ? 'their' : 'your'} changes first. {mine ? `You are looking at ${theirs ? 'their' : 'your'} copy; it cannot be edited.` : `You are looking at version ${outdated.newerVersion}.`}
+                  {outdatedNote(outdated, theirs)} Nothing is saved until you choose. Reload to start from it, or copy {theirs ? 'their' : 'your'} changes first. {mine ? `You are looking at ${theirs ? 'their' : 'your'} copy; it cannot be edited.` : `You are looking at version ${outdated.newerVersion}.`}
                 </p>
               </NewerCopyNotice>
             )}

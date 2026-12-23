@@ -19,23 +19,27 @@ export function RecordActions({
   test,
   primary,
   menu,
+  compact = false,
 }: {
   /** The page's SaveState (or null when the person cannot edit). */
   status?: ReactNode;
-  save?: { onSave: () => void; disabled?: boolean; saving?: boolean; testId?: string };
+  /** `hidden` leaves the button out while the save state offers Retry, which does the same; Cmd/Ctrl+S still answers. */
+  save?: { onSave: () => void; disabled?: boolean; saving?: boolean; hidden?: boolean; testId?: string };
   test?: ReactNode;
   primary?: ReactNode;
   menu?: ReactNode;
+  /** For PageLayout's compact header: Save is the small size, and on a phone it leaves the row for the page's `menu`. */
+  compact?: boolean;
 }) {
   useShortcut({ id: 'save', label: 'Save', combo: SAVE_COMBO, run: () => save && !save.disabled && !save.saving && save.onSave() }, !!save);
   return (
     <>
       {status}
-      {save && (
+      {save && !save.hidden && (
         <Tooltip>
           <TooltipTrigger asChild>
-            <span>
-              <LoadingButton type="button" variant="outline" isLoading={!!save.saving} disabled={save.disabled} onClick={save.onSave} data-testid={save.testId ?? 'record-save'}>
+            <span className={compact ? 'max-sm:hidden' : undefined}>
+              <LoadingButton type="button" variant="outline" size={compact ? 'sm' : undefined} isLoading={!!save.saving} disabled={save.disabled} onClick={save.onSave} data-testid={save.testId ?? 'record-save'}>
                 Save
               </LoadingButton>
             </span>

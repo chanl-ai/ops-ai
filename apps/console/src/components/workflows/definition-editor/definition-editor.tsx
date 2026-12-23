@@ -38,7 +38,7 @@ import { attachAfter, connectionId, definitionNodeData, inPorts, indexTypes, out
 import { RoutedLines, routedEdgeTypes } from './routed-edge';
 import { useLayout } from '../layout/use-layout';
 import { applyLayout, layoutDefinition } from '../layout/definition-layout';
-import { LifecycleActions, ViewOnlyLine, type Lifecycle } from './lifecycle';
+import { LifecycleActions, ViewOnlyBadge, WorkflowMenu, type Lifecycle } from './lifecycle';
 import type { StepRef, StepRefs } from './node-form';
 import { ProblemsChip } from './problems-chip';
 import { RecordActions } from '@/components/shared/record-actions';
@@ -60,7 +60,7 @@ export interface DefinitionEditorProps {
   /** Where the working copy's save stands, shown beside the problems in the header. */
   saveState?: React.ReactNode;
   /** Save now, for the header's Save button and Cmd/Ctrl+S; the copy still saves itself after a pause. */
-  save?: { onSave: () => void; disabled?: boolean; saving?: boolean };
+  save?: { onSave: () => void; disabled?: boolean; saving?: boolean; hidden?: boolean };
   /** True while the working copy differs from the newest version, so there is something to publish. */
   changed?: boolean;
   /** True while a change on screen is not saved yet: Publish waits, so the version is made from what is on screen. */
@@ -79,8 +79,6 @@ export interface DefinitionEditorProps {
   pausing: boolean;
   /** For a person who may not change the workflow: the graph shows, with no palette, editing, save, publish or pause. */
   readOnly?: boolean;
-  /** Why the canvas is read-only, when it is not the person's role (an outdated copy held for their choice). */
-  readOnlyNote?: string;
   /** Whether the person may publish workflows; false shows Publish locked with the reason, read-only or not. */
   canPublish?: boolean;
   /**
@@ -94,6 +92,8 @@ const SHORTCUTS: [string, string][] = [
   ['Add a step', 'N'],
   ['Open the selected step', 'Enter'],
   ['Remove the selected step', 'Delete'],
+  ['Select several steps', '⌘ click / Ctrl click'],
+  ['Select steps in a box', 'Shift + drag'],
   ['Go to the trigger', 'S'],
   ['Fit the workflow', '1'],
   ['Tidy up the steps', 'T'],
@@ -106,10 +106,13 @@ const SHORTCUTS: [string, string][] = [
 ];
 
 /**
- * How far, in pixels, a press may slip and still be a click on the step rather than a move. React Flow starts a move only
- * past this distance, so it sits just under 4 for a drag of exactly 4 px to move the step.
+ * How far, in pixels, a press may slip and still be a click on the step rather than a move. The browser's click is dropped
+ * past this distance too (`nodeClickDistance`), so it sits just under 4 for a drag of exactly 4 px to move the step.
  */
 const SLIP = 3.99;
+
+/** Where the pointer or the first finger is. */
+const pointOf = (e: MouseEvent | TouchEvent | React.MouseEvent) => ('touches' in e ? (e.touches[0] ?? e.changedTouches[0]) : e);
 
 /** True while the person types in a field or works in a dialog, when a canvas key must not act. */
 function typing(e: KeyboardEvent): boolean {
@@ -163,7 +166,7 @@ function EditorInner(props: DefinitionEditorProps) {
   return <EditorBody {...props} definition={placed} />;
 }
 
-function EditorBody({ definition: initial, types, validation, validateError = null, onChange, saveState, save, changed = false, saving = false, startRun, startByHand, lifecycle, requestPublish, setPaused, pausing, readOnly = false, readOnlyNote, canPublish, frame, savedDigest }: DefinitionEditorProps) {
+function EditorBody({ definition: initial, types, validation, validateError = null, onChange, saveState, save, changed = false, saving = false, startRun, startByHand, lifecycle, requestPublish, setPaused, pausing, readOnly = false, canPublish, frame, savedDigest }: DefinitionEditorProps) {
   const [def, setDef] = React.useState<EngineDefinition>(initial);
   const [dirty, setDirty] = React.useState(false);
   const [selectedId, setSelectedId] = React.useState<string | null>(null);
@@ -228,11 +231,20 @@ function EditorBody({ definition: initial, types, validation, validateError = nu
     return m;
   }, [def.nodes, typeOf]);
 
-  const [nodes, setNodes, applyNodeChanges] = useNodesState<DefinitionFlowNode>([]);
+  const [nodes, setNodes, onNodesChange] = useNodesState<DefinitionFlowNode>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
 
-  // React Flow keeps measurements and drag state on its node objects, so the definition is mapped onto the previous
-  // objects instead of replacing them.
+  /** Selects one step, or none. React Flow holds which steps are selected, so a group stays selected when it moves. */
+  const select = React.useCallback(
+    (id: string | null) => {
+      setSelectedId(id);
+      setNodes((prev) => prev.map((n) => (!!n.selected === (n.id === id) ? n : { ...n, selected: n.id === id })));
+    },
+    [setNodes],
+  );
+
+  // React Flow keeps measurements, selection and drag state on its node objects, so the definition is mapped onto the
+  // previous objects instead of replacing them.
   React.useEffect(() => {
     setNodes((prev) => {
       const byId = new Map(prev.map((p) => [p.id, p]));
@@ -244,7 +256,7 @@ function EditorBody({ definition: initial, types, validation, validateError = nu
           id: n.id,
           type: 'definition' as const,
           position: n.position ?? old?.position ?? { x: 0, y: 0 },
-          selected: n.id === selectedId,
+          selected: old ? !!old.selected : n.id === selectedId,
           data: { ...definitionNodeData(n, t, def.nodes), hasError: errorNodes.has(n.id), hasWarning: warnNodes.has(n.id) },
         };
       });
@@ -263,45 +275,42 @@ function EditorBody({ definition: initial, types, validation, validateError = nu
     });
   }, [def.connections, ports, setEdges]);
 
-  // React Flow measures a drag from where the pointer passed SLIP, not from the press, so every dragged position is short by
-  // that distance. `lag` is that distance on the canvas while a drag runs; it is added to what is drawn and what is stored.
-  const press = React.useRef({ x: 0, y: 0 });
-  const lag = React.useRef({ x: 0, y: 0 });
-  const onPress = (e: React.PointerEvent) => {
-    if (!e.isPrimary) return;
-    press.current = { x: e.clientX, y: e.clientY };
-    lag.current = { x: 0, y: 0 };
-  };
-  const onNodeDragStart = React.useCallback(
-    (e: MouseEvent | TouchEvent | React.MouseEvent) => {
-      const at = 'touches' in e ? e.touches[0] : e;
-      if (!at) return;
-      const zoom = flow.getZoom();
-      lag.current = { x: (at.clientX - press.current.x) / zoom, y: (at.clientY - press.current.y) / zoom };
-    },
-    [flow],
-  );
-  const onNodesChange = React.useCallback(
-    (changes: NodeChange<DefinitionFlowNode>[]) => {
-      const { x, y } = lag.current;
-      applyNodeChanges(x || y ? changes.map((c) => (c.type === 'position' && c.position ? { ...c, position: { x: c.position.x + x, y: c.position.y + y } } : c)) : changes);
-    },
-    [applyNodeChanges],
-  );
+  // A step follows the pointer from the first pixel. Whether that was a move is settled on release, by the furthest point
+  // the press reached: under SLIP it was a click, so the steps go back and nothing is stored.
+  const press = React.useRef({ x: 0, y: 0, moved: false });
+  // The canvas pans by itself at its edges only for a move; a click near an edge must not shift the view.
+  const [moving, setMoving] = React.useState(false);
+  const onNodeDragStart = React.useCallback((e: MouseEvent | TouchEvent | React.MouseEvent) => {
+    const at = pointOf(e);
+    press.current = { x: at.clientX, y: at.clientY, moved: false };
+  }, []);
+  const onNodeDrag = React.useCallback((e: MouseEvent | TouchEvent | React.MouseEvent) => {
+    const at = pointOf(e);
+    if (press.current.moved || Math.hypot(at.clientX - press.current.x, at.clientY - press.current.y) <= SLIP) return;
+    press.current.moved = true;
+    setMoving(true);
+  }, []);
 
   // Positions are written back once a drag ends, for every node the drag moved (a selection drag moves several).
   const onNodeDragStop = React.useCallback(
-    (_: unknown, __: unknown, dragged: DefinitionFlowNode[]) => {
-      const { x, y } = lag.current;
-      lag.current = { x: 0, y: 0 };
-      const moved = new Map(dragged.map((n) => [n.id, { x: n.position.x + x, y: n.position.y + y }]));
+    (e: MouseEvent | TouchEvent | React.MouseEvent, node: DefinitionFlowNode, dragged: DefinitionFlowNode[]) => {
+      setMoving(false);
+      const placed = new Map(defNow.current.nodes.map((n) => [n.id, n.position]));
+      if (!press.current.moved) {
+        const back = new Set(dragged.map((n) => n.id));
+        setNodes((prev) => prev.map((n) => (back.has(n.id) ? { ...n, position: placed.get(n.id) ?? n.position } : n)));
+        return;
+      }
+      const moved = new Map(dragged.map((n) => [n.id, n.position]));
       const still = (n: EngineNode) => {
         const to = moved.get(n.id);
         return !to || (to.x === n.position?.x && to.y === n.position?.y);
       };
       change((d) => (d.nodes.every(still) ? d : { ...d, nodes: d.nodes.map((n) => (still(n) ? n : { ...n, position: moved.get(n.id) })) }));
+      // Dragging a step outside the selection drops the selection, so the step moved becomes the selected one.
+      if (dragged.length === 1 && !node.selected && !e.metaKey && !e.ctrlKey) select(node.id);
     },
-    [change],
+    [change, select, setNodes],
   );
 
   const onConnect = React.useCallback(
@@ -339,7 +348,7 @@ function EditorBody({ definition: initial, types, validation, validateError = nu
     const picked = def.nodes.find((n) => n.id === selectedId);
     const pickedType = picked ? typeOf(picked) : undefined;
     change((d) => attachAfter(d, node, type, picked && pickedType ? { node: picked, type: pickedType } : null, fallback));
-    setSelectedId(id);
+    select(id);
     setSheetId(id);
   };
 
@@ -363,7 +372,7 @@ function EditorBody({ definition: initial, types, validation, validateError = nu
   );
 
   const selectNode = (id: string) => {
-    setSelectedId(id);
+    select(id);
     setSheetId((cur) => (cur ? id : cur));
     const n = def.nodes.find((x) => x.id === id);
     if (!n?.position) return;
@@ -373,13 +382,17 @@ function EditorBody({ definition: initial, types, validation, validateError = nu
     flow.setCenter(n.position.x + 120 + sheet / 2 / zoom, n.position.y + 40, { zoom, duration: 300 });
   };
 
-  // The step sheet sits over the canvas only, leaving the page header (Save version, Test run) uncovered.
+  // The step sheet sits over the canvas only, leaving the page header uncovered. The canvas moves when the header wraps or a
+  // notice comes or goes, which changes its height, so its own size is watched as well as the window's.
   React.useEffect(() => {
     const root = document.documentElement;
     const place = () => root.style.setProperty('--step-sheet-top', `${Math.max(0, Math.round(canvasRef.current?.getBoundingClientRect().top ?? 0))}px`);
     place();
+    const watch = new ResizeObserver(place);
+    if (canvasRef.current) watch.observe(canvasRef.current);
     window.addEventListener('resize', place);
     return () => {
+      watch.disconnect();
       window.removeEventListener('resize', place);
       root.style.removeProperty('--step-sheet-top');
     };
@@ -461,43 +474,46 @@ function EditorBody({ definition: initial, types, validation, validateError = nu
     return () => window.removeEventListener('keydown', onKey);
   });
 
+  const problemsNote = validation ? (validation.checks.length ? undefined : 'No problems') : validateError ? 'Checks not read' : undefined;
   const actions = (
-    <>
-      <RecordActions
-        status={
+    <RecordActions
+      compact
+      status={
+        <>
+          <ProblemsChip validation={validation} checking={checking} failed={validateError} nodeName={nodeName} onSelectNode={(id) => { selectNode(id); setSheetId(id); }} />
+          {/* Right beside Save. */}
+          {saveState}
+        </>
+      }
+      save={readOnly ? undefined : save && { ...save, testId: 'definition-save' }}
+      // Starting any run is a builder's or admin's step (runs/start); the server refuses the rest, so the button shows only to them.
+      // It names no mode: the dialog chooses it, on Test for a person who may test.
+      test={
+        !readOnly && (
+          <Button type="button" variant="outline" size="sm" title="Start run" onClick={() => setRunOpen(true)} data-testid="definition-start-run">
+            <Play /> <span className="max-xl:sr-only">Start run</span>
+          </Button>
+        )
+      }
+      primary={
+        readOnly ? (
           <>
-            <ProblemsChip validation={validation} checking={checking} failed={validateError} nodeName={nodeName} onSelectNode={(id) => { selectNode(id); setSheetId(id); }} />
-            {/* Right beside Save. */}
-            {saveState}
-          </>
-        }
-        save={readOnly ? undefined : save && { ...save, testId: 'definition-save' }}
-        // Starting any run is a builder's or admin's step (runs/start); the server refuses the rest, so the button shows only to them.
-        // It names no mode: the dialog chooses it, on Test for a person who may test.
-        test={
-          !readOnly && (
-            <Button type="button" variant="outline" onClick={() => setRunOpen(true)} data-testid="definition-start-run">
-              <Play /> Start run
-            </Button>
-          )
-        }
-        primary={
-          <>
-            {!readOnly && <LifecycleActions problemsNote={!checking && !(validation?.checks ?? []).length ? 'No problems' : undefined} lifecycle={lifecycle} changed={changed} saving={saving} onPublish={() => setPublishOpen(true)} onSetPaused={setPaused} pausing={pausing} canPublish={canPublish !== false} />}
-            {readOnly && <ViewOnlyLine lifecycle={lifecycle} note={readOnlyNote} />}
+            <ViewOnlyBadge />
             {/* Someone who may only read a draft still sees that it waits on a publish, and why they cannot start it. */}
-            {readOnly && canPublish === false && lifecycle.stage === 'draft' && !lifecycle.review && <LockedReason area="workflows" action="publish" label="Publish" />}
+            {canPublish === false && lifecycle.stage === 'draft' && !lifecycle.review && <LockedReason area="workflows" action="publish" label="Publish" size="sm" compact />}
+            <WorkflowMenu lifecycle={lifecycle} note={problemsNote} />
           </>
-        }
-      />
-    </>
+        ) : (
+          <LifecycleActions problemsNote={problemsNote} lifecycle={lifecycle} changed={changed} saving={saving} save={save} onPublish={() => setPublishOpen(true)} onSetPaused={setPaused} pausing={pausing} canPublish={canPublish !== false} />
+        )
+      }
+    />
   );
 
   const canvas = (
     <div
       ref={canvasRef}
       tabIndex={-1}
-      onPointerDownCapture={onPress}
       onMouseDown={(e) => {
         // A click on the canvas gives it focus, so its keys work; a click on a control inside keeps the control's. React
         // also bubbles a mousedown from a portaled panel (the step picker) to this handler; focusing the canvas then
@@ -518,22 +534,29 @@ function EditorBody({ definition: initial, types, validation, validateError = nu
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
         onNodeDragStart={onNodeDragStart}
+        onNodeDrag={onNodeDrag}
         onNodeDragStop={onNodeDragStop}
-        nodeDragThreshold={SLIP}
+        nodeDragThreshold={0}
         nodeClickDistance={SLIP}
+        autoPanOnNodeDrag={moving}
+        // A click selects, not the press: a press on one of several selected steps moves them all.
+        selectNodesOnDrag={false}
         onConnect={onConnect}
         onDelete={onDelete}
         nodesDraggable={!readOnly}
         nodesConnectable={!readOnly}
         deleteKeyCode={readOnly ? null : undefined}
         // One click opens the step's settings; React Flow reports a drag as no click, so moving a step leaves it shut.
-        onNodeClick={(_, n) => {
-          setSelectedId(n.id);
+        // With Command (Control on Windows) React Flow adds the step to the selection or takes it out, and no panel opens.
+        onNodeClick={(e, n) => {
+          if (e.metaKey || e.ctrlKey) return setSelectedId((cur) => (n.selected ? (cur === n.id ? null : cur) : n.id));
+          select(n.id);
           setSheetId(n.id);
         }}
+        onSelectionStart={() => setSelectedId(null)}
         // A second click on a step opens it too; the canvas must not zoom in on it as well.
         zoomOnDoubleClick={false}
-        onPaneClick={() => setSelectedId(null)}
+        onPaneClick={() => select(null)}
         defaultEdgeOptions={{ type: 'routed', style: { stroke: 'var(--muted-foreground)', strokeWidth: 1.5 } }}
         minZoom={MIN_ZOOM}
         maxZoom={1.5}

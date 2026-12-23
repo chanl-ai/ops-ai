@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { AlertTriangle, Check, Loader2, RotateCcw } from 'lucide-react';
+import { AlertTriangle, Check, CircleDashed, Loader2, RotateCcw } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { type Gate, newGate, type SaveStatus, settle } from '@/lib/save-state-gate';
@@ -26,24 +26,26 @@ const LABEL: Record<SaveStatus, string> = { saved: 'Saved', unsaved: 'Unsaved', 
 
 /**
  * The one save status in a record page's header: Saved, Unsaved, Saving… or Not saved (with Retry when it can).
- * A fixed width so the buttons after it do not move when the word changes.
+ * A fixed width so the buttons after it do not move when the word changes. `compact` is for a header of one row: below
+ * 1024px a save that is well shows as its icon, and Retry is an icon below 1280px; the words stay for a screen reader.
  */
-export function SaveState({ status, detail, onRetry, className }: { status: SaveStatus; detail?: string | null; onRetry?: () => void; className?: string }) {
+export function SaveState({ status, detail, onRetry, compact = false, className }: { status: SaveStatus; detail?: string | null; onRetry?: () => void; compact?: boolean; className?: string }) {
   const shown = useSettledStatus(status);
   const bad = shown === 'failed' || shown === 'stale';
+  const canRetry = shown === 'failed' && !!onRetry;
   return (
     <span
       role="status"
       data-testid="save-state"
       data-state={shown}
       title={detail ?? undefined}
-      className={cn('inline-flex h-9 w-28 shrink-0 sm:w-36 items-center justify-end gap-1.5 whitespace-nowrap text-sm', bad ? 'text-destructive-text' : 'text-muted-foreground', className)}
+      className={cn('inline-flex h-9 w-28 shrink-0 sm:w-36 items-center justify-end gap-1.5 whitespace-nowrap text-sm', compact && 'h-8 w-auto sm:w-auto lg:min-w-20', bad ? 'text-destructive-text' : 'text-muted-foreground', className)}
     >
-      {shown === 'saving' ? <Loader2 className="size-3.5 animate-spin" /> : bad ? <AlertTriangle className="size-3.5" /> : shown === 'saved' ? <Check className="size-3.5" /> : null}
-      {LABEL[shown]}
-      {shown === 'failed' && onRetry && (
-        <Button type="button" variant="ghost" size="sm" onClick={onRetry} data-testid="save-state-retry">
-          <RotateCcw className="size-3.5" /> Retry
+      {shown === 'saving' ? <Loader2 className="size-3.5 animate-spin" /> : bad ? <AlertTriangle className={cn('size-3.5', compact && canRetry && 'max-sm:hidden')} /> : shown === 'saved' ? <Check className="size-3.5" /> : compact ? <CircleDashed className="size-3.5 lg:hidden" /> : null}
+      {compact ? <span className={bad ? 'max-sm:sr-only' : 'max-lg:sr-only'}>{LABEL[shown]}</span> : LABEL[shown]}
+      {canRetry && (
+        <Button type="button" variant={compact ? 'outline' : 'ghost'} size="sm" onClick={onRetry} title={compact ? 'Retry' : undefined} data-testid="save-state-retry">
+          <RotateCcw className="size-3.5" /> {compact ? <span className="max-xl:sr-only">Retry</span> : 'Retry'}
         </Button>
       )}
     </span>

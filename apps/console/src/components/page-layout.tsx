@@ -10,6 +10,7 @@ import { ArrowLeft, X } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { PreviewBadge } from '@/components/shared/preview-badge';
+import { FullTitle } from '@/components/shared/full-title';
 import { SectionTabs, TitleSwitcher } from '@/components/shared/title-switcher';
 import { SampleNoteOnPage, SampleOnPage } from '@/components/shared/sample-data';
 import { SampleDataBanner } from '@/components/shared/sample-data-banner';
@@ -53,6 +54,11 @@ interface PageLayoutProps {
   tabs?: ReactNode;
   /** Overrides the page's own preview check, for a page that reads a real service where its area does not. */
   preview?: boolean;
+  /**
+   * A record page whose content needs the height (the workflow canvas): back arrow, name, badges, tabs and actions share
+   * one row from 1024px and two below. The icon and description are not drawn, so the page shows them elsewhere.
+   */
+  compact?: boolean;
   /** List pages of a sidebar section: the title becomes a menu of the section's pages (TitleSwitcher). */
   switcher?: boolean;
 
@@ -115,7 +121,7 @@ function useGroupedActions(ref: React.RefObject<HTMLDivElement | null>) {
 }
 
 /** The page's tab row: scrolls sideways when the tabs outgrow it, and brings the current tab into view. */
-function TabStrip({ children }: { children: ReactNode }) {
+function TabStrip({ children, className }: { children: ReactNode; className?: string }) {
   const row = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = row.current;
@@ -128,7 +134,7 @@ function TabStrip({ children }: { children: ReactNode }) {
     return () => watch.disconnect();
   }, []);
   return (
-    <div ref={row} className="scroll-edge-x max-w-full shrink-0 overflow-x-auto pt-2 page-tabs-row" data-testid="page-tabs-row">
+    <div ref={row} className={cn('scroll-edge-x max-w-full shrink-0 overflow-x-auto pt-2 page-tabs-row', className)} data-testid="page-tabs-row">
       {children}
     </div>
   );
@@ -148,6 +154,7 @@ export function PageLayout({
   tabs,
   preview: previewProp,
   switcher,
+  compact = false,
   backHref,
   recordName,
   onTitleClick,
@@ -252,13 +259,53 @@ export function PageLayout({
     return actions ? <>{actions}</> : null;
   };
 
+  // One wrapper: the save state, Save, the page's actions and a bulk selection bar are its direct children (the inner
+  // wrapper is `contents`), so they wrap as one group and never leave a button alone.
+  const actionsArea = (
+    <div
+      ref={actionsRef}
+      className={compact ? 'ml-auto flex shrink-0 items-center gap-2 max-sm:gap-1.5' : 'flex w-full max-w-full flex-wrap items-center gap-2 sm:w-auto sm:shrink-0 sm:justify-end'}
+      data-testid="page-actions"
+    >
+      <span ref={setSaveSlot} className="contents" data-testid="page-save-actions" />
+      {renderActions()}
+    </div>
+  );
+  // Below 1024px the tabs and the badges share the second row; from there up `contents` puts them in the one row.
+  const compactHeader = (
+    <div className={cn('flex flex-wrap items-center gap-x-3 gap-y-2 lg:flex-nowrap', headerClassName)} data-testid="page-header">
+      {backHref && (
+        <Button asChild variant="ghost" size="sm" className="-ml-2">
+          <Link href={backHref} aria-label="Back" data-testid="page-back-icon">
+            <ArrowLeft />
+          </Link>
+        </Button>
+      )}
+      <h1 className="min-w-16 text-lg font-semibold max-lg:flex-1" data-testid="page-title">
+        {typeof title === 'string' ? <FullTitle text={title} /> : title}
+      </h1>
+      {(badge || preview || tabs) && (
+        <div className="flex min-w-0 items-center gap-2 max-lg:order-last max-lg:basis-full lg:contents">
+          {(badge || preview) && (
+            <div className="flex shrink-0 items-center gap-1.5 max-lg:order-last" data-testid="page-badges">
+              {preview && <PreviewBadge />}
+              {badge}
+            </div>
+          )}
+          {tabs && <TabStrip className="pt-0 max-lg:min-w-0 max-lg:shrink">{tabs}</TabStrip>}
+        </div>
+      )}
+      {actionsArea}
+    </div>
+  );
+
   return (
     <InPageLayout.Provider value={true}>
     <PageSaveSlot.Provider value={saveSlot}>
     <SampleOnPage.Provider value={reportSample}>
     <SampleNoteOnPage.Provider value={reportNote}>
     <BulkSelectionContext.Provider value={ctxValue}>
-      <div className={cn('flex flex-col h-full space-y-4 px-6 lg:px-8 py-6', className)}>
+      <div className={cn('flex flex-col h-full space-y-4 px-6 lg:px-8 py-6', compact && 'space-y-3 px-4 pt-3 pb-4 lg:px-6', className)}>
         {/* Breadcrumbs */}
         {showBreadcrumbs && breadcrumbs && breadcrumbs.length > 0 && (
           <nav className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -280,6 +327,7 @@ export function PageLayout({
         {/* Header: the title group starts at its own width (its title on one line), so when the title and the actions
             do not fit on one row the actions wrap under it instead of squeezing the title. The description and badges
             add nothing to that width ([contain:inline-size]); they fill whatever the title takes. */}
+        {compact ? compactHeader : (
         <div
           className={cn(
             'flex flex-wrap items-center justify-between gap-x-4 gap-y-3',
@@ -358,13 +406,9 @@ export function PageLayout({
           </div>
 
           {/* Actions area — bulk selection overrides normal actions; wraps to own row on narrow */}
-          {/* One wrapper: the save state, Save, the page's actions and a bulk selection bar are its direct children
-              (the inner wrapper is `contents`), so they wrap as one group and never leave a button alone. */}
-          <div ref={actionsRef} className="flex w-full max-w-full flex-wrap items-center gap-2 sm:w-auto sm:shrink-0 sm:justify-end" data-testid="page-actions">
-            <span ref={setSaveSlot} className="contents" data-testid="page-save-actions" />
-            {renderActions()}
-          </div>
+          {actionsArea}
         </div>
+        )}
 
         {/* Tabs (if provided). shrink-0: the layout is a full-height column, and a scroll container may shrink to its
             padding in one, so on a page taller than the window the tab row collapsed to 8px and its tabs were clipped. */}
@@ -376,7 +420,7 @@ export function PageLayout({
             <SectionTabs />
           </div>
         )}
-        {tabs && <TabStrip>{tabs}</TabStrip>}
+        {tabs && !compact && <TabStrip>{tabs}</TabStrip>}
 
         {/* The reason in words, not only on the badge's hover: a touch screen never shows a title. A sample note in the
             page names its own section, so the page's banner is not drawn twice. */}
