@@ -222,10 +222,10 @@ def box_usecases_in_a_fake_home(
     """Runs `usecases` with a sprite whose use-case exec really runs, in a fake box home, against a fake make and a
     fake converter worker, and waits for the run to end. With `flags` (OPS_FLAGS and OPS_RISK_SOURCE as the caller
     gives them, empty included) the fake make also logs a `makeenv` line naming the ones set in its environment; the
-    sprite stand-in drops both from the laptop's environment first, as `sprite exec` does. A box with a token also has the secrets runner
-    `make box-secrets-token` writes. Every other exec is only logged. `port` is where the run looks for the worker:
-    8780 plus OPS_PORT_OFFSET. With `soffice` False the box has no LibreOffice until its package install runs, which
-    the fake privileged runner answers by making one."""
+    sprite stand-in drops both from the laptop's environment first, as `sprite exec` does. A box with a token also has
+    the secrets runner `make box-secrets-token` writes. Every other exec is only logged. `port` is where the run looks
+    for the worker: 8780 plus OPS_PORT_OFFSET. With `soffice` False the box has no LibreOffice until its package
+    install runs, which the fake privileged runner answers by making one."""
     home, bin_dir, log = tmp_path / "home", tmp_path / "bin", tmp_path / "log"
     (home / "uc").mkdir(parents=True, exist_ok=True)
     (home / "box").mkdir()
@@ -249,11 +249,15 @@ def box_usecases_in_a_fake_home(
         '  list) echo "ops-ai-b-x" ;;\n'
         '  api) printf \'Calling API\\n{"url":"https://b-x.sprites.app/","status":"warm"}\' ;;\n'
         '  exec) while [ "$1" != "--" ]; do shift; done; shift\n'
-        f'    case "$*" in *usecase-test*) env -u OPS_FLAGS -u OPS_RISK_SOURCE HOME="{home}" "$@" ;; *) echo "exec $*" >>"{log}" ;; esac ;;\n'
+        '    case "$*" in\n'
+        f'      *usecase-test*) env -u OPS_FLAGS -u OPS_RISK_SOURCE HOME="{home}" "$@" ;;\n'
+        f'      *) echo "exec $*" >>"{log}" ;;\n'
+        "    esac ;;\n"
         "esac",
         "make": f'echo "make $*" >>"{log}"'
         + (
-            f'\necho makeenv ${{OPS_FLAGS+"OPS_FLAGS=$OPS_FLAGS"}} ${{OPS_RISK_SOURCE+"OPS_RISK_SOURCE=$OPS_RISK_SOURCE"}} >>"{log}"'
+            '\necho makeenv ${OPS_FLAGS+"OPS_FLAGS=$OPS_FLAGS"} '
+            f'${{OPS_RISK_SOURCE+"OPS_RISK_SOURCE=$OPS_RISK_SOURCE"}} >>"{log}"'
             if flags is not None
             else ""
         ),
