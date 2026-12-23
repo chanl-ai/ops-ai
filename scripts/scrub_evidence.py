@@ -98,31 +98,49 @@ def scrub_trace_text(text: str) -> str:
     return text
 
 
-def scrub_zip(path: Path) -> None:
+def scrub_known(text: str, secrets: list[str]) -> str:
+    """Exact-match removal of every value the run knows is secret, raw and as escaped inside a JSON string."""
+    for secret in sorted(set(secrets), key=len, reverse=True):
+        if not secret:
+            continue
+        text = text.replace(secret, REDACTED).replace(json.dumps(secret)[1:-1], REDACTED)
+    return text
+
+
+def scrub_zip(path: Path, secrets: list[str]) -> None:
     tmp = path.with_suffix(path.suffix + ".scrub")
     with zipfile.ZipFile(path) as src, zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as dst:
         for info in src.infolist():
             data = src.read(info.filename)
-            if info.filename.endswith((".trace", ".network")):
-                data = scrub_trace_text(data.decode("utf-8", "replace")).encode()
+            if info.filename.endswith((".trace", ".network", ".stacks")):
+                text = scrub_trace_text(data.decode("utf-8", "replace"))
+                data = scrub_known(text, secrets).encode()
             dst.writestr(info.filename, data)
     tmp.replace(path)
 
 
-def scrub_file(path: Path) -> None:
+def scrub_file(path: Path, secrets: list[str]) -> None:
     if path.suffix == ".har":
-        path.write_text(json.dumps(scrub_har(json.loads(path.read_text())), separators=(",", ":")))
+        text = json.dumps(scrub_har(json.loads(path.read_text())), separators=(",", ":"))
+        path.write_text(scrub_known(text, secrets))
     elif path.suffix == ".zip":
-        scrub_zip(path)
+        scrub_zip(path, secrets)
+    elif path.suffix == ".log":
+        path.write_text(scrub_known(path.read_text(errors="replace"), secrets))
     else:
-        raise ValueError(f"{path}: not a .har or .zip")
+        raise ValueError(f"{path}: not a .har, .zip or .log")
 
 
 def main(argv: list[str]) -> int:
+    """With --secrets-stdin, a JSON list of exact secret values comes in on stdin (argv would show in `ps`)."""
+    secrets: list[str] = []
+    if "--secrets-stdin" in argv:
+        argv = [a for a in argv if a != "--secrets-stdin"]
+        secrets = [str(v) for v in json.load(sys.stdin)]
     failed = 0
     for name in argv:
         try:
-            scrub_file(Path(name))
+            scrub_file(Path(name), secrets)
         except (OSError, ValueError, zipfile.BadZipFile) as error:
             print(f"scrub_evidence: {name}: {error}", file=sys.stderr)
             failed = 1

@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 
 import { ensureConsoleBuild, materializeConsoleBuild, processAlive } from './console-build.ts';
 import { caseDir } from './evidence.ts';
+import { DEMO_PASSWORD, FAKE_OPENAI_KEY, INVITED_PASSWORD, SIGNIN_SECRET, knownSecrets, learnSecret, learnTokens } from './secrets.ts';
 import { BASE_URL_VAR, pgUrl } from './isolation.ts';
 import { commandFor } from './run.ts';
 export { requireStagingOrigin } from './deployed.ts';
@@ -41,13 +42,12 @@ export const MODELS_PORT = Number(process.env.OPS_USECASE_MODELS_PORT ?? 8794);
 export const IDP_PORT = Number(process.env.OPS_USECASE_IDP_PORT ?? 8797);
 export const RUNNER_PORT = Number(process.env.OPS_USECASE_RUNNER_PORT ?? 8789);
 /** The OIDC client secret name a `signIn` stack's platform-service holds. */
-export const SIGNIN_SECRET = 'uc-oidc';
+export { SIGNIN_SECRET, FAKE_OPENAI_KEY, INVITED_PASSWORD, learnSecret as registerSecret };
 const FAKE_OPENAI_PORT = Number(process.env.OPS_USECASE_FAKE_OPENAI_PORT ?? 8795);
 /** The committed fake-OpenAI rules (the levy's and the demo's); services/models-service/scripts/fake_openai reads `<folder>/script.json`. */
 const DEMO_RULES = 'services/models-service/seed/demo-fake-openai';
-/** The provider key the run's fake OpenAI expects from a connection that names one (FAKE_OPENAI_API_KEY): a use case
- * saves it on Settings > Model providers and proves it reaches the provider. A stub, never a real key. */
-export const FAKE_OPENAI_KEY = 'sk-usecase-fake-openai';
+// FAKE_OPENAI_KEY (secrets.ts): the provider key the run's fake OpenAI expects from a connection that names one
+// (FAKE_OPENAI_API_KEY): a use case saves it on Settings > Model providers and proves it reaches the provider. A stub.
 /** platform-service's dev seed: the demo's builder and Security approver, and the dev password. */
 const JAMES = 'j.richardson@harborpine.example';
 const NADIA = 'n.petrov@harborpine.example';
@@ -55,7 +55,6 @@ const NADIA = 'n.petrov@harborpine.example';
 const SAM = 's.adeyemi@harborpine.example';
 // The workspace admin, who can make teams: the sample team installer signs in as them.
 const WANJIRU = 'w.kamau@harborpine.example';
-const DEMO_PASSWORD = 'northfield-demo';
 const CONSOLE_DIST_DIR = `node_modules/.cache/next-usecase-${CONSOLE_PORT}`;
 // The run's own tsconfig, beside its build directory, relative to apps/console.
 const CONSOLE_TSCONFIG = `node_modules/.cache/tsconfig-usecase-${CONSOLE_PORT}.json`;
@@ -252,8 +251,6 @@ export async function proveDomains(provider: { verification?: { domain: string; 
   }
 }
 
-/** The password every person a use case invites sets when accepting. */
-export const INVITED_PASSWORD = "an invited person's password";
 
 /**
  * A person made the way a bank makes one: `adminEmail`, signed in with the demo password, invites `email`
@@ -264,12 +261,15 @@ export async function invitePerson(adminEmail: string, email: string, role: stri
   const platform = `http://127.0.0.1:${PLATFORM_PORT}`;
   const json = { 'Content-Type': 'application/json' };
   const signIn = (await (await fetch(`${platform}/v1/auth/sign-in`, { method: 'POST', headers: json, body: JSON.stringify({ email: adminEmail, password: DEMO_PASSWORD }) })).json()) as { data?: { token?: string } };
+  learnSecret(signIn.data?.token);
   const headers = { ...json, Authorization: `Bearer ${signIn.data?.token}`, 'X-Team-Id': team };
   const invited = (await (await fetch(`${platform}/v1/settings/members/invite`, { method: 'POST', headers, body: JSON.stringify({ emails: [email], role }) })).json()) as { data?: { invites?: { token?: string }[] } };
   const token = invited.data?.invites?.[0]?.token;
+  learnSecret(token);
   if (!token) throw new Error(`inviting ${email} as ${role}: ${JSON.stringify(invited).slice(0, 300)}`);
   const name = email.split('@')[0].replace(/\./g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
   const accepted = (await (await fetch(`${platform}/v1/invites/${token}/accept`, { method: 'POST', headers: json, body: JSON.stringify({ name, password: INVITED_PASSWORD }) })).json()) as { data?: { token?: string } };
+  learnSecret(accepted.data?.token);
   if (!accepted.data?.token) throw new Error(`accepting ${email}: ${JSON.stringify(accepted).slice(0, 300)}`);
   return accepted.data.token;
 }
@@ -287,7 +287,9 @@ async function signInRole(role: string): Promise<Issued> {
   if (!email || role.startsWith('_')) throw new Error(`asRole: ${role} is not a dev role (dev-roles.json)`);
   const r = await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/auth/sign-in`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: DEMO_PASSWORD }) });
   if (r.status !== 200) throw new Error(`asRole: ${email} could not sign in (${r.status})`);
-  return ((await r.json()) as { data: Issued }).data;
+  const issued = ((await r.json()) as { data: Issued }).data;
+  learnTokens(issued);
+  return issued;
 }
 
 /**
@@ -303,6 +305,7 @@ export async function asRole(role: string, team?: string): Promise<Record<string
 }
 
 export async function consoleSignIn(browser: import('playwright').Browser, consoleUrl: string, email: string, password: string, errors: string[]): Promise<import('playwright').Page> {
+  learnSecret(password);
   const page = await (await browser.newContext({ viewport: { width: 1440, height: 1000 } })).newPage();
   page.on('pageerror', (e) => errors.push(`${email}: ${e.message}`));
   await page.goto(`${consoleUrl}/login`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
@@ -464,7 +467,11 @@ function scrubEvidence(paths: string[]): void {
   const present = paths.filter((p) => existsSync(p));
   if (!present.length) return;
   try {
-    execFileSync('python3', [fileURLToPath(new URL('../../../scripts/scrub_evidence.py', import.meta.url)), ...present], { stdio: 'pipe' });
+    // The values to remove by exact match go in on stdin, not argv, which any process on the machine can read.
+    execFileSync('python3', [fileURLToPath(new URL('../../../scripts/scrub_evidence.py', import.meta.url)), '--secrets-stdin', ...present], {
+      input: JSON.stringify(knownSecrets()),
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
   } catch (error) {
     for (const p of present) rmSync(p, { force: true });
     console.error(`evidence not kept, it could not be scrubbed: ${present.join(', ')}: ${String((error as Error).message).slice(0, 200)}`);
@@ -1041,6 +1048,8 @@ export function uiTarget(role: string, local: { email: string; password: string;
     const res = await fetch(`${platform}/v1/auth/sign-in`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password }) });
     const token = ((await res.json()) as { data?: { token?: string } }).data?.token;
     if (!res.ok || !token) throw new Error(`setup: ${role} cannot sign in (${res.status})`);
+    learnSecret(password);
+    learnSecret(token);
     return token;
   };
   if (!origin) {
