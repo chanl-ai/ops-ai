@@ -19,7 +19,7 @@ import httpx
 
 OWNER = "maya@harborpine.example"
 RULES = ROOT / "services/kb-service/tests/fixtures/card-fake-openai"
-NOTE = "Refunds over 500 dollars are approved by the finance lead. Smaller refunds are approved by the shift manager."
+NOTE = "Written by the Finance team on 2026-11-02. Refunds over 500 dollars are approved by the finance lead. Smaller refunds are approved by the shift manager."
 
 
 def card_of(k: Any, item: str, *, wait: bool) -> dict[str, Any]:
@@ -59,7 +59,7 @@ def stack() -> Generator[tuple[Any, str, dict[str, Any], dict[str, Any]]]:
             raise SystemExit("FAIL the extract alias was not made")
         base = data(k.post("/v1/knowledge-bases", json={"name": "Finance", "owner": OWNER}))
         src = data(k.post("/v1/sources", json={"type": "push", "name": "Policies", "kbIds": [base["id"]]}))
-        ingest = {"strategies": ["structure", "faq"], "model": "extract"}
+        ingest = {"strategies": ["structure", "faq", "card"], "model": "extract"}
         data(k.patch(f"/v1/sources/{src['id']}", json={"ingest": ingest}))
         put = k.post(f"/v1/sources/{src['id']}/items", json={"name": "refunds.md", "title": "Refund policy", "text": NOTE})
         item = data(put)["item"]["id"]

@@ -14,6 +14,7 @@ class DocumentBuilder:
         self.warnings: list[str] = []
         self.ocr_pages: list[int] = []
         self.pages_without_text: list[int] = []
+        self.pages_without_words: list[int] = []
         self.removed_chars = 0
 
     def heading(
@@ -85,6 +86,7 @@ class DocumentBuilder:
             sections=sections,
             ocr_pages=self.ocr_pages,
             pages_without_text=self.pages_without_text,
+            pages_without_words=self.pages_without_words,
             removed_chars=self.removed_chars,
             warnings=self.warnings,
         )

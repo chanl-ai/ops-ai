@@ -294,7 +294,7 @@ def test_the_twin_probe_fails_a_missed_row_only_on_a_stack_that_splits_rows(
 
     monkeypatch.setattr(proof, "RESULTS", tmp_path)
     monkeypatch.setattr(proof, "_wait_indexed", no_wait)
-    stack = proof.Stack({}, {"email": "maya@example.test"}, signed_in, reader, counts)
+    stack = proof.Stack({}, {"email": "maya@example.test"}, signed_in, reader, counts, lambda: None, proof.Calls(60))
     args = SimpleNamespace(label=None, alias="default")
     assert proof._twins(args, "twins-retrieval", stack) == code
 
@@ -321,3 +321,274 @@ def test_cold_empties_the_scores_of_the_database_the_stack_reads(running: list[s
     """An offset stack with its own database container reads `ops_runtime` there; clearing the shared container's
     `ops_runtime_<offset>` instead leaves the stack's cached scores, and a cold run reuses one scoring pass."""
     assert proof._score_store("11000", running) == expected
+
+
+class _Session:
+    def __enter__(self) -> _Session:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        return None
+
+
+def _row(qid: str, skipped: str = "", ok: bool = True) -> Any:
+    return proof.Row(qid, "answer", answered=ok, answer_ok=ok, cite_ok=ok, seconds=1.0, skipped=skipped)
+
+
+@pytest.mark.parametrize(("first", "asks"), [("timeout", 2), ("model_unavailable: 503", 2), ("budget", 1)])
+def test_a_timeout_or_unavailable_model_is_asked_once_more_and_nothing_else_is(
+    monkeypatch: pytest.MonkeyPatch, first: str, asks: int
+) -> None:
+    """A timeout or an unavailable model can pass on a second ask; a spent budget cannot, so it is not asked again."""
+    replies = [_row("q1", skipped=first), _row("q1")]
+    calls: list[str] = []
+
+    def asked(_ops: Any, _kb: str, q: dict[str, Any], _names: Any, _held: Any) -> Any:
+        calls.append(q["id"])
+        return replies[len(calls) - 1]
+
+    monkeypatch.setattr(proof, "_asked", asked)
+    monkeypatch.setattr(proof, "RETRY_WAIT_S", 0)
+    rows = proof._ask_all(_Session, "kb1", [{"id": "q1"}], {}, {}, calls=proof.Calls(60))
+    assert len(calls) == asks
+    assert rows == [replies[asks - 1]]
+
+
+def test_more_than_three_questions_left_out_in_a_run_is_not_measurable_and_three_are_scored() -> None:
+    four = [_row(f"q{i}", skipped="timeout") for i in range(4)] + _good(10)[4:]
+    three = [_row(f"q{i}", skipped="timeout") for i in range(3)] + _good(10)[3:]
+    code, line = proof.verdict(four, _good(), spent=1.0, documents=48)
+    assert code == 2 and "4 questions got no answer" in line, (code, line)
+    assert proof.verdict(three, _good(), spent=1.0, documents=48)[0] == 0
+
+
+def test_a_question_left_out_of_one_run_counts_in_neither() -> None:
+    """q0 timed out in the first run and was missed in the second: the swing and the misses compare only the
+    questions both runs measured, so the second run's miss on q0 does not fail the proof."""
+    first = [_row("q0", skipped="timeout"), *_good(10)[1:]]
+    second = [_row("q0", ok=False), *_good(10)[1:]]
+    code, line = proof.verdict(first, second, spent=1.0, documents=48)
+    assert code == 0, (code, line)
+
+
+def test_a_run_with_no_spend_reading_exits_3_and_never_counts_as_a_pass_or_zero_cost() -> None:
+    code, line = proof.verdict(_good(), _good(), spent=None, documents=48)
+    assert code == 3 and "cost not measured" in line, (code, line)
+
+
+@pytest.mark.parametrize(("team", "cold"), [(None, False), ("t_ops", True)])
+def test_staging_without_a_team_or_with_cold_is_refused_before_any_sign_in(
+    monkeypatch: pytest.MonkeyPatch, team: str | None, cold: bool
+) -> None:
+    def no_sign_in(name: str) -> Any:
+        raise AssertionError(f"signed in through {name} before refusing")
+
+    monkeypatch.setattr(proof.importlib, "import_module", no_sign_in)
+    a = SimpleNamespace(env="staging", team=team, cold=cold, who="james", inspect_as="james")
+    with pytest.raises(proof.table_eval.Refused):
+        proof._stack(a, proof.Calls(60))
+
+
+@pytest.mark.parametrize(
+    ("argv", "reads_as"),
+    [
+        (["--env", "staging", "--team", "t_ops"], "admin"),
+        ([], "security"),
+        (["--env", "staging", "--team", "t_ops", "--inspect-as", "team-admin"], "team-admin"),
+    ],
+)
+def test_the_model_reader_defaults_to_an_account_the_stack_has(
+    monkeypatch: pytest.MonkeyPatch, argv: list[str], reads_as: str
+) -> None:
+    signed: list[str] = []
+
+    def addresses(env: str) -> dict[str, str]:
+        return {"platform": "p", "models": "m"}
+
+    def token(env: str, role: str, urls: dict[str, str]) -> dict[str, str]:
+        signed.append(role)
+        return {"token": "t", "team": "t_home"}
+
+    def load(name: str) -> SimpleNamespace:
+        return SimpleNamespace(addresses=addresses, token=token)
+
+    monkeypatch.setattr(proof.importlib, "import_module", load)
+    stack = proof._stack(proof._parser().parse_args(argv), proof.Calls(60))
+    signed.clear()
+    stack.reader()
+    assert signed == [reads_as]
+
+
+class _FakeFiles:
+    def __init__(self, refuse: frozenset[str] = frozenset(), fail_on: int = -1) -> None:
+        self.deleted: list[str] = []
+        self.refuse = refuse
+        self.fail_on = fail_on
+        self.keys: list[str] = []
+
+    def files_delete(self, file_id: str) -> None:
+        if file_id in self.refuse:
+            raise RuntimeError("409 in use")
+        self.deleted.append(file_id)
+
+
+class _Signed:
+    """A signed-in client with the SDK's public upload, the only upload the runner may use."""
+
+    def __init__(self, files: _FakeFiles) -> None:
+        self.raw = SimpleNamespace(files=files)
+        self.files = files
+        self.knowledge: Any = None
+
+    def upload(self, name: str, content: bytes, *, mime: str, purpose: str, idempotency_key: str) -> dict[str, Any]:
+        self.files.keys.append(idempotency_key)
+        if len(self.files.keys) == self.files.fail_on:
+            raise RuntimeError("503 unavailable")
+        return {"id": f"fil_{len(self.files.keys)}"}
+
+    def __enter__(self) -> _Signed:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        return None
+
+
+def test_a_run_that_fails_partway_deletes_what_it_uploaded_and_names_a_file_left(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for n in range(3):
+        (tmp_path / f"d{n}.md").write_text(f"document {n}")
+    files = _FakeFiles(refuse=frozenset({"fil_1"}), fail_on=3)
+    ids: list[str] = []
+    with pytest.raises(RuntimeError):
+        proof._upload(_Signed(files), sorted(tmp_path.iterdir()), ids)
+    assert ids == ["fil_1", "fil_2"]
+    proof._delete_files(lambda: _Signed(files), ids)
+    assert files.deleted == ["fil_2"]
+    assert "fil_1" in capsys.readouterr().out
+    # Each run uploads under keys of its own, so a second run is not answered with the files the first one deleted.
+    first = set(files.keys)
+    proof._upload(_Signed(_FakeFiles()), sorted(tmp_path.iterdir()), [])
+    again = _FakeFiles()
+    proof._upload(_Signed(again), sorted(tmp_path.iterdir()), [])
+    assert all(k.startswith("kb-proof-") for k in first) and first.isdisjoint(again.keys)
+
+
+def _made_base(*_a: Any, **_k: Any) -> dict[str, str]:
+    return {"id": "kb_run"}
+
+
+def _no_rows(*_a: Any) -> list[Any]:
+    return []
+
+
+def _no_wait(*_a: Any) -> dict[str, Any]:
+    return {}
+
+
+def _no_refusal(_m: Any) -> None:
+    return None
+
+
+class _RunKb:
+    """The knowledge routes a table run calls, recording the bases it removes."""
+
+    def __init__(self) -> None:
+        self.removed: list[str] = []
+
+    def knowledge_bases_add_documents(self, _kb: str, _body: dict[str, Any]) -> dict[str, Any]:
+        return {}
+
+    def knowledge_bases_get(self, _kb: str) -> dict[str, Any]:
+        return {"attached": [{"source": {"ingest": {"strategies": ["structure"]}}}], "embedding": {}}
+
+    def knowledge_bases_remove(self, kb: str) -> None:
+        self.removed.append(kb)
+
+
+def test_a_table_run_whose_ask_fails_after_the_upload_drops_its_base_and_deletes_its_files(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    for n in range(2):
+        (tmp_path / f"d{n}.md").write_text(f"document {n}")
+    files, kb = _FakeFiles(), _RunKb()
+
+    def signed_in() -> _Signed:
+        ops = _Signed(files)
+        ops.raw.kb = kb
+        ops.knowledge = SimpleNamespace(add_base=_made_base)
+        return ops
+
+    def failed_ask(*_a: Any) -> Any:
+        raise RuntimeError("503 unavailable")
+
+    monkeypatch.setattr(proof, "check", _no_rows)
+    monkeypatch.setattr(proof, "_answer_models", _no_rows)
+    monkeypatch.setattr(proof, "_wait_indexed", _no_wait)
+    monkeypatch.setattr(proof, "refusal", _no_refusal)
+    monkeypatch.setattr(proof, "_asked", failed_ask)
+    counts = {"answer": 0, "embedding": 0, "total": 0}
+    stack = proof.Stack(
+        {}, {"email": "maya@example.test"}, signed_in, dict, lambda: counts, lambda: None, proof.Calls(60)
+    )
+    a = SimpleNamespace(base=str(tmp_path), tables=False, alias="default", label=None)
+    with pytest.raises(RuntimeError, match="503"):
+        proof._table_run(a, "answers", [{"id": "q1", "facts": [], "sets": []}], stack)
+    assert kb.removed == ["kb_run"] and sorted(files.deleted) == ["fil_1", "fil_2"]
+
+
+def test_a_plain_run_over_the_call_cap_is_refused_before_any_sign_in_and_the_default_cap_lets_it_run(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The plain run asks 54 questions twice; a cap below that refuses it, and the default leaves room for one retry
+    of each question, so plain `make kb-proof` still reaches sign-in."""
+
+    def no_sign_in(name: str) -> Any:
+        raise AssertionError(f"signed in through {name}")
+
+    monkeypatch.setattr(proof.importlib, "import_module", no_sign_in)
+    assert proof.main(["proof.py", "--max-calls", "10"]) == 2
+    assert "--max-calls 10" in capsys.readouterr().out
+    with pytest.raises(AssertionError, match="signed in"):
+        proof.main(["proof.py"])
+
+
+def test_an_ask_that_would_pass_the_call_cap_is_refused_and_never_sent(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A retried ask is a call too: a cap of 3 sends q1 twice and q2 once, then refuses q2's retry."""
+    sent: list[str] = []
+
+    def asked(_ops: Any, _kb: str, q: dict[str, Any], _names: Any, _held: Any) -> Any:
+        sent.append(q["id"])
+        return _row(q["id"], skipped="timeout")
+
+    monkeypatch.setattr(proof, "_asked", asked)
+    monkeypatch.setattr(proof, "RETRY_WAIT_S", 0)
+    with pytest.raises(proof.table_eval.Refused, match="--max-calls 3"):
+        proof._ask_all(_Session, "kb1", [{"id": "q1"}, {"id": "q2"}], {}, {}, calls=proof.Calls(3))
+    assert sent == ["q1", "q1", "q2"]
+
+
+def test_the_twin_probe_counts_its_asks_against_the_call_cap(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    asked: list[str] = []
+
+    class Kb(_TwinKb):
+        def knowledge_bases_query(self, _kb: str, body: dict[str, Any]) -> dict[str, Any]:
+            asked.append(body["question"])
+            return {"chunks": [{"text": "a passage"}]}
+
+    def signed_in() -> _TwinOps:
+        ops = _TwinOps(["structure"], False)
+        ops.raw = SimpleNamespace(kb=Kb(["structure"], False))
+        return ops
+
+    monkeypatch.setattr(proof, "RESULTS", tmp_path)
+    monkeypatch.setattr(proof, "_wait_indexed", _no_wait)
+    monkeypatch.setattr(proof, "_answer_models", _no_rows)
+    monkeypatch.setattr(proof, "refusal", _no_refusal)
+    counts = {"answer": 0, "embedding": 0, "total": 0}
+    stack = proof.Stack(
+        {}, {"email": "maya@example.test"}, signed_in, dict, lambda: counts, lambda: None, proof.Calls(2)
+    )
+    with pytest.raises(proof.table_eval.Refused, match="--max-calls 2"):
+        proof._twins(SimpleNamespace(label=None, alias="default"), "twins", stack)
+    assert len(asked) == 2
