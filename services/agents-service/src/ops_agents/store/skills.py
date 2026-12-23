@@ -354,19 +354,21 @@ class SkillRegistry(VersionedRegistry[SkillRow, SkillVersionRow]):
                 "saved_at": at,
                 "saved_by": by,
             }
+            if newest.published_at is not None:
+                n += 1
+            changes = await self.change_list(c, skill_id, n, lambda v: changes_between(v.content, content))
             if newest.published_at is None:
                 await c.execute(
                     registry_skill_versions.update()
                     .where(registry_skill_versions.c.skill_id == skill_id, registry_skill_versions.c.version == n)
-                    .values(**values, changes=changes_between(newest.content, content) or ["No change"])
+                    .values(**values, changes=changes)
                 )
             else:
-                n += 1
                 await c.execute(
                     registry_skill_versions.insert().values(
                         skill_id=skill_id,
                         version=n,
-                        changes=changes_between(newest.content, content),
+                        changes=changes,
                         **values,
                     )
                 )
