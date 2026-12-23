@@ -66,12 +66,13 @@ def main() -> None:
         deadline = time.monotonic() + 300
         rows: dict[str, Any] = {}
         while time.monotonic() < deadline:
-            rows = {r["title"]: r for r in kb_api.knowledge_bases_list_documents(base["id"], page_size=50)["data"]}
+            rows = {r["fileId"]: r for r in kb_api.knowledge_bases_list_documents(base["id"], page_size=50)["data"]}
             if len(rows) == len(SAMPLES) and all(r["status"] in ("indexed", "failed") for r in rows.values()):
                 break
             time.sleep(2)
-        for n, (name, _mime, words) in enumerate(SAMPLES, start=1):
-            row = rows.get(name) or rows.get(name.rsplit(".", 1)[0])
+        # By file, not by name: a document is listed under its own title (the deck as "Branch pilot").
+        for n, (file_id, (name, _mime, words)) in enumerate(zip(ids, SAMPLES, strict=True), start=1):
+            row = rows.get(file_id)
             read = text(kb_api, row["id"]) if row and row["status"] == "indexed" else ""
             check(
                 f"{n} {name} is read into the base and its words can be found",
