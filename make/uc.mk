@@ -4,7 +4,7 @@
 
 uc: ## Run use cases on a running stack: make uc UC=<uc-224 | @sanity | @knowledge> TARGET=<url | branch | staging | local> LAYER=<api|sdk|ui|all> [OUT=result.json] [REPORT=folder]
 	@$(call files_only_refuse,box-uc)
-	@if [ -n "$(UC)" ] && [ "$(LAYER)" = ui ] && ls docs/usecases/*/scripts/test-$(UC)-ui.mjs >/dev/null 2>&1 && ! grep -rlq "@$(UC)\b" packages/usecase-bdd/features 2>/dev/null; then \
+	@if { [ -z "$(TARGET)" ] || [ "$(TARGET)" = local ]; } && [ -n "$(UC)" ] && [ "$(LAYER)" = ui ] && ls docs/usecases/*/scripts/test-$(UC)-ui.mjs >/dev/null 2>&1 && ! grep -rlq "@$(UC)\b" packages/usecase-bdd/features 2>/dev/null; then \
 	  echo "uc: $(UC) is an old .mjs use case; running its ui script, video and trace go to test-results/evidence"; \
 	  mkdir -p test-results; \
 	  OPS_EVIDENCE_DIR="$(CURDIR)/test-results/evidence" node scripts/usecase.mjs test --uc "$(UC)" --layer ui; rc=$$?; \
