@@ -199,8 +199,6 @@ class Pipeline:
         # Text first, then rows, in document order within each; numbered once all are known. A document card reads a
         # document's first pieces, so a long table numbered ahead of the text would make the card from the table.
         chunks.extend(row_chunks)
-        # Last, so a document card, which reads the first pieces, is not made from page footers.
-        chunks.extend(furniture)
         for i, chunk in enumerate(chunks):
             chunk.index = i
             chunk.tokens = ctx.count(chunk.text)
@@ -211,6 +209,11 @@ class Pipeline:
             add_faq(chunks, ctx)
         # Before context headers, so each quote is matched against the section's own text.
         pairs = draft_pairs(chunks, ctx) if ai("faq_pairs") else []
+        # Footers join after the AI steps, so no model is asked about them, and last, so a document card, which reads
+        # the first pieces, is not made from them.
+        for footer in furniture:
+            footer.index, footer.tokens = len(chunks), ctx.count(footer.text)
+            chunks.append(footer)
         if "context_headers" in strategies:
             add_context_headers(chunks, ctx)
 
