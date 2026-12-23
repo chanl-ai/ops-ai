@@ -236,6 +236,9 @@ if [ -n "${1:-}" ]; then
     *) echo "box-stack.sh: unknown mode '$1' (ensure, start, side, flags, dev, prod or browser)" >&2; exit 2 ;;
   esac
   cd ~/ops-ai || exit 1
+  # A caller that names the flags (even empty) wants them in .env before the stack is checked: ensure becomes flags,
+  # which checks the stack too.
+  if [ "$1" = ensure ] && [ -n "${OPS_FLAGS+x}${OPS_RISK_SOURCE+x}" ]; then set -- flags; fi
   if [ "$1" = side ]; then box_side_up; exit $?; fi
   if [ "$1" = flags ]; then
     rc=0

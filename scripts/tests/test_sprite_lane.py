@@ -773,7 +773,7 @@ def test_a_flag_value_outside_the_allowed_characters_is_refused_before_any_call_
     assert not failures, failures
 
 
-def usecases_on_a_box_whose_stack_is(tmp_path: Path, health: str) -> list[str]:
+def usecases_on_a_box_whose_stack_is(tmp_path: Path, health: str, flags: dict[str, str] | None = None) -> list[str]:
     """box-usecases against a sprite CLI that runs what the box is sent on stdin, in a fake home with a make that
     records each call. `health` is "up" or "down"; `make up` brings the stack up. Returns the calls in order."""
     bin_dir, calls, home = tmp_path / "bin", tmp_path / "calls", tmp_path / "home"
@@ -799,7 +799,7 @@ def usecases_on_a_box_whose_stack_is(tmp_path: Path, health: str) -> list[str]:
         '  api) printf \'{"url":"https://b-x.sprites.app/","status":"cold"}\' ;;\n'
         '  exec) case "$*" in\n'
         '    *VERB=take*) echo "box locked by x" ;;\n'
-        f'    *"bash -s ensure"*) HOME="{home}" bash -s ensure ;;\n'
+        f'    *"bash -s ensure"*) while [ "$1" != -- ]; do shift; done; shift; HOME="{home}" "$@" ;;\n'
         f'    *usecase-test*) echo usecase-test >> "{calls}" ;;\n'
         "  esac ;;\n"
         "esac\n"
@@ -808,8 +808,9 @@ def usecases_on_a_box_whose_stack_is(tmp_path: Path, health: str) -> list[str]:
         (bin_dir / exe).chmod(0o755)
     env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "SPRITE_ORG": "chanl", "OWNER": "qa"}
     env["BOX_STACK_SETTLE"] = "0"
+    env.update(flags or {})
     args = ["bash", str(SCRIPT), "usecases", "ops-ai-box-1", "develop", "uc-984", "api"]
-    out = subprocess.run(args, cwd=tmp_path, env=env, capture_output=True, text=True, check=False)
+    out =subprocess.run(args, cwd=tmp_path, env=env, capture_output=True, text=True, check=False)
     # The run itself is detached and polled; this fake box answers no poll, so only the stack check is read here.
     assert "stack: " in out.stdout + out.stderr or calls.exists(), out.stdout + out.stderr
     return calls.read_text().split()
@@ -819,6 +820,15 @@ def test_usecases_starts_a_box_stack_that_is_down_before_the_run(tmp_path: Path)
     """Use cases on client() run against the stack `make up` started. After the box restarted, its stack was down and
     nothing brought it back, so a run went straight to the script and met Connection refused at sign-in."""
     assert usecases_on_a_box_whose_stack_is(tmp_path, "down") == ["health", "up", "usecase-test"]
+
+
+def test_usecases_writes_the_stack_flags_where_the_stack_reads_them(tmp_path: Path) -> None:
+    """Use cases on client() hit the stack started in ~/ops-ai, which reads OPS_FLAGS and OPS_RISK_SOURCE from that
+    tree's .env. The flags reached the run's own env only, so the stack had none and risk routes answered 404."""
+    flags = {"OPS_FLAGS": "risk_area", "OPS_RISK_SOURCE": "stored"}
+    usecases_on_a_box_whose_stack_is(tmp_path, "up", flags)
+    written = (tmp_path / "home" / "ops-ai" / ".env").read_text().split()
+    assert "OPS_FLAGS=risk_area" in written and "OPS_RISK_SOURCE=stored" in written, written
 
 
 def test_usecases_leaves_a_running_box_stack_alone(tmp_path: Path) -> None:
