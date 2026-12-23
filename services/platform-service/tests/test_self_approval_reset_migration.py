@@ -182,7 +182,8 @@ def test_two_tenants_each_get_back_their_own_values_after_up_down_up_down(
         command.upgrade(alembic_config(), "head")
         command.downgrade(alembic_config(), BEFORE)
         values, floors, _ = _state(database_url, tenants)
-        assert values == {t: s["requesterMayDecide"] for t, s in before.items() if "requesterMayDecide" in s}
+        # A tenant that stored nothing fails closed: no value would read 1.1.0's default, on.
+        assert values == {t: s.get("requesterMayDecide", {"*": False}) for t, s in before.items()}
         assert floors == {lending: before[lending]["approvalsFloor"]}
         # A value changes while the revision is rolled back; the next rollback restores the latest run's entry.
         edited = {"lending": True, "claims": True}
@@ -203,7 +204,48 @@ def test_two_tenants_each_get_back_their_own_values_after_up_down_up_down(
         command.upgrade(alembic_config(), "head")
         command.downgrade(alembic_config(), BEFORE)
         values, floors, _ = _state(database_url, tenants)
-        assert values == {lending: edited, outage: {"outage": True}}
+        assert values == {lending: edited, outage: {"outage": True}, empty: {"*": False}}
         assert floors == {lending: before[lending]["approvalsFloor"]}
+    finally:
+        command.upgrade(alembic_config(), "head")
+
+
+def test_a_tenant_with_no_stored_value_reads_admin_only_after_the_downgrade(
+    database_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("OPS_DATABASE_URL", database_url)
+    valued, late, now = new_id("ten"), new_id("ten"), now_iso()
+    tenant_row = (
+        "INSERT INTO tenants (id, name, status, allowed_domains, created_at) VALUES (:t, :t, 'active', '[]', :now)"
+    )
+    command.downgrade(alembic_config(), BEFORE)
+    try:
+        asyncio.run(
+            _run(
+                database_url,
+                valued,
+                [
+                    (tenant_row, {"t": valued, "now": now}),
+                    (
+                        policies.insert().values(
+                            tenant_id=valued,
+                            key="requesterMayDecide",
+                            value={"lending": True},
+                            updated_by="dana@lending.test",
+                            updated_at=now,
+                        ),
+                        {},
+                    ),
+                ],
+            )
+        )
+        command.upgrade(alembic_config(), "head")
+        # Created after the upgrade, so the revision never saw it and wrote no audit entry for it.
+        asyncio.run(_run(database_url, late, [(tenant_row, {"t": late, "now": now})]))
+        command.downgrade(alembic_config(), BEFORE)
+        values, _, _ = _state(database_url, [valued, late])
+        # No stored value reads 1.1.0's default, on: anyone there could approve their own requests.
+        assert values.get(late) == {"*": False}
+        assert values[valued] == {"lending": True}
     finally:
         command.upgrade(alembic_config(), "head")
