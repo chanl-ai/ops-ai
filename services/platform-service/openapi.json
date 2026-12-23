@@ -724,7 +724,8 @@
               "mitigation_overdue",
               "above_appetite_no_plan",
               "exception_expiring",
-              "waiting_on_project"
+              "waiting_on_project",
+              "high_no_mitigation"
             ],
             "title": "Kind",
             "type": "string"
@@ -21011,9 +21012,21 @@
     },
     "/v1/risk/portfolio": {
       "get": {
-        "description": "Every project the team's second line reviews: the headline numbers, the weekly trend, risk by business line\nand by category, what needs a decision, and the projects, highest residual risk first.",
+        "description": "Every project the team's second line reviews: the headline numbers, the weekly trend over `weeks` weeks\nending this week, risk by business line and by category, what needs a decision, and the projects, highest\nresidual risk first.",
         "operationId": "risk_portfolio",
         "parameters": [
+          {
+            "in": "query",
+            "name": "weeks",
+            "required": false,
+            "schema": {
+              "default": 13,
+              "maximum": 52,
+              "minimum": 4,
+              "title": "Weeks",
+              "type": "integer"
+            }
+          },
           {
             "in": "header",
             "name": "authorization",

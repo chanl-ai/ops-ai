@@ -77,6 +77,17 @@ class OpenEntry:
     origin: str
     score: int
     due_on: str | None
+    id: str = ""
+    title: str = ""
+    mitigation: str | None = None
+
+
+@dataclass(frozen=True)
+class Movement:
+    """When one risk was opened and, if it has been, closed: the Portfolio's weekly trend reads these."""
+
+    created_at: str
+    closed_at: str | None
 
 
 def _project_key(tenant_id: str, team_id: str, project_id: str) -> tuple[Any, ...]:
@@ -154,10 +165,22 @@ class RiskEntries(TenantDb):
         async with self.team_tx(tenant_id, team_id) as c:
             rows = await c.execute(
                 sa.select(_E.project_id, _E.category, _E.origin,
-                          sa.func.coalesce(_E.residual_score, _E.inherent_score), _E.due_on)
+                          sa.func.coalesce(_E.residual_score, _E.inherent_score), _E.due_on, _E.id, _E.title,
+                          _E.mitigation)
                 .where(*where)
             )  # fmt: skip
         return [OpenEntry(*r) for r in rows]
+
+    async def movements_since(self, tenant_id: str, team_id: str, since: str) -> list[Movement]:
+        """Every team risk opened or closed on or after `since` (an ISO date), for the weekly trend."""
+        async with self.team_tx(tenant_id, team_id) as c:
+            rows = await c.execute(
+                sa.select(_E.created_at, _E.closed_at).where(
+                    _E.tenant_id == tenant_id, _E.team_id == team_id, team_visible(risk_entries),
+                    sa.or_(_E.created_at >= since, _E.closed_at >= since),
+                )
+            )  # fmt: skip
+        return [Movement(*r) for r in rows]
 
     async def open_of_project(self, tenant_id: str, team_id: str, project_id: str) -> list[OpenEntry]:
         """The open risks of one project, read by open_of_team so both score alike."""

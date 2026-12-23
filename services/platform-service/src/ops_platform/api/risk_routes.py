@@ -43,6 +43,9 @@ from ops_store import isolation
 from ..as_person import Person, PersonCalls
 from ..audit_log import AuditReader
 from ..risk import (
+    DEFAULT_WEEKS,
+    MAX_WEEKS,
+    MIN_WEEKS,
     DraftRisk,
     ProjectKind,
     RiskAssessmentDraft,
@@ -200,10 +203,17 @@ def install_risk_routes(
         responses=ERRORS,
         dependencies=[key, Depends(area_on)],
     )
-    async def portfolio(_: Tx, actor: Annotated[Actor, Depends(acting)], source: Source) -> Any:  # pyright: ignore[reportUnusedFunction]
-        """Every project the team's second line reviews: the headline numbers, the weekly trend, risk by business line
-        and by category, what needs a decision, and the projects, highest residual risk first."""
-        return ok((await source.portfolio(actor.tenant_id, actor.team_id)).model_dump(by_alias=True, mode="json"))
+    async def portfolio(  # pyright: ignore[reportUnusedFunction]
+        _: Tx,
+        actor: Annotated[Actor, Depends(acting)],
+        source: Source,
+        weeks: Annotated[int, Query(ge=MIN_WEEKS, le=MAX_WEEKS)] = DEFAULT_WEEKS,
+    ) -> Any:
+        """Every project the team's second line reviews: the headline numbers, the weekly trend over `weeks` weeks
+        ending this week, risk by business line and by category, what needs a decision, and the projects, highest
+        residual risk first."""
+        held = await source.portfolio(actor.tenant_id, actor.team_id, weeks)
+        return ok(held.model_dump(by_alias=True, mode="json"))
 
     @app.post(
         "/v1/risk/projects",

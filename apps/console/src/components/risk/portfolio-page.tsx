@@ -51,7 +51,13 @@ const MIX: ChartConfig = {
 
 const week = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' });
 
-const ATTENTION_ICON = { mitigation_overdue: Clock, above_appetite_no_plan: AlertTriangle, exception_expiring: Clock, waiting_on_project: MessageCircleQuestion } as const;
+const ATTENTION_ICON = {
+  mitigation_overdue: Clock,
+  above_appetite_no_plan: AlertTriangle,
+  high_no_mitigation: AlertTriangle,
+  exception_expiring: Clock,
+  waiting_on_project: MessageCircleQuestion,
+} as const satisfies Record<RiskPortfolio['attention'][number]['kind'], unknown>;
 
 type BusinessLine = RiskPortfolio['businessLines'][number];
 const num = (v: number) => <div className="text-right tabular-nums">{v}</div>;

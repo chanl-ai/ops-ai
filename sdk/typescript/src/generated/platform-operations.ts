@@ -905,7 +905,9 @@ export const platformOperations = {
     "method": "GET",
     "path": "/v1/risk/portfolio",
     "pathParams": [],
-    "query": [],
+    "query": [
+      "weeks"
+    ],
     "stream": false
   },
   "risk_project_activity": {

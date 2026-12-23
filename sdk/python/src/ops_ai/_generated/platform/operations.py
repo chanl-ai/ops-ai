@@ -779,7 +779,7 @@ OPERATIONS: dict[str, Operation] = {
         "method": "GET",
         "path": "/v1/risk/portfolio",
         "pathParams": [],
-        "query": [],
+        "query": ["weeks"],
         "stream": False,
     },
     "risk_project_activity": {
@@ -1714,9 +1714,9 @@ class Operations:
             None,
         )  # type: ignore[no-any-return]
 
-    def risk_portfolio(self) -> RiskPortfolio:
+    def risk_portfolio(self, *, weeks: int | None = None) -> RiskPortfolio:
         "Portfolio"
-        return self._t.call(SERVICE, OPERATIONS["risk_portfolio"], {}, {}, {}, None)  # type: ignore[no-any-return]
+        return self._t.call(SERVICE, OPERATIONS["risk_portfolio"], {}, {"weeks": weeks}, {}, None)  # type: ignore[no-any-return]
 
     def risk_create_project(self, body: RiskProjectIn) -> RiskProject:
         "Create Project"
@@ -2728,9 +2728,9 @@ class AsyncOperations:
             None,
         )  # type: ignore[no-any-return]
 
-    async def risk_portfolio(self) -> RiskPortfolio:
+    async def risk_portfolio(self, *, weeks: int | None = None) -> RiskPortfolio:
         "Portfolio"
-        return await self._t.call(SERVICE, OPERATIONS["risk_portfolio"], {}, {}, {}, None)  # type: ignore[no-any-return]
+        return await self._t.call(SERVICE, OPERATIONS["risk_portfolio"], {}, {"weeks": weeks}, {}, None)  # type: ignore[no-any-return]
 
     async def risk_create_project(self, body: RiskProjectIn) -> RiskProject:
         "Create Project"

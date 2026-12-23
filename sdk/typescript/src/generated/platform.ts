@@ -1224,8 +1224,9 @@ export interface paths {
         };
         /**
          * Portfolio
-         * @description Every project the team's second line reviews: the headline numbers, the weekly trend, risk by business line
-         *     and by category, what needs a decision, and the projects, highest residual risk first.
+         * @description Every project the team's second line reviews: the headline numbers, the weekly trend over `weeks` weeks
+         *     ending this week, risk by business line and by category, what needs a decision, and the projects, highest
+         *     residual risk first.
          */
         get: operations["risk_portfolio"];
         put?: never;
@@ -2789,7 +2790,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "mitigation_overdue" | "above_appetite_no_plan" | "exception_expiring" | "waiting_on_project";
+            kind: "mitigation_overdue" | "above_appetite_no_plan" | "exception_expiring" | "waiting_on_project" | "high_no_mitigation";
             /** Owner */
             owner: string;
             /** Projectid */
@@ -12657,7 +12658,9 @@ export interface operations {
     };
     risk_portfolio: {
         parameters: {
-            query?: never;
+            query?: {
+                weeks?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;

@@ -14,7 +14,7 @@ import statistics
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Literal, Protocol, cast
 
@@ -26,10 +26,13 @@ from ops_service_kit.http import Out
 from ops_service_kit.settings import Settings
 
 from .store.risk_assessments import RiskAssessments
-from .store.risk_entries import OpenEntry, RiskEntries
+from .store.risk_entries import Movement, OpenEntry, RiskEntries
 from .store.risk_projects import RiskProjectRecord, RiskProjects
 
 Source = Literal["sample", "stored"]
+# The Portfolio trend's span in weeks when the caller names none, and the bounds the route accepts.
+DEFAULT_WEEKS = 13
+MIN_WEEKS, MAX_WEEKS = 4, 52
 Level = Literal["critical", "high", "medium", "low"]
 # changes_needed: the register changed after the project was approved, so the approval no longer covers it.
 ProjectStatus = Literal[
@@ -98,7 +101,11 @@ class CategoryMix(Out):
 
 
 class Attention(Out):
-    kind: Literal["mitigation_overdue", "above_appetite_no_plan", "exception_expiring", "waiting_on_project"]
+    # high_no_mitigation: an open risk in the high band with no mitigation written; the saved source says this rather
+    # than above_appetite_no_plan because it does not hold an appetite yet.
+    kind: Literal[
+        "mitigation_overdue", "above_appetite_no_plan", "exception_expiring", "waiting_on_project", "high_no_mitigation"
+    ]
     title: str
     project_id: str
     detail: str
@@ -260,7 +267,8 @@ class RiskAssessmentDraft(Out):
 class RiskSource(Protocol):
     """Where the Risk area's answers come from. None means no such record in the caller's team."""
 
-    async def portfolio(self, tenant_id: str, team_id: str) -> RiskPortfolio: ...
+    # weeks: how many weeks of the opened and closed trend to answer, ending with the current week.
+    async def portfolio(self, tenant_id: str, team_id: str, weeks: int = DEFAULT_WEEKS) -> RiskPortfolio: ...
 
     async def project_hub(self, tenant_id: str, team_id: str, project_id: str) -> RiskProjectHub | None: ...
 
@@ -347,8 +355,8 @@ class SampleRiskSource:
     def from_file(cls, path: Path) -> SampleRiskSource:
         return cls(_SampleFile.model_validate(json.loads(path.read_text(encoding="utf-8"))))
 
-    async def portfolio(self, tenant_id: str, team_id: str) -> RiskPortfolio:
-        del tenant_id, team_id
+    async def portfolio(self, tenant_id: str, team_id: str, weeks: int = DEFAULT_WEEKS) -> RiskPortfolio:
+        del tenant_id, team_id, weeks  # the sample file holds one fixed trend
         p = self.data.portfolio
         rows = sorted((x.row() for x in self.data.projects), key=lambda r: _residual_rank(r.residual))
         return RiskPortfolio(
@@ -439,6 +447,69 @@ def _median_days(projects: list[RiskProjectRecord]) -> int | None:
     return round(statistics.median(days)) if days else None
 
 
+def _monday(d: date) -> date:
+    return d - timedelta(days=d.weekday())
+
+
+def _weeks(moved: list[Movement], first: date, count: int) -> list[RiskWeek]:
+    """Risks opened and closed in each of `count` weeks from the Monday `first`, every week listed even when empty."""
+    opened: Counter[date] = Counter()
+    closed: Counter[date] = Counter()
+    for m in moved:
+        opened[_monday(datetime.fromisoformat(m.created_at).date())] += 1
+        if m.closed_at:
+            closed[_monday(datetime.fromisoformat(m.closed_at).date())] += 1
+    days = [first + timedelta(weeks=i) for i in range(count)]
+    return [RiskWeek(week_of=w, opened=opened[w], closed=closed[w]) for w in days]
+
+
+# The Portfolio lists at most this many items needing a decision, worst first.
+_ATTENTION_LIMIT = 20
+
+
+def _attention(
+    risks: list[OpenEntry], questions: list[tuple[str, str | None]], projects: dict[str, RiskProjectRecord], day: date
+) -> list[Attention]:
+    """What the second line owes an answer on, from saved rows only: overdue mitigations (oldest due date first),
+    high-band risks with no mitigation written, and questions waiting on a project team for over a week."""
+    today = day.isoformat()
+
+    def owner(pid: str) -> str:
+        p = projects.get(pid)
+        return (p.owner_name if p else None) or FORMER_MEMBER
+
+    def name(pid: str) -> str:
+        p = projects.get(pid)
+        return p.name if p else ""
+
+    items: list[tuple[tuple[int, str], Attention]] = []
+    for e in risks:
+        if e.due_on is not None and e.due_on < today:
+            late = (day - date.fromisoformat(e.due_on[:10])).days
+            items.append(((0, e.due_on), Attention(
+                kind="mitigation_overdue", title=e.title or "Untitled risk", project_id=e.project_id,
+                detail=f"{name(e.project_id)}: mitigation due {e.due_on[:10]}, {late} days late",
+                owner=owner(e.project_id),
+            )))  # fmt: skip
+        elif _band(e.score) == "high" and not (e.mitigation or "").strip():
+            items.append(((1, f"{-e.score:03d}"), Attention(
+                kind="high_no_mitigation", title=e.title or "Untitled risk", project_id=e.project_id,
+                detail=f"{name(e.project_id)}: scored {e.score} with no mitigation written", owner=owner(e.project_id),
+            )))  # fmt: skip
+    waiting: Counter[str] = Counter()
+    oldest: dict[str, str] = {}
+    for pid, at in questions:
+        if _days_since(at, day) > 7 and at:
+            waiting[pid] += 1
+            oldest[pid] = min(oldest.get(pid, at), at)
+    for pid, n in waiting.items():
+        items.append(((2, oldest[pid]), Attention(
+            kind="waiting_on_project", title=f"{n} {'question' if n == 1 else 'questions'} waiting on the project team",
+            project_id=pid, detail=f"{name(pid)}: oldest sent {oldest[pid][:10]}", owner=owner(pid),
+        )))  # fmt: skip
+    return [a for _, a in sorted(items, key=lambda x: x[0])][:_ATTENTION_LIMIT]
+
+
 def _row(p: RiskProjectRecord, risks: list[OpenEntry] | None = None) -> ProjectRow:
     origins = Counter(e.origin for e in risks or [])
     return ProjectRow(
@@ -470,7 +541,7 @@ class StoredRiskSource:
     # The day overdue mitigations and week-old questions are judged on; tests pass a fixed day.
     today: Callable[[], date] = field(default=date.today)
 
-    async def portfolio(self, tenant_id: str, team_id: str) -> RiskPortfolio:
+    async def portfolio(self, tenant_id: str, team_id: str, weeks: int = DEFAULT_WEEKS) -> RiskPortfolio:
         saved = await self.store.of_team(tenant_id, team_id)
         open_risks = await self.entries.open_of_team(tenant_id, team_id)
         questions = await self.assessments.waiting_questions(tenant_id, team_id)
@@ -492,6 +563,9 @@ class StoredRiskSource:
         for e in open_risks:
             bands.setdefault(e.category, Counter())[_band(e.score)] += 1
         origins = Counter(e.origin for e in open_risks)
+        first_week = _monday(day) - timedelta(weeks=weeks - 1)
+        moved = await self.entries.movements_since(tenant_id, team_id, first_week.isoformat())
+        names = {p.id: p for p in saved}
         return RiskPortfolio(
             source="stored",
             summary=RiskSummary(
@@ -513,7 +587,7 @@ class StoredRiskSource:
                 critical=mix["critical"], high=mix["high"], medium=mix["medium"], low=mix["low"], total=len(rows)
             ),
             origin=OriginMix(internal=origins["internal"], third_party=origins["third_party"], total=len(open_risks)),
-            weeks=[],
+            weeks=_weeks(moved, first_week, weeks),
             business_lines=[
                 BusinessLine(
                     name=n,
@@ -528,7 +602,7 @@ class StoredRiskSource:
                 CategoryMix(name=n, high=b["high"], medium=b["medium"], low=b["low"], total=b.total())
                 for n, b in sorted(bands.items())
             ],
-            attention=[],
+            attention=_attention(open_risks, questions, names, day),
             projects=rows,
             not_tracked=not_tracked,
         )

@@ -69,6 +69,7 @@ class Attention(TypedDict, closed=True):
         "above_appetite_no_plan",
         "exception_expiring",
         "waiting_on_project",
+        "high_no_mitigation",
     ]
     owner: str
     projectId: str
