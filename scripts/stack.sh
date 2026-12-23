@@ -219,7 +219,9 @@ cmd_of() {
     console)
       # OPS_CONSOLE_MODE=prod (cloud boxes) serves a production build; see scripts/console-prod.sh. Local dev keeps next dev.
       if [[ "${OPS_CONSOLE_MODE:-dev}" == prod ]]; then CONSOLE_RUN="env NEXT_PUBLIC_OPS_DEMO_SIGNIN=1 bash scripts/console-prod.sh $CONSOLE_PORT"
-      else CONSOLE_RUN="env -u AI_AGENT -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT pnpm --filter @ops-ai/console exec next dev -p $CONSOLE_PORT"; fi
+      # OPS_CONSOLE_POLL=1 (a cloud box's dev mode, scripts/box-stack.sh dev): a box's file system never tells the dev server
+      # about a saved file, so the watcher polls for changes instead.
+      else CONSOLE_RUN="env -u AI_AGENT -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT ${OPS_CONSOLE_POLL:+WATCHPACK_POLLING=true CHOKIDAR_USEPOLLING=1 }pnpm --filter @ops-ai/console exec next dev -p $CONSOLE_PORT"; fi
       echo "env $(console_auth)NEXT_PUBLIC_UI_FEEDBACK=$(ui_feedback) NEXT_PUBLIC_OPS_CHAT_API_URL=$(api_url agents "$AGENTS_PORT") NEXT_PUBLIC_OPS_CASES_API_URL=$(api_url agents "$AGENTS_PORT") NEXT_PUBLIC_OPS_REGISTRY_API_URL=$(api_url agents "$AGENTS_PORT") NEXT_PUBLIC_OPS_TOOLS_API_URL=$(api_url tools "$TOOLS_PORT") NEXT_PUBLIC_OPS_KNOWLEDGE_API_URL=$(api_url kb "$KB_PORT") NEXT_PUBLIC_OPS_FILES_API_URL=$(api_url files "$FILES_PORT") NEXT_PUBLIC_OPS_DOCUMENTS_API_URL=$(api_url documents "$DOCUMENTS_PORT") NEXT_PUBLIC_OPS_MODELS_API_URL=$(api_url models "$MODELS_PORT") NEXT_PUBLIC_OPS_EMBED_URL=http://localhost:$EMBED_PORT NODE_OPTIONS=--max-old-space-size=${OPS_CONSOLE_HEAP_MB:-3072} ${CONSOLE_RUN}"
       ;;
     # The console's preview frame is the only page it allows to frame it besides a deployment's own sites.
