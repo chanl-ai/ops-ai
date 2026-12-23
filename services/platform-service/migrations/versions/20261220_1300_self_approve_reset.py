@@ -192,7 +192,8 @@ LATEST = f"a.actor = '{ACTOR}' AND a.at = (SELECT MAX(b.at) FROM audit_entries b
 
 def _postgres_back(at: str) -> list[str]:
     entries = (
-        "(SELECT COALESCE(a.detail ->> 'team', '*') AS slot, a.detail -> 'before' AS part FROM audit_entries a"
+        "(SELECT COALESCE(json_extract_path_text(a.detail, 'team'), '*') AS slot,"
+        " json_extract_path(a.detail, 'before') AS part FROM audit_entries a"
         f" WHERE {LATEST} AND a.tenant_id = p.tenant_id AND a.target_id = '{KEY}')"
     )
     value = (
@@ -206,7 +207,7 @@ def _postgres_back(at: str) -> list[str]:
     return [
         "UPDATE policies p SET value = (SELECT json_object_agg(x.k, x.v) FROM (SELECT e.key AS k, e.value AS v"
         f" FROM json_each({floor}) e WHERE e.key <> '{KEY}'"
-        f" UNION ALL SELECT '{KEY}', a.detail -> 'before' -> '{KEY}') x) FROM audit_entries a"
+        f" UNION ALL SELECT '{KEY}', json_extract_path(a.detail, 'before', '{KEY}')) x) FROM audit_entries a"
         f" WHERE {LATEST} AND a.target_id = '{FLOOR}' AND a.tenant_id = p.tenant_id AND p.key = '{FLOOR}'",
         f"UPDATE policies p SET value = COALESCE({value}, {closed})"
         f" WHERE p.key = '{KEY}' AND p.updated_by = '{ACTOR}' AND EXISTS (SELECT 1 FROM {entries} s)",
