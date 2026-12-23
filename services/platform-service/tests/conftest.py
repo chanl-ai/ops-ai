@@ -113,6 +113,11 @@ BOTH_DATABASES = frozenset(
         "test_risk_register.py",
         "test_risk_reviews.py",
         "test_risk_list_paging.py",
+        "test_risk_project_edit.py",
+        "test_risk_assessment.py",
+        "test_risk_assessment_form.py",
+        "test_risk_evidence.py",
+        "test_risk_intake_overlap.py",
     }
 )
 

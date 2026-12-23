@@ -16,40 +16,30 @@ import { LoadingButton } from '@/components/shared/loading-button';
 import { PageSkeleton } from '@/components/shared/page-skeleton';
 import { QueryError } from '@/components/shared/query-states';
 import { SaveProblem } from '@/components/shared/save-problem';
-import { ResidualBadge, RiskBadge } from '@/components/status-badges';
+import { RiskBadge } from '@/components/status-badges';
 import { useCan } from '@/hooks/me-queries';
 import {
   type RiskAssessment,
   type RiskAssessmentAnswers,
+  type RiskAssessmentForm,
   type RiskLevel,
   useRiskAssessment,
+  useRiskAssessmentForm,
   useSetRiskLevel,
   useSubmitRiskAssessment,
 } from '@/hooks/risk-queries';
 
-type Question = keyof RiskAssessmentAnswers & string;
+import { ProjectLevelBadge } from './risk-parts';
 
-/** The five intake questions in the order the API scores them; each option's words are what the person reads. */
-const QUESTIONS: { key: Question; label: string; options: Record<string, string> }[] = [
-  {
-    key: 'decides',
-    label: 'Whose decisions does it shape?',
-    options: { internal: 'Only our own staff’s work', customers: 'Decisions about customers', person: 'Decisions about one named person' },
-  },
-  { key: 'personalData', label: 'Does it read personal data?', options: { no: 'No', not_sure: 'Not sure', yes: 'Yes' } },
-  {
-    key: 'actsOnOutput',
-    label: 'What happens to what it produces?',
-    options: { advice: 'A person reads it as advice', checked_first: 'A person checks it before it is used', unchecked: 'It is used without a check' },
-  },
-  { key: 'vendorModel', label: 'Does it use a model from an outside vendor?', options: { no: 'No', yes: 'Yes' } },
-  { key: 'reach', label: 'How many people does it reach?', options: { under_100: 'Under 100', up_to_10000: 'Up to 10,000', over_10000: 'Over 10,000' } },
-];
+type Question = keyof RiskAssessmentAnswers & string;
 
 const REVIEW_WORDS = { privacy: 'Privacy review', vendor: 'Vendor review', sign_off: 'Sign-off', question: 'Question for the project' } as const;
 const REVIEW_STATUS_WORDS = { waiting: 'Waiting', approved: 'Approved', rejected: 'Rejected', ended: 'Ended', asked_again: 'Asked again' } as const;
-const LEVELS: RiskLevel[] = ['critical', 'high', 'medium', 'low'];
 const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1);
+// Kept until a save succeeds, so Save pressed again after a lost answer returns the first save.
+const newAssessmentId = () => `ra_${Array.from(crypto.getRandomValues(new Uint8Array(20)), (b) => (b % 36).toString(36)).join('')}`;
+const optionWords = (form: RiskAssessmentForm, key: string, value: string | undefined) =>
+  form.questions.find((q) => q.key === key)?.options.find((o) => o.value === value)?.label;
 
 /**
  * A saved project's intake: five questions whose answers set the project's risk level, the reviews they call for, and,
@@ -58,27 +48,48 @@ const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1);
  */
 export function AssessmentTab({ projectId, projectName }: { projectId: string; projectName: string }) {
   const q = useRiskAssessment(projectId);
+  const f = useRiskAssessmentForm();
   const [retaking, setRetaking] = React.useState(false);
-  if (q.isPending) return <PageSkeleton statCards={0} tableRows={5} showToolbar={false} />;
+  if (q.isPending || f.isPending) return <PageSkeleton statCards={0} tableRows={5} showToolbar={false} />;
   if (q.isError)
     return <QueryError what="this project’s assessment" error={q.error} onRetry={() => void q.refetch()} retrying={q.isFetching} testId="risk-assessment-error" />;
+  if (f.isError)
+    return <QueryError what="the assessment questions" error={f.error} onRetry={() => void f.refetch()} retrying={f.isFetching} testId="risk-assessment-form-error" />;
   const a = q.data;
+  const form = f.data;
   if (!a || retaking)
-    return <Questions projectId={projectId} start={a?.answers} onDone={() => setRetaking(false)} onCancel={a ? () => setRetaking(false) : undefined} />;
-  return <Result a={a} projectId={projectId} projectName={projectName} onRetake={() => setRetaking(true)} />;
+    return <Questions form={form} projectId={projectId} start={a?.answers} onDone={() => setRetaking(false)} onCancel={a ? () => setRetaking(false) : undefined} />;
+  return <Result form={form} a={a} projectId={projectId} projectName={projectName} onRetake={() => setRetaking(true)} />;
 }
 
-function Questions({ projectId, start, onDone, onCancel }: { projectId: string; start?: Record<string, string>; onDone: () => void; onCancel?: () => void }) {
+function Questions({
+  form,
+  projectId,
+  start,
+  onDone,
+  onCancel,
+}: {
+  form: RiskAssessmentForm;
+  projectId: string;
+  start?: Record<string, string>;
+  onDone: () => void;
+  onCancel?: () => void;
+}) {
   const submit = useSubmitRiskAssessment(projectId);
   const [answers, setAnswers] = React.useState<Partial<RiskAssessmentAnswers>>((start ?? {}) as Partial<RiskAssessmentAnswers>);
-  const complete = QUESTIONS.every((x) => answers[x.key]);
+  const assessmentId = React.useRef<string | null>(null);
+  const complete = form.questions.every((x) => answers[x.key as Question]);
   const send = async () => {
+    assessmentId.current ??= newAssessmentId();
     try {
-      const saved = await submit.mutateAsync(answers as RiskAssessmentAnswers);
+      const saved = await submit.mutateAsync({ id: assessmentId.current, answers: answers as RiskAssessmentAnswers });
+      assessmentId.current = null;
       toast.success(`Assessed: ${cap(saved.riskLevel)} risk`);
       onDone();
-    } catch {
-      // SaveProblem shows why; the answers stay as they were.
+    } catch (e) {
+      // SaveProblem shows why; the answers stay as they were. A first save that landed with other answers frees the
+      // id, so the next Save sends these answers as a new assessment.
+      if ((e as { code?: string }).code === 'already_created') assessmentId.current = null;
     }
   };
   return (
@@ -88,11 +99,11 @@ function Questions({ projectId, start, onDone, onCancel }: { projectId: string; 
         <CardDescription>Five questions. The answers set the project’s risk level and say which reviews it needs.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
-        {QUESTIONS.map((x) => (
+        {form.questions.map((x) => (
           <fieldset key={x.key} className="space-y-3" data-testid={`risk-question-${x.key}`}>
             <legend className="text-sm font-semibold">{x.label}</legend>
-            <RadioGroup value={answers[x.key] ?? ''} onValueChange={(v) => setAnswers((a) => ({ ...a, [x.key]: v }))} className="gap-2">
-              {Object.entries(x.options).map(([value, words]) => (
+            <RadioGroup value={answers[x.key as Question] ?? ''} onValueChange={(v) => setAnswers((a) => ({ ...a, [x.key]: v }))} className="gap-2">
+              {x.options.map(({ value, label: words }) => (
                 <div key={value} className="flex items-center gap-2">
                   <RadioGroupItem value={value} id={`risk-${x.key}-${value}`} data-testid={`risk-answer-${x.key}-${value}`} />
                   <Label htmlFor={`risk-${x.key}-${value}`} className="font-normal">
@@ -124,7 +135,19 @@ function Questions({ projectId, start, onDone, onCancel }: { projectId: string; 
   );
 }
 
-function Result({ a, projectId, projectName, onRetake }: { a: RiskAssessment; projectId: string; projectName: string; onRetake: () => void }) {
+function Result({
+  form,
+  a,
+  projectId,
+  projectName,
+  onRetake,
+}: {
+  form: RiskAssessmentForm;
+  a: RiskAssessment;
+  projectId: string;
+  projectName: string;
+  onRetake: () => void;
+}) {
   const isAdmin = useCan('team', 'manage') === true;
   const [setting, setSetting] = React.useState(false);
   const manual = a.levelSource === 'manual';
@@ -144,7 +167,7 @@ function Result({ a, projectId, projectName, onRetake }: { a: RiskAssessment; pr
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <span data-testid="risk-assessment-level">
-              <ResidualBadge level={a.projectLevel} />
+              <ProjectLevelBadge level={a.projectLevel} />
             </span>
             <Button variant="outline" onClick={onRetake} data-testid="risk-assessment-retake">
               Answer again
@@ -192,16 +215,25 @@ function Result({ a, projectId, projectName, onRetake }: { a: RiskAssessment; pr
         </CardHeader>
         <CardContent>
           <dl className="space-y-3" data-testid="risk-assessment-answers">
-            {QUESTIONS.map((x) => (
+            {form.questions.map((x) => (
               <div key={x.key} className="min-w-0">
                 <dt className="text-xs text-muted-foreground">{x.label}</dt>
-                <dd className="text-sm">{x.options[a.answers[x.key] ?? ''] ?? '-'}</dd>
+                <dd className="text-sm">{optionWords(form, x.key, a.answers[x.key as Question]) ?? '-'}</dd>
               </div>
             ))}
           </dl>
         </CardContent>
       </Card>
-      {isAdmin && <SetLevelDialog open={setting} onOpenChange={setSetting} projectId={projectId} projectName={projectName} current={a.projectLevel} />}
+      {isAdmin && (
+        <SetLevelDialog
+          open={setting}
+          onOpenChange={setSetting}
+          levels={form.levels.map((l) => l.value)}
+          projectId={projectId}
+          projectName={projectName}
+          current={a.projectLevel}
+        />
+      )}
     </div>
   );
 }
@@ -209,12 +241,14 @@ function Result({ a, projectId, projectName, onRetake }: { a: RiskAssessment; pr
 function SetLevelDialog({
   open,
   onOpenChange,
+  levels,
   projectId,
   projectName,
   current,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
+  levels: RiskLevel[];
   projectId: string;
   projectName: string;
   current: RiskLevel | null;
@@ -256,7 +290,7 @@ function SetLevelDialog({
         <fieldset className="space-y-3">
           <legend className="text-sm font-semibold">Level</legend>
           <RadioGroup value={level} onValueChange={(v) => setLevel(v as RiskLevel)} className="gap-2">
-            {LEVELS.map((l) => (
+            {levels.map((l) => (
               <div key={l} className="flex items-center gap-2">
                 <RadioGroupItem value={l} id={`risk-level-${l}`} data-testid={`risk-level-${l}`} />
                 <Label htmlFor={`risk-level-${l}`} className="font-normal">

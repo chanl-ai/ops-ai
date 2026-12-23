@@ -1168,6 +1168,25 @@ def data(res: httpx.Response) -> Any:
     return body.get("data") if isinstance(body, dict) else None
 
 
+def require_risk_stack(api: httpx.Client) -> None:
+    """The AI Risk api scripts need a stack started with OPS_FLAGS=risk_area and OPS_RISK_SOURCE=stored. With the area
+    off every risk route answers 404 and with sample data every save answers 409, which would read as a failure of the
+    first step; this names the missing setting and ends the run instead."""
+    route = api.get("/v1/risk/portfolio")
+    if route.status_code == 404:
+        reason = "risk_area flag off: start the stack with OPS_FLAGS=risk_area OPS_RISK_SOURCE=stored"
+    else:
+        source = data(route).get("source") if route.status_code == 200 and isinstance(data(route), dict) else None
+        reason = (
+            f"risk source is {source}, not stored: start the stack with OPS_RISK_SOURCE=stored"
+            if source not in (None, "stored")
+            else ""
+        )
+    if reason:
+        check("0 the stack has AI Risk on with saved data", False, f"{reason} (GET /v1/risk/portfolio {route.status_code})")
+        finish()
+
+
 # The brief editor's headings, in the order the prompt reads them, as the spec's section kinds and headings.
 _BRIEF_HEADINGS = (
     ("purpose", "purpose", "Purpose"),

@@ -600,6 +600,15 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "risk_assessment_form": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/risk/assessment-form",
+        "pathParams": [],
+        "query": [],
+        "stream": False,
+    },
     "risk_business_lines": {
         "body": None,
         "headers": [],
@@ -687,6 +696,15 @@ OPERATIONS: dict[str, Operation] = {
         "method": "GET",
         "path": "/v1/risk/projects/{project_id}/assessments/{assessment_id}",
         "pathParams": ["project_id", "assessment_id"],
+        "query": [],
+        "stream": False,
+    },
+    "risk_get_project": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/risk/projects/{project_id}",
+        "pathParams": ["project_id"],
         "query": [],
         "stream": False,
     },
@@ -1580,6 +1598,10 @@ class Operations:
         "Ask Portfolio"
         return self._t.call(SERVICE, OPERATIONS["risk_ask_portfolio"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
+    def risk_assessment_form(self) -> AssessmentForm:
+        "Assessment Form"
+        return self._t.call(SERVICE, OPERATIONS["risk_assessment_form"], {}, {}, {}, None)  # type: ignore[no-any-return]
+
     def risk_assessment_draft(self, assessment_id: str) -> RiskAssessmentDraft:
         "Assessment Draft"
         return self._t.call(
@@ -1700,7 +1722,11 @@ class Operations:
         "Create Project"
         return self._t.call(SERVICE, OPERATIONS["risk_create_project"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def risk_edit_project(self, project_id: str, body: ProjectEditIn) -> RiskProject:
+    def risk_get_project(self, project_id: str) -> RiskProject:
+        "Get Project"
+        return self._t.call(SERVICE, OPERATIONS["risk_get_project"], {"project_id": project_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    def risk_edit_project(self, project_id: str, body: RiskProjectEditIn) -> RiskProject:
         "Edit Project"
         return self._t.call(SERVICE, OPERATIONS["risk_edit_project"], {"project_id": project_id}, {}, {}, body)  # type: ignore[no-any-return]
 
@@ -2584,6 +2610,10 @@ class AsyncOperations:
         "Ask Portfolio"
         return await self._t.call(SERVICE, OPERATIONS["risk_ask_portfolio"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
+    async def risk_assessment_form(self) -> AssessmentForm:
+        "Assessment Form"
+        return await self._t.call(SERVICE, OPERATIONS["risk_assessment_form"], {}, {}, {}, None)  # type: ignore[no-any-return]
+
     async def risk_assessment_draft(self, assessment_id: str) -> RiskAssessmentDraft:
         "Assessment Draft"
         return await self._t.call(
@@ -2706,7 +2736,11 @@ class AsyncOperations:
         "Create Project"
         return await self._t.call(SERVICE, OPERATIONS["risk_create_project"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def risk_edit_project(self, project_id: str, body: ProjectEditIn) -> RiskProject:
+    async def risk_get_project(self, project_id: str) -> RiskProject:
+        "Get Project"
+        return await self._t.call(SERVICE, OPERATIONS["risk_get_project"], {"project_id": project_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    async def risk_edit_project(self, project_id: str, body: RiskProjectEditIn) -> RiskProject:
         "Edit Project"
         return await self._t.call(SERVICE, OPERATIONS["risk_edit_project"], {"project_id": project_id}, {}, {}, body)  # type: ignore[no-any-return]
 

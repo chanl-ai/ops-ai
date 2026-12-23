@@ -113,6 +113,11 @@ queries = 7   # the session check plus the caller's live roles for the access.ma
 transactions = 3   # listed: a saved corpus is read from knowledge-service with no transaction open, so the route takes no Tx; the session and workspace-open checks run in their own, the gate in a third
 connections = 3
 
+["GET /v1/risk/assessment-form"]
+queries = 7   # the session check plus the caller's live roles for the risk.manage decision; the form is a fixed table and reads no row
+transactions = 3   # listed: the route takes no Tx; the session and workspace-open checks run in their own, the gate in a third
+connections = 3
+
 ["GET /v1/risk/inventory"]
 queries = 13
 
@@ -144,6 +149,12 @@ connections = 3
 
 ["GET /v1/risk/owner-options"]
 queries = 8   # the session check plus the caller's live roles for the access.manage decision, then the one read of the team's people
+
+["GET /v1/risk/projects/{project_id}"]
+status = 409   # listed: this seed runs on sample data, where a saved project's read refuses before any table is read
+queries = 7   # the session check plus the caller's live roles for the access.manage decision
+transactions = 3   # listed: the route takes no Tx; the session and workspace-open checks run in their own, the gate in a third
+connections = 3
 
 ["GET /v1/risk/projects/{project_id}/hub"]
 queries = 7   # the session check plus the caller's live roles for the access.manage decision; the sample source reads no table

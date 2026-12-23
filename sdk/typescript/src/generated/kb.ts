@@ -3098,6 +3098,8 @@ export interface components {
         };
         /** Source */
         Source: {
+            /** Access */
+            access: string;
             /**
              * Aiceiling
              * @default 5
@@ -3199,6 +3201,8 @@ export interface components {
         };
         /** SourceDetail */
         SourceDetail: {
+            /** Access */
+            access: string;
             /**
              * Aiceiling
              * @default 5
@@ -3313,6 +3317,8 @@ export interface components {
         };
         /** SourceIn */
         SourceIn: {
+            /** Access */
+            access?: string | null;
             /** Aiceiling */
             aiCeiling?: number | null;
             /** Cleaning */
@@ -3560,6 +3566,8 @@ export interface components {
         };
         /** SourceRow */
         SourceRow: {
+            /** Access */
+            access: string;
             /**
              * Aiceiling
              * @default 5

@@ -3,7 +3,7 @@
 import * as React from 'react';
 import Link from 'next/link';
 import type { ColumnDef } from '@tanstack/react-table';
-import { AlertTriangle, BookOpen, ChartBar, FileText, FolderKanban, MessageCircleQuestion } from 'lucide-react';
+import { AlertTriangle, BookOpen, ChartBar, FileText, FolderKanban, MessageCircleQuestion, Pencil } from 'lucide-react';
 
 import { documentCore } from '@/components/knowledge/document-core';
 import { KbDocumentsTab } from '@/components/knowledge/kb-documents-tab';
@@ -23,7 +23,7 @@ import { QueryError } from '@/components/shared/query-states';
 import { StatCard, StatCardGrid } from '@/components/shared/stat-card';
 import { RiskBadge, RiskReviewStatusBadge } from '@/components/status-badges';
 import { useKnowledgeBase } from '@/hooks/knowledge-queries';
-import { useCanBuild } from '@/hooks/me-queries';
+import { useCan, useCanBuild } from '@/hooks/me-queries';
 import { type RiskProjectHub, useAskRiskProject, useRiskProjectHub } from '@/hooks/risk-queries';
 import { useTabParam } from '@/hooks/use-tab-param';
 import { ApiError } from '@/lib/api/contract';
@@ -33,8 +33,10 @@ import { projectLine, subjectWords } from '@/lib/risk-project-words';
 import { AssessmentTab } from './assessment-tab';
 import { DeleteProjectButton } from './delete-project-button';
 import { DownloadEvidenceButton } from './download-evidence-button';
+import { EditProjectDialog } from './edit-project-dialog';
+import { SendSignOffButton } from './send-sign-off-button';
 import { type AskClosed, RiskAskSheet, useReopenAsk } from './risk-ask-sheet';
-import { outOf, SampleSourceBadge } from './risk-parts';
+import { outOf, SampleSourceBadge, useLevelWords } from './risk-parts';
 import { RisksTab } from './risks-tab';
 
 const CHANNEL_WORDS = { chat: 'Chat', email: 'Email', ops_ai: 'Assistant' } as const;
@@ -77,6 +79,9 @@ export function RiskProjectHubPage({ projectId }: { projectId: string }) {
   const teamCanBuild = useCanBuild();
   const [tab, setTab] = useTabParam(TABS, kbId ? 'documents' : 'overview');
   const [asking, setAsking] = React.useState(false);
+  const [editing, setEditing] = React.useState(false);
+  // The same people who may create a project may change one; a saved project is the only kind that can be edited.
+  const canEdit = useCan('risk', 'manage') === true && q.data?.source === 'stored';
   const ask = useAskRiskProject(projectId);
   useReopenAsk(() => setAsking(true), projectId);
   const back = { backHref: '/risk' };
@@ -120,17 +125,26 @@ export function RiskProjectHubPage({ projectId }: { projectId: string }) {
         closed={gone ? DOCUMENTS_GONE : undefined}
         closes={{ project_base_deleted: DOCUMENTS_GONE }}
       />
+      {canEdit && <EditProjectDialog projectId={projectId} open={editing} onOpenChange={setEditing} ownerName={h.project.owner} subjectName={subject} />}
       <PageLayout
         icon={FolderKanban}
         title={h.project.name}
         actions={
-          <div className="flex items-center gap-2">
+          // The buttons go straight into the layout's actions row, which wraps them on a phone; a wrapper of our own would
+          // hold them on one line and push the last ones off the screen at 390.
+          <>
+            {canEdit && (
+              <Button variant="outline" onClick={() => setEditing(true)} data-testid="risk-edit-project-open">
+                <Pencil className="size-4" aria-hidden /> Edit project
+              </Button>
+            )}
+            {canEdit && <SendSignOffButton projectId={projectId} name={h.project.name} status={h.project.status} />}
             <DeleteProjectButton projectId={projectId} name={h.project.name} />
             {h.source === 'stored' && <DownloadEvidenceButton projectId={projectId} />}
             <Button onClick={() => setAsking(true)} title="Ask about this project" data-testid="risk-ask-project">
               <MessageCircleQuestion className="size-4" aria-hidden /> Ask project
             </Button>
-          </div>
+          </>
         }
         description={
           <span data-testid="risk-hub-line">
@@ -202,13 +216,14 @@ export function ProjectBase({ tab, kb, canBuild }: { tab: 'documents' | 'sources
 
 function HubBody({ h }: { h: RiskProjectHub }) {
   const s = h.stats;
+  const levelWords = useLevelWords();
   // A saved project has its assessment, risk register, documents and the Ask today; required documents and activity are
   // not saved yet, so their counts would read as measured zeros.
   if (h.source === 'stored')
     return (
       <div className="space-y-6" data-testid="risk-hub">
         <StatCardGrid>
-          <StatCard label="Risk level" value={s.residual ? s.residual[0].toUpperCase() + s.residual.slice(1) : 'Not rated'} icon={AlertTriangle} footer={{ text: s.residual ? 'From the Assessment tab' : 'Answer the Assessment tab to rate it' }} />
+          <StatCard label="Risk level" value={levelWords(s.residual)} icon={AlertTriangle} footer={{ text: s.residual ? 'From the Assessment tab' : 'Answer the Assessment tab to rate it' }} />
         </StatCardGrid>
         <Card data-testid="risk-hub-later">
           <CardHeader>
@@ -225,7 +240,7 @@ function HubBody({ h }: { h: RiskProjectHub }) {
   return (
     <div className="space-y-6" data-testid="risk-hub">
       <StatCardGrid>
-        <StatCard label="Risk level" value={s.residual ? s.residual[0].toUpperCase() + s.residual.slice(1) : 'Not rated'} icon={AlertTriangle} footer={{ text: `${s.aboveAppetite} above appetite` }} />
+        <StatCard label="Risk level" value={levelWords(s.residual)} icon={AlertTriangle} footer={{ text: `${s.aboveAppetite} above appetite` }} />
         <StatCard label="Risks" value={s.risks} icon={AlertTriangle} footer={{ text: `${s.internalRisks} internal, ${s.thirdPartyRisks} third-party` }} />
         <StatCard label="Documents approved" value={outOf(s.documentsApproved, s.documentsRequired)} icon={FileText} footer={{ text: `${s.documentsInReview} in review, ${s.documentsDrafting} drafting` }} />
         <StatCard label="Open questions" value={s.openQuestions} icon={MessageCircleQuestion} footer={{ text: `${s.questionsWaitingOnProject} waiting on the project` }} />

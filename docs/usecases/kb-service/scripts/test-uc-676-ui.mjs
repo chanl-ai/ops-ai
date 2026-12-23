@@ -58,7 +58,8 @@ await withUiStack(
       await add.getByTestId('add-source-next').click();
       await add.getByRole('heading', { name: 'Defaults applied' }).waitFor({ timeout: 30_000 });
       const noSchedule = (await add.getByRole('heading', { name: 'Schedule' }).count()) === 0;
-      check('11 Typed text asks for a title and Markdown, and its review offers no schedule', fields === 2 && noSchedule, { fields, noSchedule });
+      const access = (await add.getByTestId('add-source-access').textContent())?.trim();
+      check('11 Typed text asks for a title and Markdown, its review offers no schedule and says who can read it', fields === 2 && noSchedule && access === 'Everyone on the team that uses this base', { fields, noSchedule, access });
 
       await page.waitForTimeout(1200);
       const creating = armed(page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/v1/sources'), { timeout: 60_000 }));
@@ -67,7 +68,8 @@ await withUiStack(
       const created = await creating;
       const written = await writing;
       const put = written ? (await written.json()).data : undefined;
-      check('12 Create and sync makes the source, then writes the page into it, indexed', created?.status() === 201 && put?.outcome === 'created' && put?.item?.status === 'indexed', { created: created?.status(), put });
+      const source = created ? (await created.json()).data : undefined;
+      check('12 Create and sync makes the source with team access, then writes the page into it, indexed', created?.status() === 201 && source?.access === 'team' && put?.outcome === 'created' && put?.item?.status === 'indexed', { created: created?.status(), access: source?.access, put });
 
       const H = { Authorization: `Bearer ${await tokenFor(JAMES)}`, 'X-Team-Id': 'team_ops', 'Content-Type': 'application/json' };
       const found = (await (await fetch(`${kb}/v1/knowledge-bases/search`, { method: 'POST', headers: H, body: JSON.stringify({ kbIds: [kbId], question: 'night deposit bag tellers' }) })).json()).data;
