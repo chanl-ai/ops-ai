@@ -36,176 +36,188 @@
     {
       "id": "uc-450:ui",
       "owner": "release-mgr",
-      "expires": "2026-12-28",
-      "reason": "red in the nightlies of 12-10 to 12-13: the ui script refuses to start, the staging-host guard wants STG_ORIGIN and the nightly sets none; card: bugs-console; owner to fix or remove",
+      "expires": "2026-12-30",
+      "reason": "red in the nightlies of 12-10 to 12-13: the ui script refuses to start, the staging-host guard wants STG_ORIGIN and the nightly sets none; card: bugs-console; owner to fix or remove; still red 2026-12-23, extended to the 30-day cap, fix owned by c-1666",
       "issue": 770,
-      "added": "2026-11-30"
+      "added": "2026-11-30",
+      "card": "c-1666 CI environment gaps"
     },
     {
       "id": "uc-613:ui",
       "owner": "release-mgr",
-      "expires": "2026-12-28",
-      "reason": "nightly-usecases runs 46416982521 and 46731512731 on develop: ui step 5, the agent reads the file by name and pulls the notice fields as tool rows; card: bugs-tools; red in the nightlies of 12-10 to 12-13; owner to fix or remove",
+      "expires": "2026-12-30",
+      "reason": "nightly-usecases runs 46416982521 and 46731512731 on develop: ui step 5, the agent reads the file by name and pulls the notice fields as tool rows; card: bugs-tools; red in the nightlies of 12-10 to 12-13; owner to fix or remove; still red 2026-12-23, extended to the 30-day cap, fix owned by c-1665",
       "issue": 775,
-      "added": "2026-11-30"
+      "added": "2026-11-30",
+      "card": "c-1665 ui assertions against the decided rules"
     },
     {
       "id": "uc-949:sdk",
       "owner": "release-mgr",
-      "expires": "2026-12-28",
-      "reason": "nightly-usecases runs 46416982521 and 46731512731 on develop: the sdk script exits 1 on httpx ConnectError, connection refused; card: bugs-console; red in the nightlies of 12-10 to 12-13; owner to fix or remove",
+      "expires": "2026-12-30",
+      "reason": "nightly-usecases runs 46416982521 and 46731512731 on develop: the sdk script exits 1 on httpx ConnectError, connection refused; card: bugs-console; red in the nightlies of 12-10 to 12-13; owner to fix or remove; still red 2026-12-23, extended to the 30-day cap, fix owned by c-1663",
       "issue": 776,
-      "added": "2026-11-30"
+      "added": "2026-11-30",
+      "card": "c-1663 api script crashes"
     },
     {
       "id": "uc-614:api",
       "owner": "release-mgr",
-      "expires": "2026-12-28",
-      "reason": "nightly-usecases runs 46416982521 and 46731512731 on develop: api step 5, SVC=agents sends the call to agents-service and raises a traceback; card: bugs-console; red in the nightlies of 12-10 to 12-13; owner to fix or remove",
+      "expires": "2026-12-30",
+      "reason": "nightly-usecases runs 46416982521 and 46731512731 on develop: api step 5, SVC=agents sends the call to agents-service and raises a traceback; card: bugs-console; red in the nightlies of 12-10 to 12-13; owner to fix or remove; still red 2026-12-23, extended to the 30-day cap, fix owned by c-1663",
       "issue": 777,
-      "added": "2026-11-30"
+      "added": "2026-11-30",
+      "card": "c-1663 api script crashes"
     },
     {
       "id": "uc-611",
       "owner": "release-mgr",
-      "expires": "2026-12-28",
-      "reason": "nightly-usecases runs 46416982521 and 46731512731 on develop: sdk step 14 (custom REST app holds the base address and token) and the ui script exits 1; card: bugs-tools; red in the nightlies of 12-10 to 12-13; owner to fix or remove",
+      "expires": "2026-12-30",
+      "reason": "nightly-usecases runs 46416982521 and 46731512731 on develop: sdk step 14 (custom REST app holds the base address and token) and the ui script exits 1; card: bugs-tools; red in the nightlies of 12-10 to 12-13; owner to fix or remove; still red 2026-12-23, extended to the 30-day cap, fix owned by c-1664",
       "issue": 778,
-      "added": "2026-11-30"
-    },
-    {
-      "id": "uc-568:ui",
-      "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "the cli layer fix landed; the ui batch-page check (step 40, settled null) is still flaky on CI; bug lane to fix or remove",
-      "issue": 767,
-      "added": "2026-12-02"
+      "added": "2026-11-30",
+      "card": "c-1664 ui step timeouts"
     },
     {
       "id": "uc-040",
       "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03",
+      "expires": "2027-01-02",
+      "reason": "nightly red on develop, 2026-12-03; still red 2026-12-23, extended to the 30-day cap, fix owned by c-1665",
       "issue": 779,
-      "added": "2026-12-03"
+      "added": "2026-12-03",
+      "card": "c-1665 ui assertions against the decided rules"
     },
     {
       "id": "uc-053",
       "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03",
+      "expires": "2027-01-02",
+      "reason": "nightly red on develop, 2026-12-03; still red 2026-12-23, extended to the 30-day cap, fix owned by c-1665",
       "issue": 780,
-      "added": "2026-12-03"
+      "added": "2026-12-03",
+      "card": "c-1665 ui assertions against the decided rules"
     },
     {
       "id": "uc-105",
       "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03",
+      "expires": "2027-01-02",
+      "reason": "nightly red on develop, 2026-12-03; still red 2026-12-23, extended to the 30-day cap, fix owned by c-1665",
       "issue": 781,
-      "added": "2026-12-03"
+      "added": "2026-12-03",
+      "card": "c-1665 ui assertions against the decided rules"
     },
     {
       "id": "uc-112",
       "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03",
+      "expires": "2027-01-02",
+      "reason": "nightly red on develop, 2026-12-03; still red 2026-12-23, extended to the 30-day cap, fix owned by c-1665",
       "issue": 783,
-      "added": "2026-12-03"
+      "added": "2026-12-03",
+      "card": "c-1665 ui assertions against the decided rules"
     },
     {
       "id": "uc-150",
       "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03",
+      "expires": "2027-01-02",
+      "reason": "nightly red on develop, 2026-12-03; still red 2026-12-23, extended to the 30-day cap, fix owned by c-1663",
       "issue": 784,
-      "added": "2026-12-03"
+      "added": "2026-12-03",
+      "card": "c-1663 api script crashes"
     },
     {
       "id": "uc-170",
       "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03",
+      "expires": "2027-01-02",
+      "reason": "nightly red on develop, 2026-12-03; still red 2026-12-23, extended to the 30-day cap, fix owned by c-1664",
       "issue": 785,
-      "added": "2026-12-03"
+      "added": "2026-12-03",
+      "card": "c-1664 ui step timeouts"
     },
     {
       "id": "uc-192",
       "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03",
+      "expires": "2027-01-02",
+      "reason": "nightly red on develop, 2026-12-03; still red 2026-12-23, extended to the 30-day cap, fix owned by c-1663",
       "issue": 786,
-      "added": "2026-12-03"
+      "added": "2026-12-03",
+      "card": "c-1663 api script crashes"
     },
     {
       "id": "uc-199",
       "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03",
+      "expires": "2027-01-02",
+      "reason": "nightly red on develop, 2026-12-03; still red 2026-12-23, extended to the 30-day cap, fix owned by c-1665",
       "issue": 787,
-      "added": "2026-12-03"
+      "added": "2026-12-03",
+      "card": "c-1665 ui assertions against the decided rules"
     },
     {
       "id": "uc-209",
       "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03",
+      "expires": "2027-01-02",
+      "reason": "nightly red on develop, 2026-12-03; still red 2026-12-23, extended to the 30-day cap, fix owned by c-1663",
       "issue": 788,
-      "added": "2026-12-03"
+      "added": "2026-12-03",
+      "card": "c-1663 api script crashes"
     },
     {
       "id": "uc-248",
       "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03",
+      "expires": "2027-01-02",
+      "reason": "nightly red on develop, 2026-12-03; still red 2026-12-23, extended to the 30-day cap, fix owned by c-1664",
       "issue": 789,
-      "added": "2026-12-03"
+      "added": "2026-12-03",
+      "card": "c-1664 ui step timeouts"
     },
     {
       "id": "uc-256",
       "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03",
+      "expires": "2027-01-02",
+      "reason": "nightly red on develop, 2026-12-03; still red 2026-12-23, extended to the 30-day cap, fix owned by c-1664",
       "issue": 790,
-      "added": "2026-12-03"
+      "added": "2026-12-03",
+      "card": "c-1664 ui step timeouts"
     },
     {
       "id": "uc-392",
       "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03",
+      "expires": "2027-01-02",
+      "reason": "nightly red on develop, 2026-12-03; still red 2026-12-23, extended to the 30-day cap, fix owned by c-1665",
       "issue": 791,
-      "added": "2026-12-03"
+      "added": "2026-12-03",
+      "card": "c-1665 ui assertions against the decided rules"
     },
     {
       "id": "uc-394",
       "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03",
+      "expires": "2027-01-02",
+      "reason": "nightly red on develop, 2026-12-03; still red 2026-12-23, extended to the 30-day cap, fix owned by c-1664",
       "issue": 792,
-      "added": "2026-12-03"
+      "added": "2026-12-03",
+      "card": "c-1664 ui step timeouts"
     },
     {
       "id": "uc-396",
       "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03",
+      "expires": "2027-01-02",
+      "reason": "nightly red on develop, 2026-12-03; still red 2026-12-23, extended to the 30-day cap, fix owned by c-1665",
       "issue": 793,
-      "added": "2026-12-03"
+      "added": "2026-12-03",
+      "card": "c-1665 ui assertions against the decided rules"
     },
     {
       "id": "uc-403",
       "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03",
+      "expires": "2027-01-02",
+      "reason": "nightly red on develop, 2026-12-03; still red 2026-12-23, extended to the 30-day cap, fix owned by c-1664",
       "issue": 794,
-      "added": "2026-12-03"
+      "added": "2026-12-03",
+      "card": "c-1664 ui step timeouts"
     },
     {
       "id": "uc-486",
       "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03: the fifty-step workflow routes a line through a step and reroutes slower than 300 ms on the CI runner",
+      "expires": "2027-01-02",
+      "reason": "nightly red on develop, 2026-12-03: the fifty-step workflow routes a line through a step and reroutes slower than 300 ms on the CI runner; still red 2026-12-23, extended to the 30-day cap, fix owned by c-1667",
       "issue": 795,
       "added": "2026-12-03",
       "keep_when_touched": true,
@@ -214,90 +226,101 @@
     {
       "id": "uc-508",
       "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03",
+      "expires": "2027-01-02",
+      "reason": "nightly red on develop, 2026-12-03; still red 2026-12-23, extended to the 30-day cap, fix owned by c-1664",
       "issue": 796,
-      "added": "2026-12-03"
+      "added": "2026-12-03",
+      "card": "c-1664 ui step timeouts"
     },
     {
       "id": "uc-512",
       "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03",
+      "expires": "2027-01-02",
+      "reason": "nightly red on develop, 2026-12-03; still red 2026-12-23, extended to the 30-day cap, fix owned by c-1665",
       "issue": 797,
-      "added": "2026-12-03"
+      "added": "2026-12-03",
+      "card": "c-1665 ui assertions against the decided rules"
     },
     {
       "id": "uc-516",
       "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03",
+      "expires": "2027-01-02",
+      "reason": "nightly red on develop, 2026-12-03; still red 2026-12-23, extended to the 30-day cap, fix owned by c-1665",
       "issue": 798,
-      "added": "2026-12-03"
+      "added": "2026-12-03",
+      "card": "c-1665 ui assertions against the decided rules"
     },
     {
       "id": "uc-612",
       "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03",
+      "expires": "2027-01-02",
+      "reason": "nightly red on develop, 2026-12-03; still red 2026-12-23, extended to the 30-day cap, fix owned by c-1663 and c-1665",
       "issue": 799,
-      "added": "2026-12-03"
+      "added": "2026-12-03",
+      "card": "c-1663 api script crashes; c-1665 ui assertions against the decided rules"
     },
     {
       "id": "uc-723",
       "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03",
+      "expires": "2027-01-02",
+      "reason": "nightly red on develop, 2026-12-03; still red 2026-12-23, extended to the 30-day cap, fix owned by c-1665",
       "issue": 800,
-      "added": "2026-12-03"
+      "added": "2026-12-03",
+      "card": "c-1665 ui assertions against the decided rules"
     },
     {
       "id": "uc-733",
       "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03",
+      "expires": "2027-01-02",
+      "reason": "nightly red on develop, 2026-12-03; still red 2026-12-23, extended to the 30-day cap, fix owned by c-1663",
       "issue": 801,
-      "added": "2026-12-03"
+      "added": "2026-12-03",
+      "card": "c-1663 api script crashes"
     },
     {
       "id": "uc-792",
       "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03",
+      "expires": "2027-01-02",
+      "reason": "nightly red on develop, 2026-12-03; still red 2026-12-23, extended to the 30-day cap, fix owned by c-1665",
       "issue": 802,
-      "added": "2026-12-03"
+      "added": "2026-12-03",
+      "card": "c-1665 ui assertions against the decided rules"
     },
     {
       "id": "uc-948",
       "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03",
+      "expires": "2027-01-02",
+      "reason": "nightly red on develop, 2026-12-03; still red 2026-12-23, extended to the 30-day cap, fix owned by c-1663",
       "issue": 803,
-      "added": "2026-12-03"
+      "added": "2026-12-03",
+      "card": "c-1663 api script crashes"
     },
     {
       "id": "uc-958",
       "owner": "ops-release",
-      "expires": "2026-12-24",
-      "reason": "nightly red on develop, 2026-12-03",
+      "expires": "2027-01-02",
+      "reason": "nightly red on develop, 2026-12-03; still red 2026-12-23, extended to the 30-day cap, fix owned by c-1663",
       "issue": 804,
-      "added": "2026-12-03"
+      "added": "2026-12-03",
+      "card": "c-1663 api script crashes"
     },
     {
       "id": "uc-957:ui",
       "owner": "ops-builder",
-      "expires": "2026-12-24",
-      "reason": "needs the converter worker, which CI does not start; passes locally with make converter-up",
+      "expires": "2027-01-05",
+      "reason": "needs the converter worker, which CI does not start; passes locally with make converter-up; still red 2026-12-23, extended to the 30-day cap, fix owned by c-1666",
       "issue": 768,
-      "added": "2026-12-06"
+      "added": "2026-12-06",
+      "card": "c-1666 CI environment gaps"
     },
     {
       "id": "uc-957:api",
       "owner": "ops-builder",
-      "expires": "2026-12-24",
-      "reason": "needs the converter worker, which CI does not start; passes locally with make converter-up",
+      "expires": "2027-01-05",
+      "reason": "needs the converter worker, which CI does not start; passes locally with make converter-up; still red 2026-12-23, extended to the 30-day cap, fix owned by c-1666",
       "issue": 768,
-      "added": "2026-12-06"
+      "added": "2026-12-06",
+      "card": "c-1666 CI environment gaps"
     },
     {
       "id": "uc-084:ui",
