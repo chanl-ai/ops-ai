@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import secrets
 
-from usecase_harness import check, client, data, finish, require_risk_stack, scratch
+from ops_service_kit.settings import Settings
+from usecase_harness import check, client, data, finish, person, require_risk_stack, scratch, service_headers, target_team
 
 ANSWERS = {
     "decides": "person",
@@ -86,16 +87,6 @@ with scratch() as run, client("platform", "admin") as admin, client("platform", 
         seen = {"read": member.get(f"{path}/assessment").status_code, "answer": member.post(f"{path}/assessments", json={"answers": ANSWERS}).status_code}
         check("10 a builder of the team is refused reading and answering the assessment (403 each)", set(seen.values()) == {403}, seen)
 
-        shown = data(admin.get("/v1/risk/portfolio"))
-        approved = [p for p in shown.get("projects", []) if p.get("approvedAt")]
-        listed = "medianDaysToSignOff" in (shown.get("notTracked") or [])
-        median = shown.get("summary", {}).get("medianDaysToSignOff")
-        check(
-            "11 the sign-off time is listed as not tracked while no project has an approval time, and a whole number once one has (a same-day sign-off reads 0), never a 0 for none",
-            listed == (not approved) and (listed or isinstance(median, int)),
-            {"approved": len(approved), "listed": listed, "median": median},
-        )
-
         def waiting() -> tuple[int, int, int]:
             stats = data(admin.get(f"{path}/hub")).get("stats", {})
             overall = data(admin.get("/v1/risk/portfolio")).get("summary", {}).get("openQuestions", -1)
@@ -119,6 +110,41 @@ with scratch() as run, client("platform", "admin") as admin, client("platform", 
             "13 a retake ends the waiting question: the hub reads 0 and 0, and the portfolio is back to where it was",
             retaken.status_code == 201 and (ended[0], ended[1], ended[2]) == (none_yet[0], 0, 0),
             {"retake": retaken.status_code, "before": none_yet, "ended": ended},
+        )
+
+        def portfolio_sign_off() -> tuple[list[object], bool, object]:
+            shown = data(admin.get("/v1/risk/portfolio"))
+            approved = [p.get("id") for p in shown.get("projects", []) if p.get("status") == "approved"]
+            listed = "medianDaysToSignOff" in (shown.get("notTracked") or [])
+            return approved, listed, shown.get("summary", {}).get("medianDaysToSignOff")
+
+        # Approved the way the Reviews queue's tool does it: each waiting review decided with the service token, the
+        # sign-off asked for once the intake's own reviews are approved.
+        svc = service_headers("platform", service="tools", team=target_team(), scopes=Settings().service_scopes.get("tools", []))
+        decider = person("admin")
+
+        def decide_waiting() -> list[int]:
+            latest = data(admin.get(f"{path}/assessment")) or {}
+            codes = []
+            for review in latest.get("reviews", []):
+                if review.get("status") == "waiting":
+                    body = {"projectId": pid, "assessmentId": latest.get("id"), "decision": "approved", "decider": decider}
+                    codes.append(admin.post(f"/v1/risk/reviews/{review.get('id')}/decision", json=body, headers=svc).status_code)
+            return codes
+
+        first = decide_waiting()
+        asked_off = admin.post(f"{path}/sign-off", json={"id": "rr_" + new_id()[3:]})
+        second = decide_waiting()
+        approved_now, listed_now, median_now = portfolio_sign_off()
+        check(
+            "14 the project is approved through the Reviews queue's tool, so the Portfolio has an approved project",
+            asked_off.is_success and set(first + second) == {200} and pid in approved_now,
+            {"first": first, "sign_off": asked_off.status_code, "second": second, "approved": approved_now},
+        )
+        check(
+            "15 with a project approved the sign-off time is a whole number (a same-day approval reads 0) and is not listed as not tracked",
+            listed_now is False and isinstance(median_now, int),
+            {"listed": listed_now, "median": median_now},
         )
     finally:
         gone = admin.delete(path)
