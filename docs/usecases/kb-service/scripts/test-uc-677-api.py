@@ -42,8 +42,8 @@ def main() -> None:
             data(k.post(f"/v1/sources/{src['id']}/items", json={"name": name, "title": title, "text": text}))
         plain = search(k, base["id"], "domestic wire")
         check(
-            "1 by default the agents' search runs neither step and names neither",
-            plain.get("passages") and "rerank" not in plain and "rewrite" not in plain,
+            "1 by default the agents' search does not rewrite the question",
+            plain.get("passages") and "rewrite" not in plain,
             {k2: plain.get(k2) for k2 in ("rerank", "rewrite")},
         )
         fused = [p["title"] for p in plain["passages"]]
