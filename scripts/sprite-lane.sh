@@ -572,10 +572,6 @@ case "${1:-}" in
     script='cd ~/uc && export PATH="$HOME/box/bin:/usr/lib/postgresql/18/bin:$PATH" UV_PYTHON=3.12 OPS_STACK_TREE="$HOME/ops-ai" && rm -rf .logs/usecases && mkdir -p .logs/usecases
        secrets=(); [ -n "${APPROVED_REAL_CALLS:-}" ] && [ -x ~/box/secrets-run ] && [ -f ~/box/secrets-token ] && secrets=(~/box/secrets-run)
        export OPS_PG_PORT=5432 OPS_INFRA=external OPS_BOX=1
-       # The console is built to call its public address (OPS_PUBLIC_ORIGIN in the stack tree), which from inside the box is
-       # behind the box gate; the ui browser sends those calls to the local front door instead, as box-walk does.
-       origin=$(sed -n "s/^OPS_PUBLIC_ORIGIN=//p" ~/ops-ai/.env | tail -1)
-       case "$origin" in http*://localhost*) ;; http*) export UC_API_FROM="$origin" UC_API_TO=http://127.0.0.1:8082 ;; esac
        if [ -n "${CONVERTER:-}" ]; then
          # The package lists date from when the base was saved; once the mirrors drop those versions the install fails.
          command -v soffice >/dev/null || { sudo DEBIAN_FRONTEND=noninteractive apt-get update -qq >/dev/null; sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libreoffice-writer libreoffice-impress >/dev/null; }
@@ -818,6 +814,10 @@ case "${1:-}" in
     # The box stack is started with DEMO_MODEL=fake (box-stack.sh), so @model stories may run: without UC_MODEL the target
     # reads its model as unknown and skips them.
     script='cd ~/ops-ai && export PATH="$HOME/box/bin:/usr/lib/postgresql/18/bin:$PATH" UV_PYTHON=3.12 OPS_INFRA=external OPS_BOX=1 UC_MODEL=stand-in &&
+      # The console is built to call its public address (OPS_PUBLIC_ORIGIN), which from inside the box is behind the box
+      # gate; the ui browser (usecase-bdd, which only this verb runs) sends those calls to the local front door, as box-walk does.
+      origin=$(sed -n "s/^OPS_PUBLIC_ORIGIN=//p" .env | tail -1) &&
+      case "$origin" in http*://localhost*) ;; http*) export UC_API_FROM="$origin" UC_API_TO=http://127.0.0.1:8082 ;; esac &&
       rm -rf test-results packages/usecase-bdd/test-results && mkdir -p test-results &&
       make uc UC="$UC" TARGET=local LAYER="$LAYER" OUT=test-results/report.json'
     rc=0
@@ -830,19 +830,23 @@ case "${1:-}" in
       videos=$(find "$ev" -name '*.webm' | wc -l | tr -d ' ')
       traces=$(find "$ev" -name 'trace.zip' | wc -l | tr -d ' ')
       echo "evidence: $ev ($videos video(s), $traces trace(s)); the run's log: $scratch/run.log"
-      if [ "$rc" -eq 0 ] && { [ "$videos" -eq 0 ] || [ "$traces" -eq 0 ]; }; then
+      # The api layer opens no browser, so it leaves no video or trace; only the ui layer is held to them.
+      if [ "$rc" -eq 0 ] && [ "$layer" = ui ] && { [ "$videos" -eq 0 ] || [ "$traces" -eq 0 ]; }; then
         echo "sprite-lane: the run passed but left no video or no trace; not counting it" >&2
         rc=1
       fi
     fi
     if [ "$rc" -eq 0 ]; then
       sha=$(git rev-parse HEAD)
+      # An api pass is not a walk of the screens: it is logged as its own journey, never as the ui one.
+      journey="box-uc:$uc"
+      [ "$layer" = ui ] || journey="box-uc-$layer:$uc"
       if [ -z "$(git status --porcelain)" ]; then
-        python3 "$(dirname "$0")/walk_log.py" log --sha "$sha" --result pass --journey "box-uc:$uc" --tree "$PWD" ||
+        python3 "$(dirname "$0")/walk_log.py" log --sha "$sha" --result pass --journey "$journey" --tree "$PWD" ||
           echo "sprite-lane: the walk line was not written" >&2
       else
         # A walk of files that are not committed yet counts for the commit that holds exactly them (box-commit writes it).
-        printf '%s %s\n' "$mac_hash" "box-uc:$uc" >"$(git rev-parse --absolute-git-dir)/box-uc-pass"
+        printf '%s %s\n' "$mac_hash" "$journey" >"$(git rev-parse --absolute-git-dir)/box-uc-pass"
         echo "uc: passed on the synced files; make box-commit logs the walk for the commit that holds them"
       fi
     fi

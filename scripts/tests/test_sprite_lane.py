@@ -847,15 +847,6 @@ def wait_for_the_runs_to_end(home: Path) -> None:
     raise AssertionError(f"a run on the fake box did not end: {statuses}")
 
 
-def test_a_box_use_case_run_maps_the_consoles_public_address_to_the_local_front_door(tmp_path: Path) -> None:
-    """The box's console is built to call its public address, which is behind the box gate from inside the box: a ui
-    sign-in never left /login. The run names the address (from the stack's .env) and the front door the browser's calls
-    go to instead, as box-walk does, in the variables the use-case browser reads."""
-    _, _, log = box_run(tmp_path, "usecases", "ops-ai-box-1", "develop", "uc-984", "ui")
-    assert "UC_API_FROM=" in log and "OPS_PUBLIC_ORIGIN" in log, log
-    assert "UC_API_TO=http://127.0.0.1:8082" in log, log
-
-
 def test_usecases_starts_each_run_from_empty_results(tmp_path: Path) -> None:
     """The box copies ~/uc/.logs/usecases into the run's folder when the script ends. The script removed only the
     top-level logs, so every earlier run's folders went along: 2591 files and 91 MB took 28 of the 39 minutes of a

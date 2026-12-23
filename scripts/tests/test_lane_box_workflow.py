@@ -34,10 +34,12 @@ for a in "$@"; do case "$a" in MSG=*) msg=${a#MSG=} ;; esac; done
 case " $* " in
   *" commit "*) git add -A && git commit -q -m "${msg:-change}" ;;
   *" uc "*)
-    echo "$* UC_MODEL=${UC_MODEL:-}" >> "$HOME/make-uc-args"
-    for s in story-a story-b; do
-      mkdir -p "test-results/$s"; : > "test-results/$s/video.webm"; : > "test-results/$s/trace.zip"
-    done
+    echo "$* UC_MODEL=${UC_MODEL:-} UC_API_FROM=${UC_API_FROM:-} UC_API_TO=${UC_API_TO:-}" >> "$HOME/make-uc-args"
+    case " $* " in *" LAYER=api "*) ;; *)
+      for s in story-a story-b; do
+        mkdir -p "test-results/$s"; : > "test-results/$s/video.webm"; : > "test-results/$s/trace.zip"
+      done ;;
+    esac
     echo '{}' > test-results/report.json
     exit "${UC_RC:-0}" ;;
 esac
@@ -160,11 +162,16 @@ def test_uc_runs_the_ui_layer_unless_the_api_layer_is_asked_for_and_refuses_any_
     for n, given in enumerate(((), ("api",), ("cli",))):  # a run logs a walk, so each asks a fresh box
         (tmp_path / str(n)).mkdir()
         box = LocalBox(tmp_path / str(n))
+        for tree in (box.home / "ops-ai", box.mac):  # equal on both sides, so the tree check still holds
+            (tree / ".env").write_text("OPS_PUBLIC_ORIGIN=https://box.example\n")
         done = box.lane("uc", "ops-ai-box-1", "uc-1", *given)
         made = box.home / "make-uc-args"
         layers[given] = (done.returncode, made.read_text() if made.exists() else "", done.stdout + done.stderr)
     assert layers[()][0] == 0 and "LAYER=ui" in layers[()][1], layers[()]
     assert "UC_MODEL=stand-in" in layers[()][1], layers[()]  # the box stack's model is the stand-in; @model stories run
+    # The console calls its public address, behind the box gate: the ui browser is sent to the front door.
+    assert "UC_API_FROM=https://box.example UC_API_TO=http://127.0.0.1:8082" in layers[()][1], layers[()]
+    assert "no video" not in layers[("api",)][2], layers[("api",)]  # the api layer opens no browser: no video, no trace
     assert layers[("api",)][0] == 0 and "LAYER=api" in layers[("api",)][1], layers[("api",)]
     assert layers[("cli",)][0] != 0 and "ui or api" in layers[("cli",)][2] and not layers[("cli",)][1], layers[("cli",)]
 
