@@ -85,7 +85,8 @@ function CanvasTab({ view, types }: { view: DefinitionView; types: EngineNodeTyp
   const { mutateAsync: startByFormAsync } = useStartWorkflow();
   const { mutateAsync: publishAsync } = usePublishWorkingCopy(id);
   const { mutateAsync: pauseAsync, isPending: pausing } = useSetDefinitionPaused(id);
-  const header = { ...workflowHeader(id, view), ...layout };
+  // The canvas runs to the bottom of the page.
+  const header = { ...workflowHeader(id, view), ...layout, className: 'min-h-0 pb-0' };
   // The canvas opens on the copy read when the page opened (or reloaded). A save puts the saved copy in the cache;
   // handing it back to the editor would lay the steps out again and remount it, closing the open step mid-edit.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -130,7 +131,7 @@ function CanvasTab({ view, types }: { view: DefinitionView; types: EngineNodeTyp
         changed={!!view.workingCopy || copy.unsaved}
         saving={copy.unsaved}
         saveState={canBuild ? <SaveState compact status={copy.state} detail={copy.stale ?? copy.error} onRetry={copy.retry} /> : undefined}
-        save={canBuild ? { onSave: copy.saveNow, disabled: !copy.unsaved || !!copy.stale, saving: copy.state === 'saving', hidden: copy.state === 'failed' } : undefined}
+        save={canBuild ? { onSave: copy.saveNow, disabled: !copy.unsaved || !!copy.stale, saving: copy.state === 'saving', failed: copy.state === 'failed' } : undefined}
         startRun={startRun}
         startByHand={startByHand}
         lifecycle={view}

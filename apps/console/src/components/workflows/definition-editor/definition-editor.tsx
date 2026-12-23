@@ -41,7 +41,8 @@ import { applyLayout, layoutDefinition } from '../layout/definition-layout';
 import { LifecycleActions, ViewOnlyBadge, WorkflowMenu, type Lifecycle } from './lifecycle';
 import type { StepRef, StepRefs } from './node-form';
 import { ProblemsChip } from './problems-chip';
-import { RecordActions } from '@/components/shared/record-actions';
+import { RecordActions, SAVE_COMBO } from '@/components/shared/record-actions';
+import { useShortcut } from '@/hooks/use-shortcut';
 import { PublishDefinitionDialog } from './publish-dialog';
 import { type RunMode, StartDefinitionRunDialog } from '@/components/workflows/start-run-dialog';
 import { StepList } from './step-list';
@@ -59,8 +60,8 @@ export interface DefinitionEditorProps {
   onChange?: (definition: EngineDefinition) => void;
   /** Where the working copy's save stands, shown beside the problems in the header. */
   saveState?: React.ReactNode;
-  /** Save now, for the header's Save button and Cmd/Ctrl+S; the copy still saves itself after a pause. */
-  save?: { onSave: () => void; disabled?: boolean; saving?: boolean; hidden?: boolean };
+  /** Save now, for the More actions menu and Cmd/Ctrl+S; the copy still saves itself after a pause. */
+  save?: { onSave: () => void; disabled?: boolean; saving?: boolean; failed?: boolean };
   /** True while the working copy differs from the newest version, so there is something to publish. */
   changed?: boolean;
   /** True while a change on screen is not saved yet: Publish waits, so the version is made from what is on screen. */
@@ -97,6 +98,7 @@ const SHORTCUTS: [string, string][] = [
   ['Go to the trigger', 'S'],
   ['Fit the workflow', '1'],
   ['Tidy up the steps', 'T'],
+  ['Save now', '⌘S / Ctrl+S'],
   ['Undo a change to the steps', '⌘Z / Ctrl+Z'],
   ['Redo it', '⇧⌘Z / Ctrl+Shift+Z'],
   ['Reset the zoom', '0'],
@@ -475,23 +477,23 @@ function EditorBody({ definition: initial, types, validation, validateError = nu
     return () => window.removeEventListener('keydown', onKey);
   });
 
+  // The canvas saves itself, so Save now is in the More actions menu and not in the row.
+  useShortcut({ id: 'save', label: 'Save', combo: SAVE_COMBO, run: () => save && !save.disabled && !save.saving && save.onSave() }, !readOnly && !!save);
+
   const problemsNote = validation ? (validation.checks.length ? undefined : 'No problems') : validateError ? 'Checks not read' : undefined;
   const actions = (
     <RecordActions
-      compact
       status={
         <>
           <ProblemsChip validation={validation} checking={checking} failed={validateError} nodeName={nodeName} onSelectNode={(id) => { selectNode(id); setSheetId(id); }} />
-          {/* Right beside Save. */}
           {saveState}
         </>
       }
-      save={readOnly ? undefined : save && { ...save, testId: 'definition-save' }}
       // Starting any run is a builder's or admin's step (runs/start); the server refuses the rest, so the button shows only to them.
       // It names no mode: the dialog chooses it, on Test for a person who may test.
       test={
         !readOnly && (
-          <Button type="button" variant="outline" size="sm" className={save?.hidden ? 'max-sm:hidden' : undefined} title="Start run" onClick={() => setRunOpen(true)} data-testid="definition-start-run">
+          <Button type="button" variant="outline" size="sm" className={save?.failed ? 'max-sm:hidden' : undefined} title="Start run" onClick={() => setRunOpen(true)} data-testid="definition-start-run">
             <Play /> <span className="max-xl:sr-only">Start run</span>
           </Button>
         )
@@ -522,7 +524,11 @@ function EditorBody({ definition: initial, types, validation, validateError = nu
         const target = e.target as HTMLElement;
         if (canvasRef.current?.contains(target) && !target.closest('input, textarea, select, button, a, [contenteditable="true"]')) canvasRef.current.focus({ preventScroll: true });
       }}
-      className={cn('relative min-h-[28rem] min-w-0 flex-1 overflow-hidden rounded-xl border bg-muted/30', fullscreen && 'fixed inset-0 z-40 min-h-0 rounded-none border-0 bg-background')}
+      // In a page it runs over PageLayout's compact inset (px-4 lg:px-6) to the page's edges; the header's line is its top border.
+      className={cn(
+        'min-w-0 flex-1 overflow-hidden focus-visible:-outline-offset-2',
+        fullscreen ? 'fixed inset-0 z-40 bg-background' : cn('relative min-h-[28rem] bg-muted/30', frame ? '-mx-4 border-t lg:-mx-6' : 'rounded-xl border')
+      )}
       data-testid="definition-canvas"
       data-fullscreen={fullscreen ? 'true' : undefined}
     >
@@ -612,6 +618,7 @@ function EditorBody({ definition: initial, types, validation, validateError = nu
             zoomable
             ariaLabel="Overview of the workflow"
             className="!rounded-lg !border !bg-card max-sm:!hidden"
+            style={{ width: 200, height: 96 }}
             bgColor="var(--card)"
             maskColor="color-mix(in oklch, var(--muted) 60%, transparent)"
             nodeColor="var(--border)"
