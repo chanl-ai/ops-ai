@@ -3026,7 +3026,7 @@ class KnowledgeService:
             if i is None or s is None or not i.file_id:
                 return item_id, None
             try:
-                answer = await readings.reading(
+                answer = await readings.reading_now(
                     who.tenant_id,
                     source_team(s),
                     i.file_id,
@@ -3280,7 +3280,7 @@ class KnowledgeService:
         try:
             ocr = self.settings_of(s).parsing.ocr
             answer = ReadingAnswer.model_validate(
-                await self.readings.reading(
+                await self.readings.reading_now(
                     who.tenant_id, source_team(s), item.file_id, ocr=ocr, pictures=s.sensitivity
                 )
             )
