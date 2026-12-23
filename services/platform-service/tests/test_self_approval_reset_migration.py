@@ -377,3 +377,44 @@ def test_a_team_only_value_gets_the_workspace_default_off_and_a_stored_default_s
         assert values[with_default] == {"*": True, "team_ops": True}
     finally:
         command.upgrade(alembic_config(), "head")
+
+
+def test_a_team_id_that_exists_only_in_another_workspace_is_not_looked_up_across_workspaces(own_database: str) -> None:
+    url = own_database
+    mine, other, team, now = new_id("ten"), new_id("ten"), new_id("team"), now_iso()
+    command.downgrade(alembic_config(), BEFORE)
+    tenant = "INSERT INTO tenants (id, name, status, allowed_domains, created_at) VALUES (:t, :t, 'active', '[]', :now)"
+    _seed_policies(url, mine, {"requesterMayDecide": {team: True}})
+    asyncio.run(
+        _run(
+            url,
+            other,
+            [
+                (tenant, {"t": other, "now": now}),
+                (
+                    "INSERT INTO teams (id, tenant_id, name, name_key, owner_groups, scope, created_at) "
+                    "VALUES (:id, :t, 'Ops', 'ops', '[]', 'owned', :now)",
+                    {"id": team, "t": other, "now": now},
+                ),
+            ],
+        )
+    )
+    # A team id is unique in the database, so the policy names a team of the other workspace and none of its own.
+    command.upgrade(alembic_config(), "head")
+    (entries,) = asyncio.run(
+        _run(
+            url,
+            mine,
+            [
+                (
+                    "SELECT team_id, detail FROM audit_entries WHERE tenant_id = :t AND actor = :a "
+                    "AND target_id = 'requesterMayDecide'",
+                    {"t": mine, "a": f"migration:{REVISION}"},
+                )
+            ],
+        )
+    )
+    # The audit entry names the team in its detail, and links no team, since its workspace has none by that id.
+    assert [(t, _value(d)["team"]) for t, d in entries] == [(None, team)]
+    (kept,) = asyncio.run(_run(url, other, [("SELECT name_key, status FROM teams WHERE id = :id", {"id": team})]))
+    assert [tuple(r) for r in kept] == [("ops", "active")]
