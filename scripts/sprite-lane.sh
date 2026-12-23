@@ -98,12 +98,16 @@ box_scripts_current() {
 # connect ...", never the command's output); only then is it tried again (retry_wait, BOX_RUN_TRIES). Any other failure returns at once: a command that started is never rerun.
 # Stdin is kept in a file so a retry sends the same script.
 COPY_TRIES=4
-# Brings a run's test-results folders from the box into <dest>. The box packs them into one gzip tar cut into 20 MB parts;
-# each part is fetched alone and fetched again when the connection drops (COPY_TRIES tries, COPY_RETRY_WAIT seconds
-# apart), so a drop loses one part, not the set. Every file the box listed that is not in <dest> afterwards is named on
+part_sum() { # <file>: its sha256
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1
+}
+# Brings a run's test-results folders from the box into <dest>. The box packs them into one gzip tar cut into 2 MB parts
+# (the box's connection does not carry 20 MB in one go); each part is fetched alone, checked against the box's sha256 and
+# fetched again into a fresh file when it drops or differs (COPY_TRIES tries, COPY_RETRY_WAIT seconds apart), so a drop
+# loses one part, not the set. Every file the box listed that is not in <dest> afterwards is named on
 # stderr and makes the return status 1; the others are kept.
 copy_evidence() { # <sprite> <dest>
-  local sprite=$1 dest=$2 list parts p f want got try missed=0 tmp all why rc
+  local sprite=$1 dest=$2 list parts p f want got try missed=0 tmp all why rc sum ok
   # One "<bytes> <path>" line per file, from the box; a file the box cannot read is -1, so it is never counted as kept.
   list=$(sprite_exec "$sprite" bash -c \
     'cd "$HOME/ops-ai" && for x in test-results packages/usecase-bdd/test-results; do
@@ -113,24 +117,33 @@ copy_evidence() { # <sprite> <dest>
      done; true' </dev/null) \
     || { echo "sprite-lane: could not list the evidence on $sprite" >&2; return 1; }
   [ -n "$list" ] || return 0
+  # One "<sha256>  <part>" line per 2 MB part, from the box.
   parts=$(sprite_exec "$sprite" bash -c \
     'cd "$HOME/ops-ai" && d= && for x in test-results packages/usecase-bdd/test-results; do [ -d "$x" ] && d="$d $x"; done
      rm -rf "$HOME/box/evidence-parts" && mkdir -p "$HOME/box/evidence-parts" &&
-     tar -cz $d 2>/dev/null | split -b 20m - "$HOME/box/evidence-parts/part-" && ls "$HOME/box/evidence-parts"' </dev/null) \
+     tar -cz $d 2>/dev/null | split -b 2m - "$HOME/box/evidence-parts/part-" &&
+     cd "$HOME/box/evidence-parts" && { sha256sum part-* 2>/dev/null || shasum -a 256 part-*; }' </dev/null) \
     || { echo "sprite-lane: could not pack the evidence on $sprite" >&2; return 1; }
   mkdir -p "$dest"
   tmp=$(mktemp -d)
-  for p in $parts; do
+  while read -r sum p; do
+    [ -n "$p" ] || continue
+    ok=0
     for ((try = 1; try <= COPY_TRIES; try++)); do
-      if "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- bash -c 'cat "$HOME/box/evidence-parts/$1"' _ "$p" </dev/null >"$tmp/$p" 2>/dev/null; then
-        continue 2
+      # A part is kept only when its sha256 is the box's; a short or garbled one is fetched again into a fresh file.
+      if "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- bash -c 'cat "$HOME/box/evidence-parts/$1"' _ "$p" </dev/null >"$tmp/$p" 2>/dev/null \
+        && [ "$(part_sum "$tmp/$p")" = "$sum" ]; then
+        ok=1
+        break
       fi
       rm -f "$tmp/$p"
       sleep "${COPY_RETRY_WAIT:-2}"
     done
-    echo "sprite-lane: could not fetch evidence part $p from $sprite after $COPY_TRIES tries" >&2
-    missed=1
-  done
+    if [ "$ok" -ne 1 ]; then
+      echo "sprite-lane: could not fetch evidence part $p from $sprite after $COPY_TRIES tries" >&2
+      missed=1
+    fi
+  done <<<"$parts"
   # A part that never came leaves the stream cut short; what unpacks before the cut is kept but the copy still fails.
   all=$(mktemp)
   # shellcheck disable=SC2046

@@ -498,13 +498,21 @@ async function saveTrace(context: BrowserContext): Promise<void> {
  * Every context a script opens records a video (Playwright writes it when the context closes) and a trace into the run's
  * evidence folder, unless the script already chose its own video folder or started its own trace.
  */
-function withRecording<O extends { recordVideo?: unknown; recordHar?: unknown }>(options: O | undefined): O {
+/** The video is the viewport scaled to fit 640 px: Playwright's own default (800 px) made a long run's videos up to 16 MB. */
+function videoSize(viewport: { width: number; height: number } | null | undefined): { width: number; height: number } {
+  const { width, height } = viewport ?? { width: 1280, height: 720 };
+  const scale = Math.min(1, 640 / Math.max(width, height));
+  const even = (n: number) => Math.max(2, Math.round((n * scale) / 2) * 2);
+  return { width: even(width), height: even(height) };
+}
+
+function withRecording<O extends { recordVideo?: unknown; recordHar?: unknown; viewport?: { width: number; height: number } | null }>(options: O | undefined): O {
   const given = (options ?? {}) as O;
   if (given.recordVideo) return given;
   // The trace carries actions and console only; the network goes to a HAR without bodies, written when the context closes.
   const har = given.recordHar ?? { path: caseDir(ROOT, scriptCase(), 'network', `context-${++harCount}.har`), content: 'omit' };
   if (!given.recordHar) harPending.add((har as { path: string }).path);
-  return { ...given, recordVideo: { dir: caseDir(ROOT, scriptCase(), 'video') }, recordHar: har };
+  return { ...given, recordVideo: { dir: caseDir(ROOT, scriptCase(), 'video'), size: videoSize(given.viewport) }, recordHar: har };
 }
 
 async function recordContext(context: BrowserContext): Promise<BrowserContext> {

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
 import os
 import shutil
@@ -1333,6 +1334,8 @@ def evidence_box(tmp_path: Path, drops_of_second_part: int, cut_short: bool = Fa
     data = buf.getvalue()
     (parts / "part-aa").write_bytes(data[: len(data) // 2])
     (parts / "part-ab").write_bytes(data[len(data) // 2 :])
+    # The box lists each part with the sha256 of the whole part, so a cut-short part fails the check.
+    sums = "".join(f"{hashlib.sha256((parts / n).read_bytes()).hexdigest()}  {n}\\n" for n in ("part-aa", "part-ab"))
     (bin_dir / "sprite").write_text(
         "#!/bin/sh\n"
         'case "$1" in\n'
@@ -1340,7 +1343,7 @@ def evidence_box(tmp_path: Path, drops_of_second_part: int, cut_short: bool = Fa
         '  exec) case "$*" in\n'
         '    *"-- busy"*) echo free ;;\n'
         '    *find*) printf "5500 test-results/a/video.webm\\n4000 test-results/b/trace.zip\\n" ;;\n'
-        '    *split*) printf "part-aa\\npart-ab\\n" ;;\n'
+        f'    *split*) printf "{sums}" ;;\n'
         "    *) for a; do last=$a; done\n"
         f'       if [ "$last" = part-ab ]; then echo x >> "{count}"; n=$(wc -l < "{count}")\n'
         f'         if [ "$n" -le {drops_of_second_part} ]; then echo "Error: connection closed" >&2; exit 1; fi; fi\n'
