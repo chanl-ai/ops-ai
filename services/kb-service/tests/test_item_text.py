@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+import pytest
 import sqlalchemy as sa
 from reportlab.lib.pagesizes import LETTER
 from reportlab.pdfgen.canvas import Canvas
@@ -209,3 +210,82 @@ def test_a_reading_that_counts_no_pages_and_says_nothing_of_paging_is_not_paged(
     got = item_text("it1", "f1", "text/plain", answer, Cleaning())
     shown = [json_object(b)["text"] for s in json_list(got["sections"]) for b in json_list(json_object(s)["blocks"])]
     assert got["paged"] is False and shown == ["Wires are held.", "Holds clear at five."], got
+
+
+def _para(id_: str, text: str, top: float) -> Json:
+    """A one-line paragraph with its line box, as the PDF reader writes it."""
+    box: list[JsonValue] = [72.0, top, 400.0, top + 12.0]
+    return {"id": id_, "kind": "paragraph", "text": text, "box": box, "lines": [{"text": text, "box": box}]}
+
+
+def _blocks(got: Json) -> list[Json]:
+    return [json_object(b) for s in json_list(got["sections"]) for b in json_list(json_object(s)["blocks"])]
+
+
+def test_a_reading_that_does_not_say_it_is_paged_is_paged_only_when_it_has_pages() -> None:
+    heading: Json = {"id": "p1.b0", "kind": "heading", "level": 1, "text": "Refunds"}
+    body: Json = {"id": "p1.b1", "kind": "paragraph", "text": "Refunds post within two days."}
+    pages: list[JsonValue] = [{"number": 1, "source": "text", "blocks": [heading, body]}]
+    unsaid = item_text("it1", "f1", "text/markdown", {"status": "done", "facts": {}, "pages": pages}, Cleaning())
+    assert unsaid["paged"] is False and unsaid["page"] is None, unsaid
+    assert [b["text"] for b in _blocks(unsaid)] == ["Refunds post within two days."], unsaid["sections"]
+    two: list[JsonValue] = [
+        {"number": 1, "source": "text", "blocks": [_para("p1.b0", "Page one.", 100.0)]},
+        {"number": 2, "source": "text", "blocks": [_para("p2.b0", "Page two.", 100.0)]},
+    ]
+    counted = item_text("it1", "f1", "application/pdf", {"status": "done", "facts": {"pageCount": 2}, "pages": two},
+                        Cleaning(), page=1)  # fmt: skip
+    assert counted["paged"] is True and [b["text"] for b in _blocks(counted)] == ["Page one."], counted
+
+
+def test_a_paragraph_over_a_page_break_is_one_block_shown_on_both_pages() -> None:
+    title: Json = {"id": "p1.b0", "kind": "heading", "level": 1, "text": "Claims intake review"}
+    start = _para("p1.b1", "The queue carries every claim photo to the", 700.0)
+    answer: Json = {
+        "status": "done", "facts": {"paged": True, "pageCount": 2},
+        "pages": [
+            {"number": 1, "source": "text", "blocks": [title, start]},
+            {"number": 2, "source": "text", "blocks": [_para("p2.b0", "adjusters within five minutes.", 72.0)]},
+        ],
+    }  # fmt: skip
+    first, second = (_blocks(item_text("it1", "f1", "application/pdf", answer, Cleaning(), page=n)) for n in (1, 2))
+    whole = "The queue carries every claim photo to the adjusters within five minutes."
+    assert [b["text"] for b in first] == [whole] and [b["text"] for b in second] == [whole], (first, second)
+    assert first[0]["id"] == second[0]["id"] == "p1.b1", "selecting either half selects the same paragraph"
+    assert sorted({str(json_object(b)["page"]) for b in json_list(first[0]["boxes"])}) == ["1", "2"], first[0]["boxes"]
+
+
+def test_a_heading_or_a_finished_sentence_at_a_page_break_starts_anew() -> None:
+    def blocks_of(next_first: Json, last: str) -> list[Json]:
+        march = _para("p2.b1", "Refunds move in March.", 100.0)
+        answer: Json = {
+            "status": "done", "facts": {"paged": True, "pageCount": 2},
+            "pages": [
+                {"number": 1, "source": "text", "blocks": [_para("p1.b0", last, 700.0)]},
+                {"number": 2, "source": "text", "blocks": [next_first, march]},
+            ],
+        }  # fmt: skip
+        return _blocks(item_text("it1", "f1", "application/pdf", answer, Cleaning(), page=2))
+
+    heading: Json = {"id": "p2.b0", "kind": "heading", "level": 1, "text": "Next steps", "box": [72, 72, 300, 90]}
+    after_heading = blocks_of(heading, "The queue carries every claim photo to the")
+    assert [b["text"] for b in after_heading] == ["Refunds move in March."], after_heading
+    finished = blocks_of(_para("p2.b0", "Adjusters reply the same day.", 72.0), "The queue went live in October.")
+    assert [b["text"] for b in finished] == ["Adjusters reply the same day.", "Refunds move in March."], finished
+
+
+@pytest.mark.parametrize(
+    "last", ["Claims line 1-800-555-0100", "Forms at https://example.com/claims", "Policy number PX-20431"]
+)
+def test_a_page_ending_in_a_number_link_or_label_does_not_run_into_the_next_page(last: str) -> None:
+    """A line with no closing mark is often whole (a phone number, a link, a label), and the next page starting a new
+    sentence shows it: joining them glued two unrelated paragraphs into one block."""
+    answer: Json = {
+        "status": "done", "facts": {"paged": True, "pageCount": 2},
+        "pages": [
+            {"number": 1, "source": "text", "blocks": [_para("p1.b0", last, 700.0)]},
+            {"number": 2, "source": "text", "blocks": [_para("p2.b0", "Adjusters reply the same day.", 72.0)]},
+        ],
+    }  # fmt: skip
+    got = _blocks(item_text("it1", "f1", "application/pdf", answer, Cleaning(), page=2))
+    assert [b["text"] for b in got] == ["Adjusters reply the same day."], got

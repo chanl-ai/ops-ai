@@ -428,14 +428,16 @@ UPLOAD_INSTEAD = "Upload a PDF with selectable text, or the original document."
 
 
 def _no_text(pages: int | None) -> tuple[str, str]:
-    """A file with pages no text could be read from, in plain words with what to upload instead; `pages` is None when
-    the reader stopped before counting them (no text recognition on this server)."""
+    """A file with pages nobody could read text from, in plain words with what to upload instead; `pages` is None when
+    the reader stopped before counting them (no text recognition on this server). A file whose pages were all looked
+    at and hold no words is a drawing, which is indexed with a warning instead (`_drawing`). The class is `no_text`,
+    not `parse`, so the console labels it "No readable text" and a locked or damaged file keeps "Parse"."""
     if pages is None:
         said = "Some pages of this file have no text that could be read."
     else:
         said = "1 page has" if pages == 1 else f"{pages} pages have"
         said += " no text that could be read."
-    return "parse", f"{said} {UPLOAD_INSTEAD}"
+    return "no_text", f"{said} {UPLOAD_INSTEAD}"
 
 
 # What the item shows for each reason documents-service gives. The reader's own message can name the file or a path
@@ -2215,8 +2217,9 @@ class KnowledgeService:
         title, pages = item_title(s, name, doc, title_given), doc.source.page_count
         settings = self.settings_of(s)
         chunks, result = await self._chunks(who, s, doc, item_id=existing.id, version=existing.version, title=title)
-        if chunks:
-            warning = _unread(doc)
+        drawing = not chunks and _drawing(doc)
+        if chunks or drawing:
+            warning = _unread(doc, drawing=drawing)
         else:
             error = _empty(doc)
         values: ItemChanges = {
@@ -2231,7 +2234,7 @@ class KnowledgeService:
             "page_readers": readers,
             "lines": lines,
             "indexed_with": self.key_of(s),
-            "content_digest": None if error else document_digest(doc, split_settings(settings)),
+            "content_digest": None if error else _text_digest(doc, split_settings(settings), existing.digest),
             "processed_at": datetime.now(UTC),
         }
         await self.store.reindex(who.tenant_id, existing.id, values, chunks)
@@ -2472,9 +2475,13 @@ class KnowledgeService:
             # A fetched item keeps the system's id as its key and its own title; a file's title comes from its reading.
             origin = Origin(item.path, item.title) if source.type == "tool" else None
             # An indexed item reads as a new version only when its text changed, so the same event twice keeps it.
-            done = await self._read_file(
-                who, source, item, name=item.path, found=found, rebuild=False, origin=origin, settle=True
-            )
+            # A run of its own for the model calls this reading makes, its spend added to the run that left it reading.
+            with ai_run(self.ai_clients, who.tenant_id, ceiling=self.settings_of(source).ai_ceiling, fresh=True) as run:
+                done = await self._read_file(
+                    who, source, item, name=item.path, found=found, rebuild=False, origin=origin, settle=True
+                )
+            if item.reading_run:
+                await self.store.add_to_run(who.tenant_id, source.id, item.reading_run, run.spend())
             if done.status != "reading" and not (item.status == "indexed" and done.unchanged):
                 settled += 1
                 if done.status == "indexed":
@@ -2508,7 +2515,7 @@ class KnowledgeService:
         a fetched item), `extra` adds a fetched item's marker, parent and address, and `title_given` is the system's
         own title for it."""
         now = datetime.now(UTC)
-        cleaned = document_digest(doc, split_settings(self.settings_of(s)))
+        cleaned = _text_digest(doc, split_settings(self.settings_of(s)), digest)
         if (
             existing is not None
             and existing.status == "indexed"
@@ -2535,8 +2542,9 @@ class KnowledgeService:
         settings = self.settings_of(s)
         title, pages = item_title(s, name, doc, title_given), doc.source.page_count
         chunks, result = await self._chunks(who, s, doc, item_id=item_id, version=version, title=title)
-        if chunks:
-            warning = _unread(doc)
+        drawing = not chunks and _drawing(doc)
+        if chunks or drawing:
+            warning = _unread(doc, drawing=drawing)
         else:
             error = _empty(doc)
         item: ItemWrite = {
@@ -2562,7 +2570,7 @@ class KnowledgeService:
             "read_with": read_with,
             "page_readers": readers,
             "indexed_with": None if error else self.key_of(s),
-            "content_digest": None if error else document_digest(doc, split_settings(settings)),
+            "content_digest": None if error else _text_digest(doc, split_settings(settings), digest),
             "duplicate_of": None,
             **(extra or {}),
         }
@@ -3067,7 +3075,7 @@ class KnowledgeService:
             if i is None or s is None or not i.file_id:
                 return item_id, None
             try:
-                answer = await readings.reading(
+                answer = await readings.reading_now(
                     who.tenant_id,
                     source_team(s),
                     i.file_id,
@@ -3321,7 +3329,7 @@ class KnowledgeService:
         try:
             ocr = self.settings_of(s).parsing.ocr
             answer = ReadingAnswer.model_validate(
-                await self.readings.reading(
+                await self.readings.reading_now(
                     who.tenant_id, source_team(s), item.file_id, ocr=ocr, pictures=s.sensitivity
                 )
             )
@@ -3869,7 +3877,7 @@ class KnowledgeService:
         answer: Json | None = None
         if i.file_id and self.readings is not None:
             try:
-                answer = await self.readings.reading(
+                answer = await self.readings.reading_now(
                     who.tenant_id, source_team(s), i.file_id, ocr=settings.parsing.ocr, pictures=s.sensitivity
                 )
             except (DocumentsRefused, ServiceUnreachable):
@@ -3929,7 +3937,7 @@ class KnowledgeService:
             return None
         settings = self.settings_of(s)
         try:
-            answer = await self.readings.reading(
+            answer = await self.readings.reading_now(
                 who.tenant_id, source_team(s), i.file_id, ocr=settings.parsing.ocr, pictures=s.sensitivity
             )
         except (DocumentsRefused, ServiceUnreachable):
@@ -4337,20 +4345,40 @@ def _empty(doc: ParsedDocument) -> tuple[str, str]:
     return ("parse", "The document has no text to index.")
 
 
+def _text_digest(doc: ParsedDocument, settings: IngestSettings, file_digest: str) -> str:
+    """What two documents, or two versions of one, are compared by: their cleaned text, or with no text (a drawing) the
+    file's own digest, so that two drawings are never taken for copies of each other."""
+    return document_digest(doc, settings) if doc.plain_text().strip() else file_digest
+
+
+def _drawing(doc: ParsedDocument) -> bool:
+    """A document with no passages whose every unread page was looked at (the picture was read for words) and holds
+    none: a floor plan or a photograph, which no upload could improve, so it is indexed with a warning. A page nobody
+    looked at (text recognition off, an image too large to read) is not one: its words may be there."""
+    pages = doc.pages_without_text
+    return bool(pages) and set(pages) <= set(doc.pages_without_words)
+
+
 def _pages(pages: list[int]) -> str:
     listed = ", ".join(str(p) for p in pages[:10]) + (f" and {len(pages) - 10} more" if len(pages) > 10 else "")
     return f"Page{'s' if len(pages) > 1 else ''} {listed}"
 
 
-def _unread(doc: ParsedDocument) -> str | None:
+def _unread(doc: ParsedDocument, *, drawing: bool = False) -> str | None:
     """What an indexed document left unread (pages with no text that could be read), and which pages were read by
-    OCR, so a person checks those against the file."""
+    OCR, so a person checks those against the file. `drawing` is a document with no text on any page: it has no
+    passages, so it says no text was found in its pictures."""
     said: list[str] = []
     pages = doc.pages_without_text
     if pages:
         many = len(pages) > 1
-        said.append(f"{_pages(pages)} {'have' if many else 'has'} no text that could be read, so agents cannot cite "
-                    f"{'them' if many else 'it'}.")  # fmt: skip
+        who = "them" if many else "it"
+        if drawing:
+            said.append(f"No text was found in the {'pictures' if many else 'picture'} of {_pages(pages).lower()}, so "
+                        f"agents cannot cite {who}.")  # fmt: skip
+        else:
+            said.append(f"{_pages(pages)} {'have' if many else 'has'} no text that could be read, so agents cannot "
+                        f"cite {who}.")  # fmt: skip
     if doc.ocr_pages:
         said.append(f"{_pages(doc.ocr_pages)} {'were' if len(doc.ocr_pages) > 1 else 'was'} read from the page picture;"
                     " check a citation from it against the file.")  # fmt: skip

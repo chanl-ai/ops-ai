@@ -17,6 +17,7 @@ const ICON: Record<CoreNotice['kind'], React.ReactNode> = {
   held: <PauseCircle className="size-4" />,
   excluded: <MinusCircle className="size-4" />,
   duplicate: <Copy className="size-4" />,
+  warning: <AlertTriangle className="size-4" />,
   superseded: <History className="size-4" />,
 };
 
@@ -32,7 +33,7 @@ export function DocumentBadges({ item }: { item: Pick<ItemWithDetail, 'status' |
 }
 
 /** Why a document was not read or is not searched, drawn from `documentCore` in the sheet and on the page alike. A read
- * that failed offers Retry, which syncs the document's source. */
+ * that failed offers Retry, which syncs the document's source and reads its failed documents again. */
 export function DocumentNotices({ item, onOpenItem }: { item: ItemWithDetail; onOpenItem?: (id: string) => void }) {
   const sync = useSyncSource();
   const { notices } = documentCore(item);
@@ -46,7 +47,7 @@ export function DocumentNotices({ item, onOpenItem }: { item: ItemWithDetail; on
           <AlertDescription className="flex flex-col items-start gap-2">
             <p>{n.body}</p>
             {n.retry && (
-              <LoadingButton size="sm" variant="outline" isLoading={sync.isPending} data-testid="document-retry" onClick={() => sync.mutate({ id: item.sourceId })}>
+              <LoadingButton size="sm" variant="outline" isLoading={sync.isPending} data-testid="document-retry" onClick={() => sync.mutate({ id: item.sourceId, opts: { retry: true } })}>
                 Retry
               </LoadingButton>
             )}

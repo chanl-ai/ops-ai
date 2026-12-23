@@ -150,6 +150,23 @@ await withUiStack(
       const opened = await viewerPage.getByRole('link', { name: 'Open document' }).waitFor({ timeout: 30_000 }).then(() => true, () => false);
       const edits = await viewerPage.getByRole('button', { name: /Mark verified|Set owner|^Delete/ }).count();
       check('7 a view-only member sees the sheet without Mark verified, Set owner or Delete', opened && edits === 0, { opened, edits });
+
+      // 8 at 1440 the text and the original sit side by side, for an admin and a member; the member gets the switch at 390
+      const sideBySide = async (p) => {
+        await p.goto(`${consoleUrl}/data/knowledge/documents/${okRow.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await p.getByTestId('viewer-page-1').waitFor({ timeout: 30_000 }).catch(() => undefined);
+        const text = await p.getByTestId('document-text').boundingBox({ timeout: 30_000 }).catch(() => null);
+        const original = await p.getByTestId('document-viewer').boundingBox({ timeout: 30_000 }).catch(() => null);
+        const apart = !!text && !!original && (text.x + text.width <= original.x + 1 || original.x + original.width <= text.x + 1);
+        return { beside: apart && Math.abs(text.y - original.y) < 200, text, original };
+      };
+      const adminSide = await sideBySide(page);
+      const memberSide = await sideBySide(viewerPage);
+      await viewerPage.setViewportSize({ width: 390, height: 844 });
+      await viewerPage.goto(`${consoleUrl}/data/knowledge/documents/${okRow.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      await viewerPage.getByTestId('document-switch').waitFor({ timeout: 30_000 }).catch(() => undefined);
+      const memberSwitch = await viewerPage.getByTestId('document-switch').getByRole('tab').allInnerTexts().catch(() => []);
+      check('8 at 1440 the original sits beside the text for an admin and a member, and a member sees the switch at 390', adminSide.beside && memberSide.beside && memberSwitch.join('|') === 'Text|Original', { adminSide, memberSide, memberSwitch });
       check('no page errors', errors.length === 0, errors);
       await context.close();
     } finally {

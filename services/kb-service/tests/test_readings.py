@@ -147,8 +147,7 @@ async def waiting_scan(client: httpx.AsyncClient, readings: LocalReadings) -> tu
 
 
 def failed_for_want_of_ocr(item: dict[str, Any]) -> bool:
-    error = str(item.get("error") or "")
-    return item["status"] == "failed" and shown_reason(error, str(item.get("path") or "scan.pdf"))
+    return item["status"] == "failed" and shown_reason(item, str(item.get("path") or "scan.pdf"))
 
 
 async def test_a_failed_reading_event_fails_its_item_with_the_reason_and_asks_nothing_again(

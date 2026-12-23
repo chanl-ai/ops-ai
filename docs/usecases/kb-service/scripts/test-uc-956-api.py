@@ -9,12 +9,14 @@ from __future__ import annotations
 
 import base64
 import io
+import shutil
 import tempfile
 import time
 from pathlib import Path
 from typing import Any
 
 import httpx
+import real_documents as docs
 from docx import Document
 from PIL import Image, ImageDraw
 from reportlab.lib.pagesizes import LETTER
@@ -25,6 +27,8 @@ from usecase_harness import ROOT, TEAM, bearer, check, data, fake_openai, finish
 OWNER = "maya@harborpine.example"
 RULES = ROOT / "services/kb-service/tests/fixtures/picture-reading-fake-openai"
 LIMIT = 20  # documents-service's PICTURE_PAGES_PER_FILE
+# Whether this machine reads scans: where it cannot, nobody looked at a blank page, so it fails instead.
+OCR = shutil.which("tesseract") is not None
 
 
 def diagram() -> ImageReader:
@@ -180,6 +184,41 @@ def main() -> None:
             [p["readBy"] for p in merger["pages"]] == ["text", "none"]
             and merger["notes"] == ["Page 2 was not read. Not described: the model is not cleared for this file's sensitivity."],
             {"pages": merger["pages"], "notes": merger["notes"]},
+        )
+
+        # Pictures go off again: documents-service then writes its own reason on each unread page.
+        off = people.put("/v1/policies/pageImages", json={"value": False}, headers=bearer(session, "team_ops"))
+        if off.status_code != 200:
+            raise SystemExit(f"FAIL the team's pageImages policy was not turned off: {off.text[:300]}")
+        plan = push(k, src["id"], "floor-plan.pdf", docs.blank_scan(), "application/pdf")
+        deadline = time.monotonic() + 180
+        while (got := data(k.get(f"/v1/items/{plan}")))["status"] not in ("indexed", "failed") and time.monotonic() < deadline:
+            time.sleep(1)
+        check(
+            "12 with page pictures off, a drawing-only PDF is indexed with a note that no text was found",
+            got["status"] == "indexed" and not got.get("errorClass") and str(got.get("warning", "")).startswith("No text was found")
+            if OCR
+            else got["status"] == "failed" and got.get("errorClass") == "no_text",
+            {key: got.get(key) for key in ("status", "errorClass", "error", "warning")},
+        )
+
+        sketch = push(k, src["id"], "site-sketch.pdf", pdf([None]), "application/pdf")
+        deadline = time.monotonic() + 180
+        while data(k.get(f"/v1/items/{sketch}"))["status"] not in ("indexed", "failed") and time.monotonic() < deadline:
+            time.sleep(1)
+        both = [data(k.get(f"/v1/items/{i}")) for i in (plan, sketch)]
+        check(
+            "14 two different drawing-only PDFs in one base each stay their own document",
+            all(
+                "duplicateOf" not in d
+                and (
+                    d["status"] == "indexed" and str(d.get("warning", "")).startswith("No text was found")
+                    if OCR
+                    else d["status"] == "failed"
+                )
+                for d in both
+            ),
+            [{key: d.get(key) for key in ("title", "status", "duplicateOf", "warning")} for d in both],
         )
 
         other = k.get("/v1/items/itm_missing/text")

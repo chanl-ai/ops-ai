@@ -3788,6 +3788,17 @@
             ],
             "title": "Turn"
           },
+          "unreadCode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unreadcode"
+          },
           "unreadReason": {
             "anyOf": [
               {
