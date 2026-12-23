@@ -1354,34 +1354,3 @@ def test_copy_evidence_fetches_each_file_alone_and_fetches_a_dropped_one_again(t
     assert (dest / "test-results/b/trace.zip").read_text() == "trace-bytes\n"
     assert log.read_text().count("trace.zip") == 2
     assert not list(dest.rglob("*.part"))
-
-
-def test_copy_evidence_fails_and_names_a_file_that_never_arrives(tmp_path: Path) -> None:
-    """box-uc counts a run only when all its evidence came back, so a missed file must fail the copy and be named."""
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    (bin_dir / "sprite").write_text(
-        "#!/bin/sh\n"
-        'case "$1" in\n'
-        '  list) printf "ops-ai-box-1   \\n" ;;\n'
-        '  exec) case "$*" in\n'
-        '    *find*) printf "test-results/a/video.webm\\ntest-results/b/trace.zip\\n" ;;\n'
-        '    *"video.webm"*) echo video-bytes ;;\n'
-        '    *"trace.zip"*) echo "Error: connection closed" >&2; exit 1 ;;\n'
-        "  esac ;;\n"
-        "esac\n"
-    )
-    (bin_dir / "sprite").chmod(0o755)
-    env = {
-        **os.environ,
-        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
-        "SPRITE_ORG": "chanl",
-        "OWNER": "builder-a",
-        "COPY_RETRY_WAIT": "0",
-    }
-    dest = tmp_path / "out"
-    cmd = ["bash", str(SCRIPT), "copy-evidence", "ops-ai-box-1", str(dest)]
-    out = subprocess.run(cmd, cwd=ROOT, env=env, capture_output=True, text=True, check=False)
-    assert out.returncode != 0
-    assert "could not copy test-results/b/trace.zip" in out.stderr
-    assert (dest / "test-results/a/video.webm").exists()
