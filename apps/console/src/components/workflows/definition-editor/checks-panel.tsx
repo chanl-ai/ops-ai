@@ -43,7 +43,7 @@ export function ChecksPanel({
 }) {
   const checks = validation?.checks ?? [];
   const errors = checks.filter((c) => c.level === 'error').length;
-  const summary = checking || !validation ? 'Checking…' : checks.length === 0 ? 'No problems' : `${plural(checks.length, 'check')}${errors ? `, ${plural(errors, 'error')}` : ''}`;
+  const summary = !validation && failed ? 'Not read' : checking || !validation ? 'Checking…' : checks.length === 0 ? 'No problems' : `${plural(checks.length, 'check')}${errors ? `, ${plural(errors, 'error')}` : ''}`;
   return (
     <div data-testid="definition-checks" className="min-w-0">
       <Section title="Checks" description={summary} flush>

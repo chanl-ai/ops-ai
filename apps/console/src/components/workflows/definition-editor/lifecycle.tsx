@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { MoreHorizontal, Pause, Play, Rocket } from 'lucide-react';
+import { Info, MoreHorizontal, Pause, Play, Rocket, Save, UserCheck } from 'lucide-react';
 
 import { LockedReason } from '@/components/shared/locked-reason';
 import { DialogShell } from '@/components/shared/dialog-shell';
@@ -11,7 +11,6 @@ import { LoadingButton } from '@/components/shared/loading-button';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import type { DefinitionStage, DefinitionView } from '@/lib/types/engine';
 import { cn } from '@/lib/utils';
 
@@ -32,58 +31,110 @@ export function StageBadge({ stage, testId }: { stage: DefinitionStage; testId?:
   );
 }
 
-/**
- * The version, opening its details for a builder: the digest that pins exactly what runs, which people reading the
- * page never need in its text.
- */
-function VersionDetails({ version, digest }: { version: number; digest?: string }) {
-  if (!digest) return <span className="pl-3 text-muted-foreground">Version {version}</span>;
-  return (
-    <Popover>
-      <PopoverTrigger asChild>
-        <Button type="button" variant="link" size="sm" className="font-normal text-muted-foreground" data-testid="definition-version-details">
-          Version {version}
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent align="start" className="w-72 text-sm" data-testid="definition-version-panel">
-        <p className="font-medium">Version {version}</p>
-        <p className="mt-1 text-xs text-muted-foreground">Runs pin this digest, so a run always replays the exact steps it started on.</p>
-        <div className="mt-2 flex items-center gap-2 text-xs">
-          <span className="text-muted-foreground">Digest</span>
-          <CopyId value={digest} label="digest" />
-        </div>
-      </PopoverContent>
-    </Popover>
-  );
-}
+export type Lifecycle = Pick<DefinitionView, 'name' | 'definition' | 'version' | 'stage' | 'liveVersion' | 'paused' | 'review' | 'startForm'> & { digest?: string };
 
-/** The live version when it is not the one shown; the canvas header leaves its live chip out for this line. */
-function LiveElsewhere({ lifecycle }: { lifecycle: Pick<Lifecycle, 'version' | 'liveVersion' | 'paused'> }) {
-  const { version, liveVersion, paused } = lifecycle;
-  if (liveVersion === null || liveVersion === version) return null;
+const TONE = 'font-normal';
+const WARN = cn(TONE, STAGE_TONE.paused);
+
+/**
+ * What runs and what waits, in at most two badges. The first is about live runs: Live, Paused or Not live yet, with the
+ * live version's number. The second is about work not live: a version in review, which links to it, or unpublished changes.
+ * The box carries the stage of the version on screen. On a phone the second is an icon for a review and is left out for
+ * unpublished changes, which Publish beside it already shows.
+ */
+export function WorkflowBadges({ view, changed }: { view: Pick<DefinitionView, 'stage' | 'liveVersion' | 'paused' | 'review'>; changed: boolean }) {
+  const { stage, liveVersion, paused, review } = view;
   return (
-    <span className="text-muted-foreground" data-testid="definition-live-version">
-      Version {liveVersion} {paused ? 'is paused' : 'is live'}
+    <span className="flex items-center gap-1.5" data-testid="definition-stage" data-stage={stage}>
+      {liveVersion === null ? (
+        <Badge variant="outline" className={cn(TONE, STAGE_TONE.draft)}>
+          Not live yet
+        </Badge>
+      ) : (
+        <Badge variant="outline" className={cn(TONE, STAGE_TONE[paused ? 'paused' : 'live'])} data-testid="definition-live-chip">
+          {paused ? 'Paused' : 'Live'} v{liveVersion}
+        </Badge>
+      )}
+      {review ? (
+        <Badge variant="outline" className={WARN} asChild>
+          <Link href={`/work/tasks?review=${encodeURIComponent(review.id)}`} title={`Version ${review.version} is waiting in Reviews`} data-testid="definition-review-link">
+            <UserCheck className="sm:hidden" aria-hidden />
+            <span className="max-sm:sr-only">In review v{review.version}</span>
+          </Link>
+        </Badge>
+      ) : (
+        // A saved draft newer than the live version is unpublished too; with nothing live, the first badge says it.
+        (changed || (stage === 'draft' && liveVersion !== null)) && (
+          <Badge variant="outline" className={cn(WARN, 'max-sm:hidden')} data-testid="definition-unpublished">
+            Unpublished
+          </Badge>
+        )
+      )}
     </span>
   );
 }
 
-/** You can view the workflow; the stage shows, and who changes it. */
-export function ViewOnlyLine({ lifecycle, note = 'You can view this workflow; builders change it.' }: { lifecycle: Lifecycle; note?: string }) {
+/** The version on screen and, when another one is live, that one: "Version 8 · Draft · version 7 is live". */
+function statusLine({ version, stage, liveVersion, paused }: Lifecycle): string {
+  const other = liveVersion !== null && liveVersion !== version ? ` · version ${liveVersion} ${paused ? 'is paused' : 'is live'}` : '';
+  return `Version ${version} · ${STAGE_LABEL[stage]}${other}`;
+}
+
+/**
+ * The header's More actions menu, on every tab of a workflow and for everyone who may view it: where the versions stand in
+ * words, the page's own items, and About with the description and the digest that pins exactly what runs.
+ */
+export function WorkflowMenu({ lifecycle, note, children }: { lifecycle: Lifecycle; note?: string; children?: React.ReactNode }) {
+  const [about, setAbout] = React.useState(false);
+  const { description } = lifecycle.definition;
   return (
-    <div className="mr-auto flex flex-wrap items-center gap-2 text-sm" data-testid="definition-view-only">
-      <StageBadge stage={lifecycle.stage} testId="definition-stage" />
-      <LiveElsewhere lifecycle={lifecycle} />
-      <span className="text-muted-foreground">{note}</span>
-    </div>
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button type="button" variant="outline" size="sm" aria-label="More actions" title="More actions" data-testid="definition-more">
+            <MoreHorizontal />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="max-w-72">
+          <DropdownMenuLabel className="font-normal text-muted-foreground" data-testid="definition-lifecycle">
+            {statusLine(lifecycle)}
+            {note ? ` · ${note}` : ''}
+          </DropdownMenuLabel>
+          {children}
+          <DropdownMenuItem onSelect={() => setAbout(true)} data-testid="definition-about">
+            <Info /> About
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <DialogShell open={about} onOpenChange={setAbout} size="sm" title={lifecycle.name || lifecycle.definition.name} description={statusLine(lifecycle)}>
+        <div className="flex flex-col gap-4 text-sm" data-testid="definition-about-panel">
+          <p className="break-words whitespace-pre-line">{(typeof description === 'string' && description) || 'No description.'}</p>
+          {lifecycle.digest && (
+            <div className="text-xs text-muted-foreground">
+              <div className="flex items-center gap-2">
+                Digest <CopyId value={lifecycle.digest} label="digest" />
+              </div>
+              <p className="mt-1">Runs pin this digest, so a run always replays the exact steps it started on.</p>
+            </div>
+          )}
+        </div>
+      </DialogShell>
+    </>
   );
 }
 
-export type Lifecycle = Pick<DefinitionView, 'version' | 'stage' | 'liveVersion' | 'paused' | 'review' | 'startForm'> & { digest?: string };
+/** You can view the workflow and not change it; its menu says who does. */
+export function ViewOnlyBadge() {
+  return (
+    <Badge variant="outline" title="You can view this workflow; builders change it." data-testid="definition-view-only">
+      View only
+    </Badge>
+  );
+}
 
 /**
- * Where the versions stand and what can move them: publish the working copy (or the newest draft), follow an open
- * request, pause or resume live runs. Publish is greyed out only while a change is being saved, so the version and the
+ * What can move the versions: publish the working copy (or the newest draft), and in the menu pause or resume live runs. A
+ * version in review is linked from the badges. Publish is greyed out only while a change is being saved, so the version and the
  * preview are made from what is on screen; otherwise its dialog lists what stops it.
  */
 export function LifecycleActions({
@@ -95,6 +146,7 @@ export function LifecycleActions({
   pausing,
   canPublish = true,
   problemsNote,
+  save,
 }: {
   lifecycle: Lifecycle;
   /** The working copy differs from the newest version. */
@@ -106,58 +158,37 @@ export function LifecycleActions({
   onPublish: () => void;
   onSetPaused: (paused: boolean) => Promise<unknown>;
   pausing: boolean;
-  /** "No problems" while the header's chip is hidden on a phone, so the menu says it instead. */
+  /** What the checks came to, for the menu: the header's chip is hidden below 1280px while there is nothing to read. */
   problemsNote?: string;
+  /** Save on a phone, where the row has no room for its button. */
+  save?: { onSave: () => void; disabled?: boolean };
 }) {
   const [confirm, setConfirm] = React.useState<'pause' | 'resume' | null>(null);
   const [error, setError] = React.useState<string>();
-  const { version, stage, liveVersion, paused, review } = lifecycle;
+  const { stage, liveVersion, paused, review } = lifecycle;
   return (
     <>
-      {liveVersion !== null && (
-        <Button type="button" variant="outline" className="max-sm:hidden" onClick={() => setConfirm(paused ? 'resume' : 'pause')} data-testid={paused ? 'definition-resume' : 'definition-pause'}>
-          {paused ? <Play /> : <Pause />} {paused ? 'Resume' : 'Pause'}
-        </Button>
-      )}
-      {review ? (
-        <Button type="button" variant="outline" asChild data-testid="definition-review-link">
-          <Link href={`/work/tasks?review=${encodeURIComponent(review.id)}`} title={`Version ${review.version} is waiting in Reviews`}>In review</Link>
-        </Button>
-      ) : (
+      {!review &&
         (changed || stage === 'draft') &&
         (!canPublish ? (
-          <LockedReason area="workflows" action="publish" label="Publish" />
+          <LockedReason area="workflows" action="publish" label="Publish" size="sm" compact />
         ) : (
-          <Button type="button" onClick={onPublish} disabled={saving} title={saving ? 'Saving your change first' : undefined} data-testid="definition-publish">
-            <Rocket /> Publish
+          <Button type="button" size="sm" onClick={onPublish} disabled={saving} title={saving ? 'Saving your change first' : 'Publish'} data-testid="definition-publish">
+            <Rocket /> <span className="max-xl:sr-only">Publish</span>
           </Button>
-        ))
-      )}
-      {/* The status comes after the buttons: a wrapped row never leaves a button alone, and a status may. */}
-      <div className="flex h-9 items-center gap-1 rounded-md bg-muted/50 pr-3 text-sm whitespace-nowrap max-sm:hidden" role="status" data-testid="definition-lifecycle">
-        <VersionDetails version={version} digest={lifecycle.digest} />
-        <StageBadge stage={stage} testId="definition-stage" />
-        <LiveElsewhere lifecycle={lifecycle} />
-      </div>
-      {/* On a phone the header keeps Save and Start run (and Publish); the rest is here. */}
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button type="button" variant="outline" size="icon" className="sm:hidden" aria-label="More actions" data-testid="definition-more">
-            <MoreHorizontal />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuLabel className="font-normal text-muted-foreground">
-            Version {version} · {STAGE_LABEL[stage]}
-            {problemsNote ? ` · ${problemsNote}` : ''}
-          </DropdownMenuLabel>
-          {liveVersion !== null && (
-            <DropdownMenuItem onSelect={() => setConfirm(paused ? 'resume' : 'pause')} data-testid={paused ? 'definition-resume-menu' : 'definition-pause-menu'}>
-              {paused ? <Play /> : <Pause />} {paused ? 'Resume' : 'Pause'}
-            </DropdownMenuItem>
-          )}
-        </DropdownMenuContent>
-      </DropdownMenu>
+        ))}
+      <WorkflowMenu lifecycle={lifecycle} note={problemsNote}>
+        {save && (
+          <DropdownMenuItem className="sm:hidden" onSelect={save.onSave} disabled={save.disabled} data-testid="definition-save-menu">
+            <Save /> Save
+          </DropdownMenuItem>
+        )}
+        {liveVersion !== null && (
+          <DropdownMenuItem onSelect={() => setConfirm(paused ? 'resume' : 'pause')} data-testid={paused ? 'definition-resume-menu' : 'definition-pause-menu'}>
+            {paused ? <Play /> : <Pause />} {paused ? 'Resume' : 'Pause'}
+          </DropdownMenuItem>
+        )}
+      </WorkflowMenu>
       <DialogShell
         open={confirm !== null}
         onOpenChange={(o) => {
