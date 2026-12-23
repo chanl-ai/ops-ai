@@ -802,7 +802,8 @@ case "${1:-}" in
     fi
     resume_services "$sprite"
     sprite_exec "$sprite" bash -s ensure <"$(dirname "$0")/box-stack.sh" || die "the box's stack did not come up (log ~/box/up.log in $sprite)"
-    id=$(date +%Y%m%d-%H%M%S)
+    # The pid keeps two runs started in one second (a fast machine, a retry) from sharing one run folder on the box.
+    id=$(date +%Y%m%d-%H%M%S)-$$
     # The run's own folder (its log and status) is scratch; what stays is the evidence under .logs/uc.
     scratch=$(mktemp -d)
     ev=".logs/uc/$sprite-$id"

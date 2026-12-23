@@ -3,6 +3,7 @@ a commit made on the box, and walk and usecases make the same load check as run.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 from test_lane_box_workflow import LocalBox
@@ -48,7 +49,18 @@ def test_walk_and_usecases_refuse_a_loaded_box_before_they_start_anything(tmp_pa
     box = Box(tmp_path)
     load = tmp_path / "loadavg"
     load.write_text("5.20 3.00 2.00 1/100 999\n")
-    stand_in = {"BOX_LOADAVG": str(load), "BOX_CORES": "4", "BOX_STALE_OK": "1"}
+    # The stand-in box is this machine, and its use-case check (pgrep) sees the use-case runs of tests on other workers:
+    # a pgrep that finds nothing keeps the box free, so the load is the only reason to refuse.
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "pgrep").write_text("#!/bin/sh\nexit 1\n")
+    (bin_dir / "pgrep").chmod(0o755)
+    stand_in = {
+        "BOX_LOADAVG": str(load),
+        "BOX_CORES": "4",
+        "BOX_STALE_OK": "1",
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+    }
     for verb in (("walk", "ops-ai-box-1", "/work"), ("usecases", "ops-ai-box-1", "develop", "uc-1")):
         done = box.lane(*verb, **stand_in)
         said = done.stdout + done.stderr
