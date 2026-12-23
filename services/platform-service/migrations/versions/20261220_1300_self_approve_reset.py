@@ -6,10 +6,10 @@ back tools-service or console still reads it, so the value is stored false rathe
 would read 1.1.0's default, on, and give self-approval to everyone. Per tenant this stores false at the workspace `*`
 entry (also for a tenant that stored nothing) and for each team that stored a value, drops the floor's self-approval
 part (its app-change part stays), and writes one `policy.reset` audit entry per team reset and one per tenant
-default, with actor `migration:<revision>`. A second run finds every value false and writes nothing. The upgrade
-is set-based SQL per dialect, so it renders as offline SQL for a DBA; an audit entry's id is made by the database
-from the revision, tenant, key and time of the run. The downgrade puts back each value from its audit entries,
-online only.
+default, with actor `migration:<revision>`. A second run finds every value false and writes nothing. An audit
+entry's id is made by the database from the revision, tenant, key and time of the run. The downgrade puts back
+each value from the latest run's audit entries. Both ways are set-based SQL per dialect, so they render as offline
+SQL for a DBA.
 
 Revision ID: 20261220_1300_self_approve_reset
 Revises: 20261220_1200_self_approval_cell
@@ -17,14 +17,9 @@ Revises: 20261220_1200_self_approval_cell
 
 from __future__ import annotations
 
-import json
-from collections.abc import Callable
-from typing import Any
-
 import sqlalchemy as sa
 from alembic import op
 
-from ops_service_kit.ids import now_iso
 from ops_store.schema import TENANT_SCOPED, backfill_ddl
 
 revision = "20261220_1300_self_approve_reset"
@@ -37,32 +32,6 @@ KEY = "requesterMayDecide"
 FLOOR = "approvalsFloor"
 POLICED = ("tenants", "teams", "policies", "audit_entries")
 
-audit_entries = sa.table(
-    "audit_entries",
-    sa.column("id", sa.String),
-    sa.column("tenant_id", sa.String),
-    sa.column("team_id", sa.String),
-    sa.column("actor", sa.String),
-    sa.column("action", sa.String),
-    sa.column("target_kind", sa.String),
-    sa.column("target_id", sa.String),
-    sa.column("request_id", sa.String),
-    sa.column("at", sa.String),
-    sa.column("detail", sa.JSON),
-)
-policies = sa.table(
-    "policies",
-    sa.column("tenant_id", sa.String),
-    sa.column("key", sa.String),
-    sa.column("value", sa.JSON),
-    sa.column("updated_by", sa.String),
-    sa.column("updated_at", sa.String),
-)
-
-
-def _json(raw: Any) -> Any:
-    return json.loads(raw) if isinstance(raw, str) else raw
-
 
 def _policed(names: tuple[str, ...]) -> list[sa.Table]:
     md = sa.MetaData()
@@ -70,28 +39,40 @@ def _policed(names: tuple[str, ...]) -> list[sa.Table]:
     return [sa.Table(n, md, key.get(n, sa.Column("tenant_id", sa.String(64))), info=TENANT_SCOPED) for n in names]
 
 
-def _every_tenant(c: sa.Connection, work: Callable[[sa.Connection], None]) -> None:
-    """`work` over every tenant's rows. A deploy migrates with no tenant context, and on SQL Server the security
-    policies show such a login no row, so without this the revision would find nothing and change nothing; each policed
-    table's policy is set aside for the transaction and put back (`backfill_ddl`)."""
-    before, after = backfill_ddl(_policed(POLICED), c.dialect.name, chain="platform", kind="tenant")
-    for statement in before:
-        c.execute(sa.text(statement))
-    work(c)
-    for statement in after:
-        c.execute(sa.text(statement))
+def clock(dialect: str) -> tuple[list[str], str]:
+    """(before, at): the run's time from the database, one value for every statement of a run. A script rendered
+    offline runs later, and may run again after a downgrade, so a time written at render would repeat audit ids."""
+    if dialect == "mssql":
+        # The session keeps the value between batches, where a T-SQL variable ends with its batch.
+        name = "N'ops_migration_at'"
+        keep = (
+            "DECLARE @at NVARCHAR(40) = CONCAT(CONVERT(NVARCHAR(23), SYSUTCDATETIME(), 126), 'Z')"
+            f" EXEC sp_set_session_context {name}, @at"
+        )
+        return [keep], f"CAST(SESSION_CONTEXT({name}) AS NVARCHAR(40))"
+    return [], "TO_CHAR(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')"
 
 
 def audit_id(dialect: str, at: str, *parts: str) -> str:
     """An audit id the database makes from `parts` (SQL expressions): `aud_` and 24 hex characters of their MD5.
     With the revision and the run's time, since a downgrade keeps the audit entries and a later upgrade writes
     new ones."""
-    joined = ", ':', ".join([f"'{revision}'", *parts, f"'{at}'"])
+    joined = ", ':', ".join([f"'{revision}'", *parts, at])
     if dialect == "mssql":
         return f"CONCAT('aud_', LOWER(SUBSTRING(CONVERT(VARCHAR(64), HASHBYTES('MD5', CONCAT({joined})), 2), 1, 24)))"
     return f"CONCAT('aud_', SUBSTRING(md5(CONCAT({joined})) FROM 1 FOR 24))"
 
 
+# A stored value as an object of team parts, per dialect: `_postgres` and `_mssql` say how each reads one.
+PG_PARTS = (
+    "(CASE json_typeof(p.value) WHEN 'object' THEN p.value"
+    " WHEN 'boolean' THEN json_build_object('*', p.value) ELSE '{}'::json END)"
+)
+MS_PARTS = (
+    "(CASE WHEN (ISJSON(p.value, OBJECT) = 1) THEN p.value"
+    " WHEN LTRIM(RTRIM(p.value)) IN ('true', 'false') THEN CONCAT('{\"*\": ', LTRIM(RTRIM(p.value)), '}')"
+    " ELSE '{}' END)"
+)
 AUDIT = (
     "INSERT INTO audit_entries (id, tenant_id, team_id, actor, action, target_kind, target_id, request_id, at, detail)"
 )
@@ -101,10 +82,7 @@ def _postgres(at: str) -> list[str]:
     # With json_each and json_object_agg, as 0099_review_asker_is_person does, so no JSONB operator is needed. A
     # stored value as an object of team parts: an object as it is, a plain true or false (stored before the key was
     # per team) as the workspace's own `*` part, anything else as no parts. The floor is read only as an object.
-    parts = (
-        "(CASE json_typeof(p.value) WHEN 'object' THEN p.value"
-        " WHEN 'boolean' THEN json_build_object('*', p.value) ELSE '{}'::json END)"
-    )
+    parts = PG_PARTS
     floor = "(CASE WHEN json_typeof(p.value) = 'object' THEN p.value END)"
     is_false = "(json_typeof(e.value) = 'boolean' AND e.value::text = 'false')"
     has_default = f"EXISTS (SELECT 1 FROM json_each({parts}) s WHERE s.key = '*')"
@@ -125,25 +103,25 @@ def _postgres(at: str) -> list[str]:
     return [
         f"{AUDIT} SELECT {audit_id('postgresql', at, 'p.tenant_id', 'e.key')}, p.tenant_id,"
         " CASE WHEN e.key <> '*' AND EXISTS (SELECT 1 FROM teams t WHERE t.id = e.key) THEN e.key END,"
-        f" {fixed}, '{KEY}', '{ACTOR[:64]}', '{at}',"
+        f" {fixed}, '{KEY}', '{ACTOR[:64]}', {at},"
         f" json_build_object('key', '{KEY}', 'team', CASE WHEN e.key = '*' THEN NULL ELSE e.key END,"
         " 'before', e.value, 'after', false)"
         f" FROM policies p CROSS JOIN LATERAL json_each({parts}) e WHERE p.key = '{KEY}' AND NOT {is_false}",
         f"{AUDIT} SELECT {audit_id('postgresql', at, 't.id', "'*'")}, t.id, NULL,"
-        f" {fixed}, '{KEY}', '{ACTOR[:64]}', '{at}',"
+        f" {fixed}, '{KEY}', '{ACTOR[:64]}', {at},"
         f' CAST(\'{{"key": "{KEY}", "team": null, "before": null, "after": false}}\' AS JSON)'
         f" FROM tenants t WHERE NOT EXISTS (SELECT 1 FROM policies p WHERE p.tenant_id = t.id AND p.key = '{KEY}'"
         f" AND {has_default})",
         f"{AUDIT} SELECT {audit_id('postgresql', at, 'p.tenant_id', f"'{FLOOR}'")}, p.tenant_id,"
-        f" NULL, {fixed}, '{FLOOR}', '{ACTOR[:64]}', '{at}',"
+        f" NULL, {fixed}, '{FLOOR}', '{ACTOR[:64]}', {at},"
         f" json_build_object('key', '{FLOOR}', 'team', NULL, 'before', p.value, 'after', {cut})"
         f" FROM policies p WHERE p.key = '{FLOOR}' AND {has_key}",
-        f"UPDATE policies p SET value = {reset}, updated_by = '{ACTOR}', updated_at = '{at}'"
+        f"UPDATE policies p SET value = {reset}, updated_by = '{ACTOR}', updated_at = {at}"
         f" WHERE p.key = '{KEY}' AND NOT {unchanged}",
         f"INSERT INTO policies (tenant_id, key, value, updated_by, updated_at) SELECT t.id, '{KEY}',"
-        f" CAST('{{\"*\": false}}' AS JSON), '{ACTOR}', '{at}' FROM tenants t"
+        f" CAST('{{\"*\": false}}' AS JSON), '{ACTOR}', {at} FROM tenants t"
         f" WHERE NOT EXISTS (SELECT 1 FROM policies p WHERE p.tenant_id = t.id AND p.key = '{KEY}')",
-        f"UPDATE policies p SET value = {cut}, updated_by = '{ACTOR}', updated_at = '{at}'"
+        f"UPDATE policies p SET value = {cut}, updated_by = '{ACTOR}', updated_at = {at}"
         f" WHERE p.key = '{FLOOR}' AND {has_key}",
     ]
 
@@ -155,11 +133,7 @@ def _mssql(at: str) -> list[str]:
     # not promise to test a WHERE clause's parts in order, so the guard sits inside each call, not beside it.
     is_object = "(ISJSON(p.value, OBJECT) = 1)"
     doc = f"(CASE WHEN {is_object} THEN p.value END)"
-    parts = (
-        f"(CASE WHEN {is_object} THEN p.value"
-        " WHEN LTRIM(RTRIM(p.value)) IN ('true', 'false') THEN CONCAT('{\"*\": ', LTRIM(RTRIM(p.value)), '}')"
-        " ELSE '{}' END)"
-    )
+    parts = MS_PARTS
     is_false = "(e.[type] = 3 AND e.[value] = 'false')"
     as_json = (
         "(CASE e.[type] WHEN 0 THEN 'null'"
@@ -177,28 +151,28 @@ def _mssql(at: str) -> list[str]:
         # OPENJSON's key column has a collation of its own, so the comparison with a table column names one.
         " CASE WHEN e.[key] <> '*' AND EXISTS (SELECT 1 FROM teams t WHERE t.id = e.[key] COLLATE DATABASE_DEFAULT)"
         " THEN e.[key] END,"
-        f" {fixed}, '{KEY}', '{ACTOR[:64]}', '{at}',"
+        f" {fixed}, '{KEY}', '{ACTOR[:64]}', {at},"
         f" CONCAT('{{\"key\": \"{KEY}\", \"team\": ', CASE WHEN e.[key] = '*' THEN 'null' ELSE {name} END,"
         f" ', \"before\": ', {as_json}, ', \"after\": false}}')"
         f" FROM policies p CROSS APPLY OPENJSON({parts}) e WHERE p.[key] = '{KEY}' AND NOT {is_false}",
         f"{AUDIT} SELECT {audit_id('mssql', at, 't.id', "'*'")}, t.id, NULL,"
-        f" {fixed}, '{KEY}', '{ACTOR[:64]}', '{at}',"
+        f" {fixed}, '{KEY}', '{ACTOR[:64]}', {at},"
         f' \'{{"key": "{KEY}", "team": null, "before": null, "after": false}}\''
         f" FROM tenants t WHERE NOT EXISTS (SELECT 1 FROM policies p CROSS APPLY OPENJSON({parts}) s"
         f" WHERE p.tenant_id = t.id AND p.[key] = '{KEY}' AND s.[key] = '*')",
         f"{AUDIT} SELECT {audit_id('mssql', at, 'p.tenant_id', f"'{FLOOR}'")}, p.tenant_id, NULL,"
-        f" {fixed}, '{FLOOR}', '{ACTOR[:64]}', '{at}',"
+        f" {fixed}, '{FLOOR}', '{ACTOR[:64]}', {at},"
         f' CONCAT(\'{{"key": "{FLOOR}", "team": null, "before": \', p.value, \', "after": \','
         f" JSON_MODIFY({doc}, '$.{KEY}', NULL), '}}')"
         f" FROM policies p WHERE p.[key] = '{FLOOR}' AND {is_object} AND {has_key}",
         f"UPDATE p SET value = CONCAT('{{', CONCAT_WS(', ',"
         f" (SELECT STRING_AGG(CAST(CONCAT({name}, ': false') AS NVARCHAR(MAX)), ', ')"
         f" FROM OPENJSON({parts}) e WHERE e.[key] <> '*'), '\"*\": false'), '}}'), updated_by = '{ACTOR}',"
-        f" updated_at = '{at}' FROM policies p WHERE p.[key] = '{KEY}' AND NOT {unchanged}",
+        f" updated_at = {at} FROM policies p WHERE p.[key] = '{KEY}' AND NOT {unchanged}",
         f"INSERT INTO policies (tenant_id, [key], value, updated_by, updated_at) SELECT t.id, '{KEY}',"
-        f" '{{\"*\": false}}', '{ACTOR}', '{at}' FROM tenants t"
+        f" '{{\"*\": false}}', '{ACTOR}', {at} FROM tenants t"
         f" WHERE NOT EXISTS (SELECT 1 FROM policies p WHERE p.tenant_id = t.id AND p.[key] = '{KEY}')",
-        f"UPDATE p SET value = JSON_MODIFY({doc}, '$.{KEY}', NULL), updated_by = '{ACTOR}', updated_at = '{at}'"
+        f"UPDATE p SET value = JSON_MODIFY({doc}, '$.{KEY}', NULL), updated_by = '{ACTOR}', updated_at = {at}"
         f" FROM policies p WHERE p.[key] = '{FLOOR}' AND {is_object} AND {has_key}",
     ]
 
@@ -209,60 +183,91 @@ def statements(dialect: str, at: str) -> list[str]:
     return _mssql(at) if dialect == "mssql" else _postgres(at)
 
 
-def writes(dialect: str, at: str) -> list[str]:
-    """The writes run with each policed table's isolation set aside (`backfill_ddl`), since a deploy migrates with
-    no tenant context and SQL Server's security policies would show it no row."""
+LATEST = f"a.actor = '{ACTOR}' AND a.at = (SELECT MAX(b.at) FROM audit_entries b WHERE b.actor = '{ACTOR}')"
+
+
+def _postgres_back() -> list[str]:
+    entries = (
+        "(SELECT COALESCE(a.detail ->> 'team', '*') AS slot, a.detail -> 'before' AS part FROM audit_entries a"
+        f" WHERE {LATEST} AND a.tenant_id = p.tenant_id AND a.target_id = '{KEY}')"
+    )
+    value = (
+        f"(SELECT json_object_agg(x.k, x.v) FROM (SELECT e.key AS k, e.value AS v FROM json_each({PG_PARTS}) e"
+        f" WHERE NOT EXISTS (SELECT 1 FROM {entries} s WHERE s.slot = e.key)"
+        f" UNION ALL SELECT s.slot, s.part FROM {entries} s WHERE json_typeof(s.part) <> 'null') x)"
+    )
+    where = f"WHERE p.key = '{KEY}' AND EXISTS (SELECT 1 FROM {entries} s)"
+    return [
+        "UPDATE policies p SET value = a.detail -> 'before' FROM audit_entries a"
+        f" WHERE {LATEST} AND a.target_id = '{FLOOR}' AND a.tenant_id = p.tenant_id AND p.key = '{FLOOR}'",
+        f"DELETE FROM policies p {where} AND {value} IS NULL",
+        f"UPDATE policies p SET value = {value} {where}",
+    ]
+
+
+def _mssql_back() -> list[str]:
+    # OPENJSON's key column has a binary collation of its own; every name and part takes it, so ids that differ only in
+    # case stay apart and no join of two texts mixes collations, which SQL Server refuses.
+    binary = "COLLATE Latin1_General_BIN2"
+
+    def as_json(row: str) -> str:
+        return (
+            f"(CASE {row}.[type] WHEN 0 THEN 'null'"
+            f" WHEN 1 THEN CONCAT('\"', STRING_ESCAPE({row}.[value], 'json'), '\"') ELSE {row}.[value] END) {binary}"
+        )
+
+    entries = (
+        f"(SELECT COALESCE(JSON_VALUE(a.detail, '$.team'), '*') {binary} AS slot, b.[type] AS kind,"
+        f" {as_json('b')} AS part FROM audit_entries a CROSS APPLY OPENJSON(a.detail) b"
+        f" WHERE {LATEST} AND a.tenant_id = p.tenant_id AND a.target_id = '{KEY}' AND b.[key] = 'before')"
+    )
+    value = (
+        "(SELECT CONCAT('{', STRING_AGG(CAST(CONCAT('\"', STRING_ESCAPE(x.k, 'json'), '\": ', x.v) AS NVARCHAR(MAX)),"
+        f" ', '), '}}') FROM (SELECT e.[key] {binary} AS k, {as_json('e')} AS v FROM OPENJSON({MS_PARTS}) e"
+        f" WHERE NOT EXISTS (SELECT 1 FROM {entries} s WHERE s.slot = e.[key] {binary})"
+        f" UNION ALL SELECT s.slot, s.part FROM {entries} s WHERE s.kind <> 0) x)"
+    )
+    where = f"WHERE p.[key] = '{KEY}' AND EXISTS (SELECT 1 FROM {entries} s)"
+    return [
+        f"UPDATE p SET value = b.[value] FROM policies p JOIN audit_entries a ON a.tenant_id = p.tenant_id"
+        f" CROSS APPLY OPENJSON(a.detail) b WHERE {LATEST} AND a.target_id = '{FLOOR}' AND p.[key] = '{FLOOR}'"
+        " AND b.[key] = 'before'",
+        f"DELETE p FROM policies p {where} AND {value} = '{{}}'",
+        f"UPDATE p SET value = {value} FROM policies p {where}",
+    ]
+
+
+def restores(dialect: str) -> list[str]:
+    """The downgrade's writes, in order: the floors as they were, then each tenant's value with every part the latest
+    run reset put back, deleted when no part is left (the tenant stored none)."""
+    return _mssql_back() if dialect == "mssql" else _postgres_back()
+
+
+def _over_every_tenant(dialect: str, statements: list[str]) -> list[str]:
+    """`statements` with each policed table's isolation set aside (`backfill_ddl`), since a deploy migrates with no
+    tenant context and SQL Server's security policies would show it no row."""
     before, after = backfill_ddl(_policed(POLICED), dialect, chain="platform", kind="tenant")
-    return [*before, *statements(dialect, at), *after]
+    return [*before, *statements, *after]
+
+
+def writes(dialect: str) -> list[str]:
+    before, at = clock(dialect)
+    return _over_every_tenant(dialect, [*before, *statements(dialect, at)])
 
 
 def reset(c: sa.Connection) -> None:
     """The upgrade's writes on `c`, for a second run."""
-    for statement in writes(c.dialect.name, now_iso()):
+    for statement in writes(c.dialect.name):
         c.execute(sa.text(statement))
 
 
 def upgrade() -> None:
-    for statement in writes(op.get_bind().dialect.name, now_iso()):
+    for statement in writes(op.get_bind().dialect.name):
         op.execute(statement)
 
 
 def downgrade() -> None:
-    """Each value goes back from this revision's audit entries: a team's part, the workspace default (removed when
-    the tenant stored none), and the floor as it was. The audit entries stay, since the audit log is append-only."""
-    _every_tenant(op.get_bind(), _put_back)
-
-
-def _put_back(c: sa.Connection) -> None:
-    rows = c.execute(
-        sa.text("SELECT tenant_id, target_id, detail FROM audit_entries WHERE actor = :a"), {"a": ACTOR}
-    ).all()
-    for tenant in sorted({r[0] for r in rows}):
-        mine = [(_json(d).get("team"), target, _json(d)) for t, target, d in rows if t == tenant]
-        for _team, target, detail in mine:
-            if target == FLOOR:
-                c.execute(
-                    policies.update()
-                    .where(policies.c.tenant_id == tenant, policies.c.key == FLOOR)
-                    .values(value=detail["before"])
-                )
-        current = c.execute(
-            sa.select(policies.c.value).where(policies.c.tenant_id == tenant, policies.c.key == KEY)
-        ).first()
-        if current is None:
-            continue
-        value: dict[str, Any] = dict(_json(current[0]))
-        for team, target, detail in mine:
-            if target != KEY:
-                continue
-            slot = team or "*"
-            if detail["before"] is None:
-                value.pop(slot, None)
-            else:
-                value[slot] = detail["before"]
-        if value:
-            c.execute(
-                policies.update().where(policies.c.tenant_id == tenant, policies.c.key == KEY).values(value=value)
-            )
-        else:
-            c.execute(policies.delete().where(policies.c.tenant_id == tenant, policies.c.key == KEY))
+    """The audit entries stay, since the audit log is append-only."""
+    dialect = op.get_bind().dialect.name
+    for statement in _over_every_tenant(dialect, restores(dialect)):
+        op.execute(statement)

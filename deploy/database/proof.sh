@@ -79,6 +79,15 @@ filled() {
     -c "SELECT workflow_id, coalesce(mailbox, '-') FROM engine_definitions ORDER BY workflow_id" | tr '\n' ' '
 }
 want="v1 3 4 1 0 v2 0 0 0 0 w1 help@example.com w2 - "
+# The platform and documents rows the seed holds that downgrade.sql must put back: each tenant's own cells, policy values
+# and correction path (a table or column a later step adds is not read, so this runs on the FROM schema too).
+access() {
+  psql_as "$as_super" -At -F' ' \
+    -c "SELECT tenant_id, role_id, scope FROM role_permissions WHERE area = 'approvals' AND action = 'decide' ORDER BY 1, 2" \
+    -c "SELECT tenant_id, key, value::jsonb FROM policies WHERE key IN ('requesterMayDecide', 'approvalsFloor') ORDER BY 1, 2" \
+    -c "SELECT tenant_id, length(field) FROM extraction_corrections ORDER BY 1, 2" | tr '\n' ' '
+}
+seeded=$(access)
 psql_as "$as_super" < "$OUT/upgrade/upgrade-roles.sql" >/dev/null
 psql_as "postgresql://ops_migrator:proof@localhost/upgraded" < "$OUT/upgrade/upgrade.sql" >/dev/null 2>"$OUT/upgrade.err"
 upgraded=$?
@@ -90,6 +99,7 @@ got=$(filled 2>&1)
 echo "  filled: $got"
 [ "$got" = "$want" ]
 check "2a each fill in upgrade.sql wrote the values the store's code works out for the seeded rows" $(( $? + upgraded ))
+upped=$(access)
 
 psql_as "postgresql://ops_migrator:proof@localhost/upgraded" < "$OUT/upgrade/upgrade.sql" 2>"$OUT/again.err"
 again=$?
@@ -99,13 +109,18 @@ check "2b running upgrade.sql again is refused by its first guard, before any DD
 psql_as "postgresql://ops_migrator:proof@localhost/upgraded" < "$OUT/upgrade/downgrade.sql" >/dev/null 2>"$OUT/down.err"
 down=$?
 [ "$down" = 0 ] || grep -m2 -A1 "ERROR" "$OUT/down.err" | sed 's/^/  /'
+back=$(access)
 psql_as "postgresql://ops_migrator:proof@localhost/upgraded" < "$OUT/upgrade/upgrade.sql" >/dev/null 2>"$OUT/up2.err"
 up2=$?
 [ "$up2" = 0 ] || grep -m2 -A1 "ERROR" "$OUT/up2.err" | sed 's/^/  /'
 got=$(filled 2>&1)
 echo "  after down and up: $got"
 [ "$got" = "$want" ]
-check "2c downgrade.sql then upgrade.sql keeps every seeded row and fills it the same way" $(( down + up2 + $? ))
+fills=$?
+again=$(access)
+echo "  after down: $back"
+[ "$back" = "$seeded" ] && [ "$again" = "$upped" ]
+check "2c downgrade.sql then upgrade.sql keeps every seeded row, puts each tenant's cells, policies and paths back, and fills it the same way" $(( down + up2 + fills + $? ))
 
 as_runtime="postgresql://ops_agents_runtime:proof@localhost/fresh"
 psql_as "$as_runtime" -c "SELECT count(*) FROM graph_threads" -c "INSERT INTO registry_agents (id) SELECT 'x' WHERE false" >/dev/null
