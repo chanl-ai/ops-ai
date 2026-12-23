@@ -6,6 +6,7 @@ in with it; and the service's own database role has no right to delete the row."
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from uuid import uuid4
@@ -181,3 +182,40 @@ async def test_the_services_database_role_may_delete_a_connection_row(models: Mo
     async with as_account(models.engine, tenant) as c:
         gone = await c.execute(sa.text("DELETE FROM provider_connections WHERE id = :pid"), {"pid": pid})
         assert gone.rowcount == 1
+
+
+ROUNDS = 25
+
+
+async def test_an_alias_bound_while_its_connection_is_deleted_is_refused_or_blocks_the_delete(
+    accounts: tuple[Account, Account],
+) -> None:
+    """The bind and the delete race for the connection: the one that loses answers 409 or 404, never a 500, and no
+    alias is left bound to a connection that is gone."""
+    a, _ = accounts
+    for n in range(ROUNDS):
+        victim, base = await a.connect(), await a.connect()
+        alias = await a.alias(base)
+        body = {"providerId": victim, "modelId": "gpt-4.1-mini", "clearedSensitivity": "internal", **PRICE}
+        bound, deleted = await asyncio.gather(
+            a.client.post(f"/v1/models/aliases/{alias}/versions", json=body),
+            a.client.delete(f"/v1/models/providers/{victim}"),
+        )
+        assert bound.status_code < 500 and deleted.status_code < 500, (n, bound.text, deleted.text)
+        held = await a.connections()
+        assert (victim in held) == (deleted.status_code != 204), (n, deleted.status_code, bound.status_code)
+        listed = await a.client.get(f"/v1/models/aliases/{alias}/versions")
+        bound_to = {v["providerId"] for v in listed.json()["data"]["data"]}
+        assert bound_to <= set(held), f"round {n}: the alias is bound to a deleted connection: {bound_to - set(held)}"
+
+
+async def test_two_deletes_of_connections_sharing_a_key_leave_no_key_behind(accounts: tuple[Account, Account]) -> None:
+    a, _ = accounts
+    for n in range(ROUNDS):
+        key = f"HARBOR_{uuid4().hex[:8]}"
+        first, second = await a.connect(key, secret="sk-harbor"), await a.connect(key)
+        both = await asyncio.gather(
+            a.client.delete(f"/v1/models/providers/{first}"), a.client.delete(f"/v1/models/providers/{second}")
+        )
+        assert [r.status_code for r in both] == [204, 204], (n, [r.text for r in both])
+        assert key not in await a.keys(), f"round {n}: the key stays stored after its last connection is gone"
