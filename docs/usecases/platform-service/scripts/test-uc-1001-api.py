@@ -8,8 +8,7 @@ from __future__ import annotations
 
 import secrets
 
-from ops_service_kit.settings import Settings
-from usecase_harness import check, client, data, finish, person, require_risk_stack, scratch, service_headers, target_team
+from usecase_harness import check, client, data, decide_risk_reviews, finish, require_risk_stack, scratch
 
 ANSWERS = {
     "decides": "person",
@@ -118,23 +117,11 @@ with scratch() as run, client("platform", "admin") as admin, client("platform", 
             listed = "medianDaysToSignOff" in (shown.get("notTracked") or [])
             return approved, listed, shown.get("summary", {}).get("medianDaysToSignOff")
 
-        # Approved the way the Reviews queue's tool does it: each waiting review decided with the service token, the
-        # sign-off asked for once the intake's own reviews are approved.
-        svc = service_headers("platform", service="tools", team=target_team(), scopes=Settings().service_scopes.get("tools", []))
-        decider = person("admin")
-
-        def decide_waiting() -> list[int]:
-            latest = data(admin.get(f"{path}/assessment")) or {}
-            codes = []
-            for review in latest.get("reviews", []):
-                if review.get("status") == "waiting":
-                    body = {"projectId": pid, "assessmentId": latest.get("id"), "decision": "approved", "decider": decider}
-                    codes.append(admin.post(f"/v1/risk/reviews/{review.get('id')}/decision", json=body, headers=svc).status_code)
-            return codes
-
-        first = decide_waiting()
+        # Approved the way the Reviews queue's tool does it (harness): each waiting review decided, the sign-off asked for
+        # once the intake's own reviews are approved.
+        first = decide_risk_reviews(admin, pid)
         asked_off = admin.post(f"{path}/sign-off", json={"id": "rr_" + new_id()[3:]})
-        second = decide_waiting()
+        second = decide_risk_reviews(admin, pid)
         approved_now, listed_now, median_now = portfolio_sign_off()
         check(
             "14 the project is approved through the Reviews queue's tool, so the Portfolio has an approved project",

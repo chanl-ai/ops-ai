@@ -1163,6 +1163,23 @@ def approve_tool_review(gw: httpx.Client, module_id: str, headers: dict[str, str
     return data(gw.get(f"/v1/tool-modules/{module_id}"))
 
 
+def decide_risk_reviews(api: httpx.Client, project_id: str) -> list[int]:
+    """Approves every waiting review of the project's latest AI Risk assessment the way the Reviews queue's tool does:
+    platform-service's decision route takes only tools-service's service token (risk:manage), never a person, and the
+    seeded team has no second person who holds both Approvals decide and AI Risk manage. `api` is a platform client;
+    the deciding person is its admin. Returns each decision's status code."""
+    from ops_service_kit.settings import Settings
+
+    svc = service_headers("platform", service="tools", team=target_team(), scopes=Settings().service_scopes.get("tools", []))
+    latest = data(api.get(f"/v1/risk/projects/{project_id}/assessment")) or {}
+    codes = []
+    for review in latest.get("reviews", []):
+        if review.get("status") == "waiting":
+            body = {"projectId": project_id, "assessmentId": latest.get("id"), "decision": "approved", "decider": person("admin")}
+            codes.append(api.post(f"/v1/risk/reviews/{review.get('id')}/decision", json=body, headers=svc).status_code)
+    return codes
+
+
 def data(res: httpx.Response) -> Any:
     body = res.json()
     return body.get("data") if isinstance(body, dict) else None
