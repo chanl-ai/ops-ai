@@ -1053,6 +1053,29 @@ export const platformOperations = {
     "query": [],
     "stream": false
   },
+  "risk_team_register": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/risk/register",
+    "pathParams": [],
+    "query": [
+      "projectId",
+      "category",
+      "origin",
+      "status",
+      "band",
+      "owner",
+      "cell",
+      "page",
+      "pageSize",
+      "search",
+      "sortBy",
+      "sortOrder",
+      "ids"
+    ],
+    "stream": false
+  },
   "roles_create": {
     "body": "json",
     "headers": [],

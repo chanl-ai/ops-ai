@@ -1208,6 +1208,34 @@ class TeamRenameIn(TypedDict, closed=True):
     name: str
 
 
+class TeamRiskEntry(TypedDict, closed=True):
+    band: Literal["high", "medium", "low"]
+    category: str
+    cause: str | None
+    closedAt: str | None
+    consequence: str | None
+    createdAt: str
+    createdBy: str
+    dueOn: str | None
+    fromDraft: bool
+    id: str
+    impact: int
+    inherentScore: int
+    likelihood: int
+    mitigation: str | None
+    origin: Literal["internal", "third_party"]
+    owner: str | None
+    projectId: str
+    projectName: str
+    residualImpact: int | None
+    residualLikelihood: int | None
+    residualScore: int | None
+    revision: int
+    status: Literal["open", "closed"]
+    title: str
+    updatedAt: str
+
+
 class TransferIn(TypedDict, closed=True):
     userId: str
 
@@ -1685,6 +1713,12 @@ class ListResultTeamOut(TypedDict, closed=True):
     pagination: Pagination
 
 
+class ListResultTeamRiskEntry(TypedDict, closed=True):
+    data: list[TeamRiskEntry]
+    facets: dict[str, dict[str, int]]
+    pagination: Pagination
+
+
 class ListResultWorkspaceTeamOut(TypedDict, closed=True):
     data: list[WorkspaceTeamOut]
     facets: dict[str, dict[str, int]]
@@ -1916,6 +1950,11 @@ class EnvelopeListResultRoleOut(TypedDict, closed=True):
 
 class EnvelopeListResultTeamOut(TypedDict, closed=True):
     data: ListResultTeamOut
+    success: Literal[True]
+
+
+class EnvelopeListResultTeamRiskEntry(TypedDict, closed=True):
+    data: ListResultTeamRiskEntry
     success: Literal[True]
 
 

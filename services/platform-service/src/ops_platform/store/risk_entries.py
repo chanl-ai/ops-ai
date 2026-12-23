@@ -90,6 +90,35 @@ class Movement:
     closed_at: str | None
 
 
+@dataclass(frozen=True)
+class TeamEntry:
+    """A risk on the team-wide register, with the name of the project it belongs to."""
+
+    entry: EntryRecord
+    project_name: str
+
+
+_ON_PROJECT = sa.and_(_P.tenant_id == _E.tenant_id, _P.team_id == _E.team_id, _P.id == _E.project_id)
+# The register scores and places a risk by its residual rating when both residual values are given, else by the
+# inherent one; the band bounds match risk_register.BANDS.
+_SCORE = sa.func.coalesce(_E.residual_score, _E.inherent_score)
+_BAND = sa.case((_SCORE >= 15, "high"), (_SCORE >= 5, "medium"), else_="low")
+_CELL = sa.func.concat(
+    sa.cast(sa.func.coalesce(_E.residual_likelihood, _E.likelihood), sa.String(1)),
+    "x",
+    sa.cast(sa.func.coalesce(_E.residual_impact, _E.impact), sa.String(1)),
+)
+_TEAM_KEYS: dict[str, sa.ColumnElement[Any]] = {
+    "projectId": _E.project_id,
+    "category": _E.category,
+    "origin": _E.origin,
+    "status": _E.status,
+    "band": _BAND,
+    "owner": _E.owner_user_id,
+    "cell": _CELL,
+}
+
+
 def _project_key(tenant_id: str, team_id: str, project_id: str) -> tuple[Any, ...]:
     return (_P.tenant_id == tenant_id, _P.team_id == team_id, _P.id == project_id, team_visible(risk_projects))
 
@@ -181,6 +210,29 @@ class RiskEntries(TenantDb):
                 )
             )  # fmt: skip
         return [Movement(*r) for r in rows]
+
+    async def team_page(self, tenant_id: str, team_id: str, params: ListParams) -> ListPage[TeamEntry]:
+        """One page of every risk of the team's projects on the shared list contract, newest first, searched by risk
+        title or project name. Filters and facets: `projectId`, `category`, `origin`, `status`, `band`, `owner` and
+        `cell` (`<likelihood>x<impact>`, residual when rated else inherent), so one read fills the register, its preset
+        counts and its heat map. Sorts: `score` (residual when rated, else inherent), `dueOn`, `title`, `status`."""
+        async with self.team_tx(tenant_id, team_id) as c:
+            page = await list_page(
+                c,
+                sa.select(*_COLUMNS, _P.name.label("project_name"))
+                .select_from(risk_entries.join(risk_projects, _ON_PROJECT))
+                .where(_E.tenant_id == tenant_id, _E.team_id == team_id, team_visible(risk_entries),
+                       team_visible(risk_projects)),
+                params,
+                search=[_E.title, _P.name],
+                sortable={"score": _SCORE, "dueOn": _E.due_on, "title": _E.title, "status": _E.status},
+                default_sort=_E.created_at.desc(),
+                filters=_TEAM_KEYS,
+                facets=_TEAM_KEYS,
+            )  # fmt: skip
+        rows = [TeamEntry(EntryRecord(**{k: v for k, v in r.items() if k != "project_name"}), r["project_name"])
+                for r in page["data"]]  # fmt: skip
+        return {**page, "data": rows}
 
     async def open_of_project(self, tenant_id: str, team_id: str, project_id: str) -> list[OpenEntry]:
         """The open risks of one project, read by open_of_team so both score alike."""

@@ -1618,6 +1618,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/risk/register": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Team Register
+         * @description Every risk of the team's projects on the shared list contract, newest first, each with its project's name;
+         *     search matches the risk's title or the project's name. Filters and facets, each given once per value with any
+         *     value matching: `projectId`, `category`, `origin`, `status`, `band`, `owner` (a user id) and `cell`
+         *     (`<likelihood>x<impact>`, the residual rating when both are given, else the inherent one). The facets give the
+         *     preset counts and the 5 by 5 heat map for the current filters in the same answer. Sorts: `score`, `dueOn`,
+         *     `title`, `status`. 409 `sample_source` on an install that shows sample data. The filters are declared here so
+         *     a bad value is refused; ListQuery reads the same keys.
+         */
+        get: operations["risk_team_register"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/risk/reviews/{review_id}/decision": {
         parameters: {
             query?: never;
@@ -3458,6 +3484,15 @@ export interface components {
              */
             success: true;
         };
+        /** Envelope[ListResult[TeamRiskEntry]] */
+        Envelope_ListResult_TeamRiskEntry__: {
+            data: components["schemas"]["ListResult_TeamRiskEntry_"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
         /** Envelope[ListResult[WorkspaceTeamOut]] */
         Envelope_ListResult_WorkspaceTeamOut__: {
             data: components["schemas"]["ListResult_WorkspaceTeamOut_"];
@@ -4479,6 +4514,18 @@ export interface components {
         ListResult_TeamOut_: {
             /** Data */
             data: components["schemas"]["TeamOut"][];
+            /** Facets */
+            facets: {
+                [key: string]: {
+                    [key: string]: number;
+                };
+            };
+            pagination: components["schemas"]["Pagination"];
+        };
+        /** ListResult[TeamRiskEntry] */
+        ListResult_TeamRiskEntry_: {
+            /** Data */
+            data: components["schemas"]["TeamRiskEntry"][];
             /** Facets */
             facets: {
                 [key: string]: {
@@ -6071,6 +6118,71 @@ export interface components {
         TeamRenameIn: {
             /** Name */
             name: string;
+        };
+        /**
+         * TeamRiskEntry
+         * @description A risk on the team-wide register: the project's risk with its project's name.
+         */
+        TeamRiskEntry: {
+            /**
+             * Band
+             * @enum {string}
+             */
+            band: "high" | "medium" | "low";
+            /** Category */
+            category: string;
+            /** Cause */
+            cause: string | null;
+            /** Closedat */
+            closedAt: string | null;
+            /** Consequence */
+            consequence: string | null;
+            /** Createdat */
+            createdAt: string;
+            /** Createdby */
+            createdBy: string;
+            /** Dueon */
+            dueOn: string | null;
+            /** Fromdraft */
+            fromDraft: boolean;
+            /** Id */
+            id: string;
+            /** Impact */
+            impact: number;
+            /** Inherentscore */
+            inherentScore: number;
+            /** Likelihood */
+            likelihood: number;
+            /** Mitigation */
+            mitigation: string | null;
+            /**
+             * Origin
+             * @enum {string}
+             */
+            origin: "internal" | "third_party";
+            /** Owner */
+            owner: string | null;
+            /** Projectid */
+            projectId: string;
+            /** Projectname */
+            projectName: string;
+            /** Residualimpact */
+            residualImpact: number | null;
+            /** Residuallikelihood */
+            residualLikelihood: number | null;
+            /** Residualscore */
+            residualScore: number | null;
+            /** Revision */
+            revision: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "open" | "closed";
+            /** Title */
+            title: string;
+            /** Updatedat */
+            updatedAt: string;
         };
         /**
          * TransferIn
@@ -14717,6 +14829,121 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_OptionsPage_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    risk_team_register: {
+        parameters: {
+            query?: {
+                projectId?: string[] | null;
+                category?: string[] | null;
+                origin?: ("internal" | "third_party")[] | null;
+                status?: ("open" | "closed")[] | null;
+                band?: ("high" | "medium" | "low")[] | null;
+                owner?: string[] | null;
+                cell?: string[] | null;
+                page?: number;
+                pageSize?: number | null;
+                search?: string | null;
+                sortBy?: string | null;
+                sortOrder?: "asc" | "desc";
+                ids?: string[] | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_ListResult_TeamRiskEntry__"];
                 };
             };
             /** @description Invalid request */

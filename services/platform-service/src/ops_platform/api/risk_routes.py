@@ -16,11 +16,11 @@ transaction is open. Creating the corpus also needs `team.manage` in the acting 
 """
 
 from collections.abc import Awaitable, Callable
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import Depends, FastAPI, Header, Path, Query, Request
 from fastapi.responses import JSONResponse, Response
-from pydantic import JsonValue
+from pydantic import JsonValue, StringConstraints
 
 from ops_identity.client import ServiceUnreachable
 from ops_identity.fastapi import Tx
@@ -84,11 +84,14 @@ from ..risk_projects import (
     entry_out,
 )
 from ..risk_register import (
+    Band,
+    Origin,
     Register,
     RiskCloseIn,
     RiskEntry,
     RiskEntryIn,
     RiskEntryPatch,
+    TeamRiskEntry,
 )
 from ..risk_reviews import (
     Checker,
@@ -283,6 +286,38 @@ def install_risk_routes(
         scores and band worked out here: the residual score when both residual ratings are
         given, else the inherent one. 404 for a project the team does not hold."""
         page = await register.page(actor, project_id, q)
+        return ok({**page, "data": [e.model_dump(by_alias=True, mode="json") for e in page["data"]]})
+
+    @app.get(
+        "/v1/risk/register",
+        name="team_register",
+        tags=["risk"],
+        response_model=Envelope[ListResult[TeamRiskEntry]],
+        responses=ERRORS,
+        dependencies=[key, Depends(area_on)],
+    )
+    async def team_register(  # pyright: ignore[reportUnusedFunction]
+        _: Tx,
+        q: ListQuery,
+        actor: Annotated[Actor, Depends(acting)],
+        *,
+        project_id: Annotated[list[str] | None, Query(alias="projectId")] = None,
+        category: Annotated[list[str] | None, Query()] = None,
+        origin: Annotated[list[Origin] | None, Query()] = None,
+        status: Annotated[list[Literal["open", "closed"]] | None, Query()] = None,
+        band: Annotated[list[Band] | None, Query()] = None,
+        owner: Annotated[list[str] | None, Query()] = None,
+        cell: Annotated[list[Annotated[str, StringConstraints(pattern=r"^[1-5]x[1-5]$")]] | None, Query()] = None,
+    ) -> Any:
+        """Every risk of the team's projects on the shared list contract, newest first, each with its project's name;
+        search matches the risk's title or the project's name. Filters and facets, each given once per value with any
+        value matching: `projectId`, `category`, `origin`, `status`, `band`, `owner` (a user id) and `cell`
+        (`<likelihood>x<impact>`, the residual rating when both are given, else the inherent one). The facets give the
+        preset counts and the 5 by 5 heat map for the current filters in the same answer. Sorts: `score`, `dueOn`,
+        `title`, `status`. 409 `sample_source` on an install that shows sample data. The filters are declared here so
+        a bad value is refused; ListQuery reads the same keys."""
+        del project_id, category, origin, status, band, owner, cell
+        page = await register.team_page(actor, q)
         return ok({**page, "data": [e.model_dump(by_alias=True, mode="json") for e in page["data"]]})
 
     @app.post(

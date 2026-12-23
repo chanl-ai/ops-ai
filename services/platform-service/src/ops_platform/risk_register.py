@@ -118,6 +118,12 @@ class RiskEntry(Out):
     closed_at: str | None
 
 
+class TeamRiskEntry(RiskEntry):
+    """A risk on the team-wide register: the project's risk with its project's name."""
+
+    project_name: str
+
+
 def entry_out(e: EntryRecord) -> RiskEntry:
     return RiskEntry.model_validate(
         {
@@ -163,6 +169,18 @@ class Register:
         if found is None:
             raise NotFound(_NO_PROJECT)
         return {**found, "data": [entry_out(e) for e in found["data"]]}
+
+    async def team_page(self, actor: Actor, params: ListParams) -> ListPage[TeamRiskEntry]:
+        if not self.stored:
+            raise sample_refusal("The team register")
+        found = await self.entries.team_page(actor.tenant_id, actor.team_id, params)
+        return {
+            **found,
+            "data": [
+                TeamRiskEntry.model_validate({**entry_out(t.entry).model_dump(), "project_name": t.project_name})
+                for t in found["data"]
+            ],
+        }
 
     async def _owner(self, actor: Actor, owner: str | None) -> None:
         if owner is not None and not await self.people.is_active_member(actor, owner):
