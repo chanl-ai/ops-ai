@@ -161,15 +161,15 @@ export function LifecycleActions({
   pausing: boolean;
   /** What the checks came to, for the menu: the header's chip is hidden below 1280px while there is nothing to read. */
   problemsNote?: string;
-  /** Save on a phone, where the row has no room for its button. While a save has failed (`hidden`) Start run and Publish join it there. */
-  save?: { onSave: () => void; disabled?: boolean; hidden?: boolean };
+  /** Save now, in the menu at every width. On a phone Start run and Publish join it while a save has `failed`. */
+  save?: { onSave: () => void; disabled?: boolean; saving?: boolean; failed?: boolean };
   onStartRun: () => void;
 }) {
   const [confirm, setConfirm] = React.useState<'pause' | 'resume' | null>(null);
   const [error, setError] = React.useState<string>();
   const { stage, liveVersion, paused, review } = lifecycle;
   const publishable = !review && (changed || stage === 'draft');
-  const failed = !!save?.hidden;
+  const failed = !!save?.failed;
   const locked = useLockReason('workflows', 'publish', !canPublish && failed);
   return (
     <>
@@ -186,8 +186,8 @@ export function LifecycleActions({
       )}
       <WorkflowMenu lifecycle={lifecycle} note={problemsNote}>
         {save && (
-          <DropdownMenuItem className="sm:hidden" onSelect={save.onSave} disabled={save.disabled} data-testid="definition-save-menu">
-            <Save /> Save
+          <DropdownMenuItem onSelect={save.onSave} disabled={save.disabled || save.saving} data-testid="definition-save-menu">
+            <Save /> Save now
           </DropdownMenuItem>
         )}
         {failed && (
