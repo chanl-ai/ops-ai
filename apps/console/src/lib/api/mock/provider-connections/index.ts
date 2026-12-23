@@ -88,7 +88,7 @@ const CATALOG: CatalogModel[] = [
 const SHARED_ALIASES = ['default', 'assistant'];
 
 /** Sample connections for a console with no models-service; nothing outlives a reload. */
-export function createMockProviderConnections(keys: ProviderKeysApi, ownAliasNames: () => string[] = () => []): ProviderConnectionsApi & { catalogModels: (providerId: string) => CatalogModel[] } {
+export function createMockProviderConnections(keys: ProviderKeysApi, ownAliases: () => { name: string; providerId: string }[] = () => []): ProviderConnectionsApi & { catalogModels: (providerId: string) => CatalogModel[] } {
   let rows = structuredClone(SEED);
   // Only a catalogued type has models in the catalog; a URL's models are listed by its key, not here.
   const catalogModels = (providerId: string) => (rows.find((r) => r.id === providerId && TYPES.find((t) => t.id === r.type)?.catalogued) ? CATALOG : []);
@@ -103,10 +103,19 @@ export function createMockProviderConnections(keys: ProviderKeysApi, ownAliasNam
       rows = [...rows, row].sort((a, b) => a.name.localeCompare(b.name));
       return { id: row.id, name: row.name, type: row.type };
     },
+    remove: async (id) => {
+      const row = rows.find((r) => r.id === id);
+      if (!row) throw new ApiError(`No provider connection ${id}.`, 404, undefined, 'provider_not_found');
+      const serving = ownAliases().filter((a) => a.providerId === id).map((a) => a.name);
+      if (serving.length) throw new ApiError(`Connection ${row.name} serves ${serving.join(', ')}; point each at another connection or delete it first.`, 409, undefined, 'connection_in_use');
+      rows = rows.filter((r) => r.id !== id);
+      // Most sample connections name a key the sample key list does not hold, so there is nothing to remove.
+      if (row.keyRef && !rows.some((r) => r.keyRef === row.keyRef)) await keys.remove(row.keyRef).catch(() => undefined);
+    },
     // The install's shared default as an account admin outside the install account sees it: no endpoint or key.
     shared: () =>
       respond(() => {
-        const own = new Set(ownAliasNames());
+        const own = new Set(ownAliases().map((a) => a.name));
         const aliases = SHARED_ALIASES.map((name) => ({ name, ownServes: own.has(name), priced: true }));
         return { type: 'azure-openai', modelId: 'gpt-4.1-mini', aliases, status: aliases.every((a) => a.ownServes) ? ('replaced' as const) : ('in_use' as const) };
       }),

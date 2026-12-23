@@ -11,12 +11,13 @@ import sqlalchemy as sa
 from ops_service_kit.http import ListResult, Out
 from ops_service_kit.listing import ListParams
 from ops_store import Guarantee, isolation
-from ops_store.dialect import insert_ignore
+from ops_store.dialect import insert_ignore, locked
 from ops_store.listing import list_page
 from ops_store.rows import one
 from ops_store.store import Store
 
 from .provider_keys import ROLE
+from .tables import model_aliases as a
 from .tables import provider_connections as t
 
 # Every column but the tenant, which a row never shows (it is always the caller's), and start-up's settings digest.
@@ -77,10 +78,20 @@ class ProviderRow(Out):
     created_at: str
 
 
+class ConnectionDelete(Out):
+    """What a delete of a connection did: nothing while `serving` names aliases served from it."""
+
+    name: str
+    serving: list[str]
+    # The key it signed in with, when no other connection of the account names it.
+    unused_key: str | None = None
+
+
 class Providers(Store):
     role = ROLE
-    # A connection's name is unique in its account, so two creates of one name cannot both land (CAS).
-    requires: ClassVar[frozenset[Guarantee]] = frozenset({Guarantee.CAS})
+    # A connection's name is unique in its account, so two creates of one name cannot both land (CAS). A delete
+    # takes the connection and its retired alias versions together (TRANSACTION).
+    requires: ClassVar[frozenset[Guarantee]] = frozenset({Guarantee.CAS, Guarantee.TRANSACTION})
 
     async def page(
         self, params: ListParams, *, name: str | None = None, key_ref: str | None = None
@@ -131,6 +142,33 @@ class Providers(Store):
                 )
                 .values(observed_region=region)
             )
+
+    async def delete(self, provider_id: str) -> ConnectionDelete | None:
+        """Deletes the connection and the retired alias versions bound to it, unless an alias is served from it;
+        None when the account has no such connection."""
+        async with self.tx() as c:
+            key_ref = sa.select(t.c.key_ref).where(mine(), t.c.id == provider_id).scalar_subquery()
+            # Every connection signing in with the same key is locked, in one order, so of two deletes at once the
+            # second sees the first's row gone and knows the key is unused. An alias write locks its connection too
+            # (Aliases._bindable), so none is bound to this one after the check below.
+            sharing = (
+                sa.select(t.c.id, t.c.name, t.c.key_ref)
+                .where(mine(), sa.or_(t.c.id == provider_id, t.c.key_ref == key_ref))
+                .order_by(t.c.id)
+            )
+            held = (await c.execute(locked(sharing, t))).all()
+            row = next((r for r in held if r.id == provider_id), None)
+            if row is None:
+                return None
+            bound = sa.and_(callers(a.c.tenant_id), a.c.provider_id == provider_id)
+            current = sa.select(a.c.name).where(bound, a.c.status == "current").order_by(a.c.name)
+            serving = list((await c.execute(current)).scalars())
+            if serving:
+                return ConnectionDelete(name=row.name, serving=serving)
+            await c.execute(a.delete().where(bound))
+            await c.execute(t.delete().where(mine(), t.c.id == provider_id))
+        shared = any(r.id != provider_id and r.key_ref == row.key_ref for r in held)
+        return ConnectionDelete(name=row.name, serving=[], unused_key=None if shared else row.key_ref)
 
     async def ensure(self, row: NewProvider) -> None:
         """Adds the connection unless one with its id exists, which is left as it is."""
