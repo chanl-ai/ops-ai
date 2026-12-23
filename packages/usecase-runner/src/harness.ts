@@ -3,7 +3,7 @@
 // console dev server whose chat points at it, so a browser test never reaches a model provider or another session's
 // console.
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { networkInterfaces, tmpdir } from 'node:os';
 import { createConnection } from 'node:net';
 import { join, resolve } from 'node:path';
@@ -453,12 +453,38 @@ const tracing = new Map<BrowserContext, string>();
 let contextCount = 0;
 let harCount = 0;
 
-/** Stops a context's trace into its file. Kept on a failed run too: nothing here deletes it. */
+/** HAR files this run asked for, scrubbed once their context has closed and Playwright has written them. */
+const harPending = new Set<string>();
+
+/**
+ * Evidence goes on public pull requests, so a trace or HAR is scrubbed of passwords, tokens, cookies and authorization
+ * headers (scripts/scrub_evidence.py) before anything keeps it. A file that cannot be scrubbed is deleted, not kept.
+ */
+function scrubEvidence(paths: string[]): void {
+  const present = paths.filter((p) => existsSync(p));
+  if (!present.length) return;
+  try {
+    execFileSync('python3', [fileURLToPath(new URL('../../../scripts/scrub_evidence.py', import.meta.url)), ...present], { stdio: 'pipe' });
+  } catch (error) {
+    for (const p of present) rmSync(p, { force: true });
+    console.error(`evidence not kept, it could not be scrubbed: ${present.join(', ')}: ${String((error as Error).message).slice(0, 200)}`);
+  }
+}
+
+function scrubHars(): void {
+  // Playwright writes a HAR when its context closes; one whose context is still open is not on disk yet and stays pending.
+  const written = [...harPending].filter((p) => existsSync(p));
+  for (const p of written) harPending.delete(p);
+  scrubEvidence(written);
+}
+
+/** Stops a context's trace into its file, scrubbed. Kept on a failed run too: nothing here deletes a good one. */
 async function saveTrace(context: BrowserContext): Promise<void> {
   const path = tracing.get(context);
   if (!path) return;
   tracing.delete(context);
   await context.tracing.stop({ path }).catch(() => {});
+  scrubEvidence([path]);
 }
 
 /**
@@ -470,6 +496,7 @@ function withRecording<O extends { recordVideo?: unknown; recordHar?: unknown }>
   if (given.recordVideo) return given;
   // The trace carries actions and console only; the network goes to a HAR without bodies, written when the context closes.
   const har = given.recordHar ?? { path: caseDir(ROOT, scriptCase(), 'network', `context-${++harCount}.har`), content: 'omit' };
+  if (!given.recordHar) harPending.add((har as { path: string }).path);
   return { ...given, recordVideo: { dir: caseDir(ROOT, scriptCase(), 'video') }, recordHar: har };
 }
 
@@ -485,7 +512,9 @@ async function recordContext(context: BrowserContext): Promise<BrowserContext> {
   const close = context.close.bind(context);
   context.close = async (...args) => {
     await saveTrace(context);
-    return close(...args);
+    const closed = await close(...args);
+    scrubHars();
+    return closed;
   };
   return context;
 }
@@ -505,7 +534,9 @@ function watchBrowser(browser: Browser): Browser {
     for (const context of browser.contexts()) {
       if (tracing.has(context)) await context.close().catch(() => {});
     }
-    return close(...args);
+    const closed = await close(...args);
+    scrubHars();
+    return closed;
   };
   return browser;
 }
