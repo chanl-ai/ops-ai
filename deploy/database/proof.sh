@@ -87,7 +87,15 @@ access() {
     -c "SELECT tenant_id, key, value::jsonb FROM policies WHERE key IN ('requesterMayDecide', 'approvalsFloor') ORDER BY 1, 2" \
     -c "SELECT tenant_id, length(field) FROM extraction_corrections ORDER BY 1, 2" | tr '\n' ' '
 }
-seeded=$(access)
+# What access() reads after downgrade.sql: every seeded cell and path as seeded, each policy value as seeded except that
+# `*` is false unless the seeded value set it (t1 and t2 stored none; t3 stored its own, on), which jsonb prints first.
+want_back=$(printf '%s\n' \
+  't1 admin all' 't1 loan_desk all' 't2 admin all' 't2 builder team' 't2 loan_desk own' \
+  't1 approvalsFloor {"appChanges": "reviewer", "requesterMayDecide": false}' \
+  't1 requesterMayDecide {"*": false, "claims": {"reviews": true}, "lending": true}' \
+  't2 requesterMayDecide {"*": false, "outage": true}' \
+  't3 requesterMayDecide {"*": true, "outage": true}' \
+  't1 128' | tr '\n' ' ')
 psql_as "$as_super" < "$OUT/upgrade/upgrade-roles.sql" >/dev/null
 psql_as "postgresql://ops_migrator:proof@localhost/upgraded" < "$OUT/upgrade/upgrade.sql" >/dev/null 2>"$OUT/upgrade.err"
 upgraded=$?
@@ -119,7 +127,7 @@ echo "  after down and up: $got"
 fills=$?
 again=$(access)
 echo "  after down: $back"
-[ "$back" = "$seeded" ] && [ "$again" = "$upped" ]
+[ "$back" = "$want_back" ] && [ "$again" = "$upped" ]
 check "2c downgrade.sql then upgrade.sql keeps every seeded row, puts each tenant's cells, policies and paths back, and fills it the same way" $(( down + up2 + fills + $? ))
 
 as_runtime="postgresql://ops_agents_runtime:proof@localhost/fresh"

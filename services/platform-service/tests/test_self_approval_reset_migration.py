@@ -185,8 +185,8 @@ def test_two_tenants_each_get_back_their_own_values_after_up_down_up_down(
         command.upgrade(alembic_config(), "head")
         command.downgrade(alembic_config(), BEFORE)
         values, floors, _ = _state(database_url, tenants)
-        # A tenant that stored nothing fails closed: no value would read 1.1.0's default, on.
-        assert values == {t: s.get("requesterMayDecide", {"*": False}) for t, s in before.items()}
+        # `*` is off unless the restored value set it: a value with no `*` would read the default, on.
+        assert values == {t: {**s.get("requesterMayDecide", {}), "*": False} for t, s in before.items()}
         assert floors == {lending: before[lending]["approvalsFloor"]}
         # A value changes while the revision is rolled back; the next rollback restores the latest run's entry.
         edited = {"lending": True, "claims": True}
@@ -207,7 +207,11 @@ def test_two_tenants_each_get_back_their_own_values_after_up_down_up_down(
         command.upgrade(alembic_config(), "head")
         command.downgrade(alembic_config(), BEFORE)
         values, floors, _ = _state(database_url, tenants)
-        assert values == {lending: edited, outage: {"outage": True}, empty: {"*": False}}
+        assert values == {
+            lending: {**edited, "*": False},
+            outage: {"outage": True, "*": False},
+            empty: {"*": False},
+        }
         assert floors == {lending: before[lending]["approvalsFloor"]}
     finally:
         command.upgrade(alembic_config(), "head")
@@ -249,7 +253,7 @@ def test_a_tenant_with_no_stored_value_reads_admin_only_after_the_downgrade(
         values, _, _ = _state(database_url, [valued, late])
         # No stored value reads 1.1.0's default, on: anyone there could approve their own requests.
         assert values.get(late) == {"*": False}
-        assert values[valued] == {"lending": True}
+        assert values[valued] == {"lending": True, "*": False}
     finally:
         command.upgrade(alembic_config(), "head")
 
