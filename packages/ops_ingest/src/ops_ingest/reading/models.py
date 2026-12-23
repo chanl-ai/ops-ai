@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from pydantic.alias_generators import to_camel
 
 #: Part of every stored reading's key. Raised whenever the output for the same bytes and settings changes, so an old
@@ -25,6 +25,14 @@ OcrMode = Literal["off", "auto", "always"]
 #: (`unread_reason` says why).
 PageSource = Literal["text", "ocr", "mixed", "model", "none"]
 BlockKind = Literal["title", "heading", "paragraph", "table"]
+#: Why a page was not read, for code to branch on; `unread_reason` is words for a person and may be rewritten.
+#: `no_words`: the page's picture was read for words and holds none. `other`: any other reason, set where a note
+#: takes the reason's place, so that a page read now never loses why it was not read without saying so.
+UnreadCode = Literal["no_words", "other"]
+NO_WORDS: UnreadCode = "no_words"
+NOTHING_FOUND = "no text found, even by OCR"
+#: Starts the reason, or the warning, of a page whose picture no model described.
+NOT_DESCRIBED = "Not described: "
 FieldKind = Literal["text", "checkbox", "choice", "signature"]
 Box = list[float]
 
@@ -139,8 +147,16 @@ class Page(_Model):
     #: did not read the whole page. A page image sent to a model is turned by it, so the page is checked once.
     turn: int | None = None
     unread_reason: str | None = None
+    unread_code: UnreadCode | None = None
     warnings: list[str] = Field(default_factory=list[str])
     duration_ms: int = 0
+
+    @model_validator(mode="after")
+    def _code(self) -> Page:
+        # Set here so that a reading stored without a code gets it too. A copy that changes the reason keeps the code.
+        if self.source == "none" and self.unread_reason == NOTHING_FOUND:
+            self.unread_code = NO_WORDS
+        return self
 
 
 class FileFacts(_Model):

@@ -32,7 +32,7 @@ def stack(
     is stopped."""
     bin_dir, calls, state = tmp_path / "bin", tmp_path / "calls", tmp_path / "state"
     for d in (bin_dir, tmp_path / "ops-ai", tmp_path / "box"):
-        d.mkdir(parents=True)
+        d.mkdir(parents=True, exist_ok=True)
     state.write_text(before)
     (tmp_path / "after-up").write_text(after_up)
     pg, ready = tmp_path / "running-postgres", tmp_path / "postgres-ready"

@@ -54,7 +54,7 @@ outcome on the deployed product.
 | 4 | Ask "How do I dispute a charge from a foreign merchant?" | A passage from the FAQ holds 1-800-555-0173 |
 | 5 | Ask "What time does the Elm Street branch close on weekdays?" | A passage from the scanned notice, page 1, holds 4:30 |
 | 6 | Add a password-protected PDF | It fails and the reason says it is protected by a password |
-| 7 | Add a blank scan | It fails with a reason in plain words and no internal code |
+| 7 | Add a blank scan | Read by OCR it holds no words, so it is indexed with a note in plain words that no text was found in its picture, and no error class; where OCR is missing it fails with a reason in plain words and no internal code |
 | 8 | Add a new version of the policy with 290 euros | Page 30's passages say 290, not 265, from version 2 |
 | 9 | As the chat user, search the base and read the policy's pieces | Both are refused (403), also for a person in the same team |
 | 11 | Make an agent with only this base, then open a chat on that agent with the other base added | Refused |

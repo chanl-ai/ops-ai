@@ -9,7 +9,7 @@
 unexport FLAGS RISK_SOURCE
 box_flags = env OPS_FLAGS='$(subst ','\'',$(value FLAGS))' OPS_RISK_SOURCE='$(subst ','\'',$(value RISK_SOURCE))'
 
-.PHONY: box-up box-url box-status box-check box-sleep box-stop box-reset box-base box-branch box-usecases box-lock box-unlock box-lock-status box-secrets-token box-walk qa-batch
+.PHONY: box-up box-url box-status box-check box-sleep box-stop box-reset box-base box-branch box-usecases box-lock box-unlock box-lock-status box-secrets-token box-walk box-open box-dev box-prod box-sync box-uc box-commit box-idle-sleep qa-batch
 
 ##@ Cloud boxes (NAME=ops-ai-box-1; the verbs that drive a box take its lock for OWNER=, default <user>@<checkout folder>)
 
@@ -57,6 +57,35 @@ box-usecases: ## Run use cases in the box on BRANCH (default develop), UC= and L
 box-walk: ## Walk console routes inside the box against its own console (dev sign-in works there): make box-walk NAME=ops-ai-box-1 ROUTES="/work /tools" [AS=admin,member] [WIDTHS=1440,390] [OWNER=] [FLAGS=risk_area] [RISK_SOURCE=stored]; the flags are set on the box first (none when empty) and its stack restarts when they change; screenshots and report land in .logs/agents/ [refused while the box is held by another owner or busy]
 	@[ -n "$${NAME:-}" ] && [ -n "$${ROUTES:-}" ] || { echo "make box-walk: name the box and the routes, e.g. NAME=ops-ai-box-1 ROUTES=/work"; exit 2; }
 	@$(box_flags) bash $(ROOT)/scripts/sprite-lane.sh walk "$$NAME" "$$ROUTES" "$${AS:-admin,member}" "$${WIDTHS:-1440,390}"
+
+##@ A lane's work on its box (a builder edits in a files-only tree, make lane FILES_ONLY=1; the box runs it; docs/architecture/cloud-boxes.md)
+
+box-sync: ## Make the box's checkout the same files and commit as this tree (changed, new, renamed and deleted files, and a branch switch); prints the tree hash of both sides, which must be equal [refused while a run is going]
+	@[ -n "$${NAME:-}" ] || { echo "make box-sync: name the box, e.g. NAME=ops-ai-box-2"; exit 2; }
+	@bash $(ROOT)/scripts/sprite-lane.sh sync "$$NAME"
+
+box-dev: ## Serve the box's console from the dev server (a polling file watcher) at the local address and forward nothing yet; box-open forwards it [refused while the box is held by another owner or busy]
+	@[ -n "$${NAME:-}" ] || { echo "make box-dev: name the box, e.g. NAME=ops-ai-box-2"; exit 2; }
+	@bash $(ROOT)/scripts/sprite-lane.sh dev "$$NAME"
+
+box-prod: ## Put the box's console back in production mode (undo box-dev; also what a failed box-dev does): the public address again, the second routing proxy stopped [refused while the box is held by another owner or busy]
+	@[ -n "$${NAME:-}" ] || { echo "make box-prod: name the box, e.g. NAME=ops-ai-box-2"; exit 2; }
+	@bash $(ROOT)/scripts/sprite-lane.sh prod "$$NAME"
+
+box-open: ## Forward the box's local address to http://localhost:5N00 on this Mac (N from the box name; BOX_OPEN_PORT= for another), refused when the port is held (names the holder), closed after 30 idle minutes (BOX_OPEN_IDLE seconds)
+	@[ -n "$${NAME:-}" ] || { echo "make box-open: name the box, e.g. NAME=ops-ai-box-2"; exit 2; }
+	@bash $(ROOT)/scripts/sprite-lane.sh open "$$NAME"
+
+box-uc: ## Run use cases UC=<uc-224 | @sanity | @knowledge> at the ui layer on the box's synced checkout and bring each story's video and trace and the report back to .logs/uc/ here; a pass is logged for this commit [refused while the box is loaded or busy]
+	@[ -n "$${NAME:-}" ] && [ -n "$${UC:-}" ] || { echo "make box-uc: name the box and the use cases, e.g. NAME=ops-ai-box-2 UC=uc-224"; exit 2; }
+	@bash $(ROOT)/scripts/sprite-lane.sh uc "$$NAME" "$$UC"
+
+box-commit: ## Commit the synced files on the box through make commit and its checks, MSG= (and BODY=, CHANGELOG=), then bring the commit back so this tree is that commit with nothing left over; push from here with make push
+	@[ -n "$${NAME:-}" ] && [ -n "$${MSG:-}" ] || { echo "make box-commit: name the box and the message, e.g. NAME=ops-ai-box-2 MSG='fix(x): y'"; exit 2; }
+	@bash $(ROOT)/scripts/sprite-lane.sh commit "$$NAME" "$$MSG"
+
+box-idle-sleep: ## Put each awake, free, idle box to sleep, every BOX_IDLE_EVERY seconds (300) until stopped; ONCE=1 checks once (BOX_IDLE_BOXES=box names, default every ops-ai-box-N)
+	@bash $(ROOT)/scripts/box-idle-sleep.sh $$(test "$${ONCE:-}" = 1 && echo --once)
 
 box-secrets-token: ## Give the box its own read-only secrets token (SECRETS_PROJECT/SECRETS_CONFIG, default ops-ai/dev, named after the box) in ~/box/secrets-token; never printed; revokes its older ones first; needs OPS_BOX_TOKEN_CMD, OPS_BOX_TOKEN_REVOKE_CMD and OPS_BOX_SECRETS_RUN
 	@[ -n "$${NAME:-}" ] || { echo "make box-secrets-token: name the box, e.g. NAME=ops-ai-box-1"; exit 2; }

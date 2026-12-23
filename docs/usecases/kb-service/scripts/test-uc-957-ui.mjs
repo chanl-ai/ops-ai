@@ -15,6 +15,26 @@ if (!up) {
   process.exit(1);
 }
 
+// A one-page PDF in its text layer with twenty short paragraphs, so its text runs below the fold of the text pane.
+function longPdf() {
+  const said = Array.from({ length: 20 }, (_, n) => `Step ${n + 1}: the night adjuster checks claim batch ${n + 1} before the handover.`);
+  const text = said.map((t, n) => `BT /F1 11 Tf 72 ${760 - n * 34} Td (${t}) Tj ET`).join('\n');
+  const objs = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+    `<< /Length ${text.length} >>\nstream\n${text}\nendstream`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+  ];
+  let out = '%PDF-1.4\n';
+  const at = [];
+  objs.forEach((o, i) => { at.push(out.length); out += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+  const xref = out.length;
+  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${at.map((n) => `${String(n).padStart(10, '0')} 00000 n \n`).join('')}`;
+  out += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(out, 'latin1');
+}
+
 const kb = `http://127.0.0.1:${KB_PORT}`;
 const BUILDER = 'j.richardson@harborpine.example';
 const PEOPLE = { admin: 'p.shah@harborpine.example', viewer: 'r.menon@harborpine.example' };
@@ -62,8 +82,10 @@ await withUiStack(
       const { item: scanned } = await post(`/v1/sources/${src.id}/items`, { name: 'site-scan.pdf', content: scan, mime: 'application/pdf' });
       const { item: plain } = await post(`/v1/sources/${src.id}/items`, { name: 'change-log.md', content: Buffer.from('# Change log\n\nThe queue moved to three regions.\n\nReplay is tested every quarter.\n').toString('base64'), mime: 'text/markdown' });
 
+      const { item: long } = await post(`/v1/sources/${src.id}/items`, { name: 'night-checks.pdf', content: longPdf().toString('base64'), mime: 'application/pdf' });
+
       // The owner approves the source's AI steps once every file is read, so the rebuild that writes the cards runs.
-      for (const doc of [item, scanned, plain]) {
+      for (const doc of [item, scanned, plain, long]) {
         for (let n = 0; n < 90; n++) {
           const status = (await (await fetch(`${kb}/v1/items/${doc.id}`, { headers: H })).json()).data?.status;
           if (status === 'indexed' || status === 'failed') break;
@@ -173,6 +195,36 @@ await withUiStack(
         await page.locator(`[data-box-key="${blockKey}"]`).first().click({ force: true }).catch(() => {});
         const back = (await first.getAttribute('aria-pressed')) === 'true';
         check(`14 as ${role}, choosing a paragraph lights its lines, and choosing the lines selects the paragraph`, litLines > 0 && back, { blockKey, litLines, back });
+        // 14b choosing the last paragraph's lines on the original brings its text into the text pane, at 1440 and 390,
+        const inPane = (key) => page.evaluate((k) => {
+          const el = document.querySelector(`[data-testid="document-text"] [data-block="${k}"]`);
+          if (!el) return { found: false };
+          let pane = el.parentElement;
+          while (pane && !(pane.scrollHeight > pane.clientHeight && /(auto|scroll)/.test(getComputedStyle(pane).overflowY))) pane = pane.parentElement;
+          const r = el.getBoundingClientRect();
+          const p = pane ? pane.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
+          return { found: true, scrolls: !!pane, top: r.top, bottom: r.bottom, paneTop: p.top, paneBottom: p.bottom, inView: r.top >= p.top - 1 && r.top < p.bottom };
+        }, key);
+        await page.goto(`${consoleUrl}/data/knowledge/documents/${long.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        const longBlocks = page.getByTestId('document-text').locator('[data-block]');
+        await longBlocks.nth(1).waitFor({ timeout: 180_000 }).catch(() => {});
+        await page.getByTestId('viewer-page-1').locator('img').waitFor({ timeout: 120_000 }).catch(() => {});
+        const blocks = await longBlocks.count();
+        const lastKey = await longBlocks.last().getAttribute('data-block');
+        const below = await inPane(lastKey);
+        await page.locator(`[data-box-key="${lastKey}"]`).first().click({ force: true }).catch(() => {});
+        await page.waitForTimeout(800);
+        const wide = { ...(await inPane(lastKey)), startedBelow: !below.inView };
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.goto(`${consoleUrl}/data/knowledge/documents/${long.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await page.getByTestId('document-switch').getByRole('tab', { name: 'Original' }).click({ timeout: 60_000 }).catch(() => {});
+        await page.locator(`[data-box-key="${lastKey}"]`).first().click({ force: true, timeout: 60_000 }).catch(() => {});
+        await page.getByTestId('document-switch').getByRole('tab', { name: 'Text' }).click({ timeout: 60_000 }).catch(() => {});
+        await page.getByTestId('document-text').locator(`[data-block="${lastKey}"]`).waitFor({ timeout: 60_000 }).catch(() => {});
+        await page.waitForTimeout(800);
+        const narrowPane = await inPane(lastKey);
+        await page.setViewportSize({ width: 1440, height: 900 });
+        check(`14b as ${role}, choosing the last paragraph on the original brings its text into view at 1440 and 390`, blocks >= 10 && wide.startedBelow && wide.inView && narrowPane.inView, { blocks, lastKey, wide, narrowPane });
         // 15 a document with no places on a page has no paragraph that acts as a button,
         await page.goto(`${consoleUrl}/data/knowledge/documents/${plain.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
         await page.getByTestId('document-text').locator('[data-block]').first().waitFor({ timeout: 180_000 });

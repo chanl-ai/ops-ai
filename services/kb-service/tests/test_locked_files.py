@@ -52,7 +52,8 @@ async def synced(client: httpx.AsyncClient, files: list[tuple[str, bytes, str]])
 def says_locked(item: dict[str, Any], name: str) -> bool:
     error = str(item.get("error") or "")
     plain = name not in error and "/" not in error and "Pdfminer" not in error and "zip" not in error.lower()
-    return item["status"] == "failed" and "password" in error.lower() and "without a password" in error and plain
+    unlocked = "without a password" in error and item.get("errorClass") == "parse"  # a locked file is not "no text"
+    return item["status"] == "failed" and "password" in error.lower() and unlocked and plain
 
 
 async def test_a_locked_pdf_says_it_is_locked_and_a_restricted_one_is_read(client: httpx.AsyncClient) -> None:

@@ -5,6 +5,7 @@ database; agents-service runs the scripted model, so no provider is called."""
 from __future__ import annotations
 
 import io
+import shutil
 import tempfile
 import time
 from pathlib import Path
@@ -23,6 +24,8 @@ from usecase_harness import in_team, KB_PORT, agents, check, data, every_page, f
 TEAM = in_team("team_ops")
 
 RUN = int(time.time())
+# Whether this machine's documents-service reads scans: where it cannot, a scanned page fails with plain words.
+OCR = shutil.which("tesseract") is not None
 OWNER = "maya@harborpine.example"
 QUESTION = "How many mortgage payments can a borrower who lost their job defer?"
 
@@ -133,18 +136,32 @@ def main() -> None:
             )
         )  # fmt: skip
         reason = str((scan or {}).get("error", ""))
-        check(
-            "the scan with no text, even by OCR, does not hold up the sync and then fails with its reason",
-            run["counts"].get("reading") == 1 and "no text" in reason,
-            {"run": run["status"], "counts": run["counts"], "scan": reason},
-        )
-        check(
-            "the scan's reason is plain words with no internal code or term and says what to upload instead",
-            "_" not in reason.split(":", maxsplit=1)[0]
-            and "OCR" not in reason
-            and "Upload a PDF with selectable text, or the original document." in reason,
-            reason,
-        )
+        if OCR:
+            # Read by OCR the blank page holds no text: a drawing, indexed with no passages and a plain warning.
+            warning = str((scan or {}).get("warning", ""))
+            status = (scan or {}).get("status")
+            check(
+                "the scan with no text, even by OCR, does not hold up the sync and is then indexed with a warning",
+                run["counts"].get("reading") == 1
+                and status == "indexed"
+                and warning.startswith("No text was found")
+                and "_" not in warning
+                and "OCR" not in warning,
+                {"run": run["status"], "counts": run["counts"], "scan": status, "warning": warning},
+            )
+        else:
+            check(
+                "the scan with no text, with no OCR here, does not hold up the sync and then fails with its reason",
+                run["counts"].get("reading") == 1 and "no text" in reason,
+                {"run": run["status"], "counts": run["counts"], "scan": reason},
+            )
+            check(
+                "the scan's reason is plain words with no internal code or term and says what to upload instead",
+                "_" not in reason.split(":", maxsplit=1)[0]
+                and "OCR" not in reason
+                and "Upload a PDF with selectable text, or the original document." in reason,
+                reason,
+            )
         locked = until(
             lambda: next(
                 (i for i in every_page(k, f"/v1/sources/{src['id']}/items")

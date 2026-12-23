@@ -14,6 +14,14 @@ from ops_ingest.reading import ReadingError, ReadingSettings, read
 from ops_kb.files import FileIntake
 
 
+class NoWords:
+    """OCR that finds no words, so a scanned page is a drawing whether or not Tesseract is installed here."""
+
+    def image_to_words(self, image: object) -> list[Any]:
+        del image
+        return []
+
+
 class LocalReadings:
     def __init__(self, intake: FileIntake, *, engine: WordOcr | None = None) -> None:
         self.intake, self.engine = intake, engine

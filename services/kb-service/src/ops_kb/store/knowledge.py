@@ -1914,6 +1914,25 @@ class KnowledgeStore(Store):
                 await _count_late(c, tenant, item_id, str(values.get("status")))
             return written
 
+    async def add_to_run(self, tenant: str, source_id: str, run_id: str, added: Mapping[str, int]) -> None:
+        """Adds `added` to a run's counts: the model spend of a reading that ended after the run, made on a client of
+        its own. On a run still running, update_run carries it into the run's own later writes."""
+        if not added:
+            return
+        r = kb_runs
+        async with self.tx() as c:
+            await _hold_source(c, tenant, source_id)
+            held_by = any_team(r, "the run's counts, added to by a late reading's spend; never shown")
+            q = sa.select(r.c.counts).where(r.c.tenant_id == tenant, r.c.id == run_id, held_by)
+            row = (await c.execute(locked(q, r))).one_or_none()
+            if row is None:
+                return
+            held = _whole_counts(row.counts)
+            counts = dict(cast(dict[str, int], held)) if isinstance(held, dict) else {}
+            for k, n in added.items():
+                counts[k] = counts.get(k, 0) + n
+            await c.execute(sa.update(r).where(r.c.tenant_id == tenant, r.c.id == run_id).values(counts=counts))
+
     async def update_source(
         self, tenant: str, source_id: str, values: SourceChanges, *, audit: AuditEntry | None = None
     ) -> None:
@@ -2039,7 +2058,11 @@ class KnowledgeStore(Store):
         counted by how they ended."""
         r = kb_runs
         async with self.tx() as c:
+            # Row locks are taken source first, then run, by every writer of a run's counts, so none deadlock.
+            if release is not None:
+                await c.execute(_released(tenant, *release))
             open_counts = values.get("counts")
+            run = None
             if open_counts and open_counts.get("reading"):
                 q = sa.select(r.c.source_id, r.c.trigger, r.c.status).where(
                     r.c.tenant_id == tenant,
@@ -2048,6 +2071,13 @@ class KnowledgeStore(Store):
                 )
                 run = (await c.execute(q)).one()
                 await _hold_source(c, tenant, run.source_id)
+            if open_counts is not None:
+                late = await _late_spend(c, tenant, run_id)
+                if late:
+                    open_counts = {**open_counts, **{k: open_counts.get(k, 0) + n for k, n in late.items()}}
+                    values = RunChanges(**values)  # a copy: the caller's dict keeps what it sent
+                    values["counts"] = open_counts
+            if run is not None and open_counts is not None:
                 ended = await _ended_readings(c, tenant, run_id)
                 counts, status = _recounted(
                     open_counts, ended, trigger=run.trigger, status=values.get("status", run.status)
@@ -2057,8 +2087,6 @@ class KnowledgeStore(Store):
                 if "status" in values:
                     values["status"] = status
             await c.execute(sa.update(r).where(r.c.tenant_id == tenant, r.c.id == run_id).values(**values))
-            if release is not None:
-                await c.execute(_released(tenant, *release))
 
     async def cancel_run(self, tenant: str, run_id: str, *, by: str) -> bool:
         """Asks a running run to stop; true when it was running and nobody had asked yet."""
@@ -2327,11 +2355,30 @@ def _recounted(
 
 async def _hold_source(c: AsyncConnection, tenant: str, source_id: str) -> None:
     """Locks the source's row until the transaction ends. A run's counts are read, changed and written back as one
-    JSON value, so every writer of a run's counts takes this lock first (then items, then runs): two readings ending
-    at once each count."""
+    JSON value, so whoever moves a reading in them takes this lock first (then items, then runs): two readings ending
+    at once each count. A run's own write with no reading open locks only the run's row."""
     s = kb_sources
     held = any_team(s, "a row lock on the source by id so two readings count once; reads nothing")
     await c.execute(locked(sa.select(s.c.id).where(s.c.tenant_id == tenant, s.c.id == source_id, held), s))
+
+
+def _is_spend(key: str) -> bool:
+    return key in ("modelCalls", "inputTokens", "outputTokens") or key.startswith("modelCalls.")
+
+
+async def _late_spend(c: AsyncConnection, tenant: str, run_id: str) -> dict[str, int]:
+    """The model spend stored on a run still running. A run writes its own spend only with its end, so what a running
+    row holds came from readings that ended meanwhile (add_to_run), and the run's next write would drop it. The run's
+    row stays locked until that write, which locks it anyway, so spend cannot be added between the two."""
+    r = kb_runs
+    held_by = any_team(r, "the run's own spend, carried into its next write; never shown")
+    q = sa.select(r.c.status, r.c.counts).where(r.c.tenant_id == tenant, r.c.id == run_id, held_by)
+    row = (await c.execute(locked(q, r))).one_or_none()
+    if row is None or row.status != "running":
+        return {}
+    held = _whole_counts(row.counts)
+    stored = cast(dict[str, int], held) if isinstance(held, dict) else {}
+    return {k: n for k, n in stored.items() if _is_spend(k) and n}
 
 
 async def _ended_readings(c: AsyncConnection, tenant: str, run_id: str) -> dict[str, int]:
