@@ -97,11 +97,17 @@ await withUiStack(
       const settled = () => until(async () => inFlight === 0 && (await state().getAttribute('data-state')) === 'saved', 'the header to say Saved with no save in flight');
       await open();
 
-      await step('1 Save is disabled; nothing saved yet; no problems', async () => {
+      await step('1 Save is in the menu as Save now and disabled; nothing saved yet; no problems', async () => {
         const text = (await state().innerText()).trim();
         const chip = (await page.getByTestId('definition-problems').innerText()).trim();
-        const saveButton = page.getByTestId('definition-save');
-        check('1 Save is disabled; nothing saved yet; no problems', (await saveButton.isDisabled()) && saves.length === 0 && text === 'Saved' && chip === 'No problems', { text, chip, saves: saves.length });
+        // The row has no Save button; Save now is in the More actions menu, disabled while nothing waits.
+        const inRow = await page.getByTestId('definition-save').count();
+        const opened = await page.getByTestId('definition-more').click({ timeout: 8_000 }).then(() => true, () => false);
+        const item = page.getByTestId('definition-save-menu');
+        const label = opened && (await item.isVisible()) ? (await item.innerText()).trim() : null;
+        const disabled = label !== null && (await item.getAttribute('data-disabled')) !== null;
+        await page.keyboard.press('Escape');
+        check('1 Save is in the menu as Save now and disabled; nothing saved yet; no problems', inRow === 0 && /^Save now$/.test(label ?? '') && disabled && saves.length === 0 && text === 'Saved' && chip === 'No problems', { inRow, label, disabled, text, chip, saves: saves.length });
       });
 
       await step('2 a change saves itself and makes no version', async () => {
@@ -946,6 +952,29 @@ await withUiStack(
           check(`calm 13g a Shift box selects three steps, opens no panel, and one drag moves all three in one save, ${at}`, r.ok, r.detail);
         });
       }
+
+      await step('calm 17 Save now in the menu and Cmd/Ctrl+S each save a waiting change at once', async () => {
+        await restore(baseline);
+        await open();
+        await settle();
+        const sentWithin = async (from, ms) => until(async () => saves.length > from, 'a save', ms).then(() => true, () => false);
+        // Well inside the 3 s idle wait, so only the shortcut or the menu item can have sent it.
+        let before = saves.length;
+        await dragStep('Done', 80);
+        await page.getByTestId('definition-canvas').focus();
+        await page.keyboard.press('ControlOrMeta+s');
+        const byKey = await sentWithin(before, 1500);
+        await settled();
+        before = saves.length;
+        await dragStep('Done', 40);
+        const opened = await page.getByTestId('definition-more').click({ timeout: 8_000 }).then(() => true, () => false);
+        const item = page.getByTestId('definition-save-menu');
+        const enabled = opened && (await item.isVisible()) && (await item.getAttribute('data-disabled')) === null;
+        if (enabled) await item.click();
+        const byMenu = await sentWithin(before, 1500);
+        await settled();
+        check('calm 17 Save now in the menu and Cmd/Ctrl+S each save a waiting change at once', byKey && enabled && byMenu, { byKey, opened, enabled, byMenu });
+      });
 
       check('no page errors', errors.length === 0, errors);
     } finally {

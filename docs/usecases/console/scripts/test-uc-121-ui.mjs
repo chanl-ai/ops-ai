@@ -306,6 +306,52 @@ await withUiStack(
         check('11 when the checks cannot be read, the page never says No problems', seen.every((s) => s.texts.some((t) => /checks not read/i.test(t)) && !s.texts.some((t) => /no problems/i.test(t))), seen);
       });
 
+      // 12-14. The canvas room (decided 2026-12-22): Save is in the menu at every width, the canvas and the Batches and
+      // Versions pages run to the page's edges, and the overview map is 96 px tall.
+      const base = `${consoleUrl}/build/workflows/definitions/${WORKFLOW.id}`;
+      await step('12 Save is Save now in the More actions menu at every width, and the row has no Save button', async () => {
+        const seen = [];
+        for (const [w, h] of [[1440, 900], [1024, 768], [768, 1024], [390, 844]]) {
+          await page.setViewportSize({ width: w, height: h });
+          await page.goto(base, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+          await canvas.locator('[data-testid="definition-node"]').first().waitFor({ timeout: 120_000 });
+          const inRow = await page.locator('[data-testid="definition-save"]:visible').count();
+          const opened = await page.getByTestId('definition-more').click({ timeout: 8_000 }).then(() => true, () => false);
+          const item = page.getByTestId('definition-save-menu');
+          const label = opened && (await item.isVisible()) ? (await item.innerText()).trim() : null;
+          await page.keyboard.press('Escape');
+          seen.push({ w, inRow, label });
+        }
+        check('12 Save is Save now in the More actions menu at every width, and the row has no Save button', seen.every((s) => s.inRow === 0 && s.label === 'Save now'), seen);
+      });
+
+      await step('13 the canvas and the Batches and Versions pages run to the page edges at 1440 and 390', async () => {
+        const seen = [];
+        for (const [w, h] of [[1440, 900], [390, 844]]) {
+          await page.setViewportSize({ width: w, height: h });
+          for (const [name, path, target] of [['editor', '', 'definition-canvas'], ['batches', '/batches', 'page-content'], ['versions', '/versions', 'page-content']]) {
+            await page.goto(`${base}${path}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+            await page.getByTestId(target).waitFor({ timeout: 120_000 });
+            await page.waitForTimeout(800);
+            const gaps = await page.evaluate((id) => {
+              const inset = (document.querySelector('[data-slot="sidebar-inset"]') ?? document.querySelector('main')).getBoundingClientRect();
+              const r = document.querySelector(`[data-testid="${id}"]`).getBoundingClientRect();
+              return { left: Math.round(r.left - inset.left), right: Math.round(inset.right - r.right), bottom: Math.round(Math.min(inset.bottom, innerHeight) - r.bottom) };
+            }, target);
+            seen.push({ w, name, ...gaps });
+          }
+        }
+        check('13 the canvas and the Batches and Versions pages run to the page edges at 1440 and 390', seen.every((s) => s.left <= 1 && s.right <= 1 && s.bottom <= 1), seen);
+      });
+
+      await step('14 the overview map is 96 px tall', async () => {
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await page.goto(base, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await canvas.locator('[data-testid="definition-node"]').first().waitFor({ timeout: 120_000 });
+        const box = await page.locator('.react-flow__minimap').boundingBox();
+        check('14 the overview map is 96 px tall', !!box && Math.abs(box.height - 96) <= 2, box);
+      });
+
       check('no page errors', errors.length === 0, errors);
     } finally {
       await browser.close();
