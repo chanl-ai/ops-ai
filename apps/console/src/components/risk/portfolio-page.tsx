@@ -68,8 +68,8 @@ const lineColumns: ColumnDef<BusinessLine>[] = [
   },
 ];
 
-// What a saved install does not measure per business line yet; appetite comes with the appetite settings.
-const UNTRACKED_LINE = new Set(['aboveAppetite']);
+// The columns a saved install leaves out of the business-line table, as the Portfolio frame draws it.
+const UNTRACKED_LINE = new Set(['openRisks', 'aboveAppetite', 'medianDaysToSignOff']);
 const UNTRACKED_PROJECT = new Set(['risks', 'documents']);
 const columnKey = <T,>(c: ColumnDef<T>) => c.id ?? ('accessorKey' in c ? String(c.accessorKey) : '');
 
@@ -252,7 +252,7 @@ function PortfolioBody({ p, onNewProject }: { p: RiskPortfolio; onNewProject?: (
         // Every number is counted on the server over the whole team; the table's filters leave them alone.
         <StatCardGrid>
           <StatCard inlineFooter label="Projects" value={p.projects.length.toLocaleString()} icon={FolderKanban} footer={{ text: `Uses AI: ${s.projectsUsingAi} of ${p.projects.length}` }} />
-          <StatCard inlineFooter label="High or critical" value={(s.highOrCritical ?? 0).toLocaleString()} icon={Gauge} footer={{ text: `of ${plural(p.projects.length, 'project')}, ${p.residualMix.critical} critical` }} />
+          <StatCard inlineFooter label="High or critical" value={(p.residualMix.critical + p.residualMix.high).toLocaleString()} icon={Gauge} footer={{ text: `of ${plural(p.projects.length, 'project')}, ${p.residualMix.critical} critical` }} />
           <StatCard inlineFooter label="Open risks" value={s.openRisks.toLocaleString()} icon={AlertTriangle} footer={{ text: `${s.mitigationsOverdue} overdue on ${plural(s.projectsWithOverdueMitigations, 'project')}` }} />
           <StatCard
             inlineFooter

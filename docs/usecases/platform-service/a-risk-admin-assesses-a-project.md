@@ -36,7 +36,7 @@ and a vendor review waiting. She then sets it to High because the pilot runs in 
 | S6 | Through the SDK, five answers give the level, and a level set by hand reads back with its reason | sdk | 1-4 | 4 |
 | S7 | Through the CLI, a missing answer sends nothing, five answers print the level, and the level is set by hand | cli | 1-4 | 4 |
 | S9 | Through the CLI, `opsai risk projects send` refuses a project with no assessment, sends an assessed one to In review, and refuses a second send while one waits, each refusal exiting non-zero in the route's words | cli | 11-13 | 13 |
-| S10 | The Portfolio and the project page count the sign-off time and the questions waiting on the project team | api | 11-13 (api) | 13 (api) |
+| S10 | The Portfolio and the project page count the questions waiting on the project team, and the sign-off time once a project is approved | api | 12-15 (api) | 15 (api) |
 | S8 | On the Assessment tab, Save waits for every answer, five answers save as Critical, and the level is set by hand only with a reason | ui | 1-4 | 4 |
 
 ## Preconditions
@@ -64,13 +64,14 @@ and a vendor review waiting. She then sets it to High because the pilot runs in 
 | 12 | Priya runs it again once the project is assessed | Exit 0; the project is printed `now in_review` |
 | 13 | Priya runs it a third time | Exit not 0; `sign_off_waiting:` and the route's sentence |
 
-The api layer numbers its own steps 11 to 13, which count the Portfolio and the project page:
+The api layer numbers its own steps 12 to 15, which count the Portfolio and the project page:
 
 | # | Step | Expected |
 |---|---|---|
-| 11 | Priya reads the Portfolio | Days to sign-off is listed as not tracked while no project is approved, and is a number above 0 once one is |
 | 12 | Priya drafts the assessment and sends one question to the project team | The Portfolio reads one more open question; the project page reads 1 open and 1 waiting on the project |
 | 13 | Priya answers the assessment again | The question ends: the project page reads 0 and 0, and the Portfolio is back to its count before step 12 |
+| 14 | The Reviews queue's tool approves each waiting review, Priya asks for sign-off, and the tool approves it | Each decision 200; the Portfolio lists the project as approved |
+| 15 | Priya reads the Portfolio | Days to sign-off is a whole number (a same-day approval reads 0) and is not listed as not tracked |
 
 Each layer deletes the project it added at the end.
 
