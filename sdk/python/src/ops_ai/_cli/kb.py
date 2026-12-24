@@ -60,6 +60,15 @@ def main(argv: list[str]) -> int:
         "delete-document", parents=common, help="delete one document from its source; no base it feeds cites it again"
     )
     delete_doc.add_argument("item", help="the document's id, as `opsai kb documents` lists it")
+    doc = sub.add_parser("doc", help="whether a document can be trusted")
+    acts = doc.add_subparsers(dest="act", required=True)
+    verify = acts.add_parser("verify", parents=common, help="say the document is right, until its review date")
+    verify.add_argument("item")
+    verify.add_argument("--until", help="the review date, YYYY-MM-DD (default: the base's review period)")
+    flag = acts.add_parser("flag", parents=common, help="say the document is wrong; its owner is told")
+    flag.add_argument("item")
+    flag.add_argument("--kind", choices=["outdated", "check"], default="check")
+    flag.add_argument("--note", default="")
     set_ = sub.add_parser("set", parents=common, help="a base's retrieval settings, as its Retrieval tab sets them")
     set_.add_argument("kb")
     set_.add_argument("--rerank", choices=["on", "off"])
@@ -139,6 +148,11 @@ def _dispatch(ns: argparse.Namespace, ops: OpsAI) -> int:
     if ns.verb == "delete-document":
         kb.items_delete(ns.item)
         return emit(ns, {"id": ns.item, "deleted": True})
+    if ns.verb == "doc":
+        if ns.act == "verify":
+            until = {"until": ns.until} if ns.until else {}
+            return emit(ns, kb.items_verify(ns.item, {"verified": True, **until}))
+        return emit(ns, kb.items_flag(ns.item, {"kind": ns.kind, "note": ns.note}))
     if ns.verb == "set":
         return emit(ns, kb.knowledge_bases_update(ns.kb, {"retrieval": _retrieval(ns)}))
     if ns.verb == "push":
