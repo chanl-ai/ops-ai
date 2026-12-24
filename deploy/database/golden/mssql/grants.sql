@@ -26,6 +26,8 @@ REVOKE DELETE ON dbo.thread_leases FROM ops_agents_runtime;
 GRANT SELECT, INSERT, UPDATE ON dbo.thread_leases TO ops_agents_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.graph_threads TO ops_agents_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.graph_versions TO ops_agents_runtime;
+REVOKE SELECT, UPDATE, DELETE ON dbo.agents_outbox FROM ops_agents_runtime;
+GRANT INSERT ON dbo.agents_outbox TO ops_agents_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.registry_agents TO ops_agents_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.registry_publish_requests TO ops_agents_runtime;
 REVOKE SELECT, INSERT, UPDATE, DELETE ON dbo.background_heartbeats FROM ops_agents_runtime;
@@ -78,8 +80,6 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.agent_memories TO ops_agents_runtime
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.memory_audit TO ops_agents_runtime;
 REVOKE UPDATE, DELETE ON dbo.message_memory_use FROM ops_agents_runtime;
 GRANT SELECT, INSERT ON dbo.message_memory_use TO ops_agents_runtime;
-REVOKE SELECT, UPDATE, DELETE ON dbo.agents_outbox FROM ops_agents_runtime;
-GRANT INSERT ON dbo.agents_outbox TO ops_agents_runtime;
 REVOKE UPDATE, DELETE ON dbo.review_assignments FROM ops_agents_runtime;
 GRANT SELECT, INSERT ON dbo.review_assignments TO ops_agents_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.workflow_schedules TO ops_agents_runtime;

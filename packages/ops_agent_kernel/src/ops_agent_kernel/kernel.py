@@ -57,7 +57,7 @@ from .events import (
     ToolOutput,
     TurnFinished,
 )
-from .ports import BudgetReachedError, KernelPorts, KnowledgeUnavailableError
+from .ports import BudgetReachedError, KernelPorts, KnowledgeUnavailableError, SearchGrant, searching
 from .structured import BUDGET_CODES, refusal_code
 from .types import (
     TOOL_SEARCH_ABOVE,
@@ -1017,9 +1017,11 @@ def _tool(state: _TurnState, ports: KernelPorts, grant: ToolGrant, *, deferred: 
                 raise contract.LoopPause(None)
             if grant.name == SEARCH_KNOWLEDGE:
                 state.sent_searches.add(rec.tool_call_id)
-            outcome = await ports.tools.execute(
-                grant.name, arguments, key=rec.key, approval_token=given or (token if approved else None)
-            )
+            # The turn's own bases, whatever the arguments say; a code tool's nested search is held to them too.
+            with searching(SearchGrant(tuple(state.req.kb_ids), state.req.all_team_knowledge)):
+                outcome = await ports.tools.execute(
+                    grant.name, arguments, key=rec.key, approval_token=given or (token if approved else None)
+                )
             if outcome.needs_review is not None and not ctx.tool_call_approved and given is None:
                 # The gateway would not send it without a person: the turn pauses for approval with the reason.
                 rec.status = "gated"

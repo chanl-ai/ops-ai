@@ -25,7 +25,7 @@ from ops_service_kit.errors import ApiError
 from ops_service_kit.http import Json, JsonValue
 
 from .file_tools import FileTools
-from .knowledge_tools import KnowledgeSearch
+from .knowledge_tools import KnowledgeGrant, KnowledgeSearch
 from .modules.review_events import APPLY_ACCESS, APPLY_RISK_REVIEW
 from .modules.seed import FILE_TOOL_NAMES, KNOWLEDGE_TOOL_NAMES, WORKSPACE_TOOL_NAMES
 
@@ -64,10 +64,20 @@ class ToolCaller:
     acting_for: ActingForPerson | None = None
     # A service caller's signed scopes (empty for a person): a knowledge source's sync holds knowledge:run.
     scopes: tuple[str, ...] = ()
+    # The knowledge bases this call may search; None is not narrowed (a person's own call).
+    grant: KnowledgeGrant | None = None
 
     @classmethod
-    def of(cls, p: Any, *, approvers: tuple[str, ...] = (), acting_for: ActingForPerson | None = None) -> ToolCaller:
-        """From an ops_identity Principal; a tenant is required, never defaulted."""
+    def of(
+        cls,
+        p: Any,
+        *,
+        approvers: tuple[str, ...] = (),
+        acting_for: ActingForPerson | None = None,
+        grant: KnowledgeGrant | None = None,
+    ) -> ToolCaller:
+        """From an ops_identity Principal; a tenant is required, never defaulted. A service that names no grant is
+        given none, so a caller that forgets to say what it was given searches nothing."""
         if not p.tenant_id:
             raise ValueError("A tool call names no tenant.")
         return cls(
@@ -78,6 +88,7 @@ class ToolCaller:
             approvers=approvers,
             acting_for=acting_for,
             scopes=tuple(str(x) for x in (getattr(p, "scopes", None) or ())) if str(p.kind) == "service" else (),
+            grant=grant if grant is not None or str(p.kind) != "service" else KnowledgeGrant(),
         )
 
 
@@ -157,7 +168,9 @@ class LocalToolRunner:
         if tool in KNOWLEDGE_TOOL_NAMES:
             if self.knowledge is None:
                 return ToolOutcome(False, {"error": "This tools-service searches no knowledge: kb-service is not set."})
-            return await self.knowledge.run(cast(Json, arguments), tenant=caller.tenant_id, team=caller.team_id)
+            return await self.knowledge.run(
+                cast(Json, arguments), tenant=caller.tenant_id, team=caller.team_id, grant=caller.grant
+            )
         if tool in WORKSPACE_TOOL_NAMES:
             return await self._workspace(tool, arguments, caller)
         if tool == APPLY_ACCESS:

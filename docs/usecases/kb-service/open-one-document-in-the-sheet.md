@@ -48,6 +48,7 @@ page, and compare what each says. It assumes the console signed in as James and 
 | 5 | Open the good PDF's page at 390 wide | A Text and Original switch shows, one pane at a time |
 | 6 | Press Retry on the damaged PDF's notice | The click is accepted and the notice stays honest while the source syncs |
 | 7 | Sign in as a viewer and open the good PDF in the sheet | The sheet opens with no Mark verified, Set owner or Delete |
+| 8 | As James, open Set owner in the sheet, cancel, then press Mark verified | The dialog says the owner answers for what the document says; the toast says it is verified and names no review date |
 
 ## Acceptance layers
 

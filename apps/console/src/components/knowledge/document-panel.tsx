@@ -47,7 +47,7 @@ export function DocumentPanel({ itemId, page, piece, onClose, navigation, onOpen
         it &&
         verify.mutate(
           { id: it.id, verified },
-          { onSuccess: () => toast.success(verified ? 'Marked verified' : 'Verification removed', { description: verified ? 'Review-by date moved to 90 days from today.' : it.title }), onError: fail('update verification') },
+          { onSuccess: () => toast.success(verified ? `Marked ${it.title} verified` : 'Verification removed', verified ? undefined : { description: it.title }), onError: fail('update verification') },
         )
       }
       onSetOwner={async (o) => {

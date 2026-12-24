@@ -17,6 +17,8 @@ websockets) are counted. A route's rule is read from the dependencies it declare
     principal          `CurrentPrincipal`: a person or an API key
     caller             `CurrentCaller` or `CurrentTenantCaller`: a person, an API key or a scoped service token
     service            `CurrentService`, a ServiceAuth mount, or models-service's model key
+    widget             the embedded chat's own checks: a page's widget session, a deployment's mint key, or (its
+                       config) a listed origin
     undeclared         none of these, including a check made only inside the handler
 
 A baseline line is `<service> <METHOD> <path>`.
@@ -100,6 +102,11 @@ def _identity_caller(call: Callable[..., Any]) -> bool:
     return type(getattr(call, "__self__", None)).__name__ == "Identity"
 
 
+def _widget(call: Callable[..., Any]) -> bool:
+    module = "ops_agents.api.routers.widget"
+    return any(_named(call, module, name) for name in ("widget_caller", "mint_key_caller", "config_deployment"))
+
+
 def rule_of(dependant: Any, path: str, public: frozenset[str]) -> str:
     # The kit's walk of a route's endpoint and every dependency it takes, as the contract check reads them.
     calls = list(contract._calls(dependant))  # pyright: ignore[reportPrivateUsage]
@@ -117,6 +124,8 @@ def rule_of(dependant: Any, path: str, public: frozenset[str]) -> str:
         return "caller"
     if any(_service(c) for c in calls):
         return "service"
+    if any(_widget(c) for c in calls):
+        return "widget"
     return "undeclared"
 
 

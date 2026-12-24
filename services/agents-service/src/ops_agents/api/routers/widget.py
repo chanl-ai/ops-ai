@@ -33,7 +33,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from ops_access import can
 from ops_agents.activities.overrides import limits_for, parse, resolve
-from ops_contracts.chat import BudgetAnswer, ChatThreadInput, SendInput
+from ops_contracts.chat import BudgetAnswer, ChatThreadInput, FeedbackInput, SendInput
 from ops_identity import CurrentPrincipal
 from ops_identity.fastapi import Tx
 from ops_service_kit.errors import (
@@ -649,6 +649,15 @@ async def send(rt: Rt, caller: Caller, deployment_id: str, thread_id: str, body:
     return EventSourceResponse(turn, sep="\n", ping=15)
 
 
+@widget_router.patch("/threads/{thread_id}/messages/{message_id}")
+async def feedback(  # noqa: PLR0917 - FastAPI reads each parameter from the signature
+    rt: Rt, tx: Tx, caller: Caller, thread_id: str, message_id: str, body: FeedbackInput
+) -> JSONResponse:
+    """A thumbs up or down on an answer in the page's own conversation; another person's is not found."""
+    await _widget_thread(rt, caller.session, thread_id)
+    return await chat_routes.feedback(rt, caller.session.principal(), thread_id, message_id, body, tx)
+
+
 @widget_router.post("/threads/{thread_id}/budget")
 async def budget(rt: Rt, caller: Caller, thread_id: str, body: BudgetAnswer) -> JSONResponse:
     """Continue a spent conversation budget, as the conversation's owner; raising is chat.manage, which no widget
@@ -661,20 +670,15 @@ async def budget(rt: Rt, caller: Caller, thread_id: str, body: BudgetAnswer) -> 
 TenantQuery: TypeAlias = Annotated[str, Query(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")]  # noqa: UP040
 
 
-@config_router.get("/config", response_model=Envelope[WidgetConfigOut])
-async def public_config(
+async def config_deployment(
     rt: Rt,
-    _: Tx,
     request: Request,
     deployment_id: str,
     tenant: TenantQuery,
     authorization: Annotated[str | None, Header()] = None,
-) -> JSONResponse:
-    """What the embed app needs before any session exists: the agent's name and starter questions, whether the
-    widget is paused, and the origins it builds `Content-Security-Policy: frame-ancestors` from. It answers a
-    request whose Origin the deployment lists (the embed app forwards the framing page's), the console's own origin
-    (its preview), or a server holding this deployment's mint key; anything else is 403. It names no team or tenant,
-    and an unknown deployment, or one in another tenant, is 404."""
+) -> Json:
+    """Who may read a widget's config: a page on an origin the deployment lists, the console's own origin (its
+    preview), or a server holding the deployment's mint key."""
     isolation.enter(tenant, None, kind=WIDGET)
     row = await _named_deployment(rt, deployment_id)
     if row is None:
@@ -689,6 +693,19 @@ async def public_config(
         request.state.widget_origin = console
     else:
         request.state.widget_origin = allowed(row, origin)
+    return row
+
+
+ConfigDeployment: TypeAlias = Annotated[Json, Depends(config_deployment)]  # noqa: UP040
+
+
+@config_router.get("/config", response_model=Envelope[WidgetConfigOut])
+async def public_config(rt: Rt, _: Tx, row: ConfigDeployment) -> JSONResponse:
+    """What the embed app needs before any session exists: the agent's name and starter questions, whether the
+    widget is paused, and the origins it builds `Content-Security-Policy: frame-ancestors` from. It answers a
+    request whose Origin the deployment lists (the embed app forwards the framing page's), the console's own origin
+    (its preview), or a server holding this deployment's mint key; anything else is 403. It names no team or tenant,
+    and an unknown deployment, or one in another tenant, is 404."""
     agent = await pinned_definition(rt, str(row["agent_id"]), await served_version(rt, row))
     body = WidgetConfigOut(
         agent_name=agent.name if agent else str(row["agent_id"]),
@@ -722,7 +739,7 @@ class WidgetCors:
                 status_code=204,
                 headers={
                     "Access-Control-Allow-Origin": origin,
-                    "Access-Control-Allow-Methods": "GET, POST",
+                    "Access-Control-Allow-Methods": "GET, POST, PATCH",
                     "Access-Control-Allow-Headers": "Authorization, Content-Type, X-Widget-Session, Accept",
                     "Access-Control-Max-Age": "600",
                     "Vary": "Origin",
