@@ -3,7 +3,9 @@ still searches, asks, lists or edits; a person named to read only who can change
 list that stops being open to its team; and a stored member list the base's own detail does not show back. A base's
 `access.members` is `{"mode": "all" | "named", "principals": [{"id": <user id>, "level": "editor" | "viewer"}]}`;
 `all` is every member of the team, as every base was before the list existed. Tokens are minted and verified as
-platform-service's are, so the role comes from the token's roles map."""
+platform-service's are, so the role comes from the token's roles map. PostgreSQL only: most tests search or ask, which
+read the PostgreSQL search lanes (conftest.BOTH_DATABASES); the SQL Server run covers the same rules in
+test_base_access_holes.py."""
 
 from __future__ import annotations
 

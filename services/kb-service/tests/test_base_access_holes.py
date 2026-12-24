@@ -264,10 +264,11 @@ async def test_an_open_base_made_named_keeps_its_owner_email_person_able_to_use_
     engine: AsyncEngine, tenant: str
 ) -> None:
     people = StaticPeople({f"maya@{DOMAIN}": "Maya", "usr_maya": "Maya"})
-    async with _as(engine, tenant, "maya", verified=False, people=people) as maya:
-        kb_id = await _make(maya, "Vendor review", f"maya@{DOMAIN}")
-        named = await maya.patch(f"/v1/knowledge-bases/{kb_id}", json={"access": _named(("nadia", "viewer"))})
+    async with _as(engine, tenant, "james", people=people) as james:
+        kb_id = await _make(james, "Vendor review", f"maya@{DOMAIN}")
+        named = await james.patch(f"/v1/knowledge-bases/{kb_id}", json={"access": _named(("james", "editor"))})
         assert named.status_code == 200
+    async with _as(engine, tenant, "maya", verified=False, people=people) as maya:
         got = await maya.get(f"/v1/knowledge-bases/{kb_id}")
         listed = {r["id"] for r in data(await maya.get("/v1/knowledge-bases"))["data"]}
         assert (got.status_code, kb_id in listed) == (200, True)
