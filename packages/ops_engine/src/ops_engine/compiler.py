@@ -1638,11 +1638,22 @@ async def flow_wait_for(call: NodeCall) -> Outcome:
     return Outcome("ok", cast(Json, answer) if isinstance(answer, dict) else {"value": answer})
 
 
+def _arriving(call: NodeCall) -> str:
+    """The step's input as text: what the step joined into it put out."""
+    nodes = cast(Json, call.scope.get("nodes") or {})
+    for joined in call.definition.connections if call.definition else []:
+        if joined.target.node == call.node.id:
+            made = cast(Json, nodes.get(joined.source.node) or {}).get("out")
+            if made is not None:
+                return _text(made)
+    return ""
+
+
 async def ai_knowledge(call: NodeCall) -> Outcome:
     """Retrieve from the same knowledge port the cite-handbook agent uses."""
     if call.ports.knowledge is None:
         return Outcome("notFound", {"passages": [], "error": "no knowledge port", "code": "unavailable"})
-    query = str(call.params.get("query") or "")
+    query = str(call.params.get("query") or "") or _arriving(call)
     kb_ids = [str(x) for x in cast(list[Any], call.params.get("kbIds") or [])]
     try:
         # The bases' own retrieval settings decide how many passages return; a step's `limit` only caps them.

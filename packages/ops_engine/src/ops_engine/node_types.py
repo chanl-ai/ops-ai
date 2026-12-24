@@ -1368,17 +1368,24 @@ BASIC_TYPES: tuple[NodeType, ...] = (
         outputs=(Port("found"), Port("notFound")),
         parameters={
             "type": "object",
-            "required": ["query"],
             "properties": {
-                "query": {"description": "The question: " + _MAPPING},
+                "query": {"description": "What to search with; empty searches the step's input. " + _MAPPING},
                 "kbIds": {"type": "array", "items": {"type": "string"}, "description": "Knowledge bases to search"},
-                "limit": {"type": "integer", "minimum": 1, "default": 3},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 20},
             },
         },
         ui=_form(
-            ("query", _f("Question", "mapping", "The question to retrieve for")),
+            (
+                "query",
+                _f(
+                    "Search with",
+                    "mapping",
+                    "Empty searches the step's input. Write a query to search with it instead; "
+                    "use {$.input.name} for a run value.",
+                ),
+            ),
             ("kbIds", _f("Knowledge bases", "source", "Empty searches none", source="knowledge")),
-            ("limit", _f("Limit", "number", "Most passages to return")),
+            ("limit", _f("Chunks per call", "number", "Empty uses each knowledge base's Chunks returned.")),
         ),
     ),
     NodeType(
