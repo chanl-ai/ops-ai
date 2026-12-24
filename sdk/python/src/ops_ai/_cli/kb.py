@@ -27,7 +27,10 @@ def main(argv: list[str]) -> int:
     docs.add_argument("kb")
     docs.add_argument("--search")
     sub.add_parser("sources", parents=common, help="the sources").add_argument("--search")
-    sub.add_parser("source", parents=common, help="one source").add_argument("source")
+    source = sub.add_parser("source", parents=common, help="one source, or `source retry-failed <id>`")
+    source.add_argument("source", help="its id, or retry-failed")
+    source.add_argument("of", nargs="?", help="with retry-failed: the source whose failed documents are read again")
+    source.add_argument("--wait", action="store_true", help="with retry-failed: wait until the run has ended")
     items = sub.add_parser("items", parents=common, help="a source's items")
     items.add_argument("source")
     items.add_argument("--search")
@@ -141,6 +144,11 @@ def _dispatch(ns: argparse.Namespace, ops: OpsAI) -> int:
     if ns.verb == "sources":
         return table(ns, every_page(kb.sources_list, search=ns.search), "id", "type", "name", "status")
     if ns.verb == "source":
+        if ns.source == "retry-failed" and ns.of:
+            run = kb.sources_sync(ns.of, {"retry": True})
+            return emit(ns, _ended(kb, run) if ns.wait else run)
+        if ns.of or ns.wait or ns.source == "retry-failed":
+            return refuse(ValueError("give a source id, or retry-failed and a source id"))
         return emit(ns, kb.sources_get(ns.source))
     if ns.verb == "items":
         rows = every_page(lambda **q: kb.sources_list_items(ns.source, **q), search=ns.search)
