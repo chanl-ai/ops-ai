@@ -121,7 +121,7 @@ from .schemas import (
     WrittenItemIn,
 )
 from .search import HybridRetriever
-from .service import BaseInput, ItemInput, KnowledgeService, SourceInput, SourcePatchInput, Who
+from .service import BaseInput, ItemInput, KnowledgeService, RunView, SourceInput, SourcePatchInput, Who
 from .store import AsyncEngine, KnowledgeStore, reachable
 from .store.knowledge import heartbeats, outbox_relay
 from .store.vectors import PgVectorStore
@@ -305,6 +305,11 @@ class EventOut(Out):
     # handled: the items waiting on the file were settled; unhandled: this service does not act on the event.
     status: Literal["handled", "unhandled"]
     items: int
+
+
+def _sync_status(runs: list[RunView]) -> int:
+    """202 while any run is still queued, 200 once all have ended."""
+    return 202 if any(r["status"] == "queued" for r in runs) else 200
 
 
 def create_kb_app(
@@ -621,10 +626,17 @@ def create_kb_app(
         page = await service.add_page(who, kb_id, body.title, body.text)
         return ok(page, 202 if page.get("outcome") == "queued" else 201)
 
-    @kbs.post("/{kb_id}/documents", response_model=Envelope[AddedDocuments])
+    @kbs.post(
+        "/{kb_id}/documents",
+        response_model=Envelope[AddedDocuments],
+        responses={202: {"model": Envelope[AddedDocuments]}},
+    )
     async def add_documents(kb_id: str, body: FileIdsIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
-        """Files already in Files, added to the base's documents source (made the first time) and synced at once."""
-        return ok(await service.add_documents(who, kb_id, body.file_ids))
+        """Files already in Files, added to the base's documents source (made the first time) and synced at once.
+        Answers once the sync ends, with its counts; a sync still going after 25 s answers 202, its run `queued`."""
+        added = await service.add_documents(who, kb_id, body.file_ids)
+        added["run"] = (await service.waited(who, [added["run"]]))[0]
+        return ok(added, _sync_status([added["run"]]))
 
     @kbs.post("/{kb_id}/query", name="query", response_model=Envelope[PlaygroundAnswer], dependencies=SEARCHERS)
     async def query_knowledge_base(kb_id: str, body: QueryIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
@@ -634,13 +646,27 @@ def create_kb_app(
     async def detach_source(kb_id: str, source_id: str, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         return ok(await service.detach(who, kb_id, source_id))
 
-    @kbs.post("/{kb_id}/refresh", name="refresh", status_code=202, response_model=Envelope[list[SyncRun]])
+    @kbs.post(
+        "/{kb_id}/refresh",
+        name="refresh",
+        response_model=Envelope[list[SyncRun]],
+        responses={202: {"model": Envelope[list[SyncRun]]}},
+    )
     async def refresh_knowledge_base(kb_id: str, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
-        return ok(await service.refresh(who, kb_id), 202)
+        """Syncs every source of the base. Answers once all have ended, with their counts; one still going after 25 s
+        makes the answer 202, its run `queued`."""
+        runs = await service.waited(who, await service.refresh(who, kb_id))
+        return ok(runs, _sync_status(runs))
 
-    @kbs.post("/{kb_id}/retry-failed", status_code=202, response_model=Envelope[list[SyncRun]])
+    @kbs.post(
+        "/{kb_id}/retry-failed",
+        response_model=Envelope[list[SyncRun]],
+        responses={202: {"model": Envelope[list[SyncRun]]}},
+    )
     async def retry_failed(kb_id: str, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
-        return ok(await service.refresh(who, kb_id, retry=True), 202)
+        """Reads the base's failed documents again. Answers as Refresh does."""
+        runs = await service.waited(who, await service.refresh(who, kb_id, retry=True))
+        return ok(runs, _sync_status(runs))
 
     @kbs.delete("/{kb_id}", name="remove", status_code=204, response_class=Response)
     async def remove_knowledge_base(kb_id: str, who: Caller) -> Response:  # pyright: ignore[reportUnusedFunction]
@@ -711,11 +737,19 @@ def create_kb_app(
         kept while the source reads it. The next sync indexes them."""
         return ok(await service.add_files(who, source_id, body.file_ids))
 
-    @sources.post("/{source_id}/sync", name="sync", status_code=202, response_model=Envelope[SyncRun])
+    @sources.post(
+        "/{source_id}/sync",
+        name="sync",
+        response_model=Envelope[SyncRun],
+        responses={202: {"model": Envelope[SyncRun]}},
+    )
     async def sync_source(
         source_id: str, who: Caller, body: Annotated[SyncIn, Body(default_factory=SyncIn)]
     ) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
-        return ok(await service.sync(who, source_id, full=body.full, retry=body.retry), 202)
+        """Sync now. Answers once the sync ends, with its counts; a sync still going after 25 s answers 202, its run
+        `queued`, to read by id."""
+        run = (await service.waited(who, [await service.sync(who, source_id, full=body.full, retry=body.retry)]))[0]
+        return ok(run, _sync_status([run]))
 
     @sources.get("/{source_id}/runs", response_model=Envelope[ListResult[SyncRun]], dependencies=SEARCHERS)
     async def list_runs(source_id: str, who: Person, _: Tx, q: ListQuery) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]

@@ -409,6 +409,7 @@ export interface paths {
         /**
          * Add Documents
          * @description Files already in Files, added to the base's documents source (made the first time) and synced at once.
+         *     Answers once the sync ends, with its counts; a sync still going after 25 s answers 202, its run `queued`.
          */
         post: operations["knowledge_bases_add_documents"];
         delete?: never;
@@ -464,7 +465,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Refresh */
+        /**
+         * Refresh
+         * @description Syncs every source of the base. Answers once all have ended, with their counts; one still going after 25 s
+         *     makes the answer 202, its run `queued`.
+         */
         post: operations["knowledge_bases_refresh"];
         delete?: never;
         options?: never;
@@ -481,7 +486,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Retry Failed */
+        /**
+         * Retry Failed
+         * @description Reads the base's failed documents again. Answers as Refresh does.
+         */
         post: operations["knowledge_bases_retry_failed"];
         delete?: never;
         options?: never;
@@ -936,7 +944,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Sync */
+        /**
+         * Sync
+         * @description Sync now. Answers once the sync ends, with its counts; a sync still going after 25 s answers 202, its run
+         *     `queued`, to read by id.
+         */
         post: operations["sources_sync"];
         delete?: never;
         options?: never;
@@ -6948,6 +6960,15 @@ export interface operations {
                     "application/json": components["schemas"]["Envelope_AddedDocuments_"];
                 };
             };
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_AddedDocuments_"];
+                };
+            };
             /** @description Invalid request */
             400: {
                 headers: {
@@ -7266,6 +7287,15 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_list_SyncRun__"];
+                };
+            };
+            /** @description Accepted */
             202: {
                 headers: {
                     [name: string]: unknown;
@@ -7369,6 +7399,15 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_list_SyncRun__"];
+                };
+            };
+            /** @description Accepted */
             202: {
                 headers: {
                     [name: string]: unknown;
@@ -10332,6 +10371,15 @@ export interface operations {
         };
         responses: {
             /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_SyncRun_"];
+                };
+            };
+            /** @description Accepted */
             202: {
                 headers: {
                     [name: string]: unknown;

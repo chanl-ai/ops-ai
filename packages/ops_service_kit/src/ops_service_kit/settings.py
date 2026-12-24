@@ -476,6 +476,9 @@ class Settings(BaseSettings):
     # step past it is skipped and the answer says so. Below the shortest wait of a caller of the search (tools-service
     # 5 s, agents-service 10 s), so a slow model never fails the caller's request. Ingest-time embedding is not bound.
     kb_search_wait_s: float = Field(default=4.0, gt=0)
+    # How long Sync now, Refresh, Retry failed and Add documents wait for their sync before answering it `queued`.
+    # Below the SDK and CLI request timeout (30 s).
+    kb_sync_wait_s: float = Field(default=25.0, ge=0)
     # The time the query route waits for a chat model to write an answer from the passages; past it the passages come
     # back with the reason. Longer than the search wait because writing takes seconds; only the console's query route
     # (the Playground) waits this long, never the search route that tools-service and agents-service call.

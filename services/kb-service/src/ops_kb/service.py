@@ -528,6 +528,8 @@ def _item_counts(s: SourceRow) -> ItemCounts:
 
 
 logger = get_logger(__name__)
+# How often a request waiting for its sync reads the run.
+RUN_POLL_S = 1.0
 
 # How far behind its schedule's latest slot a source may be and still be fresh: the beat that syncs it runs each minute.
 # Capped at half the schedule's period, so an hourly source whose sync died reads stale before its next slot arrives.
@@ -726,6 +728,7 @@ class KnowledgeService:
         self.jobs = jobs_for(store.engine, "kb:ask")
         self.worker: JobRunner | None = None
         self._queued_job = asyncio.Event()
+        self.sync_wait_s = Settings().kb_sync_wait_s
 
     # ── Serialising ──────────────────────────────────────────────────────
 
@@ -1611,6 +1614,21 @@ class KnowledgeService:
         # What was asked for, even when this server's worker claimed the job before the row was read back.
         view["status"] = "queued"
         return view
+
+    async def waited(self, who: Who, runs: list[RunView]) -> list[RunView]:
+        """Each run once it has ended, waiting up to `kb_sync_wait_s` over them all; one still going is answered
+        `queued`. For a request that answers with what its sync did; the job carries on either way."""
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + self.sync_wait_s
+        while True:
+            found = [_run((await self.store.runs(who.tenant_id, run_id=r["id"]))[0]) for r in runs]
+            going = [r for r in found if r["status"] in WAITING]
+            if not going or loop.time() >= deadline:
+                break
+            await asyncio.sleep(min(RUN_POLL_S, deadline - loop.time()))
+        for run in going:
+            run["status"] = "queued"
+        return found
 
     async def scheduled_sync(self, who: Who, s: SourceRow) -> RunView:
         """A sync the schedule asks for, of either kind, queued with trigger `schedule`."""

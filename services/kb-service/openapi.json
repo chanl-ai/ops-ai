@@ -15258,7 +15258,7 @@
         "x-ops-public": "sdk"
       },
       "post": {
-        "description": "Files already in Files, added to the base's documents source (made the first time) and synced at once.",
+        "description": "Files already in Files, added to the base's documents source (made the first time) and synced at once.\nAnswers once the sync ends, with its counts; a sync still going after 25 s answers 202, its run `queued`.",
         "operationId": "knowledge_bases_add_documents",
         "parameters": [
           {
@@ -15355,6 +15355,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_AddedDocuments_"
+                }
+              }
+            },
+            "description": "Accepted"
           },
           "400": {
             "content": {
@@ -15861,6 +15871,7 @@
     },
     "/v1/knowledge-bases/{kb_id}/refresh": {
       "post": {
+        "description": "Syncs every source of the base. Answers once all have ended, with their counts; one still going after 25 s\nmakes the answer 202, its run `queued`.",
         "operationId": "knowledge_bases_refresh",
         "parameters": [
           {
@@ -15938,7 +15949,7 @@
           }
         ],
         "responses": {
-          "202": {
+          "200": {
             "content": {
               "application/json": {
                 "schema": {
@@ -15947,6 +15958,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_list_SyncRun__"
+                }
+              }
+            },
+            "description": "Accepted"
           },
           "400": {
             "content": {
@@ -16048,6 +16069,7 @@
     },
     "/v1/knowledge-bases/{kb_id}/retry-failed": {
       "post": {
+        "description": "Reads the base's failed documents again. Answers as Refresh does.",
         "operationId": "knowledge_bases_retry_failed",
         "parameters": [
           {
@@ -16125,7 +16147,7 @@
           }
         ],
         "responses": {
-          "202": {
+          "200": {
             "content": {
               "application/json": {
                 "schema": {
@@ -16134,6 +16156,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_list_SyncRun__"
+                }
+              }
+            },
+            "description": "Accepted"
           },
           "400": {
             "content": {
@@ -21823,6 +21855,7 @@
     },
     "/v1/sources/{source_id}/sync": {
       "post": {
+        "description": "Sync now. Answers once the sync ends, with its counts; a sync still going after 25 s answers 202, its run\n`queued`, to read by id.",
         "operationId": "sources_sync",
         "parameters": [
           {
@@ -21909,7 +21942,7 @@
           }
         },
         "responses": {
-          "202": {
+          "200": {
             "content": {
               "application/json": {
                 "schema": {
@@ -21918,6 +21951,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_SyncRun_"
+                }
+              }
+            },
+            "description": "Accepted"
           },
           "400": {
             "content": {
