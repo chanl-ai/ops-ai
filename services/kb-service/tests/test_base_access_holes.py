@@ -20,6 +20,7 @@ from ops_identity.testing import TEST_TOKEN_TTL_S
 from ops_kb.agents import StaticAgents
 from ops_kb.app import create_kb_app
 from ops_kb.files import KnowledgeFiles
+from ops_kb.people import StaticPeople
 from ops_policy import mint
 from ops_service_kit.settings import Settings
 
@@ -41,6 +42,7 @@ def _as(
     email: str | None = None,
     verified: bool = True,
     risk: bool = False,
+    people: StaticPeople | None = None,
 ) -> httpx.AsyncClient:
     """kb-service as platform-service would sign in a builder of the team: `sub` and `email` default to the name's,
     `verified` is the token's `email_verified`, and `risk` adds AI Risk manage through a custom role."""
@@ -49,7 +51,11 @@ def _as(
         ServiceAuth(audience="kb", verifiers=service_verifiers(Settings(), "kb")),
     )
     app = create_kb_app(
-        engine, auth=auth, files=KnowledgeFiles(Path(mkdtemp(prefix="kb-files-"))), agents=StaticAgents()
+        engine,
+        auth=auth,
+        files=KnowledgeFiles(Path(mkdtemp(prefix="kb-files-"))),
+        agents=StaticAgents(),
+        people=people,
     )
     claims: dict[str, Any] = {
         "sub": sub or f"usr_{name}",
@@ -188,3 +194,40 @@ async def test_the_base_list_shows_a_named_base_to_its_owner_and_creator_though_
     async with _as(engine, tenant, "ravi") as ravi:
         by_other = {r["id"] for r in data(await ravi.get("/v1/knowledge-bases"))["data"]}
     assert (kb_id in by_creator, kb_id in by_owner, kb_id in by_other) == (True, True, False)
+
+
+async def test_a_risk_only_reader_cannot_attach_a_risk_bases_source_to_a_plain_base(
+    engine: AsyncEngine, tenant: str
+) -> None:
+    async with _as(engine, tenant, "james", risk=True) as james:
+        risk_base = await _make(james, "Vendor review", "usr_james", app="risk", access=_named(("james", "owner")))
+        source = await _source_of(james, risk_base)
+    async with _as(engine, tenant, "leo", risk=True) as leo:
+        plain = await _make(leo, "Leo notes", "usr_leo")
+        refused = await _attach(leo, plain, source)
+        assert _refused(refused) == (403, "not_shared")
+
+
+async def test_a_named_base_made_the_console_way_stays_fully_usable_by_its_creator(
+    engine: AsyncEngine, tenant: str
+) -> None:
+    """The console sends the creator's own email as the owner, with a member list that does not name them; their token's
+    email is unverified, so only a grant by user id lets them in."""
+    people = StaticPeople({f"maya@{DOMAIN}": "Maya", "usr_maya": "Maya"})
+    async with _as(engine, tenant, "maya", verified=False, people=people) as maya:
+        kb_id = await _make(maya, "Vendor review", f"maya@{DOMAIN}", access=_named(("nadia", "viewer")))
+        got = await maya.get(f"/v1/knowledge-bases/{kb_id}")
+        listed = {r["id"] for r in data(await maya.get("/v1/knowledge-bases"))["data"]}
+        changed = await maya.patch(f"/v1/knowledge-bases/{kb_id}", json={"description": "Changed"})
+        assert (got.status_code, kb_id in listed, changed.status_code) == (200, True, 200)
+        assert (await maya.delete(f"/v1/knowledge-bases/{kb_id}")).status_code == 204
+
+
+async def test_a_named_bases_owner_email_that_names_a_person_gives_that_person_an_owner_grant(
+    engine: AsyncEngine, tenant: str
+) -> None:
+    people = StaticPeople({f"ravi@{DOMAIN}": "Ravi", "usr_ravi": "Ravi"})
+    async with _as(engine, tenant, "maya", people=people) as maya:
+        kb_id = await _make(maya, "Vendor review", f"ravi@{DOMAIN}", access=_named(("nadia", "viewer")))
+    async with _as(engine, tenant, "ravi", verified=False, people=people) as ravi:
+        assert (await ravi.get(f"/v1/knowledge-bases/{kb_id}")).status_code == 200
