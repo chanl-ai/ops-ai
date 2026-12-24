@@ -37,6 +37,13 @@ TOKEN_GRACE_S = 30
 SECRET = "$secret"
 
 
+class KnowledgeClaim(TypedDict):
+    """The caller's `KnowledgeGrant` as the token carries it."""
+
+    bases: list[str]
+    all_team: bool
+
+
 class RunClaims(TypedDict):
     """What `CodeExecutor.token` signs into a run's call token. Reads keep their `.get` defaults and `[]` raises, as
     on the untyped dict."""
@@ -54,7 +61,11 @@ class RunClaims(TypedDict):
     key: str
     environment: str | None
     acting_for: dict[str, str] | None
-    knowledge: dict[str, Any] | None
+    knowledge: KnowledgeClaim | None
+
+
+def _claimed(grant: KnowledgeGrant) -> KnowledgeClaim:
+    return {"bases": list(grant.bases), "all_team": grant.all_team}
 
 
 def failed(code: str, message: str, **more: Any) -> ToolOutcome:
@@ -117,7 +128,7 @@ class CodeExecutor:
                 {k: v for k, v in asdict(caller.acting_for).items() if k != "access"} if caller.acting_for else None
             ),
             # A function's own search reads no more than the call that started it.
-            "knowledge": asdict(caller.grant) if caller.grant is not None else None,
+            "knowledge": _claimed(caller.grant) if caller.grant is not None else None,
         }
         return mint(claims, self.signer, ttl_s=int(float(limits.get("timeS", 10)) + TOKEN_GRACE_S))
 
