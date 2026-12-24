@@ -46,6 +46,7 @@ def _as(engine: AsyncEngine, tenant: str, name: str, *, risk: bool = False, role
     claims: dict[str, Any] = {
         "sub": f"usr_{name}",
         "email": f"{name}@{DOMAIN}",
+        "email_verified": True,
         "name": name,
         "kind": "person",
         "security_team": "team_security",
@@ -77,8 +78,8 @@ async def test_a_risk_manager_not_listed_reads_a_risk_base_only_and_changes_noth
     engine: AsyncEngine, tenant: str
 ) -> None:
     async with _as(engine, tenant, "james", risk=True) as james:
-        risk_base = await _make(james, "Vendor review", app="risk", access=_named(("james", "edit")))
-        plain = await _make(james, "Payroll review", access=_named(("james", "edit")))
+        risk_base = await _make(james, "Vendor review", app="risk", access=_named(("james", "editor")))
+        plain = await _make(james, "Payroll review", access=_named(("james", "editor")))
     async with _as(engine, tenant, "leo", risk=True, role="viewer") as leo:
         assert (await leo.get(f"/v1/knowledge-bases/{risk_base}")).status_code == 200
         edit = await leo.patch(f"/v1/knowledge-bases/{risk_base}", json={"description": "Changed"})
@@ -91,8 +92,8 @@ async def test_the_base_list_shows_a_risk_manager_the_risk_bases_and_no_other_na
     engine: AsyncEngine, tenant: str
 ) -> None:
     async with _as(engine, tenant, "james", risk=True) as james:
-        risk_base = await _make(james, "Vendor review", app="risk", access=_named(("james", "edit")))
-        plain = await _make(james, "Payroll review", access=_named(("james", "edit")))
+        risk_base = await _make(james, "Vendor review", app="risk", access=_named(("james", "editor")))
+        plain = await _make(james, "Payroll review", access=_named(("james", "editor")))
     async with _as(engine, tenant, "leo", risk=True, role="viewer") as leo:
         listed = {r["id"] for r in data(await leo.get("/v1/knowledge-bases"))["data"]}
     async with _as(engine, tenant, "ravi") as ravi:
@@ -120,7 +121,7 @@ async def test_a_base_detail_names_how_the_caller_reached_it(engine: AsyncEngine
     async with _as(engine, tenant, "james", risk=True) as james:
         # Named, with James not on the list: he reaches it as its creator; Nadia as listed; Maya as the owner.
         named = await _make(
-            james, "Vendor review", app="risk", access=_named(("nadia", "read")), owner=f"maya@{DOMAIN}"
+            james, "Vendor review", app="risk", access=_named(("nadia", "viewer")), owner=f"maya@{DOMAIN}"
         )
         open_base = await _make(james, "Branch manual")
 

@@ -1,8 +1,8 @@
 """Who may use one knowledge base, by failure mode: a base kept for named people that a team member who is not named
 still searches, asks, lists or edits; a person named to read only who can change the base; a base made with no member
 list that stops being open to its team; and a stored member list the base's own detail does not show back. A base's
-`access.members` is `{"mode": "all" | "named", "principals": [{"id": <user id>, "level": "edit" | "read"}]}`; `all` is
-every member of the team, as every base was before the list existed. Tokens are minted and verified as
+`access.members` is `{"mode": "all" | "named", "principals": [{"id": <user id>, "level": "editor" | "viewer"}]}`;
+`all` is every member of the team, as every base was before the list existed. Tokens are minted and verified as
 platform-service's are, so the role comes from the token's roles map."""
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ ROLES = {TEAM: "builder"}
 NAMED = {
     "members": {
         "mode": "named",
-        "principals": [{"id": "usr_james", "level": "edit"}, {"id": "usr_nadia", "level": "read"}],
+        "principals": [{"id": "usr_james", "level": "editor"}, {"id": "usr_nadia", "level": "viewer"}],
     }
 }
 
@@ -61,8 +61,8 @@ async def test_a_team_member_not_named_on_a_base_is_refused_search_ask_documents
         kb_id = await _named_base(james)
         shown = data(await james.get(f"/v1/knowledge-bases/{kb_id}"))["access"]["members"]
     assert shown["mode"] == "named" and sorted((p["id"], p["level"]) for p in shown["principals"]) == [
-        ("usr_james", "edit"),
-        ("usr_nadia", "read"),
+        ("usr_james", "editor"),
+        ("usr_nadia", "viewer"),
     ], shown
     async with _person(engine, tenant, "ravi") as ravi:
         assert await _uses(ravi, kb_id) == {"search": 403, "ask": 403, "documents": 403, "edit": 403}
@@ -124,8 +124,8 @@ async def test_the_owner_replacing_the_member_list_moves_access_and_writes_one_a
     engine: AsyncEngine, tenant: str
 ) -> None:
     async with _person(engine, tenant, "james") as james:
-        kb_id = await _base(james, "Vendor review", _named(("james", "edit"), ("nadia", "read")))
-        swap = {"access": _named(("james", "edit"), ("ravi", "read"))}
+        kb_id = await _base(james, "Vendor review", _named(("james", "editor"), ("nadia", "viewer")))
+        swap = {"access": _named(("james", "editor"), ("ravi", "viewer"))}
         data(await james.patch(f"/v1/knowledge-bases/{kb_id}", json=swap))
     async with _person(engine, tenant, "ravi") as ravi, _person(engine, tenant, "nadia") as nadia:
         assert (await _searched(ravi, kb_id), await _searched(nadia, kb_id)) == (200, 403)
@@ -142,7 +142,7 @@ async def test_the_owner_replacing_the_member_list_moves_access_and_writes_one_a
 
 async def test_the_base_list_leaves_out_a_named_base_for_a_member_not_on_it(engine: AsyncEngine, tenant: str) -> None:
     async with _person(engine, tenant, "james") as james:
-        named = await _base(james, "Vendor review", _named(("james", "edit")))
+        named = await _base(james, "Vendor review", _named(("james", "editor")))
         open_base = await _base(james, "Branch manual")
         mine = {r["id"] for r in data(await james.get("/v1/knowledge-bases"))["data"]}
     async with _person(engine, tenant, "ravi") as ravi:
@@ -155,8 +155,8 @@ async def test_a_contributor_named_on_one_base_searches_it_and_reaches_no_other_
     engine: AsyncEngine, tenant: str
 ) -> None:
     async with _person(engine, tenant, "james") as james:
-        mine = await _base(james, "Vendor review", _named(("james", "edit"), ("nadia", "read")))
-        other = await _base(james, "Payroll review", _named(("james", "edit")))
+        mine = await _base(james, "Vendor review", _named(("james", "editor"), ("nadia", "viewer")))
+        other = await _base(james, "Payroll review", _named(("james", "editor")))
     async with _signed_in(engine, tenant, f"nadia@{DOMAIN}", TEAM, {TEAM: "viewer"}) as nadia:
         assert (await _searched(nadia, mine), await _searched(nadia, other)) == (200, 403)
         made = await nadia.post("/v1/knowledge-bases", json={"name": "Mine", "owner": "nadia"})
@@ -167,7 +167,7 @@ async def test_a_member_not_on_a_named_base_is_refused_its_sources_items_and_run
     engine: AsyncEngine, tenant: str
 ) -> None:
     async with _person(engine, tenant, "james") as james:
-        kb_id = await _base(james, "Vendor review", _named(("james", "edit")))
+        kb_id = await _base(james, "Vendor review", _named(("james", "editor")))
         [source] = data(await james.get(f"/v1/knowledge-bases/{kb_id}"))["sources"]
         path = f"/v1/sources/{source['sourceId']}"
         control = [(await james.get(f"{path}{tail}")).status_code for tail in ("", "/items", "/runs")]
@@ -178,10 +178,10 @@ async def test_a_member_not_on_a_named_base_is_refused_its_sources_items_and_run
 
 
 async def test_an_editor_cannot_change_the_member_list_but_an_owner_can(engine: AsyncEngine, tenant: str) -> None:
-    people = (("james", "owner"), ("maya", "owner"), ("nadia", "edit"), ("ravi", "read"))
+    people = (("james", "owner"), ("maya", "owner"), ("nadia", "editor"), ("ravi", "viewer"))
     async with _person(engine, tenant, "james") as james:
         kb_id = await _base(james, "Vendor review", _named(*people))
-    swap = {"access": _named(*people, ("leo", "read"))}
+    swap = {"access": _named(*people, ("leo", "viewer"))}
     async with _person(engine, tenant, "nadia") as nadia:
         own = await nadia.patch(f"/v1/knowledge-bases/{kb_id}", json={"description": "Changed"})
         refused = await nadia.patch(f"/v1/knowledge-bases/{kb_id}", json=swap)
@@ -196,7 +196,7 @@ async def test_an_unlisted_team_admin_joins_a_named_base_by_one_audited_action(
     engine: AsyncEngine, tenant: str
 ) -> None:
     async with _person(engine, tenant, "james") as james:
-        kb_id = await _base(james, "Vendor review", _named(("james", "edit")))
+        kb_id = await _base(james, "Vendor review", _named(("james", "editor")))
     async with _signed_in(engine, tenant, f"priya@{DOMAIN}", TEAM, {TEAM: "admin"}) as priya:
         before = await priya.get(f"/v1/knowledge-bases/{kb_id}")
         body: dict[str, Any] = before.json()
@@ -206,7 +206,7 @@ async def test_an_unlisted_team_admin_joins_a_named_base_by_one_audited_action(
         again = await priya.post(f"/v1/knowledge-bases/{kb_id}/admin-join")
         assert (first.status_code, again.status_code) == (200, 200), (first.text, again.text)
         shown = data(await priya.get(f"/v1/knowledge-bases/{kb_id}"))["access"]["members"]["principals"]
-    assert ("usr_priya", "read") in [(p["id"], p["level"]) for p in shown], shown
+    assert ("usr_priya", "viewer") in [(p["id"], p["level"]) for p in shown], shown
     log = AuditLog()
     relay = outbox_relay(engine, {"platform": log.client()})
     while await relay.once():
