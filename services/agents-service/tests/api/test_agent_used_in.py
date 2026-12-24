@@ -9,7 +9,7 @@ from __future__ import annotations
 import copy
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from httpx import AsyncClient
 
@@ -100,7 +100,7 @@ async def test_used_in_names_email_workflows_of_the_acting_team_only(dev_platfor
     assert live.status_code == 201, live.text
     # Another team's live workflow naming this team's agent: publishing refuses an agent the team cannot run, so the
     # workflow is stored live directly, as it stands when an agent's team changed after it went live.
-    rt = client._transport.app.state.runtime  # type: ignore[attr-defined]
+    rt = cast(Any, client)._transport.app.state.runtime
     elsewhere = email_summary_on("ag_fraud", "fraud_elsewhere", "Elsewhere")
     with tenant_scope("local"):
         store = DefinitionStore(EngineTransactions(rt.db))
