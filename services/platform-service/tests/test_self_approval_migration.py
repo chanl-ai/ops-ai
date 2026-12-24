@@ -85,7 +85,7 @@ def test_only_admin_holds_approve_own_requests_after_the_revision_with_one_audit
     # The chain runs where the rows are: env.py reads the URL from Settings.
     monkeypatch.setenv("OPS_DATABASE_URL", database_url)
     tenant, now = new_id("ten"), now_iso()
-    # Read at this migration's own revision, so a later migration's rows are not counted; the database goes back to head.
+    # Read at this migration's revision, so a later migration's rows are not counted; the database goes back to head.
     request.addfinalizer(lambda: command.upgrade(alembic_config(), "head"))
     command.downgrade(alembic_config(), BEFORE)
     try:

@@ -185,7 +185,7 @@ def test_a_rollback_leaves_self_approval_on_only_where_the_workspace_had_it_on(d
 def test_only_owner_keeps_workspace_manage_after_the_upgrade(database_url: str, request: pytest.FixtureRequest) -> None:
     """Before this revision a custom role, or an edited built-in role, could be saved with `workspace.manage`."""
     tenant, now = new_id("ten"), now_iso()
-    # Read at this migration's own revision, so a later migration's rows are not counted; the database goes back to head.
+    # Read at this migration's revision, so a later migration's rows are not counted; the database goes back to head.
     request.addfinalizer(lambda: command.upgrade(alembic_config(), "head"))
     command.downgrade(alembic_config(), "0045_api_key_revision")
     try:

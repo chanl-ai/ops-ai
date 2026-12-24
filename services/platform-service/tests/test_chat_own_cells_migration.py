@@ -35,7 +35,7 @@ def test_chatting_roles_gain_own_chat_changes_and_an_unstored_role_keeps_its_see
     database_url: str, request: pytest.FixtureRequest
 ) -> None:
     tenant, now = new_id("ten"), now_iso()
-    # Read at this migration's own revision, so a later migration's rows are not counted; the database goes back to head.
+    # Read at this migration's revision, so a later migration's rows are not counted; the database goes back to head.
     request.addfinalizer(lambda: command.upgrade(alembic_config(), "head"))
     command.downgrade(alembic_config(), BEFORE)
     try:
