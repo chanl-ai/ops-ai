@@ -17,19 +17,23 @@ from .tenancy import SYSTEM_ROLE
 agents_outbox = outbox_table(metadata, "agents_outbox", info=TENANT_SCOPED)
 
 # An audit entry goes to platform-service's account audit log (`audit:create`), its team in the token alone.
-RELAY_ROUTES = {AUDIT_EVENT: ("platform",)}
+# What kb-service lists for a base's team to fix: an answer withheld for want of a source, and one marked wrong. The
+# journal entry of the same name writes the event in its own transaction (store/events.py).
+WITHHELD = "knowledge.answer.withheld"
+REPORTED = "chat.answer.reported"
+RELAY_ROUTES = {AUDIT_EVENT: ("platform",), WITHHELD: ("kb",), REPORTED: ("kb",)}
 
 
 def outbox_relay(engine: AsyncEngine, targets: Mapping[str, Poster]) -> Relay:
-    """agents_outbox's relay to the services in `targets` ("platform"). The worker starts it only where platform-service
-    has an internal endpoint, so an entry with nowhere to go waits in the table; a service left out of `targets` has
-    its events marked delivered."""
+    """agents_outbox's relay to the services in `targets` ("platform", "kb"). The worker starts it only where a target
+    has an address, so an entry with nowhere to go waits in the table; a service left out of `targets` has its
+    events marked delivered."""
     return relay(
         engine,
         agents_outbox,
         routes=RELAY_ROUTES,
         targets=targets,
         role=SYSTEM_ROLE,
-        team_in_token=frozenset({"platform"}),
+        team_in_token=frozenset({"platform", "kb"}),
         path_by_target={"platform": AUDIT_ROUTE},
     )

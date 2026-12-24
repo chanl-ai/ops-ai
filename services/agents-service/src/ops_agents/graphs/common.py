@@ -45,6 +45,7 @@ from ops_contracts.skill_run import AGENT_TOOL_PREFIX, WORKFLOW_TOOL_PREFIX, Ski
 from ops_metering import Usage
 from ops_service_kit.http import Json, JsonValue
 
+from ..store.outbox import WITHHELD
 from .metering import Meter, metered
 from .models import GraphModels
 from .usage import report_usage
@@ -425,6 +426,9 @@ async def _kernel_turn(node: str, req: TurnRequest, ports: KernelPorts) -> TurnR
                             {"guardrail": r.guardrail, "stopReason": r.stop_reason, "text": text},
                         )
                 emit("turn", node, turn_event(r, loop=req.loop.kind, version=req.settings.version))
+                asked = req.search_text or req.user_turn
+                if r.no_answer and req.kb_ids and asked:
+                    emit(WITHHELD, node, {"kbIds": list(req.kb_ids), "question": asked})
             case _:
                 pass
     assert result is not None, "run_turn always ends with TurnFinished"

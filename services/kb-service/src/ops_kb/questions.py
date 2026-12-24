@@ -96,9 +96,15 @@ async def receive(service: KnowledgeService, who: Who, name: str, key: str, payl
     question = str(payload.get("question") or "")
     cited: dict[str, list[str]] = {}
     if name == REPORTED:
-        for one in _listed(payload.get("cited")):
-            if isinstance(one, dict):
-                cited.setdefault(str(one.get("kbId")), []).append(str(one.get("itemId")))
+        entries = [one for one in _listed(payload.get("cited")) if isinstance(one, dict)]
+        unplaced = [str(one.get("itemId")) for one in entries if not one.get("kbId")]
+        found = await rows.collections_of(service.store, who.tenant_id, unplaced) if unplaced else {}
+        bases = await service.store.bases(who.tenant_id) if found else []
+        for one in entries:
+            item = str(one.get("itemId"))
+            holding = [b.id for b in bases if found.get(item) in b.collections]
+            for kb_id in [str(one["kbId"])] if one.get("kbId") else holding:
+                cited.setdefault(kb_id, []).append(item)
         named = list(cited)
     else:
         named = [str(k) for k in _listed(payload.get("kbIds"))]

@@ -10,7 +10,7 @@ from ops_kb.store.knowledge import KnowledgeStore, kb_unanswered
 from ops_store import isolation
 
 from .test_doc_trust import FEES, TEAM, base_with, builder
-from .test_fix_list import MISS, ask, listed
+from .test_fix_list import MISS, ask, event, listed
 
 
 async def test_a_question_expires_90_days_after_it_was_last_asked(engine: AsyncEngine, tenant: str) -> None:
@@ -27,3 +27,12 @@ async def test_a_question_expires_90_days_after_it_was_last_asked(engine: AsyncE
         with isolation.scope(tenant, TEAM):
             await rows.expire(KnowledgeStore(engine), tenant, datetime.now(UTC) - timedelta(days=90))
         assert [r["question"] for r in await listed(james, kb_id)] == ["Do you sell boats?"]
+
+
+async def test_a_report_naming_only_the_document_is_listed_on_its_base(engine: AsyncEngine, tenant: str) -> None:
+    async with builder(engine, tenant) as james:
+        kb_id, ids = await base_with(james, ("Wire fees", FEES))
+        payload = {"question": MISS, "reason": "", "cited": [{"itemId": ids["Wire fees"]}]}
+        sent = await event(james, tenant, "chat.answer.reported", payload)
+        assert sent.status_code == 202, sent.text
+        assert [r["kind"] for r in await listed(james, kb_id)] == ["reported"]
