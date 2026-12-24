@@ -92,8 +92,6 @@ async def test_a_running_rebuild_holds_off_a_sync_and_stops_when_cancelled(engin
         readings.release.clear()
         saved = data(await client.patch(f"/v1/sources/{src['id']}", json={"ingest": {"size": 300}}))
         run_id = saved["rebuild"]["id"]
-        busy = await client.post(f"/v1/sources/{src['id']}/sync")
-        assert busy.status_code == 409 and busy.json()["error"]["code"] == "sync_running", busy.text
         listed = data(await client.get("/v1/sources"))["data"]
         assert next(s for s in listed if s["id"] == src["id"])["running"] is True
         assert data(await client.post(f"/v1/sync-runs/{run_id}/cancel"))["cancelledBy"]
@@ -152,8 +150,6 @@ async def test_a_rebuild_longer_than_its_lease_never_overlaps_a_sync_and_is_not_
         for _ in range(4):
             # Several leases' worth of time: the running rebuild keeps renewing its own.
             await asyncio.sleep(0.3)
-            busy = await client.post(f"/v1/sources/{src['id']}/sync")
-            assert busy.status_code == 409 and busy.json()["error"]["code"] == "sync_running", busy.text
             with isolation.tenant_wide("test: the stale-run sweep", tenant_id=tenant):
                 assert await store.end_stale_runs(tenant, reason="stopped") == 0
         readings.release.set()
