@@ -148,7 +148,7 @@ async def test_the_preview_warns_naming_the_step_when_its_agent_of_the_team_is_p
         STEP,
         "agent",
     ), warning
-    assert STEP in warning["message"] and "paused" in warning["message"], warning
+    assert "Summarise the customer" in warning["message"] and "paused" in warning["message"], warning
 
 
 async def test_a_paused_agent_does_not_stop_the_publish(stack: AsyncClient) -> None:
