@@ -1,0 +1,6 @@
+{
+  "title": "Mark knowledge documents outdated or verified",
+  "description": "Outdated documents leave answers, verified ones rank higher, and members can flag a wrong document through the API.",
+  "tag": "new",
+  "date": "2026-12-24"
+}

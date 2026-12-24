@@ -74,9 +74,12 @@ from .schemas import (
     DocumentRow,
     DraftEdit,
     FileIdsIn,
+    FlagIn,
+    FlagStatusIn,
     Item,
     ItemCard,
     ItemChunk,
+    ItemFlag,
     ItemText,
     ItemWithDetail,
     KnowledgeBase,
@@ -87,12 +90,14 @@ from .schemas import (
     KnowledgeChange,
     Lookups,
     NamedRef,
+    OutdatedIn,
     OwnerIn,
     PageIn,
     PlaygroundAnswer,
     PluginSource,
     PreviewIn,
     QueryIn,
+    ReviewByIn,
     ScopesIn,
     ScopesPage,
     SearchIn,
@@ -683,7 +688,31 @@ def create_kb_app(
 
     @items.post("/{item_id}/verify", name="verify", response_model=Envelope[Item])
     async def verify_item(item_id: str, body: VerifyIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
-        return ok(await service.verify_item(who, item_id, verified=body.verified))
+        return ok(await service.verify_item(who, item_id, verified=body.verified, until=body.until))
+
+    @items.patch("/{item_id}/review-by", name="set_review_by", response_model=Envelope[Item])
+    async def set_review_by(item_id: str, body: ReviewByIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        return ok(await service.set_review_by(who, item_id, body.review_due))
+
+    @items.put("/{item_id}/outdated", name="mark_outdated", response_model=Envelope[Item])
+    async def mark_outdated(item_id: str, body: OutdatedIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        """Marks the document outdated: every search and answer leaves it out until the mark is cleared."""
+        return ok(await service.set_outdated(who, item_id, note=body.note))
+
+    @items.delete("/{item_id}/outdated", name="clear_outdated", response_model=Envelope[Item])
+    async def clear_outdated(item_id: str, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        return ok(await service.set_outdated(who, item_id, note=None))
+
+    @items.post("/{item_id}/flags", name="flag", response_model=Envelope[ItemFlag])
+    async def flag_item(item_id: str, body: FlagIn, who: Person) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        """Says the document is wrong or asks for a check; the owner is told and the document stays in answers."""
+        return ok(await service.flag_item(who, item_id, kind=body.kind, note=body.note))
+
+    flags = APIRouter(prefix="/v1/knowledge-flags", tags=["items"], responses=errors)
+
+    @flags.patch("/{flag_id}", name="settle_flag", response_model=Envelope[ItemFlag])
+    async def settle_flag(flag_id: str, body: FlagStatusIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        return ok(await service.settle_flag(who, flag_id, status=body.status))
 
     @items.delete("/{item_id}", name="delete", status_code=204, response_class=Response)
     async def delete_item(item_id: str, who: Caller) -> Response:  # pyright: ignore[reportUnusedFunction]
@@ -796,5 +825,6 @@ def create_kb_app(
     app.include_router(changes)
     app.include_router(kbs)
     app.include_router(items)
+    app.include_router(flags)
     app.include_router(sources)
     return app

@@ -52,6 +52,9 @@ class Narrowing(Protocol):
     def collection(self) -> str | None: ...
 
     @property
+    def verified_only(self) -> bool: ...
+
+    @property
     def match(self) -> str: ...
 
     @property
@@ -65,6 +68,10 @@ class Narrowing(Protocol):
 # answering passage falls under the floor because the extra words drown it.
 MIN_SHARED_TERMS = 2
 TERM_CAP = 6
+
+
+# A verification that has not expired: a verified document past its review date no longer counts.
+CURRENTLY_VERIFIED = "(i.verified AND (i.review_by IS NULL OR i.review_by >= CURRENT_DATE))"
 
 
 def scope_sql(kb_ids: list[str], how: Narrowing | None) -> tuple[str, dict[str, str]]:
@@ -112,6 +119,8 @@ def scope_sql(kb_ids: list[str], how: Narrowing | None) -> tuple[str, dict[str, 
         clause += f" AND s.collection = {bind(how.collection)}"
     if how is not None and how.conditions:
         clause += f" AND {held(how.match, how.conditions)}"
+    if how is not None and how.verified_only:
+        clause += f" AND {CURRENTLY_VERIFIED}"
     return clause, params
 
 
@@ -137,6 +146,7 @@ _SEARCH = """
     hits AS (
         SELECT l.kb_id, c.id AS chunk_id, c.item_id, c.version, c.title, c.section, c.page, c.position, c.text,
                u.kind AS unit_kind, u.text AS unit_text, i.file_id, i.url, i.verified,
+               (i.verified AND (i.review_by IS NULL OR i.review_by >= CURRENT_DATE)) AS boosted,
                (SELECT count(*) FROM unnest(q.terms) t WHERE u.tsv @@ to_tsquery('english', quote_literal(t)))
                    AS shared,
                cardinality(q.terms) AS total,
@@ -145,7 +155,7 @@ _SEARCH = """
         FROM q, kb_units u
         JOIN kb_chunks c ON c.tenant_id = u.tenant_id AND c.id = u.chunk_id AND c.withdrawn_at IS NULL
         JOIN kb_items i ON i.tenant_id = c.tenant_id AND i.id = c.item_id AND i.status = 'indexed'
-             AND i.duplicate_of IS NULL
+             AND i.duplicate_of IS NULL AND i.outdated_at IS NULL
         JOIN kb_base_sources l ON l.tenant_id = i.tenant_id AND l.source_id = i.source_id
         JOIN kb_sources s ON s.tenant_id = i.tenant_id AND s.id = i.source_id
         WHERE u.tenant_id = :tenant AND l.kb_id IN :kb_ids AND {scope}
@@ -182,6 +192,8 @@ class PieceHit(TypedDict):
     file_id: str | None
     url: str | None
     verified: bool
+    # Verified and not past its review date: what ranks it higher.
+    boosted: bool
 
 
 class KeywordHit(PieceHit):
@@ -211,6 +223,7 @@ def piece_of(r: RowMapping) -> PieceHit:
         file_id=r["file_id"],
         url=r["url"],
         verified=r["verified"],
+        boosted=r["boosted"],
     )
 
 

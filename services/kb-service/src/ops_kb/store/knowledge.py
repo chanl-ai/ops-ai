@@ -13,7 +13,7 @@ import hashlib
 from collections.abc import AsyncGenerator, Mapping
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Any, ClassVar, Literal, NamedTuple, NotRequired, TypedDict, cast
 
 import sqlalchemy as sa
@@ -281,6 +281,13 @@ kb_items = sa.Table(
     # The run that counted the item as reading: a reading that ends after that run moves the count on it and on no
     # other. Null for a read never left waiting, and for one left waiting before this column existed.
     sa.Column("reading_run", sa.String(64)),
+    # The day its review is due, set by a verify or directly, and the passed date its owner was last told about.
+    sa.Column("review_by", sa.Date),
+    sa.Column("review_due_told", sa.Date),
+    # A person marked it outdated: search and answers leave it out until the mark is cleared.
+    sa.Column("outdated_at", sa.DateTime(timezone=True)),
+    sa.Column("outdated_by", sa.String(200)),
+    sa.Column("outdated_note", sa.Text),
     sa.ForeignKeyConstraint(
         ["tenant_id", "source_id"],
         ["kb_sources.tenant_id", "kb_sources.id"],
@@ -294,6 +301,27 @@ kb_items = sa.Table(
     sa.Index("ix_kb_items_status", "tenant_id", "team_id", "status"),
     sa.Index("ix_kb_items_size", "tenant_id", "team_id", "size"),
     sa.Index("ix_kb_items_processed_at", "tenant_id", "team_id", "processed_at"),
+    info={**TENANT_SCOPED, **TEAM_OWNED},
+)
+
+kb_item_flags = sa.Table(
+    "kb_item_flags",
+    metadata,
+    sa.Column("tenant_id", sa.String(64), primary_key=True),
+    sa.Column("team_id", sa.String(64), nullable=False),
+    sa.Column("id", sa.String(64), primary_key=True),
+    sa.Column("item_id", sa.String(64), nullable=False),
+    sa.Column("kind", sa.String(16), nullable=False),  # outdated | check
+    sa.Column("note", sa.Text, nullable=False),
+    sa.Column("raised_by", sa.String(200), nullable=False),
+    sa.Column("raised_at", sa.DateTime(timezone=True), nullable=False),
+    sa.Column("status", sa.String(16), nullable=False),  # open | resolved | dismissed
+    sa.Column("resolved_by", sa.String(200)),
+    sa.Column("resolved_at", sa.DateTime(timezone=True)),
+    sa.ForeignKeyConstraint(
+        ["tenant_id", "item_id"], ["kb_items.tenant_id", "kb_items.id"], ondelete="CASCADE", name="fk_kb_flag_item"
+    ),
+    sa.Index("ix_kb_item_flags_item", "tenant_id", "item_id", "status"),
     info={**TENANT_SCOPED, **TEAM_OWNED},
 )
 
@@ -912,6 +940,21 @@ class ItemRow(Out):
     lines: list[JsonValue] | None
     reading_run: str | None = None
     gone_count: int
+    review_by: date | None = None
+    review_due_told: date | None = None
+    outdated_at: datetime | None = None
+    outdated_by: str | None = None
+    outdated_note: str | None = None
+
+
+class FlagRow(Out):
+    id: str
+    item_id: str
+    kind: str
+    note: str
+    raised_by: str
+    raised_at: datetime
+    status: str
 
 
 # Every column of kb_items but the tenant, which the caller already holds.
@@ -1172,6 +1215,10 @@ class ItemChanges(ItemFetched, total=False):
     content_digest: str | None
     duplicate_of: str | None
     reading_run: str | None
+    review_by: date | None
+    outdated_at: datetime | None
+    outdated_by: str | None
+    outdated_note: str | None
 
 
 class VersionWrite(TypedDict):
@@ -1859,6 +1906,71 @@ class KnowledgeStore(Store):
             team = await self._team_of(c, kb_sources, tenant, source_id)
             await add_event(c, kb_outbox, tenant_id=tenant, team_id=team, name=name, key=new_id("evt"), payload=payload)
 
+    async def add_flag(self, tenant: str, row: FlagRow, *, name: str, payload: dict[str, JsonValue]) -> None:
+        """Writes the flag and the event that asks the owner, in one transaction."""
+        async with self.tx() as c:
+            team = await self._team_of(c, kb_items, tenant, row.item_id)
+            await c.execute(sa.insert(kb_item_flags).values(tenant_id=tenant, team_id=team, **row.model_dump()))
+            await add_event(c, kb_outbox, tenant_id=tenant, team_id=team, name=name, key=new_id("evt"), payload=payload)
+
+    async def flags(
+        self, tenant: str, *, item_ids: list[str] | None = None, flag_id: str | None = None
+    ) -> list[FlagRow]:
+        """One flag by its id, or the open flags of `item_ids`, oldest first."""
+        f = kb_item_flags
+        q = sa.select(*[f.c[n] for n in FlagRow.model_fields]).where(f.c.tenant_id == tenant, team_visible(f))
+        if item_ids is not None:
+            q = q.where(f.c.item_id.in_(item_ids), f.c.status == "open")
+        if flag_id is not None:
+            q = q.where(f.c.id == flag_id)
+        async with self.tx() as c:
+            return await rows(c, q.order_by(f.c.raised_at, f.c.id), FlagRow)
+
+    async def settle_flag(self, tenant: str, flag_id: str, *, status: str, by: str) -> None:
+        f = kb_item_flags
+        async with self.tx() as c:
+            await c.execute(
+                sa.update(f)
+                .where(f.c.tenant_id == tenant, f.c.id == flag_id, team_visible(f))
+                .values(status=status, resolved_by=by, resolved_at=db_now())
+            )
+
+    async def tell_review_due(self, tenant: str, item: ItemRow, *, name: str, payload: dict[str, JsonValue]) -> bool:
+        """Writes the event for a passed review date once: the date is recorded on the item in the same transaction,
+        and a pass that finds it recorded writes nothing."""
+        i = kb_items
+        async with self.tx() as c:
+            marked = await c.execute(
+                sa.update(i)
+                .where(
+                    i.c.tenant_id == tenant,
+                    i.c.id == item.id,
+                    i.c.review_by == item.review_by,
+                    sa.or_(i.c.review_due_told.is_(None), i.c.review_due_told != i.c.review_by),
+                    team_visible(i),
+                )
+                .values(review_due_told=item.review_by)
+            )
+            if not marked.rowcount:
+                return False
+            await add_event(
+                c, kb_outbox, tenant_id=tenant, team_id=item.team_id, name=name, key=new_id("evt"), payload=payload
+            )
+        return True
+
+    async def review_due(self, tenant: str, today: date) -> list[ItemRow]:
+        """The documents whose review date has passed and whose owner was not told of that date."""
+        i = kb_items
+        q = sa.select(*ITEM_COLUMNS).where(
+            i.c.tenant_id == tenant,
+            i.c.review_by < today,
+            i.c.outdated_at.is_(None),
+            sa.or_(i.c.review_due_told.is_(None), i.c.review_due_told != i.c.review_by),
+            team_visible(i),
+        )
+        async with self.tx() as c:
+            return await rows(c, q.order_by(i.c.id), ItemRow)
+
     @staticmethod
     async def _files_of(c: AsyncConnection, key: tuple[sa.ColumnElement[bool], ...]) -> sa.Row[Any, Any]:
         """A source's files and their names, its row locked until the transaction ends so two changes to its files
@@ -2056,6 +2168,7 @@ class KnowledgeStore(Store):
                 (kb_chunks, kb_chunks.c.item_id),
                 (kb_item_versions, kb_item_versions.c.item_id),
                 (kb_item_cards, kb_item_cards.c.item_id),
+                (kb_item_flags, kb_item_flags.c.item_id),
             ):
                 await c.execute(sa.delete(table).where(table.c.tenant_id == tenant, column.in_(item_ids)))
             q = sa.delete(kb_items).where(kb_items.c.tenant_id == tenant, kb_items.c.id.in_(item_ids))

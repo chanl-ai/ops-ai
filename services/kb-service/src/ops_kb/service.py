@@ -19,7 +19,12 @@ import time
 from collections.abc import Iterable, Mapping
 from contextvars import Context
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime, timedelta
+from datetime import (
+    UTC,
+    date,
+    datetime,
+    timedelta,
+)
 from pathlib import PurePosixPath
 from typing import Any, NotRequired, TypedDict, cast
 
@@ -128,6 +133,7 @@ from .store.knowledge import (
     CopyName,
     DraftWrite,
     FaqUnitWrite,
+    FlagRow,
     ItemChanges,
     ItemFetched,
     ItemRow,
@@ -423,6 +429,8 @@ TABLE_ROWS_REVERTED = "tableRowsReverted"
 TABLE_ROWS_OFF = "tableRowsOff"
 # The service event a source raises when it keeps failing, so a workflow can tell its owner.
 FAILING_EVENT = "knowledge.source.failing"
+FLAGGED_EVENT = "knowledge.document.flagged"
+REVIEW_DUE_EVENT = "knowledge.document.review_due"
 FAILING_AFTER_RUNS = 2
 FAILING_AFTER = timedelta(days=1)
 
@@ -625,7 +633,9 @@ def order_by_band(scored: list[tuple[Any, float]], *, tie: float = 0.5) -> list[
     return sorted(
         scored,
         key=lambda ps: (
-            (0, 0.0, -ps[0].score, ps[0].chunk_id) if top - ps[1] < tie else (1, -ps[1], -ps[0].score, ps[0].chunk_id)
+            (0, 0.0, not ps[0].boosted, -ps[0].score, ps[0].chunk_id)
+            if top - ps[1] < tie
+            else (1, -ps[1], False, -ps[0].score, ps[0].chunk_id)
         ),
     )
 
@@ -3549,16 +3559,102 @@ class KnowledgeService:
         finally:
             await lease.release()
 
-    async def verify_item(self, who: Who, item_id: str, *, verified: bool) -> ItemView:
+    async def verify_item(self, who: Who, item_id: str, *, verified: bool, until: date | None = None) -> ItemView:
         i, s = await self._changeable_item(who, item_id)
         values: ItemChanges = {
             "verified": verified,
             "verified_by": who.email if verified else None,
             "verified_at": datetime.now(UTC) if verified else None,
         }
-        await self.store.update_item(who.tenant_id, item_id, values)
+        if verified:
+            days = (await self.sync_rules(who.tenant_id, str(s.id)))["staleAfterDays"]
+            values["review_by"] = until or datetime.now(UTC).date() + timedelta(days=int(days))
+        return await self._changed_item(who, i, s, values)
+
+    async def set_review_by(self, who: Who, item_id: str, review_due: date | None) -> ItemView:
+        i, s = await self._changeable_item(who, item_id)
+        return await self._changed_item(who, i, s, {"review_by": review_due})
+
+    async def set_outdated(self, who: Who, item_id: str, *, note: str | None) -> ItemView:
+        """Marks the document outdated with `note`, or clears the mark when `note` is None."""
+        i, s = await self._changeable_item(who, item_id)
+        marked = note is not None
+        values: ItemChanges = {
+            "outdated_at": datetime.now(UTC) if marked else None,
+            "outdated_by": who.email if marked else None,
+            "outdated_note": note,
+        }
+        return await self._changed_item(who, i, s, values)
+
+    async def _changed_item(self, who: Who, i: ItemRow, s: SourceRow, values: ItemChanges) -> ItemView:
+        await self.store.update_item(who.tenant_id, str(i.id), values)
+        flags = await self._open_flags(who, [i])
         named = await self._owner_names(who, [i.owner])
-        return self._item(i.model_copy(update=values), s, await self._copies(who, [i]), named)
+        return self._item(i.model_copy(update=values), s, await self._copies(who, [i]), named, flags)
+
+    async def flag_item(self, who: Who, item_id: str, *, kind: str, note: str) -> FlagView:
+        """A member's "this is wrong". `knowledge_flags.create` in the document's team, which a person who may not
+        change knowledge holds; the document stays in answers and its owner is told."""
+        found = await self.store.items(who.tenant_id, item_id=item_id)
+        if not found:
+            raise NotFound("No item with that id.")
+        i = found[0]
+        s = await self._source_row(who, i.source_id)
+        if who.caller is not None:
+            can(
+                who.caller,
+                "knowledge_flags",
+                "create",
+                team=s.team_id or who.team_id,
+                what="a flag on a document (knowledge_flags.create)",
+            )
+        row = FlagRow(
+            id=new_id("flag"),
+            item_id=item_id,
+            kind=kind,
+            note=note.strip(),
+            raised_by=who.email,
+            raised_at=datetime.now(UTC),
+            status="open",
+        )
+        payload: dict[str, JsonValue] = {
+            "flagId": row.id,
+            "itemId": item_id,
+            "sourceId": i.source_id,
+            "title": i.title,
+            "owner": i.owner,
+            "kind": kind,
+            "note": row.note,
+            "raisedBy": who.email,
+        }
+        await self.store.add_flag(who.tenant_id, row, name=FLAGGED_EVENT, payload=payload)
+        return _flag(row)
+
+    async def settle_flag(self, who: Who, flag_id: str, *, status: str) -> FlagView:
+        found = await self.store.flags(who.tenant_id, flag_id=flag_id)
+        if not found:
+            raise NotFound("No flag with that id.")
+        await self._changeable_item(who, found[0].item_id)
+        await self.store.settle_flag(who.tenant_id, flag_id, status=status, by=who.email)
+        return _flag(found[0].model_copy(update={"status": status}))
+
+    async def tell_review_due(self, who: Who, i: ItemRow) -> bool:
+        """Tells the owner once that the document's review date has passed."""
+        payload: dict[str, JsonValue] = {
+            "itemId": i.id,
+            "sourceId": i.source_id,
+            "title": i.title,
+            "owner": i.owner,
+            "reviewDue": i.review_by.isoformat() if i.review_by else None,
+        }
+        return await self.store.tell_review_due(who.tenant_id, i, name=REVIEW_DUE_EVENT, payload=payload)
+
+    async def _open_flags(self, who: Who, items: list[ItemRow]) -> dict[str, list[FlagRow]]:
+        held: dict[str, list[FlagRow]] = {}
+        if items:
+            for f in await self.store.flags(who.tenant_id, item_ids=[str(i.id) for i in items]):
+                held.setdefault(f.item_id, []).append(f)
+        return held
 
     async def set_item_owner(self, who: Who, item_id: str, owner: str) -> ItemView:
         if not owner.strip():
@@ -3566,7 +3662,8 @@ class KnowledgeService:
         i, s = await self._changeable_item(who, item_id)
         await self.store.update_item(who.tenant_id, item_id, {"owner": owner.strip()})
         named = await self._owner_names(who, [owner.strip()])
-        return self._item(i.model_copy(update={"owner": owner.strip()}), s, await self._copies(who, [i]), named)
+        copies, flags = await self._copies(who, [i]), await self._open_flags(who, [i])
+        return self._item(i.model_copy(update={"owner": owner.strip()}), s, copies, named, flags)
 
     async def lookups(self, who: Who) -> dict[str, list[str]]:
         bases = await self.store.bases(who.tenant_id)
@@ -3706,9 +3803,29 @@ class KnowledgeService:
         s: SourceRow,
         copies: dict[str, CopyName] | None = None,
         named: Mapping[str, str] | None = None,
+        flags: Mapping[str, list[FlagRow]] | None = None,
     ) -> ItemView:
         """`named` is `_owner_names` of the page's owners; an owner it does not hold is shown as stored."""
         copy = (copies or {}).get(i.duplicate_of) if i.duplicate_of else None
+        review = self.review_state(s)
+        opened = (flags or {}).get(str(i.id), [])
+        overdue = i.review_by is not None and i.review_by < datetime.now(UTC).date()
+        reason = "Review overdue" if overdue else "Sync overdue" if review["freshness"] == "stale" else ""
+        if overdue:
+            review = ReviewState(freshness="stale", reviewBy=review["reviewBy"])
+        state = (
+            "outdated"
+            if i.outdated_at
+            else "check_requested"
+            if opened
+            else "verification_expired"
+            if overdue and i.verified
+            else "stale"
+            if reason
+            else "verified"
+            if i.verified
+            else "unverified"
+        )
         return {
             "id": i.id,
             "sourceId": i.source_id,
@@ -3735,10 +3852,15 @@ class KnowledgeService:
             "ownerName": (named or {}).get(i.owner, i.owner),
             "version": f"v{i.version}",
             "effectiveDate": (i.processed_at or i.created_at).date().isoformat(),
-            **self.review_state(s),
+            **review,
+            "reviewDue": i.review_by.isoformat() if i.review_by else "",
+            "state": state,
+            "staleReason": reason,
+            "openFlags": [_flag(f) for f in opened],
             "sensitivity": s.sensitivity,
             "collection": s.collection,
             "verified": i.verified,
+            **(ItemParts(verifiedAt=i.verified_at.isoformat()) if i.verified_at else ItemParts()),
             "queries30d": 0,
             **(ItemParts(pageCount=i.page_count) if i.page_count else ItemParts()),
             "fileId": i.file_id,
@@ -3754,8 +3876,9 @@ class KnowledgeService:
             s = await self._source_row(who, source_id)
             page, items = await self.store.item_page(who.tenant_id, source_id, q)
             copies = await self._copies(who, items)
+            flags = await self._open_flags(who, items)
         named = await self._owner_names(who, (i.owner for i in items))
-        page["data"] = [{**self._item(i, s, copies, named)} for i in items]
+        page["data"] = [{**self._item(i, s, copies, named, flags)} for i in items]
         # Counted as stored; shown under the console's names, so an item being read counts as processing.
         shown: dict[str, int] = {}
         for status, n in page["facets"].get("status", {}).items():
@@ -3861,7 +3984,8 @@ class KnowledgeService:
             item = item.model_copy(update={"url": url})
         outcome = "unchanged" if same else "created" if before is None else "updated"
         named = await self._owner_names(who, [item.owner])
-        return {"outcome": outcome, "item": self._item(item, found, await self._copies(who, [item]), named)}
+        copies, flags = await self._copies(who, [item]), await self._open_flags(who, [item])
+        return {"outcome": outcome, "item": self._item(item, found, copies, named, flags)}
 
     async def add_documents(self, who: Who, kb_id: str, file_ids: list[str]) -> AddedDocumentsView:
         """Files from Files added to the base: into its own documents source, made and attached the first
@@ -3913,10 +4037,11 @@ class KnowledgeService:
             tags = {sid: s.tags for sid, s in sources.items()}
             page, items = await document_page(self.store, who.tenant_id, kb_id, q, freshness=freshness, tags=tags)
             copies = await self._copies(who, items)
+            flags = await self._open_flags(who, items)
         named = await self._owner_names(who, (i.owner for i in items))
         page["data"] = [
             {
-                **self._item(i, sources[i.source_id], copies, named),
+                **self._item(i, sources[i.source_id], copies, named, flags),
                 "sourceName": sources[i.source_id].name,
                 "docType": doc_type(i.mime, sources[i.source_id].type, bool(i.url)),
             }
@@ -4089,7 +4214,7 @@ class KnowledgeService:
         named = await self._owner_names(who, [i.owner])
         settings = self.settings_of(s)
         return {
-            **self._item(i, s, copies, named),
+            **self._item(i, s, copies, named, await self._open_flags(who, [i])),
             "reading": reading.model_dump(by_alias=True, exclude_unset=True) if reading else None,
             "settingsUsed": {
                 "preset": settings.ingest.preset,
@@ -4662,6 +4787,7 @@ def narrowed(how: Search, asked: Narrowed) -> Search:
         collection=asked.collection,
         match=filters.match if filters else "all",
         conditions=tuple((c.key, c.op, c.value) for c in filters.conditions) if filters else (),
+        verified_only=asked.verified_only,
         threshold=max(how.threshold, asked.threshold or 0.0),
         meaning_threshold=max(how.meaning_threshold, asked.meaning_threshold or 0.0),
     )
@@ -4705,6 +4831,30 @@ class CopyView(TypedDict):
     sourceName: str
 
 
+class FlagView(TypedDict):
+    """A flag as the API sends it (`ItemFlag` in schemas.py)."""
+
+    id: str
+    itemId: str
+    kind: str
+    note: str
+    raisedBy: str
+    raisedAt: str
+    status: str
+
+
+def _flag(f: FlagRow) -> FlagView:
+    return {
+        "id": f.id,
+        "itemId": f.item_id,
+        "kind": f.kind,
+        "note": f.note,
+        "raisedBy": f.raised_by,
+        "raisedAt": f.raised_at.isoformat(),
+        "status": f.status,
+    }
+
+
 class ItemParts(TypedDict, total=False):
     """The keys an item's reply carries only when they hold something."""
 
@@ -4717,6 +4867,7 @@ class ItemParts(TypedDict, total=False):
     duplicateCopy: CopyView
     folder: str
     pageCount: int
+    verifiedAt: str
 
 
 class ItemView(ItemParts):
@@ -4742,6 +4893,10 @@ class ItemView(ItemParts):
     effectiveDate: str
     freshness: str
     reviewBy: str
+    reviewDue: str
+    state: str
+    staleReason: str
+    openFlags: list[FlagView]
     sensitivity: str
     collection: str
     verified: bool

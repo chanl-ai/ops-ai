@@ -222,6 +222,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.kb_heartbeats TO ops_kb_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.kb_base_sources TO ops_kb_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.kb_items TO ops_kb_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.kb_runs TO ops_kb_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.kb_item_flags TO ops_kb_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.kb_item_versions TO ops_kb_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.kb_chunks TO ops_kb_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.kb_units TO ops_kb_runtime;

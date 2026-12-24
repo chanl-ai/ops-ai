@@ -64,11 +64,29 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "items_clear_outdated": {
+        "body": None,
+        "headers": [],
+        "method": "DELETE",
+        "path": "/v1/items/{item_id}/outdated",
+        "pathParams": ["item_id"],
+        "query": [],
+        "stream": False,
+    },
     "items_delete": {
         "body": None,
         "headers": [],
         "method": "DELETE",
         "path": "/v1/items/{item_id}",
+        "pathParams": ["item_id"],
+        "query": [],
+        "stream": False,
+    },
+    "items_flag": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/items/{item_id}/flags",
         "pathParams": ["item_id"],
         "query": [],
         "stream": False,
@@ -109,12 +127,39 @@ OPERATIONS: dict[str, Operation] = {
         "query": ["page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
         "stream": False,
     },
+    "items_mark_outdated": {
+        "body": "json",
+        "headers": [],
+        "method": "PUT",
+        "path": "/v1/items/{item_id}/outdated",
+        "pathParams": ["item_id"],
+        "query": [],
+        "stream": False,
+    },
     "items_set_owner": {
         "body": "json",
         "headers": [],
         "method": "PUT",
         "path": "/v1/items/{item_id}/owner",
         "pathParams": ["item_id"],
+        "query": [],
+        "stream": False,
+    },
+    "items_set_review_by": {
+        "body": "json",
+        "headers": [],
+        "method": "PATCH",
+        "path": "/v1/items/{item_id}/review-by",
+        "pathParams": ["item_id"],
+        "query": [],
+        "stream": False,
+    },
+    "items_settle_flag": {
+        "body": "json",
+        "headers": [],
+        "method": "PATCH",
+        "path": "/v1/knowledge-flags/{flag_id}",
+        "pathParams": ["flag_id"],
         "query": [],
         "stream": False,
     },
@@ -555,9 +600,25 @@ class Operations:
             None,
         )  # type: ignore[no-any-return]
 
+    def items_flag(self, item_id: str, body: FlagIn) -> ItemFlag:
+        "Flag"
+        return self._t.call(SERVICE, OPERATIONS["items_flag"], {"item_id": item_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    def items_mark_outdated(self, item_id: str, body: OutdatedIn) -> Item:
+        "Mark Outdated"
+        return self._t.call(SERVICE, OPERATIONS["items_mark_outdated"], {"item_id": item_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    def items_clear_outdated(self, item_id: str) -> Item:
+        "Clear Outdated"
+        return self._t.call(SERVICE, OPERATIONS["items_clear_outdated"], {"item_id": item_id}, {}, {}, None)  # type: ignore[no-any-return]
+
     def items_set_owner(self, item_id: str, body: OwnerIn) -> Item:
         "Set Owner"
         return self._t.call(SERVICE, OPERATIONS["items_set_owner"], {"item_id": item_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    def items_set_review_by(self, item_id: str, body: ReviewByIn) -> Item:
+        "Set Review By"
+        return self._t.call(SERVICE, OPERATIONS["items_set_review_by"], {"item_id": item_id}, {}, {}, body)  # type: ignore[no-any-return]
 
     def items_get_text(self, item_id: str, *, page: int | None = None) -> ItemText:
         "Get Text"
@@ -737,6 +798,10 @@ class Operations:
     def changes_edit(self, change_id: str, body: DraftEdit) -> KnowledgeChange:
         "Edit"
         return self._t.call(SERVICE, OPERATIONS["changes_edit"], {"change_id": change_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    def items_settle_flag(self, flag_id: str, body: FlagStatusIn) -> ItemFlag:
+        "Settle Flag"
+        return self._t.call(SERVICE, OPERATIONS["items_settle_flag"], {"flag_id": flag_id}, {}, {}, body)  # type: ignore[no-any-return]
 
     def knowledge_bases_lookups(self) -> Lookups:
         "Lookups"
@@ -956,9 +1021,25 @@ class AsyncOperations:
             None,
         )  # type: ignore[no-any-return]
 
+    async def items_flag(self, item_id: str, body: FlagIn) -> ItemFlag:
+        "Flag"
+        return await self._t.call(SERVICE, OPERATIONS["items_flag"], {"item_id": item_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    async def items_mark_outdated(self, item_id: str, body: OutdatedIn) -> Item:
+        "Mark Outdated"
+        return await self._t.call(SERVICE, OPERATIONS["items_mark_outdated"], {"item_id": item_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    async def items_clear_outdated(self, item_id: str) -> Item:
+        "Clear Outdated"
+        return await self._t.call(SERVICE, OPERATIONS["items_clear_outdated"], {"item_id": item_id}, {}, {}, None)  # type: ignore[no-any-return]
+
     async def items_set_owner(self, item_id: str, body: OwnerIn) -> Item:
         "Set Owner"
         return await self._t.call(SERVICE, OPERATIONS["items_set_owner"], {"item_id": item_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    async def items_set_review_by(self, item_id: str, body: ReviewByIn) -> Item:
+        "Set Review By"
+        return await self._t.call(SERVICE, OPERATIONS["items_set_review_by"], {"item_id": item_id}, {}, {}, body)  # type: ignore[no-any-return]
 
     async def items_get_text(self, item_id: str, *, page: int | None = None) -> ItemText:
         "Get Text"
@@ -1138,6 +1219,10 @@ class AsyncOperations:
     async def changes_edit(self, change_id: str, body: DraftEdit) -> KnowledgeChange:
         "Edit"
         return await self._t.call(SERVICE, OPERATIONS["changes_edit"], {"change_id": change_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    async def items_settle_flag(self, flag_id: str, body: FlagStatusIn) -> ItemFlag:
+        "Settle Flag"
+        return await self._t.call(SERVICE, OPERATIONS["items_settle_flag"], {"flag_id": flag_id}, {}, {}, body)  # type: ignore[no-any-return]
 
     async def knowledge_bases_lookups(self) -> Lookups:
         "Lookups"

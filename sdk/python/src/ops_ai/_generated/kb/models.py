@@ -171,6 +171,15 @@ class FilterGroup(TypedDict, closed=True):
     match: NotRequired[Literal["all", "any"]]
 
 
+class FlagIn(TypedDict, closed=True):
+    kind: Literal["outdated", "check"]
+    note: NotRequired[str]
+
+
+class FlagStatusIn(TypedDict, closed=True):
+    status: Literal["resolved", "dismissed"]
+
+
 class Governance(TypedDict, closed=True):
     duplicates: int
     excluded: int
@@ -214,45 +223,6 @@ class IngestColumn(TypedDict, closed=True):
     role: Literal["searchable", "metadata", "ignored"]
 
 
-class Item(TypedDict, closed=True):
-    acl: list[str]
-    chunkCount: int
-    collection: str
-    digest: str
-    duplicateCopy: NotRequired[DuplicateCopy | None]
-    duplicateOf: NotRequired[str | None]
-    effectiveDate: str
-    error: NotRequired[str | None]
-    errorClass: NotRequired[str | None]
-    externalId: str
-    family: str
-    fileId: NotRequired[str | None]
-    folder: NotRequired[str | None]
-    freshness: str
-    id: str
-    metadata: dict[str, str]
-    mimeType: str
-    modifiedAt: str
-    owner: str
-    ownerName: str
-    pageCount: NotRequired[int | None]
-    path: str
-    processedAt: NotRequired[str | None]
-    queries30d: int
-    reviewBy: str
-    sensitivity: str
-    sizeBytes: int
-    sourceId: str
-    status: str
-    tags: list[str]
-    title: str
-    url: NotRequired[str | None]
-    verified: bool
-    version: str
-    versionStatus: str
-    warning: NotRequired[str | None]
-
-
 class ItemCard(TypedDict, closed=True):
     author: str
     claims: list[CardClaim]
@@ -262,6 +232,16 @@ class ItemCard(TypedDict, closed=True):
     status: Literal["done", "none"]
     summary: str
     type: str
+
+
+class ItemFlag(TypedDict, closed=True):
+    id: str
+    itemId: str
+    kind: str
+    note: str
+    raisedAt: str
+    raisedBy: str
+    status: str
 
 
 class ItemRevision(TypedDict, closed=True):
@@ -363,6 +343,10 @@ class Option(TypedDict, closed=True):
 class OptionsPage(TypedDict, closed=True):
     data: list[Option]
     nextCursor: NotRequired[str | None]
+
+
+class OutdatedIn(TypedDict, closed=True):
+    note: NotRequired[str]
 
 
 class OwnerIn(TypedDict, closed=True):
@@ -470,6 +454,7 @@ class QueryIn(TypedDict, closed=True):
     meaningThreshold: NotRequired[float | None]
     question: str
     threshold: NotRequired[float | None]
+    verifiedOnly: NotRequired[bool]
 
 
 class Reader(TypedDict, closed=True):
@@ -512,6 +497,10 @@ class RetrievalSettings(TypedDict, closed=True):
     tagsExclude: list[str]
     tagsInclude: list[str]
     threshold: float
+
+
+class ReviewByIn(TypedDict, closed=True):
+    reviewDue: str | None
 
 
 class RewriteOut(TypedDict, closed=True):
@@ -591,6 +580,7 @@ class SearchIn(TypedDict, closed=True):
     meaningThreshold: NotRequired[float | None]
     question: str
     threshold: NotRequired[float | None]
+    verifiedOnly: NotRequired[bool]
 
 
 class SkippedLane(TypedDict, closed=True):
@@ -796,17 +786,13 @@ class ValidationError(TypedDict):
 
 
 class VerifyIn(TypedDict, closed=True):
+    until: NotRequired[str | None]
     verified: bool
 
 
 class WaitingHost(TypedDict, closed=True):
     host: str
     runKey: str | None
-
-
-class WrittenItem(TypedDict, closed=True):
-    item: Item
-    outcome: Literal["created", "updated", "unchanged"]
 
 
 class WrittenItemIn(TypedDict, closed=True):
@@ -872,6 +858,7 @@ class DocumentRow(TypedDict, closed=True):
     metadata: dict[str, str]
     mimeType: str
     modifiedAt: str
+    openFlags: list[ItemFlag]
     owner: str
     ownerName: str
     pageCount: NotRequired[int | None]
@@ -879,15 +866,19 @@ class DocumentRow(TypedDict, closed=True):
     processedAt: NotRequired[str | None]
     queries30d: int
     reviewBy: str
+    reviewDue: str
     sensitivity: str
     sizeBytes: int
     sourceId: str
     sourceName: str
+    staleReason: str
+    state: str
     status: str
     tags: list[str]
     title: str
     url: NotRequired[str | None]
     verified: bool
+    verifiedAt: NotRequired[str | None]
     version: str
     versionStatus: str
     warning: NotRequired[str | None]
@@ -918,8 +909,8 @@ class EnvelopeItemCard(TypedDict, closed=True):
     success: Literal[True]
 
 
-class EnvelopeItem(TypedDict, closed=True):
-    data: Item
+class EnvelopeItemFlag(TypedDict, closed=True):
+    data: ItemFlag
     success: Literal[True]
 
 
@@ -945,11 +936,6 @@ class EnvelopeSourcePreview(TypedDict, closed=True):
 
 class EnvelopeSyncRun(TypedDict, closed=True):
     data: SyncRun
-    success: Literal[True]
-
-
-class EnvelopeWrittenItem(TypedDict, closed=True):
-    data: WrittenItem
     success: Literal[True]
 
 
@@ -983,6 +969,50 @@ class EventIn(TypedDict, closed=True):
 
 class HTTPValidationError(TypedDict):
     detail: NotRequired[list[ValidationError]]
+
+
+class Item(TypedDict, closed=True):
+    acl: list[str]
+    chunkCount: int
+    collection: str
+    digest: str
+    duplicateCopy: NotRequired[DuplicateCopy | None]
+    duplicateOf: NotRequired[str | None]
+    effectiveDate: str
+    error: NotRequired[str | None]
+    errorClass: NotRequired[str | None]
+    externalId: str
+    family: str
+    fileId: NotRequired[str | None]
+    folder: NotRequired[str | None]
+    freshness: str
+    id: str
+    metadata: dict[str, str]
+    mimeType: str
+    modifiedAt: str
+    openFlags: list[ItemFlag]
+    owner: str
+    ownerName: str
+    pageCount: NotRequired[int | None]
+    path: str
+    processedAt: NotRequired[str | None]
+    queries30d: int
+    reviewBy: str
+    reviewDue: str
+    sensitivity: str
+    sizeBytes: int
+    sourceId: str
+    staleReason: str
+    state: str
+    status: str
+    tags: list[str]
+    title: str
+    url: NotRequired[str | None]
+    verified: bool
+    verifiedAt: NotRequired[str | None]
+    version: str
+    versionStatus: str
+    warning: NotRequired[str | None]
 
 
 class ItemChunk(TypedDict, closed=True):
@@ -1346,6 +1376,11 @@ class TextSection(TypedDict, closed=True):
     page: int | None
 
 
+class WrittenItem(TypedDict, closed=True):
+    item: Item
+    outcome: Literal["created", "updated", "unchanged"]
+
+
 class ChangeList(TypedDict, closed=True):
     data: list[KnowledgeChange]
     facets: dict[str, dict[str, int]]
@@ -1355,6 +1390,11 @@ class ChangeList(TypedDict, closed=True):
 
 class EnvelopeChangeList(TypedDict, closed=True):
     data: ChangeList
+    success: Literal[True]
+
+
+class EnvelopeItem(TypedDict, closed=True):
+    data: Item
     success: Literal[True]
 
 
@@ -1413,6 +1453,11 @@ class EnvelopeSource(TypedDict, closed=True):
     success: Literal[True]
 
 
+class EnvelopeWrittenItem(TypedDict, closed=True):
+    data: WrittenItem
+    success: Literal[True]
+
+
 class EnvelopeListKnowledgeChange(TypedDict, closed=True):
     data: list[KnowledgeChange]
     success: Literal[True]
@@ -1459,6 +1504,7 @@ class ItemWithDetail(TypedDict, closed=True):
     metadata: dict[str, str]
     mimeType: str
     modifiedAt: str
+    openFlags: list[ItemFlag]
     owner: str
     ownerName: str
     pageCount: NotRequired[int | None]
@@ -1467,17 +1513,21 @@ class ItemWithDetail(TypedDict, closed=True):
     queries30d: int
     reading: NotRequired[ItemReading | None]
     reviewBy: str
+    reviewDue: str
     sensitivity: str
     settingsUsed: NotRequired[ItemSettingsUsed | None]
     sizeBytes: int
     sourceId: str
     sourceName: str
     sourceType: str
+    staleReason: str
+    state: str
     status: str
     tags: list[str]
     title: str
     url: NotRequired[str | None]
     verified: bool
+    verifiedAt: NotRequired[str | None]
     version: str
     versionStatus: str
     warning: NotRequired[str | None]

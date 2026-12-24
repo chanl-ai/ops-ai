@@ -3,6 +3,7 @@ console owns the shape of (retrieval, access, ingest) are documented as objects;
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Annotated, Literal, cast
 
 from pydantic import Field, model_validator
@@ -596,6 +597,16 @@ class DuplicateCopy(Out):
     source_name: str
 
 
+class ItemFlag(Out):
+    id: str
+    item_id: str
+    kind: str
+    note: str
+    raised_by: str
+    raised_at: str
+    status: str
+
+
 class Item(Out):
     id: str
     source_id: str
@@ -640,6 +651,15 @@ class Item(Out):
     digest: str
     family: str
     version_status: str
+    # When a person verified it, kept after the review date passes.
+    verified_at: str | None = None
+    # The day its review is due, blank with none. `review_by` stays the source's next sync.
+    review_due: str
+    # One of outdated, check_requested, verification_expired, stale, verified, unverified.
+    state: str
+    # Why `freshness` is stale: "Sync overdue" or "Review overdue"; blank otherwise.
+    stale_reason: str
+    open_flags: list[ItemFlag]
 
 
 class DocumentRow(Item):
@@ -830,6 +850,8 @@ class Narrowed(In):
     # The least score a piece needs in the keyword and in the meaning lane; below the base's own it changes nothing.
     threshold: float | None = Field(default=None, ge=0, le=1)
     meaning_threshold: float | None = Field(default=None, ge=0, le=1)
+    # Only documents a person verified and whose review date has not passed.
+    verified_only: bool = False
 
     @model_validator(mode="before")
     @classmethod
@@ -1278,6 +1300,26 @@ class AddedDocuments(Out):
 
 class VerifyIn(In):
     verified: bool
+    # The day the next review is due; left out, today plus the bases' review period.
+    until: date | None = None
+
+
+class ReviewByIn(In):
+    # Null clears the date.
+    review_due: date | None
+
+
+class OutdatedIn(In):
+    note: str = Field(default="", max_length=2000)
+
+
+class FlagIn(In):
+    kind: Literal["outdated", "check"]
+    note: str = Field(default="", max_length=2000)
+
+
+class FlagStatusIn(In):
+    status: Literal["resolved", "dismissed"]
 
 
 class OwnerIn(In):

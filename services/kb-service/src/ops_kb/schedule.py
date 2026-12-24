@@ -38,6 +38,7 @@ PURGE_WITHDRAWN = (
     "background process: the knowledge schedule deletes each tenant's pieces withdrawn past their retention"
 )
 PURGE_SCORES = "background process: the knowledge schedule deletes each tenant's cached rerank scores past their age"
+REVIEW_DUE = "background process: the knowledge schedule finds each tenant's documents past their review date"
 # How long a withdrawn piece is kept after a newer version replaced it, as a knowledge snapshot is.
 WITHDRAWN_KEPT = timedelta(days=30)
 # How long a source is left alone after a rebuild from a settings change started on it. An item that cannot be rebuilt
@@ -188,6 +189,18 @@ async def purge_scores(service: KnowledgeService, now: datetime) -> int:
     return deleted
 
 
+async def tell_review_due(service: KnowledgeService, now: datetime) -> int:
+    """Tells each owner once of a document whose review date passed; the number told."""
+    told = 0
+    for tenant in await service.store.tenants():
+        with isolation.tenant_wide(REVIEW_DUE, tenant_id=tenant):
+            due_items = await service.store.review_due(tenant, now.date())
+        for i in due_items:
+            with isolation.scope(tenant, str(i.team_id)):
+                told += await service.tell_review_due(Who(tenant, "knowledge schedule", str(i.team_id)), i)
+    return told
+
+
 async def keep_syncing(service: KnowledgeService, stop: asyncio.Event) -> None:
     """The listed `knowledge_schedule` process: one pass a minute through the shared runner, which reports it on
     /health/background and backs off after a failed pass."""
@@ -196,7 +209,7 @@ async def keep_syncing(service: KnowledgeService, stop: asyncio.Event) -> None:
         now = datetime.now(UTC)
         synced = len(await run_due(service, now))
         settled = await finish_readings(service) + await end_stale_runs(service, now)
-        rebuilt = len(await rebuild_stale(service))
+        rebuilt = len(await rebuild_stale(service)) + await tell_review_due(service, now)
         return synced + settled + rebuilt + await purge_withdrawn(service, now) + await purge_scores(service, now)
 
     await background.run("knowledge_schedule", once, stop=stop, store=background.LOCAL)

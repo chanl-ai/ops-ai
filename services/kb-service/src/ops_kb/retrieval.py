@@ -54,6 +54,7 @@ class Passage:
     chunk_id: str = ""
     # A person marked the item checked (its Verify action).
     verified: bool = False
+    boosted: bool = False
     # The reranker's score from 0 to 10 when a rerank ran (query_steps.py).
     reranked: float | None = None
     # The piece's place in the document's reading order (its pieces tab's index); None for a passage made elsewhere.
@@ -106,6 +107,8 @@ class Search:
     # The request's own metadata conditions for every base, all or any of them by `match`.
     match: str = "all"
     conditions: tuple[tuple[str, str, str], ...] = ()
+    # Only pieces of documents whose verification has not expired.
+    verified_only: bool = False
 
 
 class LaneSkipped(TypedDict):
@@ -155,6 +158,10 @@ def snippet(text: str, width: int = 280) -> str:
     return text if len(text) <= width else text[: width - 1].rsplit(" ", 1)[0] + "…"
 
 
+# A verified piece's fused score is lifted this much before the cut, so it never passes one scoring over 15% higher.
+VERIFIED_BOOST = 1.15
+
+
 def fuse(lanes: Mapping[str, Sequence[KeywordHit] | Sequence[MeaningHit]], how: Search) -> list[Passage]:
     """Each lane's unit hits (best first, already above the threshold) to pieces, fused by weighted reciprocal rank."""
     weight = {"meaning": how.weight, "keyword": 1.0 - how.weight}
@@ -178,6 +185,9 @@ def fuse(lanes: Mapping[str, Sequence[KeywordHit] | Sequence[MeaningHit]], how: 
             # The unit named is the best one of the lane that ranked the piece highest.
             if piece not in best or rank < best[piece][0]:
                 best[piece] = (rank, r)
+    for piece, (_, r) in best.items():
+        if r["boosted"]:
+            scores[piece] *= VERIFIED_BOOST
     # Two scores closer than one rank step at the top (1/(k+1) - 1/(k+2)) are one position, and the lanes' own scores
     # order them; a bigger gap keeps the weighted order, so the hybrid weight still decides what it should.
     order = sorted(scores, key=lambda k: (int(scores[k] / RANK_STEP), sum(lane_scores[k].values())), reverse=True)
@@ -207,6 +217,7 @@ def fuse(lanes: Mapping[str, Sequence[KeywordHit] | Sequence[MeaningHit]], how: 
                 lanes=lane_scores[piece],
                 chunk_id=piece,
                 verified=bool(r["verified"]),
+                boosted=bool(r["boosted"]),
             )
         )
         if len(out) == how.limit:

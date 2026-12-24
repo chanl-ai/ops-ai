@@ -65,11 +65,33 @@ export const kbOperations = {
     "query": [],
     "stream": false
   },
+  "items_clear_outdated": {
+    "body": null,
+    "headers": [],
+    "method": "DELETE",
+    "path": "/v1/items/{item_id}/outdated",
+    "pathParams": [
+      "item_id"
+    ],
+    "query": [],
+    "stream": false
+  },
   "items_delete": {
     "body": null,
     "headers": [],
     "method": "DELETE",
     "path": "/v1/items/{item_id}",
+    "pathParams": [
+      "item_id"
+    ],
+    "query": [],
+    "stream": false
+  },
+  "items_flag": {
+    "body": "json",
+    "headers": [],
+    "method": "POST",
+    "path": "/v1/items/{item_id}/flags",
     "pathParams": [
       "item_id"
     ],
@@ -129,6 +151,17 @@ export const kbOperations = {
     ],
     "stream": false
   },
+  "items_mark_outdated": {
+    "body": "json",
+    "headers": [],
+    "method": "PUT",
+    "path": "/v1/items/{item_id}/outdated",
+    "pathParams": [
+      "item_id"
+    ],
+    "query": [],
+    "stream": false
+  },
   "items_set_owner": {
     "body": "json",
     "headers": [],
@@ -136,6 +169,28 @@ export const kbOperations = {
     "path": "/v1/items/{item_id}/owner",
     "pathParams": [
       "item_id"
+    ],
+    "query": [],
+    "stream": false
+  },
+  "items_set_review_by": {
+    "body": "json",
+    "headers": [],
+    "method": "PATCH",
+    "path": "/v1/items/{item_id}/review-by",
+    "pathParams": [
+      "item_id"
+    ],
+    "query": [],
+    "stream": false
+  },
+  "items_settle_flag": {
+    "body": "json",
+    "headers": [],
+    "method": "PATCH",
+    "path": "/v1/knowledge-flags/{flag_id}",
+    "pathParams": [
+      "flag_id"
     ],
     "query": [],
     "stream": false

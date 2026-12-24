@@ -78,6 +78,9 @@ AREAS = (
     # AI Risk: the team's risk projects, assessments, register, drafts and sign-off. One cell, `manage`, opens all of
     # it (decided 2026-12-20); Admin holds it, and a custom role may carry it. Viewers and builders hold none.
     "risk",
+    # A member's "this document is wrong": `create` raises the flag, which asks the owner to look. Every team role but
+    # chat user holds it; deciding the flag is knowledge.edit.
+    "knowledge_flags",
 )
 ACTIONS = ("view", "create", "edit", "publish", "delete", "run", "decide", "manage")
 Scope = Literal["all", "own"]
@@ -103,7 +106,7 @@ SECURITY_TEAM_ACTIONS = frozenset(
 Grant = tuple[str, str, Scope]
 
 # Areas that carry one action only: a role may hold that action and no other in the area.
-ONE_ACTION_AREAS: Mapping[str, str] = {"risk": "manage"}
+ONE_ACTION_AREAS: Mapping[str, str] = {"risk": "manage", "knowledge_flags": "create"}
 
 
 def in_catalogue(area: str, action: str) -> bool:
@@ -133,6 +136,7 @@ _READS: list[Grant] = [
         "memory",
         "workspace",
         "watches",
+        "knowledge_flags",
         "install",
         "team",
         "risk",
@@ -161,6 +165,7 @@ _MEMBER: list[Grant] = [
     ("cases", "manage", "own"),
     # Anyone in the team opens a case and works it: status, assignee, notes. Closing it is cases.manage.
     *_all("cases", "create", "edit"),
+    *_all("knowledge_flags", "create"),
 ]
 # Builders do everything in their team except people and access, the workspace's settings, and the team's webhooks,
 # usage and own settings (`team`), which stay team-admin data (D59): connections, secrets and auth configs included,
@@ -168,7 +173,7 @@ _MEMBER: list[Grant] = [
 # remember about a person stays that person's to edit.
 _NOT_BUILDERS = (
     "access", "settings", "workspace", "install", "webhooks", "usage", "connections", "secrets_egress", "approvals",
-    "team", "risk",
+    "team", "risk", "knowledge_flags",
 )  # fmt: skip
 # A team's builders add, change and remove that team's own secrets (the Security team keeps the egress list and
 # workspace-wide secrets, `manage`); the `securityTeamAddsSecrets` policy moves the team's writes back to Security.

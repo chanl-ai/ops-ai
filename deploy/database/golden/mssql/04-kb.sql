@@ -1,6 +1,6 @@
 -- Ops AI schema for SQL Server, compiled from the store models by deploy/database/mssql.py; do not edit.
 -- For review; apply bundle.sql, not these.
--- kb-service, stamped at 20261223_0900_kb_jobs
+-- kb-service, stamped at 20261224_0900_doc_trust
 -- not on SQL Server yet: table kb_unit_vectors (PostgreSQL only)
 -- not on SQL Server yet: kb_units.tsv (TSVECTOR)
 CREATE TABLE kb_bases (
@@ -224,6 +224,11 @@ CREATE TABLE kb_items (
 	lines NVARCHAR(max) NULL, 
 	gone_count INTEGER NOT NULL DEFAULT '0', 
 	reading_run VARCHAR(64) NULL, 
+	review_by DATE NULL, 
+	review_due_told DATE NULL, 
+	outdated_at DATETIMEOFFSET NULL, 
+	outdated_by VARCHAR(200) NULL, 
+	outdated_note VARCHAR(max) NULL, 
 	CONSTRAINT kb_items_pkey PRIMARY KEY (tenant_id, id), 
 	CONSTRAINT fk_kb_item_source FOREIGN KEY(tenant_id, source_id) REFERENCES kb_sources (tenant_id, id) ON DELETE CASCADE, 
 	CONSTRAINT uq_kb_items_path UNIQUE (tenant_id, source_id, path)
@@ -268,6 +273,24 @@ GO
 CREATE INDEX ix_kb_runs_started_at ON kb_runs (tenant_id, team_id, started_at);
 GO
 CREATE UNIQUE INDEX uq_kb_runs_queued ON kb_runs (tenant_id, source_id, job_kind) WHERE status = 'queued' AND attempt IS NULL AND job_kind IS NOT NULL;
+GO
+CREATE TABLE kb_item_flags (
+	tenant_id VARCHAR(64) NOT NULL, 
+	team_id VARCHAR(64) NOT NULL, 
+	id VARCHAR(64) NOT NULL, 
+	item_id VARCHAR(64) NOT NULL, 
+	kind VARCHAR(16) NOT NULL, 
+	note VARCHAR(max) NOT NULL, 
+	raised_by VARCHAR(200) NOT NULL, 
+	raised_at DATETIMEOFFSET NOT NULL, 
+	status VARCHAR(16) NOT NULL, 
+	resolved_by VARCHAR(200) NULL, 
+	resolved_at DATETIMEOFFSET NULL, 
+	CONSTRAINT kb_item_flags_pkey PRIMARY KEY (tenant_id, id), 
+	CONSTRAINT fk_kb_flag_item FOREIGN KEY(tenant_id, item_id) REFERENCES kb_items (tenant_id, id) ON DELETE CASCADE
+);
+GO
+CREATE INDEX ix_kb_item_flags_item ON kb_item_flags (tenant_id, item_id, status);
 GO
 CREATE TABLE kb_item_versions (
 	tenant_id VARCHAR(64) NOT NULL, 
@@ -404,6 +427,12 @@ CREATE SECURITY POLICY ops_security.kb_runs_isolation
     ADD BLOCK PREDICATE ops_security.kb_team_write(tenant_id, team_id) ON dbo.kb_runs AFTER UPDATE
     WITH (STATE = ON, SCHEMABINDING = ON);
 GO
+CREATE SECURITY POLICY ops_security.kb_item_flags_isolation
+    ADD FILTER PREDICATE ops_security.kb_team_read(tenant_id, team_id) ON dbo.kb_item_flags,
+    ADD BLOCK PREDICATE ops_security.kb_team_write(tenant_id, team_id) ON dbo.kb_item_flags AFTER INSERT,
+    ADD BLOCK PREDICATE ops_security.kb_team_write(tenant_id, team_id) ON dbo.kb_item_flags AFTER UPDATE
+    WITH (STATE = ON, SCHEMABINDING = ON);
+GO
 CREATE SECURITY POLICY ops_security.kb_item_versions_isolation
     ADD FILTER PREDICATE ops_security.kb_team_read(tenant_id, team_id) ON dbo.kb_item_versions,
     ADD BLOCK PREDICATE ops_security.kb_team_write(tenant_id, team_id) ON dbo.kb_item_versions AFTER INSERT,
@@ -427,5 +456,5 @@ CREATE TABLE alembic_version_kb (
     CONSTRAINT alembic_version_kb_pkc PRIMARY KEY (version_num)
 );
 GO
-INSERT INTO alembic_version_kb (version_num) VALUES ('20261223_0900_kb_jobs');
+INSERT INTO alembic_version_kb (version_num) VALUES ('20261224_0900_doc_trust');
 GO
