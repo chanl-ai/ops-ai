@@ -1,0 +1,374 @@
+"""How a service starts and stops, by failure mode: a process that opens a port without a setting, a key or a current
+schema; a listener that answers another listener's routes; a seed that runs while callers can already reach the
+service; a stop that leaves a background job or an open resource behind; and a port that is taken leaving the rest
+of the service half up."""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import signal
+import socket
+import subprocess
+import sys
+import time
+from collections.abc import AsyncGenerator, Generator
+from contextlib import asynccontextmanager, closing, contextmanager
+from pathlib import Path
+
+import httpx
+import pytest
+from fastapi import FastAPI
+
+from ops_service_kit.serve import Listener, Parts, Service, StartFailed, prepare, serve
+from ops_service_kit.settings import ENDPOINTS, Settings, require_keys
+
+HOST = "127.0.0.1"
+# The longest any step may take, so a start or a stop that never ends fails its test instead of hanging the run.
+WAIT_S = 10.0
+POLL_S = 0.02
+
+
+@pytest.fixture(autouse=True)
+def _own_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ENDPOINTS:
+        for env in (f"OPS_{name.upper()}_URL", f"OPS_{name.upper()}__URL"):
+            monkeypatch.delenv(env, raising=False)
+    for env in ("OPS_AUTH_MODE", "OPS_STOP_WAIT_S", "OPS_BIND_HOST"):
+        monkeypatch.delenv(env, raising=False)
+    monkeypatch.setenv("OPS_ENVIRONMENT", "dev")
+
+
+def free_port() -> int:
+    with closing(socket.socket()) as probe:
+        probe.bind((HOST, 0))
+        return int(probe.getsockname()[1])
+
+
+@contextmanager
+def taken_port() -> Generator[int]:
+    with closing(socket.socket()) as holder:
+        holder.bind((HOST, 0))
+        holder.listen()
+        yield int(holder.getsockname()[1])
+
+
+async def answers(port: int) -> bool:
+    try:
+        _, writer = await asyncio.open_connection(HOST, port)
+    except OSError:
+        return False
+    writer.close()
+    await writer.wait_closed()
+    return True
+
+
+def app(route: str, events: list[str], *, fails_to_start: bool = False) -> FastAPI:
+    """An app with one route, which records its shutdown."""
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
+        if fails_to_start:
+            raise RuntimeError(f"{route} cannot start")
+        yield
+        events.append(f"{route} down")
+
+    async def answer() -> dict[str, str]:
+        return {"route": route}
+
+    made = FastAPI(lifespan=lifespan)
+    made.add_api_route(route, answer)
+    return made
+
+
+def service(name: str, parts: Parts, events: list[str]) -> Service:
+    """A service whose build records when it opens and when it closes."""
+
+    @asynccontextmanager
+    async def build(_: Settings) -> AsyncGenerator[Parts]:
+        events.append(f"{name} built")
+        try:
+            yield parts
+        finally:
+            events.append(f"{name} closed")
+
+    return Service(name=name, build=build)
+
+
+def unprepared(events: list[str]) -> Service:
+    """A service for `prepare`, which records its seed and its build should either be reached."""
+
+    async def seed(_: Settings) -> None:
+        events.append("seed")
+
+    return Service(name="ledger-service", build=service("ledger-service", Parts(listeners=()), events).build, seed=seed)
+
+
+@asynccontextmanager
+async def serving(*services: Service, settings: Settings, ports: tuple[int, ...]) -> AsyncGenerator[asyncio.Event]:
+    """Serves each service in this loop on one stop event, yields once every port answers, then stops them all."""
+    stop = asyncio.Event()
+    tasks = [asyncio.create_task(serve(each, settings, stop)) for each in services]
+    try:
+        async with asyncio.timeout(WAIT_S):
+            while not all([await answers(port) for port in ports]):
+                for task in tasks:
+                    if task.done():
+                        task.result()
+                await asyncio.sleep(POLL_S)
+        yield stop
+        stop.set()
+        await asyncio.wait_for(asyncio.gather(*tasks), WAIT_S)
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
+@pytest.mark.parametrize(
+    ("env", "value", "named"),
+    [
+        pytest.param("OPS_KB_URL", "http://kb:8740", ("OPS_AGENTS_URL",), id="an endpoint is unset"),
+        pytest.param("OPS_STOP_WAIT_S", "0", ("ledger-service", "OPS_STOP_WAIT_S"), id="a value is refused"),
+    ],
+)
+def test_a_start_without_a_setting_exits_naming_it_before_anything_runs(
+    monkeypatch: pytest.MonkeyPatch, env: str, value: str, named: tuple[str, ...]
+) -> None:
+    monkeypatch.setenv(env, value)
+    events: list[str] = []
+    base = unprepared(events)
+    asked = Service(
+        name=base.name,
+        build=base.build,
+        seed=base.seed,
+        endpoints=lambda _: ("agents", "kb"),
+        schema=lambda _: events.append("schema"),
+    )
+    with pytest.raises(SystemExit) as stopped:
+        prepare(asked)
+    message = str(stopped.value)
+    assert all(name in message for name in named), message
+    assert "OPS_KB_URL" not in message
+    assert events == []
+
+
+def test_a_public_default_key_outside_dev_is_refused_as_it_is_today(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPS_ENVIRONMENT", "production")
+    with pytest.raises(ValueError, match="must be set outside dev") as today:
+        require_keys(Settings(), "secrets_key")
+    events: list[str] = []
+    base = unprepared(events)
+    keyed = Service(
+        name=base.name,
+        build=base.build,
+        seed=base.seed,
+        keys=("secrets_key",),
+        schema=lambda _: events.append("schema"),
+    )
+    with pytest.raises(ValueError) as stopped:
+        prepare(keyed)
+    assert (type(stopped.value), str(stopped.value)) == (ValueError, str(today.value))
+    assert events == []
+
+
+def test_a_database_behind_the_build_stops_the_start_before_seed_and_build() -> None:
+    class Behind(RuntimeError):
+        pass
+
+    behind = Behind("the database is at 0041 and this build needs 0042: run the migrations")
+    events: list[str] = []
+
+    def schema(_: Settings) -> None:
+        events.append("schema")
+        raise behind
+
+    base = unprepared(events)
+    checked = Service(
+        name=base.name,
+        build=base.build,
+        seed=base.seed,
+        check=lambda _: events.append("check"),
+        schema=schema,
+    )
+    with pytest.raises(Behind) as stopped:
+        prepare(checked)
+    assert stopped.value is behind
+    assert events == ["check", "schema"]
+
+
+async def test_each_listener_answers_its_own_routes_and_not_the_other_listeners() -> None:
+    events: list[str] = []
+    public, internal = free_port(), free_port()
+    parts = Parts(listeners=(Listener(app("/public", events), public), Listener(app("/internal", events), internal)))
+    async with (
+        serving(service("platform", parts, events), settings=Settings(bind_host=HOST), ports=(public, internal)),
+        httpx.AsyncClient(timeout=WAIT_S) as client,
+    ):
+        seen = {
+            (name, route): (await client.get(f"http://{HOST}:{port}{route}")).status_code
+            for name, port in (("public", public), ("internal", internal))
+            for route in ("/public", "/internal")
+        }
+    assert seen == {
+        ("public", "/public"): 200,
+        ("public", "/internal"): 404,
+        ("internal", "/internal"): 200,
+        ("internal", "/public"): 404,
+    }
+
+
+async def test_the_seed_finishes_before_the_build_opens_and_the_port_answers() -> None:
+    events: list[str] = []
+    port = free_port()
+    built = service("seeded", Parts(listeners=(Listener(app("/ready", events), port),)), events)
+
+    async def seed(_: Settings) -> None:
+        await asyncio.sleep(0)
+        events.append("seeded with the port open" if await answers(port) else "seeded with the port closed")
+
+    seeded = Service(name=built.name, build=built.build, seed=seed)
+    async with serving(seeded, settings=Settings(bind_host=HOST), ports=(port,)):
+        assert events == ["seeded with the port closed", "seeded built"]
+
+
+async def test_two_services_stop_on_one_event_and_neither_takes_the_signal_handlers() -> None:
+    events: list[str] = []
+    first, second = free_port(), free_port()
+    services = (
+        service("first", Parts(listeners=(Listener(app("/first", events), first),)), events),
+        service("second", Parts(listeners=(Listener(app("/second", events), second),)), events),
+    )
+    before = (signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGINT))
+    async with serving(*services, settings=Settings(bind_host=HOST), ports=(first, second)):
+        assert (signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGINT)) == before
+    assert {"/first down", "/second down", "first closed", "second closed"} <= set(events)
+    assert not await answers(first) and not await answers(second)
+
+
+async def test_a_job_that_ignores_its_stop_event_is_cancelled_after_the_wait_and_the_build_still_closes() -> None:
+    events: list[str] = []
+    port = free_port()
+
+    started = asyncio.Event()
+
+    async def deaf(_: asyncio.Event) -> None:
+        events.append("job started")
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            events.append("job cancelled")
+            raise
+
+    parts = Parts(listeners=(Listener(app("/busy", events), port),), jobs=(deaf,))
+    settings = Settings(bind_host=HOST, stop_wait_s=0.2)
+    async with serving(service("busy", parts, events), settings=settings, ports=(port,)):
+        await asyncio.wait_for(started.wait(), WAIT_S)
+    assert events == ["busy built", "job started", "/busy down", "job cancelled", "busy closed"]
+
+
+@pytest.mark.parametrize("cause", ["its port is taken", "its start-up fails"])
+async def test_a_listener_that_cannot_start_stops_the_others_closes_the_build_and_fails(cause: str) -> None:
+    events: list[str] = []
+    good = free_port()
+    with taken_port() as taken:
+        bad = taken if cause == "its port is taken" else free_port()
+        broken = app("/broken", events, fails_to_start=cause == "its start-up fails")
+        parts = Parts(listeners=(Listener(app("/good", events), good), Listener(broken, bad)))
+        with pytest.raises(StartFailed):
+            await asyncio.wait_for(
+                serve(service("half", parts, events), Settings(bind_host=HOST), asyncio.Event()), WAIT_S
+            )
+    assert events[0] == "half built" and events[-1] == "half closed"
+    assert not await answers(good)
+
+
+# One service's whole process: a build, an app and a job, each printing a line as it starts and as it ends.
+PROCESS = """
+import asyncio
+import sys
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+
+from ops_service_kit.serve import Listener, Parts, Service, main
+
+
+def say(what):
+    print(f"mark {what}", flush=True)
+
+
+@asynccontextmanager
+async def lifespan(_):
+    yield
+    say("app down")
+
+
+async def job(stop):
+    say("job started")
+    await stop.wait()
+    say("job ended")
+
+
+@asynccontextmanager
+async def build(_):
+    say("built")
+    try:
+        yield Parts(listeners=(Listener(FastAPI(lifespan=lifespan), int(sys.argv[1])),), jobs=(job,))
+    finally:
+        say("closed")
+
+
+main(Service(name="ledger-service", build=build))
+"""
+
+
+def start_process(tmp_path: Path, port: int) -> subprocess.Popen[str]:
+    script = tmp_path / "ledger_service.py"
+    script.write_text(PROCESS)
+    env = {**os.environ, "OPS_BIND_HOST": HOST}
+    return subprocess.Popen(
+        [sys.executable, str(script), str(port)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env
+    )
+
+
+def end_of(process: subprocess.Popen[str]) -> tuple[int, list[str], str]:
+    """The exit status, the marks the process printed and its error output; a process that outlives the wait is
+    killed and fails the test."""
+    try:
+        out, err = process.communicate(timeout=WAIT_S)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        out, err = process.communicate()
+        pytest.fail(f"the process was still running after {WAIT_S} s\n{out}\n{err}")
+    marks = [line.removeprefix("mark ") for line in out.splitlines() if line.startswith("mark ")]
+    return process.returncode, marks, err
+
+
+@pytest.mark.parametrize("sent", [signal.SIGTERM, signal.SIGINT], ids=["SIGTERM", "SIGINT"])
+def test_a_stop_signal_drains_the_server_ends_the_jobs_closes_the_build_and_exits_clean(
+    tmp_path: Path, sent: signal.Signals
+) -> None:
+    port = free_port()
+    process = start_process(tmp_path, port)
+    deadline = time.monotonic() + WAIT_S
+    while True:
+        try:
+            socket.create_connection((HOST, port), timeout=1).close()
+            break
+        except OSError:
+            if process.poll() is not None or time.monotonic() > deadline:
+                process.kill()
+                pytest.fail(f"the process never listened\n{process.communicate()[1]}")
+            time.sleep(POLL_S)
+    process.send_signal(sent)
+    status, marks, err = end_of(process)
+    assert (status, marks) == (0, ["built", "job started", "app down", "job ended", "closed"]), err
+
+
+def test_a_process_whose_port_is_taken_closes_the_build_and_exits_with_status_3(tmp_path: Path) -> None:
+    with taken_port() as port:
+        status, marks, err = end_of(start_process(tmp_path, port))
+    assert status == 3, err
+    assert marks[0] == "built" and marks[-1] == "closed", err

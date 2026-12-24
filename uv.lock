@@ -2530,6 +2530,7 @@ dependencies = [
     { name = "pydantic" },
     { name = "pydantic-settings" },
     { name = "structlog" },
+    { name = "uvicorn" },
 ]
 
 [package.optional-dependencies]
@@ -2554,6 +2555,7 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.9,<3" },
     { name = "pydantic-settings", specifier = ">=2.5,<3" },
     { name = "structlog", specifier = ">=26.1,<27" },
+    { name = "uvicorn", specifier = ">=0.30" },
 ]
 provides-extras = ["testing"]
 
