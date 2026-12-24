@@ -5,6 +5,8 @@ from datetime import UTC, datetime, timedelta
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from ops_identity import dev_service_signer, mint_service_token
+from ops_identity.testing import TEST_TOKEN_TTL_S
 from ops_kb.store import questions as rows
 from ops_kb.store.knowledge import KnowledgeStore, kb_unanswered
 from ops_store import isolation
@@ -36,3 +38,23 @@ async def test_a_report_naming_only_the_document_is_listed_on_its_base(engine: A
         sent = await event(james, tenant, "chat.answer.reported", payload)
         assert sent.status_code == 202, sent.text
         assert [r["kind"] for r in await listed(james, kb_id)] == ["reported"]
+
+
+async def test_the_agents_service_may_send_nothing_but_its_reports(engine: AsyncEngine, tenant: str) -> None:
+    async with builder(engine, tenant) as james:
+        sent = await event(james, tenant, "reading.finished", {"fileId": "file_1"})
+        assert sent.status_code == 403, sent.text
+
+
+async def test_documents_service_may_not_report_an_answer(engine: AsyncEngine, tenant: str) -> None:
+    async with builder(engine, tenant) as james:
+        kb_id, _ = await base_with(james, ("Wire fees", FEES))
+        token = mint_service_token(
+            dev_service_signer(), service="documents", audience="kb", tenant_id=tenant, ttl_s=TEST_TOKEN_TTL_S,
+            scopes=["events:emit"], team_id=TEAM,
+        )  # fmt: skip
+        payload = {"kbIds": [kb_id], "question": MISS}
+        body = {"name": "knowledge.answer.withheld", "key": "evt_docs", "teamId": TEAM, "payload": payload}
+        sent = await james.post("/v1/events", json=body, headers={"Authorization": f"Bearer {token}"})
+        assert sent.status_code == 403, sent.text
+        assert await listed(james, kb_id) == []
