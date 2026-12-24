@@ -69,6 +69,7 @@ export function KbHealthBadge({ health }: { health: KbHealth }) {
 }
 
 const RUN: Record<RunStatus, [Tone, LucideIcon, string]> = {
+  queued: ['neutral', CircleDashed, 'Queued'],
   running: ['info', Loader2, 'Running'],
   success: ['good', CheckCircle2, 'Done'],
   partial: ['warn', AlertTriangle, 'Done with failures'],

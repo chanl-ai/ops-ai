@@ -69,9 +69,9 @@ export const useSourceItems = (id: string, p: ListParams<ItemFilters>, polling =
     refetchInterval: (q) => pollWhile(polling || !!q.state.data?.data.some((i) => i.status === 'processing' || i.status === 'pending')),
   });
 export const useSourceRuns = (id: string, p: ListParams<RunFilters>) =>
-  usePagedQuery({ queryKey: kk.runs(id, p), queryFn: () => api.knowledge.sources.runs(id, p), refetchInterval: (q) => pollWhile(!!q.state.data?.data.some((r) => r.status === 'running')) });
+  usePagedQuery({ queryKey: kk.runs(id, p), queryFn: () => api.knowledge.sources.runs(id, p), refetchInterval: (q) => pollWhile(!!q.state.data?.data.some((r) => r.status === 'queued' || r.status === 'running')) });
 export const useSyncRun = (id: string | null) =>
-  useTeamQuery({ queryKey: kk.run(id ?? ''), queryFn: () => api.knowledge.sources.run(id!), enabled: !!id, refetchInterval: (q) => pollWhile(q.state.data?.status === 'running') });
+  useTeamQuery({ queryKey: kk.run(id ?? ''), queryFn: () => api.knowledge.sources.run(id!), enabled: !!id, refetchInterval: (q) => pollWhile(q.state.data?.status === 'queued' || q.state.data?.status === 'running') });
 const PIECES_PAGE = 50;
 /**
  * A document's pieces matching `search`, a page at a time from GET /v1/items/{id}/chunks: a long document is never

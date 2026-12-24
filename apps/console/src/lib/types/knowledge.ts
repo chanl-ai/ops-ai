@@ -20,7 +20,7 @@ export type Sensitivity = 'internal' | 'confidential' | 'restricted';
 export type SourceType = 'file' | 'url' | 'crawl' | 'text' | 'push' | 'sharepoint' | 'confluence' | 'gdrive' | 'github' | 'notion' | 'zendesk' | 'salesforce' | 'tool';
 
 export type SourceStatus = 'active' | 'paused' | 'draft' | 'revoked';
-export type RunStatus = 'running' | 'success' | 'partial' | 'failed' | 'cancelled' | 'skipped';
+export type RunStatus = 'queued' | 'running' | 'success' | 'partial' | 'failed' | 'cancelled' | 'skipped';
 /** What started a run: a person (manual, full, retry), the schedule, or a settings save that rebuilds items. */
 export type RunTrigger = 'manual' | 'schedule' | 'full' | 'retry' | 'settings';
 export type Weekday = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun';
