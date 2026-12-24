@@ -120,7 +120,7 @@ function FieldControl({ id, spec, schema, value, steps, onChange, testId, prompt
       if (promptEditor) return <div className="overflow-hidden rounded-md border bg-card" data-field={id}><RichTextEditor value={typeof value === 'string' ? value : ''} onChange={(t) => onChange(t || undefined)} readOnly={readOnly} context={promptEditor.context} mentions={promptEditor.mentions} ariaLabel={spec.label} placeholder="What the agent is asked to do. Type / for headings and lists." testId={`${id}-text`} id={id} /></div>;
       return <Textarea id={id} value={typeof value === 'string' ? value : ''} rows={4} onChange={(e) => onChange(e.target.value || undefined)} data-field={id} />;
     case 'number':
-      return <Input id={id} type="number" inputMode="decimal" value={typeof value === 'number' ? String(value) : ''} onChange={(e) => onChange(e.target.value === '' ? undefined : Number(e.target.value))} data-field={id} />;
+      return <Input id={id} type="number" inputMode="decimal" max={spec.max} value={typeof value === 'number' ? String(Math.min(value, spec.max ?? value)) : ''} onChange={(e) => onChange(e.target.value === '' ? undefined : Math.min(Number(e.target.value), spec.max ?? Infinity))} data-field={id} />;
     case 'date':
       return <Input id={id} type="date" value={typeof value === 'string' ? value : ''} onChange={(e) => onChange(e.target.value || undefined)} data-field={id} />;
     case 'switch':

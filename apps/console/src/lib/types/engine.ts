@@ -19,6 +19,8 @@ export interface NodeFormField {
   widget: 'text' | 'textarea' | 'number' | 'date' | 'select' | 'switch' | 'mapping' | 'mappings' | 'list' | 'options' | 'categories' | 'source' | 'json' | 'account';
   help?: string;
   placeholder?: string;
+  /** The largest number a `number` field takes; a saved larger one reads as this. */
+  max?: number;
   /** Where a `source` field's choices come from: GET /v1/workflows/option-sources, or the definition's own steps. */
   source?: OptionSource;
   /** For a `steps` source: the one step type the list offers (a review's Approves lists app steps only). */

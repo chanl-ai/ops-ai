@@ -1661,7 +1661,8 @@ async def ai_knowledge(call: NodeCall) -> Outcome:
     except Exception as e:  # the port names why it cannot answer; the step leaves by notFound
         return Outcome("notFound", {"passages": [], "error": str(e), "code": "unavailable"})
     if call.params.get("limit"):
-        found = found[: int(cast(float | str, call.params["limit"]))]
+        # A step saved with a larger number keeps running, at the most the editor takes.
+        found = found[: min(int(cast(float | str, call.params["limit"])), 20)]
     passages = [
         {
             "documentId": p.document_id,

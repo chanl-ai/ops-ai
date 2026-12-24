@@ -1741,7 +1741,6 @@
           "type": "array"
         },
         "limit": {
-          "maximum": 20,
           "minimum": 1,
           "type": "integer"
         },
@@ -1772,6 +1771,7 @@
         "limit": {
           "help": "Empty uses each knowledge base's Chunks returned.",
           "label": "Chunks per call",
+          "max": 20,
           "widget": "number"
         },
         "query": {

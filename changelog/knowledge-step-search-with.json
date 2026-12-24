@@ -1,6 +1,6 @@
 {
   "title": "Search step takes its input",
-  "description": "Retrieve from knowledge now searches the step's input when Search with is empty.",
+  "description": "Retrieve from knowledge now searches the step's input if Search with is empty.",
   "tag": "improved",
   "date": "2026-12-24"
 }

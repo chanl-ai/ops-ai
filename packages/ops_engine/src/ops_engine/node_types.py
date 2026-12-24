@@ -1371,7 +1371,7 @@ BASIC_TYPES: tuple[NodeType, ...] = (
             "properties": {
                 "query": {"description": "What to search with; empty searches the step's input. " + _MAPPING},
                 "kbIds": {"type": "array", "items": {"type": "string"}, "description": "Knowledge bases to search"},
-                "limit": {"type": "integer", "minimum": 1, "maximum": 20},
+                "limit": {"type": "integer", "minimum": 1},
             },
         },
         ui=_form(
@@ -1385,7 +1385,7 @@ BASIC_TYPES: tuple[NodeType, ...] = (
                 ),
             ),
             ("kbIds", _f("Knowledge bases", "source", "Empty searches none", source="knowledge")),
-            ("limit", _f("Chunks per call", "number", "Empty uses each knowledge base's Chunks returned.")),
+            ("limit", _f("Chunks per call", "number", "Empty uses each knowledge base's Chunks returned.", max=20)),
         ),
     ),
     NodeType(
