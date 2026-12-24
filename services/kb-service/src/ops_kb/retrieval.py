@@ -75,6 +75,8 @@ class Scope:
     include_untagged: bool = True
     match: str = "all"
     conditions: tuple[tuple[str, str, str], ...] = ()
+    # The base turned "Leave out outdated documents" off.
+    use_outdated: bool = False
 
     def narrows(self) -> bool:
         return bool(

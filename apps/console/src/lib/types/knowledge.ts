@@ -308,6 +308,8 @@ export interface SyncSettings {
   removedAtSource: 'remove' | 'keep';
   staleAfterDays: number;
   notifyOnFailure: boolean;
+  leaveOutOutdated: boolean;
+  keepUnansweredQuestions: boolean;
 }
 
 /** How a new source of the base splits; each source keeps its own copy (kb-service `sourceDefaults`). */

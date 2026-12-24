@@ -35,7 +35,7 @@ def _search_sql(width: int, scope: str = "TRUE") -> sa.TextClause:
         JOIN kb_units u ON u.tenant_id = v.tenant_id AND u.id = v.unit_id
         JOIN kb_chunks c ON c.tenant_id = u.tenant_id AND c.id = u.chunk_id AND c.withdrawn_at IS NULL
         JOIN kb_items i ON i.tenant_id = c.tenant_id AND i.id = c.item_id AND i.status = 'indexed'
-             AND i.duplicate_of IS NULL AND i.outdated_at IS NULL
+             AND i.duplicate_of IS NULL
         JOIN kb_base_sources l ON l.tenant_id = i.tenant_id AND l.source_id = i.source_id
         JOIN kb_sources s ON s.tenant_id = i.tenant_id AND s.id = i.source_id
         WHERE v.tenant_id = :tenant AND l.kb_id IN :kb_ids AND v.model = :model AND v.width = :width AND {scope}

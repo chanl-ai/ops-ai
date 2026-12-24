@@ -76,6 +76,10 @@ class SyncSettings(_Section):
     removed_at_source: Literal["remove", "keep"]
     stale_after_days: int = Field(ge=1, le=3650)
     notify_on_failure: bool
+    # Off: documents marked outdated are searched and cited like any other.
+    leave_out_outdated: bool
+    # Stored for the unanswered-questions list; nothing records questions yet.
+    keep_unanswered_questions: bool
 
 
 class McpAccess(_Section):

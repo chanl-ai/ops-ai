@@ -3904,6 +3904,10 @@ export interface components {
              * @enum {string}
              */
             changes: "apply" | "review";
+            /** Keepunansweredquestions */
+            keepUnansweredQuestions: boolean;
+            /** Leaveoutoutdated */
+            leaveOutOutdated: boolean;
             /** Notifyonfailure */
             notifyOnFailure: boolean;
             /**

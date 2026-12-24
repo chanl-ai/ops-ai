@@ -228,6 +228,8 @@ class Sync(TypedDict):
     removedAtSource: str
     staleAfterDays: Number
     notifyOnFailure: bool
+    leaveOutOutdated: bool
+    keepUnansweredQuestions: bool
 
 
 class Mcp(TypedDict, total=False):
@@ -304,7 +306,14 @@ DEFAULT_SETTINGS: BaseSettings = {
         "declineOtherSubjects": True,
         "noAnswerMessage": NO_ANSWER,
     },
-    "sync": {"changes": "apply", "removedAtSource": "remove", "staleAfterDays": 365, "notifyOnFailure": True},
+    "sync": {
+        "changes": "apply",
+        "removedAtSource": "remove",
+        "staleAfterDays": 365,
+        "notifyOnFailure": True,
+        "leaveOutOutdated": True,
+        "keepUnansweredQuestions": True,
+    },
     "access": {"mcp": {"enabled": False}},
     "sourceDefaults": {"strategies": [*FILE_SPLIT], "size": 400, "overlap": 40, "childSize": 120},
 }
@@ -1211,6 +1220,8 @@ class KnowledgeService:
             "removedAtSource": "keep" if any(r["removedAtSource"] == "keep" for r in rules) else "remove",
             "staleAfterDays": min(int(r["staleAfterDays"]) for r in rules),
             "notifyOnFailure": any(bool(r["notifyOnFailure"]) for r in rules),
+            "leaveOutOutdated": any(bool(r["leaveOutOutdated"]) for r in rules),
+            "keepUnansweredQuestions": any(bool(r["keepUnansweredQuestions"]) for r in rules),
         }
 
     async def _known_sources(self, who: Who, source_ids: list[str]) -> None:
@@ -4776,6 +4787,11 @@ def scope_of(r: Retrieval) -> Scope:
     )
 
 
+def leaves_out_outdated(b: BaseRow) -> bool:
+    """Whether a base's search leaves outdated documents out: it does unless the base turned that off."""
+    return narrow.an_object((b.settings or {}).get("sync") or {}, "sync").get("leaveOutOutdated") is not False
+
+
 def search_settings(bases: list[BaseRow], *, limit: int | None = None) -> Search:
     """One search over several bases: the lanes any of them asks for, the lowest threshold, the mean weight toward
     meaning and the largest piece limit, so no base gets less than it asks; `limit` caps the pieces further. Scopes do
@@ -4791,7 +4807,10 @@ def search_settings(bases: list[BaseRow], *, limit: int | None = None) -> Search
         meaning_threshold=min(float(r["meaningThreshold"]) for r in settings),
         weight=sum(float(r["hybridWeight"]) for r in settings) / len(settings),
         limit=min(most, limit) if limit else most,
-        scopes={b.id: scope_of(r) for b, r in zip(bases, settings, strict=True)},
+        scopes={
+            b.id: dataclasses.replace(scope_of(r), use_outdated=not leaves_out_outdated(b))
+            for b, r in zip(bases, settings, strict=True)
+        },
     )
 
 

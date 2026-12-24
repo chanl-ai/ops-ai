@@ -38,6 +38,9 @@ class NarrowedScope(Protocol):
     @property
     def conditions(self) -> Sequence[tuple[str, str, str]]: ...
 
+    @property
+    def use_outdated(self) -> bool: ...
+
     def narrows(self) -> bool: ...
 
 
@@ -99,6 +102,8 @@ def scope_sql(kb_ids: list[str], how: Narrowing | None) -> tuple[str, dict[str, 
     for kb_id in kb_ids:
         sc = how.scopes.get(kb_id) if how is not None else None
         rule = [f"l.kb_id = {bind(kb_id)}"]
+        if sc is None or not sc.use_outdated:
+            rule.append("i.outdated_at IS NULL")
         if sc is not None and sc.narrows():
             if sc.collections:
                 rule.append(f"s.collection IN ({listed(sc.collections)})")
@@ -156,7 +161,7 @@ _SEARCH = """
         FROM q, kb_units u
         JOIN kb_chunks c ON c.tenant_id = u.tenant_id AND c.id = u.chunk_id AND c.withdrawn_at IS NULL
         JOIN kb_items i ON i.tenant_id = c.tenant_id AND i.id = c.item_id AND i.status = 'indexed'
-             AND i.duplicate_of IS NULL AND i.outdated_at IS NULL
+             AND i.duplicate_of IS NULL
         JOIN kb_base_sources l ON l.tenant_id = i.tenant_id AND l.source_id = i.source_id
         JOIN kb_sources s ON s.tenant_id = i.tenant_id AND s.id = i.source_id
         WHERE u.tenant_id = :tenant AND l.kb_id IN :kb_ids AND {scope}

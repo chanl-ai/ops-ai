@@ -736,6 +736,8 @@ class SyncRun(TypedDict, closed=True):
 
 class SyncSettings(TypedDict, closed=True):
     changes: Literal["apply", "review"]
+    keepUnansweredQuestions: bool
+    leaveOutOutdated: bool
     notifyOnFailure: bool
     removedAtSource: Literal["remove", "keep"]
     staleAfterDays: int

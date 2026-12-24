@@ -8788,6 +8788,14 @@
             "title": "Changes",
             "type": "string"
           },
+          "keepUnansweredQuestions": {
+            "title": "Keepunansweredquestions",
+            "type": "boolean"
+          },
+          "leaveOutOutdated": {
+            "title": "Leaveoutoutdated",
+            "type": "boolean"
+          },
           "notifyOnFailure": {
             "title": "Notifyonfailure",
             "type": "boolean"
@@ -8811,7 +8819,9 @@
           "changes",
           "removedAtSource",
           "staleAfterDays",
-          "notifyOnFailure"
+          "notifyOnFailure",
+          "leaveOutOutdated",
+          "keepUnansweredQuestions"
         ],
         "title": "SyncSettings",
         "type": "object"
