@@ -210,7 +210,7 @@ export function DocumentTrustActions({ item, size }: { item: ItemWithDetail; siz
         onOpenChange={close}
         title="Mark this document outdated?"
         note="Use this when what it says is no longer true."
-        consequence="It leaves search and answers, stays in the Documents list, and Verify brings it back."
+        consequence="It leaves search and answers unless a base keeps outdated documents. It stays in the Documents list, and Verify brings it back."
         confirmLabel="Mark outdated"
         runsNow
         isPending={outdated.isPending}
