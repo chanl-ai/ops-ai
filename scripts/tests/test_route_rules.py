@@ -23,7 +23,7 @@ from ops_identity import CurrentPrincipal, CurrentService
 
 ROOT = Path(__file__).resolve().parents[2]
 SERVICES = ("agents", "tools", "kb", "files", "documents", "platform", "models", "runner")
-RULES = {"principal", "caller", "service", "public", "people_only", "undeclared"}
+RULES = {"principal", "caller", "service", "widget", "public", "people_only", "undeclared"}
 METHODS = ("get", "post", "put", "patch", "delete")
 
 

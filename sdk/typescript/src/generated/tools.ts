@@ -2556,6 +2556,19 @@ export interface components {
             /** Tokenid */
             tokenId?: string | null;
         };
+        /**
+         * CallContext
+         * @description What the calling service says about a call that the model's arguments cannot.
+         */
+        CallContext: {
+            /**
+             * Allteamknowledgebases
+             * @default false
+             */
+            allTeamKnowledgeBases: boolean;
+            /** Knowledgebases */
+            knowledgeBases?: string[];
+        };
         /** CallIdentity */
         CallIdentity: {
             /** Id */
@@ -2569,6 +2582,7 @@ export interface components {
         CallIn: {
             /** Approvaltoken */
             approvalToken?: string | null;
+            context?: components["schemas"]["CallContext"] | null;
             /** Input */
             input: {
                 [key: string]: unknown;
@@ -4337,6 +4351,8 @@ export interface components {
              * @constant
              */
             environment: "test";
+            /** Knowledgebases */
+            knowledgeBases?: string[];
             /** Name */
             name: string;
             /** Tools */
@@ -4360,6 +4376,8 @@ export interface components {
             environment: "test";
             /** Id */
             id: string;
+            /** Knowledgebases */
+            knowledgeBases: string[];
             lastCall: components["schemas"]["LastCall"] | null;
             /** Name */
             name: string;

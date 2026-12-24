@@ -25,6 +25,7 @@ from ops_service_kit.errors import ServiceUnavailable, Unauthorized, Unprocessab
 from ops_service_kit.http import Json
 
 from .executor import URL_VAR
+from .knowledge_tools import KnowledgeGrant
 from .registry import Resolved
 from .secrets import SecretMissing, SecretResolver
 from .store.modules import CodeLimits, Operation
@@ -34,6 +35,13 @@ PURPOSE = "code-run"
 # How long past the function's own time limit its calls are still accepted.
 TOKEN_GRACE_S = 30
 SECRET = "$secret"
+
+
+class KnowledgeClaim(TypedDict):
+    """The caller's `KnowledgeGrant` as the token carries it."""
+
+    bases: list[str]
+    all_team: bool
 
 
 class RunClaims(TypedDict):
@@ -53,6 +61,11 @@ class RunClaims(TypedDict):
     key: str
     environment: str | None
     acting_for: dict[str, str] | None
+    knowledge: KnowledgeClaim | None
+
+
+def _claimed(grant: KnowledgeGrant) -> KnowledgeClaim:
+    return {"bases": list(grant.bases), "all_team": grant.all_team}
 
 
 def failed(code: str, message: str, **more: Any) -> ToolOutcome:
@@ -114,6 +127,8 @@ class CodeExecutor:
             "acting_for": (
                 {k: v for k, v in asdict(caller.acting_for).items() if k != "access"} if caller.acting_for else None
             ),
+            # A function's own search reads no more than the call that started it.
+            "knowledge": _claimed(caller.grant) if caller.grant is not None else None,
         }
         return mint(claims, self.signer, ttl_s=int(float(limits.get("timeS", 10)) + TOKEN_GRACE_S))
 
@@ -209,6 +224,14 @@ def run_acting_for(claims: RunClaims) -> ActingForPerson | None:
         return None
     # Only who the person is: a run's calls never carry the person's roles, so a Workspace tool holds no cell there.
     return ActingForPerson(sub=named["sub"], email=named["email"], name=named["name"], team_id=named["team_id"])
+
+
+def run_grant(claims: RunClaims) -> KnowledgeGrant | None:
+    """The knowledge bases a code run's calls may search, as the call that started it was given them."""
+    given = claims.get("knowledge")
+    if given is None:
+        return None
+    return KnowledgeGrant(tuple(given["bases"]), bool(given["all_team"]))
 
 
 def run_caller(claims: RunClaims) -> Principal:

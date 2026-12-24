@@ -76,7 +76,9 @@ const chat: ChatApi = {
     const res = await call('POST', `/threads/${threadId}/messages`, input, 'text/event-stream', signal);
     yield* readSse(res);
   },
-  feedback: refused('send feedback') as never,
+  feedback: async (threadId, messageId, feedback) => {
+    await json('PATCH', `/threads/${threadId}/messages/${encodeURIComponent(messageId)}`, { feedback });
+  },
   // Approvals are decided in Human Tasks and form submit is not built, so no widget acts from the embed.
   widgetAction: refused('act on a widget') as never,
   budget: (threadId, answer) => json('POST', `/threads/${threadId}/budget`, answer),
