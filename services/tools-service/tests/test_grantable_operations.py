@@ -110,8 +110,9 @@ async def test_a_tool_carries_its_modules_data_class_and_the_registrys_own_rows_
     api: Api, engine: AsyncEngine, local_catalog: Any
 ) -> None:
     store = ModuleStore(engine)
-    classes = {str(m["id"]): m["data_classification"] for m in await store.all_teams(api.tenant)}
+    # The list is asked first: the first request of a workspace makes its built-in modules.
     rows = await grantable(api, team=await team_of(engine, api.tenant, "mod_core_banking"))
+    classes = {str(m["id"]): m["data_classification"] for m in await store.all_teams(api.tenant)}
     expected = {r["name"]: classes.get(r["moduleId"]) for r in rows}
     assert len(set(expected.values())) > 1, "the seed offers tools of modules with different classes"
     assert {r["name"]: r.get("dataClassification") for r in rows} == expected
