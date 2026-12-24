@@ -58,7 +58,7 @@ from ops_store.jobs import LeaseLost
 from ops_store.listing import ListPage
 from ops_store.schedule import last_slot, next_run
 
-from . import cleanup
+from . import cleanup, multi_base
 from .agents import AgentDirectory, Usage
 from .ai import CARD_STEP, AiClients, ai_run, card_lost_claims, on_step, spent_on
 from .cards import on_stored_pieces, repointed, shown_claims, write_card
@@ -82,7 +82,7 @@ from .query_steps import (
 )
 from .readings import READING_PENDING, ReadingAnswer, Readings, page_readers, parsed_of, read_with
 from .repeats import lines_of, repeated, without
-from .retrieval import Found, Lane, Passage, Retriever, Scope, Search
+from .retrieval import BaseRule, Found, Lane, Passage, Retriever, Scope, Search
 from .schemas import (
     AccessSettings,
     AnswerSettings,
@@ -656,7 +656,7 @@ def order_by_band(scored: list[tuple[Any, float]], *, tie: float = 0.5) -> list[
     return sorted(
         scored,
         key=lambda ps: (
-            (0, 0.0, not ps[0].boosted, -ps[0].score, ps[0].chunk_id)
+            (0, 0.0, not getattr(ps[0], "boosted", False), -ps[0].score, ps[0].chunk_id)
             if top - ps[1] < tie
             else (1, -ps[1], False, -ps[0].score, ps[0].chunk_id)
         ),
@@ -2943,6 +2943,7 @@ class KnowledgeService:
         if missing := [k for k in kb_ids if k not in readable and k not in retired]:
             raise NotFound(f"No knowledge base with id {missing[0]}.")
         live = [k for k in dict.fromkeys(kb_ids) if k in readable]
+        multi_base.check_count(live)
         within_s = self.search_wait_s if deadline_ms is None else min(self.search_wait_s, deadline_ms / 1000)
         found = await self._retrieve(
             tenant, [readable[k] for k in live], question, limit=limit, asked=asked, within_s=within_s
@@ -2969,37 +2970,56 @@ class KnowledgeService:
         how = search_settings(bases, limit=limit)
         if asked is not None:
             how = narrowed(how, asked)
-        steps = steps_for(
-            [{**narrow.an_object(DEFAULT_RETRIEVAL, "retrieval"), **b.retrieval} for b in bases], self.query_alias
-        )
-        searched: str = question
-        rewrite: RewriteTrace | None = None
+        settings = [{**narrow.an_object(DEFAULT_RETRIEVAL, "retrieval"), **b.retrieval} for b in bases]
+        steps = steps_for(settings, self.query_alias)
         deadline = asyncio.get_running_loop().time() + (self.search_wait_s if within_s is None else within_s)
-        if steps.rewrite_alias is not None:
-            started = time.monotonic()
-            rewrite = {"asked": question, "rewritten": None}
-            try:
-                if self.query_model is None:
-                    raise QueryStepFailed("no_query_model")
-                async with asyncio.timeout_at(deadline):
-                    searched = await self.query_model.rewrite(
-                        question, steps.instruction, alias=steps.rewrite_alias, tenant=tenant, deadline=deadline
-                    )
-                rewrite["rewritten"] = searched
-            except QueryStepFailed as e:
-                rewrite["skipped"] = e.reason
-            except TimeoutError:
-                searched = question
-                rewrite["skipped"] = "timeout"
-            rewrite["ms"] = ms_since(started)
+        groups = multi_base.rewrite_groups(list(zip(bases, settings, strict=True)), self.query_alias)
+        rewrite, questions = await self._rewritten(tenant, question, groups, deadline)
+        # A rerank judges one question: the rewritten one when every base was searched with it.
+        sent = {questions.get(b.id, question) for b in bases}
+        judged = sent.pop() if len(sent) == 1 else question
         scored = max(how.limit, RERANK_POOL) if within_s is None else 2 * how.limit
-        pool = dataclasses.replace(how, limit=scored) if steps.rerank_alias else how
-        found = await self.retriever.search(tenant, [b.id for b in bases], searched, pool, deadline=deadline)
+        pool = dataclasses.replace(how, limit=scored, capped=False) if steps.rerank_alias else how
+        pool = dataclasses.replace(pool, questions=questions)
+        found = await self.retriever.search(tenant, [b.id for b in bases], question, pool, deadline=deadline)
         found = dataclasses.replace(found, rewrite=rewrite)
         if steps.rerank_alias is None:
             return found
         by = None if within_s is None else deadline - RERANK_MARGIN_S
-        return await self._reranked(tenant, found, searched, steps.rerank_alias, how.limit, by=by)
+        return await self._reranked(tenant, found, judged, steps.rerank_alias, how, by=by)
+
+    async def _rewritten(
+        self, tenant: str, question: str, groups: list[tuple[str, str, list[str]]], deadline: float
+    ) -> tuple[RewriteTrace | None, dict[str, str]]:
+        """The question rewritten once for each instruction the bases give, at most three a call, side by side inside
+        the same wait; (the trace, the rewritten question by base id)."""
+        if not groups:
+            return None, {}
+        started = time.monotonic()
+
+        async def one(alias: str, instruction: str) -> tuple[str | None, str | None]:
+            try:
+                if self.query_model is None:
+                    raise QueryStepFailed("no_query_model")
+                async with asyncio.timeout_at(deadline):
+                    said = await self.query_model.rewrite(
+                        question, instruction, alias=alias, tenant=tenant, deadline=deadline
+                    )
+            except QueryStepFailed as e:
+                return None, e.reason
+            except TimeoutError:
+                return None, "timeout"
+            return said, None
+
+        asked = groups[: multi_base.REWRITES_PER_CALL]
+        done = await asyncio.gather(*(one(alias, instruction) for alias, instruction, _ in asked))
+        questions = {kb_id: said for (_, _, ids), (said, _) in zip(asked, done, strict=True) if said for kb_id in ids}
+        rewrite: RewriteTrace = {"asked": question, "rewritten": next((said for said, _ in done if said), None)}
+        why = next((why for _, why in done if why), "too_many_rewrites" if len(groups) > len(asked) else None)
+        if why:
+            rewrite["skipped"] = why
+        rewrite["ms"] = ms_since(started)
+        return rewrite, questions
 
     async def _scores(
         self, tenant: str, question: str, texts: list[str], alias: str, *, deadline: float | None = None
@@ -3029,7 +3049,7 @@ class KnowledgeService:
         return [have.get(d, 0.0) for d in digests]
 
     async def _reranked(
-        self, tenant: str, found: Found, question: str, alias: str, limit: int, *, by: float | None = None
+        self, tenant: str, found: Found, question: str, alias: str, how: Search, *, by: float | None = None
     ) -> Found:
         """The fused pieces in the order the reranker scores them, cut to the bases' limit; the fused order cut to it
         when the reranker cannot answer. `by` is the time on the event loop's clock a waiting caller's rerank ends;
@@ -3037,7 +3057,7 @@ class KnowledgeService:
         started = time.monotonic()
         pool = found.passages
         rerank: RerankTrace = {"ran": False, "model": alias, "scored": 0}
-        passages = pool[:limit]
+        passages = multi_base.within_caps(pool, how)
         if pool:
             try:
                 if self.query_model is None:
@@ -3053,7 +3073,7 @@ class KnowledgeService:
                 # Scores within one point are a tie (the model's decimals differ run to run for the same fit); a tie is
                 # ordered by the fused score, then the piece id, so the same question returns the same first piece.
                 ranked = order_by_band(list(zip(pool, scores, strict=True)), tie=self.rerank_tie)
-                passages = [dataclasses.replace(p, reranked=s) for p, s in ranked[:limit]]
+                passages = multi_base.within_caps([dataclasses.replace(p, reranked=s) for p, s in ranked], how)
                 rerank["ran"], rerank["scored"] = True, len(pool)
             except QueryStepFailed as e:
                 rerank["skipped"] = e.reason
@@ -4816,20 +4836,30 @@ def scope_of(r: Retrieval) -> Scope:
 
 
 def search_settings(bases: list[BaseRow], *, limit: int | None = None) -> Search:
-    """One search over several bases: the lanes any of them asks for, the lowest threshold, the mean weight toward
-    meaning and the largest piece limit, so no base gets less than it asks; `limit` caps the pieces further. Scopes do
-    not merge: each base keeps its own."""
+    """One search over several bases: each base's own lanes, floors, weight and piece limit (`rules`), ranked in one
+    list of at most `limit` pieces, else the largest base's limit. Scopes do not merge either."""
     if not bases:
         return Search(limit=limit or int(DEFAULT_RETRIEVAL["chunkLimit"]))
     settings = [RETRIEVAL({**narrow.an_object(DEFAULT_RETRIEVAL, "retrieval"), **b.retrieval}) for b in bases]
     lanes: tuple[Lane, ...] = tuple(dict.fromkeys(lane for r in settings for lane in lanes_for(str(r["searchMode"]))))
     most = max(int(r["chunkLimit"]) for r in settings)
+    rules = {
+        b.id: BaseRule(
+            lanes_for(str(r["searchMode"])),
+            float(r["threshold"]),
+            float(r["meaningThreshold"]),
+            float(r["hybridWeight"]),
+            int(r["chunkLimit"]),
+        )
+        for b, r in zip(bases, settings, strict=True)
+    }
     return Search(
         lanes=lanes,
         threshold=min(float(r["threshold"]) for r in settings),
         meaning_threshold=min(float(r["meaningThreshold"]) for r in settings),
         weight=sum(float(r["hybridWeight"]) for r in settings) / len(settings),
-        limit=min(most, limit) if limit else most,
+        limit=limit or most,
+        rules=rules,
         scopes={
             b.id: dataclasses.replace(scope_of(r), use_outdated=not cleanup.leaves_out_outdated(b))
             for b, r in zip(bases, settings, strict=True)
@@ -4841,8 +4871,17 @@ def narrowed(how: Search, asked: Narrowed) -> Search:
     """`how` with what the request asks on top: its collection and conditions, and its floors where they are higher
     than the bases' own, so a request never widens a search."""
     filters = asked.filters
+    rules = {
+        kb_id: dataclasses.replace(
+            r,
+            threshold=max(r.threshold, asked.threshold or 0.0),
+            meaning_threshold=max(r.meaning_threshold, asked.meaning_threshold or 0.0),
+        )
+        for kb_id, r in how.rules.items()
+    }
     return dataclasses.replace(
         how,
+        rules=rules,
         collection=asked.collection,
         match=filters.match if filters else "all",
         conditions=tuple((c.key, c.op, c.value) for c in filters.conditions) if filters else (),
