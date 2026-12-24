@@ -660,6 +660,11 @@ class Settings(BaseSettings):
     # The `area:action` scopes each calling service may hold in its tokens to this one (ops_access). A token listing a
     # scope its service is not given here is refused, so no service can mint itself more than this.
     # Every service-to-service call is on a public route, so each caller's needs are listed here.
+    # Scopes a service may hold at one callee only, on top of service_scopes: callee name to caller to scopes.
+    # agents-service reports withheld and rejected answers to kb-service and holds events:emit nowhere else.
+    service_scopes_at: dict[str, dict[str, list[str]]] = Field(
+        default_factory=lambda: {"kb": {"agents": ["events:emit"]}}
+    )
     service_scopes: dict[str, list[str]] = Field(
         default_factory=lambda: {
             "scanner": ["files:decide"],
@@ -978,6 +983,13 @@ class Settings(BaseSettings):
         if problem := reserved_problem(self.bootstrap_tenant_id, "bootstrap_tenant_id"):
             raise ValueError(problem)
         return self
+
+    def scopes_at(self, callee: str) -> dict[str, list[str]]:
+        """What each service may claim on `callee`'s routes."""
+        here = self.service_scopes_at.get(callee, {})
+        return {
+            name: [*self.service_scopes.get(name, []), *here.get(name, [])] for name in {*self.service_scopes, *here}
+        }
 
     @model_validator(mode="after")
     def _plugin_scopes(self) -> Settings:

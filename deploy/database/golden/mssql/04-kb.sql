@@ -1,6 +1,6 @@
 -- Ops AI schema for SQL Server, compiled from the store models by deploy/database/mssql.py; do not edit.
 -- For review; apply bundle.sql, not these.
--- kb-service, stamped at 20261224_1000_doc_last_used
+-- kb-service, stamped at 20261224_1100_unanswered
 -- not on SQL Server yet: table kb_unit_vectors (PostgreSQL only)
 -- not on SQL Server yet: kb_units.tsv (TSVECTOR)
 CREATE TABLE kb_bases (
@@ -98,6 +98,33 @@ CREATE TABLE kb_usage_since (
 	started_at DATETIMEOFFSET NOT NULL, 
 	CONSTRAINT kb_usage_since_pkey PRIMARY KEY (tenant_id, team_id)
 );
+GO
+CREATE TABLE kb_unanswered (
+	tenant_id VARCHAR(64) NOT NULL, 
+	team_id VARCHAR(64) NOT NULL, 
+	id VARCHAR(64) NOT NULL, 
+	kb_id VARCHAR(64) NOT NULL, 
+	[key] VARCHAR(64) NOT NULL, 
+	question VARCHAR(max) NOT NULL, 
+	kind VARCHAR(16) NOT NULL, 
+	reasons NVARCHAR(max) NOT NULL, 
+	cited NVARCHAR(max) NOT NULL, 
+	events NVARCHAR(max) NOT NULL, 
+	asked INTEGER NOT NULL, 
+	first_asked_at DATETIMEOFFSET NOT NULL, 
+	last_asked_at DATETIMEOFFSET NOT NULL, 
+	status VARCHAR(16) NOT NULL, 
+	assignee VARCHAR(200) NULL, 
+	solved_by VARCHAR(200) NULL, 
+	solved_at DATETIMEOFFSET NULL, 
+	fixed_item_id VARCHAR(64) NULL, 
+	CONSTRAINT kb_unanswered_pkey PRIMARY KEY (tenant_id, id), 
+	CONSTRAINT uq_kb_unanswered_key UNIQUE (tenant_id, kb_id, [key])
+);
+GO
+CREATE INDEX ix_kb_unanswered_expiry ON kb_unanswered (tenant_id, last_asked_at);
+GO
+CREATE INDEX ix_kb_unanswered_list ON kb_unanswered (tenant_id, kb_id, status, last_asked_at);
 GO
 CREATE TABLE kb_changes (
 	tenant_id VARCHAR(64) NOT NULL, 
@@ -412,6 +439,12 @@ CREATE SECURITY POLICY ops_security.kb_usage_since_isolation
     ADD BLOCK PREDICATE ops_security.kb_team_write(tenant_id, team_id) ON dbo.kb_usage_since AFTER UPDATE
     WITH (STATE = ON, SCHEMABINDING = ON);
 GO
+CREATE SECURITY POLICY ops_security.kb_unanswered_isolation
+    ADD FILTER PREDICATE ops_security.kb_team_read(tenant_id, team_id) ON dbo.kb_unanswered,
+    ADD BLOCK PREDICATE ops_security.kb_team_write(tenant_id, team_id) ON dbo.kb_unanswered AFTER INSERT,
+    ADD BLOCK PREDICATE ops_security.kb_team_write(tenant_id, team_id) ON dbo.kb_unanswered AFTER UPDATE
+    WITH (STATE = ON, SCHEMABINDING = ON);
+GO
 CREATE SECURITY POLICY ops_security.kb_changes_isolation
     ADD FILTER PREDICATE ops_security.kb_team_read(tenant_id, team_id) ON dbo.kb_changes,
     ADD BLOCK PREDICATE ops_security.kb_team_write(tenant_id, team_id) ON dbo.kb_changes AFTER INSERT,
@@ -477,5 +510,5 @@ CREATE TABLE alembic_version_kb (
     CONSTRAINT alembic_version_kb_pkc PRIMARY KEY (version_num)
 );
 GO
-INSERT INTO alembic_version_kb (version_num) VALUES ('20261224_1000_doc_last_used');
+INSERT INTO alembic_version_kb (version_num) VALUES ('20261224_1100_unanswered');
 GO

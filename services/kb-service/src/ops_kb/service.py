@@ -2988,6 +2988,10 @@ class KnowledgeService:
             by = None if within_s is None else deadline - RERANK_MARGIN_S
             found = await self._reranked(tenant, found, judged, steps.rerank_alias, how, by=by)
         usage.record(self.store, tenant, [p.item_id for p in found.passages])
+        if not found.passages:
+            from . import questions  # noqa: PLC0415 - questions.py builds on this module
+
+            await questions.unanswered(self, tenant, bases, question)
         return found
 
     async def _rewritten(

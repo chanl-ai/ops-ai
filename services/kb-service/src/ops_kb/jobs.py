@@ -16,7 +16,9 @@ from ops_store.background import DbHeartbeats
 from ops_store.job_runner import POLL_S, Busy, JobRunner, worker_name
 from ops_store.jobs import DONE, Job, Jobs, LeaseLost
 
+from . import questions
 from .service import REVIEW_DUE_JOB, TRIES, KnowledgeService, Retry, Who, passing
+from .store import questions as stored
 from .store.knowledge import HELD, WAITING, JobRun, SourceRow, jobs_for
 
 log = get_logger(__name__)
@@ -38,6 +40,7 @@ def worker(service: KnowledgeService, *, beats: DbHeartbeats) -> JobRunner:
     for kind in KINDS:
         runner.register(kind, partial(run_job, service, jobs))
     runner.register(REVIEW_DUE_JOB, partial(tell_review_due, service, jobs))
+    runner.register(questions.EXPIRE_JOB, partial(expire_questions, service, jobs))
     return runner
 
 
@@ -52,6 +55,13 @@ async def tell_review_due(service: KnowledgeService, jobs: Jobs, job: Job) -> No
             await jobs.finish(job, DONE)
         finally:
             HELD.reset(token)
+
+
+async def expire_questions(service: KnowledgeService, jobs: Jobs, job: Job) -> None:
+    """Drops the job's team's questions nobody has asked for 90 days."""
+    with isolation.scope(job.tenant_id, job.team):
+        await stored.expire(service.store, job.tenant_id, datetime.now(UTC) - questions.KEPT)
+        await jobs.finish(job, DONE)
 
 
 async def run_job(service: KnowledgeService, jobs: Jobs, job: Job) -> None:

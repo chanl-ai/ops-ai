@@ -52,7 +52,7 @@ from ops_store.background import report as background_report
 from ops_store.outbox import run_relay
 from ops_store.team_scope import acting_team_of, set_acting_team
 
-from . import cleanup, jobs
+from . import cleanup, jobs, questions
 from .agents import AgentDirectory, AgentsUsage
 from .ai import AiClients, models_clients
 from .embedding import Backlog, Embedder, ModelsEmbedder, keep_embedding
@@ -407,7 +407,14 @@ def create_kb_app(
     )
     errors = error_responses()
 
-    @app.post("/v1/events", name="receive", status_code=202, tags=["events"], response_model=Envelope[EventOut])
+    @app.post(
+        "/v1/events",
+        name="receive",
+        status_code=202,
+        tags=["events"],
+        response_model=Envelope[EventOut],
+        responses=errors,
+    )
     async def receive_event(caller: CurrentService, body: EventIn) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """A service event: reading.finished and reading.failed from documents-service index, or fail with the
         reason, the source items waiting on that file. Service tokens with `events:emit` only, for the team the token
@@ -416,6 +423,14 @@ def create_kb_app(
             raise Forbidden("This service token does not hold the events:emit scope.", code="scope_required")
         if not caller.tenant_id or caller.team_id != body.team_id:
             raise Forbidden("A service event's workspace and team are the ones its token names.", code="team_mismatch")
+        if body.name in questions.EVENTS:
+            if caller.sub != "service:agents":
+                raise Forbidden("Only the agents service reports answers.", code="service_not_allowed")
+            with isolation.scope(caller.tenant_id, body.team_id):
+                written = await questions.receive(
+                    service, Who(caller.tenant_id, "agents-service", body.team_id), body.name, body.key, body.payload
+                )
+            return ok({"name": body.name, "key": body.key, "status": "handled", "items": written}, 202)
         settled, handled = 0, body.name in READING_EVENTS
         file_id = str(body.payload.get("fileId") or "")
         if handled and file_id:
@@ -454,6 +469,29 @@ def create_kb_app(
         )
 
     kbs = APIRouter(prefix="/v1/knowledge-bases", tags=["knowledge-bases"], responses=errors)
+
+    @kbs.get(
+        "/{kb_id}/unanswered",
+        name="list_unanswered",
+        response_model=Envelope[ListResult[questions.Question]],
+        dependencies=SEARCHERS,
+    )
+    async def list_unanswered(  # noqa: PLR0917 - FastAPI reads each parameter from the signature  # pyright: ignore[reportUnusedFunction]
+        kb_id: str,
+        who: Caller,
+        page: Annotated[int, Query(ge=1)] = 1,
+        page_size: Annotated[int, Query(alias="pageSize", ge=1)] = 25,
+        search: str | None = None,
+        status: Annotated[list[Literal["open", "solved", "discarded"]] | None, Query()] = None,
+        kind: Annotated[list[Literal["unanswered", "reported"]] | None, Query()] = None,
+        assignee: Annotated[list[str] | None, Query()] = None,
+    ) -> JSONResponse:
+        """The questions the base could not answer and the answers marked wrong, the latest asked first. Only the
+        base's own team reads them."""
+        filters = {"status": status, "kind": kind, "assignee": assignee}
+        chosen = {k: list(v) for k, v in filters.items() if v}
+        params = ListParams(page=page, page_size=page_size, search=search or None, filters=chosen)
+        return ok(await questions.listed(service, who, kb_id, params))
 
     @kbs.get("", name="list", response_model=Envelope[ListResult[KnowledgeBaseRow]], dependencies=SEARCHERS)
     async def list_knowledge_bases(who: Caller, q: ListQuery) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
@@ -748,6 +786,13 @@ def create_kb_app(
         """Says the document is wrong or asks for a check; the owner is told and the document stays in answers."""
         return ok(await service.flag_item(who, item_id, kind=body.kind, note=body.note))
 
+    unanswered = APIRouter(prefix="/v1/knowledge-unanswered", tags=["knowledge-bases"], responses=errors)
+
+    @unanswered.patch("/{question_id}", name="change", response_model=Envelope[questions.Question])
+    async def change_question(question_id: str, body: questions.QuestionIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        """Assigns a question, marks it solved (naming the fixed document) or discards it."""
+        return ok((await questions.change(service, who, question_id, body)).model_dump(mode="json"))
+
     flags = APIRouter(prefix="/v1/knowledge-flags", tags=["items"], responses=errors)
 
     @flags.patch("/{flag_id}", name="settle_flag", response_model=Envelope[ItemFlag])
@@ -866,5 +911,6 @@ def create_kb_app(
     app.include_router(kbs)
     app.include_router(items)
     app.include_router(flags)
+    app.include_router(unanswered)
     app.include_router(sources)
     return app

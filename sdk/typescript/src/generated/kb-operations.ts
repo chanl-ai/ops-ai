@@ -279,6 +279,17 @@ export const kbOperations = {
     "query": [],
     "stream": false
   },
+  "knowledge_bases_change": {
+    "body": "json",
+    "headers": [],
+    "method": "PATCH",
+    "path": "/v1/knowledge-unanswered/{question_id}",
+    "pathParams": [
+      "question_id"
+    ],
+    "query": [],
+    "stream": false
+  },
   "knowledge_bases_create": {
     "body": "json",
     "headers": [],
@@ -354,6 +365,24 @@ export const kbOperations = {
       "staleReason",
       "unused",
       "format"
+    ],
+    "stream": false
+  },
+  "knowledge_bases_list_unanswered": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/knowledge-bases/{kb_id}/unanswered",
+    "pathParams": [
+      "kb_id"
+    ],
+    "query": [
+      "page",
+      "pageSize",
+      "search",
+      "status",
+      "kind",
+      "assignee"
     ],
     "stream": false
   },

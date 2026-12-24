@@ -235,6 +235,15 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "knowledge_bases_change": {
+        "body": "json",
+        "headers": [],
+        "method": "PATCH",
+        "path": "/v1/knowledge-unanswered/{question_id}",
+        "pathParams": ["question_id"],
+        "query": [],
+        "stream": False,
+    },
     "knowledge_bases_create": {
         "body": "json",
         "headers": [],
@@ -297,6 +306,15 @@ OPERATIONS: dict[str, Operation] = {
             "unused",
             "format",
         ],
+        "stream": False,
+    },
+    "knowledge_bases_list_unanswered": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/knowledge-bases/{kb_id}/unanswered",
+        "pathParams": ["kb_id"],
+        "query": ["page", "pageSize", "search", "status", "kind", "assignee"],
         "stream": False,
     },
     "knowledge_bases_lookups": {
@@ -830,6 +848,34 @@ class Operations:
             SERVICE, OPERATIONS["knowledge_bases_detach_source"], {"kb_id": kb_id, "source_id": source_id}, {}, {}, None
         )  # type: ignore[no-any-return]
 
+    def knowledge_bases_list_unanswered(
+        self,
+        kb_id: str,
+        *,
+        page: int | None = None,
+        page_size: int | None = None,
+        search: str | None = None,
+        status: list[str] | None = None,
+        kind: list[str] | None = None,
+        assignee: list[str] | None = None,
+    ) -> ListResultQuestion:
+        "List Unanswered"
+        return self._t.call(
+            SERVICE,
+            OPERATIONS["knowledge_bases_list_unanswered"],
+            {"kb_id": kb_id},
+            {
+                "page": page,
+                "pageSize": page_size,
+                "search": search,
+                "status": status,
+                "kind": kind,
+                "assignee": assignee,
+            },
+            {},
+            None,
+        )  # type: ignore[no-any-return]
+
     def changes_list(
         self,
         *,
@@ -865,6 +911,10 @@ class Operations:
     def items_settle_flag(self, flag_id: str, body: FlagStatusIn) -> ItemFlag:
         "Settle Flag"
         return self._t.call(SERVICE, OPERATIONS["items_settle_flag"], {"flag_id": flag_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    def knowledge_bases_change(self, question_id: str, body: QuestionIn) -> Question:
+        "Change"
+        return self._t.call(SERVICE, OPERATIONS["knowledge_bases_change"], {"question_id": question_id}, {}, {}, body)  # type: ignore[no-any-return]
 
     def knowledge_bases_lookups(self) -> Lookups:
         "Lookups"
@@ -1279,6 +1329,34 @@ class AsyncOperations:
             SERVICE, OPERATIONS["knowledge_bases_detach_source"], {"kb_id": kb_id, "source_id": source_id}, {}, {}, None
         )  # type: ignore[no-any-return]
 
+    async def knowledge_bases_list_unanswered(
+        self,
+        kb_id: str,
+        *,
+        page: int | None = None,
+        page_size: int | None = None,
+        search: str | None = None,
+        status: list[str] | None = None,
+        kind: list[str] | None = None,
+        assignee: list[str] | None = None,
+    ) -> ListResultQuestion:
+        "List Unanswered"
+        return await self._t.call(
+            SERVICE,
+            OPERATIONS["knowledge_bases_list_unanswered"],
+            {"kb_id": kb_id},
+            {
+                "page": page,
+                "pageSize": page_size,
+                "search": search,
+                "status": status,
+                "kind": kind,
+                "assignee": assignee,
+            },
+            {},
+            None,
+        )  # type: ignore[no-any-return]
+
     async def changes_list(
         self,
         *,
@@ -1314,6 +1392,12 @@ class AsyncOperations:
     async def items_settle_flag(self, flag_id: str, body: FlagStatusIn) -> ItemFlag:
         "Settle Flag"
         return await self._t.call(SERVICE, OPERATIONS["items_settle_flag"], {"flag_id": flag_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    async def knowledge_bases_change(self, question_id: str, body: QuestionIn) -> Question:
+        "Change"
+        return await self._t.call(
+            SERVICE, OPERATIONS["knowledge_bases_change"], {"question_id": question_id}, {}, {}, body
+        )  # type: ignore[no-any-return]
 
     async def knowledge_bases_lookups(self) -> Lookups:
         "Lookups"

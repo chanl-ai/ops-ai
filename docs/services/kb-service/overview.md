@@ -107,3 +107,35 @@ a kb-service per run and fill it with the agents fixtures' knowledge through thi
 | Answer writing in K12 | not built: the Playground answer is the top passage quoted; no model writes an answer here |
 | Knowledge calls through the data gateway | not built: agents-service calls kb-service directly with its service token |
 | A tenant-wide admin role | not built: an admin here is an admin in any of the caller's teams |
+
+## Questions to fix
+
+A search that finds nothing, a withheld agent answer and a thumbs down with a reason each add to the base's list
+(`kb_unanswered`, `questions.py`): one row per base and question, masked, counted on a repeat, with no asker kept.
+The base's own team reads it; `knowledge.edit` works it. A row expires 90 days after it was last asked, through the
+`expire_questions` job. agents-service holds `events:emit` at kb-service only (`Settings.service_scopes_at`), and kb
+takes these two events from no other service. Keep unanswered questions, off, stops the list for a base.
+
+## Questions to fix
+
+A search that finds nothing, a withheld agent answer and a thumbs down with a reason each add to the base's list
+(`kb_unanswered`, `questions.py`): one row per base and question, masked, counted on a repeat, with no asker kept.
+The base's own team reads it; `knowledge.edit` works it. A row expires 90 days after it was last asked, through the
+`expire_questions` job. agents-service holds `events:emit` at kb-service only (`Settings.service_scopes_at`), and kb
+takes these two events from no other service. Keep unanswered questions, off, stops the list for a base.
+
+## Questions to fix
+
+A search that finds nothing, a withheld agent answer and a thumbs down with a reason each add to the base's list
+(`kb_unanswered`, `questions.py`): one row per base and question, masked, counted on a repeat, with no asker kept.
+The base's own team reads it; `knowledge.edit` works it. A row expires 90 days after it was last asked, through the
+`expire_questions` job. agents-service holds `events:emit` at kb-service only (`Settings.service_scopes_at`), and kb
+takes these two events from no other service. Keep unanswered questions, off, stops the list for a base.
+
+## Questions to fix
+
+A search that finds nothing, a withheld agent answer and a thumbs down with a reason each add to the base's list
+(`kb_unanswered`, `questions.py`): one row per base and question, masked, counted on a repeat, with no asker kept.
+The base's own team reads it; `knowledge.edit` works it. A row expires 90 days after it was last asked, through the
+`expire_questions` job. agents-service holds `events:emit` at kb-service only (`Settings.service_scopes_at`), and kb
+takes these two events from no other service. Keep unanswered questions, off, stops the list for a base.

@@ -320,6 +320,34 @@ kb_usage_since = sa.Table(
     info={**TENANT_SCOPED, **TEAM_OWNED},
 )
 
+# The questions a base could not answer and the answers marked wrong: one row per base and masked question.
+kb_unanswered = sa.Table(
+    "kb_unanswered",
+    metadata,
+    sa.Column("tenant_id", sa.String(64), primary_key=True),
+    sa.Column("team_id", sa.String(64), nullable=False),
+    sa.Column("id", sa.String(64), primary_key=True),
+    sa.Column("kb_id", sa.String(64), nullable=False),
+    sa.Column("key", sa.String(64), nullable=False),
+    sa.Column("question", sa.Text, nullable=False),
+    sa.Column("kind", sa.String(16), nullable=False, info=LISTED),  # unanswered | reported
+    sa.Column("reasons", sa.JSON, nullable=False),
+    sa.Column("cited", sa.JSON, nullable=False),  # item ids the reported answer cited
+    sa.Column("events", sa.JSON, nullable=False),  # the latest event keys counted, so a redelivery adds nothing
+    sa.Column("asked", sa.Integer, nullable=False),
+    sa.Column("first_asked_at", sa.DateTime(timezone=True), nullable=False),
+    sa.Column("last_asked_at", sa.DateTime(timezone=True), nullable=False),
+    sa.Column("status", sa.String(16), nullable=False, info=LISTED),  # open | solved | discarded
+    sa.Column("assignee", sa.String(200), info=LISTED),
+    sa.Column("solved_by", sa.String(200)),
+    sa.Column("solved_at", sa.DateTime(timezone=True)),
+    sa.Column("fixed_item_id", sa.String(64)),
+    sa.UniqueConstraint("tenant_id", "kb_id", "key", name="uq_kb_unanswered_key"),
+    sa.Index("ix_kb_unanswered_list", "tenant_id", "kb_id", "status", "last_asked_at"),
+    sa.Index("ix_kb_unanswered_expiry", "tenant_id", "last_asked_at"),
+    info={**TENANT_SCOPED, **TEAM_OWNED},
+)
+
 kb_item_flags = sa.Table(
     "kb_item_flags",
     metadata,

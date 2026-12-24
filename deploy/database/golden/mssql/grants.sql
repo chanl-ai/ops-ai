@@ -216,6 +216,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.kb_retired_bases TO ops_kb_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.kb_rerank_scores TO ops_kb_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.kb_item_cards TO ops_kb_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.kb_usage_since TO ops_kb_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.kb_unanswered TO ops_kb_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.kb_changes TO ops_kb_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.kb_jobs TO ops_kb_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.kb_outbox TO ops_kb_runtime;

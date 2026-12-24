@@ -519,6 +519,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/knowledge-bases/{kb_id}/unanswered": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Unanswered
+         * @description The questions the base could not answer and the answers marked wrong, the latest asked first. Only the
+         *     base's own team reads them.
+         */
+        get: operations["knowledge_bases_list_unanswered"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/knowledge-changes": {
         parameters: {
             query?: never;
@@ -596,6 +617,26 @@ export interface paths {
         head?: never;
         /** Settle Flag */
         patch: operations["items_settle_flag"];
+        trace?: never;
+    };
+    "/v1/knowledge-unanswered/{question_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change
+         * @description Assigns a question, marks it solved (naming the fixed document) or discards it.
+         */
+        patch: operations["knowledge_bases_change"];
         trace?: never;
     };
     "/v1/knowledge/lookups": {
@@ -1243,6 +1284,13 @@ export interface components {
             /** Resolved */
             resolved: number;
         };
+        /** CitedDocument */
+        CitedDocument: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+        };
         /** DecideIn */
         DecideIn: {
             /**
@@ -1562,6 +1610,15 @@ export interface components {
              */
             success: true;
         };
+        /** Envelope[ListResult[Question]] */
+        Envelope_ListResult_Question__: {
+            data: components["schemas"]["ListResult_Question_"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
         /** Envelope[ListResult[SourceRow]] */
         Envelope_ListResult_SourceRow__: {
             data: components["schemas"]["ListResult_SourceRow_"];
@@ -1601,6 +1658,15 @@ export interface components {
         /** Envelope[PlaygroundAnswer] */
         Envelope_PlaygroundAnswer_: {
             data: components["schemas"]["PlaygroundAnswer"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
+        /** Envelope[Question] */
+        Envelope_Question_: {
+            data: components["schemas"]["Question"];
             /**
              * Success
              * @constant
@@ -1893,11 +1959,6 @@ export interface components {
             held: number;
             /** Superseded */
             superseded: number;
-        };
-        /** HTTPValidationError */
-        HTTPValidationError: {
-            /** Detail */
-            detail?: components["schemas"]["ValidationError"][];
         };
         /** Health */
         Health: {
@@ -2788,6 +2849,18 @@ export interface components {
             };
             pagination: components["schemas"]["Pagination"];
         };
+        /** ListResult[Question] */
+        ListResult_Question_: {
+            /** Data */
+            data: components["schemas"]["Question"][];
+            /** Facets */
+            facets: {
+                [key: string]: {
+                    [key: string]: number;
+                };
+            };
+            pagination: components["schemas"]["Pagination"];
+        };
         /** ListResult[SourceRow] */
         ListResult_SourceRow_: {
             /** Data */
@@ -3116,6 +3189,60 @@ export interface components {
              * @default false
              */
             verifiedOnly: boolean;
+        };
+        /** Question */
+        Question: {
+            /** Assignee */
+            assignee: string | null;
+            /** Cited */
+            cited: components["schemas"]["CitedDocument"][];
+            /** Count */
+            count: number;
+            /**
+             * Firstasked
+             * Format: date-time
+             */
+            firstAsked: string;
+            fixed: components["schemas"]["CitedDocument"] | null;
+            /** Id */
+            id: string;
+            /** Kbid */
+            kbId: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "unanswered" | "reported";
+            /**
+             * Lastasked
+             * Format: date-time
+             */
+            lastAsked: string;
+            /** Question */
+            question: string;
+            /** Reasons */
+            reasons: string[];
+            /** Solvedat */
+            solvedAt: string | null;
+            /** Solvedby */
+            solvedBy: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "open" | "solved" | "discarded";
+        };
+        /**
+         * QuestionIn
+         * @description What to change on a question: its state, who works it (empty unassigns) or the document that fixed it.
+         */
+        QuestionIn: {
+            /** Assignee */
+            assignee?: string | null;
+            /** Fixeditemid */
+            fixedItemId?: string | null;
+            /** Status */
+            status?: ("open" | "solved" | "discarded") | null;
         };
         /** Reader */
         Reader: {
@@ -4147,19 +4274,6 @@ export interface components {
             values: {
                 [key: string]: components["schemas"]["JsonValue"];
             } | null;
-        };
-        /** ValidationError */
-        ValidationError: {
-            /** Context */
-            ctx?: Record<string, never>;
-            /** Input */
-            input?: unknown;
-            /** Location */
-            loc: (string | number)[];
-            /** Message */
-            msg: string;
-            /** Error Type */
-            type: string;
         };
         /** VerifyIn */
         VerifyIn: {
@@ -7537,6 +7651,116 @@ export interface operations {
             };
         };
     };
+    knowledge_bases_list_unanswered: {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number;
+                search?: string | null;
+                status?: ("open" | "solved" | "discarded")[] | null;
+                kind?: ("unanswered" | "reported")[] | null;
+                assignee?: string[] | null;
+            };
+            header?: never;
+            path: {
+                kb_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_ListResult_Question__"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     changes_list: {
         parameters: {
             query?: {
@@ -7982,6 +8206,113 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_ItemFlag_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    knowledge_bases_change: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                question_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuestionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_Question_"];
                 };
             };
             /** @description Invalid request */

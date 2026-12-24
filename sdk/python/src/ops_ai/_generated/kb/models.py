@@ -105,6 +105,11 @@ class ChangeViewCounts(TypedDict, closed=True):
     resolved: int
 
 
+class CitedDocument(TypedDict, closed=True):
+    id: str
+    title: str
+
+
 class DecideIn(TypedDict, closed=True):
     decision: Literal["approve", "reject"]
     ids: list[str]
@@ -479,6 +484,29 @@ class QueryIn(TypedDict, closed=True):
     verifiedOnly: NotRequired[bool]
 
 
+class Question(TypedDict, closed=True):
+    assignee: str | None
+    cited: list[CitedDocument]
+    count: int
+    firstAsked: str
+    fixed: CitedDocument | None
+    id: str
+    kbId: str
+    kind: Literal["unanswered", "reported"]
+    lastAsked: str
+    question: str
+    reasons: list[str]
+    solvedAt: str | None
+    solvedBy: str | None
+    status: Literal["open", "solved", "discarded"]
+
+
+class QuestionIn(TypedDict, closed=True):
+    assignee: NotRequired[str | None]
+    fixedItemId: NotRequired[str | None]
+    status: NotRequired[Literal["open", "solved", "discarded"] | None]
+
+
 class Reader(TypedDict, closed=True):
     color: str
     health: str
@@ -805,14 +833,6 @@ class ToolSourceConfig(TypedDict, closed=True):
     values: dict[str, JsonValue] | None
 
 
-class ValidationError(TypedDict):
-    ctx: NotRequired[dict[str, Any]]
-    input: NotRequired[Any]
-    loc: list[str | int]
-    msg: str
-    type: str
-
-
 class VerifyIn(TypedDict, closed=True):
     until: NotRequired[str | None]
     verified: bool
@@ -967,6 +987,11 @@ class EnvelopeOptionsPage(TypedDict, closed=True):
     success: Literal[True]
 
 
+class EnvelopeQuestion(TypedDict, closed=True):
+    data: Question
+    success: Literal[True]
+
+
 class EnvelopeScopesPage(TypedDict, closed=True):
     data: ScopesPage
     success: Literal[True]
@@ -1008,10 +1033,6 @@ class EventIn(TypedDict, closed=True):
     name: str
     payload: NotRequired[dict[str, JsonValue]]
     teamId: str
-
-
-class HTTPValidationError(TypedDict):
-    detail: NotRequired[list[ValidationError]]
 
 
 class Item(TypedDict, closed=True):
@@ -1219,6 +1240,12 @@ class ListResultItem(TypedDict, closed=True):
 
 class ListResultKnowledgeBaseRow(TypedDict, closed=True):
     data: list[KnowledgeBaseRow]
+    facets: dict[str, dict[str, int]]
+    pagination: Pagination
+
+
+class ListResultQuestion(TypedDict, closed=True):
+    data: list[Question]
     facets: dict[str, dict[str, int]]
     pagination: Pagination
 
@@ -1473,6 +1500,11 @@ class EnvelopeListResultItem(TypedDict, closed=True):
 
 class EnvelopeListResultKnowledgeBaseRow(TypedDict, closed=True):
     data: ListResultKnowledgeBaseRow
+    success: Literal[True]
+
+
+class EnvelopeListResultQuestion(TypedDict, closed=True):
+    data: ListResultQuestion
     success: Literal[True]
 
 
