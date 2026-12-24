@@ -16,7 +16,7 @@ import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Textarea } from '@/components/ui/textarea';
 import { useFlagItem, useMarkOutdated, useRestoreItem, useRetireItem, useSettleFlag, useVerifyItem } from '@/hooks/knowledge-queries';
-import { useCan } from '@/hooks/me-queries';
+import { useCan, useMe } from '@/hooks/me-queries';
 import { dateOnly, daysAgo, shortDate } from '@/lib/format';
 import type { ItemWithDetail } from '@/lib/types/knowledge';
 
@@ -152,6 +152,9 @@ function FlagDialog({ item, open, onOpenChange }: { item: ItemWithDetail; open: 
 export function DocumentTrustActions({ item, size }: { item: ItemWithDetail; size?: 'sm' }) {
   const canEdit = useCan('knowledge', 'edit') === true;
   const canRead = useCan('knowledge', 'view') === true;
+  const me = useMe().data?.user.email;
+  // One open flag a person: theirs is listed above, and a second would say the same thing twice.
+  const flagged = !!me && item.openFlags.some((f) => f.raisedBy === me);
   const verify = useVerifyItem();
   const outdated = useMarkOutdated();
   const retire = useRetireItem();
@@ -177,8 +180,8 @@ export function DocumentTrustActions({ item, size }: { item: ItemWithDetail; siz
         </LoadingButton>
       )}
       {canRead && (
-        <Button size={size} variant="outline" data-testid="document-flag" onClick={() => setOpen('flag')}>
-          <Flag className="size-4" /> Flag
+        <Button size={size} variant="outline" data-testid="document-flag" disabled={flagged} onClick={() => setOpen('flag')}>
+          <Flag className="size-4" /> {flagged ? 'Already flagged' : 'Flag'}
         </Button>
       )}
       {canEdit && item.state !== 'outdated' && (
