@@ -44,7 +44,7 @@ async def record(
     mine = sa.and_(q.tenant_id == tenant, q.kb_id == kb_id, q.key == key, team_visible(kb_unanswered))
     for last in (False, True):
         try:
-            async with store.tx() as c:
+            async with store.tx() as c, store.attempt(c):
                 row = (await c.execute(sa.select(kb_unanswered).where(mine))).mappings().first()
                 if row is None:
                     await c.execute(

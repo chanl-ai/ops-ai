@@ -157,6 +157,10 @@ WIDENINGS: dict[str, set[str]] = {
     "FIND_REBUILD": {"services/kb-service/src/ops_kb/schedule.py"},
     "PURGE_SCORES": {"services/kb-service/src/ops_kb/schedule.py"},
     "PURGE_WITHDRAWN": {"services/kb-service/src/ops_kb/schedule.py"},
+    # And finds each tenant's documents past their review date and questions past their 90 days, then queues each
+    # team's daily job in its own team.
+    "REVIEW_DUE": {"services/kb-service/src/ops_kb/schedule.py"},
+    "EXPIRED_QUESTIONS": {"services/kb-service/src/ops_kb/schedule.py"},
     "FIND_PENDING": {"services/kb-service/src/ops_kb/embedding.py"},
     "RELAY": {"packages/ops_store/src/ops_store/outbox.py"},
     # The install's model keys and their spend, read by a completion that authenticates by a model key before its
@@ -212,6 +216,8 @@ ENTRIES: dict[str, set[str]] = {
         "services/documents-service/src/ops_documents/splits.py",
         # A reading event settles the items of the one team its service token names.
         "services/kb-service/src/ops_kb/app.py",
+        # A knowledge job runs in the tenant and team its own job row names.
+        "services/kb-service/src/ops_kb/jobs.py",
         "services/agents-service/src/ops_agents/api/publish_reviews.py",
         "services/agents-service/src/ops_agents/api/tenant_tasks.py",
         # A chat turn a worker takes over runs in the tenant and team its own queue row names.

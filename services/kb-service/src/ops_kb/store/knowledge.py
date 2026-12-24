@@ -1987,7 +1987,7 @@ class KnowledgeStore(Store):
     async def add_flag(self, tenant: str, row: FlagRow, *, name: str, payload: dict[str, JsonValue]) -> None:
         """Writes the flag and the event that asks the owner, in one transaction. One person flags a document once."""
         try:
-            async with self.tx() as c:
+            async with self.tx() as c, self.attempt(c):
                 team = await self._team_of(c, kb_items, tenant, row.item_id)
                 await c.execute(sa.insert(kb_item_flags).values(tenant_id=tenant, team_id=team, **row.model_dump()))
                 await add_event(
@@ -2332,7 +2332,7 @@ class KnowledgeStore(Store):
         )
         for last in (False, True):
             try:
-                async with self.tx() as c:
+                async with self.tx() as c, self.attempt(c):
                     if found := (await c.execute(waiting)).first():
                         added: dict[str, JsonValue] = {
                             **(found.job_options or {}),
