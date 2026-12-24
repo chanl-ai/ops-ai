@@ -60,6 +60,9 @@ def upgrade() -> None:
     )
     op.create_index("ix_kb_unanswered_list", TABLE, ["tenant_id", "kb_id", "status", "last_asked_at"])
     op.create_index("ix_kb_unanswered_expiry", TABLE, ["tenant_id", "last_asked_at"])
+    # The list filters on each of these.
+    for column in ("status", "kind", "assignee"):
+        op.create_index(f"ix_kb_unanswered_{column}", TABLE, ["tenant_id", "team_id", column])
     dialect = op.get_bind().dialect.name
     if dialect not in ("postgresql", "mssql"):
         return

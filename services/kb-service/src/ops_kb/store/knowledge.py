@@ -345,6 +345,9 @@ kb_unanswered = sa.Table(
     sa.UniqueConstraint("tenant_id", "kb_id", "key", name="uq_kb_unanswered_key"),
     sa.Index("ix_kb_unanswered_list", "tenant_id", "kb_id", "status", "last_asked_at"),
     sa.Index("ix_kb_unanswered_expiry", "tenant_id", "last_asked_at"),
+    sa.Index("ix_kb_unanswered_status", "tenant_id", "team_id", "status"),
+    sa.Index("ix_kb_unanswered_kind", "tenant_id", "team_id", "kind"),
+    sa.Index("ix_kb_unanswered_assignee", "tenant_id", "team_id", "assignee"),
     info={**TENANT_SCOPED, **TEAM_OWNED},
 )
 

@@ -122,9 +122,15 @@ CREATE TABLE kb_unanswered (
 	CONSTRAINT uq_kb_unanswered_key UNIQUE (tenant_id, kb_id, [key])
 );
 GO
+CREATE INDEX ix_kb_unanswered_assignee ON kb_unanswered (tenant_id, team_id, assignee);
+GO
 CREATE INDEX ix_kb_unanswered_expiry ON kb_unanswered (tenant_id, last_asked_at);
 GO
+CREATE INDEX ix_kb_unanswered_kind ON kb_unanswered (tenant_id, team_id, kind);
+GO
 CREATE INDEX ix_kb_unanswered_list ON kb_unanswered (tenant_id, kb_id, status, last_asked_at);
+GO
+CREATE INDEX ix_kb_unanswered_status ON kb_unanswered (tenant_id, team_id, status);
 GO
 CREATE TABLE kb_changes (
 	tenant_id VARCHAR(64) NOT NULL, 
