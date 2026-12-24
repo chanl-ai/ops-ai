@@ -80,11 +80,13 @@ def _state(url: str, tenant: str) -> tuple[set[str], list[tuple[str, str]], int]
 
 
 def test_only_admin_holds_approve_own_requests_after_the_revision_with_one_audit_row_per_role(
-    database_url: str, monkeypatch: pytest.MonkeyPatch
+    database_url: str, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
 ) -> None:
     # The chain runs where the rows are: env.py reads the URL from Settings.
     monkeypatch.setenv("OPS_DATABASE_URL", database_url)
     tenant, now = new_id("ten"), now_iso()
+    # Read at this migration's own revision, so a later migration's rows are not counted; the database goes back to head.
+    request.addfinalizer(lambda: command.upgrade(alembic_config(), "head"))
     command.downgrade(alembic_config(), BEFORE)
     try:
         writes: list[tuple[str, dict[str, Any]]] = [
@@ -114,7 +116,7 @@ def test_only_admin_holds_approve_own_requests_after_the_revision_with_one_audit
         asyncio.run(_run(database_url, tenant, writes))
         _, _, version = _state(database_url, tenant)
     finally:
-        command.upgrade(alembic_config(), "head")
+        command.upgrade(alembic_config(), REVISION)
     held, audit, after = _state(database_url, tenant)
     assert held == {"admin"}
     assert audit == [("role.self_approval", "builder"), ("role.self_approval", "loan_desk")]
@@ -125,7 +127,7 @@ def test_only_admin_holds_approve_own_requests_after_the_revision_with_one_audit
     # The downgrade puts back what the audit rows name, and the upgrade clears it again.
     command.downgrade(alembic_config(), BEFORE)
     assert _state(database_url, tenant)[0] == {"admin", "builder", "loan_desk"}
-    command.upgrade(alembic_config(), "head")
+    command.upgrade(alembic_config(), REVISION)
     held, audit_again, _ = _state(database_url, tenant)
     assert held == {"admin"}
     assert len(audit_again) == 4

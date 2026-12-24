@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
+import pytest
 import sqlalchemy as sa
 from alembic import command
 from sqlalchemy.ext.asyncio import create_async_engine
@@ -30,8 +31,12 @@ async def _run(url: str, statements: list[tuple[str, dict[str, Any]]]) -> list[l
     return out
 
 
-def test_chatting_roles_gain_own_chat_changes_and_an_unstored_role_keeps_its_seed(database_url: str) -> None:
+def test_chatting_roles_gain_own_chat_changes_and_an_unstored_role_keeps_its_seed(
+    database_url: str, request: pytest.FixtureRequest
+) -> None:
     tenant, now = new_id("ten"), now_iso()
+    # Read at this migration's own revision, so a later migration's rows are not counted; the database goes back to head.
+    request.addfinalizer(lambda: command.upgrade(alembic_config(), "head"))
     command.downgrade(alembic_config(), BEFORE)
     try:
         writes: list[tuple[str, dict[str, Any]]] = [
@@ -66,7 +71,7 @@ def test_chatting_roles_gain_own_chat_changes_and_an_unstored_role_keeps_its_see
             ]
         asyncio.run(_run(database_url, writes))
     finally:
-        command.upgrade(alembic_config(), "head")
+        command.upgrade(alembic_config(), "20261130_1200_chat_own_cells")
 
     (held,) = asyncio.run(
         _run(
