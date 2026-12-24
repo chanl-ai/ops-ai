@@ -2479,8 +2479,24 @@ class KnowledgeStore(Store):
     async def cancel_run(self, tenant: str, run_id: str, *, by: str) -> bool:
         """Ends a queued run and its job, or asks a running one to stop; true when it was one of these and nobody had
         asked yet."""
-        r, j = kb_runs, kb_jobs
+        r, j, s = kb_runs, kb_jobs, kb_sources
         async with self.tx() as c:
+            # The job's row first, as every write of its worker takes it (`tx`), so a cancel and a worker never wait
+            # on each other. A claimed job ended here can write nothing more, so its source is freed for the next run.
+            mine = sa.select(j.c.id).where(j.c.tenant_id == tenant, j.c.key == run_id)
+            job_id = (await c.execute(locked(mine, j))).scalars().first()
+            waiting = sa.select(r.c.source_id).where(r.c.tenant_id == tenant, r.c.id == run_id, r.c.status == "queued")
+            if job_id is not None and (source_id := (await c.execute(waiting)).scalar()) is not None:
+                await c.execute(
+                    sa.update(s)
+                    .where(
+                        s.c.tenant_id == tenant,
+                        s.c.id == source_id,
+                        s.c.lease_owner.startswith(f"job:{job_id}:", autoescape=True),
+                        team_visible(s),
+                    )
+                    .values(lease_until=None, lease_owner=None)
+                )
             queued = await c.execute(
                 sa.update(r)
                 .where(r.c.tenant_id == tenant, r.c.id == run_id, r.c.status == "queued")
