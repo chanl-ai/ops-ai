@@ -351,6 +351,8 @@ class KnowledgeBase(Out):
     # From the provisioning service: the template it was made from, and `system` or `managed`; null otherwise.
     template_id: str | None = None
     protection: Literal["system", "managed"] | None = None
+    # `risk` for a base made for an AI Risk project, set at create and never changed; None for every other base.
+    app: Literal["risk"] | None = None
     description: str
     color: str
     owner: str
@@ -389,8 +391,6 @@ class KnowledgeBaseRow(KnowledgeBase):
     # True for a named base a team admin is not listed on: listed so they can open it as team admin (POST
     # .../admin-join), with no source names; every other read of it answers 403 not_shared until they do.
     locked: bool = False
-    # `risk` for a base made for an AI Risk project, set at create and never changed; None for every other base.
-    app: Literal["risk"] | None = None
 
 
 class AdminJoinIn(In):

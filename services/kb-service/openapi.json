@@ -3477,6 +3477,18 @@
           "answer": {
             "$ref": "#/components/schemas/AnswerSettings"
           },
+          "app": {
+            "anyOf": [
+              {
+                "const": "risk",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "App"
+          },
           "automation": {
             "title": "Automation",
             "type": "string"

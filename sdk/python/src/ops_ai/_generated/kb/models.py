@@ -1033,6 +1033,7 @@ class KbSourceLink(TypedDict, closed=True):
 class KnowledgeBase(TypedDict, closed=True):
     access: KbAccess
     answer: AnswerSettings
+    app: NotRequired[Literal["risk"] | None]
     automation: str
     collections: list[str]
     color: str

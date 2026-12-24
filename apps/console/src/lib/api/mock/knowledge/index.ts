@@ -159,6 +159,7 @@ export function createKnowledgeMock(deps: { agentNames: (kbName: string) => stri
     agentNames: deps.agentNames(k.name),
     agentsElsewhere: 0,
     agentsKnown: true,
+    locked: false,
   });
   // Seeded health reasons quote counts; restate them from the derived numbers.
   for (const k of kbs) {

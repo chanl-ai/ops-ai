@@ -2149,6 +2149,8 @@ export interface components {
         KnowledgeBase: {
             access: components["schemas"]["KbAccess"];
             answer: components["schemas"]["AnswerSettings"];
+            /** App */
+            app?: "risk" | null;
             /** Automation */
             automation: string;
             /** Collections */
