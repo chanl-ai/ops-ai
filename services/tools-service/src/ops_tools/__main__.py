@@ -5,11 +5,13 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import AsyncGenerator, Sequence
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
-import uvicorn
+from fastapi import FastAPI
 
 from ops_access.platform_events import platform_events_router
 from ops_agents.activities.catalog import load_catalog
@@ -20,12 +22,14 @@ from ops_identity import Auth, ServiceClient
 from ops_identity.fastapi import DEV_TENANT
 from ops_service_kit.credentials import credential_store
 from ops_service_kit.http import Json
-from ops_service_kit.logging import configure_logging, get_logger
+from ops_service_kit.logging import get_logger
 from ops_service_kit.model_calls import ModelCalls
-from ops_service_kit.settings import Settings, require_keys
+from ops_service_kit.serve import Listener, Parts, Service
+from ops_service_kit.serve import main as start
+from ops_service_kit.settings import Settings
 from ops_store.audit import AUDIT_SCOPE
 from ops_store.background import run_sweep
-from ops_store.database import open_database
+from ops_store.database import Database, open_database
 from ops_store.outbox import run_relay
 from ops_store.schema_version import require_current_schema
 
@@ -93,6 +97,17 @@ MIGRATIONS = Path(__file__).resolve().parents[2] / "migrations"
 log = get_logger("ops_tools")
 
 
+def _seed_file(settings: Settings) -> Json:
+    return json.loads(settings.tools_seed_file.read_text())
+
+
+async def _dev_seed(settings: Settings) -> None:
+    if settings.environment == "dev":
+        # Without the agents' fixture catalogue: seeded operations run from their stubs (or their endpoints once
+        # connected), and no "Runtime demo tools" module offers the fixture tools to agents.
+        await _seed(settings, _seed_file(settings), None)
+
+
 async def _seed(settings: Settings, seed: Json, catalog: list[Json] | None) -> None:
     engine = open_database(settings.database_url)
     # The dev seed's modules belong to the tenant dev sign-in acts in.
@@ -101,24 +116,26 @@ async def _seed(settings: Settings, seed: Json, catalog: list[Json] | None) -> N
     log.info("tool_modules_seeded", added=added)
 
 
-def main() -> None:
-    settings = Settings()
+def endpoints(settings: Settings) -> Sequence[str]:
     # agents-service says who uses a tool; files-service and documents-service are read by the file tools.
     # platform-service holds the team rules every write is decided by: outside dev it must be named, and in dev
     # without it every write is refused (approval_rules_unavailable).
     policies = ("platform",) if settings.environment != "dev" else ()
-    settings.require("agents", "documents", "files", *policies, *settings.identity_endpoints)
-    require_keys(settings, "review_key", "secrets_key")
-    require_current_schema(settings.database_url, MIGRATIONS)
-    configure_logging(service="tools-service")
-    catalog = load_catalog(settings.seed_dir)
-    seed = json.loads(settings.tools_seed_file.read_text())
-    dev = settings.environment == "dev"
-    if dev:
-        # Without the agents' fixture catalogue: seeded operations run from their stubs (or their endpoints once
-        # connected), and no "Runtime demo tools" module offers the fixture tools to agents.
-        asyncio.run(_seed(settings, seed, None))
+    return ("agents", "documents", "files", *policies, *settings.identity_endpoints)
+
+
+@asynccontextmanager
+async def build(settings: Settings) -> AsyncGenerator[Parts]:
     engine = open_database(settings.database_url)
+    try:
+        yield Parts(listeners=(Listener(_app(settings, engine), settings.gateway_port),))
+    finally:
+        await engine.dispose()
+
+
+def _app(settings: Settings, engine: Database) -> FastAPI:
+    catalog = load_catalog(settings.seed_dir)
+    seed = _seed_file(settings)
     directory = Directory.from_seed(seed, datetime.now(UTC))
     store, calls = ModuleStore(engine), CallLog(engine)
 
@@ -250,7 +267,7 @@ def main() -> None:
     )
     registry = ToolRegistry(catalog, store, plugins, connection_store)
     mcp_links = McpLinks(engine)
-    app = create_gateway_app(
+    return create_gateway_app(
         opa=OpaClient(httpx.AsyncClient(base_url=settings.opa_url, timeout=5)),
         registry=registry,
         # Each team's MCP links, served at /mcp/{team}/{link} beside the team's whole address.
@@ -388,7 +405,20 @@ def main() -> None:
             ),
         ),
     )
-    uvicorn.run(app, host=settings.bind_host, port=settings.gateway_port, log_config=None, access_log=False)
+
+
+SERVICE = Service(
+    name="tools-service",
+    build=build,
+    endpoints=endpoints,
+    keys=("review_key", "secrets_key"),
+    schema=lambda settings: require_current_schema(settings.database_url, MIGRATIONS),
+    seed=_dev_seed,
+)
+
+
+def main() -> None:
+    start(SERVICE)
 
 
 if __name__ == "__main__":

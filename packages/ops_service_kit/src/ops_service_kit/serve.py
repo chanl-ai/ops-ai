@@ -8,13 +8,22 @@ and ends when `stop` is set, so one caller can run several services in one loop.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable, Sequence
+import contextlib
+import signal
+from collections.abc import Awaitable, Callable, Generator, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
+from types import FrameType
 
+import uvicorn
 from fastapi import FastAPI
+from pydantic import ValidationError
+from uvicorn.config import STARTUP_FAILURE
 
-from .settings import Settings
+from .logging import configure_logging, get_logger
+from .settings import Settings, require_keys
+
+log = get_logger(__name__)
 
 # A background job: runs beside the servers and returns once the event it is given is set.
 Job = Callable[[asyncio.Event], Awaitable[None]]
@@ -64,14 +73,162 @@ class Service:
 
 def prepare(service: Service) -> Settings:
     """Reads Settings and runs every check that needs no event loop, before anything opens."""
-    raise NotImplementedError
+    try:
+        settings = Settings()
+    except ValidationError as e:
+        raise SystemExit(f"{service.name}: {_refused(e)}") from e
+    settings.require(*service.endpoints(settings))
+    if service.check is not None:
+        service.check(settings)
+    require_keys(settings, *service.keys)
+    if service.schema is not None:
+        service.schema(settings)
+    return settings
+
+
+def _refused(error: ValidationError) -> str:
+    """Each refused value by the variable that sets it; a rule over several settings names them in its own message."""
+    return "; ".join(
+        f"OPS_{'__'.join(str(part) for part in e['loc']).upper()}: {e['msg']}" if e["loc"] else e["msg"]
+        for e in error.errors()
+    )
 
 
 async def serve(service: Service, settings: Settings, stop: asyncio.Event) -> None:
     """Seeds, builds and serves `service` until `stop` is set; raises StartFailed when a server cannot start."""
-    raise NotImplementedError
+    if service.seed is not None and not await _unless_stopped(service.seed(settings), stop):
+        return
+    async with service.build(settings) as parts:
+        jobs_stop = asyncio.Event()
+        async with asyncio.TaskGroup() as group:
+            jobs = [group.create_task(_kept(service.name, job, jobs_stop)) for job in parts.jobs]
+            try:
+                started = await _listen(parts.listeners, settings.bind_host, stop)
+            finally:
+                await _end(jobs, jobs_stop, settings.stop_wait_s)
+    if not started:
+        raise StartFailed(f"{service.name}: a server could not start")
+
+
+async def _unless_stopped(work: Awaitable[None], stop: asyncio.Event) -> bool:
+    """Runs `work` to its end and answers True, or cancels it when `stop` is set first and answers False: a seed may
+    wait a minute for another service, and a stop signal must not wait with it."""
+    failed: list[Exception] = []
+    async with asyncio.TaskGroup() as group:
+        stopped = group.create_task(stop.wait())
+
+        async def run() -> None:
+            # Kept and raised outside the group, so it reaches the caller as itself and not inside an ExceptionGroup.
+            try:
+                await work
+            except Exception as e:
+                failed.append(e)
+            finally:
+                stopped.cancel()
+
+        running = group.create_task(run())
+        stopped.add_done_callback(lambda waited: None if waited.cancelled() else running.cancel())
+    if failed:
+        raise failed[0]
+    return not running.cancelled()
+
+
+class _Server(uvicorn.Server):
+    """A uvicorn server that leaves signals to its caller. uvicorn's own handlers raise the signal again once the server
+    has stopped, which ends the process before its jobs and connections are closed."""
+
+    @contextlib.contextmanager
+    def capture_signals(self) -> Generator[None]:
+        yield
+
+
+async def _listen(listeners: Sequence[Listener], host: str, stop: asyncio.Event) -> bool:
+    """One server per listener until `stop` is set. A server that ends by itself takes the others with it. Answers
+    whether every server started."""
+    servers = [
+        _Server(
+            uvicorn.Config(
+                each.app,
+                host=host,
+                port=each.port,
+                log_config=None,
+                access_log=False,
+                proxy_headers=each.proxy_headers,
+            )
+        )
+        for each in listeners
+    ]
+
+    def stop_all() -> None:
+        for server in servers:
+            server.should_exit = True
+
+    async def run(server: _Server) -> None:
+        try:
+            await server.serve()
+        except SystemExit:
+            # uvicorn's answer to a port it cannot bind or an app whose start-up failed; it has logged why.
+            pass
+        finally:
+            stop_all()
+
+    async def when_stopped() -> None:
+        await stop.wait()
+        stop_all()
+
+    async with asyncio.TaskGroup() as group:
+        watching = group.create_task(when_stopped())
+        async with asyncio.TaskGroup() as serving:
+            for server in servers:
+                serving.create_task(run(server))
+        watching.cancel()
+    return all(server.started for server in servers)
+
+
+async def _kept(name: str, job: Job, stop: asyncio.Event) -> None:
+    # A job reports its own failed passes; one that still escapes is logged, and the servers go on.
+    try:
+        await job(stop)
+    except Exception as e:
+        log.warning("service_job_stopped", process=name, error=f"{type(e).__name__}: {e}"[:500])
+
+
+async def _end(jobs: Sequence[asyncio.Task[None]], stop: asyncio.Event, wait_s: float) -> None:
+    """Tells the jobs to stop and waits for the pass each is in, then cancels what is still running."""
+    stop.set()
+    if not jobs:
+        return
+    _, late = await asyncio.wait(jobs, timeout=wait_s)
+    for job in late:
+        job.cancel()
+    if late:
+        await asyncio.wait(late)
+
+
+async def _until_signalled(service: Service, settings: Settings) -> None:
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+
+    def ask(signum: int, _: FrameType | None) -> None:
+        # A second Ctrl+C gets Python's own handler, so it ends a shutdown that is taking too long.
+        if signum == signal.SIGINT:
+            signal.signal(signal.SIGINT, signal.default_int_handler)
+        loop.call_soon_threadsafe(stop.set)
+
+    for signum in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(signum, ask)
+    await serve(service, settings, stop)
 
 
 def main(service: Service) -> None:
     """The whole start of one service's process: logging, `prepare`, then `serve` until SIGINT or SIGTERM."""
-    raise NotImplementedError
+    configure_logging(service=service.name)
+    settings = prepare(service)
+    # The loop uvicorn picks for its own `run` (uvloop where it is installed).
+    loop_factory = uvicorn.Config(app="").get_loop_factory()
+    try:
+        asyncio.run(_until_signalled(service, settings), loop_factory=loop_factory)
+    except StartFailed as e:
+        raise SystemExit(STARTUP_FAILURE) from e
+    except KeyboardInterrupt:
+        pass

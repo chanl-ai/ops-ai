@@ -7,11 +7,12 @@ from __future__ import annotations
 
 import asyncio
 import os
-from collections.abc import Callable, Coroutine
+from collections.abc import AsyncGenerator, Callable, Coroutine
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-import uvicorn
+from fastapi import FastAPI
 
 from ops_files.app import create_files_app
 from ops_files.models import PurposeLimit, RetentionClass
@@ -26,8 +27,9 @@ from ops_files.tenant_files import TenantFiles
 from ops_files.watch_uses import AgentsWatchUses
 from ops_files.watches import WatchChecks, keep_checking
 from ops_identity import Auth, ServiceClient
-from ops_service_kit.logging import configure_logging
-from ops_service_kit.settings import Settings, require_keys
+from ops_service_kit.serve import Listener, Parts, Service
+from ops_service_kit.serve import main as start
+from ops_service_kit.settings import Settings
 from ops_sources import ToolReader
 from ops_storage.local import LocalObjectStore
 from ops_store.audit import AUDIT_EVENT, AUDIT_ROUTE, AUDIT_SCOPE
@@ -100,14 +102,16 @@ def build(settings: Settings) -> TenantFiles:
     return TenantFiles(store, FilesStore(engine), config, scanning=scanning, scanner=scanner, settings=storage)  # pyright: ignore[reportArgumentType]
 
 
-def main() -> None:
-    settings = Settings()
-    # agents-service reads every file event (file.deleted starts the purge workflow), so files cannot run without it.
-    settings.require(*settings.identity_endpoints, "agents", "tools")
-    require_keys(settings, "secrets_key")
-    require_current_schema(settings.database_url, MIGRATIONS)
-    configure_logging(service="files-service")
+@asynccontextmanager
+async def serving(settings: Settings) -> AsyncGenerator[Parts]:
     files = build(settings)
+    try:
+        yield Parts(listeners=(Listener(app_over(settings, files), settings.files_port),))
+    finally:
+        await files.engine.dispose()
+
+
+def app_over(settings: Settings, files: TenantFiles) -> FastAPI:
     # Released knowledge snapshots are deleted once their days pass.
     # A deleted file's file.deleted reaches agents-service, which runs the purge workflow; a read request's event
     # records the run it started on the request, which the console follows.
@@ -143,7 +147,7 @@ def main() -> None:
         lambda: keep_checking(checks),
         lambda: run_relay(events, key="files_relay", stop=asyncio.Event()),
     ]
-    app = create_files_app(
+    return create_files_app(
         files,
         engine=files.engine,
         auth=Auth.from_settings(settings, audience="files"),
@@ -152,7 +156,20 @@ def main() -> None:
         reader=reader,
         watch_uses=uses,
     )
-    uvicorn.run(app, host=settings.bind_host, port=settings.files_port, log_config=None, access_log=False)
+
+
+SERVICE = Service(
+    name="files-service",
+    build=serving,
+    # agents-service reads every file event (file.deleted starts the purge workflow), so files cannot run without it.
+    endpoints=lambda settings: (*settings.identity_endpoints, "agents", "tools"),
+    keys=("secrets_key",),
+    schema=lambda settings: require_current_schema(settings.database_url, MIGRATIONS),
+)
+
+
+def main() -> None:
+    start(SERVICE)
 
 
 if __name__ == "__main__":
