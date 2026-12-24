@@ -137,8 +137,9 @@ async def two_files(client: httpx.AsyncClient) -> str:
     src = await file_source(client)
     await upload(client, src["id"], "hardship.pdf", HARDSHIP)
     await upload(client, src["id"], "rates.pdf", RATES)
-    asked = data(await client.post(f"/v1/sources/{src['id']}/sync"), 202)
-    await ended(client, asked["id"])
+    asked = await client.post(f"/v1/sources/{src['id']}/sync")
+    assert asked.is_success, asked.text
+    await ended(client, asked.json()["data"]["id"])
     return str(src["id"])
 
 
@@ -242,8 +243,9 @@ async def test_a_clean_stop_gives_the_job_back_and_the_next_server_finishes_it(
 
 
 async def test_sync_now_asked_twice_during_a_run_queues_one_run_that_picks_up_the_change(
-    engine: AsyncEngine, tenant: str, tmp_path: Path
+    engine: AsyncEngine, tenant: str, tmp_path: Path, monkeypatch: Any
 ) -> None:
+    monkeypatch.setenv("OPS_KB_SYNC_WAIT_S", "0")
     files = _files(tmp_path)
     gate = Gate(files)
     async with server(engine, tenant, files, gate) as c:
@@ -263,6 +265,37 @@ async def test_sync_now_asked_twice_during_a_run_queues_one_run_that_picks_up_th
         assert one["status"] == "success", one
         assert one["attempt"] == 1, f"waiting for the run before it used tries: {one}"
         assert one["startedAt"] >= (await ended(c, first))["finishedAt"], one
+
+
+async def test_a_sync_still_going_when_the_wait_is_up_answers_202_with_the_run_to_read(
+    engine: AsyncEngine, tenant: str, tmp_path: Path, monkeypatch: Any
+) -> None:
+    """Refresh, Retry failed and Add documents wait for their runs together: one still held makes the answer 202 even
+    though another has ended, and its run is still there to finish."""
+    monkeypatch.setenv("OPS_KB_SYNC_WAIT_S", "3")
+    files = _files(tmp_path)
+    gate = Gate(files)
+    async with server(engine, tenant, files, gate) as c:
+        held = await file_source(c)
+        empty = data(await c.post("/v1/sources", json={"type": "file", "name": "Empty"}), 201)
+        made = {"name": "Lending", "owner": "james@harborpine.example", "sourceIds": [held["id"], empty["id"]]}
+        kb = data(await c.post("/v1/knowledge-bases", json=made), 201)["id"]
+        await upload(c, held["id"], "hardship.pdf", HARDSHIP)
+        gate.shut()
+
+        refresh = data(await c.post(f"/v1/knowledge-bases/{kb}/refresh"), 202)
+        states = {r["sourceId"]: r["status"] for r in refresh}
+        assert states == {held["id"]: "queued", empty["id"]: "success"}, refresh
+        [waiting] = [r for r in refresh if r["sourceId"] == held["id"]]
+        retried = data(await c.post(f"/v1/knowledge-bases/{kb}/retry-failed"), 202)
+        assert "queued" in [r["status"] for r in retried], retried
+        stored = await files.put("t", "team_ops", RATES, name="rates.pdf", mime="application/pdf", actor="james")
+        added = data(await c.post(f"/v1/knowledge-bases/{kb}/documents", json={"fileIds": [stored.file_id]}), 202)
+        assert added["run"]["status"] == "queued", added
+
+        gate.opened.set()
+        for run_id in (waiting["id"], added["run"]["id"]):
+            assert (await ended(c, run_id))["status"] == "success"
 
 
 async def test_two_servers_minute_passes_queue_one_run_and_one_job(
@@ -301,8 +334,9 @@ async def upload_to(client: httpx.AsyncClient, files: KnowledgeFiles, source_id:
 
 
 async def test_a_passing_outage_is_tried_three_times_and_counts_as_one_failed_run(
-    engine: AsyncEngine, tenant: str, tmp_path: Path
+    engine: AsyncEngine, tenant: str, tmp_path: Path, monkeypatch: Any
 ) -> None:
+    monkeypatch.setenv("OPS_KB_SYNC_WAIT_S", "0")
     files, web = _files(tmp_path), WebPlugin()
     real = web.call
 

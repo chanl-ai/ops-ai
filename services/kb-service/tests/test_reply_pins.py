@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import httpx
+import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_identity.fastapi import DEV_TEAM
@@ -163,14 +164,16 @@ async def test_the_knowledge_routes_keep_every_key_value_and_error_object(
 
 
 async def test_every_body_route_accepts_the_names_the_console_and_services_send(
-    engine: AsyncEngine, tenant: str
+    engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Each route that takes a body, sent its fields under the console's camelCase names (and the snake_case spelling
     where a name has two words): a renamed or dropped name answers 422 instead of the pinned reply."""
     fake = FakeFilesService()
     files = fake.client()
     seen: dict[str, Any] = {}
-    # Never entered, so no worker runs: what a request queues stays queued and the later replies do not move.
+    # Never entered, so no worker runs: what a request queues stays queued and the later replies do not move. Its sync
+    # requests are therefore not waited for.
+    monkeypatch.setenv("OPS_KB_SYNC_WAIT_S", "0")
     async with nullcontext(kb_client(engine, tenant, files=FilesServiceIntake(files))) as client:
         fid = await stored(fake, files, tenant, "rates.pdf", RATES)
         doc = await stored(fake, files, tenant, "hardship.pdf", HARDSHIP)

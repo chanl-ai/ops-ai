@@ -23,7 +23,7 @@ from ops_kb.tool_sources import Answer
 from ops_service_kit.http import JsonValue
 from ops_service_kit.settings import Settings
 
-from .conftest import Serving, first_try_failed, sync_run
+from .conftest import Serving, first_try_failed, run_end, sync_run
 from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
 
@@ -174,17 +174,6 @@ async def test_a_second_sync_fetches_nothing_unchanged(kb: httpx.AsyncClient, to
     assert third["status"] == "success" and third["counts"]["unchanged"] == 3 and tools.got() == [], third
 
 
-async def test_a_changed_article_is_its_next_version(kb: httpx.AsyncClient, tools: FakeTools) -> None:
-    src = await source(kb)
-    await sync(kb, src["id"])
-    tools.articles["ka2"] |= {"updated_at": "2026-10-09T09:00:00Z", "body": "<p>Block it in the app at once.</p>"}
-    tools.calls.clear()
-    run = await sync(kb, src["id"])
-    assert tools.got() == ["ka2"] and run["counts"]["upserted"] == 1, run
-    found = {i["title"]: i for i in data(await kb.get(f"/v1/sources/{src['id']}/items"))["data"]}
-    assert found["Report a lost card"]["version"] == "v2"
-
-
 async def test_a_changed_article_does_not_fetch_its_unchanged_attachment_again(
     kb: httpx.AsyncClient, tools: FakeTools
 ) -> None:
@@ -333,6 +322,7 @@ async def test_a_source_names_its_kind_as_its_plugin_titles_it(kb: httpx.AsyncCl
     assert data(await kb.get(f"/v1/sources/{src['id']}"))["kindLabel"] == "Salesforce Knowledge articles"
 
 
+@pytest.mark.usefixtures("no_sync_wait")
 async def test_a_fetch_that_raises_fails_the_sync_and_keeps_nothing(kb: httpx.AsyncClient, tools: FakeTools) -> None:
     real = tools.call
 
@@ -349,10 +339,11 @@ async def test_a_fetch_that_raises_fails_the_sync_and_keeps_nothing(kb: httpx.As
     # The failed try holds no lock: once its run is cancelled, the next sync reads every article.
     data(await kb.post(f"/v1/sync-runs/{run['id']}/cancel"))
     tools.call = real  # type: ignore[method-assign]
-    again = await sync(kb, src["id"])
+    again = await run_end(kb, data(await kb.post(f"/v1/sources/{src['id']}/sync"), 202))
     assert again["status"] == "success" and again["counts"]["upserted"] == 4, again
 
 
+@pytest.mark.usefixtures("no_sync_wait")
 async def test_a_source_that_declares_no_get_tool_calls_no_tool_named_none(
     kb: httpx.AsyncClient, tools: FakeTools
 ) -> None:
@@ -377,6 +368,6 @@ async def test_an_article_whose_fetch_failed_once_is_fetched_again_on_the_next_s
     assert failed["status"] == "partial", failed
     tools.calls.clear()
     again = await sync(kb, src["id"])
-    assert (again["status"], tools.got()) == ("success", ["ka2"]), again
+    assert (again["status"], again["counts"]["upserted"], tools.got()) == ("success", 1, ["ka2"]), again
     found = {i["title"]: i for i in data(await kb.get(f"/v1/sources/{src['id']}/items"))["data"]}
     assert found["Report a lost card"]["version"] == "v2"

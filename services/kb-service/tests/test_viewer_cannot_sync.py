@@ -1,6 +1,6 @@
 """A Viewer who can sync, refresh or retry a source spends the team's ingestion budget and changes what agents answer
 from. Each is refused with 403 over HTTP, through the Python SDK and through the command line, against one served app
-and with tokens minted as platform-service mints them. The command line has no retry verb."""
+and with tokens minted as platform-service mints them."""
 
 from __future__ import annotations
 
@@ -68,8 +68,10 @@ def _headers(token: str) -> dict[str, str]:
 
 
 async def test_a_viewer_cannot_sync_refresh_or_retry_over_http_the_sdk_or_the_cli(
-    engine: AsyncEngine, tenant: str, tmp_path: Path
+    engine: AsyncEngine, tenant: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # This app runs no job worker, so the builder's control syncs are answered queued rather than waited for.
+    monkeypatch.setenv("OPS_KB_SYNC_WAIT_S", "0")
     viewer, builder = _token(tenant, RAVI, "viewer"), _token(tenant, JAMES, "builder")
     async with served(engine, tmp_path) as url:
         async with httpx.AsyncClient(base_url=url, headers=_headers(builder)) as james:
@@ -111,14 +113,15 @@ async def test_a_viewer_cannot_sync_refresh_or_retry_over_http_the_sdk_or_the_cl
                 subprocess.run, argv, env=env, capture_output=True, text=True, check=False, timeout=120
             )
 
-        for target in (source, kb):
-            ran = await opsai(viewer, "sync", target)
-            assert ran.returncode != 0 and "role_required" in ran.stderr, (target, ran.returncode, ran.stderr)
+        for args in (("sync", source), ("sync", kb), ("source", "retry-failed", source)):
+            ran = await opsai(viewer, *args)
+            assert ran.returncode != 0 and "role_required" in ran.stderr, (args, ran.returncode, ran.stderr)
 
         # The control: the same calls from a builder of the team are taken.
         async with httpx.AsyncClient(base_url=url, headers=_headers(builder)) as james:
             for path in paths:
                 r = await james.post(path)
-                assert r.status_code in (200, 202), (path, r.text)
-        ran = await opsai(builder, "sync", source)
-        assert ran.returncode == 0, ran.stderr
+                assert r.status_code == 202, (path, r.text)
+        for args in (("sync", source), ("source", "retry-failed", source)):
+            ran = await opsai(builder, *args)
+            assert ran.returncode == 0, (args, ran.stderr)

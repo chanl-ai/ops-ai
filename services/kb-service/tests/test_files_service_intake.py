@@ -10,6 +10,7 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 import httpx
+import pytest
 import sqlalchemy as sa
 from httpx import AsyncClient
 from pydantic import HttpUrl
@@ -25,7 +26,7 @@ from ops_kb.store.knowledge import kb_sources
 from ops_service_kit.settings import FilesEndpoint, Settings
 from ops_store import isolation
 
-from .conftest import first_try_failed, kb_client, sync_run
+from .conftest import first_try_failed, kb_client, run_end, sync_run
 from .files_fake import FakeFilesService
 from .pdfs import RATES
 from .readings_fake import LocalReadings
@@ -67,6 +68,7 @@ async def test_a_start_moves_files_from_kb_services_own_store_into_files_service
     assert (await files.get(tenant, "team_ops", moved["config"]["fileIds"][0])).name == "rates.pdf", moved
 
 
+@pytest.mark.usefixtures("no_sync_wait")
 async def test_a_refusal_from_files_service_says_what_failed_not_a_generic_error(
     engine: AsyncEngine, tenant: str
 ) -> None:
@@ -263,6 +265,7 @@ class _ScannedAtOnce(FakeFilesService):
         return res
 
 
+@pytest.mark.usefixtures("no_sync_wait")
 async def test_two_writes_of_one_name_at_once_leave_only_the_newest_file_held(engine: AsyncEngine, tenant: str) -> None:
     """A write took its reference after recording the file, so a concurrent write of the same name could release a
     file the first then held again, for good."""
@@ -271,7 +274,8 @@ async def test_two_writes_of_one_name_at_once_leave_only_the_newest_file_held(en
         src = await push_source(client)
         body = [{"name": "window", "title": "W", "text": f"Raised within {d} days."} for d in (120, 90, 60)]
         await asyncio.gather(*(client.post(f"/v1/sources/{src}/items", json=b) for b in body), return_exceptions=True)
-        await sync_run(client, src)
+        # A write made while another indexes is queued, and its run waits for that one to let go of the source.
+        await run_end(client, data(await client.post(f"/v1/sources/{src}/sync"), 202))
         held = data(await client.get(f"/v1/sources/{src}"))["config"]["fileIds"]
     counts = {fid: f["referenceCount"] for fid, f in fake.files.items()}
     assert counts == {fid: int(fid in held) for fid in counts} and len(held) == 1, (held, counts)

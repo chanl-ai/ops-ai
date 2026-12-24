@@ -96,6 +96,7 @@ async def test_a_knowledge_job_that_raises_shows_on_health(
     engine: AsyncEngine, tenant: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The claim loop can be healthy while every job it starts fails: the job's own row has to say so."""
+    monkeypatch.setenv("OPS_KB_SYNC_WAIT_S", "0")
     async with serving(engine, tenant, tmp_path, "knowledge_jobs", monkeypatch) as client:
         made = {"type": "file", "name": "Branch PDFs", "collection": "Branch"}
         source = (await client.post("/v1/sources", json=made)).json()["data"]["id"]

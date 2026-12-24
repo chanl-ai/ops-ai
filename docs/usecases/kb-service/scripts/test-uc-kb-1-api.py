@@ -29,8 +29,8 @@ def main() -> None:
 
         done = until(ended, 300)
         check(
-            "1 a sync is answered queued before any of it has run, and ends success with nobody asking again",
-            (asked.status_code, queued["status"]) == (202, "queued") and bool(done) and done["status"] == "success",
+            "1 a sync is answered with its end or as queued, and ends success with nobody asking again",
+            (asked.status_code, queued["status"]) in ((200, "success"), (202, "queued")) and bool(done) and done["status"] == "success",
             {"answered": asked.status_code, "as": queued["status"], "ended": done},
         )
         listed = data(k.get(f"/v1/knowledge-bases/{base['id']}/documents", params={"pageSize": 100}))["data"]

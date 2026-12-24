@@ -2766,22 +2766,32 @@
   "sync": {
     "body": {
       "data": {
-        "attempt": 0,
+        "attempt": 1,
         "attempts": 3,
-        "counts": {},
+        "counts": {
+          "deleted": 0,
+          "excluded": 0,
+          "failed": 0,
+          "listed": 2,
+          "reading": 0,
+          "skipped": 0,
+          "unchanged": 0,
+          "upserted": 2
+        },
         "durationSec": "<durationSec>",
         "errors": [],
+        "finishedAt": "<time+00:00>",
         "id": "<run>",
         "log": [],
         "phases": [],
         "sourceId": "<src>",
         "startedAt": "<time+00:00>",
-        "status": "queued",
+        "status": "success",
         "trigger": "manual"
       },
       "success": true
     },
-    "status": 202
+    "status": 200
   },
   "tombstones": {
     "body": {

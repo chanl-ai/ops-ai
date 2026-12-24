@@ -139,7 +139,7 @@ try {
       await step('12 the articles source syncs through the data listing tool: three articles and one attachment', async () => {
         const run = await sync(false);
         const got = await fetched();
-        check('12 the articles source syncs through the data listing tool: three articles and one attachment', run.status === 202 && runOf(run) === 'success' && JSON.stringify([...got].sort()) === JSON.stringify(ARTICLES), { status: run.status, run: run.text, fetched: got });
+        check('12 the articles source syncs through the data listing tool: three articles and one attachment', [200, 202].includes(run.status) && runOf(run) === 'success' && JSON.stringify([...got].sort()) === JSON.stringify(ARTICLES), { status: run.status, run: run.text, fetched: got });
       });
 
       await step('13 a rate limit on the listing\'s second page stops a full sync partial, its place saved', async () => {

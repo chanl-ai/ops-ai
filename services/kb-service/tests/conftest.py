@@ -148,12 +148,12 @@ class Serving(httpx.AsyncClient):
 
 
 async def sync_run(client: httpx.AsyncClient, source_id: str, **request: Any) -> dict[str, Any]:
-    """Sync now, then the run once it has ended."""
+    """Sync now on a sync that ends within the request's wait: answered 200 with the ended run and its counts."""
     asked = await client.post(f"/v1/sources/{source_id}/sync", **request)
-    assert asked.status_code == 202, asked.text
+    assert asked.status_code == 200, asked.text
     run = asked.json()["data"]
-    assert run["status"] == "queued", run
-    return await run_end(client, run, request.get("headers"))
+    assert run["status"] not in ("queued", "running"), run
+    return run
 
 
 async def run_end(client: httpx.AsyncClient, run: dict[str, Any], headers: Any = None) -> dict[str, Any]:
@@ -166,8 +166,15 @@ async def run_end(client: httpx.AsyncClient, run: dict[str, Any], headers: Any =
     raise AssertionError(f"the sync never ended: {run}")
 
 
+@pytest.fixture
+def no_sync_wait(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A sync request answers at once, its run `queued`. Requested before the client is built, which reads it."""
+    monkeypatch.setenv("OPS_KB_SYNC_WAIT_S", "0")
+
+
 async def first_try_failed(client: httpx.AsyncClient, source_id: str, **request: Any) -> dict[str, Any]:
-    """Sync now, then the run once its first try has failed in a way that may pass and it waits for the next."""
+    """Sync now, then the run once its first try has failed in a way that may pass and it waits for the next. Needs
+    `no_sync_wait`."""
     asked = await client.post(f"/v1/sources/{source_id}/sync", **request)
     assert asked.status_code == 202, asked.text
     run: dict[str, Any] = asked.json()["data"]
@@ -180,20 +187,22 @@ async def first_try_failed(client: httpx.AsyncClient, source_id: str, **request:
 
 
 async def refreshed(client: httpx.AsyncClient, kb_id: str, route: str = "refresh") -> list[dict[str, Any]]:
-    """The knowledge base's Refresh, or its retry-failed: the run of each source it queued, once all have ended."""
+    """The knowledge base's Refresh, or its retry-failed, when every run ends within the request's wait: 200 with the
+    ended run of each source."""
     asked = await client.post(f"/v1/knowledge-bases/{kb_id}/{route}")
-    assert asked.status_code == 202, asked.text
+    assert asked.status_code == 200, asked.text
     runs = asked.json()["data"]
-    assert [r["status"] for r in runs] == ["queued"] * len(runs), runs
-    return [await run_end(client, r) for r in runs]
+    assert not [r for r in runs if r["status"] in ("queued", "running")], runs
+    return runs
 
 
 async def documents_added(client: httpx.AsyncClient, kb_id: str, file_ids: list[str]) -> dict[str, Any]:
-    """Files added to a knowledge base, with the run that read them once it has ended."""
+    """Files added to a knowledge base, answered 200 with the ended run that read them."""
     asked = await client.post(f"/v1/knowledge-bases/{kb_id}/documents", json={"fileIds": file_ids})
     assert asked.status_code == 200, asked.text
     added = asked.json()["data"]
-    return {**added, "run": await run_end(client, added["run"])}
+    assert added["run"]["status"] not in ("queued", "running"), added
+    return added
 
 
 def kb_client(
