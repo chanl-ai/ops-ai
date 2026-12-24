@@ -30,7 +30,7 @@
       },
       "AccessPrincipal": {
         "additionalProperties": false,
-        "description": "One person a named base lists: their user id and whether they also change who it lists (`owner`), change the\nbase (`edit`) or only read it. A base can have several owners.",
+        "description": "One person a named base lists: their user id and whether they also change who it lists (`owner`), change the\nbase (`editor`) or only read it (`viewer`). A base can have several owners.",
         "properties": {
           "id": {
             "maxLength": 200,
@@ -41,8 +41,8 @@
           "level": {
             "enum": [
               "owner",
-              "edit",
-              "read"
+              "editor",
+              "viewer"
             ],
             "title": "Level",
             "type": "string"

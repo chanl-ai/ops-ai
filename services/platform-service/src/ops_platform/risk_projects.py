@@ -65,7 +65,7 @@ class SubjectIn(In):
 
 class ContributorIn(In):
     user_id: str = Field(min_length=1, max_length=64)
-    level: Literal["edit", "read"]
+    level: Literal["editor", "viewer"]
 
 
 class RiskProjectIn(In):

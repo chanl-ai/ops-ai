@@ -897,7 +897,7 @@ export interface components {
         /**
          * AccessPrincipal
          * @description One person a named base lists: their user id and whether they also change who it lists (`owner`), change the
-         *     base (`edit`) or only read it. A base can have several owners.
+         *     base (`editor`) or only read it (`viewer`). A base can have several owners.
          */
         AccessPrincipal: {
             /** Id */
@@ -906,7 +906,7 @@ export interface components {
              * Level
              * @enum {string}
              */
-            level: "owner" | "edit" | "read";
+            level: "owner" | "editor" | "viewer";
         };
         /** AddedDocuments */
         AddedDocuments: {

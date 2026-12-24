@@ -211,7 +211,7 @@ class ConsentTeam(TypedDict, closed=True):
 
 
 class ContributorIn(TypedDict, closed=True):
-    level: Literal["edit", "read"]
+    level: Literal["editor", "viewer"]
     userId: str
 
 

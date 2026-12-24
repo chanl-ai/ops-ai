@@ -3149,7 +3149,7 @@ export interface components {
              * Level
              * @enum {string}
              */
-            level: "edit" | "read";
+            level: "editor" | "viewer";
             /** Userid */
             userId: string;
         };

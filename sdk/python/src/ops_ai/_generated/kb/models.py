@@ -10,7 +10,7 @@ from typing_extensions import TypedDict
 
 class AccessPrincipal(TypedDict, closed=True):
     id: str
-    level: Literal["owner", "edit", "read"]
+    level: Literal["owner", "editor", "viewer"]
 
 
 class AddedFile(TypedDict, closed=True):

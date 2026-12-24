@@ -1,8 +1,8 @@
 """A base can list who of its team reaches it
 
 kb_bases gains `access_mode`: `all` (every member of the team, as every existing base is) or `named` (only the people
-kb_base_grants lists, each at `edit` or `read`). A grant goes with its base. Held to the base's team. Runs on
-PostgreSQL and SQL Server.
+kb_base_grants lists, each at `owner`, `editor` or `viewer`). A grant goes with its base. Held to the base's team.
+Runs on PostgreSQL and SQL Server.
 
 Revision ID: 20261223_0200_base_grants
 Revises: 20261222_0900_source_access

@@ -1607,8 +1607,8 @@
         "properties": {
           "level": {
             "enum": [
-              "edit",
-              "read"
+              "editor",
+              "viewer"
             ],
             "title": "Level",
             "type": "string"

@@ -114,10 +114,10 @@ class MetadataProfile(Out):
 
 class AccessPrincipal(_Section):
     """One person a named base lists: their user id and whether they also change who it lists (`owner`), change the
-    base (`edit`) or only read it. A base can have several owners."""
+    base (`editor`) or only read it (`viewer`). A base can have several owners."""
 
     id: str = Field(min_length=1, max_length=200)
-    level: Literal["owner", "edit", "read"]
+    level: Literal["owner", "editor", "viewer"]
 
 
 class AccessMembers(_Section):

@@ -437,8 +437,8 @@ def provisioner(p: Principal) -> bool:
 
 # What each level a named base gives lets its holder do. A level the code does not know gives nothing.
 LEVEL_STEPS: Mapping[str, frozenset[str]] = {
-    "read": frozenset({"view"}),
-    "edit": frozenset({"view", "edit", "delete"}),
+    "viewer": frozenset({"view"}),
+    "editor": frozenset({"view", "edit", "delete"}),
     "owner": frozenset({"view", "edit", "delete", "share"}),
 }
 
@@ -1062,10 +1062,10 @@ class KnowledgeService:
                 "target_kind": "knowledge_base",
                 "target_id": kb_id,
                 "summary": f"Opened {AUDITED['knowledge_base']} {found.name} as team admin",
-                "detail": {"name": found.name, "owner": found.owner, "reason": reason, "level": "read"},
+                "detail": {"name": found.name, "owner": found.owner, "reason": reason, "level": "viewer"},
             }
             await self.store.add_member(
-                who.tenant_id, kb_id, Member(principal_id=who.person, level="read"), audit=entry
+                who.tenant_id, kb_id, Member(principal_id=who.person, level="viewer"), audit=entry
             )
         return await self.get_base(who, kb_id)
 
@@ -1191,12 +1191,12 @@ class KnowledgeService:
     @staticmethod
     def _members_at_create(who: Who, sent: AccessMembers | None) -> list[Member] | None:
         """The grants a new base starts with: None for an open base; for a named one, the people sent, and the person
-        creating it at edit so they keep reaching what they made."""
+        creating it as an editor so they keep reaching what they made."""
         if sent is None or sent.mode == "all":
             return None
         levels = {p.id: p.level for p in sent.principals}
         if who.person is not None:
-            levels[who.person] = "edit"
+            levels[who.person] = "editor"
         return [Member(principal_id=k, level=v) for k, v in sorted(levels.items())]
 
     @staticmethod
