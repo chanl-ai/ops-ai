@@ -315,6 +315,19 @@ def test_kb_doc_verify_and_flag_send_the_date_and_the_note_to_the_items_routes(m
     assert json.loads(seen[-1].content) == {"kind": "outdated", "note": "old fee"}
 
 
+def test_kb_doc_retire_restore_and_bulk_retire_call_the_items_routes(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[httpx.Request] = []
+    _use(monkeypatch, "kb", _client(seen, lambda _r: _ok({"id": "itm_1"})))
+
+    assert main(["kb", "doc", "retire", "itm_1", "--json"]) == 0
+    assert main(["kb", "doc", "restore", "itm_1", "--json"]) == 0
+    sent = [(r.method, r.url.path) for r in seen]
+    assert sent == [("PUT", "/api/kb/v1/items/itm_1/retired"), ("DELETE", "/api/kb/v1/items/itm_1/retired")]
+    assert main(["kb", "bulk", "retire", "itm_1", "itm_2", "--json"]) == 0
+    assert seen[-1].url.path == "/api/kb/v1/items/bulk"
+    assert json.loads(seen[-1].content) == {"ids": ["itm_1", "itm_2"], "action": "retire"}
+
+
 def test_skills_apply_saves_the_named_skill_as_a_draft_and_an_export_applies_again(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
