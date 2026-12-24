@@ -18,7 +18,7 @@ from pathlib import Path
 
 import httpx
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 
 from ops_service_kit.serve import Listener, Parts, Service, StartFailed, prepare, serve
 from ops_service_kit.settings import ENDPOINTS, Settings, require_keys
@@ -372,3 +372,21 @@ def test_a_process_whose_port_is_taken_closes_the_build_and_exits_with_status_3(
         status, marks, err = end_of(start_process(tmp_path, port))
     assert status == 3, err
     assert marks[0] == "built" and marks[-1] == "closed", err
+
+
+@pytest.mark.parametrize(("proxy_headers", "seen"), [(False, HOST), (True, "203.0.113.7")])
+async def test_a_listener_reads_the_forwarded_address_only_when_it_says_so(proxy_headers: bool, seen: str) -> None:
+    made = FastAPI()
+
+    @made.get("/caller")
+    async def caller(request: Request) -> str:  # pyright: ignore[reportUnusedFunction]
+        return request.client.host if request.client else ""
+
+    port = free_port()
+    parts = Parts(listeners=(Listener(made, port, proxy_headers=proxy_headers),))
+    async with (
+        serving(service("probe", parts, []), settings=Settings(bind_host=HOST), ports=(port,)),
+        httpx.AsyncClient(timeout=WAIT_S) as client,
+    ):
+        answer = await client.get(f"http://{HOST}:{port}/caller", headers={"X-Forwarded-For": "203.0.113.7"})
+    assert answer.json() == seen
