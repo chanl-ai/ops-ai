@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import io
 import re
+import struct
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -235,8 +236,96 @@ _MACRO_TYPES = {
 }
 
 
+# Text only the macro holds, so a test can tell whether any of it reached what a reader returns.
+MACRO_MARKER = "MACRO-SOURCE-MUST-NOT-BE-READ"
+_END, _FAT, _NONE = 0xFFFFFFFE, 0xFFFFFFFD, 0xFFFFFFFF
+
+
+def compound(streams: dict[str, bytes]) -> bytes:
+    """An OLE compound file ([MS-CFB], 512-byte sectors) holding `streams`; "A/b" is stream b in storage A. Every
+    stream is padded to 4096 bytes, so none needs the mini stream."""
+    entries: list[dict[str, Any]] = [{"name": "Root Entry", "kind": 5, "kids": [], "data": b""}]
+    storages: dict[str, int] = {"": 0}
+    for path, data in streams.items():
+        parent, _, name = path.rpartition("/")
+        if parent not in storages:
+            storages[parent] = len(entries)
+            entries[0]["kids"].append(len(entries))
+            entries.append({"name": parent, "kind": 1, "kids": [], "data": b""})
+        entries[storages[parent]]["kids"].append(len(entries))
+        entries.append({"name": name, "kind": 2, "kids": [], "data": data.ljust(4096, b"\0")})
+
+    def tree(ids: list[int]) -> int:
+        """The sibling tree of a storage's children, ordered as the format compares names: length, then upper case."""
+        if not ids:
+            return _NONE
+        mid = len(ids) // 2
+        entry = entries[ids[mid]]
+        entry["left"], entry["right"] = tree(ids[:mid]), tree(ids[mid + 1 :])
+        return ids[mid]
+
+    for entry in entries:
+        entry["child"] = tree(
+            sorted(entry["kids"], key=lambda i: (len(entries[i]["name"]), entries[i]["name"].upper()))
+        )
+
+    dir_sectors = (len(entries) + 3) // 4
+    fat = [_FAT]  # sector 0 is the FAT itself, then the directory, then each stream
+    body = b""
+
+    def chain(count: int) -> int:
+        first = len(fat)
+        fat.extend([*range(first + 1, first + count), _END])
+        return first
+
+    directory_at = chain(dir_sectors)
+    for entry in entries:
+        data = entry["data"]
+        entry["start"] = chain((len(data) + 511) // 512) if data else (_END if entry["kind"] == 5 else 0)
+        body += data.ljust((len(data) + 511) // 512 * 512, b"\0")
+    assert len(fat) <= 128, "one FAT sector"
+    directory = b""
+    for entry in entries:
+        name = entry["name"].encode("utf-16-le")
+        directory += struct.pack(
+            "<64sHBBIII16sIQQIQ", name, len(name) + 2, entry["kind"], 1, entry.get("left", _NONE),
+            entry.get("right", _NONE), entry["child"], b"", 0, 0, 0, entry["start"], len(entry["data"]),
+        )  # fmt: skip
+    header = struct.pack(
+        "<8s16sHHHHH6sIIIIIIIII", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1", b"", 0x3E, 3, 0xFFFE, 9, 6, b"", 0, 1,
+        directory_at, 0, 4096, _END, 0, _END, 0,
+    )  # fmt: skip
+    difat = struct.pack("<109I", 0, *[_NONE] * 108)
+    table = struct.pack("<128I", *fat, *[_NONE] * (128 - len(fat)))
+    return header + difat + table + directory.ljust(dir_sectors * 512, b"\0") + body
+
+
+def _vba_project() -> bytes:
+    """A vbaProject.bin in the layout Office uses ([MS-OVBA]), written here because no library writes one: it holds
+    one module's source, in an uncompressed chunk so the marker is in the part's bytes, and no compiled code."""
+    source = f'Attribute VB_Name = "Module1"\r\nSub AutoOpen()\r\n    \' {MACRO_MARKER}\r\nEnd Sub\r\n'.encode()
+    module = b"\x01" + struct.pack("<H", 0x3FFF) + source.ljust(4096, b" ")
+    return compound(
+        {
+            "PROJECT": b'ID="{00000000-0000-0000-0000-000000000000}"\r\nModule=Module1\r\nName="VBAProject"\r\n',
+            "VBA/_VBA_PROJECT": b"\xcc\x61\xff\xff\x00\x00\x00",
+            "VBA/dir": b"\x01",
+            "VBA/Module1": module,
+        }
+    )
+
+
+# Where each macro-enabled kind keeps its macro part, and the part whose relationships name it.
+_MACRO_HOMES = {
+    "wordprocessingml.document": ("word", "document.xml"),
+    "spreadsheetml.sheet": ("xl", "workbook.xml"),
+    "presentationml.presentation": ("ppt", "presentation.xml"),
+}
+
+
 def _repack(data: bytes, *, body: str | None = None, macro: str | None = None) -> bytes:
-    """An Office file with its Word body swapped for `body`, or its main part typed as the macro-enabled kind."""
+    """An Office file with its Word body swapped for `body`, or made the macro-enabled kind: its main part typed as
+    one and a vbaProject.bin part added."""
     src = zipfile.ZipFile(io.BytesIO(data))
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
@@ -247,7 +336,23 @@ def _repack(data: bytes, *, body: str | None = None, macro: str | None = None) -
             if macro is not None and item.filename == "[Content_Types].xml":
                 plain = f"application/vnd.openxmlformats-officedocument.{macro}.main+xml".encode()
                 part = part.replace(plain, _MACRO_TYPES[macro])
+                folder = _MACRO_HOMES[macro][0]
+                part = part.replace(
+                    b"</Types>",
+                    f'<Override PartName="/{folder}/vbaProject.bin" '
+                    'ContentType="application/vnd.ms-office.vbaProject"/></Types>'.encode(),
+                )
+            if macro is not None:
+                folder, main = _MACRO_HOMES[macro]
+                if item.filename == f"{folder}/_rels/{main}.rels":
+                    part = part.replace(
+                        b"</Relationships>",
+                        b'<Relationship Id="rIdVba" Target="vbaProject.bin" '
+                        b'Type="http://schemas.microsoft.com/office/2006/relationships/vbaProject"/></Relationships>',
+                    )
             z.writestr(item.filename, part)
+        if macro is not None:
+            z.writestr(f"{_MACRO_HOMES[macro][0]}/vbaProject.bin", _vba_project())
     return out.getvalue()
 
 
@@ -257,12 +362,19 @@ def _saved(thing: Any) -> bytes:
     return buf.getvalue()
 
 
-def office_shapes() -> None:
-    """The shapes of real uploads that read as empty or unsupported: a Word form, and macro-enabled Word, Excel and
-    PowerPoint files (.docm, .xlsm, .pptm), which are the plain formats with one content type changed. No Python
-    library writes the old binary .doc, so risk_form_legacy.doc is the form saved by macOS:
+def word_form() -> None:
+    """A Word form. No Python library writes the old binary .doc, so risk_form_legacy.doc is the form saved by macOS:
     textutil -convert doc -output risk_form_legacy.doc risk_form.docx"""
     (HERE / "risk_form.docx").write_bytes(_repack(_saved(Document()), body=_FORM))
+
+
+def macro_samples() -> None:
+    """Macro-enabled Word, Excel and PowerPoint files (.docm, .xlsm, .pptm): the plain formats typed as macro-enabled,
+    each with a macro part. locked_office.bin is what Office writes for any of them saved with a password: a compound
+    file holding the encrypted package, here filled with stand-in bytes."""
+    (HERE / "locked_office.bin").write_bytes(
+        compound({"EncryptionInfo": b"\x04\x00\x04\x00\x40", "EncryptedPackage": bytes(range(256)) * 16})
+    )
     memo = "<w:p><w:r><w:t>Escrow review: every release over $50,000 needs a second approver.</w:t></w:r></w:p>"
     (HERE / "escrow_memo.docm").write_bytes(_repack(_saved(Document()), body=memo, macro="wordprocessingml.document"))
     wb = Workbook()
@@ -293,4 +405,5 @@ if __name__ == "__main__":
     procedures_docx()
     fees_xlsx()
     help_html()
-    office_shapes()
+    word_form()
+    macro_samples()

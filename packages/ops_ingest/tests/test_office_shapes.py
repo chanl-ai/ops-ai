@@ -5,13 +5,17 @@ from __future__ import annotations
 
 import io
 import re
+import subprocess
 import zipfile
+from pathlib import Path
+from typing import Any
 
 import pytest
 from docx import Document
 from openpyxl import Workbook
 
 from ops_ingest.parsers import UnsupportedFormatError, parse
+from ops_ingest.reading import read
 
 _TEXT_BOX = (
     '<w:p><w:r><mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">'
@@ -29,6 +33,20 @@ _FORM = (
     "<w:p><w:r><w:t>Dual approval</w:t></w:r></w:p></w:tc><w:tc><w:sdt><w:sdtPr/><w:sdtContent><w:p><w:r>"
     "<w:t>Effective</w:t></w:r></w:p></w:sdtContent></w:sdt></w:tc></w:tr></w:tbl>"
 )
+
+
+FIXTURES = Path(__file__).parent / "fixtures"
+MACRO_MARKER = b"MACRO-SOURCE-MUST-NOT-BE-READ"
+OLE = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+MACRO_SAMPLES = {
+    "escrow_memo.docm": ("word/vbaProject.bin", "application/vnd.ms-word.document.macroenabled.12", "second approver"),
+    "rates.xlsm": ("xl/vbaProject.bin", "application/vnd.ms-excel.sheet.macroenabled.12", "Everyday chequing"),
+    "pilot_deck.pptm": (
+        "ppt/vbaProject.bin",
+        "application/vnd.ms-powerpoint.presentation.macroenabled.12",
+        "Go-live in the second quarter",
+    ),
+}
 
 
 def _repack(data: bytes, edit: dict[str, tuple[bytes, bytes]]) -> bytes:
@@ -82,8 +100,38 @@ def test_a_macro_enabled_workbook_is_read_like_a_plain_one() -> None:
     )
 
     for mime in ("application/vnd.ms-excel.sheet.macroenabled.12", None):
-        doc = parse(xlsm, filename="TD Helix US Pilot CRA.xlsm", mime_type=mime)
+        doc = parse(xlsm, filename="Northwind Pilot Rates.xlsm", mime_type=mime)
         assert doc.tables[0].rows == [["Everyday chequing", "0.01%"]]
+
+
+@pytest.mark.parametrize("name", MACRO_SAMPLES)
+def test_a_macro_in_a_file_is_never_run_or_returned(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    part, mime, words = MACRO_SAMPLES[name]
+    data = (FIXTURES / name).read_bytes()
+    macro = zipfile.ZipFile(io.BytesIO(data)).read(part)
+    assert macro.startswith(OLE) and MACRO_MARKER in macro, "the sample has no macro part to leave alone"
+
+    def ran(*args: Any, **kwargs: Any) -> None:
+        raise AssertionError(f"reading {name} started a program: {args}")
+
+    monkeypatch.setattr(subprocess, "Popen", ran)
+
+    parsed = parse(data, filename=name, mime_type=mime).model_dump_json()
+    reading = read(data, filename=name, mime_type=mime).model_dump_json()
+
+    for returned in (parsed, reading):
+        assert words in returned
+        assert MACRO_MARKER.decode() not in returned and "vbaProject" not in returned
+
+
+@pytest.mark.parametrize("given", [True, False], ids=["type named", "type from the name"])
+@pytest.mark.parametrize("name", MACRO_SAMPLES)
+@pytest.mark.parametrize("reader", [parse, read], ids=["parse", "read"])
+def test_a_macro_file_locked_with_a_password_says_so(reader: Any, name: str, given: bool) -> None:
+    locked = (FIXTURES / "locked_office.bin").read_bytes()
+
+    with pytest.raises(ValueError, match="saved with a password"):
+        reader(locked, filename=name, mime_type=MACRO_SAMPLES[name][1] if given else None)
 
 
 def test_a_file_that_cannot_be_read_says_which_files_can() -> None:
