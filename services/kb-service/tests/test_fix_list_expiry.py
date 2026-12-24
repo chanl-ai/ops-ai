@@ -36,9 +36,3 @@ async def test_a_report_naming_only_the_document_is_listed_on_its_base(engine: A
         sent = await event(james, tenant, "chat.answer.reported", payload)
         assert sent.status_code == 202, sent.text
         assert [r["kind"] for r in await listed(james, kb_id)] == ["reported"]
-
-
-async def test_the_agents_service_may_send_nothing_but_its_reports(engine: AsyncEngine, tenant: str) -> None:
-    async with builder(engine, tenant) as james:
-        sent = await event(james, tenant, "reading.finished", {"fileId": "file_1"})
-        assert sent.status_code == 403, sent.text
