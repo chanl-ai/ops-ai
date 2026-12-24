@@ -135,7 +135,8 @@ async def test_saved_replies_name_what_is_not_tracked_and_sample_replies_do_not(
     assert portfolio["summary"]["aboveAppetite"] == 0, "the high-band count is not an appetite"
     assert "medianDaysToSignOff" in portfolio["notTracked"], "no project is approved, so there is no median to show"
     hub = await _hub(signin, project["id"], signin.admin)
-    assert {"aboveAppetite", "documentsApproved"} <= set(hub.get("notTracked") or []), hub.get("notTracked")
+    # The hub's document counts come from the documents list, so only the appetite is left unmeasured.
+    assert set(hub.get("notTracked") or []) == {"aboveAppetite"}, hub.get("notTracked")
     assert hub["stats"]["aboveAppetite"] == 0
 
     saved = signin.app.state.risk_source
