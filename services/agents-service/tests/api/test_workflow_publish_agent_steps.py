@@ -191,6 +191,17 @@ async def test_a_paused_agent_refuses_the_publish_keeping_the_copy_and_it_publis
     assert [v["version"] for v in after["versions"]] == [1, 2], after["versions"]
 
 
+async def test_another_teams_paused_agent_stays_the_same_refusal_as_an_unknown_one(stack: AsyncClient) -> None:
+    c = stack
+    theirs = await paused_agent(c, ADMIN_B)
+    theirs_name = _data(await c.get(f"/v1/agents/{theirs}", headers=ADMIN_B))["name"]
+    other = await preview_of(c, await save_naming(c, theirs))
+    # agent_paused would tell the publisher that another team's agent exists and is paused.
+    assert [b["code"] for b in other["blockers"] if b["node"] == STEP] == ["agent_not_available"], other
+    assert theirs_name not in str(other) and "paused" not in str(other), other
+    refusal((await publish_naming(c, theirs))[0])
+
+
 @pytest.fixture
 async def reviewed(url: str) -> AsyncIterator[tuple[AsyncClient, Any]]:
     """The stack and its runtime: agents publish at once, then `reviews_on` makes a workflow publish wait in Reviews."""
@@ -241,14 +252,15 @@ async def test_approving_an_open_review_while_its_agent_is_paused_is_refused_and
     assert _data(await c.get(f"/v1/workflows/definitions/{wid}", headers=BUILDER_A))["liveVersion"] == 1
 
 
+@pytest.mark.parametrize("decision", ["rejected", "returned"])
 async def test_an_open_review_can_still_be_turned_down_while_its_agent_is_paused(
-    reviewed: tuple[AsyncClient, Any],
+    reviewed: tuple[AsyncClient, Any], decision: str
 ) -> None:
     c, rt = reviewed
     agent_id = await an_agent(c, ADMIN_A)
     wid, request_id = await review_waiting(c, rt, agent_id)
     await set_paused(c, agent_id, True)
-    assert _data(await decide(c, request_id, "rejected"))["status"] == "rejected"
+    assert _data(await decide(c, request_id, decision))["status"] == decision
     assert _data(await c.get(f"/v1/workflows/definitions/{wid}", headers=BUILDER_A))["liveVersion"] is None
 
 
