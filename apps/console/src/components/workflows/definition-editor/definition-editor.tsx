@@ -567,6 +567,10 @@ function EditorBody({ definition: initial, types, validation, validateError = nu
         onOpenChange={setPublishOpen}
         workflowId={def.id}
         nodeName={nodeName}
+        agentOf={(id) => {
+          const agent = def.nodes.find((n) => n.id === id)?.parameters?.agent;
+          return typeof agent === 'string' ? agent : null;
+        }}
         onFix={(id) => {
           setPublishOpen(false);
           selectNode(id);

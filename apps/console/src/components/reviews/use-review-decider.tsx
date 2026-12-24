@@ -17,8 +17,14 @@ import type { Review, ReviewDecision, ReviewOption } from '@/lib/types/domain';
  * needs, a corrected read sent as the whole records list, an option's own call, and the toast each kind of review
  * says. `onDone` runs once the decision is recorded and the review is closed (not when it waits on a second approver).
  */
-/** A decision someone else recorded first: the server answers 409 `already_decided` (hitl_facade.decide). */
-const decidedElsewhere = (e: unknown) => (e as { status?: number; code?: string } | null)?.status === 409;
+/**
+ * A decision someone else recorded first: the server answers 409 `already_decided` (hitl_facade.decide). A workflow
+ * publish whose agent is paused is a 409 too, `agent_paused`, but nobody decided it: the review stays open.
+ */
+const decidedElsewhere = (e: unknown) => {
+  const err = e as { status?: number; code?: string } | null;
+  return err?.status === 409 && err.code !== 'agent_paused';
+};
 /** An approval the publish gate stops (a failed eval): 422 `cannot_publish` with the problems, the refusal a publish request gives; the review stays open. */
 const publishBlockedOf = (e: unknown): PublishBlocker[] | null => {
   const err = e as { status?: number; code?: string; details?: { problems?: PublishBlocker[] } } | null;

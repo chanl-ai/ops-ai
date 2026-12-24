@@ -22881,20 +22881,12 @@
               }
             ],
             "title": "Reviewrequired"
-          },
-          "warnings": {
-            "items": {
-              "$ref": "#/components/schemas/DefinitionCheck"
-            },
-            "title": "Warnings",
-            "type": "array"
           }
         },
         "required": [
           "liveVersion",
           "changes",
-          "blockers",
-          "warnings"
+          "blockers"
         ],
         "title": "PublishPreview",
         "type": "object"
@@ -86236,7 +86228,7 @@
     },
     "/v1/workflows/definitions/{workflow_id}/publish-preview": {
       "get": {
-        "description": "What a publish of the working copy would change, what stops it (each error check), what it only warns\nabout (a step whose agent is paused), and whether the team's publish policy would wait for a review; a change of\nstep positions alone needs none. Nothing is made or opened.\nNo request transaction: the policy is read from platform-service.",
+        "description": "What a publish of the working copy would change, what stops it (each error check), and whether the team's\npublish policy would wait for a review; a change of step positions alone needs none. Nothing is made or opened.\nNo request transaction: the policy is read from platform-service.",
         "operationId": "workflows_publish_preview",
         "parameters": [
           {

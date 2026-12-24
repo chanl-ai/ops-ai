@@ -289,6 +289,10 @@ async def decide(
         raise ValidationFailed("A reason is required to reject or return.", code="reason_required")
     if req.kind == "agent" and decision == "approved":
         await _require_evals_pass(rt, req)
+    if req.kind == engine_lifecycle.KIND and decision == "approved":
+        # Read as the owning team, as the publish below is; the request stays pending for after the resume.
+        with isolation.scope(isolation.tenant(), await subject_team(rt, req) or isolation.team()):
+            await engine_lifecycle.require_agents_running(rt, req)
     if not await reg.decide_request(request_id, decision, approver.email, reason):
         raise Conflict(f"{request_id} was decided by someone else first.", code="already_decided")
     # The reviewer holds reviews.decide in the owning team, which need not be the team they act in: the publish reads

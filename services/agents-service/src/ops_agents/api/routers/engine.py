@@ -1105,15 +1105,12 @@ class PublishPreview(PublishDecisionFields):
     changes: DefinitionDiffView
     # The errors that stop the publish; empty when it can go.
     blockers: list[DefinitionCheck]
-    # What the publish does not refuse and the publisher should know, such as a step whose agent is paused.
-    warnings: list[DefinitionCheck]
 
 
 @router.get("/definitions/{workflow_id}/publish-preview", response_model=Envelope[PublishPreview])
 async def publish_preview(rt: Rt, me: Reader, workflow_id: str) -> JSONResponse:
-    """What a publish of the working copy would change, what stops it (each error check), what it only warns
-    about (a step whose agent is paused), and whether the team's publish policy would wait for a review; a change of
-    step positions alone needs none. Nothing is made or opened.
+    """What a publish of the working copy would change, what stops it (each error check), and whether the team's
+    publish policy would wait for a review; a change of step positions alone needs none. Nothing is made or opened.
     No request transaction: the policy is read from platform-service."""
     row = await definitions(rt).row(workflow_id, team=current_team())
     if row is None:
@@ -1127,9 +1124,7 @@ async def publish_preview(rt: Rt, me: Reader, workflow_id: str) -> JSONResponse:
     # its defaults filled in would otherwise differ from the live version in more than step positions.
     with contextlib.suppress(InvalidDefinitionError):
         new = parse(new).wire()
-    parsed, found = await _publishable(rt, me, row, copy.definition if copy else row.definition)
-    # A definition that does not parse has no steps to read.
-    warned = await engine_lifecycle.warnings(rt, parsed.wire(), row.team_id) if parsed else []
+    _, found = await _publishable(rt, me, row, copy.definition if copy else row.definition)
     old = live.definition if live else None
     decision = await decide(
         rt,
@@ -1145,7 +1140,6 @@ async def publish_preview(rt: Rt, me: Reader, workflow_id: str) -> JSONResponse:
             "liveVersion": live.version if live else None,
             "changes": definition_diff(old, new),
             "blockers": [enrich_check(b.check) for b in found],
-            "warnings": [enrich_check(w) for w in warned],
         }
     )
 
