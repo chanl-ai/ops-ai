@@ -14,7 +14,7 @@ from ops_service_kit.listing import ListParams
 from ops_store.listing import ListPage, list_page
 from ops_store.team_scope import team_visible
 
-from .knowledge import KnowledgeStore, kb_items, kb_sources, kb_unanswered
+from .knowledge import KnowledgeStore, kb_items, kb_unanswered
 
 # A redelivered event is one of the last few counted on its row.
 KEPT_EVENTS = 20
@@ -110,14 +110,12 @@ async def titles(store: KnowledgeStore, tenant: str, item_ids: Sequence[str]) ->
         return {str(r.id): str(r.title) for r in await c.execute(query)}
 
 
-async def collections_of(store: KnowledgeStore, tenant: str, item_ids: Sequence[str]) -> dict[str, str]:
-    """The collection each cited document is in, for a report that names the documents alone."""
-    i, s = kb_items.c, kb_sources.c
-    query = sa.select(i.id, s.collection)
-    query = query.join_from(kb_items, kb_sources, sa.and_(s.tenant_id == i.tenant_id, s.id == i.source_id))
-    query = query.where(i.tenant_id == tenant, i.id.in_(item_ids), team_visible(kb_items))
+async def sources_of(store: KnowledgeStore, tenant: str, item_ids: Sequence[str]) -> dict[str, str]:
+    """The source of each cited document, for a report that names the documents alone."""
+    i = kb_items.c
+    query = sa.select(i.id, i.source_id).where(i.tenant_id == tenant, i.id.in_(item_ids), team_visible(kb_items))
     async with store.tx() as c:
-        return {str(r.id): str(r.collection) for r in await c.execute(query)}
+        return {str(r.id): str(r.source_id) for r in await c.execute(query)}
 
 
 async def one_row(store: KnowledgeStore, tenant: str, row_id: str) -> Mapping[str, Any] | None:
