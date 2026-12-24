@@ -635,11 +635,11 @@ def create_kb_app(
         kept while the source reads it. The next sync indexes them."""
         return ok(await service.add_files(who, source_id, body.file_ids))
 
-    @sources.post("/{source_id}/sync", name="sync", response_model=Envelope[SyncRun])
+    @sources.post("/{source_id}/sync", name="sync", status_code=202, response_model=Envelope[SyncRun])
     async def sync_source(
         source_id: str, who: Caller, body: Annotated[SyncIn, Body(default_factory=SyncIn)]
     ) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
-        return ok(await service.sync(who, source_id, full=body.full, retry=body.retry))
+        return ok(await service.sync(who, source_id, full=body.full, retry=body.retry), 202)
 
     @sources.get("/{source_id}/runs", response_model=Envelope[ListResult[SyncRun]], dependencies=SEARCHERS)
     async def list_runs(source_id: str, who: Person, _: Tx, q: ListQuery) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]

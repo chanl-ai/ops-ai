@@ -74,7 +74,7 @@ export function useAddDataSource(kb: KnowledgeBaseDetail, on?: { pageAdded?: (d:
         onSubmit={async (fileIds) => {
           const r = await addDocuments.mutateAsync(fileIds);
           const failed = r.run.counts.failed ?? 0;
-          toast.success(`Added ${plural(r.files.length, 'file')} to ${kb.name}`, { description: failed ? `${plural(failed, 'file')} could not be read; the Documents tab says why.` : 'Indexed; agents can cite them now.' });
+          toast.success(`Added ${plural(r.files.length, 'file')} to ${kb.name}`, { description: failed ? `${plural(failed, 'file')} could not be read; the Documents tab says why.` : r.run.status === 'queued' || r.run.status === 'running' ? 'Indexing now; the Documents tab shows each file.' : 'Indexed; agents can cite them now.' });
           setOpen(null);
         }}
       />

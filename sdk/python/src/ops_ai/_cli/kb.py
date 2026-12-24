@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import mimetypes
+import time
 from pathlib import Path
 from typing import Any
 
@@ -74,6 +75,7 @@ def main(argv: list[str]) -> int:
     add_file.add_argument("kb")
     add_file.add_argument("paths", nargs="*", help="files on disk, each uploaded first")
     add_file.add_argument("--file-id", action="append", default=[], help="a file already in Files; repeat")
+    add_file.add_argument("--wait", action="store_true", help="wait until the files are read, not only queued")
     add_text = sub.add_parser("add-text", parents=common, help="a written page; the same title saves a new version")
     add_text.add_argument("kb")
     add_text.add_argument("--title", required=True)
@@ -81,6 +83,7 @@ def main(argv: list[str]) -> int:
     sync = sub.add_parser("sync", parents=common, help="sync a source, or every source of a knowledge base")
     sync.add_argument("target", help="a source id (src_...) or a knowledge base id")
     sync.add_argument("--full", action="store_true", help="read every item again, not only what changed")
+    sync.add_argument("--wait", action="store_true", help="for a source: wait until its run ends")
     search = sub.add_parser("search", parents=common, help="ask a knowledge base, as its Playground tab does")
     search.add_argument("kb")
     search.add_argument("question")
@@ -144,13 +147,17 @@ def _dispatch(ns: argparse.Namespace, ops: OpsAI) -> int:
     if ns.verb == "add-file":
         if not ns.paths and not ns.file_id:
             return refuse(ValueError("name files on disk, or --file-id for a file already in Files"))
-        return emit(ns, add_files(ops, ns.kb, [Path(p) for p in ns.paths], ns, ns.file_id))
+        added = add_files(ops, ns.kb, [Path(p) for p in ns.paths], ns, ns.file_id)
+        if ns.wait:
+            added["run"] = _ended(kb, added["run"])
+        return emit(ns, added)
     if ns.verb == "add-text":
         text = Path(ns.text[1:]).read_text() if ns.text.startswith("@") else ns.text
         return emit(ns, ops.knowledge.add_page(ns.kb, marked(ns, ns.title), text))
     if ns.verb == "sync":
         if ns.target.startswith("src_"):
-            return emit(ns, kb.sources_sync(ns.target, {"full": ns.full}))
+            run = kb.sources_sync(ns.target, {"full": ns.full})
+            return emit(ns, _ended(kb, run) if ns.wait else run)
         return emit(ns, kb.knowledge_bases_refresh(ns.target))
     if ns.verb == "search":
         answer = kb.knowledge_bases_query(ns.kb, {"question": ns.question})
@@ -161,6 +168,14 @@ def _dispatch(ns: argparse.Namespace, ops: OpsAI) -> int:
     if ns.verb == "change":
         return emit(ns, kb.changes_get(ns.change))
     return 2
+
+
+def _ended(kb: Any, run: Any) -> Any:
+    """The run once it is neither queued nor running. A failed try is queued again, so this covers the retries."""
+    while run["status"] in ("queued", "running"):
+        time.sleep(1)
+        run = kb.sync_runs_get(run["id"])
+    return run
 
 
 def _text(found: Any) -> str:

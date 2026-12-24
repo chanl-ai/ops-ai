@@ -399,7 +399,6 @@ EXEMPT: dict[str, str] = {
     "ops_agents.api.routers.chat._renew": "renews one chat turn's claim while the reply streams; part of the workflow "
     "worker's queue",
     "ops_engine.worker.Worker._heartbeat": "renews one run's claim while a pass runs; part of the workflow worker",
-    "ops_kb.service.KnowledgeService.sync": "a request waiting for the sync run it queued to end",
     "ops_kb.service.Lease._keep": "renews one sync's source lease while the sync or rebuild runs",
     "ops_engine.compiler.*": "waits inside one compiled step",
     "ops_tools.transform.*": "waits on one call's child process",

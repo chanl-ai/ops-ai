@@ -116,7 +116,6 @@ from .store import DECIDABLE, KnowledgeStore
 from .store.document_list import SHOWN_STATUS, doc_type, document_page
 from .store.knowledge import (
     HELD,
-    WAITING,
     AuditEntry,
     BaseChanges,
     BaseRow,
@@ -548,7 +547,6 @@ def _without_scan_note(warning: str | None) -> str | None:
 # The tries a job gets before its run fails.
 TRIES = 3
 # How often a request that asked for a sync reads its run while it waits.
-WAIT_POLL_S = 0.5
 # Listing failures that pass: the system or the service in front of it did not answer.
 PASSING = frozenset({"UPSTREAM_UNREACHABLE", "UPSTREAM_ERROR", "UPSTREAM_TIMEOUT", "TIMEOUT"})
 
@@ -1563,18 +1561,15 @@ class KnowledgeService:
         return [{"fileId": f, "name": n} for f, n in used]
 
     async def sync(self, who: Who, source_id: str, *, full: bool = False, retry: bool = False) -> RunView:
-        """Queues the sync and waits for its run to end; asked while the source is busy, it runs after."""
+        """Queues the sync and answers its run, `queued`, without waiting for it; the caller reads the run by id."""
         s = await self._changeable_source(who, source_id)
         await self._syncable(who, s)
         trigger = "full" if full else "retry" if retry else "manual"
         run_id = await self.queue_run(who, s, "sync", trigger=trigger)
-        while True:
-            found = await self.store.runs(who.tenant_id, run_id=run_id)
-            if not found:
-                raise NotFound("No sync run with that id.")
-            if found[0].status not in WAITING:
-                return _run(found[0])
-            await asyncio.sleep(WAIT_POLL_S)
+        view = _run((await self.store.runs(who.tenant_id, run_id=run_id))[0])
+        # What was asked for, even when this server's worker claimed the job before the row was read back.
+        view["status"] = "queued"
+        return view
 
     async def scheduled_sync(self, who: Who, s: SourceRow) -> RunView:
         """A sync the schedule asks for, of either kind, queued with trigger `schedule`."""
