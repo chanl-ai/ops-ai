@@ -24,6 +24,13 @@ export function relativeTime(iso?: string | null, now: number = Date.now()) {
   return new Date(iso).toLocaleDateString('en-CA', { month: 'short', day: 'numeric', ...(Math.abs(ms) > 300 * 86_400_000 ? { year: 'numeric' } : {}) });
 }
 
+/** How long ago in whole words, days and up: "2 days ago", "yesterday". Under a day it reads as `relativeTime`. */
+export function daysAgo(iso: string, now: number = Date.now()) {
+  const days = Math.floor((now - new Date(iso).getTime()) / 86_400_000);
+  if (days < 1) return relativeTime(iso, now);
+  return new Intl.RelativeTimeFormat('en', { numeric: 'auto' }).format(-days, 'day');
+}
+
 /** Up to two initials of a name, or of an email's part before the @: "Priya Shah" → "PS", "GitHub · Operations" → "GO". */
 export const initials = (name: string) =>
   name

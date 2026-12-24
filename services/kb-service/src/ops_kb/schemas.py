@@ -603,6 +603,8 @@ class ItemFlag(Out):
     kind: str
     note: str
     raised_by: str
+    # The person's name; what was stored while the directory cannot answer.
+    raised_by_name: str
     raised_at: str
     status: str
 

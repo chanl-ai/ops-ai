@@ -2009,6 +2009,8 @@ export interface components {
             raisedAt: string;
             /** Raisedby */
             raisedBy: string;
+            /** Raisedbyname */
+            raisedByName: string;
             /** Status */
             status: string;
         };

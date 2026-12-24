@@ -243,6 +243,7 @@ class ItemFlag(TypedDict, closed=True):
     note: str
     raisedAt: str
     raisedBy: str
+    raisedByName: str
     status: str
 
 

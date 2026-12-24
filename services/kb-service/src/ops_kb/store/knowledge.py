@@ -321,7 +321,15 @@ kb_item_flags = sa.Table(
     sa.ForeignKeyConstraint(
         ["tenant_id", "item_id"], ["kb_items.tenant_id", "kb_items.id"], ondelete="CASCADE", name="fk_kb_flag_item"
     ),
-    sa.UniqueConstraint("tenant_id", "item_id", "raised_by", name="uq_kb_flag_person"),
+    sa.Index(
+        "uq_kb_flag_open_person",
+        "tenant_id",
+        "item_id",
+        "raised_by",
+        unique=True,
+        postgresql_where=sa.text("status = 'open'"),
+        mssql_where=sa.text("status = 'open'"),
+    ),
     sa.Index("ix_kb_item_flags_item", "tenant_id", "item_id", "status"),
     info={**TENANT_SCOPED, **TEAM_OWNED},
 )

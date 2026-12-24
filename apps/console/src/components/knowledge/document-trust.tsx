@@ -17,7 +17,7 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Textarea } from '@/components/ui/textarea';
 import { useFlagItem, useMarkOutdated, useSettleFlag, useVerifyItem } from '@/hooks/knowledge-queries';
 import { useCan } from '@/hooks/me-queries';
-import { dateOnly, shortDate } from '@/lib/format';
+import { dateOnly, daysAgo, shortDate } from '@/lib/format';
 import type { ItemWithDetail } from '@/lib/types/knowledge';
 
 import { StatusBadge } from './knowledge-meta';
@@ -223,7 +223,7 @@ export function TrustNotices({ item }: { item: ItemWithDetail }) {
                 key={f.id}
                 wrap
                 title={f.kind === 'outdated' ? 'Outdated' : 'Check requested'}
-                description={`${f.raisedBy} · ${shortDate(f.raisedAt)}`}
+                description={`${f.raisedByName} · ${daysAgo(f.raisedAt)}`}
                 trailing={
                   canEdit && (
                     <>

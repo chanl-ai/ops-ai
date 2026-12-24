@@ -66,9 +66,17 @@ def upgrade() -> None:
             ondelete="CASCADE",
             name="fk_kb_flag_item",
         ),
-        sa.UniqueConstraint("tenant_id", "item_id", "raised_by", name="uq_kb_flag_person"),
     )
     op.create_index(INDEX, TABLE, ["tenant_id", "item_id", "status"])
+    # One open flag per person and document: a resolved or dismissed one does not block the next.
+    op.create_index(
+        "uq_kb_flag_open_person",
+        TABLE,
+        ["tenant_id", "item_id", "raised_by"],
+        unique=True,
+        postgresql_where=sa.text("status = 'open'"),
+        mssql_where=sa.text("status = 'open'"),
+    )
     dialect = op.get_bind().dialect.name
     if dialect not in ("postgresql", "mssql"):
         return

@@ -2874,6 +2874,10 @@
             "title": "Raisedby",
             "type": "string"
           },
+          "raisedByName": {
+            "title": "Raisedbyname",
+            "type": "string"
+          },
           "status": {
             "title": "Status",
             "type": "string"
@@ -2885,6 +2889,7 @@
           "kind",
           "note",
           "raisedBy",
+          "raisedByName",
           "raisedAt",
           "status"
         ],

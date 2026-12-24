@@ -3605,7 +3605,7 @@ class KnowledgeService:
     async def _changed_item(self, who: Who, i: ItemRow, s: SourceRow, values: ItemChanges) -> ItemView:
         await self.store.update_item(who.tenant_id, str(i.id), values)
         flags = await self._open_flags(who, [i])
-        named = await self._owner_names(who, [i.owner])
+        named = await self._item_people(who, [i], flags)
         return self._item(i.model_copy(update=values), s, await self._copies(who, [i]), named, flags)
 
     async def flag_item(self, who: Who, item_id: str, *, kind: str, note: str) -> FlagView:
@@ -3638,7 +3638,7 @@ class KnowledgeService:
             "raisedBy": who.email,
         }
         await self.store.add_flag(who.tenant_id, row, name=FLAGGED_EVENT, payload=payload)
-        return _flag(row)
+        return _flag(row, await self._owner_names(who, [row.raised_by]))
 
     async def settle_flag(self, who: Who, flag_id: str, *, status: str) -> FlagView:
         found = await self.store.flags(who.tenant_id, flag_id=flag_id)
@@ -3646,7 +3646,8 @@ class KnowledgeService:
             raise NotFound("No flag with that id.")
         await self._changeable_item(who, found[0].item_id)
         await self.store.settle_flag(who.tenant_id, flag_id, status=status, by=who.email)
-        return _flag(found[0].model_copy(update={"status": status}))
+        named = await self._owner_names(who, [found[0].raised_by])
+        return _flag(found[0].model_copy(update={"status": status}), named)
 
     async def tell_review_due(self, who: Who, i: ItemRow) -> bool:
         """Tells the owner once that the document's review date has passed."""
@@ -3666,13 +3667,18 @@ class KnowledgeService:
                 held.setdefault(f.item_id, []).append(f)
         return held
 
+    async def _item_people(self, who: Who, items: list[ItemRow], flags: Mapping[str, list[FlagRow]]) -> dict[str, str]:
+        """The names a page of items shows: their owners and the people who flagged them, asked in one call."""
+        raisers = [f.raised_by for held in flags.values() for f in held]
+        return await self._owner_names(who, [*(i.owner for i in items), *raisers])
+
     async def set_item_owner(self, who: Who, item_id: str, owner: str) -> ItemView:
         if not owner.strip():
             raise ValidationFailed("A document always has an owner.")
         i, s = await self._changeable_item(who, item_id)
         await self.store.update_item(who.tenant_id, item_id, {"owner": owner.strip()})
-        named = await self._owner_names(who, [owner.strip()])
         copies, flags = await self._copies(who, [i]), await self._open_flags(who, [i])
+        named = await self._item_people(who, [i.model_copy(update={"owner": owner.strip()})], flags)
         return self._item(i.model_copy(update={"owner": owner.strip()}), s, copies, named, flags)
 
     async def lookups(self, who: Who) -> dict[str, list[str]]:
@@ -3866,7 +3872,7 @@ class KnowledgeService:
             "reviewDue": i.review_by.isoformat() if i.review_by else "",
             "state": state,
             "staleReason": reason,
-            "openFlags": [_flag(f) for f in opened],
+            "openFlags": [_flag(f, named) for f in opened],
             "sensitivity": s.sensitivity,
             "collection": s.collection,
             "verified": i.verified,
@@ -3887,7 +3893,7 @@ class KnowledgeService:
             page, items = await self.store.item_page(who.tenant_id, source_id, q)
             copies = await self._copies(who, items)
             flags = await self._open_flags(who, items)
-        named = await self._owner_names(who, (i.owner for i in items))
+        named = await self._item_people(who, items, flags)
         page["data"] = [{**self._item(i, s, copies, named, flags)} for i in items]
         # Counted as stored; shown under the console's names, so an item being read counts as processing.
         shown: dict[str, int] = {}
@@ -3993,8 +3999,8 @@ class KnowledgeService:
             await self.store.update_item(who.tenant_id, item.id, {"url": url})
             item = item.model_copy(update={"url": url})
         outcome = "unchanged" if same else "created" if before is None else "updated"
-        named = await self._owner_names(who, [item.owner])
         copies, flags = await self._copies(who, [item]), await self._open_flags(who, [item])
+        named = await self._item_people(who, [item], flags)
         return {"outcome": outcome, "item": self._item(item, found, copies, named, flags)}
 
     async def add_documents(self, who: Who, kb_id: str, file_ids: list[str]) -> AddedDocumentsView:
@@ -4048,7 +4054,7 @@ class KnowledgeService:
             page, items = await document_page(self.store, who.tenant_id, kb_id, q, freshness=freshness, tags=tags)
             copies = await self._copies(who, items)
             flags = await self._open_flags(who, items)
-        named = await self._owner_names(who, (i.owner for i in items))
+        named = await self._item_people(who, items, flags)
         page["data"] = [
             {
                 **self._item(i, sources[i.source_id], copies, named, flags),
@@ -4221,10 +4227,11 @@ class KnowledgeService:
         for u in units:
             searched.setdefault(u.chunk_id, []).append({"kind": u.kind, "text": u.text})
         reading = await self._reading_summary(who, s, i)
-        named = await self._owner_names(who, [i.owner])
+        flags = await self._open_flags(who, [i])
+        named = await self._item_people(who, [i], flags)
         settings = self.settings_of(s)
         return {
-            **self._item(i, s, copies, named, await self._open_flags(who, [i])),
+            **self._item(i, s, copies, named, flags),
             "reading": reading.model_dump(by_alias=True, exclude_unset=True) if reading else None,
             "settingsUsed": {
                 "preset": settings.ingest.preset,
@@ -4849,17 +4856,19 @@ class FlagView(TypedDict):
     kind: str
     note: str
     raisedBy: str
+    raisedByName: str
     raisedAt: str
     status: str
 
 
-def _flag(f: FlagRow) -> FlagView:
+def _flag(f: FlagRow, named: Mapping[str, str] | None = None) -> FlagView:
     return {
         "id": f.id,
         "itemId": f.item_id,
         "kind": f.kind,
         "note": f.note,
         "raisedBy": f.raised_by,
+        "raisedByName": (named or {}).get(f.raised_by, f.raised_by),
         "raisedAt": f.raised_at.isoformat(),
         "status": f.status,
     }
