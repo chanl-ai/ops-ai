@@ -67,6 +67,8 @@ class LinkedTool(Out):
     # A picked workflow's description and input schema, as agents-service's catalog described it when the link was made.
     description: str | None = None
     input_schema: dict[str, JsonValue] | None = None
+    # On search_knowledge: the only knowledge bases the link's searches read.
+    knowledge_bases: list[str] | None = None
 
 
 class McpLink(Out):

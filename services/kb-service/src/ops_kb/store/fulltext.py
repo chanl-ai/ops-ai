@@ -42,14 +42,20 @@ class NarrowedScope(Protocol):
 
 
 class Narrowing(Protocol):
-    """What the lanes read of a search (retrieval.Search): each base's scope and the request's one collection. A
-    protocol, so the store never imports the retrieval layer above it."""
+    """What the lanes read of a search (retrieval.Search): each base's scope and the request's collection and
+    conditions. A protocol, so the store never imports the retrieval layer above it."""
 
     @property
     def scopes(self) -> Mapping[str, NarrowedScope]: ...
 
     @property
     def collection(self) -> str | None: ...
+
+    @property
+    def match(self) -> str: ...
+
+    @property
+    def conditions(self) -> Sequence[tuple[str, str, str]]: ...
 
 
 # The bases' threshold is the least share of the question's terms a unit holds. At the default, half: "mortgage
@@ -77,6 +83,11 @@ def scope_sql(kb_ids: list[str], how: Narrowing | None) -> tuple[str, dict[str, 
 
     tags, meta = "CAST(s.tags AS jsonb)", "CAST(c.metadata AS jsonb)"
     untagged = f"jsonb_array_length({tags}) = 0"
+
+    def held(match: str, asked: Sequence[tuple[str, str, str]]) -> str:
+        each = [_condition(f"({meta} ->> {bind(k)})", op, v, bind, listed) for k, op, v in asked]
+        return "(" + (" OR " if match == "any" else " AND ").join(each) + ")"
+
     parts: list[str] = []
     for kb_id in kb_ids:
         sc = how.scopes.get(kb_id) if how is not None else None
@@ -93,13 +104,14 @@ def scope_sql(kb_ids: list[str], how: Narrowing | None) -> tuple[str, dict[str, 
                 rule.append(f"({given} OR {untagged})" if sc.include_untagged else given)
             elif not sc.include_untagged:
                 rule.append(f"NOT {untagged}")
-            conditions = [_condition(f"({meta} ->> {bind(k)})", op, v, bind, listed) for k, op, v in sc.conditions]
-            if conditions:
-                rule.append("(" + (" OR " if sc.match == "any" else " AND ").join(conditions) + ")")
+            if sc.conditions:
+                rule.append(held(sc.match, sc.conditions))
         parts.append("(" + " AND ".join(rule) + ")")
     clause = "(" + " OR ".join(parts) + ")" if parts else "TRUE"
     if how is not None and how.collection:
         clause += f" AND s.collection = {bind(how.collection)}"
+    if how is not None and how.conditions:
+        clause += f" AND {held(how.match, how.conditions)}"
     return clause, params
 
 
