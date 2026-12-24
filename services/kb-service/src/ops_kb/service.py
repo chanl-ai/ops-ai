@@ -354,6 +354,8 @@ MAX_PAGE_SIZE = 100
 # A sync or rebuild holds its source's lease this long at a time and renews it every third of that while it runs, so
 # a run that stops (its process gone) frees the source within LEASE, and a long one never loses it.
 LEASE = timedelta(minutes=2)
+# How long a write waits for a settings rebuild of its source.
+WRITE_WAITS = timedelta(seconds=10)
 
 
 @dataclass(frozen=True)
@@ -1737,6 +1739,16 @@ class KnowledgeService:
                 return await self._sync(who, s, lease, full=full, retry=retry, trigger=trigger, only=only)
         finally:
             await lease.release()
+
+    async def _after_rebuild(self, who: Who, source_id: str) -> None:
+        """A write just after a settings save waits for the rebuild that save queued, up to WRITE_WAITS, instead of
+        being refused for it; a rebuild that takes longer still refuses the write."""
+        until = time.monotonic() + WRITE_WAITS.total_seconds()
+        while time.monotonic() < until:
+            runs = await self.store.runs(who.tenant_id, source_id=source_id, limit=5)
+            if not any(r.trigger == "settings" and r.status in WAITING for r in runs):
+                return
+            await asyncio.sleep(0.1)
 
     async def hosts_waiting(self, who: Who, s: SourceRow) -> None:
         """409 `host_waiting` naming the first host the source still waits on, read again from tools-service as this
@@ -4042,6 +4054,7 @@ class KnowledgeService:
         # off and lets go of the refused file.
         if not same or (before is not None and SCAN_NOTE in (before.warning or "")):
             # The same run as a sync, reading only this item: the source's other items are as they were.
+            await self._after_rebuild(who, source_id)
             run = await self._held_sync(who, await self._source_row(who, source_id), full=False, retry=False, only=name)
             log = [str(x) for x in cast(list[object], run.get("log") or [])]
         found = (await self.store.sources(who.tenant_id, [source_id]))[0]
