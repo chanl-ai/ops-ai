@@ -50,9 +50,10 @@ export interface KnowledgeApi {
     remove(id: string): Promise<void>;
     /** Copies settings and source links; the copy starts unindexed. */
     duplicate(id: string): Promise<KnowledgeBase>;
-    refresh(id: string): Promise<KnowledgeBase>;
+    /** One queued sync run per source that can sync. */
+    refresh(id: string): Promise<SyncRun[]>;
     cancelJob(id: string): Promise<KnowledgeBase>;
-    retryFailed(id: string): Promise<KnowledgeBase>;
+    retryFailed(id: string): Promise<SyncRun[]>;
     attachSources(id: string, sourceIds: string[]): Promise<KnowledgeBase>;
     detachSource(id: string, sourceId: string): Promise<KnowledgeBase>;
     setSourceRules(id: string, sourceId: string, rules: Rule[]): Promise<KnowledgeBase>;

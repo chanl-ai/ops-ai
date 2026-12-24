@@ -460,7 +460,7 @@ export function createKnowledgeMock(deps: { agentNames: (kbName: string) => stri
           const k = kbOr404(kid);
           if (k.indexing) throw new ApiError('A refresh is already running.', 409);
           startRefresh(k);
-          return k;
+          return [];
         }),
       cancelJob: (kid) =>
         run(() => {
@@ -483,7 +483,7 @@ export function createKnowledgeMock(deps: { agentNames: (kbName: string) => stri
           k.stats.failures = 0;
           k.health = k.stats.stale > k.stats.documents * 0.1 ? 'degraded' : 'healthy';
           k.healthReasons = k.stats.stale > 0 ? [`${k.stats.stale} items older than the freshness threshold`] : ['Last refresh succeeded and no failed items'];
-          return k;
+          return [];
         }),
       attachSources: (kid, sourceIds) =>
         run(() => {

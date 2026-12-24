@@ -688,11 +688,11 @@ class Operations:
         "Query"
         return self._t.call(SERVICE, OPERATIONS["knowledge_bases_query"], {"kb_id": kb_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def knowledge_bases_refresh(self, kb_id: str) -> KnowledgeBase:
+    def knowledge_bases_refresh(self, kb_id: str) -> list[SyncRun]:
         "Refresh"
         return self._t.call(SERVICE, OPERATIONS["knowledge_bases_refresh"], {"kb_id": kb_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def knowledge_bases_retry_failed(self, kb_id: str) -> KnowledgeBase:
+    def knowledge_bases_retry_failed(self, kb_id: str) -> list[SyncRun]:
         "Retry Failed"
         return self._t.call(SERVICE, OPERATIONS["knowledge_bases_retry_failed"], {"kb_id": kb_id}, {}, {}, None)  # type: ignore[no-any-return]
 
@@ -1089,11 +1089,11 @@ class AsyncOperations:
         "Query"
         return await self._t.call(SERVICE, OPERATIONS["knowledge_bases_query"], {"kb_id": kb_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def knowledge_bases_refresh(self, kb_id: str) -> KnowledgeBase:
+    async def knowledge_bases_refresh(self, kb_id: str) -> list[SyncRun]:
         "Refresh"
         return await self._t.call(SERVICE, OPERATIONS["knowledge_bases_refresh"], {"kb_id": kb_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def knowledge_bases_retry_failed(self, kb_id: str) -> KnowledgeBase:
+    async def knowledge_bases_retry_failed(self, kb_id: str) -> list[SyncRun]:
         "Retry Failed"
         return await self._t.call(SERVICE, OPERATIONS["knowledge_bases_retry_failed"], {"kb_id": kb_id}, {}, {}, None)  # type: ignore[no-any-return]
 

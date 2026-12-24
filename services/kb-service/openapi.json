@@ -1679,6 +1679,29 @@
         "title": "Envelope[list[SourceKind]]",
         "type": "object"
       },
+      "Envelope_list_SyncRun__": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/SyncRun"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ],
+        "title": "Envelope[list[SyncRun]]",
+        "type": "object"
+      },
       "Envelope_list_Tombstone__": {
         "additionalProperties": false,
         "properties": {
@@ -13430,11 +13453,11 @@
           }
         ],
         "responses": {
-          "200": {
+          "202": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_KnowledgeBase_"
+                  "$ref": "#/components/schemas/Envelope_list_SyncRun__"
                 }
               }
             },
@@ -13617,11 +13640,11 @@
           }
         ],
         "responses": {
-          "200": {
+          "202": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_KnowledgeBase_"
+                  "$ref": "#/components/schemas/Envelope_list_SyncRun__"
                 }
               }
             },

@@ -1508,6 +1508,16 @@ export interface components {
              */
             success: true;
         };
+        /** Envelope[list[SyncRun]] */
+        Envelope_list_SyncRun__: {
+            /** Data */
+            data: components["schemas"]["SyncRun"][];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
         /** Envelope[list[Tombstone]] */
         Envelope_list_Tombstone__: {
             /** Data */
@@ -6056,12 +6066,12 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Successful Response */
-            200: {
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_KnowledgeBase_"];
+                    "application/json": components["schemas"]["Envelope_list_SyncRun__"];
                 };
             };
             /** @description Invalid request */
@@ -6159,12 +6169,12 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Successful Response */
-            200: {
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_KnowledgeBase_"];
+                    "application/json": components["schemas"]["Envelope_list_SyncRun__"];
                 };
             };
             /** @description Invalid request */

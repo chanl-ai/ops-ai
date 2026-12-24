@@ -558,13 +558,13 @@ def create_kb_app(
     async def detach_source(kb_id: str, source_id: str, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         return ok(await service.detach(who, kb_id, source_id))
 
-    @kbs.post("/{kb_id}/refresh", name="refresh", response_model=Envelope[KnowledgeBase])
+    @kbs.post("/{kb_id}/refresh", name="refresh", status_code=202, response_model=Envelope[list[SyncRun]])
     async def refresh_knowledge_base(kb_id: str, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
-        return ok(await service.refresh(who, kb_id))
+        return ok(await service.refresh(who, kb_id), 202)
 
-    @kbs.post("/{kb_id}/retry-failed", response_model=Envelope[KnowledgeBase])
+    @kbs.post("/{kb_id}/retry-failed", status_code=202, response_model=Envelope[list[SyncRun]])
     async def retry_failed(kb_id: str, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
-        return ok(await service.refresh(who, kb_id, retry=True))
+        return ok(await service.refresh(who, kb_id, retry=True), 202)
 
     @kbs.delete("/{kb_id}", name="remove", status_code=204, response_class=Response)
     async def remove_knowledge_base(kb_id: str, who: Caller) -> Response:  # pyright: ignore[reportUnusedFunction]

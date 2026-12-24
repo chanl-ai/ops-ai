@@ -963,6 +963,11 @@ class EnvelopeListPluginSource(TypedDict, closed=True):
     success: Literal[True]
 
 
+class EnvelopeListSyncRun(TypedDict, closed=True):
+    data: list[SyncRun]
+    success: Literal[True]
+
+
 class EnvelopeListTombstone(TypedDict, closed=True):
     data: list[Tombstone]
     success: Literal[True]

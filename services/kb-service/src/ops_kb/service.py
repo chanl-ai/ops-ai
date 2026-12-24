@@ -116,6 +116,7 @@ from .store import DECIDABLE, KnowledgeStore
 from .store.document_list import SHOWN_STATUS, doc_type, document_page
 from .store.knowledge import (
     HELD,
+    WAITING,
     AuditEntry,
     BaseChanges,
     BaseRow,
@@ -1272,7 +1273,7 @@ class KnowledgeService:
                 for b in readers
             ],
             "recentRuns": recent,
-            "running": next((r for r in recent if r["status"] == "running"), None),
+            "running": next((r for r in recent if r["status"] in WAITING), None),
             **self._rights(who, s.team_id, s.name, None),
             # The Last sync tile's "Took ..." hint; absent until a first run.
             **cast(LastRun, {"lastRunDurationSec": recent[0]["durationSec"]} if recent else {}),
@@ -1565,6 +1566,9 @@ class KnowledgeService:
         s = await self._changeable_source(who, source_id)
         await self._syncable(who, s)
         trigger = "full" if full else "retry" if retry else "manual"
+        return await self._queued(who, s, trigger)
+
+    async def _queued(self, who: Who, s: SourceRow, trigger: str) -> RunView:
         run_id = await self.queue_run(who, s, "sync", trigger=trigger)
         view = _run((await self.store.runs(who.tenant_id, run_id=run_id))[0])
         # What was asked for, even when this server's worker claimed the job before the row was read back.
@@ -3488,26 +3492,21 @@ class KnowledgeService:
             b, by_kb.get(kb_id, []), await self._counts(who.tenant_id), named=await self._owner_names(who, [b.owner])
         )
 
-    async def refresh(self, who: Who, kb_id: str, *, retry: bool = False) -> BaseView:
-        """Syncs every source the knowledge base reads that is not paused (the knowledge base's owner keeps what it
-        serves current, whoever owns each source); `retry` rebuilds only the failed documents."""
-        b = await self._changeable(who, kb_id)
+    async def refresh(self, who: Who, kb_id: str, *, retry: bool = False) -> list[RunView]:
+        """Queues a sync of every source the knowledge base reads that can sync now (the knowledge base's owner keeps
+        what it serves current, whoever owns each source) and answers their runs, `queued`; `retry` rebuilds only the
+        failed documents."""
+        await self._changeable(who, kb_id)
         by_kb, _ = await self._joined(who.tenant_id)
+        runs: list[RunView] = []
         for s in await self.store.sources(who.tenant_id, by_kb.get(kb_id, [])):
-            if s.status != "paused":
-                try:
-                    await self._held_sync(who, s, full=False, retry=retry)
-                except Conflict:
-                    # Running now: that run brings it up to date.
-                    continue
-        fresh = await self.store.base(who.tenant_id, kb_id) or b
-        return self._base(
-            fresh,
-            by_kb.get(kb_id, []),
-            await self._counts(who.tenant_id),
-            await self._jobs(who.tenant_id, by_kb.get(kb_id, [])),
-            await self._owner_names(who, [fresh.owner]),
-        )
+            try:
+                await self._syncable(who, s)
+            except Conflict:
+                # Paused, waiting on a host's approval or with no tools to read by: the others still sync.
+                continue
+            runs.append(await self._queued(who, s, "retry" if retry else "manual"))
+        return runs
 
     # ── Item review and lookups ──────────────────────────────────────────
 
