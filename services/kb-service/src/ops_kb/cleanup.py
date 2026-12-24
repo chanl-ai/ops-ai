@@ -12,7 +12,7 @@ import csv
 import io
 from collections.abc import Awaitable, Callable
 from datetime import UTC, date, datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NotRequired, TypedDict
 
 from ops_service_kit import narrow
 from ops_service_kit.errors import ApiError, Conflict, ValidationFailed
@@ -38,6 +38,20 @@ _COLUMNS = (
     ("Last refreshed", "modifiedAt"),
     ("Review due", "reviewDue"),
 )
+
+
+class BulkLine(TypedDict):
+    id: str
+    title: str | None
+    ok: bool
+    code: NotRequired[str]
+    message: NotRequired[str]
+
+
+class Bulk(TypedDict):
+    results: list[BulkLine]
+    done: int
+    skipped: int
 
 
 def leaves_out_outdated(b: BaseRow) -> bool:
@@ -122,7 +136,7 @@ async def bulk(
     until: date | None,
     owner: str | None,
     review_due: date | None,
-) -> dict[str, object]:
+) -> Bulk:
     """Each id checked and changed as its single route would; one refused is reported and the rest go on. Refused
     whole, before any change, when the caller may not edit knowledge or names more than the install allows."""
     svc._may_change(who, who.team_id, "these documents")
@@ -137,7 +151,7 @@ async def bulk(
         "retire": lambda item: retire(svc, who, item),
         "restore": lambda item: restore(svc, who, item),
     }
-    results: list[dict[str, object]] = []
+    results: list[BulkLine] = []
     for item_id in dict.fromkeys(ids):
         try:
             view = await steps[action](item_id)

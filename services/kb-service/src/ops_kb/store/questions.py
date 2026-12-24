@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Literal, TypedDict
 
 import sqlalchemy as sa
+from pydantic import BaseModel
 from sqlalchemy.exc import IntegrityError
 
 from ops_service_kit.ids import new_id
 from ops_service_kit.listing import ListParams
 from ops_store.listing import ListPage, list_page
+from ops_store.rows import one
 from ops_store.team_scope import team_visible
 
 from .knowledge import KnowledgeStore, kb_items, kb_unanswered
@@ -22,6 +24,36 @@ KEPT_EVENTS = 20
 SAME_ASKING = timedelta(minutes=10)
 
 q = kb_unanswered.c
+
+
+class StoredQuestion(BaseModel):
+    id: str
+    team_id: str
+    kb_id: str
+    question: str
+    kind: Literal["unanswered", "reported"]
+    status: Literal["open", "solved", "discarded"]
+    reasons: list[str] | None
+    cited: list[str] | None
+    events: list[str] | None
+    asked: int
+    first_asked_at: datetime
+    last_asked_at: datetime
+    assignee: str | None
+    solved_by: str | None
+    solved_at: datetime | None
+    fixed_item_id: str | None
+
+
+class QuestionChanges(TypedDict, total=False):
+    assignee: str | None
+    status: str
+    solved_by: str | None
+    solved_at: datetime | None
+    fixed_item_id: str | None
+
+
+COLUMNS = [kb_unanswered.c[n] for n in StoredQuestion.model_fields]
 
 
 async def record(
@@ -72,17 +104,24 @@ async def record(
                 reasons = list(row["reasons"] or [])
                 if reason and reason not in reasons:
                     reasons = [*reasons, reason][-KEPT_EVENTS:]
-                values: dict[str, Any] = {
-                    "asked": q.asked + 1,
-                    "last_asked_at": now,
-                    "kind": "reported" if "reported" in (kind, row["kind"]) else kind,
-                    "reasons": reasons,
-                    "cited": sorted({*(row["cited"] or []), *cited}),
-                    "events": [*seen, event][-KEPT_EVENTS:] if event else seen,
-                }
-                if row["status"] != "open":
-                    values |= {"status": "open", "solved_by": None, "solved_at": None, "fixed_item_id": None}
-                await c.execute(sa.update(kb_unanswered).where(mine).values(**values))
+                reopened = (
+                    {"status": "open", "solved_by": None, "solved_at": None, "fixed_item_id": None}
+                    if row["status"] != "open"
+                    else {}
+                )
+                await c.execute(
+                    sa.update(kb_unanswered)
+                    .where(mine)
+                    .values(
+                        asked=q.asked + 1,
+                        last_asked_at=now,
+                        kind="reported" if "reported" in (kind, row["kind"]) else kind,
+                        reasons=reasons,
+                        cited=sorted({*(row["cited"] or []), *cited}),
+                        events=[*seen, event][-KEPT_EVENTS:] if event else seen,
+                        **reopened,
+                    )
+                )
                 return
         except IntegrityError:
             # Another call added the row between the read and the write: read again and count on it.
@@ -92,7 +131,7 @@ async def record(
 
 async def page(store: KnowledgeStore, tenant: str, kb_id: str, params: ListParams) -> ListPage:
     """The base's questions, the latest asked first."""
-    query = sa.select(kb_unanswered).where(q.tenant_id == tenant, q.kb_id == kb_id, team_visible(kb_unanswered))
+    query = sa.select(*COLUMNS).where(q.tenant_id == tenant, q.kb_id == kb_id, team_visible(kb_unanswered))
     async with store.tx() as c:
         return await list_page(
             c,
@@ -123,14 +162,13 @@ async def sources_of(store: KnowledgeStore, tenant: str, item_ids: Sequence[str]
         return {str(r.id): str(r.source_id) for r in await c.execute(query)}
 
 
-async def one_row(store: KnowledgeStore, tenant: str, row_id: str) -> Mapping[str, Any] | None:
-    query = sa.select(kb_unanswered).where(q.tenant_id == tenant, q.id == row_id, team_visible(kb_unanswered))
+async def one_row(store: KnowledgeStore, tenant: str, row_id: str) -> StoredQuestion | None:
+    query = sa.select(*COLUMNS).where(q.tenant_id == tenant, q.id == row_id, team_visible(kb_unanswered))
     async with store.tx() as c:
-        row = (await c.execute(query)).mappings().first()
-    return dict(row) if row is not None else None
+        return await one(c, query, StoredQuestion)
 
 
-async def change(store: KnowledgeStore, tenant: str, row_id: str, values: Mapping[str, Any]) -> None:
+async def change(store: KnowledgeStore, tenant: str, row_id: str, values: QuestionChanges) -> None:
     mine = sa.and_(q.tenant_id == tenant, q.id == row_id, team_visible(kb_unanswered))
     async with store.tx() as c:
         await c.execute(sa.update(kb_unanswered).where(mine).values(**values))

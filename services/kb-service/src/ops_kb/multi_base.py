@@ -5,6 +5,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
+from pydantic import JsonValue
+
 from ops_service_kit.errors import ValidationFailed
 from ops_service_kit.settings import Settings
 
@@ -22,7 +24,7 @@ def check_count(kb_ids: Sequence[str]) -> None:
 
 
 def rewrite_groups(
-    bases: Sequence[tuple[BaseRow, Mapping[str, object]]], default_alias: str
+    bases: Sequence[tuple[BaseRow, Mapping[str, JsonValue]]], default_alias: str
 ) -> list[tuple[str, str, list[str]]]:
     """(model alias, instruction, base ids) for each distinct rewrite the bases ask for, in the caller's order."""
     groups: dict[tuple[str, str], list[str]] = {}

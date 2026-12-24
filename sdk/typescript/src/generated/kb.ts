@@ -5343,7 +5343,7 @@ export interface operations {
         };
         requestBody?: {
             content: {
-                "application/json": components["schemas"]["RetireIn"] | null;
+                "application/json": components["schemas"]["RetireIn"];
             };
         };
         responses: {

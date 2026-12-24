@@ -119,7 +119,6 @@ class KnowledgeSearch:
         ]
         # Whether the passages were reranked, or why not, so a trace of this call says so.
         rerank = {"rerank": found["rerank"]} if found.get("rerank") else {}
-        out: dict[str, Any] = {"passages": passages, "searched": [names[i] for i in ids], **rerank}
-        if unknown:
-            out["note"] = missing
-        return ToolOutcome(True, {**out, **({"refused": refused} if refused else {})})
+        out = {"passages": passages, "searched": [names[i] for i in ids], **rerank}
+        note = {"note": missing} if unknown else {}
+        return ToolOutcome(True, {**out, **note, **({"refused": refused} if refused else {})})

@@ -359,6 +359,7 @@ def create_kb_app(
             async with background.supervisor():
                 if service.worker is not None:
                     await background.start(service.worker.poll(), key="knowledge_job")
+                    await background.start(service.claim_queued(), key="knowledge_job")
                 try:
                     yield
                 finally:
@@ -780,9 +781,11 @@ def create_kb_app(
         return ok(await service.set_outdated(who, item_id, note=None))
 
     @items.put("/{item_id}/retired", name="retire", response_model=Envelope[Item])
-    async def retire_item(item_id: str, who: Caller, body: RetireIn | None = None) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+    async def retire_item(
+        item_id: str, who: Caller, body: Annotated[RetireIn, Body(default_factory=RetireIn)]
+    ) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """Retires the document: out of every search, answer and the default list until it is restored."""
-        return ok(await cleanup.retire(service, who, item_id, reason=body.reason if body else ""))
+        return ok(await cleanup.retire(service, who, item_id, reason=body.reason))
 
     @items.delete("/{item_id}/retired", name="restore", response_model=Envelope[Item])
     async def restore_item(item_id: str, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]

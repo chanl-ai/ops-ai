@@ -8,7 +8,7 @@ import hashlib
 import re
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
-from typing import Any, Literal, cast
+from typing import Any, Literal
 
 from pydantic import JsonValue
 
@@ -17,6 +17,7 @@ from ops_service_kit.errors import Forbidden, NotFound, ValidationFailed
 from ops_service_kit.http import In, Out
 from ops_service_kit.listing import ListParams
 from ops_service_kit.logging import get_logger
+from ops_store.listing import ListPage
 
 from .service import KnowledgeService, Who, settings_of
 from .store import questions as rows
@@ -132,8 +133,8 @@ async def _own_base(service: KnowledgeService, who: Who, kb_id: str) -> None:
         raise NotFound(f"No knowledge base with id {kb_id}.")
 
 
-async def _views(service: KnowledgeService, tenant: str, found: Sequence[Mapping[str, Any]]) -> list[Question]:
-    named: set[str] = {str(i) for r in found for i in [*(cast(list[str], r["cited"] or [])), r["fixed_item_id"]] if i}
+async def _views(service: KnowledgeService, tenant: str, found: Sequence[rows.StoredQuestion]) -> list[Question]:
+    named: set[str] = {str(i) for r in found for i in [*(r.cited or []), r.fixed_item_id] if i}
     titles = await rows.titles(service.store, tenant, sorted(named))
 
     def document(item_id: str | None) -> CitedDocument | None:
@@ -141,40 +142,40 @@ async def _views(service: KnowledgeService, tenant: str, found: Sequence[Mapping
 
     return [
         Question(
-            id=r["id"],
-            kbId=r["kb_id"],
-            question=r["question"],
-            kind=r["kind"],
-            origin="thumbs_down" if r["kind"] == "reported" else "withheld" if r["events"] else "search",
-            status=r["status"],
-            reasons=r["reasons"] or [],
-            cited=[d for i in cast(list[str], r["cited"] or []) if (d := document(i))],
-            count=r["asked"],
-            firstAsked=r["first_asked_at"],
-            lastAsked=r["last_asked_at"],
-            assignee=r["assignee"],
-            solvedBy=r["solved_by"],
-            solvedAt=r["solved_at"],
-            fixed=document(r["fixed_item_id"]),
+            id=r.id,
+            kbId=r.kb_id,
+            question=r.question,
+            kind=r.kind,
+            origin="thumbs_down" if r.kind == "reported" else "withheld" if r.events else "search",
+            status=r.status,
+            reasons=r.reasons or [],
+            cited=[d for i in r.cited or [] if (d := document(i))],
+            count=r.asked,
+            firstAsked=r.first_asked_at,
+            lastAsked=r.last_asked_at,
+            assignee=r.assignee,
+            solvedBy=r.solved_by,
+            solvedAt=r.solved_at,
+            fixed=document(r.fixed_item_id),
         )
         for r in found
     ]
 
 
-async def listed(service: KnowledgeService, who: Who, kb_id: str, params: ListParams) -> dict[str, Any]:
+async def listed(service: KnowledgeService, who: Who, kb_id: str, params: ListParams) -> ListPage:
     await _own_base(service, who, kb_id)
-    page: dict[str, Any] = dict(await rows.page(service.store, who.tenant_id, kb_id, params))
-    views = await _views(service, who.tenant_id, cast(list[Mapping[str, Any]], page["data"]))
+    page = await rows.page(service.store, who.tenant_id, kb_id, params)
+    views = await _views(service, who.tenant_id, [rows.StoredQuestion.model_validate(r) for r in page["data"]])
     page["data"] = [v.model_dump(mode="json") for v in views]
     return page
 
 
 async def change(service: KnowledgeService, who: Who, row_id: str, body: QuestionIn) -> Question:
     row = await rows.one_row(service.store, who.tenant_id, row_id)
-    if row is None or row["team_id"] != who.team_id:
+    if row is None or row.team_id != who.team_id:
         raise NotFound(f"No question with id {row_id}.")
-    service._may_change(who, row["team_id"], "these questions")  # pyright: ignore[reportPrivateUsage]
-    values: dict[str, Any] = {}
+    service._may_change(who, row.team_id, "these questions")  # pyright: ignore[reportPrivateUsage]
+    values: rows.QuestionChanges = {}
     if body.assignee is not None:
         values["assignee"] = body.assignee.strip() or None
     if body.status is not None:

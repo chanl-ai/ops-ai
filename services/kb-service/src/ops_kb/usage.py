@@ -7,28 +7,35 @@ import asyncio
 from collections.abc import Iterable
 
 from ops_service_kit.logging import get_logger
+from ops_store import background
 
 from .store.knowledge import KnowledgeStore
 
 log = get_logger(__name__)
 
-# The writes still running, held so they are not collected, and so a test or a shutdown can wait for them.
-pending: set[asyncio.Task[None]] = set()
+# One per write still running, so a test can wait for them.
+pending: set[asyncio.Future[None]] = set()
 
 
-def record(store: KnowledgeStore, tenant: str, item_ids: Iterable[str]) -> None:
+async def record(store: KnowledgeStore, tenant: str, item_ids: Iterable[str]) -> None:
     if ids := sorted(set(item_ids)):
-        task = asyncio.create_task(_write(store, tenant, ids))
-        pending.add(task)
-        task.add_done_callback(pending.discard)
+        done = asyncio.get_running_loop().create_future()
+        pending.add(done)
+        done.add_done_callback(pending.discard)
+        await background.start(_write(store, tenant, ids, done), key="kb_usage")
 
 
 async def settled() -> None:
-    await asyncio.gather(*pending)
+    async with asyncio.TaskGroup() as group:
+        for done in list(pending):
+            group.create_task(asyncio.wait([done]))
 
 
-async def _write(store: KnowledgeStore, tenant: str, ids: list[str]) -> None:
+async def _write(store: KnowledgeStore, tenant: str, ids: list[str], done: asyncio.Future[None]) -> None:
     try:
         await store.stamp_used(tenant, ids)
     except Exception:  # the answer has gone; a missed stamp is retried by the next search that returns the document
         log.warning("kb.usage_not_recorded", documents=len(ids), exc_info=True)
+    finally:
+        if not done.done():
+            done.set_result(None)

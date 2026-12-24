@@ -17,7 +17,6 @@ import hashlib
 import re
 import time
 from collections.abc import Iterable, Mapping
-from contextvars import Context
 from dataclasses import dataclass, field, replace
 from datetime import (
     UTC,
@@ -726,7 +725,7 @@ class KnowledgeService:
         # The queue runs are asked on, and this process's worker while the app's lifespan runs one.
         self.jobs = jobs_for(store.engine, "kb:ask")
         self.worker: JobRunner | None = None
-        self._woken: set[asyncio.Task[int]] = set()
+        self._queued_job = asyncio.Event()
 
     # ── Serialising ──────────────────────────────────────────────────────
 
@@ -1664,12 +1663,19 @@ class KnowledgeService:
         return run_id
 
     def _claim_now(self) -> None:
-        """A job just queued is claimed now rather than at the next poll, in a context that holds nothing of this
-        request."""
-        if self.worker is not None:
-            task = asyncio.create_task(self.worker.pump(), context=Context())
-            self._woken.add(task)
-            task.add_done_callback(self._woken.discard)
+        """A job just queued is claimed now rather than at the next poll (by `claim_queued`)."""
+        self._queued_job.set()
+
+    async def claim_queued(self) -> None:
+        """Claims when a job is queued. The app's lifespan starts it, so a claim holds nothing of a request."""
+        while True:
+            await self._queued_job.wait()
+            self._queued_job.clear()
+            if self.worker is not None:
+                try:
+                    await self.worker.pump()
+                except Exception as e:  # the poll claims it, and reports a queue that stays unreadable
+                    logger.warning("kb_claim_failed", error=type(e).__name__)
 
     async def queue_review_due(self, tenant: str, team: str, now: datetime) -> bool:
         """Queues the team's daily job that tells owners of passed review dates."""
@@ -3020,7 +3026,7 @@ class KnowledgeService:
         if steps.rerank_alias is not None:
             by = None if within_s is None else deadline - RERANK_MARGIN_S
             found = await self._reranked(tenant, found, judged, steps.rerank_alias, how, by=by)
-        usage.record(self.store, tenant, [p.item_id for p in found.passages])
+        await usage.record(self.store, tenant, [p.item_id for p in found.passages])
         if not found.passages:
             from . import questions  # noqa: PLC0415 - questions.py builds on this module
 
@@ -3051,7 +3057,9 @@ class KnowledgeService:
             return said, None
 
         asked = groups[: multi_base.REWRITES_PER_CALL]
-        done = await asyncio.gather(*(one(alias, instruction) for alias, instruction, _ in asked))
+        async with asyncio.TaskGroup() as group:
+            tasks = [group.create_task(one(alias, instruction)) for alias, instruction, _ in asked]
+        done = [t.result() for t in tasks]
         questions = {kb_id: said for (_, _, ids), (said, _) in zip(asked, done, strict=True) if said for kb_id in ids}
         rewrite: RewriteTrace = {"asked": question, "rewritten": next((said for said, _ in done if said), None)}
         why = next((why for _, why in done if why), "too_many_rewrites" if len(groups) > len(asked) else None)
