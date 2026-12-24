@@ -1,6 +1,6 @@
 {
   "date": "2026-12-22",
   "title": "Searches stay inside the knowledge given",
-  "description": "Agents, workflow steps and MCP links search only the knowledge bases they were given. Turning on all team knowledge is recorded.",
+  "description": "Agents and workflow steps search only given knowledge bases. MCP links made before this change search nothing until an admin picks their knowledge bases.",
   "tag": "improved"
 }
