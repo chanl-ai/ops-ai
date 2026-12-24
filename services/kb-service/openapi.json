@@ -6466,6 +6466,15 @@
             "title": "Lastasked",
             "type": "string"
           },
+          "origin": {
+            "enum": [
+              "search",
+              "withheld",
+              "thumbs_down"
+            ],
+            "title": "Origin",
+            "type": "string"
+          },
           "question": {
             "title": "Question",
             "type": "string"
@@ -6515,6 +6524,7 @@
           "kbId",
           "question",
           "kind",
+          "origin",
           "status",
           "reasons",
           "cited",

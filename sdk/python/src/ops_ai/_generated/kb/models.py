@@ -494,6 +494,7 @@ class Question(TypedDict, closed=True):
     kbId: str
     kind: Literal["unanswered", "reported"]
     lastAsked: str
+    origin: Literal["search", "withheld", "thumbs_down"]
     question: str
     reasons: list[str]
     solvedAt: str | None

@@ -63,6 +63,11 @@ async def record(
                 if asked_at.tzinfo is None:
                     asked_at = asked_at.replace(tzinfo=now.tzinfo)
                 if not repeat and now - asked_at < SAME_ASKING:
+                    # The same asking seen twice: not counted again, but the event is kept, to say where it came from.
+                    if event:
+                        await c.execute(
+                            sa.update(kb_unanswered).where(mine).values(events=[*seen, event][-KEPT_EVENTS:])
+                        )
                     return
                 reasons = list(row["reasons"] or [])
                 if reason and reason not in reasons:

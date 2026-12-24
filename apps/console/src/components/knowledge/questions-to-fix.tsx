@@ -229,11 +229,11 @@ function QuestionCell({ q, solved }: { q: UnansweredQuestion; solved: boolean })
           <>Fixed in {link(q.fixed)}</>
         ) : q.kind === 'reported' ? (
           <>
-            Wrong answer{q.cited.length > 0 && <> · cited {link(q.cited[0])}</>}
+            Thumbs down{q.cited.length > 0 && <> · cited {link(q.cited[0])}</>}
             {q.reasons.length > 0 && <div>{q.reasons[q.reasons.length - 1]}</div>}
           </>
         ) : (
-          'Nothing matched closely enough'
+          q.origin === 'withheld' ? 'Answer withheld' : 'Search miss · nothing matched closely enough'
         )}
       </div>
     </div>

@@ -43,6 +43,7 @@ class Question(Out):
     kbId: str
     question: str
     kind: Literal["unanswered", "reported"]
+    origin: Literal["search", "withheld", "thumbs_down"]
     status: Literal["open", "solved", "discarded"]
     reasons: list[str]
     cited: list[CitedDocument]
@@ -144,6 +145,7 @@ async def _views(service: KnowledgeService, tenant: str, found: Sequence[Mapping
             kbId=r["kb_id"],
             question=r["question"],
             kind=r["kind"],
+            origin="thumbs_down" if r["kind"] == "reported" else "withheld" if r["events"] else "search",
             status=r["status"],
             reasons=r["reasons"] or [],
             cited=[d for i in cast(list[str], r["cited"] or []) if (d := document(i))],

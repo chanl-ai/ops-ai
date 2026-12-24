@@ -647,6 +647,7 @@ export interface UnansweredQuestion {
   kbId: string;
   question: string;
   kind: 'unanswered' | 'reported';
+  origin: 'search' | 'withheld' | 'thumbs_down';
   status: 'open' | 'solved' | 'discarded';
   reasons: string[];
   cited: { id: string; title: string }[];

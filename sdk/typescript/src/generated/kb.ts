@@ -3218,6 +3218,11 @@ export interface components {
              * Format: date-time
              */
             lastAsked: string;
+            /**
+             * Origin
+             * @enum {string}
+             */
+            origin: "search" | "withheld" | "thumbs_down";
             /** Question */
             question: string;
             /** Reasons */
