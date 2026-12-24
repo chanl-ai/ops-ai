@@ -46,10 +46,10 @@ queries = 8
 queries = 8
 
 ["GET /v1/knowledge-bases/{kb_id}/unanswered"]
-# The base check and the page each open a transaction of their own; the route holds no request transaction.
+# The base check and the page are read in one transaction.
 queries = 5
-transactions = 2
-connections = 2
+transactions = 1
+connections = 1
 
 ["GET /v1/knowledge-changes"]
 queries = 8

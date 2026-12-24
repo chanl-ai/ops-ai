@@ -38,6 +38,8 @@ async def serving(
     """The kb app with its loops started by its lifespan, `key`'s every 50 ms so a failed pass shows within the wait,
     once its first heartbeat is on the report."""
     monkeypatch.setitem(background.BY_KEY, key, replace(background.BY_KEY[key], every_s=0.05))
+    # The process-wide store keeps an earlier test's beats, which would pass for this app's first one.
+    monkeypatch.setattr(background.LOCAL, "beats", {})
     files = KnowledgeFiles(tmp_path)
     auth = Auth.for_dev(Settings(), audience="kb", name="james", email="james@harborpine.example", tenant_id=tenant)
     app = create_kb_app(
@@ -73,8 +75,9 @@ async def test_a_schedule_pass_that_raises_shows_on_health(
     engine: AsyncEngine, tenant: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     async with serving(engine, tenant, tmp_path, "knowledge_schedule", monkeypatch) as client:
+        # A pass sweeps every tenant's rows, so the one already running at the trip can outlast the default wait.
         await loop_reports_failure(
-            client, "knowledge_schedule", lambda: monkeypatch.setattr(schedule, "run_due", broken)
+            client, "knowledge_schedule", lambda: monkeypatch.setattr(schedule, "run_due", broken), within_s=30
         )
 
 
