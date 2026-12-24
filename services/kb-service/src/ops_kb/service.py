@@ -1902,7 +1902,9 @@ class KnowledgeService:
     async def rebuild(self, who: Who, s: SourceRow, run: JobRun) -> None:
         """A rebuild job's work, under the source's lease. A try that follows another carries its count on: what that
         one rebuilt is no longer stale."""
-        lease = await self.take_lease(who.tenant_id, str(s.id))
+        # A sync of the source that is queued goes first; one still running keeps the lease from a new rebuild too.
+        behind = run.status == "queued" and await self.store.sync_waiting(who.tenant_id, str(s.id))
+        lease = None if behind else await self.take_lease(who.tenant_id, str(s.id))
         if lease is None:
             raise Conflict(f"{s.name} is syncing or rebuilding now; wait for that run to end.", code="sync_running")
         try:

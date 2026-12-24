@@ -2479,6 +2479,16 @@ class KnowledgeStore(Store):
         if ended:
             HELD.set(None)
 
+    async def sync_waiting(self, tenant: str, source_id: str) -> bool:
+        """Whether a sync of the source is queued or running."""
+        r = kb_runs
+        query = sa.select(r.c.id).where(
+            r.c.tenant_id == tenant, r.c.source_id == source_id, r.c.job_kind.in_(("first_sync", "sync")),
+            r.c.status.in_(WAITING), team_visible(r),
+        )  # fmt: skip
+        async with self.tx() as c:
+            return (await c.execute(query.limit(1))).first() is not None
+
     async def due_now(self, tenant: str, source_id: str) -> None:
         """Makes the source's queued runs' jobs due: those snoozed while another run held the source, not those
         waiting to try again after a failure."""

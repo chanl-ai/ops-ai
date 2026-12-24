@@ -73,15 +73,16 @@ async def run_job(service: KnowledgeService, jobs: Jobs, job: Job) -> None:
             if run is None or run.status not in WAITING or not found:
                 await jobs.finish(job, DONE)
                 return
-            await _run(service, jobs, job, run, found[0])
+            ran = await _run(service, jobs, job, run, found[0])
         finally:
             HELD.reset(token)
-        if job.kind == "rebuild":
-            # What queued behind the rebuild is due now, not after its wait for a held source.
+        if ran:
+            # What queued behind this run is due now, not after its wait for a held source.
             await service.store.due_now(job.tenant_id, run.source_id)
 
 
-async def _run(service: KnowledgeService, jobs: Jobs, job: Job, run: JobRun, s: SourceRow) -> None:
+async def _run(service: KnowledgeService, jobs: Jobs, job: Job, run: JobRun, s: SourceRow) -> bool:
+    """Does the job; False when it was put back to wait for another run of the source."""
     who = Who(job.tenant_id, run.started_by, job.team)
     try:
         if job.kind == "rebuild":
@@ -96,6 +97,7 @@ async def _run(service: KnowledgeService, jobs: Jobs, job: Job, run: JobRun, s: 
     except Conflict as e:
         if e.code == "sync_running":
             await jobs.snooze(job, HELD_WAIT_S)
+            return False
         else:
             await _failed(service, job, run, s, who, type(e).__name__, e.message)
     except Retry as e:
@@ -113,6 +115,7 @@ async def _run(service: KnowledgeService, jobs: Jobs, job: Job, run: JobRun, s: 
         else:
             log.error("kb_job_failed", job=job.id, kind=job.kind, error=name)
             await _failed(service, job, run, s, who, name, message)
+    return True
 
 
 async def _again(service: KnowledgeService, jobs: Jobs, job: Job, run: JobRun, e: Retry) -> None:
