@@ -233,6 +233,7 @@
           "shape": "answer_with_citations",
           "withholdUncited": true
         },
+        "app": null,
         "automation": "act",
         "collections": [],
         "color": "blue",
@@ -352,6 +353,7 @@
           "shape": "answer_with_citations",
           "withholdUncited": true
         },
+        "app": null,
         "automation": "act",
         "collections": [],
         "color": "blue",
@@ -762,6 +764,7 @@
           "shape": "answer_with_citations",
           "withholdUncited": true
         },
+        "app": null,
         "automation": "act",
         "collections": [],
         "color": "blue",
@@ -876,6 +879,7 @@
           "shape": "answer_with_citations",
           "withholdUncited": true
         },
+        "app": null,
         "automation": "act",
         "collections": [],
         "color": "blue",
