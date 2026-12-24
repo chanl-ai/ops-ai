@@ -1,6 +1,6 @@
 # Work a knowledge base's unanswered questions
 
-Status: draft. Id: `uc-kb-5`. Service: `kb-service`. Layers: api, ui.
+Status: draft. Id: `uc-kb-5`. Service: `kb-service`. Layers: api, sdk, cli, ui.
 
 Short title: Fix what a base could not answer
 
@@ -19,10 +19,21 @@ I know what to add or correct.
 | 4 | Admin asks a question holding an email address | The list shows `[email]` in its place |
 | 5 | Viewer opens the same list | The questions are listed with no Dismiss or Accept control |
 | 6 | Steps 1 and 3 at 1440 and 390 wide, with the list loading, empty and failing | Each state has its wording; empty reads that every question found an answer |
+| 7 | SDK: read the base's open questions | The same questions and counts as the screen. A gap: no call yet |
+| 8 | CLI: list the base's open questions | A gap: no command yet |
+
+## Gaps
+
+| Gap | Card |
+|---|---|
+| The SDK cannot list a knowledge base's unanswered questions yet | card: to file |
+| The CLI cannot list a knowledge base's unanswered questions yet | card: to file |
 
 ## Acceptance layers
 
 | Layer | Script | State |
 |---|---|---|
 | api | | service tests only; no script yet |
+| sdk | | gap |
+| cli | | gap |
 | ui | | steps walked; no script yet |

@@ -1,6 +1,6 @@
 # Search several knowledge bases in one call
 
-Status: draft. Id: `uc-kb-4`. Service: `kb-service`. Layers: api, ui.
+Status: draft. Id: `uc-kb-4`. Service: `kb-service`. Layers: api, sdk, cli, ui.
 
 Short title: One search over several bases
 
@@ -19,10 +19,20 @@ strict base stays strict beside a loose one.
 | 4 | Admin renames one base a workflow step names, then runs the step | The other base is searched and the run names the one not found |
 | 5 | Viewer asks the same questions | The same citations, each naming its base |
 | 6 | Steps 1 and 2 at 1440 and 390 wide | Nothing is clipped |
+| 7 | SDK: `ops.knowledge.search({"kbIds": [strict, loose], "question": question})`, with step 2's question | Passages from the loose base only, each naming its base |
+| 8 | CLI: `ops-ai kb search <base> <question>` on each base in turn | The strict base answers nothing and the loose base answers |
+
+## Gaps
+
+| Gap | Card |
+|---|---|
+| The CLI cannot search several knowledge bases in one command yet | card: to file |
 
 ## Acceptance layers
 
 | Layer | Script | State |
 |---|---|---|
 | api | | service and tool tests only; no script yet |
+| sdk | | step 7 written; no script yet |
+| cli | | step 8 written; no script yet |
 | ui | | steps walked; no script yet |
