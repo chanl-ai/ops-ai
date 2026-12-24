@@ -766,6 +766,11 @@ risk_entries = sa.Table(
     ),
     sa.Index("ix_risk_entries_project", "tenant_id", "team_id", "project_id", "status", "created_at"),
     sa.Index("ix_risk_entries_category", "tenant_id", "team_id", "status", "category"),
+    # One per column the team register filters or sorts on (20261223_1600_risk_list_index).
+    *(
+        sa.Index(f"ix_risk_entries_list_{c}", "tenant_id", "team_id", c)
+        for c in ("title", "category", "due_on", "origin", "owner_user_id")
+    ),
     info={**TENANT_SCOPED, **TEAM_OWNED},
 )
 _DRAFTED = risk_entries.c.draft_item_id.isnot(None)

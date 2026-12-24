@@ -37,7 +37,7 @@ from ops_service_kit.ids import new_id, now_iso
 from ops_service_kit.logging import get_logger
 from ops_service_kit.names import Name120
 
-from .as_person import NewBase, Person, PersonCalls
+from .as_person import BasePrincipal, NewBase, Person, PersonCalls
 from .risk import Level, ProjectKind, ProjectStatus
 from .risk_intake import StartLevel
 from .risk_lines import BusinessLines, team_lines
@@ -109,14 +109,14 @@ class RiskProjectIn(In):
     def owner(self, actor: Actor) -> str:
         return self.owner_user_id or actor.user_id
 
-    def members(self, actor: Actor) -> list[dict[str, str]]:
+    def members(self, actor: Actor) -> list[BasePrincipal]:
         """The base's member list: the owner and creator at owner, then each contributor at the level asked; a person
         named twice keeps the first, so a contributor named as the owner stays an owner."""
         listed: dict[str, str] = {self.owner(actor): "owner"}
         listed.setdefault(actor.user_id, "owner")
         for c in self.contributors:
             listed.setdefault(c.user_id, c.level)
-        return [{"id": k, "level": v} for k, v in listed.items()]
+        return [BasePrincipal(id=k, level=v) for k, v in listed.items()]
 
 
 class RiskSubjectRef(Out):
@@ -443,7 +443,7 @@ class ProjectCreate:
         return found
 
     async def _make_base(
-        self, person: Person, calls: PersonCalls, kb_id: str, name: str, *, owner: str, members: list[dict[str, str]]
+        self, person: Person, calls: PersonCalls, kb_id: str, name: str, *, owner: str, members: list[BasePrincipal]
     ) -> None:
         body: NewBase = {
             "id": kb_id,
@@ -451,6 +451,8 @@ class ProjectCreate:
             "owner": owner,
             "description": f"Documents of the AI Risk project {name}.",
             "access": {"members": {"mode": "named", "principals": members}},
+            # AI Risk managers review the project's evidence, so kb lets them read the base without being listed.
+            "app": "risk",
         }
         try:
             await calls.make_base(person, body)

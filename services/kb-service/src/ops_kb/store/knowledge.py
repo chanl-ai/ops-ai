@@ -97,6 +97,9 @@ kb_bases = sa.Table(
     # Who of the team reaches the base: `all` is every member, `named` only the people kb_base_grants lists (and those
     # `service.Who.sees_named` lets in). Any other value reads as named, so an unknown mode never opens a base.
     sa.Column("access_mode", sa.String(8), nullable=False, server_default="all"),
+    # The app the base holds documents for, set at create only: `risk` for an AI Risk project's base, which an AI Risk
+    # manager reads without being listed (they review its evidence). Null for every other base (kb_20261223_1500).
+    sa.Column("app", sa.String(32)),
     # Name uniqueness per team: two of a team's knowledge bases with one name make a grant ambiguous to the person
     # granting it. Another team's names are not seen.
     sa.UniqueConstraint("tenant_id", "team_id", "name", name="uq_kb_bases_name"),
@@ -754,6 +757,7 @@ class BaseRow(Out):
     pages_source_id: str | None = None
     revision: int
     access_mode: str = "all"
+    app: str | None = None
     # The reader's level on a named base (`edit` or `read`), read with the row; None when the base lists them not, or
     # the read named no person.
     level: str | None = None
@@ -768,12 +772,14 @@ class Viewer(NamedTuple):
     """Who lists bases: `person`, the user id grants name (None for a key or a service); `sees_named`, true for a
     caller who reaches every named base (the seed and the provisioning service); `shared_only`, true for a role that
     reaches no base open to the team; `team_admin`, true for a team admin, whose base list also shows the named bases
-    that do not list them, as locked."""
+    that do not list them, as locked; `risk_reviewer`, true for an AI Risk manager, who also lists every base made for
+    an AI Risk project."""
 
     person: str | None
     sees_named: bool
     shared_only: bool = False
     team_admin: bool = False
+    risk_reviewer: bool = False
 
 
 # Every column of kb_bases but the tenant.
@@ -798,6 +804,9 @@ def member_visible(viewer: Viewer | None, *, locked: bool = False) -> sa.ColumnE
     if viewer is None or viewer.sees_named or (locked and viewer.team_admin and not viewer.shared_only):
         return sa.true()
     open_ = sa.false() if viewer.shared_only else kb_bases.c.access_mode == "all"
+    if viewer.risk_reviewer and not viewer.shared_only:
+        # An AI Risk manager reads every AI Risk project's base, listed or not (service.reached_as).
+        open_ = sa.or_(open_, kb_bases.c.app == "risk")
     if viewer.person is None:
         return open_
     g = kb_base_grants.c
@@ -1068,6 +1077,7 @@ class NewBase(TypedDict):
     template_id: str | None
     protection: NotRequired[str | None]
     access_mode: NotRequired[str]
+    app: NotRequired[str | None]
 
 
 class BaseChanges(TypedDict, total=False):

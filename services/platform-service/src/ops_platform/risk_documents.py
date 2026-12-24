@@ -9,9 +9,9 @@ it is `not_started`. The hub's document counts and the documents route both read
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import Any, Literal
+from typing import Literal
 
-from ops_service_kit.http import Out
+from ops_service_kit.http import JsonValue, Out
 
 DocumentStatus = Literal["approved", "in_review", "drafting", "rejected", "not_started"]
 GroupKey = Literal["every_project", "personal_data", "vendor", "ai"]
@@ -87,7 +87,7 @@ _REVIEW_STATUS: dict[str, DocumentStatus] = {
 }
 
 
-def _review_status(reviews: Sequence[Mapping[str, Any]], kind: str) -> DocumentStatus:
+def _review_status(reviews: Sequence[Mapping[str, JsonValue]], kind: str) -> DocumentStatus:
     # Reviews are appended in order, so the last of a kind is its current state.
     for r in reversed(reviews):
         if r.get("kind") == kind:
@@ -106,8 +106,8 @@ def _assessment_status(*, approved: bool, sign_off_waiting: bool, has_draft: boo
 def checklist(
     *,
     uses_ai: bool,
-    answers: Mapping[str, Any] | None,
-    reviews: Sequence[Mapping[str, Any]],
+    answers: Mapping[str, JsonValue] | None,
+    reviews: Sequence[Mapping[str, JsonValue]],
     approved: bool,
     sign_off_waiting: bool,
     has_draft: bool,

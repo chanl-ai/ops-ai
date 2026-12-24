@@ -305,6 +305,7 @@ class KbStats(TypedDict, closed=True):
 class KnowledgeBaseIn(TypedDict, closed=True):
     access: NotRequired[dict[str, JsonValue] | None]
     answer: NotRequired[dict[str, JsonValue] | None]
+    app: NotRequired[Literal["risk"] | None]
     collections: NotRequired[list[str]]
     color: NotRequired[str]
     description: NotRequired[str]
@@ -1065,6 +1066,7 @@ class KnowledgeBaseRow(TypedDict, closed=True):
     agentsElsewhere: NotRequired[int]
     agentsKnown: NotRequired[bool]
     answer: AnswerSettings
+    app: NotRequired[Literal["risk"] | None]
     automation: str
     collections: list[str]
     color: str
@@ -1499,6 +1501,7 @@ class KnowledgeBaseDetail(TypedDict, closed=True):
     agentsElsewhere: NotRequired[int]
     agentsKnown: NotRequired[bool]
     answer: AnswerSettings
+    app: NotRequired[Literal["risk"] | None]
     attached: list[KbSourceView]
     automation: str
     canDelete: NotRequired[bool | None]
@@ -1525,6 +1528,7 @@ class KnowledgeBaseDetail(TypedDict, closed=True):
     ownerName: str
     precedence: list[PrecedenceRule]
     protection: NotRequired[Literal["system", "managed"] | None]
+    reachedAs: NotRequired[Literal["team", "service", "owner", "creator", "listed", "risk_reviewer"] | None]
     retrieval: RetrievalSettings
     slug: str
     sourceDefaults: SourceDefaults

@@ -3679,6 +3679,18 @@
           "answer": {
             "$ref": "#/components/schemas/AnswerSettings"
           },
+          "app": {
+            "anyOf": [
+              {
+                "const": "risk",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "App"
+          },
           "attached": {
             "items": {
               "$ref": "#/components/schemas/KbSourceView"
@@ -3859,6 +3871,25 @@
             ],
             "title": "Protection"
           },
+          "reachedAs": {
+            "anyOf": [
+              {
+                "enum": [
+                  "team",
+                  "service",
+                  "owner",
+                  "creator",
+                  "listed",
+                  "risk_reviewer"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reachedas"
+          },
           "retrieval": {
             "$ref": "#/components/schemas/RetrievalSettings"
           },
@@ -3971,6 +4002,18 @@
               }
             ],
             "title": "Answer"
+          },
+          "app": {
+            "anyOf": [
+              {
+                "const": "risk",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "App"
           },
           "collections": {
             "default": [],
@@ -4335,6 +4378,18 @@
           },
           "answer": {
             "$ref": "#/components/schemas/AnswerSettings"
+          },
+          "app": {
+            "anyOf": [
+              {
+                "const": "risk",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "App"
           },
           "automation": {
             "title": "Automation",
@@ -12514,15 +12569,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "anyOf": [
-                  {
-                    "$ref": "#/components/schemas/AdminJoinIn"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "title": "Body"
+                "$ref": "#/components/schemas/AdminJoinIn"
               }
             }
           }

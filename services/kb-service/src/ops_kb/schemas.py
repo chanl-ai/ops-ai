@@ -269,6 +269,8 @@ class KnowledgeBaseIn(In):
     # Set by the provisioning service only.
     template_id: str | None = Field(default=None, min_length=1, max_length=120)
     protection: Literal["system", "managed"] | None = None
+    # `risk` for an AI Risk project's base; only an AI Risk manager or the provisioning service sets it, and only here.
+    app: Literal["risk"] | None = None
     owner: str | None = None
     description: str = ""
     color: str = "blue"
@@ -387,6 +389,8 @@ class KnowledgeBaseRow(KnowledgeBase):
     # True for a named base a team admin is not listed on: listed so they can open it as team admin (POST
     # .../admin-join), with no source names; every other read of it answers 403 not_shared until they do.
     locked: bool = False
+    # `risk` for a base made for an AI Risk project, set at create and never changed; None for every other base.
+    app: Literal["risk"] | None = None
 
 
 class AdminJoinIn(In):
@@ -579,6 +583,9 @@ class KnowledgeBaseDetail(KnowledgeBaseRow):
     can_edit: bool | None = None
     can_delete: bool | None = None
     can_publish: bool | None = None
+    # Why the caller reaches the base: `team` (open to the team), `service`, `owner`, `creator`, `listed`, or
+    # `risk_reviewer` (an AI Risk manager reading an AI Risk project's base they are not listed on).
+    reached_as: Literal["team", "service", "owner", "creator", "listed", "risk_reviewer"] | None = None
 
 
 class Reader(Out):

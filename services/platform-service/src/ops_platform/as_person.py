@@ -14,7 +14,7 @@ attempt with the wait `risk_answer_timeout_s`.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Literal, TypedDict
+from typing import Literal, TypedDict
 
 from pydantic import BaseModel, ConfigDict, JsonValue
 from pydantic.alias_generators import to_camel
@@ -54,6 +54,20 @@ class Acting(TypedDict):
     token_header: str
 
 
+class BasePrincipal(TypedDict):
+    id: str
+    level: str
+
+
+class BaseMembers(TypedDict):
+    mode: str
+    principals: list[BasePrincipal]
+
+
+class BaseAccess(TypedDict):
+    members: BaseMembers
+
+
 class NewBase(TypedDict):
     """The body of kb-service's create, as the Risk area writes it."""
 
@@ -62,7 +76,9 @@ class NewBase(TypedDict):
     owner: str
     description: str
     # Named: only the people listed reach the project's documents (kb-service's access.members).
-    access: dict[str, Any]
+    access: BaseAccess
+    # `risk`: AI Risk managers read the base without being listed.
+    app: str
 
 
 class _Reply(BaseModel):

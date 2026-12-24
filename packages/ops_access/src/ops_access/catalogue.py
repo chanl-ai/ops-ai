@@ -15,11 +15,11 @@ services' own checks allowed before they called `can` (`scripts/tests/test_built
 
 from __future__ import annotations
 
-import json
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
-from importlib import resources
 from typing import Literal
+
+from .app_roles import APP_ROLES
 
 AREAS = (
     "agents",
@@ -289,18 +289,17 @@ INSTALL_CELL: Grant = ("install", "manage", "all")
 
 
 def _manifest_roles(app: str) -> tuple[BuiltinRole, ...]:
-    """The built-in roles an app declares in `manifests/<app>.json`. A cell outside the catalogue or an unknown scope
-    fails the import, so a wrong manifest never ships a role that grants something else."""
-    raw = json.loads(resources.files("ops_access").joinpath("manifests", f"{app}.json").read_text(encoding="utf-8"))
+    """The built-in roles an app declares in `app_roles.APP_ROLES`. A cell outside the catalogue or an unknown scope
+    fails the import, so a wrong entry never ships a role that grants something else."""
     out: list[BuiltinRole] = []
-    for r in raw["roles"]:
+    for r in APP_ROLES[app]:
         grants: list[Grant] = []
         for g in r["grants"]:
-            area, action, scope = str(g["area"]), str(g["action"]), str(g["scope"])
+            area, action, scope = g["area"], g["action"], g["scope"]
             if not in_catalogue(area, action) or scope not in SCOPES:
-                raise ValueError(f"manifest {app}: {r['id']} grants {area}.{action} at {scope}, outside the catalogue")
+                raise ValueError(f"app {app}: {r['id']} grants {area}.{action} at {scope}, outside the catalogue")
             grants.append((area, action, scope))
-        out.append(BuiltinRole(str(r["id"]), str(r["name"]), str(r["description"]), _merge(grants)))
+        out.append(BuiltinRole(r["id"], r["name"], r["description"], _merge(grants)))
     return tuple(out)
 
 

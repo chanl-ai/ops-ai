@@ -506,10 +506,12 @@ def create_kb_app(
         return ok(await service.update_base(who, kb_id, body.model_dump(exclude_none=True)))
 
     @kbs.post("/{kb_id}/admin-join", name="admin_join", response_model=Envelope[KnowledgeBaseDetail])
-    async def admin_join_knowledge_base(kb_id: str, who: Caller, body: AdminJoinIn | None = None) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+    async def admin_join_knowledge_base(  # pyright: ignore[reportUnusedFunction]
+        kb_id: str, who: Caller, body: Annotated[AdminJoinIn, Body(default_factory=AdminJoinIn)]
+    ) -> JSONResponse:
         """A team admin not named on a named base lists themself at read, with any reason given kept on the audit log,
         and gets the base. 403 `not_team_admin` for anyone else; a base that already lets them in answers as it is."""
-        return ok(await service.admin_join(who, kb_id, body.reason if body else None))
+        return ok(await service.admin_join(who, kb_id, body.reason))
 
     @kbs.post("/{kb_id}/sources", response_model=Envelope[KnowledgeBase])
     async def attach_sources(kb_id: str, body: AttachIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]

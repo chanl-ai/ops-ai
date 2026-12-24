@@ -2210,6 +2210,8 @@ export interface components {
              */
             agentsKnown: boolean;
             answer: components["schemas"]["AnswerSettings"];
+            /** App */
+            app?: "risk" | null;
             /** Attached */
             attached: components["schemas"]["KbSourceView"][];
             /** Automation */
@@ -2262,6 +2264,8 @@ export interface components {
             precedence: components["schemas"]["PrecedenceRule"][];
             /** Protection */
             protection?: ("system" | "managed") | null;
+            /** Reachedas */
+            reachedAs?: ("team" | "service" | "owner" | "creator" | "listed" | "risk_reviewer") | null;
             retrieval: components["schemas"]["RetrievalSettings"];
             /** Slug */
             slug: string;
@@ -2287,6 +2291,8 @@ export interface components {
             answer?: {
                 [key: string]: components["schemas"]["JsonValue"];
             } | null;
+            /** App */
+            app?: "risk" | null;
             /**
              * Collections
              * @default []
@@ -2397,6 +2403,8 @@ export interface components {
              */
             agentsKnown: boolean;
             answer: components["schemas"]["AnswerSettings"];
+            /** App */
+            app?: "risk" | null;
             /** Automation */
             automation: string;
             /** Collections */
@@ -5674,7 +5682,7 @@ export interface operations {
         };
         requestBody?: {
             content: {
-                "application/json": components["schemas"]["AdminJoinIn"] | null;
+                "application/json": components["schemas"]["AdminJoinIn"];
             };
         };
         responses: {

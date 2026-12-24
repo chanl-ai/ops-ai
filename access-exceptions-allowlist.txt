@@ -33,6 +33,7 @@ services/tools-service/src/ops_tools/approvals.py conflict approver_not_recorded
 services/tools-service/src/ops_tools/approvals.py refusal asker_required 1 E60  # keep tools: the own-request rule needs the person the call acts for
 services/tools-service/src/ops_tools/approvals.py refusal asker_mismatch 1 E60  # keep tools: the person named must be the recorded asker
 services/tools-service/src/ops_tools/modules/service.py refusal plugin_module 1 E45  # keep tools: a plugin's module is changed by its plugin
+services/kb-service/src/ops_kb/service.py refusal not_shared 2 E65  # keep kb: a base's own member list, which its owners change; can() decides the knowledge area first
 services/platform-service/src/ops_platform/teams.py refusal domain_not_allowed 1 E18  # keep platform: the workspace's allowed email domains, a setting
 services/platform-service/src/ops_platform/api/risk_routes.py refusal service_required 1 E64  # keep platform: the review decision route answers tools-service's token only; the person's right is checked by can() under reviews.decide and risk.manage
 services/platform-service/src/ops_platform/policies.py conflict policy_retired 1 E62  # keep platform: an older console saving the retired switch is told where it went

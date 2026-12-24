@@ -358,7 +358,20 @@ class Who:
         """Who lists bases, for the store's filter (`member_visible`)."""
         sees = self.caller is None or provisioner(self.caller)
         admin = self.team_id is not None and self.team_admin(self.team_id)
-        return Viewer(self.person, sees, self.shared_only, admin)
+        reviewer = self.team_id is not None and self.risk_reviewer(self.team_id)
+        return Viewer(self.person, sees, self.shared_only, admin, reviewer)
+
+    def risk_reviewer(self, team_id: str) -> bool:
+        """Whether the caller is a person who holds AI Risk's manage action in the team. They review an AI Risk
+        project's evidence, so they read a base made for one (`app` `risk`) without being listed; they change it only
+        when listed at a level that allows the change. Other named bases stay closed to them until they are listed."""
+        if self.caller is None or self.caller.kind != "person":
+            return False
+        try:
+            can(self.caller, "risk", "manage", team=team_id, what="AI Risk projects' knowledge bases")
+        except Forbidden:
+            return False
+        return True
 
     def team_admin(self, team_id: str) -> bool:
         """Whether the caller is a person who manages the team. It does not open a named base: it lists the ones that
@@ -429,23 +442,39 @@ LEVEL_STEPS: Mapping[str, frozenset[str]] = {
     "owner": frozenset({"view", "edit", "delete", "share"}),
 }
 
+# The `app` of a base made for an AI Risk project, which an AI Risk manager reads without being listed.
+RISK_APP = "risk"
 
-def reaches(who: Who, b: BaseRow, step: str = "view") -> bool:
-    """Whether the caller may `step` (view, edit, delete or share) the base past its member list. An open base (`all`)
-    is the team's, but for a caller whose role reaches only what is shared with them. Any other mode reads as named, so
-    it lets in the people it lists at a level covering the step, its owner and creator, the seed and the provisioning
-    service. A team admin or an AI Risk holder it does not list is refused like anyone else; an admin joins first.
-    API keys and other services are refused: neither names a person."""
+
+def reached_as(who: Who, b: BaseRow, step: str = "view") -> str | None:
+    """Why the caller may `step` (view, edit, delete or share) the base past its member list, or None when they may
+    not. An open base (`all`) is the team's (`team`), but for a caller whose role reaches only what is shared with
+    them. Any other mode reads as named, so it lets in the seed and the provisioning service (`service`), its owner
+    (`owner`) and creator (`creator`), the people it lists at a level covering the step (`listed`), and, to view a base
+    made for an AI Risk project, an AI Risk manager it does not list (`risk_reviewer`). A team admin it does not list
+    is refused like anyone else; an admin joins first. API keys and other services are refused: neither names a
+    person."""
     if b.access_mode == "all":
-        return not who.shared_only
+        return None if who.shared_only else "team"
     c = who.caller
     if c is None or provisioner(c):
-        return True
+        return "service"
     if c.kind != "person":
-        return False
-    if {c.sub, c.email} & {b.owner, b.created_by} - {None, ""}:
-        return True
-    return step in LEVEL_STEPS.get(b.level or "", frozenset[str]())
+        return None
+    if {c.sub, c.email} & {b.owner} - {None, ""}:
+        return "owner"
+    if {c.sub, c.email} & {b.created_by} - {None, ""}:
+        return "creator"
+    if step in LEVEL_STEPS.get(b.level or "", frozenset[str]()):
+        return "listed"
+    if step == "view" and b.app == RISK_APP and not who.shared_only and who.risk_reviewer(b.team_id):
+        return "risk_reviewer"
+    return None
+
+
+def reaches(who: Who, b: BaseRow, step: str = "view") -> bool:
+    """`reached_as`, as a yes or no."""
+    return reached_as(who, b, step) is not None
 
 
 def require_reach(who: Who, b: BaseRow, step: str = "view") -> None:
@@ -904,6 +933,7 @@ class KnowledgeService:
             "slug": b.slug,
             "templateId": b.template_id,
             "protection": b.protection,
+            "app": b.app,
             "description": b.description,
             "color": b.color,
             "owner": b.owner,
@@ -1004,16 +1034,16 @@ class KnowledgeService:
         named = await self._owner_names(who, (b.owner for b in found.bases))
         counts = {s.id: self._count_of(s) for s in found.sources}
         names = {s.id: s.name for s in found.sources}
-        rows: list[dict[str, Any]] = []
-        for b in found.bases:
-            locked = not reaches(who, b)
-            row = {
+        locked = {b.id for b in found.bases if not reaches(who, b)}
+        found.page["data"] = [
+            {
                 **self._base(b, found.links.get(b.id, []), counts, named=named),
-                "sourceNames": [] if locked else [names[s] for s in found.links.get(b.id, []) if s in names],
+                "sourceNames": [] if b.id in locked else [names[s] for s in found.links.get(b.id, []) if s in names],
                 **_used_by(using, b.id),
+                **({"locked": True} if b.id in locked else {}),
             }
-            rows.append({**row, "locked": True} if locked else row)
-        found.page["data"] = rows
+            for b in found.bases
+        ]
         return found.page
 
     async def admin_join(self, who: Who, kb_id: str, reason: str | None) -> BaseDetailView:
@@ -1021,10 +1051,10 @@ class KnowledgeService:
         (`knowledge.base.admin_join`), and gets the base. Anyone else is refused; an open base or one that already
         lets them in answers as it is, writing nothing."""
         found = await self.store.base(who.tenant_id, kb_id, who.person)
-        if found is None or not who.reads(found.team_id, shared=found.access_mode != "all"):
+        if found is None or who.person is None or not who.reads(found.team_id, shared=found.access_mode != "all"):
             raise NotFound("No knowledge base with that id.")
-        if who.team_id is None or who.person is None or not who.team_admin(who.team_id):
-            raise Forbidden("Only a team admin opens a knowledge base they are not named on.", code="not_team_admin")
+        if who.caller is not None:
+            can(who.caller, "team", "manage", team=found.team_id, what="a knowledge base you are not named on")
         if not reaches(who, found):
             entry: AuditEntry = {
                 "actor": who.person,
@@ -1073,6 +1103,8 @@ class KnowledgeService:
             "heldCount": 0,
             **(DetailParts(embedding=cov) if cov else DetailParts()),
             **self._rights(who, b.team_id, b.name, b.protection),
+            # Why the read was allowed, so the access log can say it (an AI Risk reviewer is not on the list).
+            "reachedAs": reached_as(who, b),
         }
 
     async def create_base(self, who: Who, i: BaseInput) -> BaseView:
@@ -1130,6 +1162,7 @@ class KnowledgeService:
             "template_id": i.get("templateId"),
             "protection": i.get("protection"),
             "access_mode": "all" if members is None else "named",
+            "app": self._app_at_create(who, i.get("app")),
         }
         await self.store.create_base(row, source_ids, members)
         made = BaseRow.model_validate(
@@ -1143,6 +1176,17 @@ class KnowledgeService:
             named=await self._owner_names(who, [made.owner]),
             members=members,
         )
+
+    @staticmethod
+    def _app_at_create(who: Who, app: str | None) -> str | None:
+        """The app a new base is made for. Marking it `risk` opens it to every AI Risk manager of the team, so only an
+        AI Risk manager, the provisioning service or the seed may; `can()` refuses anyone else."""
+        if app is None:
+            return None
+        c = who.caller
+        if c is not None and not provisioner(c):
+            can(c, "risk", "manage", team=who.team_id, what="a knowledge base for an AI Risk project")
+        return app
 
     @staticmethod
     def _members_at_create(who: Who, sent: AccessMembers | None) -> list[Member] | None:
@@ -4985,6 +5029,7 @@ class BaseView(BaseParts):
     slug: str
     templateId: str | None
     protection: str | None
+    app: str | None
     description: str
     color: str
     owner: str
@@ -5026,6 +5071,7 @@ class BaseDetailView(BaseRowView, Rights, DetailParts):
     metadataKeys: list[str]
     suggestedQuestions: list[str]
     heldCount: int
+    reachedAs: str | None
 
 
 class RunParts(TypedDict, total=False):
@@ -5062,6 +5108,7 @@ class BaseInput(Provisioned, total=False):
     id: str | None
     name: str
     owner: str | None
+    app: str | None
     description: str
     color: str
     sourceIds: list[str]
@@ -5548,15 +5595,16 @@ def settled(current: Sections, given: Mapping[str, JsonValue]) -> Sections:
     return SECTIONS_READ(out)
 
 
-def split_members(given: Mapping[str, Any]) -> tuple[dict[str, Any], AccessMembers | None]:
+def split_members(given: Mapping[str, JsonValue]) -> tuple[dict[str, JsonValue], AccessMembers | None]:
     """The sections without `access.members`, and the member list sent (None when none was). The list is stored in
     its own table, so the stored access section keeps the MCP offer only."""
     access = given.get("access")
-    if not isinstance(access, dict) or "members" not in access:
+    if not isinstance(access, Mapping) or "members" not in access:
         return dict(given), None
-    rest = {k: v for k, v in cast(dict[str, Any], access).items() if k != "members"}
+    sent = cast(Mapping[str, JsonValue], access)
+    rest = {k: v for k, v in sent.items() if k != "members"}
     try:
-        members = AccessMembers.model_validate(access["members"])
+        members = AccessMembers.model_validate(sent["members"])
     except ValidationError as e:
         raise ValidationFailed(_refusal("access.members", e), code="invalid_settings") from e
     return {**given, "access": rest or None}, members
