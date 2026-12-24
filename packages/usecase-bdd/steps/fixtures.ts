@@ -4,6 +4,7 @@
 //   @model     needs the scripted stand-in model, so it runs only where the target uses it (no paid calls)
 import { test as base, createBdd } from 'playwright-bdd';
 import { Api } from '../abilities/api.ts';
+import { routeApi } from '../abilities/api_route.ts';
 import { Sdk } from '../abilities/sdk.ts';
 import { Ui } from '../abilities/ui.ts';
 import { type Facts, type Layer, type Run, type Target, target } from '../abilities/target.ts';
@@ -43,7 +44,10 @@ export const test = base.extend<{ world: World; layer: Layer; layerName: LayerNa
   // Every story reads the layer, so naming the world here makes its target and tag checks run first.
   layerName: async ({ world: _ }, use, info) => use(info.project.name as LayerName),
   api: async ({ world }, use) => use(new Api(world.t)),
-  ui: async ({ world, page, layerName }, use, info) => use(layerName === 'ui' ? new Ui(world.t, page, info) : undefined),
+  ui: async ({ world, page, layerName }, use, info) => {
+    if (layerName === 'ui') await routeApi(page.context(), process.env, new URL(world.t.console).origin);
+    await use(layerName === 'ui' ? new Ui(world.t, page, info) : undefined);
+  },
   layer: async ({ world, api, ui, layerName }, use) => {
     await use(layerName === 'ui' ? ui! : layerName === 'sdk' ? new Sdk(world.t) : api);
   },
