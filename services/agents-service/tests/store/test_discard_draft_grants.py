@@ -86,7 +86,7 @@ async def test_discarding_a_draft_with_eval_runs_removes_its_runs_and_keeps_the_
         live_run, draft_run = _run(agent_id, 1), _run(agent_id, 2)
         await evals.add_run(live_run)
         await evals.add_run(draft_run)
-        assert await agents.discard_draft(agent_id) == 1
+        assert await agents.discard_draft(agent_id, by="maya@x.example") == 1
         assert await evals.run(draft_run["id"]) is None, "the discarded draft's run is gone"
         assert (await evals.run(live_run["id"]) or {}).get("id") == live_run["id"], "the live version's run stays"
 
@@ -95,7 +95,7 @@ async def test_discarding_a_draft_with_no_eval_runs_succeeds(engine: AsyncEngine
     agents = AgentRegistry(engine)
     with isolation.scope(f"t_{uuid4().hex[:10]}", TEAM):
         agent_id = await _live_with_draft(agents)
-        assert await agents.discard_draft(agent_id) == 1
+        assert await agents.discard_draft(agent_id, by="maya@x.example") == 1
 
 
 async def test_the_role_deletes_no_eval_run_of_another_team(engine: AsyncEngine) -> None:
