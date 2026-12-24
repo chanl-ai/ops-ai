@@ -6,15 +6,17 @@ from __future__ import annotations
 
 import io
 import re
+import zipfile
 from collections.abc import Iterator
 from typing import Any, cast
 
 from docx import Document
+from docx.opc.exceptions import PackageNotFoundError
 from docx.oxml.ns import qn
 from docx.text.paragraph import Paragraph as DocxParagraph
 
 from ops_ingest.models import ParsedDocument, ParsingSettings, SourceMetadata
-from ops_ingest.parsers.builder import DocumentBuilder
+from ops_ingest.parsers.builder import DocumentBuilder, UnreadableFileError
 
 _HEADING_STYLE = re.compile(r"^heading\s*(\d)$", re.IGNORECASE)
 # A numbered line such as "2. Open risks" or "3) Next steps".
@@ -125,7 +127,10 @@ def parse_docx(
     fields: dict[str, str] | None = None,
 ) -> ParsedDocument:
     parsing = parsing or ParsingSettings()
-    document = Document(io.BytesIO(data))
+    try:
+        document = Document(io.BytesIO(data))
+    except (zipfile.BadZipFile, PackageNotFoundError, KeyError) as exc:
+        raise UnreadableFileError(filename, "a Word") from exc
     builder = DocumentBuilder()
     styled = any(_heading_level(p) is not None for p in document.paragraphs)
 

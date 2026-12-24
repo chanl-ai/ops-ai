@@ -12,7 +12,7 @@ from __future__ import annotations
 import io
 import zipfile
 from collections.abc import Iterator
-from typing import Any, Literal
+from typing import Any
 
 from pptx import Presentation
 from pptx.enum.shapes import PP_PLACEHOLDER
@@ -20,15 +20,11 @@ from pptx.exc import PackageNotFoundError
 from pptx.shapes.group import GroupShape
 
 from ops_ingest.models import ParsedDocument, ParsingSettings, SourceMetadata
-from ops_ingest.parsers.builder import DocumentBuilder
+from ops_ingest.parsers.builder import DocumentBuilder, UnreadableFileError
 
 PPTX_MIME = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
 NOTES_HEADING = "Notes"
 _FOOTERS = (PP_PLACEHOLDER.FOOTER, PP_PLACEHOLDER.SLIDE_NUMBER, PP_PLACEHOLDER.DATE)
-
-
-class UnreadableDeckError(ValueError):
-    code: Literal["unreadable_file"] = "unreadable_file"
 
 
 def _in_reading_order(shapes: Any) -> Iterator[Any]:
@@ -95,7 +91,7 @@ def parse_pptx(
     try:
         prs = Presentation(io.BytesIO(data))
     except (zipfile.BadZipFile, PackageNotFoundError, KeyError) as exc:
-        raise UnreadableDeckError(f"{filename} is not a PowerPoint file that can be opened: {exc}") from exc
+        raise UnreadableFileError(filename, "a PowerPoint") from exc
     builder = DocumentBuilder()
     for number, slide in enumerate(prs.slides, start=1):
         _slide(builder, slide, number, parsing.tables)

@@ -20,7 +20,7 @@ from contextlib import contextmanager
 from pathlib import PurePosixPath
 from typing import Protocol
 
-from ops_ingest.parsers import MACRO_TWINS, MAX_FILE_BYTES, UnreadableDeckError, UnsupportedFormatError, detect_mime
+from ops_ingest.parsers import MACRO_TWINS, MAX_FILE_BYTES, UnreadableFileError, UnsupportedFormatError, detect_mime
 from ops_ingest.parsers.ocr import WordOcr
 from ops_ingest.reading.images import IMAGE_MIMES, LOW_CONFIDENCE, Engines, ImageFile
 from ops_ingest.reading.models import (
@@ -104,7 +104,7 @@ def open_file(
     else:
         try:
             reader = ParsedFile(data, filename=filename, mime_type=mime)
-        except (UnsupportedFormatError, UnreadableDeckError) as exc:
+        except (UnsupportedFormatError, UnreadableFileError) as exc:
             raise ReadingError(exc.code, str(exc)) from exc
     try:
         yield reader

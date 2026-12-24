@@ -7,14 +7,16 @@ from __future__ import annotations
 
 import io
 import zipfile
+import zlib
 from pathlib import PurePosixPath
 from typing import Literal
 
 from ops_ingest.models import ParsedDocument, ParsingSettings
+from ops_ingest.parsers.builder import UnreadableFileError
 from ops_ingest.parsers.docx import DOCX_MIME, parse_docx
 from ops_ingest.parsers.html import parse_html
 from ops_ingest.parsers.ocr import OcrUnavailableError, WordOcr
-from ops_ingest.parsers.pptx import PPTX_MIME, UnreadableDeckError, parse_pptx
+from ops_ingest.parsers.pptx import PPTX_MIME, parse_pptx
 from ops_ingest.parsers.spreadsheet import XLSX_MIME, parse_csv, parse_xlsx
 from ops_ingest.parsers.text import parse_text
 
@@ -116,17 +118,16 @@ def _plain_twin(data: bytes, mime: str) -> tuple[bytes, str]:
     if twin is None:
         return data, mime
     plain, macro_type, plain_type = twin
-    try:
-        src = zipfile.ZipFile(io.BytesIO(data))
-    except zipfile.BadZipFile:
-        return data, plain  # the plain reader refuses it in its own words
     out = io.BytesIO()
-    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
-        for item in src.infolist():
-            body = src.read(item.filename)
-            if item.filename == "[Content_Types].xml":
-                body = body.replace(macro_type, plain_type)
-            z.writestr(item, body)
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as src, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+            for item in src.infolist():
+                body = src.read(item.filename)
+                if item.filename == "[Content_Types].xml":
+                    body = body.replace(macro_type, plain_type)
+                z.writestr(item, body)
+    except (zipfile.BadZipFile, zlib.error):
+        return data, plain  # the plain reader refuses it in its own words
     return out.getvalue(), plain
 
 
@@ -195,7 +196,7 @@ __all__ = [
     "LegacyFormatError",
     "OcrUnavailableError",
     "TooLargeError",
-    "UnreadableDeckError",
+    "UnreadableFileError",
     "UnsupportedFormatError",
     "detect_mime",
     "parse",

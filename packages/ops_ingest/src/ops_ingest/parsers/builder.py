@@ -4,7 +4,18 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from ops_ingest.models import Paragraph, ParsedDocument, Section, SourceMetadata, Table
+
+
+class UnreadableFileError(ValueError):
+    """A file that is not the Office package its name says it is."""
+
+    code: Literal["unreadable_file"] = "unreadable_file"
+
+    def __init__(self, filename: str, kind: str) -> None:
+        super().__init__(f"{filename} is not {kind} file that can be opened")
 
 
 class DocumentBuilder:
