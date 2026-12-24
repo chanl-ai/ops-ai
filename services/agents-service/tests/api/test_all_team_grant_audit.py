@@ -4,14 +4,17 @@ audit log says nothing, or says it again on every later save. Through the real a
 from __future__ import annotations
 
 # pyright: reportPrivateUsage=false
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from ops_agents.store.outbox import outbox_relay
+from tests.api.test_agent_registry import _app
 from tests.api.test_agent_spec import _apply, _new_agent, _ok
 from tests.api.test_registry_tenant_pins import person, started, tenants
 from tests.api.test_schedule_audit import Platform
+from tests.saves import save_agent
 
 
 async def test_turning_on_all_team_knowledge_bases_writes_one_audit_entry(database_url: str) -> None:
@@ -29,3 +32,22 @@ async def test_turning_on_all_team_knowledge_bases_writes_one_audit_entry(databa
         await engine.dispose()
     written = [body["payload"] for _, body, _, _ in platform.posted if body["name"] == "audit.recorded"]
     assert [p["targetId"] for p in written] == [view["agentId"]], written
+
+
+# On SQLite, as the other discard tests: on PostgreSQL the discard route cannot delete eval runs.
+async def test_discarding_a_draft_that_turned_the_grant_on_logs_that_it_ended(tmp_path: Path) -> None:
+    """The draft's grant is gone with the draft; a log that only says "gave" reads as still held."""
+    db = str(tmp_path / "db.sqlite")
+    async with _app(db) as c:
+        made = _ok(await c.post("/v1/agents", json={"name": "Claims desk", "role": "Answers"}), 201)
+        aid = made["id"]
+        _ok(await c.post(f"/v1/agents/{aid}/publish-requests", json={"version": 1}), 201)
+        _ok(await save_agent(c, aid, {"collections": [], "allTeamKnowledgeBases": True}))
+        _ok(await c.delete(f"/v1/agents/{aid}/draft"))
+        platform = Platform()
+        engine = create_async_engine(f"sqlite+aiosqlite:///{db}")
+        await outbox_relay(engine, {"platform": platform}).once()
+        await engine.dispose()
+    written = [body["payload"] for _, body, _, _ in platform.posted if body["name"] == "audit.recorded"]
+    ours = [p["detail"]["allTeamKnowledgeBases"] for p in written if p["targetId"] == aid]
+    assert sorted(ours) == [False, True], written
