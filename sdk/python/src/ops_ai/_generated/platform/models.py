@@ -737,6 +737,28 @@ class ReinviteIn(TypedDict, closed=True):
     ids: NotRequired[list[Id] | None]
 
 
+class RequiredDocument(TypedDict, closed=True):
+    key: str
+    ownerTeam: str
+    short: str | None
+    status: Literal["approved", "in_review", "drafting", "rejected", "not_started"]
+    title: str
+
+
+class RequiredDocumentGroup(TypedDict, closed=True):
+    documents: list[RequiredDocument]
+    key: Literal["every_project", "personal_data", "vendor", "ai"]
+    trigger: str
+
+
+class RequiredDocuments(TypedDict, closed=True):
+    approved: int
+    drafting: int
+    groups: list[RequiredDocumentGroup]
+    inReview: int
+    required: int
+
+
 class ResetIn(TypedDict, closed=True):
     password: str
     token: str
@@ -1452,6 +1474,11 @@ class EnvelopePermissionVersionOut(TypedDict, closed=True):
 
 class EnvelopePolicyOut(TypedDict, closed=True):
     data: PolicyOut
+    success: Literal[True]
+
+
+class EnvelopeRequiredDocuments(TypedDict, closed=True):
+    data: RequiredDocuments
     success: Literal[True]
 
 

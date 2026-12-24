@@ -1427,6 +1427,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/risk/projects/{project_id}/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Project Documents
+         * @description The documents the project must file, grouped by what asks for them: every project, then personal data,
+         *     a vendor or cloud, and AI or a model, as the project's intake answers and its uses-AI flag say. Each carries
+         *     its status (`approved`, `in_review`, `drafting`, `rejected`, `not_started`), read from the review or
+         *     draft that stands for it; the counts are the hub's. 404 when the team has no such project; 409
+         *     `sample_source` on an install that shows sample data.
+         */
+        get: operations["risk_project_documents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/risk/projects/{project_id}/evidence": {
         parameters: {
             query?: never;
@@ -3601,6 +3625,15 @@ export interface components {
              */
             success: true;
         };
+        /** Envelope[RequiredDocuments] */
+        Envelope_RequiredDocuments_: {
+            data: components["schemas"]["RequiredDocuments"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
         /** Envelope[RiskAnswer] */
         Envelope_RiskAnswer_: {
             data: components["schemas"]["RiskAnswer"];
@@ -5034,6 +5067,47 @@ export interface components {
         ReinviteIn: {
             /** Ids */
             ids?: string[] | null;
+        };
+        /** RequiredDocument */
+        RequiredDocument: {
+            /** Key */
+            key: string;
+            /** Ownerteam */
+            ownerTeam: string;
+            /** Short */
+            short: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "approved" | "in_review" | "drafting" | "rejected" | "not_started";
+            /** Title */
+            title: string;
+        };
+        /** RequiredDocumentGroup */
+        RequiredDocumentGroup: {
+            /** Documents */
+            documents: components["schemas"]["RequiredDocument"][];
+            /**
+             * Key
+             * @enum {string}
+             */
+            key: "every_project" | "personal_data" | "vendor" | "ai";
+            /** Trigger */
+            trigger: string;
+        };
+        /** RequiredDocuments */
+        RequiredDocuments: {
+            /** Approved */
+            approved: number;
+            /** Drafting */
+            drafting: number;
+            /** Groups */
+            groups: components["schemas"]["RequiredDocumentGroup"][];
+            /** Inreview */
+            inReview: number;
+            /** Required */
+            required: number;
         };
         /** ResetIn */
         ResetIn: {
@@ -13861,6 +13935,109 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_RiskAssessment_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    risk_project_documents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_RequiredDocuments_"];
                 };
             };
             /** @description Invalid request */

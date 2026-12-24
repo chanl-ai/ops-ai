@@ -165,6 +165,16 @@ connections = 3
 status = 404   # listed: on the sample source no project is saved, so the id is not found
 queries = 8
 
+["GET /v1/risk/projects/{project_id}/documents"]
+status = 409   # listed: the sample source keeps no documents, so the route refuses after the gate and before any read
+transactions = 3   # listed: the session and workspace-open checks run in their own, the gate in a third
+connections = 3
+queries = 7
+
+["GET /v1/risk/register"]
+status = 409   # listed: the sample source keeps no register, so the route refuses after the gate and before any read
+queries = 7
+
 ["GET /v1/risk/projects/{project_id}/assessments"]
 status = 404   # listed: on the sample source no project is saved, so the id is not found
 queries = 8
@@ -238,7 +248,7 @@ status = 401   # listed: service tokens only, and this seed signs in a person; t
 # The Risk reads on the stored source (OPS_RISK_SOURCE=stored), at 5 and 50 saved projects, one standing for an agent;
 # held by test_the_risk_reads_on_saved_projects_stay_in_their_budget. The rows above are the sample source's.
 [stored."GET /v1/risk/portfolio"]
-queries = 10   # the sample source's 7 plus the reads of the team's saved projects, their open risks and their waiting questions
+queries = 11   # the sample source's 7 plus the reads of the team's saved projects, their open risks, their waiting questions and the risk movements behind the weekly trend
 
 [stored."GET /v1/risk/subject-options"]
 queries = 8   # the sample source's 7 plus the one read of the projects holding the listed agents and workflows
@@ -246,17 +256,22 @@ transactions = 4   # listed: agents-service lists them with no transaction open;
 connections = 4
 
 [stored."GET /v1/risk/projects/{project_id}/hub"]
-queries = 10   # the session and workspace-open checks, the gate, the project, its open risks and its waiting questions
+queries = 11   # the session and workspace-open checks, the gate, the project, its open risks, its waiting questions and its newest intake for the required documents; an intake adds one read of its draft, and this seed saves none
 transactions = 3   # listed: the gate and the project read share one that ends before agents-service names the subject; the session and workspace-open checks run in their own
 connections = 3
 
 [stored."GET /v1/risk/projects/{project_id}/evidence"]
-queries = 23   # the AI Risk and audit.view gates, the project, its open risks, its waiting questions, its latest assessment and its audit entries, then the download's own audit entry; flat from 5 to 50 projects
+queries = 24   # the AI Risk and audit.view gates, the project, its open risks, its waiting questions, its newest intake for the required documents, its latest assessment and its audit entries, then the download's own audit entry; flat from 5 to 50 projects
 transactions = 4   # listed: the session and workspace-open checks, the reads in one that ends before Knowledge lists the documents, and the audit entry written after them
 connections = 4
 
 [stored."GET /v1/risk/projects/{project_id}/assessment"]
 queries = 8   # the session and workspace-open checks, the gate, then one read of the project with its latest assessment
+
+[stored."GET /v1/risk/projects/{project_id}/documents"]
+queries = 9   # the session and workspace-open checks, the gate, the project and its newest intake; an intake adds one read of its draft, and this seed saves none
+transactions = 3   # listed: the session and workspace-open checks run in their own, the gate and the reads share one
+connections = 3
 
 [stored."GET /v1/risk/projects/{project_id}/risks"]
 queries = 10   # the session and workspace-open checks, the gate, the project, one page of risks and the shared list contract's total count

@@ -57,6 +57,7 @@ from ..risk import (
 )
 from ..risk_ask import Asking, RiskAnswer, RiskAskIn
 from ..risk_corpus import KNOWLEDGE_UNREACHABLE, RiskCorpus, RiskCorpusIn, TeamCorpus
+from ..risk_documents import RequiredDocuments
 from ..risk_drafts import DraftAcceptIn, DraftAskIn, DraftMakeIn, DraftRewriteIn, Drafts
 from ..risk_intake import (
     AssessmentForm,
@@ -92,6 +93,7 @@ from ..risk_register import (
     RiskEntryIn,
     RiskEntryPatch,
     TeamRiskEntry,
+    sample_refusal,
 )
 from ..risk_reviews import (
     Checker,
@@ -677,6 +679,31 @@ def install_risk_routes(
             subject = RiskSubject(kind=hub.subject.kind, id=hub.subject.id, name=read.name, removed=read.removed)
             hub = hub.model_copy(update={"subject": subject})
         return ok(hub.model_dump(by_alias=True, mode="json"))
+
+    @app.get(
+        "/v1/risk/projects/{project_id}/documents",
+        name="project_documents",
+        tags=["risk"],
+        response_model=Envelope[RequiredDocuments],
+        responses=ERRORS,
+        dependencies=[key, Depends(area_flag)],
+    )
+    async def project_documents(  # pyright: ignore[reportUnusedFunction]
+        actor: Annotated[Actor, Depends(acting)], source: Source, project_id: RecordId
+    ) -> Any:
+        """The documents the project must file, grouped by what asks for them: every project, then personal data,
+        a vendor or cloud, and AI or a model, as the project's intake answers and its uses-AI flag say. Each carries
+        its status (`approved`, `in_review`, `drafting`, `rejected`, `not_started`), read from the review or
+        draft that stands for it; the counts are the hub's. 404 when the team has no such project; 409
+        `sample_source` on an install that shows sample data."""
+        async with isolation.request_transaction():
+            await require_risk(actor)
+            if not stored:
+                raise sample_refusal("Required documents")
+            docs = await source.required_documents(actor.tenant_id, actor.team_id, project_id)
+        if docs is None:
+            raise NotFound("No risk project with that id in this team.")
+        return ok(docs.model_dump(by_alias=True, mode="json"))
 
     @app.get(
         "/v1/risk/projects/{project_id}/evidence",

@@ -25,7 +25,9 @@ from pydantic.alias_generators import to_camel
 from ops_service_kit.http import Out
 from ops_service_kit.settings import Settings
 
+from .risk_documents import RequiredDocuments, checklist
 from .store.risk_assessments import RiskAssessments
+from .store.risk_drafts import RiskDrafts
 from .store.risk_entries import Movement, OpenEntry, RiskEntries
 from .store.risk_projects import RiskProjectRecord, RiskProjects
 
@@ -274,6 +276,9 @@ class RiskSource(Protocol):
 
     async def draft(self, tenant_id: str, team_id: str, assessment_id: str) -> RiskAssessmentDraft | None: ...
 
+    # None when the team holds no such project, or on the sample install, which keeps no documents.
+    async def required_documents(self, tenant_id: str, team_id: str, project_id: str) -> RequiredDocuments | None: ...
+
 
 class _Seed(BaseModel):
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="ignore", frozen=True)
@@ -399,6 +404,10 @@ class SampleRiskSource:
             sources=self.data.sources,
         )
 
+    async def required_documents(self, tenant_id: str, team_id: str, project_id: str) -> RequiredDocuments | None:
+        del tenant_id, team_id, project_id
+        return None
+
     async def draft(self, tenant_id: str, team_id: str, assessment_id: str) -> RiskAssessmentDraft | None:
         del tenant_id, team_id
         found = next((d for d in self.data.drafts if d.id == assessment_id), None)
@@ -427,7 +436,7 @@ _PORTFOLIO_NOT_TRACKED = (
     "aboveAppetite", "aboveAppetiteChange", "documentsApproved", "documentsRequired", "openRisksChange",
     "previousMedianDaysToSignOff",
 )  # fmt: skip
-_HUB_NOT_TRACKED = ("aboveAppetite", "documentsApproved", "documentsRequired", "documentsInReview", "documentsDrafting")
+_HUB_NOT_TRACKED = ("aboveAppetite",)
 
 
 def _days_since(at: str | None, day: date) -> int:
@@ -613,7 +622,10 @@ class StoredRiskSource:
             return None
         risks = await self.entries.open_of_project(tenant_id, team_id, project_id)
         questions = await self.assessments.waiting_questions(tenant_id, team_id, project_id)
-        row = _row(p, risks)
+        docs = await self._documents(tenant_id, team_id, p)
+        row = _row(p, risks).model_copy(
+            update={"documents_approved": docs.approved, "documents_required": docs.required}
+        )
         scores: dict[str, list[int]] = {}
         for e in risks:
             scores.setdefault(e.category, []).append(e.score)
@@ -626,10 +638,10 @@ class StoredRiskSource:
                 risks=len(risks),
                 internal_risks=row.internal_risks,
                 third_party_risks=row.third_party_risks,
-                documents_approved=0,
-                documents_required=0,
-                documents_in_review=0,
-                documents_drafting=0,
+                documents_approved=docs.approved,
+                documents_required=docs.required,
+                documents_in_review=docs.in_review,
+                documents_drafting=docs.drafting,
                 # A waiting question is sent to the project team, so each one waits on the project.
                 open_questions=len(questions),
                 questions_waiting_on_project=len(questions),
@@ -638,7 +650,14 @@ class StoredRiskSource:
                 ProjectCategory(name=n, risks=len(each), residual=_band(max(each)))
                 for n, each in sorted(scores.items())
             ],
-            document_groups=[],
+            document_groups=[
+                DocumentGroup(
+                    trigger=g.trigger,
+                    approved=sum(d.status == "approved" for d in g.documents),
+                    required=len(g.documents),
+                )
+                for g in docs.groups
+            ],
             activity=[],
             assessments=[],
             sources=[],
@@ -651,6 +670,26 @@ class StoredRiskSource:
             ),
             not_tracked=list(_HUB_NOT_TRACKED),
         )  # fmt: skip
+
+    async def required_documents(self, tenant_id: str, team_id: str, project_id: str) -> RequiredDocuments | None:
+        p = await self.store.one(tenant_id, team_id, project_id)
+        return None if p is None else await self._documents(tenant_id, team_id, p)
+
+    async def _documents(self, tenant_id: str, team_id: str, p: RiskProjectRecord) -> RequiredDocuments:
+        """The one reader of a project's required documents, so the hub's counts and the documents route agree."""
+        latest = await self.assessments.latest(tenant_id, team_id, p.id)
+        a = latest.assessment if latest else None
+        reviews = a.reviews if a else []
+        drafted = a is not None and await RiskDrafts(self.store).of_assessment(tenant_id, team_id, a.id) is not None
+        signing = next((r for r in reversed(reviews) if r.get("kind") == "sign_off"), None)
+        return checklist(
+            uses_ai=p.uses_ai,
+            answers=a.answers if a else None,
+            reviews=reviews,
+            approved=p.approved_at is not None,
+            sign_off_waiting=signing is not None and signing.get("status") == "waiting",
+            has_draft=drafted,
+        )
 
     async def draft(self, tenant_id: str, team_id: str, assessment_id: str) -> RiskAssessmentDraft | None:
         del tenant_id, team_id, assessment_id

@@ -928,6 +928,17 @@ export const platformOperations = {
     ],
     "stream": false
   },
+  "risk_project_documents": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/risk/projects/{project_id}/documents",
+    "pathParams": [
+      "project_id"
+    ],
+    "query": [],
+    "stream": false
+  },
   "risk_project_evidence": {
     "body": null,
     "headers": [],

@@ -791,6 +791,15 @@ OPERATIONS: dict[str, Operation] = {
         "query": ["page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
         "stream": False,
     },
+    "risk_project_documents": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/risk/projects/{project_id}/documents",
+        "pathParams": ["project_id"],
+        "query": [],
+        "stream": False,
+    },
     "risk_project_evidence": {
         "body": None,
         "headers": [],
@@ -1835,6 +1844,10 @@ class Operations:
             {},
             None,
         )  # type: ignore[no-any-return]
+
+    def risk_project_documents(self, project_id: str) -> RequiredDocuments:
+        "Project Documents"
+        return self._t.call(SERVICE, OPERATIONS["risk_project_documents"], {"project_id": project_id}, {}, {}, None)  # type: ignore[no-any-return]
 
     def risk_project_evidence(self, project_id: str) -> RiskEvidence:
         "Project Evidence"
@@ -2893,6 +2906,12 @@ class AsyncOperations:
             {},
             {},
             None,
+        )  # type: ignore[no-any-return]
+
+    async def risk_project_documents(self, project_id: str) -> RequiredDocuments:
+        "Project Documents"
+        return await self._t.call(
+            SERVICE, OPERATIONS["risk_project_documents"], {"project_id": project_id}, {}, {}, None
         )  # type: ignore[no-any-return]
 
     async def risk_project_evidence(self, project_id: str) -> RiskEvidence:
