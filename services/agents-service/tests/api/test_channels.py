@@ -378,7 +378,10 @@ async def test_another_team_neither_reads_nor_decides_a_chat_channels_websites_r
     assert not problems, "\n".join(problems)
     kept = await c.get(f"/v1/publish-requests/{review}", headers=REVIEWER)
     assert kept.status_code == 200 and kept.json()["data"]["status"] == "pending", kept.text
-    assert (await channels(c, BUILDER, type="chat"))["data"] == [before]
+    # The fields a decision could change; `health.checkedAt` is the time of each read.
+    [after] = (await channels(c, BUILDER, type="chat"))["data"]
+    changed = {k for k in ("detail", "embed", "serves") if after[k] != before[k]}
+    assert not changed, (changed, after)
 
 
 def key(kid: str, *, team: str = "team_ops", status: str = "active", **more: Any) -> dict[str, Any]:
