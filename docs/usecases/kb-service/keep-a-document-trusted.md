@@ -30,6 +30,6 @@ can; a Chat user cannot read a base, so cannot flag.
 
 | Layer | Script | State |
 |---|---|---|
-| api | `kb-service/scripts/test-uc-kb-2-api.py` | written, not yet run |
+| api | `kb-service/scripts/test-uc-kb-2-api.py` | passes on a local stack |
 | cli | | command tests only; no script yet |
 | ui | | steps walked; no script yet |

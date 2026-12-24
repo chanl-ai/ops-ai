@@ -40,7 +40,8 @@ def main() -> None:
             not alone and {p["kbId"] for p in both} == {loose},
             {"strict alone": alone, "both": [(p["kbId"], p["title"]) for p in both]},
         )
-        one = base("one", {"chunkLimit": 1, "threshold": 0.0}, FEES)
+        # One full match and one half match: with tied passages, which one the limit kept would differ between calls.
+        one = base("one", {"chunkLimit": 1, "threshold": 0.0}, [FEES[0], HALF])
         many = base("many", {"chunkLimit": 10, "threshold": 0.0}, FEES)
         taken = [p["kbId"] for p in search(k, one, many)]
         check(
@@ -52,7 +53,7 @@ def main() -> None:
         theirs = [(p["kbId"], p["title"]) for p in search(viewer, one, many)]
         check(
             "5 a viewer gets the same passages, each naming its base",
-            bool(theirs) and theirs == mine and {b for b, _ in theirs} == {one, many},
+            bool(theirs) and sorted(theirs) == sorted(mine) and {b for b, _ in theirs} == {one, many},
             {"admin": mine, "viewer": theirs},
         )
     finish()

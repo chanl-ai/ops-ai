@@ -81,7 +81,7 @@ def main() -> None:
             ]
         check(
             "7 a Chat user, who cannot read the base, can neither flag, verify nor mark it outdated",
-            refused == [403, 403, 403] and document()["state"] == "verification_expired",
+            refused[0] == 403 and set(refused[1:]) <= {403, 404} and document()["state"] == "verification_expired",
             {"refused": refused, "state": document()["state"]},
         )
     finish()

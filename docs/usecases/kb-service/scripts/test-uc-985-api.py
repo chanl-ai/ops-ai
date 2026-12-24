@@ -31,10 +31,11 @@ TABLE = "## Wire cut-offs\n\n| Currency | Cut-off | Settles | Fee | Note |\n|---
 
 
 def holds_row(text: str, name: str) -> bool:
-    """The passage is the row `name` whole, from its first cell to its last, with that row's fee and not the other asked row's."""
+    """The passage is the row `name` alone and whole, from its first cell to its last, with that row's fee."""
     other = next(n for n in ASKED if n != name)
     after_fee = text.split(ASKED[name], 1)[1] if ASKED[name] in text else ""
-    return name in text and NOTE in after_fee and other not in text and ASKED[other] not in text
+    one_row = text.count(NOTE) == 1
+    return one_row and name in text and NOTE in after_fee and other not in text and ASKED[other] not in text
 
 
 def ask(k: Any, kb_id: str, question: str) -> dict[str, Any]:
@@ -120,11 +121,8 @@ def main() -> None:
         steps.insert(steps.index("context_headers") + 1, "table_rows")
         data(k.patch(f"/v1/sources/{src['id']}", json={"ingest": {"strategies": steps}}))
         write_item(k, src["id"], name="wire-cut-offs", title="Wire cut-offs", text=TABLE)
-        for n in ASKED:
-            got = ask(k, base["id"], f"what is the fee for a {n} wire")
-            print("PROBE", n, {a: b for a, b in got.items() if a not in ("chunks", "answer", "citations")})
-            for c in got.get("chunks", []):
-                print("PROBE", c.get("text", "")[:60].replace(chr(10), " "), {a: b for a, b in c.items() if "core" in a or "ank" in a})
+        # Keyword search: the stand-in embedder scores every row of the table alike, which would pick a row at random.
+        data(k.patch(f"/v1/knowledge-bases/{base['id']}", json={"retrieval": {"searchMode": "keyword"}}))
         first = {name: first_passage(k, base["id"], f"what is the fee for a {name} wire") for name in ASKED}
         check(
             "4 a question answered by one table row gets the whole row, not a value cut off partway through it",

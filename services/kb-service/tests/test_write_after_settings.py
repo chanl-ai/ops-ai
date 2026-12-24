@@ -14,8 +14,10 @@ from .conftest import kb_client
 from .test_bases_and_sources import data
 from .test_durable_jobs import ended
 
+OWNER = "james@harborpine.example"
 
-async def test_a_write_during_a_rebuild_is_queued_and_indexed_once_the_rebuild_ends(
+
+async def test_a_write_or_page_during_a_rebuild_is_queued_and_indexed_once_the_rebuild_ends(
     engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     rebuild = KnowledgeService._rebuild_items  # pyright: ignore[reportPrivateUsage]
@@ -28,21 +30,29 @@ async def test_a_write_during_a_rebuild_is_queued_and_indexed_once_the_rebuild_e
 
     monkeypatch.setattr(KnowledgeService, "_rebuild_items", hold)
     async with kb_client(engine, tenant) as client:
-        src = data(await client.post("/v1/sources", json={"type": "text", "name": "Payment pages"}), 201)
-        items = f"/v1/sources/{src['id']}/items"
-        data(await client.post(items, json={"name": "wire-fees", "text": "A wire costs 45 dollars."}))
+        base = data(
+            await client.post("/v1/knowledge-bases", json={"name": "Payments", "owner": "james@harborpine.example"}),
+            201,
+        )
+        pages = f"/v1/knowledge-bases/{base['id']}/pages"
+        first = data(await client.post(pages, json={"title": "Wire fees", "text": "A wire costs 45 dollars."}), 201)
+        source = f"/v1/sources/{first['sourceId']}"
         steps = ["structure", "context_headers", "table_rows"]
-        saved = data(await client.patch(f"/v1/sources/{src['id']}", json={"ingest": {"strategies": steps}}))
+        saved = data(await client.patch(source, json={"ingest": {"strategies": steps}}))
         try:
             await asyncio.wait_for(held.wait(), 10)
-            written = data(await client.post(items, json={"name": "cut-offs.md", "text": "Wires close at 4 pm."}), 202)
-            assert (written["outcome"], written["item"], written["run"]["status"]) == ("queued", None, "queued"), (
-                written
-            )
+            item = {"name": "cut-offs.md", "text": "Wires close at 4 pm."}
+            written = data(await client.post(f"{source}/items", json=item), 202)
+            page = {"title": "Holidays", "text": "No wires leave on a bank holiday."}
+            added = data(await client.post(pages, json=page), 202)
+            for queued in (written, added):
+                assert (queued["outcome"], queued["item"], queued["run"]["status"]) == ("queued", None, "queued"), (
+                    queued
+                )
         finally:
             go.set()
-        for run_id in (saved["rebuild"]["id"], written["run"]["id"]):
+        for run_id in (saved["rebuild"]["id"], written["run"]["id"], added["run"]["id"]):
             run = await ended(client, run_id)
             assert run["status"] == "success", run
-        found = {i["path"]: i["status"] for i in data(await client.get(items))["data"]}
-        assert found["cut-offs.md"] == "indexed", found
+        found = {i["path"]: i["status"] for i in data(await client.get(f"{source}/items"))["data"]}
+        assert (found.get("cut-offs.md"), found.get("holidays.md")) == ("indexed", "indexed"), found
