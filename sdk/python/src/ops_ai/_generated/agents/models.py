@@ -6213,6 +6213,7 @@ class PublishPreview(TypedDict, closed=True):
         | None
     ]
     reviewRequired: NotRequired[bool | None]
+    warnings: list[DefinitionCheck]
 
 
 class PublishReview(TypedDict, closed=True):

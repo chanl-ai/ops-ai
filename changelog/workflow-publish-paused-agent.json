@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-24",
+  "title": "Publishing a workflow warns about a paused agent",
+  "description": "The publish dialog names each step whose agent is paused. You can still publish, and the step fails until the agent is resumed.",
+  "tag": "improved"
+}

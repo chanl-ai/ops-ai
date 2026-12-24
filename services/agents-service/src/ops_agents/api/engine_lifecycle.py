@@ -25,7 +25,7 @@ from ops_service_kit import narrow
 from ops_service_kit.errors import ApiError, Conflict, Forbidden, NotFound, Unprocessable
 from ops_service_kit.http import Json
 
-from ..store.agent_registry import PublishRequestRow
+from ..store.agent_registry import HelperRow, PublishRequestRow
 from ..store.engine import EngineTransactions
 from ..store.mailboxes import MailboxStore
 from ..store.schedules import WorkflowSchedules
@@ -182,21 +182,29 @@ async def _missing_tools(rt: Runtime, definition: Json) -> list[Blocker]:
     return out
 
 
-async def _missing_agents(rt: Runtime, definition: Json, team_id: str | None) -> list[Blocker]:
-    """An agent step whose agent the run could not start: not published, or not in the team the run enters, which is
-    the workflow's own (`team_id`; a workflow no team owns runs across the account). Another team's agent is refused in
-    the same words as one that does not exist, so the refusal never tells which ids other teams hold."""
-    steps = [
+def _agent_steps(definition: Json) -> list[tuple[str, str]]:
+    """Each agent step's id and the agent it names ('' for none yet)."""
+    return [
         (nid, str(cast(Json, n.get("parameters") or {}).get("agent") or ""))
         for nid, n in nodes_of(definition).items()
         if n.get("type") == "ops.ai.agent"
     ]
+
+
+def _runs_in(agent: HelperRow | None, team_id: str | None) -> bool:
+    """Whether a run in `team_id` (None: across the account) may start the agent once it is not paused."""
+    return agent is not None and agent.published_version is not None and (not team_id or agent.team_id == team_id)
+
+
+async def _missing_agents(rt: Runtime, definition: Json, team_id: str | None) -> list[Blocker]:
+    """An agent step whose agent the run could not start: not published, or not in the team the run enters, which is
+    the workflow's own (`team_id`; a workflow no team owns runs across the account). Another team's agent is refused in
+    the same words as one that does not exist, so the refusal never tells which ids other teams hold."""
+    steps = _agent_steps(definition)
     held = await registry(rt).helpers({agent for _, agent in steps if agent})
     out: list[Blocker] = []
     for nid, agent in steps:
-        found = held.get(agent)
-        runs = found is not None and found.published_version is not None and (not team_id or found.team_id == team_id)
-        if agent and not runs:
+        if agent and not _runs_in(held.get(agent), team_id):
             message = (
                 f"Step {nid} runs agent {agent}, which is not a published agent of this team; publish the agent or "
                 "choose another."
@@ -210,6 +218,33 @@ async def _missing_agents(rt: Runtime, definition: Json, team_id: str | None) ->
                 "field": "agent",
             }
             out.append(Blocker(check, err))
+    return out
+
+
+async def warnings(rt: Runtime, definition: Json, team_id: str | None) -> list[Json]:
+    """What the publisher should know and the publish does not refuse: each step whose agent is paused, so the step
+    fails until someone resumes it. An agent `_missing_agents` refuses is never listed here, so a warning cannot tell
+    that another team's agent exists."""
+    steps = _agent_steps(definition)
+    held = await registry(rt).helpers({agent for _, agent in steps if agent})
+    nodes = nodes_of(definition)
+    out: list[Json] = []
+    for nid, agent in steps:
+        found = held.get(agent)
+        if found is None or not found.paused or not _runs_in(found, team_id):
+            continue
+        # A workflow no team owns may run any team's agent; that agent's name stays with its own team.
+        name = found.name if found.team_id == (team_id or current_team()) else agent
+        step = str(nodes[nid].get("name") or nid)
+        out.append(
+            {
+                "node": nid,
+                "level": "warning",
+                "code": "agent_paused",
+                "message": f"Step {step} runs {name}, which is paused. The step fails until the agent is resumed.",
+                "field": "agent",
+            }
+        )
     return out
 
 

@@ -4165,8 +4165,9 @@ export interface paths {
         };
         /**
          * Publish Preview
-         * @description What a publish of the working copy would change, what stops it (each error check), and whether the team's
-         *     publish policy would wait for a review; a change of step positions alone needs none. Nothing is made or opened.
+         * @description What a publish of the working copy would change, what stops it (each error check), what it only warns
+         *     about (a step whose agent is paused), and whether the team's publish policy would wait for a review; a change of
+         *     step positions alone needs none. Nothing is made or opened.
          *     No request transaction: the policy is read from platform-service.
          */
         get: operations["workflows_publish_preview"];
@@ -12664,6 +12665,8 @@ export interface components {
             reviewReason?: ("policy_always" | "security_change" | "policy_never" | "major_change" | "dev_auto_approve" | "minor_change") | null;
             /** Reviewrequired */
             reviewRequired?: boolean | null;
+            /** Warnings */
+            warnings: components["schemas"]["DefinitionCheck"][];
         };
         /** PublishRequestInfo */
         PublishRequestInfo: {
