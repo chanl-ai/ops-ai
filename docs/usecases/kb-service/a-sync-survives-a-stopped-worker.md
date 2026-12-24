@@ -32,7 +32,7 @@ As a builder, I want a sync to finish after the server running it stops, so that
 
 | Layer | Script | State |
 |---|---|---|
-| api | `kb-service/scripts/test-uc-kb-1-api.py` | written, not run |
+| api | | service tests only; no script yet |
 | ui | | steps 5 to 8 are walked; no script yet |
 
 ## Non-vacuous check
