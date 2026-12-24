@@ -297,7 +297,9 @@ async def test_an_owner_given_as_a_user_id_the_workspace_does_not_know_gets_no_g
     async with _as(engine, tenant, "maya", people=people) as maya:
         kb_id = await _make(maya, "Vendor review", "usr_ghost", access=_named(("nadia", "viewer")))
     async with _as(engine, tenant, "ghost", verified=False, people=people) as ghost:
-        assert _refused(await ghost.get(f"/v1/knowledge-bases/{kb_id}")) == (403, "not_shared")
+        got = _refused(await ghost.get(f"/v1/knowledge-bases/{kb_id}"))
+        listed = {r["id"] for r in data(await ghost.get("/v1/knowledge-bases"))["data"]}
+        assert (got, kb_id in listed) == ((403, "not_shared"), False)
 
 
 async def test_a_base_is_still_made_when_the_people_directory_is_down_and_only_its_creator_is_granted(
