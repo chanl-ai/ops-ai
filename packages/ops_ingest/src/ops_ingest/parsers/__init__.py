@@ -12,7 +12,7 @@ from pathlib import PurePosixPath
 from typing import Literal
 
 from ops_ingest.models import ParsedDocument, ParsingSettings
-from ops_ingest.parsers.builder import UnreadableFileError
+from ops_ingest.parsers.builder import LockedFileError, UnreadableFileError
 from ops_ingest.parsers.docx import DOCX_MIME, parse_docx
 from ops_ingest.parsers.html import parse_html
 from ops_ingest.parsers.ocr import OcrUnavailableError, WordOcr
@@ -46,7 +46,7 @@ _BY_EXTENSION = {
 
 # A macro-enabled Office file is the same package as its plain twin with a different main part type and a macro
 # part nobody runs here. Each maps to the plain format it is read as, with the two content types swapped.
-MACRO_TWINS = {
+_MACRO_TWINS = {
     "application/vnd.ms-word.document.macroenabled.12": (
         DOCX_MIME,
         b"application/vnd.ms-word.document.macroEnabled.main+xml",
@@ -63,6 +63,11 @@ MACRO_TWINS = {
         b"application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml",
     ),
 }
+# Word, Excel and PowerPoint files saved with a password are not zips: they are OLE compound files whose
+# `EncryptedPackage` stream holds the encrypted zip. A renamed old binary file has the signature but no such stream.
+_OLE_SIGNATURE = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+_ENCRYPTED_PACKAGE = "EncryptedPackage".encode("utf-16-le")
+_OFFICE_ZIPS = ("application/vnd.openxmlformats-officedocument.", *_MACRO_TWINS)
 _READABLE = "PDF, Word, Excel, PowerPoint, CSV, HTML, Markdown, plain text or an image"
 
 
@@ -114,7 +119,7 @@ def detect_mime(filename: str, mime_type: str | None = None) -> str:
 
 def _plain_twin(data: bytes, mime: str) -> tuple[bytes, str]:
     """A macro-enabled Office file rewritten as its plain twin, so the plain reader opens it; other files as given."""
-    twin = MACRO_TWINS.get(mime)
+    twin = _MACRO_TWINS.get(mime)
     if twin is None:
         return data, mime
     plain, macro_type, plain_type = twin
@@ -147,7 +152,10 @@ def parse(
     if len(data) > MAX_FILE_BYTES:
         raise TooLargeError(f"{filename} is {len(data)} bytes; the limit is {MAX_FILE_BYTES}")
     parsing = parsing or ParsingSettings()
-    data, mime = _plain_twin(data, detect_mime(filename, mime_type))
+    mime = detect_mime(filename, mime_type)
+    if mime.startswith(_OFFICE_ZIPS) and data.startswith(_OLE_SIGNATURE) and _ENCRYPTED_PACKAGE in data:
+        raise LockedFileError(filename)
+    data, mime = _plain_twin(data, mime)
     match mime:
         case "application/pdf" | "image/png" | "image/jpeg" | "image/tiff":
             return _read(data, filename=filename, mime=mime, parsing=parsing, fields=fields, ocr_engine=ocr_engine)
@@ -194,6 +202,7 @@ def _read(
 __all__ = [
     "MAX_FILE_BYTES",
     "LegacyFormatError",
+    "LockedFileError",
     "OcrUnavailableError",
     "TooLargeError",
     "UnreadableFileError",

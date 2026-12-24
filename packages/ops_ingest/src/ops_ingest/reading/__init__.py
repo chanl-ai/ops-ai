@@ -20,7 +20,7 @@ from contextlib import contextmanager
 from pathlib import PurePosixPath
 from typing import Protocol
 
-from ops_ingest.parsers import MACRO_TWINS, MAX_FILE_BYTES, UnreadableFileError, UnsupportedFormatError, detect_mime
+from ops_ingest.parsers import MAX_FILE_BYTES, LockedFileError, UnreadableFileError, UnsupportedFormatError, detect_mime
 from ops_ingest.parsers.ocr import WordOcr
 from ops_ingest.reading.images import IMAGE_MIMES, LOW_CONFIDENCE, Engines, ImageFile
 from ops_ingest.reading.models import (
@@ -66,17 +66,6 @@ def _mime(filename: str, mime_type: str | None) -> str:
         raise ReadingError(exc.code, str(exc)) from exc
 
 
-# Word, Excel and PowerPoint files saved with a password are not zips: they are OLE compound files whose
-# `EncryptedPackage` stream holds the encrypted zip. A renamed old binary file has the signature but no such stream.
-_OLE_SIGNATURE = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
-_ENCRYPTED_PACKAGE = "EncryptedPackage".encode("utf-16-le")
-_OFFICE_ZIPS = ("application/vnd.openxmlformats-officedocument.", *MACRO_TWINS)
-
-
-def _locked_office_file(data: bytes, mime: str) -> bool:
-    return mime.startswith(_OFFICE_ZIPS) and data.startswith(_OLE_SIGNATURE) and _ENCRYPTED_PACKAGE in data
-
-
 @contextmanager
 def open_file(
     data: bytes,
@@ -99,12 +88,10 @@ def open_file(
         reader = PdfFile(data, filename=filename, settings=settings, engines=engines)
     elif mime.startswith("image/"):
         reader = ImageFile(data, filename=filename, mime_type=mime, settings=settings, engines=engines)
-    elif _locked_office_file(data, mime):
-        raise ReadingError("locked_file", f"{filename} was saved with a password")
     else:
         try:
             reader = ParsedFile(data, filename=filename, mime_type=mime)
-        except (UnsupportedFormatError, UnreadableFileError) as exc:
+        except (UnsupportedFormatError, UnreadableFileError, LockedFileError) as exc:
             raise ReadingError(exc.code, str(exc)) from exc
     try:
         yield reader

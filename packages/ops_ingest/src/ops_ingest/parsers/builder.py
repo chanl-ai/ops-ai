@@ -9,6 +9,15 @@ from typing import Literal
 from ops_ingest.models import Paragraph, ParsedDocument, Section, SourceMetadata, Table
 
 
+class LockedFileError(ValueError):
+    """An Office file saved with a password."""
+
+    code: Literal["locked_file"] = "locked_file"
+
+    def __init__(self, filename: str) -> None:
+        super().__init__(f"{filename} was saved with a password")
+
+
 class UnreadableFileError(ValueError):
     """A file that is not the Office package its name says it is."""
 
