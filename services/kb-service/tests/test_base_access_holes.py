@@ -231,3 +231,14 @@ async def test_a_named_bases_owner_email_that_names_a_person_gives_that_person_a
         kb_id = await _make(maya, "Vendor review", f"ravi@{DOMAIN}", access=_named(("nadia", "viewer")))
     async with _as(engine, tenant, "ravi", verified=False, people=people) as ravi:
         assert (await ravi.get(f"/v1/knowledge-bases/{kb_id}")).status_code == 200
+
+
+async def test_a_base_is_still_made_when_the_people_directory_is_down_and_only_its_creator_is_granted(
+    engine: AsyncEngine, tenant: str
+) -> None:
+    down = StaticPeople(down=True)
+    async with _as(engine, tenant, "maya", verified=False, people=down) as maya:
+        kb_id = await _make(maya, "Vendor review", f"ravi@{DOMAIN}", access=_named(("nadia", "viewer")))
+        assert (await maya.get(f"/v1/knowledge-bases/{kb_id}")).status_code == 200
+    async with _as(engine, tenant, "ravi", verified=False, people=down) as ravi:
+        assert _refused(await ravi.get(f"/v1/knowledge-bases/{kb_id}")) == (403, "not_shared")
