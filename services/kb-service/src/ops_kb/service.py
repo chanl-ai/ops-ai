@@ -24,7 +24,7 @@ from typing import Any, NotRequired, TypedDict, cast
 
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
-from ops_access import can, require_provisioner
+from ops_access import can, is_owner_level, refuse_base, refuse_source, require_provisioner
 from ops_contracts.knowledge_answer import cited_numbers, states_no_answer, withheld
 from ops_documents_client import DocumentsRefused
 from ops_identity import Principal, ServiceUnreachable
@@ -494,7 +494,7 @@ def reaches(who: Who, b: BaseRow, step: str = "view") -> bool:
 def require_reach(who: Who, b: BaseRow, step: str = "view") -> None:
     """`reaches`, or 403 `not_shared`: the base exists for the caller's team, but they are not named on it."""
     if not reaches(who, b, step):
-        raise Forbidden(f"The knowledge base {b.name} is shared with named people only.", code="not_shared")
+        refuse_base(b.name)
 
 
 def _read_under(item: ItemRow, source: SourceRow, version: str, key: str) -> bool:
@@ -1365,7 +1365,7 @@ class KnowledgeService:
         base whatever their token says. Other grants stay as they are, the old owner's included: taking access away
         is a change to the list, which the caller makes on purpose."""
         before = current if current is not None else await self.store.members(who.tenant_id, b.id)
-        if any(m.principal_id == user_id and m.level == "owner" for m in before):
+        if any(m.principal_id == user_id and is_owner_level(m.level) for m in before):
             return before
         grants = sorted(
             [m for m in before if m.principal_id != user_id] + [Member(principal_id=user_id, level="owner")],
@@ -1499,7 +1499,7 @@ class KnowledgeService:
                 require_reach(who, readers[0])
             if app != RISK_APP and all(r in (None, "risk_reviewer") for r in reasons.values()):
                 shut = next(b for b in readers if reasons[b.id] == "risk_reviewer")
-                raise Forbidden(f"The knowledge base {shut.name} is shared with named people only.", code="not_shared")
+                refuse_base(shut.name)
 
     # ── Sources ──────────────────────────────────────────────────────────
 
@@ -1813,7 +1813,7 @@ class KnowledgeService:
         readers = await self.store.source_readers(who.tenant_id, source_id, who.person)
         if not readers:
             if who.shared_only:
-                raise Forbidden("That source is not shared with you.", code="not_shared")
+                refuse_source()
             return False
         let_in = [b for b in readers if reaches(who, b, step)]
         if not let_in or (step != "view" and len(let_in) < len(readers)):
