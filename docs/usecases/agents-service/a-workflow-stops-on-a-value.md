@@ -57,6 +57,6 @@ In this example James types `{{ $.input.invoiceId }}` into an agent prompt, then
 ## Non-vacuous check
 
 Step 2 fails with the If's missing-field refusal reverted (the run succeeds through No approval); step 3 fails with the
-`reviewerRole` check in `engine_reviews.py` reverted (Priya's decision is 200); step 4 fails with `_missing_agents` in
+`reviewerRole` check in `engine_reviews.py` reverted (Priya's decision is 200); step 4 fails with `_agent_problems` in
 `engine_lifecycle.py` reverted (both refused publishes are 201); step 5 fails while a paused agent
 is only a warning in the same file (the preview has no blocker and the publish is 201).
