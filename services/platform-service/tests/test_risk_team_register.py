@@ -52,9 +52,7 @@ async def _filled(signin: SignInRig) -> dict[str, str]:
     return {k: v["title"] for k, v in made.items()}
 
 
-async def _get(
-    signin: SignInRig, params: dict[str, Any] | list[tuple[str, str]], headers: Any = None
-) -> httpx.Response:
+async def _get(signin: SignInRig, params: Any, headers: Any = None) -> httpx.Response:
     return await signin.public.get(REGISTER, params=params, headers=headers or signin.admin)
 
 
