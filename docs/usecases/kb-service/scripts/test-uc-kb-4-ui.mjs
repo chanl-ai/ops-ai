@@ -38,7 +38,8 @@ await withUiStack(
       await shootBothWidths(admin, 'kb-service', 'uc-kb-4-agent-knowledge', async () => {
         const line = admin.getByTestId('agent-knowledge-per-call');
         await line.waitFor({ timeout: 90_000 });
-        const both = (await admin.getByText(`Strict wire rules ${STAMP}`).count()) > 0 && (await admin.getByText(`Branch notes ${STAMP}`).count()) > 0;
+        const named = (name) => admin.getByText(`${name} ${STAMP}`).first().waitFor({ timeout: 45_000 }).then(() => true, () => false);
+        const both = (await named('Strict wire rules')) && (await named('Branch notes'));
         const fits = await admin.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
         check(`1 and 6 at ${admin.viewportSize().width}: both bases are listed with the line saying up to 10 are searched in one call`, both && (await line.innerText()).includes('Up to 10') && fits, { both, fits });
       });

@@ -1,8 +1,8 @@
 # The use case runner puts docs/usecases/lib (usecase_harness) on the path; pyright alone cannot see it.
 # pyright: basic, reportMissingImports=false
 """uc-kb-4 search several knowledge bases in one call, cli layer:
-docs/usecases/kb-service/search-several-bases-at-once.md, step 8: `opsai kb search` on each base in turn. The CLI
-cannot set a minimum score, so the two bases' floors are set as fixtures. Own kb-service; keyword search, no model."""
+docs/usecases/kb-service/search-several-bases-at-once.md, step 8: one `opsai kb search <base> --kb <base>` over both.
+The CLI cannot set a minimum score, so the two bases' floors are set as fixtures. Own kb-service; keyword search, no model."""
 
 from __future__ import annotations
 
@@ -45,13 +45,14 @@ def main() -> None:
 
         strict = base("Strict wire rules", 0.9, HALF)
         loose = base("Branch notes", 0.0, f"{HALF} Ask a teller.")
-        of_strict, of_loose = opsai("search", strict, QUESTION), opsai("search", loose, QUESTION)
+        alone = opsai("search", strict, QUESTION)
+        both = opsai("search", strict, QUESTION, "--kb", loose)
         check(
-            "8 the strict base answers nothing and the loose base answers",
-            "error" not in of_strict
-            and not of_strict.get("passages")
-            and [p.get("title") for p in of_loose.get("passages", [])] == ["Branch notes"],
-            {"strict": of_strict, "loose": of_loose},
+            "8 one command over both bases answers from the loose base only, and the strict base alone answers nothing",
+            "error" not in alone
+            and not alone.get("passages")
+            and [(p.get("title"), p.get("kbId")) for p in both.get("passages", [])] == [("Branch notes", loose)],
+            {"strict alone": alone, "both": both},
         )
     finish()
 

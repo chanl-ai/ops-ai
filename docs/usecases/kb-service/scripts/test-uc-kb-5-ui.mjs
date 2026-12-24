@@ -24,7 +24,7 @@ await withUiStack(
       });
       await james.raw.kb.knowledge_bases_update({ path: { kb_id: kbId }, body: { retrieval: { searchMode: 'keyword' } } });
 
-      const admin = await consoleSignIn(browser, consoleUrl, PEOPLE.james, PASSWORD, errors);
+      let admin = await consoleSignIn(browser, consoleUrl, PEOPLE.james, PASSWORD, errors);
       const open = async () => {
         await admin.goto(`${consoleUrl}/data/knowledge/${kbId}?tab=changes`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
         await admin.getByTestId('view-tab-questions').click();
@@ -75,6 +75,7 @@ await withUiStack(
 
       // The list's own read is held back, then cut, at the network: nothing is answered in the service's place.
       for (const [width, height] of [[1440, 1000], [390, 844]]) {
+        admin = await consoleSignIn(browser, consoleUrl, PEOPLE.james, PASSWORD, errors);
         await admin.setViewportSize({ width, height });
         const slow = async (route) => {
           await new Promise((r) => setTimeout(r, 5000));
@@ -85,12 +86,12 @@ await withUiStack(
         const loading = await drawn(admin.locator('.animate-pulse'));
         const early = await admin.getByText(EMPTY).count();
         check(`6 at ${width}: while the list is loading it shows a placeholder, not the empty wording`, loading && early === 0, { loading, early });
-        await admin.unroute(questionsRead, slow);
+        admin = await consoleSignIn(browser, consoleUrl, PEOPLE.james, PASSWORD, errors);
+        await admin.setViewportSize({ width, height });
         await admin.route(questionsRead, (route) => route.abort());
         await open();
         const failed = await drawn(admin.getByText('Couldn’t load questions to fix'));
         check(`6 at ${width}: a list that cannot be read says so and offers Try again`, failed && (await drawn(admin.getByRole('button', { name: 'Try again' }))) && (await fits()), { failed });
-        await admin.unroute(questionsRead);
       }
       check('no page errors', errors.length === 0, errors);
     } finally {

@@ -479,4 +479,4 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-kb-2 | kb-service | Keep a document's trust current | api, cli, ui | draft | |
 | uc-kb-3 | kb-service | Clean up a knowledge base's documents | api, cli, ui | draft | |
 | uc-kb-4 | kb-service | Search several knowledge bases in one call | api, sdk, cli, ui | draft | |
-| uc-kb-5 | kb-service | Work a knowledge base's unanswered questions | api, sdk, ui | draft | |
+| uc-kb-5 | kb-service | Work a knowledge base's unanswered questions | api, sdk, cli, ui | draft | |
