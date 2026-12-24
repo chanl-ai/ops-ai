@@ -10,8 +10,11 @@ from __future__ import annotations
 import httpx
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from ops_kb.store.knowledge import outbox_relay
+
 from .test_bases_and_sources import data
 from .test_ownership import _signed_in  # pyright: ignore[reportPrivateUsage]
+from .test_settings_audit import AuditLog
 
 TEAM = "team_ops"
 DOMAIN = "harborpine.example"
@@ -93,3 +96,77 @@ async def test_a_base_made_with_no_member_list_stays_open_to_its_whole_team(engi
     async with _person(engine, tenant, "ravi") as ravi:
         open_to_all = await _uses(ravi, kb_id)
     assert (open_to_all["search"], open_to_all["documents"], open_to_all["edit"]) == (200, 200, 200), open_to_all
+
+
+def _named(*people: tuple[str, str]) -> dict[str, object]:
+    return {"members": {"mode": "named", "principals": [{"id": f"usr_{n}", "level": lv} for n, lv in people]}}
+
+
+async def _base(client: httpx.AsyncClient, name: str, access: dict[str, object] | None = None) -> str:
+    body: dict[str, object] = {"name": name, "owner": "james"}
+    if access is not None:
+        body["access"] = access
+    made = data(await client.post("/v1/knowledge-bases", json=body), 201)
+    page = {"title": "Fees", "text": "Wire fee 25."}
+    data(await client.post(f"/v1/knowledge-bases/{made['id']}/pages", json=page), 201)
+    return made["id"]
+
+
+async def _searched(client: httpx.AsyncClient, kb_id: str) -> int:
+    return (
+        await client.post("/v1/knowledge-bases/search", json={"kbIds": [kb_id], "question": "wire fee"})
+    ).status_code
+
+
+async def test_the_owner_replacing_the_member_list_moves_access_and_writes_one_audit_entry(
+    engine: AsyncEngine, tenant: str
+) -> None:
+    async with _person(engine, tenant, "james") as james:
+        kb_id = await _base(james, "Vendor review", _named(("james", "edit"), ("nadia", "read")))
+        swap = {"access": _named(("james", "edit"), ("ravi", "read"))}
+        data(await james.patch(f"/v1/knowledge-bases/{kb_id}", json=swap))
+    async with _person(engine, tenant, "ravi") as ravi, _person(engine, tenant, "nadia") as nadia:
+        assert (await _searched(ravi, kb_id), await _searched(nadia, kb_id)) == (200, 403)
+    log = AuditLog()
+    await outbox_relay(engine, {"platform": log.client()}).once()
+    [entry] = [e for e in log.about(kb_id) if e["payload"]["action"] == "knowledge.base.access"]
+    members = entry["payload"]["detail"]["changes"]["members"]
+    assert [p["id"] for p in members["from"]["principals"]] == ["usr_james", "usr_nadia"], members
+    assert [p["id"] for p in members["to"]["principals"]] == ["usr_james", "usr_ravi"], members
+
+
+async def test_the_base_list_leaves_out_a_named_base_for_a_member_not_on_it(engine: AsyncEngine, tenant: str) -> None:
+    async with _person(engine, tenant, "james") as james:
+        named = await _base(james, "Vendor review", _named(("james", "edit")))
+        open_base = await _base(james, "Branch manual")
+        mine = {r["id"] for r in data(await james.get("/v1/knowledge-bases"))["data"]}
+    async with _person(engine, tenant, "ravi") as ravi:
+        theirs = {r["id"] for r in data(await ravi.get("/v1/knowledge-bases"))["data"]}
+    assert (named in mine, open_base in mine) == (True, True), mine
+    assert (named in theirs, open_base in theirs) == (False, True), theirs
+
+
+async def test_a_contributor_named_on_one_base_searches_it_and_reaches_no_other_base_and_makes_none(
+    engine: AsyncEngine, tenant: str
+) -> None:
+    async with _person(engine, tenant, "james") as james:
+        mine = await _base(james, "Vendor review", _named(("james", "edit"), ("nadia", "read")))
+        other = await _base(james, "Payroll review", _named(("james", "edit")))
+    async with _signed_in(engine, tenant, f"nadia@{DOMAIN}", TEAM, {TEAM: "viewer"}) as nadia:
+        assert (await _searched(nadia, mine), await _searched(nadia, other)) == (200, 403)
+        made = await nadia.post("/v1/knowledge-bases", json={"name": "Mine", "owner": "nadia"})
+        assert made.status_code == 403, made.text
+
+
+async def test_a_member_not_on_a_named_base_is_refused_its_sources_items_and_runs(
+    engine: AsyncEngine, tenant: str
+) -> None:
+    async with _person(engine, tenant, "james") as james:
+        kb_id = await _base(james, "Vendor review", _named(("james", "edit")))
+        [source] = data(await james.get(f"/v1/knowledge-bases/{kb_id}"))["sources"]
+        path = f"/v1/sources/{source['sourceId']}"
+        control = [(await james.get(f"{path}{tail}")).status_code for tail in ("", "/items", "/runs")]
+        assert control == [200, 200, 200], control
+    async with _person(engine, tenant, "ravi") as ravi:
+        seen = [(await ravi.get(f"{path}{tail}")).status_code for tail in ("", "/items", "/runs")]
+    assert seen == [403, 403, 403], seen
