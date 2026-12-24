@@ -3,8 +3,8 @@
 A prompt holding `{{ }}` text is flagged on save and cannot be published; an If that reads a field the run's input
 lacks fails the run instead of taking the false way past the approval; a review that names its deciding role is
 refused to a reviewer without that role and decided by one with it; a workflow whose agent step names an agent the
-team has not published is refused at publish; one whose agent is paused is warned about and still publishes. No
-model is called."""
+team has not published is refused at publish; one whose agent is paused is blocked in the preview and refused at
+publish until the agent is resumed. No model is called."""
 
 from __future__ import annotations
 
@@ -154,19 +154,21 @@ with ExitStack() as stack:
     held["nodes"][1]["parameters"] = {"agent": agent.get("id"), "prompt": "Look up the invoice."}
     api.post("/v1/workflows/definitions", json={"definition": held}, headers=TEAM)
     preview = data(api.get(f"/v1/workflows/definitions/{held['id']}/publish-preview", headers=TEAM)) or {}
-    warned = [(w.get("code"), w.get("node")) for w in preview.get("warnings") or []]
-    words = " ".join(str(w.get("message")) for w in preview.get("warnings") or [])
-    anyway = api.post(f"/v1/workflows/definitions/{held['id']}/publish-requests", json={}, headers=TEAM)
+    said = f"Invoice checker {TAG} is paused. Resume it to publish."
+    blocked = [(b.get("code"), b.get("node"), b.get("level"), b.get("message")) for b in preview.get("blockers") or []]
+    stopped = api.post(f"/v1/workflows/definitions/{held['id']}/publish-requests", json={}, headers=TEAM)
+    error = (stopped.json() or {}).get("error") or {}
     check(
-        "5 a workflow whose agent is paused is warned about, naming the step and the agent, and still publishes",
+        "5 a workflow whose agent is paused is blocked in the preview on its step and refused at publish with 409",
         paused.status_code == 200
-        and preview.get("blockers") == []
-        and warned == [("agent_paused", "agent")]
-        and "Check invoice" in words
-        and f"Invoice checker {TAG}" in words
-        and anyway.status_code == 201,
+        and blocked == [("agent_paused", "agent", "error", said)]
+        and "warnings" not in preview
+        and stopped.status_code == 409
+        and error.get("code") == "agent_paused"
+        and (error.get("details") or {}).get("node") == "agent"
+        and error.get("message") == said,
         {"paused": [paused.status_code, paused.text[:200]], "blockers": preview.get("blockers"),
-         "warnings": preview.get("warnings"), "publish": [anyway.status_code, anyway.text[:300]]},
+         "warnings": preview.get("warnings"), "publish": [stopped.status_code, stopped.text[:300]]},
     )
 
 finish()

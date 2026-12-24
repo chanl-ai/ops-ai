@@ -1,7 +1,8 @@
 """Publishing a workflow checks its agent steps, by failure mode: a step naming another team's agent, an agent that does
 not exist or one never published goes live and fails at its first run; the refusal differs between another team's
-agent and an unknown one, which tells the publisher what other teams hold; or a live, published agent of the team is
-refused. Every case drives the real publish route on PostgreSQL and SQL Server."""
+agent and an unknown one, which tells the publisher what other teams hold; a live, published agent of the team is
+refused; or a paused agent of the team goes live, by a publish or by approving a review opened before the pause, and
+its step fails every run. Every case drives the real routes on PostgreSQL and SQL Server."""
 
 from __future__ import annotations
 
@@ -124,48 +125,142 @@ async def test_a_step_naming_an_agent_never_published_is_refused(stack: AsyncCli
     refusal((await publish_naming(stack, draft))[0])
 
 
-async def test_a_step_naming_a_live_published_agent_of_the_team_publishes_with_no_warning(stack: AsyncClient) -> None:
+async def test_a_step_naming_a_live_published_agent_of_the_team_publishes(stack: AsyncClient) -> None:
     c = stack
     mine = await an_agent(c, ADMIN_A)
     r, wid = await publish_naming(c, mine)
     assert r.status_code == 201, r.text
     preview = await preview_of(c, wid)
     assert [b for b in preview["blockers"] if b["node"] == STEP] == [], preview
-    # A live agent is not a reason to warn: the warnings list exists and is empty.
-    assert preview["warnings"] == [], preview
+    # A paused agent blocks rather than warns, so the preview carries no warnings list at all.
+    assert "warnings" not in preview, preview
 
 
-async def test_the_preview_warns_naming_the_step_when_its_agent_of_the_team_is_paused(stack: AsyncClient) -> None:
+async def paused_message(c: AsyncClient, agent_id: str) -> str:
+    """The words every paused-agent refusal uses: the publish, the preview and an approval alike."""
+    name = _data(await c.get(f"/v1/agents/{agent_id}", headers=ADMIN_A))["name"]
+    return f"{name} is paused. Resume it to publish."
+
+
+def paused_refusal(r: Any, message: str) -> None:
+    assert r.status_code == 409, r.text
+    error = r.json()["error"]
+    assert (error["code"], error["details"]["node"], error["message"]) == ("agent_paused", STEP, message), r.text
+
+
+async def set_paused(c: AsyncClient, agent_id: str, paused: bool) -> None:
+    _data(await c.post(f"/v1/agents/{agent_id}/paused", json={"paused": paused}, headers=ADMIN_A))
+
+
+async def test_the_preview_blocks_on_the_step_whose_agent_of_the_team_is_paused(stack: AsyncClient) -> None:
     c = stack
-    wid = await save_naming(c, await paused_agent(c, ADMIN_A))
-    preview = await preview_of(c, wid)
-    assert [b for b in preview["blockers"] if b["node"] == STEP] == [], preview
-    assert len(preview["warnings"]) == 1, preview
-    warning = preview["warnings"][0]
-    assert (warning["level"], warning["code"], warning["node"], warning["field"]) == (
-        "warning",
-        "agent_paused",
-        STEP,
-        "agent",
-    ), warning
-    assert "Summarise the customer" in warning["message"] and "paused" in warning["message"], warning
+    agent_id = await paused_agent(c, ADMIN_A)
+    preview = await preview_of(c, await save_naming(c, agent_id))
+    mine = [b for b in preview["blockers"] if b["node"] == STEP]
+    assert [(b["level"], b["code"], b["field"], b["message"]) for b in mine] == [
+        ("error", "agent_paused", "agent", await paused_message(c, agent_id))
+    ], preview
+    assert "warnings" not in preview, preview
 
 
-async def test_a_paused_agent_does_not_stop_the_publish(stack: AsyncClient) -> None:
-    r, _ = await publish_naming(stack, await paused_agent(stack, ADMIN_A))
-    assert r.status_code == 201, r.text
+async def live_with_a_copy(c: AsyncClient, agent_id: str) -> tuple[str, dict[str, Any]]:
+    """A workflow live on `agent_id` with a working copy saved over it; the copy's save base."""
+    _, wid = await publish_naming(c, agent_id)
+    view = _data(await c.get(f"/v1/workflows/definitions/{wid}", headers=BUILDER_A))
+    d = summary_on(agent_id) | {"id": wid, "name": "Customer summary, reworded"}
+    body = {"definition": d, "baseVersion": view["saveBase"]["version"], "baseDigest": view["saveBase"]["digest"]}
+    saved = _data(await c.put(f"/v1/workflows/definitions/{wid}/working-copy", json=body, headers=BUILDER_A))
+    return wid, saved["saveBase"]
 
 
-async def test_another_teams_paused_agent_stays_the_same_refusal_as_an_unknown_one_and_gives_no_warning(
+async def test_a_paused_agent_refuses_the_publish_keeping_the_copy_and_it_publishes_once_resumed(
     stack: AsyncClient,
 ) -> None:
+    c = stack
+    agent_id = await an_agent(c, ADMIN_A)
+    wid, base = await live_with_a_copy(c, agent_id)
+    await set_paused(c, agent_id, True)
+    ask = {"baseVersion": base["version"], "baseDigest": base["digest"], "note": "publish"}
+    url = f"/v1/workflows/definitions/{wid}/publish-requests"
+    paused_refusal(await c.post(url, json=ask, headers=BUILDER_A), await paused_message(c, agent_id))
+    kept = _data(await c.get(f"/v1/workflows/definitions/{wid}", headers=BUILDER_A))
+    assert [v["version"] for v in kept["versions"]] == [1], kept["versions"]
+    assert kept["workingCopy"] is not None and kept["saveBase"] == base, kept
+    await set_paused(c, agent_id, False)
+    made = await c.post(url, json=ask, headers=BUILDER_A)
+    assert made.status_code == 201, made.text
+    after = _data(await c.get(f"/v1/workflows/definitions/{wid}", headers=BUILDER_A))
+    assert [v["version"] for v in after["versions"]] == [1, 2], after["versions"]
+
+
+async def test_another_teams_paused_agent_stays_the_same_refusal_as_an_unknown_one(stack: AsyncClient) -> None:
     c = stack
     theirs = await paused_agent(c, ADMIN_B)
     theirs_name = _data(await c.get(f"/v1/agents/{theirs}", headers=ADMIN_B))["name"]
     other = await preview_of(c, await save_naming(c, theirs))
-    missing = await preview_of(c, await save_naming(c, f"ag_{uuid4().hex[:8]}"))
-    # Still a blocker, and the step is not also warned about: a warning would tell the publisher that another team's
-    # agent exists and is paused.
+    # agent_paused would tell the publisher that another team's agent exists and is paused.
     assert [b["code"] for b in other["blockers"] if b["node"] == STEP] == ["agent_not_available"], other
-    assert other["warnings"] == [] and missing["warnings"] == [], (other, missing)
-    assert theirs_name not in str(other) and theirs not in str(other["warnings"]), other
+    assert theirs_name not in str(other) and "paused" not in str(other), other
+    refusal((await publish_naming(c, theirs))[0])
+
+
+@pytest.fixture
+async def reviewed(url: str) -> AsyncIterator[tuple[AsyncClient, Any]]:
+    """The stack and its runtime: agents publish at once, then `reviews_on` makes a workflow publish wait in Reviews."""
+    engine: AsyncEngine = create_async_engine(url)
+    settings = Settings(database_url=url, seed_dir=SEED)
+    auth = Auth(
+        Identity(audience="agents", jwks=jwks, introspect=introspect, key_cache_s=0),
+        ServiceAuth(audience="agents", verifiers=service_verifiers(settings, "agents")),
+    )
+    try:
+        if url.startswith("postgresql"):
+            await emptied(engine)
+        async with started(engine, settings, FakeGraphModels(), auth=auth) as (app, client):
+            yield client, app.state.runtime
+    finally:
+        await engine.dispose()
+
+
+async def review_waiting(c: AsyncClient, rt: Any, agent_id: str) -> tuple[str, str]:
+    """A publish of a workflow running `agent_id`, waiting in Reviews: (workflow id, request id)."""
+    rt.settings = rt.settings.model_copy(update={"registry_auto_approve": False})
+    r, wid = await publish_naming(c, agent_id)
+    review = _data(r, 201)
+    assert review["status"] == "pending", review
+    return wid, str(review["id"])
+
+
+async def decide(c: AsyncClient, request_id: str, decision: str) -> Any:
+    body: dict[str, Any] = {"decision": decision}
+    if decision != "approved":
+        body["reason"] = "Not this week"
+    return await c.post(f"/v1/publish-requests/{request_id}/decision", json=body, headers=ADMIN_A)
+
+
+async def test_approving_an_open_review_while_its_agent_is_paused_is_refused_and_approves_once_resumed(
+    reviewed: tuple[AsyncClient, Any],
+) -> None:
+    c, rt = reviewed
+    agent_id = await an_agent(c, ADMIN_A)
+    wid, request_id = await review_waiting(c, rt, agent_id)
+    await set_paused(c, agent_id, True)
+    paused_refusal(await decide(c, request_id, "approved"), await paused_message(c, agent_id))
+    held = _data(await c.get(f"/v1/workflows/definitions/{wid}", headers=BUILDER_A))
+    assert held["liveVersion"] is None, held
+    assert _data(await c.get(f"/v1/publish-requests/{request_id}", headers=ADMIN_A))["status"] == "pending"
+    await set_paused(c, agent_id, False)
+    _data(await decide(c, request_id, "approved"))
+    assert _data(await c.get(f"/v1/workflows/definitions/{wid}", headers=BUILDER_A))["liveVersion"] == 1
+
+
+@pytest.mark.parametrize("decision", ["rejected", "returned"])
+async def test_an_open_review_can_still_be_turned_down_while_its_agent_is_paused(
+    reviewed: tuple[AsyncClient, Any], decision: str
+) -> None:
+    c, rt = reviewed
+    agent_id = await an_agent(c, ADMIN_A)
+    wid, request_id = await review_waiting(c, rt, agent_id)
+    await set_paused(c, agent_id, True)
+    assert _data(await decide(c, request_id, decision))["status"] == decision
+    assert _data(await c.get(f"/v1/workflows/definitions/{wid}", headers=BUILDER_A))["liveVersion"] is None
