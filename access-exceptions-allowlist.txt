@@ -239,5 +239,3 @@ packages/ops_access/src/ops_access/policies.py policy-default confirmNeedsRequir
 * conflict workflow_paused 0 state
 services/agents-service/src/ops_agents/api/routers/forms.py refusal form_members_only 1 E47  # keep agents: a members-only form is its team's own
 services/agents-service/src/ops_agents/api/routers/agent_spec.py refusal grant_refused 1 E61  # keep agents: a spec grants only what its author may pick, through the view cells can() decides
-services/kb-service/src/ops_kb/app.py refusal service_not_allowed 1 E65  # keep kb: which service may send these events, not a role rule
-services/kb-service/src/ops_kb/app.py role-name service-sub 1 E65  # keep kb: which service may send these events, not a role rule
