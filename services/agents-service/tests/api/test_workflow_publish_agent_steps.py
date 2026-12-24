@@ -15,6 +15,8 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
+from ops_agents.api.engine_lifecycle import definitions
+from ops_agents.store.tenancy import tenant_scope
 from ops_identity import Auth, Identity, ServiceAuth, service_verifiers
 from ops_service_kit.settings import Settings
 from ops_store.testing import DATABASES, NO_SQL_SERVER, sql_server_schema
@@ -264,3 +266,50 @@ async def test_an_open_review_can_still_be_turned_down_while_its_agent_is_paused
     await set_paused(c, agent_id, True)
     assert _data(await decide(c, request_id, decision))["status"] == decision
     assert _data(await c.get(f"/v1/workflows/definitions/{wid}", headers=BUILDER_A))["liveVersion"] is None
+
+
+async def ownerless_draft(rt: Any, agent_id: str) -> str:
+    """A saved workflow no team owns (as the dev seed stores its workflows) whose step `summarise` runs `agent_id`."""
+    wid = f"seeded_{uuid4().hex[:8]}"
+    d = summary_on(agent_id) | {"id": wid, "name": "Seeded summary"}
+    with tenant_scope("local"):
+        await definitions(rt).publish(
+            wid, name="Seeded summary", definition=d, digest=wid.ljust(64, "s"), now="n", by="seed"
+        )
+    return wid
+
+
+def unavailable_without_paused(r: Any) -> None:
+    refusal(r)
+    assert "paused" not in r.text.lower(), r.text
+
+
+async def test_an_ownerless_workflow_naming_another_teams_paused_agent_is_refused_as_an_unknown_agent(
+    reviewed: tuple[AsyncClient, Any],
+) -> None:
+    c, rt = reviewed
+    theirs = await an_agent(c, ADMIN_B)
+    _data(await c.post(f"/v1/agents/{theirs}/paused", json={"paused": True}, headers=ADMIN_B))
+    wid = await ownerless_draft(rt, theirs)
+    preview = await c.get(f"/v1/workflows/definitions/{wid}/publish-preview", headers=ADMIN_A)
+    mine = [b for b in _data(preview)["blockers"] if b["node"] == STEP]
+    assert [b["code"] for b in mine] == ["agent_not_available"], preview.text
+    assert "paused" not in preview.text.lower(), preview.text
+    unavailable_without_paused(
+        await c.post(f"/v1/workflows/definitions/{wid}/publish-requests", json={}, headers=ADMIN_A)
+    )
+
+
+async def test_approving_a_review_whose_other_team_agent_was_paused_since_is_refused_as_unavailable(
+    reviewed: tuple[AsyncClient, Any],
+) -> None:
+    c, rt = reviewed
+    theirs = await an_agent(c, ADMIN_B)
+    wid = await ownerless_draft(rt, theirs)
+    rt.settings = rt.settings.model_copy(update={"registry_auto_approve": False})
+    asked = _data(await c.post(f"/v1/workflows/definitions/{wid}/publish-requests", json={}, headers=ADMIN_A), 201)
+    assert asked["status"] == "pending", asked
+    _data(await c.post(f"/v1/agents/{theirs}/paused", json={"paused": True}, headers=ADMIN_B))
+    unavailable_without_paused(await decide(c, str(asked["id"]), "approved"))
+    assert _data(await c.get(f"/v1/publish-requests/{asked['id']}", headers=ADMIN_A))["status"] == "pending"
+    assert _data(await c.get(f"/v1/workflows/definitions/{wid}", headers=ADMIN_A))["liveVersion"] is None
