@@ -388,6 +388,7 @@ def person_from_claims(claims: Json, *, team_ids: list[str], team_id: str | None
         kind="person",
         sub=str(claims["sub"]),
         email=str(claims.get("email", "")),
+        email_verified=claims.get("email_verified") is True,
         name=str(claims.get("name", "")),
         tenant_id=str(claims["tenant_id"]),
         team_id=team_id,

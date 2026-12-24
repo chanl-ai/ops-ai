@@ -359,7 +359,9 @@ class Who:
         sees = self.caller is None or provisioner(self.caller)
         admin = self.team_id is not None and self.team_admin(self.team_id)
         reviewer = self.team_id is not None and self.risk_reviewer(self.team_id)
-        return Viewer(self.person, sees, self.shared_only, admin, reviewer)
+        c = self.caller
+        verified = c.email if c is not None and c.kind == "person" and c.email_verified and c.email else None
+        return Viewer(self.person, sees, self.shared_only, admin, reviewer, verified)
 
     def risk_reviewer(self, team_id: str) -> bool:
         """Whether the caller is a person who holds AI Risk's manage action in the team. They review an AI Risk
@@ -446,6 +448,16 @@ LEVEL_STEPS: Mapping[str, frozenset[str]] = {
 RISK_APP = "risk"
 
 
+def names_caller(c: Principal, stored: str | None) -> bool:
+    """Whether a base's owner or creator field names the caller: their user id, or, on a row written before those
+    fields held user ids, their email when the sign-in provider verified it."""
+    if not stored:
+        return False
+    if stored == c.sub:
+        return True
+    return "@" in stored and c.email_verified and bool(c.email) and c.email.lower() == stored.lower()
+
+
 def reached_as(who: Who, b: BaseRow, step: str = "view") -> str | None:
     """Why the caller may `step` (view, edit, delete or share) the base past its member list, or None when they may
     not. An open base (`all`) is the team's (`team`), but for a caller whose role reaches only what is shared with
@@ -461,9 +473,9 @@ def reached_as(who: Who, b: BaseRow, step: str = "view") -> str | None:
         return "service"
     if c.kind != "person":
         return None
-    if {c.sub, c.email} & {b.owner} - {None, ""}:
+    if names_caller(c, b.owner):
         return "owner"
-    if {c.sub, c.email} & {b.created_by} - {None, ""}:
+    if names_caller(c, b.created_by):
         return "creator"
     if step in LEVEL_STEPS.get(b.level or "", frozenset[str]()):
         return "listed"
@@ -1133,7 +1145,7 @@ class KnowledgeService:
             )
         who.require_provisioner_for(i)
         source_ids = list(dict.fromkeys(i.get("sourceIds") or []))
-        await self._known_sources(who, source_ids)
+        await self._known_sources(who, source_ids, i.get("app"))
         preset = PRESETS.get(str(i.get("preset") or "balanced"), PRESETS["balanced"])
         slug = _slug(name)
         defaults = narrow.an_object(sections_of(slug, {}, None, table_rows=self.table_rows), "settings")
@@ -1156,7 +1168,8 @@ class KnowledgeService:
             "collections": list(i.get("collections") or []),
             "retrieval": narrow.an_object(chosen["retrieval"], "retrieval"),
             "settings": kept,
-            "created_by": who.email,
+            # The user id, which `names_caller` matches; a key, service or seed has none and keeps its email.
+            "created_by": who.person or who.email,
             "created_at": datetime.now(UTC),
             "last_refreshed_at": None,
             "template_id": i.get("templateId"),
@@ -1270,6 +1283,9 @@ class KnowledgeService:
         if patch.get("owner") is not None:
             if not str(patch["owner"]).strip():
                 raise ValidationFailed("A knowledge base always has an owner.", code="collection_without_owner")
+            # Changing who owns a named base changes who reaches it, so it takes what changing its list takes.
+            if b.access_mode != "all" and str(patch["owner"]).strip() != b.owner:
+                require_reach(who, b, "share")
             values["owner"] = str(patch["owner"]).strip()
         if patch.get("description") is not None:
             values["description"] = patch["description"]
@@ -1341,7 +1357,7 @@ class KnowledgeService:
 
     async def attach(self, who: Who, kb_id: str, source_ids: list[str]) -> BaseView:
         b = await self._changeable(who, kb_id)
-        await self._known_sources(who, source_ids)
+        await self._known_sources(who, source_ids, b.app)
         await self.store.attach(who.tenant_id, kb_id, source_ids)
         by_kb, _ = await self._joined(who.tenant_id)
         return self._base(
@@ -1353,6 +1369,9 @@ class KnowledgeService:
         their files in Files until removed. One another base also reads stays. They go first: a source that is
         syncing answers 409 and the base stays, so a retry finishes the job."""
         b = await self._changeable(who, kb_id, "delete")
+        # An editor deletes what a named base holds, never the base: that takes an owner.
+        if b.access_mode != "all":
+            require_reach(who, b, "share")
         for source_id in await self._own_sources(who.tenant_id, b):
             await self.remove_source(who, source_id)
         if not await self.store.remove_base(who.tenant_id, kb_id, by=who.email):
@@ -1394,10 +1413,23 @@ class KnowledgeService:
             "notifyOnFailure": any(bool(r["notifyOnFailure"]) for r in rules),
         }
 
-    async def _known_sources(self, who: Who, source_ids: list[str]) -> None:
+    async def _known_sources(self, who: Who, source_ids: list[str], app: str | None) -> None:
+        """Every source exists and the caller may read it where it is read now, so attaching a named base's source to
+        another base never opens its documents to someone it does not list. A source the caller reaches only as an
+        AI Risk manager goes only to another AI Risk project's base (`app`)."""
         found = {s.id for s in await self.store.sources(who.tenant_id, source_ids)}
         if missing := [s for s in source_ids if s not in found]:
             raise NotFound(f"No source with id {missing[0]}.")
+        for source_id in source_ids:
+            readers = await self.store.source_readers(who.tenant_id, source_id, who.person)
+            if not readers:
+                continue
+            reasons = {b.id: reached_as(who, b) for b in readers}
+            if all(r is None for r in reasons.values()):
+                require_reach(who, readers[0])
+            if app != RISK_APP and all(r in (None, "risk_reviewer") for r in reasons.values()):
+                shut = next(b for b in readers if reasons[b.id] == "risk_reviewer")
+                raise Forbidden(f"The knowledge base {shut.name} is shared with named people only.", code="not_shared")
 
     # ── Sources ──────────────────────────────────────────────────────────
 

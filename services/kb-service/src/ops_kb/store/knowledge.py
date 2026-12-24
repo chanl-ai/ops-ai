@@ -773,13 +773,15 @@ class Viewer(NamedTuple):
     caller who reaches every named base (the seed and the provisioning service); `shared_only`, true for a role that
     reaches no base open to the team; `team_admin`, true for a team admin, whose base list also shows the named bases
     that do not list them, as locked; `risk_reviewer`, true for an AI Risk manager, who also lists every base made for
-    an AI Risk project."""
+    an AI Risk project; `verified_email`, the caller's email when the sign-in provider checked it, which matches an
+    owner or creator stored as an email before those fields held user ids."""
 
     person: str | None
     sees_named: bool
     shared_only: bool = False
     team_admin: bool = False
     risk_reviewer: bool = False
+    verified_email: str | None = None
 
 
 # Every column of kb_bases but the tenant.
@@ -813,7 +815,13 @@ def member_visible(viewer: Viewer | None, *, locked: bool = False) -> sa.ColumnE
     listed = sa.exists().where(
         g.tenant_id == kb_bases.c.tenant_id, g.kb_id == kb_bases.c.id, g.principal_id == viewer.person
     )
-    return sa.or_(open_, listed)
+    # The owner and creator reach a named base unlisted (service.names_caller), so their list shows it too.
+    b = kb_bases.c
+    mine: list[sa.ColumnElement[bool]] = [b.owner == viewer.person, b.created_by == viewer.person]
+    if viewer.verified_email:
+        email = viewer.verified_email.lower()
+        mine += [sa.func.lower(b.owner) == email, sa.func.lower(b.created_by) == email]
+    return sa.or_(open_, listed, *mine)
 
 
 def source_visible(viewer: Viewer) -> sa.ColumnElement[bool]:
