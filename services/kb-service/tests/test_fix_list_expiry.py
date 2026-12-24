@@ -58,3 +58,28 @@ async def test_documents_service_may_not_report_an_answer(engine: AsyncEngine, t
         sent = await james.post("/v1/events", json=body, headers={"Authorization": f"Bearer {token}"})
         assert sent.status_code == 403, sent.text
         assert await listed(james, kb_id) == []
+
+
+async def test_an_entry_says_whether_it_was_a_search_miss_a_withheld_answer_or_a_thumbs_down(
+    engine: AsyncEngine, tenant: str
+) -> None:
+    async with builder(engine, tenant) as james:
+        kb_id, ids = await base_with(james, ("Wire fees", FEES))
+        await ask(james, kb_id, "Do you sell boats?")
+        await ask(james, kb_id, MISS)
+        # The answer withheld for the search just counted: one asking, known as withheld.
+        await event(james, tenant, "knowledge.answer.withheld", {"kbIds": [kb_id], "question": MISS})
+        cited = [{"itemId": ids["Wire fees"]}]
+        await event(james, tenant, "chat.answer.reported", {"question": "Old fee?", "reason": "", "cited": cited})
+        found = {r["question"]: (r["origin"], r["count"]) for r in await listed(james, kb_id)}
+        assert found == {"Do you sell boats?": ("search", 1), MISS: ("withheld", 1), "Old fee?": ("thumbs_down", 1)}
+
+
+async def test_the_base_counts_the_documents_its_list_shows(engine: AsyncEngine, tenant: str) -> None:
+    async with builder(engine, tenant) as james:
+        kb_id, ids = await base_with(james, ("Wire fees", FEES), ("Card limits", "A card withdraws 500 a day."))
+        retired = await james.put(f"/v1/items/{ids['Card limits']}/retired")
+        assert retired.status_code == 200, retired.text
+        base = (await james.get(f"/v1/knowledge-bases/{kb_id}")).json()["data"]
+        rows_shown = (await james.get(f"/v1/knowledge-bases/{kb_id}/documents")).json()["data"]["data"]
+        assert base["stats"]["documents"] == len(rows_shown) == 1

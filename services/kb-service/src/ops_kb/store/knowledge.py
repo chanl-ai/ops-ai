@@ -1070,22 +1070,30 @@ class SourcePage(NamedTuple):
 
 
 async def _item_counts(c: AsyncConnection, tenant: str, ids: list[str] | None) -> dict[str, dict[str, int]]:
-    """Each source's documents by status, and `chunks` for its indexed ones, from its items; every source's when
-    `ids` is None."""
+    """Each source's documents by status, `chunks` for its indexed ones and how many of them are `retired`, from its
+    items; every source's when `ids` is None."""
     i = kb_items.c
     counted = (
-        sa.select(i.source_id, i.status, sa.func.count().label("n"), sa.func.coalesce(sa.func.sum(i.chunk_count), 0))
+        sa.select(
+            i.source_id,
+            i.status,
+            sa.func.count().label("n"),
+            sa.func.coalesce(sa.func.sum(i.chunk_count), 0),
+            sa.func.count(i.retired_at),
+        )
         .where(i.tenant_id == tenant, team_visible(kb_items))
         .group_by(i.source_id, i.status)
     )
     if ids is not None:
         counted = counted.where(i.source_id.in_(ids))
     counts: dict[str, dict[str, int]] = {}
-    for source_id, status, n, chunks in await c.execute(counted):
+    for source_id, status, n, chunks, retired in await c.execute(counted):
         mine = counts.setdefault(str(source_id), {})
         mine[str(status)] = int(n)
         if status == "indexed":
             mine["chunks"] = int(chunks)
+        if retired:
+            mine["retired"] = mine.get("retired", 0) + int(retired)
     return counts
 
 

@@ -512,8 +512,8 @@ def _used_by(using: dict[str, Usage] | None, kb_id: str) -> UsedBy:
 
 def item_total(counts: dict[str, int]) -> int:
     """Items in a source from its `item_counts`: the documents by status, which also carries `chunks` (their pieces,
-    not items), so it is left out of the sum."""
-    return sum(n for status, n in counts.items() if status != "chunks")
+    not items), and `retired` (already counted under their status), so both are left out of the sum."""
+    return sum(n for status, n in counts.items() if status not in ("chunks", "retired"))
 
 
 def _item_counts(s: SourceRow) -> ItemCounts:
@@ -842,7 +842,8 @@ class KnowledgeService:
         return {
             "indexed": n.get("indexed", 0),
             "failed": n.get("failed", 0),
-            "documents": item_total(n),
+            # What the Documents list shows: a retired one is under its own view there.
+            "documents": item_total(n) - n.get("retired", 0),
             "chunks": n.get("chunks", 0),
             "synced": s.last_sync_at,
             "freshness": self.freshness_of(s),
