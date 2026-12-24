@@ -3168,6 +3168,10 @@ class KnowledgeService:
                 cited["page"] = p.page
             if (piece := piece_parts(p.position).get("pieceNumber")) is not None:
                 cited["pieceNumber"] = piece
+            if p.boosted:
+                cited["verified"] = True
+            if p.review_overdue:
+                cited["reviewOverdue"] = True
             citations.append({**cited, "version": f"v{p.version}", "snippet": p.snippet})
         return {
             "id": new_id("qry"),
@@ -5624,6 +5628,7 @@ def passage_out(p: Passage) -> PassageOut:
             "matched": p.matched,
             "lanes": p.lanes,
             "verified": p.verified,
+            **({"reviewOverdue": True} if p.review_overdue else {}),
             **({"reranked": p.reranked} if p.reranked is not None else {}),
         }
     )

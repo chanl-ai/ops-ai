@@ -1,7 +1,8 @@
 """A document's review date and outdated mark, and the flags people raise on it
 
 kb_items gains the date its review is due, the date the owner was last told it passed, and who marked it outdated and
-why. kb_item_flags holds one row per flag, held to the item's team. Nothing is backfilled: a document verified before
+why. kb_item_flags holds one row per flag, held to the item's team, and one
+flag per person and document. Nothing is backfilled: a document verified before
 this has no review date. Runs on PostgreSQL and SQL Server.
 
 Revision ID: 20261224_0900_doc_trust
@@ -65,6 +66,7 @@ def upgrade() -> None:
             ondelete="CASCADE",
             name="fk_kb_flag_item",
         ),
+        sa.UniqueConstraint("tenant_id", "item_id", "raised_by", name="uq_kb_flag_person"),
     )
     op.create_index(INDEX, TABLE, ["tenant_id", "item_id", "status"])
     dialect = op.get_bind().dialect.name

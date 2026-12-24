@@ -55,6 +55,7 @@ class Passage:
     # A person marked the item checked (its Verify action).
     verified: bool = False
     boosted: bool = False
+    review_overdue: bool = False
     # The reranker's score from 0 to 10 when a rerank ran (query_steps.py).
     reranked: float | None = None
     # The piece's place in the document's reading order (its pieces tab's index); None for a passage made elsewhere.
@@ -218,6 +219,7 @@ def fuse(lanes: Mapping[str, Sequence[KeywordHit] | Sequence[MeaningHit]], how: 
                 chunk_id=piece,
                 verified=bool(r["verified"]),
                 boosted=bool(r["boosted"]),
+                review_overdue=bool(r["review_overdue"]),
             )
         )
         if len(out) == how.limit:

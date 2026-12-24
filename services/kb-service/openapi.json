@@ -5422,6 +5422,17 @@
             ],
             "title": "Reranked"
           },
+          "reviewOverdue": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewoverdue"
+          },
           "score": {
             "title": "Score",
             "type": "number"

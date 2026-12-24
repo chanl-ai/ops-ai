@@ -271,6 +271,9 @@ class Passage:
     page: int | None = None
     # The piece's number as the document's pieces tab shows it (kb-service derives it); none for an attached file.
     piece_number: int | None = None
+    # The document is verified and within its review date; its review date has passed.
+    verified: bool = False
+    review_overdue: bool = False
 
 
 @dataclass(frozen=True)

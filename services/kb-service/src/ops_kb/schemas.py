@@ -928,6 +928,7 @@ class PassageOut(Out):
     # Each lane's own score: keyword, the share of the question's terms; meaning, cosine similarity.
     lanes: dict[str, float] = Field(default_factory=dict[str, float])
     verified: bool = False
+    review_overdue: bool | None = None
     # The reranker's score from 0 to 10, when a rerank ran; the order then follows it.
     reranked: float | None = None
 

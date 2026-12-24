@@ -287,7 +287,8 @@ CREATE TABLE kb_item_flags (
 	resolved_by VARCHAR(200) NULL, 
 	resolved_at DATETIMEOFFSET NULL, 
 	CONSTRAINT kb_item_flags_pkey PRIMARY KEY (tenant_id, id), 
-	CONSTRAINT fk_kb_flag_item FOREIGN KEY(tenant_id, item_id) REFERENCES kb_items (tenant_id, id) ON DELETE CASCADE
+	CONSTRAINT fk_kb_flag_item FOREIGN KEY(tenant_id, item_id) REFERENCES kb_items (tenant_id, id) ON DELETE CASCADE, 
+	CONSTRAINT uq_kb_flag_person UNIQUE (tenant_id, item_id, raised_by)
 );
 GO
 CREATE INDEX ix_kb_item_flags_item ON kb_item_flags (tenant_id, item_id, status);

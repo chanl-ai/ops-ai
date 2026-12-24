@@ -82,6 +82,8 @@ class KbService:
                 kb_id=str(p["kbId"]),
                 page=cast(int | None, p.get("page")),
                 piece_number=cast(int | None, p.get("pieceNumber")),
+                verified=bool(p.get("verified")) and not p.get("reviewOverdue"),
+                review_overdue=bool(p.get("reviewOverdue")),
             )
             for p in cast(list[Json], found["passages"])
         ]

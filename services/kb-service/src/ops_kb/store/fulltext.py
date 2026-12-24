@@ -147,6 +147,7 @@ _SEARCH = """
         SELECT l.kb_id, c.id AS chunk_id, c.item_id, c.version, c.title, c.section, c.page, c.position, c.text,
                u.kind AS unit_kind, u.text AS unit_text, i.file_id, i.url, i.verified,
                (i.verified AND (i.review_by IS NULL OR i.review_by >= CURRENT_DATE)) AS boosted,
+               (i.review_by IS NOT NULL AND i.review_by < CURRENT_DATE) AS review_overdue,
                (SELECT count(*) FROM unnest(q.terms) t WHERE u.tsv @@ to_tsquery('english', quote_literal(t)))
                    AS shared,
                cardinality(q.terms) AS total,
@@ -194,6 +195,7 @@ class PieceHit(TypedDict):
     verified: bool
     # Verified and not past its review date: what ranks it higher.
     boosted: bool
+    review_overdue: bool
 
 
 class KeywordHit(PieceHit):
@@ -224,6 +226,7 @@ def piece_of(r: RowMapping) -> PieceHit:
         url=r["url"],
         verified=r["verified"],
         boosted=r["boosted"],
+        review_overdue=r["review_overdue"],
     )
 
 

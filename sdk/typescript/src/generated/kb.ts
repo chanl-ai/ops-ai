@@ -2807,6 +2807,8 @@ export interface components {
             pieceNumber?: number | null;
             /** Reranked */
             reranked?: number | null;
+            /** Reviewoverdue */
+            reviewOverdue?: boolean | null;
             /** Score */
             score: number;
             /** Section */

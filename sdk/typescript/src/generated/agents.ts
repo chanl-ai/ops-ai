@@ -7359,6 +7359,11 @@ export interface components {
              * @default null
              */
             precedenceNote: string | null;
+            /**
+             * Reviewoverdue
+             * @default null
+             */
+            reviewOverdue: boolean | null;
             /** Section */
             section: string;
             /** Snippet */
@@ -7380,6 +7385,11 @@ export interface components {
              * @default null
              */
             url: string | null;
+            /**
+             * Verified
+             * @default null
+             */
+            verified: boolean | null;
             /** Version */
             version: string;
         };

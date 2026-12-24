@@ -378,6 +378,7 @@ class PassageOut(TypedDict, closed=True):
     page: NotRequired[int | None]
     pieceNumber: NotRequired[int | None]
     reranked: NotRequired[float | None]
+    reviewOverdue: NotRequired[bool | None]
     score: float
     section: str
     snippet: str

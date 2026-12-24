@@ -321,6 +321,7 @@ kb_item_flags = sa.Table(
     sa.ForeignKeyConstraint(
         ["tenant_id", "item_id"], ["kb_items.tenant_id", "kb_items.id"], ondelete="CASCADE", name="fk_kb_flag_item"
     ),
+    sa.UniqueConstraint("tenant_id", "item_id", "raised_by", name="uq_kb_flag_person"),
     sa.Index("ix_kb_item_flags_item", "tenant_id", "item_id", "status"),
     info={**TENANT_SCOPED, **TEAM_OWNED},
 )
@@ -1907,11 +1908,16 @@ class KnowledgeStore(Store):
             await add_event(c, kb_outbox, tenant_id=tenant, team_id=team, name=name, key=new_id("evt"), payload=payload)
 
     async def add_flag(self, tenant: str, row: FlagRow, *, name: str, payload: dict[str, JsonValue]) -> None:
-        """Writes the flag and the event that asks the owner, in one transaction."""
-        async with self.tx() as c:
-            team = await self._team_of(c, kb_items, tenant, row.item_id)
-            await c.execute(sa.insert(kb_item_flags).values(tenant_id=tenant, team_id=team, **row.model_dump()))
-            await add_event(c, kb_outbox, tenant_id=tenant, team_id=team, name=name, key=new_id("evt"), payload=payload)
+        """Writes the flag and the event that asks the owner, in one transaction. One person flags a document once."""
+        try:
+            async with self.tx() as c:
+                team = await self._team_of(c, kb_items, tenant, row.item_id)
+                await c.execute(sa.insert(kb_item_flags).values(tenant_id=tenant, team_id=team, **row.model_dump()))
+                await add_event(
+                    c, kb_outbox, tenant_id=tenant, team_id=team, name=name, key=new_id("evt"), payload=payload
+                )
+        except IntegrityError as e:
+            raise Conflict("You have already flagged this document.", code="already_flagged") from e
 
     async def flags(
         self, tenant: str, *, item_ids: list[str] | None = None, flag_id: str | None = None
