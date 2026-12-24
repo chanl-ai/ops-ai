@@ -962,6 +962,8 @@ class ItemRow(Out):
     retired_reason: str | None = None
     outdated_by: str | None = None
     outdated_note: str | None = None
+    # Whether the read found an open flag, so a page with none reads no flags; true where the read did not ask.
+    has_flags: bool = True
 
 
 class FlagRow(Out):
@@ -983,6 +985,14 @@ ITEM_SORTS: dict[str, sa.ColumnElement[Any]] = {
     "processedAt": kb_items.c.processed_at,
 }
 ITEM_COLUMNS = [c for c in kb_items.c if c.name != "tenant_id"]
+
+
+def _has_flags(tenant: str) -> sa.Label[bool]:
+    f = kb_item_flags
+    open_flag = sa.exists().where(
+        f.c.tenant_id == tenant, f.c.item_id == kb_items.c.id, f.c.status == "open", team_visible(f)
+    )
+    return sa.case((open_flag, sa.true()), else_=sa.false()).label("has_flags")
 
 
 class SameText(Out):
@@ -1673,7 +1683,7 @@ class KnowledgeStore(Store):
     async def items(
         self, tenant: str, *, source_ids: list[str] | None = None, item_id: str | None = None
     ) -> list[ItemRow]:
-        q = sa.select(*ITEM_COLUMNS).where(kb_items.c.tenant_id == tenant, team_visible(kb_items))
+        q = sa.select(*ITEM_COLUMNS, _has_flags(tenant)).where(kb_items.c.tenant_id == tenant, team_visible(kb_items))
         if source_ids is not None:
             q = q.where(kb_items.c.source_id.in_(source_ids))
         if item_id is not None:
@@ -2511,7 +2521,9 @@ class KnowledgeStore(Store):
     async def item_page(self, tenant: str, source_id: str, params: ListParams) -> tuple[ListPage, list[ItemRow]]:
         """One page of a source's documents, oldest first, searched by title or path and counted by status in SQL."""
         i = kb_items.c
-        q = sa.select(*ITEM_COLUMNS).where(i.tenant_id == tenant, i.source_id == source_id, team_visible(kb_items))
+        q = sa.select(*ITEM_COLUMNS, _has_flags(tenant)).where(
+            i.tenant_id == tenant, i.source_id == source_id, team_visible(kb_items)
+        )
         async with self.tx() as c:
             page = await list_page(
                 c,

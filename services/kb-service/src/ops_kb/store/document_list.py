@@ -9,7 +9,7 @@ facet is a statement whatever the number of documents. The page's items are then
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping, Sequence
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import Any
 
 import sqlalchemy as sa
@@ -150,9 +150,9 @@ async def document_page(
     *,
     freshness: Mapping[str, str],
     tags: Mapping[str, Sequence[str]],
-    me: str,
-    today: date,
-    gone: Collection[str],
+    me: str = "",
+    today: date | None = None,
+    gone: Collection[str] = (),
 ) -> tuple[ListPage, list[ItemRow]]:
     """One page of the base's documents, oldest first and then by id, searched by title or path. Each filter keeps
     rows matching any of its values, and each facet counts its values over the rows the other filters keep. The
@@ -169,7 +169,7 @@ async def document_page(
     source = sa.select(s.id, s.collection).where(s.tenant_id == tenant, team_visible(kb_sources))
     shown = sa.case(*((i.status == stored, name) for stored, name in SHOWN_STATUS.items()), else_=i.status)
     kind = doc_type_sql()
-    own = owner_columns(tenant, today, me, freshness, gone)
+    own = owner_columns(tenant, today or datetime.now(UTC).date(), me, freshness, gone)
     if "state" not in params.filters:
         params = params.model_copy(update={"filters": {**params.filters, "state": list(LIVE_STATES)}})
     async with store.tx() as conn:
@@ -182,6 +182,7 @@ async def document_page(
             default_sort=i.created_at.asc(),
             filters={"sourceId": i.source_id, "status": shown, "docType": kind, **own},
             facets={"sourceId": i.source_id, "status": shown, "docType": kind, **own},
+            facets_together=True,
             several={
                 "collection": Several(i.source_id, source),
                 "sensitivity": Several(i.source_id, source.with_only_columns(s.id, s.sensitivity)),

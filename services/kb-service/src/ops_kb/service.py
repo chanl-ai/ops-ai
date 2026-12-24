@@ -3706,15 +3706,22 @@ class KnowledgeService:
 
     async def _open_flags(self, who: Who, items: list[ItemRow]) -> dict[str, list[FlagRow]]:
         held: dict[str, list[FlagRow]] = {}
-        if items:
-            for f in await self.store.flags(who.tenant_id, item_ids=[str(i.id) for i in items]):
+        if ids := [str(i.id) for i in items if i.has_flags]:
+            for f in await self.store.flags(who.tenant_id, item_ids=ids):
                 held.setdefault(f.item_id, []).append(f)
         return held
 
-    async def _item_people(self, who: Who, items: list[ItemRow], flags: Mapping[str, list[FlagRow]]) -> dict[str, str]:
+    async def _item_people(
+        self,
+        who: Who,
+        items: list[ItemRow],
+        flags: Mapping[str, list[FlagRow]],
+        *,
+        also: tuple[str, ...] | list[str] = (),
+    ) -> dict[str, str]:
         """The names a page of items shows: their owners and the people who flagged them, asked in one call."""
         raisers = [f.raised_by for held in flags.values() for f in held]
-        return await self._owner_names(who, [*(i.owner for i in items), *raisers])
+        return await self._owner_names(who, [*(i.owner for i in items), *raisers, *also])
 
     async def set_item_owner(self, who: Who, item_id: str, owner: str) -> ItemView:
         if not owner.strip():
@@ -4091,7 +4098,10 @@ class KnowledgeService:
         """The base's documents, chosen, counted and paged in SQL; a source's freshness and tags, which the filters and
         facets read, are worked out here from the base's sources. Read in one transaction; then, with none open, the
         owners' names, asked once for the page."""
-        gone = await cleanup.former_owners(self, who, kb_id)
+        # Who has left the workspace is another service's answer, needed before the query only to filter by it;
+        # otherwise it is counted from the owners the query returns, and the list is read in one transaction.
+        narrowed_by_owner = bool({"owner", "unowned"} & set(q.filters))
+        gone = await cleanup.former_owners(self, who, kb_id) if narrowed_by_owner else set[str]()
         async with isolation.request_transaction():
             if await self.store.base(who.tenant_id, kb_id) is None:
                 raise NotFound("No knowledge base with that id.")
@@ -4112,7 +4122,12 @@ class KnowledgeService:
             )
             copies = await self._copies(who, items)
             flags = await self._open_flags(who, items)
-        named = await self._item_people(who, items, flags)
+        owned = page["facets"].get("owner", {})
+        named = await self._item_people(who, items, flags, also=() if narrowed_by_owner else list(owned))
+        if not narrowed_by_owner:
+            left = sum(n for owner, n in owned.items() if named.get(owner) == FORMER_MEMBER)
+            counts = {"true": left, "false": sum(owned.values()) - left}
+            page["facets"]["unowned"] = {key: n for key, n in counts.items() if n}
         page["data"] = [
             {
                 **self._item(i, sources[i.source_id], copies, named, flags),
