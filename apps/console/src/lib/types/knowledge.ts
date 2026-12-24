@@ -188,7 +188,7 @@ type ItemViewOnly = {
 };
 
 /** kb-service answers `duplicateOf` as the id of the item whose content this one repeats. */
-export type Item = Narrow<Reply<'sources_put_item'>['item'], ItemNarrow> & ItemViewOnly;
+export type Item = Narrow<NonNullable<Reply<'sources_put_item'>['item']>, ItemNarrow> & ItemViewOnly;
 
 /** A document as the knowledge base's Documents tab lists it. */
 /** What a document is, as kb-service names it for the Documents table's Type column and filter. */
@@ -640,7 +640,7 @@ export interface WrittenItemInput {
   mime?: string;
 }
 
-export type WrittenItem = Narrow<Reply<'sources_put_item'>, { item: Item }>;
+export type WrittenItem = Narrow<Reply<'sources_put_item'>, { item: Item | null }>;
 
 export interface UnansweredQuestion {
   id: string;

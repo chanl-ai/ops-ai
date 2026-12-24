@@ -76,6 +76,9 @@ async def run_job(service: KnowledgeService, jobs: Jobs, job: Job) -> None:
             await _run(service, jobs, job, run, found[0])
         finally:
             HELD.reset(token)
+        if job.kind == "rebuild":
+            # What queued behind the rebuild is due now, not after its wait for a held source.
+            await service.store.due_now(job.tenant_id, run.source_id)
 
 
 async def _run(service: KnowledgeService, jobs: Jobs, job: Job, run: JobRun, s: SourceRow) -> None:
@@ -87,6 +90,7 @@ async def _run(service: KnowledgeService, jobs: Jobs, job: Job, run: JobRun, s: 
             await service.sync_tool(who, s, full=run.trigger == "full", trigger=run.trigger)
         else:
             await service.sync_files(who, s, trigger=run.trigger)
+            await service.write_urls(who, str(s.id), job.key)
     except LeaseLost:
         raise
     except Conflict as e:

@@ -729,11 +729,17 @@ def create_kb_app(
     async def resume_source(source_id: str, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         return ok(await service.set_paused(who, source_id, paused=False))
 
-    @sources.post("/{source_id}/items", response_model=Envelope[WrittenItem])
+    @sources.post(
+        "/{source_id}/items",
+        response_model=Envelope[WrittenItem],
+        responses={202: {"model": Envelope[WrittenItem]}},
+    )
     async def put_item(source_id: str, body: WrittenItemIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """Writes one item into a typed text or push source by its name, kept as a file and indexed at once. Sending
-        the same name and content again changes nothing and starts no sync; new content is the item's next version."""
-        return ok(await service.put_item(who, source_id, cast(ItemInput, body.model_dump(exclude_none=True))))
+        the same name and content again changes nothing and starts no sync; new content is the item's next version.
+        While a rebuild or sync holds the source it answers 202 `queued`, with the run that will index it."""
+        written = await service.put_item(who, source_id, cast(ItemInput, body.model_dump(exclude_none=True)))
+        return ok(written, 202 if written["outcome"] == "queued" else 200)
 
     @sources.get("/{source_id}/items", response_model=Envelope[ListResult[Item]], dependencies=SEARCHERS)
     async def list_items(source_id: str, who: Person, q: ListQuery) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]

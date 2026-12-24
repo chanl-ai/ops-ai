@@ -2476,6 +2476,21 @@ class KnowledgeStore(Store):
         if ended:
             HELD.set(None)
 
+    async def due_now(self, tenant: str, source_id: str) -> None:
+        """Makes the source's queued runs' jobs due: those snoozed while another run held the source, not those
+        waiting to try again after a failure."""
+        r, j = kb_runs, kb_jobs
+        waiting = sa.select(r.c.id).where(
+            r.c.tenant_id == tenant, r.c.source_id == source_id, r.c.status == "queued", r.c.attempt.is_(None),
+            team_visible(r),
+        )  # fmt: skip
+        async with self.tx() as c:
+            await c.execute(
+                sa.update(j)
+                .where(j.c.tenant_id == tenant, j.c.key.in_(waiting), j.c.status == QUEUED)
+                .values(available_at=db_epoch())
+            )
+
     async def cancel_run(self, tenant: str, run_id: str, *, by: str) -> bool:
         """Ends a queued run and its job, or asks a running one to stop; true when it was one of these and nobody had
         asked yet."""

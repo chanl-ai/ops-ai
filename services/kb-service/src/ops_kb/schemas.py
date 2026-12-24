@@ -934,9 +934,12 @@ class WrittenItemIn(In):
 
 
 class WrittenItem(Out):
-    # created: a new item; updated: its next version; unchanged: the same content, so no sync ran.
-    outcome: Literal["created", "updated", "unchanged"]
-    item: Item
+    # created: a new item; updated: its next version; unchanged: the same content, so no sync ran; queued: stored,
+    # and `run` indexes it once the rebuild or sync holding the source ends (`item` is then the version still held,
+    # or null for a new one).
+    outcome: Literal["created", "updated", "unchanged", "queued"]
+    item: Item | None
+    run: SyncRun | None = None
 
 
 class SearchIn(Narrowed):

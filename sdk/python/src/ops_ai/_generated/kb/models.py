@@ -1446,8 +1446,9 @@ class TextSection(TypedDict, closed=True):
 
 
 class WrittenItem(TypedDict, closed=True):
-    item: Item
-    outcome: Literal["created", "updated", "unchanged"]
+    item: Item | None
+    outcome: Literal["created", "updated", "unchanged", "queued"]
+    run: NotRequired[SyncRun | None]
 
 
 class ChangeList(TypedDict, closed=True):

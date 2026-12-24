@@ -9818,16 +9818,34 @@
         "additionalProperties": false,
         "properties": {
           "item": {
-            "$ref": "#/components/schemas/Item"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Item"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "outcome": {
             "enum": [
               "created",
               "updated",
-              "unchanged"
+              "unchanged",
+              "queued"
             ],
             "title": "Outcome",
             "type": "string"
+          },
+          "run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SyncRun"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -20938,7 +20956,7 @@
         "x-ops-public": "sdk"
       },
       "post": {
-        "description": "Writes one item into a typed text or push source by its name, kept as a file and indexed at once. Sending\nthe same name and content again changes nothing and starts no sync; new content is the item's next version.",
+        "description": "Writes one item into a typed text or push source by its name, kept as a file and indexed at once. Sending\nthe same name and content again changes nothing and starts no sync; new content is the item's next version.\nWhile a rebuild or sync holds the source it answers 202 `queued`, with the run that will index it.",
         "operationId": "sources_put_item",
         "parameters": [
           {
@@ -21035,6 +21053,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_WrittenItem_"
+                }
+              }
+            },
+            "description": "Accepted"
           },
           "400": {
             "content": {

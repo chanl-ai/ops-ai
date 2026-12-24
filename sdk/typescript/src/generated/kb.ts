@@ -860,6 +860,7 @@ export interface paths {
          * Put Item
          * @description Writes one item into a typed text or push source by its name, kept as a file and indexed at once. Sending
          *     the same name and content again changes nothing and starts no sync; new content is the item's next version.
+         *     While a rebuild or sync holds the source it answers 202 `queued`, with the run that will index it.
          */
         post: operations["sources_put_item"];
         delete?: never;
@@ -4296,12 +4297,13 @@ export interface components {
         };
         /** WrittenItem */
         WrittenItem: {
-            item: components["schemas"]["Item"];
+            item: components["schemas"]["Item"] | null;
             /**
              * Outcome
              * @enum {string}
              */
-            outcome: "created" | "updated" | "unchanged";
+            outcome: "created" | "updated" | "unchanged" | "queued";
+            run?: components["schemas"]["SyncRun"] | null;
         };
         /**
          * WrittenItemIn
@@ -9886,6 +9888,15 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_WrittenItem_"];
+                };
+            };
+            /** @description Accepted */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };

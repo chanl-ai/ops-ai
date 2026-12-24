@@ -354,8 +354,6 @@ MAX_PAGE_SIZE = 100
 # A sync or rebuild holds its source's lease this long at a time and renews it every third of that while it runs, so
 # a run that stops (its process gone) frees the source within LEASE, and a long one never loses it.
 LEASE = timedelta(minutes=2)
-# How long a write waits for a settings rebuild of its source.
-WRITE_WAITS = timedelta(seconds=10)
 
 
 @dataclass(frozen=True)
@@ -1733,22 +1731,37 @@ class KnowledgeService:
         try:
             # Read again under the lease: a sync takes and lets go of the source's Files references, so it works from
             # the files the source holds now, not from a row read before another write or sync changed them.
-            s = await self._source_row(who, source_id)
             await self.began(who.tenant_id)
+            s = await self._source_row(who, source_id)
             with ai_run(self.ai_clients, who.tenant_id, ceiling=self.settings_of(s).ai_ceiling):
                 return await self._sync(who, s, lease, full=full, retry=retry, trigger=trigger, only=only)
         finally:
             await lease.release()
 
-    async def _after_rebuild(self, who: Who, source_id: str) -> None:
-        """A write just after a settings save waits for the rebuild that save queued, up to WRITE_WAITS, instead of
-        being refused for it; a rebuild that takes longer still refuses the write."""
-        until = time.monotonic() + WRITE_WAITS.total_seconds()
-        while time.monotonic() < until:
-            runs = await self.store.runs(who.tenant_id, source_id=source_id, limit=5)
-            if not any(r.trigger == "settings" and r.status in WAITING for r in runs):
-                return
-            await asyncio.sleep(0.1)
+    async def _write_queued(
+        self, who: Who, s: SourceRow, name: str, before: ItemRow | None, url: str
+    ) -> WrittenItemView:
+        """The stored write's sync, queued behind whatever holds the source. It reads every changed file, so writes
+        waiting together share one run; the item's url goes with the run, to be set once the item is there."""
+        run_id = await self.queue_run(who, s, "sync", trigger="manual", options={f"url:{name}": url} if url else None)
+        run = _run((await self.store.runs(who.tenant_id, run_id=run_id))[0])
+        run["status"] = "queued"
+        item = None
+        if before is not None:
+            named = await self._owner_names(who, [before.owner])
+            item = self._item(before, s, {}, named, {})
+        return {"outcome": "queued", "item": item, "run": run}
+
+    async def write_urls(self, who: Who, source_id: str, run_id: str) -> None:
+        """The urls sent with queued writes, set on the items their run has now read."""
+        found = await self.store.job_run(who.tenant_id, run_id)
+        options = (found.job_options if found else None) or {}
+        urls = {k.removeprefix("url:"): v for k, v in options.items() if k.startswith("url:")}
+        if not urls:
+            return
+        for item in await self.store.items(who.tenant_id, source_ids=[source_id]):
+            if (url := urls.get(item.path)) and item.url != url:
+                await self.store.update_item(who.tenant_id, item.id, {"url": str(url)})
 
     async def hosts_waiting(self, who: Who, s: SourceRow) -> None:
         """409 `host_waiting` naming the first host the source still waits on, read again from tools-service as this
@@ -4013,16 +4026,17 @@ class KnowledgeService:
                 # A base's pages source made before typed text existed holds its pages as files; it becomes the typed
                 # text source it always was, keeping its files and versions, so the next page is written into it.
                 await self.store.update_source(who.tenant_id, source_id, {"type": "text"})
-        put = await self.put_item(who, source_id, {"name": f"{_slug(title) or 'page'}.md", "title": title,
-                                                            "text": text})  # fmt: skip
+        page: ItemInput = {"name": f"{_slug(title) or 'page'}.md", "title": title, "text": text}
+        put = await self.put_item(who, source_id, page, queue=False)
         return json_object(put["item"])
 
-    async def put_item(self, who: Who, source_id: str, i: ItemInput) -> WrittenItemView:
+    async def put_item(self, who: Who, source_id: str, i: ItemInput, *, queue: bool = True) -> WrittenItemView:
         """One item written into a typed text or push source, by its `name`: stored as a file through files-service
         like an upload, then indexed by the source's sync. The same name with the same content is `unchanged` and
         starts no run, so a caller may send it again safely; the same name with new content is its next version.
         `text` is Markdown (a `title` becomes its heading) or another text type by `mime`; `content` is base64 bytes
-        of a file such as a PDF, with its `mime`."""
+        of a file such as a PDF, with its `mime`. While a rebuild or sync holds the source, the content is stored and
+        the answer is `queued`, with the sync run that indexes it after (not with `queue` False, which refuses)."""
         s = await self._changeable_source(who, source_id)
         if s.type not in WRITTEN_TYPES:
             raise ValidationFailed(
@@ -4054,8 +4068,13 @@ class KnowledgeService:
         # off and lets go of the refused file.
         if not same or (before is not None and SCAN_NOTE in (before.warning or "")):
             # The same run as a sync, reading only this item: the source's other items are as they were.
-            await self._after_rebuild(who, source_id)
-            run = await self._held_sync(who, await self._source_row(who, source_id), full=False, retry=False, only=name)
+            row = await self._source_row(who, source_id)
+            try:
+                run = await self._held_sync(who, row, full=False, retry=False, only=name)
+            except Conflict as e:
+                if not queue or e.code != "sync_running":
+                    raise
+                return await self._write_queued(who, row, name, before, str(i.get("url") or "").strip())
             log = [str(x) for x in cast(list[object], run.get("log") or [])]
         found = (await self.store.sources(who.tenant_id, [source_id]))[0]
         item = next((x for x in await self.store.items(who.tenant_id, source_ids=[source_id]) if x.path == name), None)
@@ -5541,7 +5560,8 @@ class AiEstimateView(TypedDict):
 
 class WrittenItemView(TypedDict):
     outcome: str
-    item: ItemView
+    item: ItemView | None
+    run: NotRequired[RunView]
 
 
 class AddedDocumentsView(TypedDict):
