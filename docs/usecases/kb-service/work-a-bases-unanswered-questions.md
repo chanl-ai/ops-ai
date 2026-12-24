@@ -1,6 +1,6 @@
 # Work a knowledge base's unanswered questions
 
-Status: draft. Id: `uc-kb-5`. Service: `kb-service`. Layers: api, sdk, cli, ui.
+Status: draft. Id: `uc-kb-5`. Service: `kb-service`. Layers: api, sdk, ui.
 
 Short title: Fix what a base could not answer
 
@@ -19,14 +19,13 @@ I know what to add or correct.
 | 4 | Admin asks a question holding an email address | The list shows `[email]` in its place |
 | 5 | Viewer opens the same list | The questions are listed with no Dismiss or Accept control |
 | 6 | Steps 1 and 3 at 1440 and 390 wide, with the list loading, empty and failing | Each state has its wording; empty reads that every question found an answer |
-| 7 | SDK: read the base's open questions | The same questions and counts as the screen. A gap: no call yet |
+| 7 | SDK: read the base's open questions | The same questions and counts as the screen |
 | 8 | CLI: list the base's open questions | A gap: no command yet |
 
 ## Gaps
 
 | Gap | Card |
 |---|---|
-| The SDK cannot list a knowledge base's unanswered questions yet | card: to file |
 | The CLI cannot list a knowledge base's unanswered questions yet | card: to file |
 
 ## Acceptance layers
@@ -35,6 +34,5 @@ I know what to add or correct.
 |---|---|---|
 | api | `kb-service/scripts/test-uc-kb-5-api.py` | steps 1 and 3 to 5; passes on a local stack |
 | test | `services/agents-service/tests/api/test_knowledge_reports.py` | step 2: a thumbs down sends the question and what the answer cited |
-| sdk | | gap |
-| cli | | gap |
-| ui | | steps walked; no script yet |
+| sdk | `kb-service/scripts/test-uc-kb-5-sdk.py` | step 7; written, not yet run |
+| ui | `kb-service/scripts/test-uc-kb-5-ui.mjs` | steps 1, 3 and 6; written, not yet run |

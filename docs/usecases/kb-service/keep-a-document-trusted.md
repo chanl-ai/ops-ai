@@ -31,5 +31,5 @@ can; a Chat user cannot read a base, so cannot flag.
 | Layer | Script | State |
 |---|---|---|
 | api | `kb-service/scripts/test-uc-kb-2-api.py` | passes on a local stack |
-| cli | | command tests only; no script yet |
-| ui | | steps walked; no script yet |
+| cli | `kb-service/scripts/test-uc-kb-2-cli.py` | steps 1, 2, 3 and 6; written, not yet run |
+| ui | `kb-service/scripts/test-uc-kb-2-ui.mjs` | steps 1, 3 to 6 and 8; written, not yet run |

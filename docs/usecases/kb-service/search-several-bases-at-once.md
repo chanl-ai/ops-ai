@@ -33,6 +33,6 @@ strict base stays strict beside a loose one.
 | Layer | Script | State |
 |---|---|---|
 | api | `kb-service/scripts/test-uc-kb-4-api.py` | passes on a local stack |
-| sdk | | step 7 written; no script yet |
-| cli | | step 8 written; no script yet |
-| ui | | steps walked; no script yet |
+| sdk | `kb-service/scripts/test-uc-kb-4-sdk.py` | step 7; written, not yet run |
+| cli | `kb-service/scripts/test-uc-kb-4-cli.py` | step 8; written, not yet run |
+| ui | `kb-service/scripts/test-uc-kb-4-ui.mjs` | steps 1, 4 (the editor only) and 6; written, not yet run |

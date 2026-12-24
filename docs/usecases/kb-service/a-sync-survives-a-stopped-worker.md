@@ -33,7 +33,8 @@ As a builder, I want a sync to finish after the server running it stops, so that
 | Layer | Script | State |
 |---|---|---|
 | test | `services/kb-service/tests/test_durable_jobs.py` | a clean stop (`test_a_clean_stop_gives_the_job_back_and_the_next_server_finishes_it`) and a worker that goes quiet until its lease expires (`test_a_rebuild_whose_server_went_quiet_is_taken_over_and_finished_at_once`); a use case on the target cannot stop its server |
-| ui | | steps 5 to 8 are walked; no script yet |
+| api | `kb-service/scripts/test-uc-kb-1-api.py` | a sync run by the job runner, steps 3 and 4; not the restart, which only the test layer drives; written, not yet run |
+| ui | `kb-service/scripts/test-uc-kb-1-ui.mjs` | step 8; steps 5 to 7 are TODO in the script; written, not yet run |
 
 ## Non-vacuous check
 
