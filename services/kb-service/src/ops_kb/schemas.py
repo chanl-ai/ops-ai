@@ -408,6 +408,10 @@ class SyncRun(Out):
     # A run in the background (a rebuild after a settings change): when it ended, and who asked it to stop.
     finished_at: str | None = None
     cancelled_by: str | None = None
+    # A run waiting for or on a try: which, of how many, and when a failed one is tried again.
+    attempt: int | None = None
+    attempts: int | None = None
+    next_try_at: str | None = None
 
 
 class FileSourceConfig(Out):

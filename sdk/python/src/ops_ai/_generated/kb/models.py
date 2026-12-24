@@ -721,6 +721,8 @@ class SyncIn(TypedDict, closed=True):
 
 
 class SyncRun(TypedDict, closed=True):
+    attempt: NotRequired[int | None]
+    attempts: NotRequired[int | None]
     cancelledBy: NotRequired[str | None]
     counts: dict[str, int]
     durationSec: float
@@ -728,6 +730,7 @@ class SyncRun(TypedDict, closed=True):
     finishedAt: NotRequired[str | None]
     id: str
     log: list[str]
+    nextTryAt: NotRequired[str | None]
     phases: list[RunPhase]
     sourceId: str
     startedAt: str

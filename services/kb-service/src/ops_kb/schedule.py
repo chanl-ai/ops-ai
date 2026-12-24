@@ -40,9 +40,6 @@ PURGE_WITHDRAWN = (
 PURGE_SCORES = "background process: the knowledge schedule deletes each tenant's cached rerank scores past their age"
 # How long a withdrawn piece is kept after a newer version replaced it, as a knowledge snapshot is.
 WITHDRAWN_KEPT = timedelta(days=30)
-# The most background runs one process holds at once (`service.rebuilds`). After a deploy every source is stale, and
-# each rebuild splits and embeds all its documents, so the rest wait for the pass after.
-REBUILDS_AT_ONCE = 2
 # How long a source is left alone after a rebuild from a settings change started on it. An item that cannot be rebuilt
 # stays built under the old settings and would start a run on every pass; steps the pass itself just saved are new work.
 REBUILD_AGAIN_AFTER = timedelta(hours=1)
@@ -62,14 +59,17 @@ def due(service: KnowledgeService, s: SourceRow, now: datetime) -> bool:
 
 
 async def run_due(service: KnowledgeService, now: datetime) -> list[str]:
-    """Syncs every source that is due, of every kind, each in its own team and under its lease; returns the ids it
-    synced. A tool source is read only where this service reads tools."""
+    """Queues a sync of every source that is due, of every kind, each in its own team; returns the ids it queued. A
+    source with a run queued or running is left to it. A tool source is read only where this service reads tools."""
     ran: list[str] = []
     for tenant in await service.store.tenants():
         with isolation.tenant_wide(FIND_DUE, tenant_id=tenant):
             readable = [s for s in await service.store.sources(tenant) if s.type != "tool" or service.tools]
             sources: list[SourceRow] = []
+            waiting = await service.store.running_sources(tenant)
             for s in readable:
+                if str(s.id) in waiting:
+                    continue
                 # One source whose stored schedule no rule reads must not stop the others syncing.
                 try:
                     if due(service, s, now):
@@ -95,7 +95,7 @@ async def rebuilt_lately(service: KnowledgeService, tenant: str, s: SourceRow, n
 
 async def rebuild_stale(service: KnowledgeService) -> list[str]:
     """Settles the table rows default on each source once (`upgrade_split`: the marks every source gets on first sight,
-    and the move of one still on the other side of the kill switch's steps), and starts, in the background, the rebuild
+    and the move of one still on the other side of the kill switch's steps), and queues the rebuild
     of each source with items split under other steps; returns the ids of the sources it started one on. Only the split
     counts here: a file read under another OCR mode is left for a save or a sync. A rebuild waits for a later pass
     while this process holds REBUILDS_AT_ONCE runs (a move waits with it; a mark alone does not), and when no such
@@ -108,12 +108,11 @@ async def rebuild_stale(service: KnowledgeService) -> list[str]:
         with isolation.tenant_wide(FIND_REBUILD, tenant_id=tenant):
             sources = await service.store.sources(tenant)
             items: dict[str, list[ItemRow]] = {}
-            # A process at its cap starts no rebuild, so it needs no items: marking a source reads only the source.
-            if len(service.rebuilds) < REBUILDS_AT_ONCE:
-                for item in await service.store.items(tenant):
-                    items.setdefault(str(item.source_id), []).append(item)
+            for item in await service.store.items(tenant):
+                items.setdefault(str(item.source_id), []).append(item)
+            waiting = await service.store.running_sources(tenant)
         for s in sources:
-            busy = len(service.rebuilds) >= REBUILDS_AT_ONCE
+            busy = str(s.id) in waiting
             # One source whose stored settings no rule reads must not stop the others being rebuilt.
             try:
                 change = service.split_upgrade(s)
@@ -161,6 +160,12 @@ async def end_stale_runs(service: KnowledgeService, now: datetime) -> int:
             ended += await service.store.end_stale_runs(
                 tenant, reason="Stopped when the service stopped; sync again to finish."
             )
+            lost = await service.store.end_lost_jobs(tenant)
+            sources = await service.store.sources(tenant, lost) if lost else []
+        for s in sources:
+            with isolation.scope(tenant, str(s.team_id)):
+                await service.settle_run(Who(tenant, "knowledge schedule", str(s.team_id)), s, "failed", activate=False)
+        ended += len(lost)
     return ended
 
 

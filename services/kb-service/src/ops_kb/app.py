@@ -45,13 +45,14 @@ from ops_service_kit.http import (
 from ops_service_kit.listing import ListParams, ListQuery
 from ops_service_kit.model_calls import ModelCalls
 from ops_service_kit.settings import Settings
-from ops_store import isolation
+from ops_store import background, isolation
 from ops_store.audit import AUDIT_SCOPE
 from ops_store.background import LOCAL as LOCAL_BEATS
 from ops_store.background import report as background_report
 from ops_store.outbox import run_relay
 from ops_store.team_scope import acting_team_of, set_acting_team
 
+from . import jobs
 from .agents import AgentDirectory, AgentsUsage
 from .ai import AiClients, models_clients
 from .embedding import Backlog, Embedder, ModelsEmbedder, keep_embedding
@@ -114,7 +115,7 @@ from .schemas import (
 from .search import HybridRetriever
 from .service import BaseInput, ItemInput, KnowledgeService, SourceInput, SourcePatchInput, Who
 from .store import AsyncEngine, KnowledgeStore, reachable
-from .store.knowledge import outbox_relay
+from .store.knowledge import heartbeats, outbox_relay
 from .store.vectors import PgVectorStore
 from .tool_sources import ToolReader
 
@@ -337,6 +338,7 @@ def create_kb_app(
         stop = asyncio.Event()
         runs = (reader is not None or readings is not None) and schedule
         beat = asyncio.create_task(keep_syncing(service, stop)) if runs else None
+        service.worker = jobs.worker(service, beats=heartbeats(engine)) if schedule else None
         targets = {k: v for k, v in (("platform", audit_log), ("agents", events)) if v is not None}
         hand_off = asyncio.create_task(run_relay(outbox_relay(engine, targets), key="kb_relay", stop=stop))
         embeds = (
@@ -345,12 +347,17 @@ def create_kb_app(
             else None
         )
         try:
-            yield
+            # Jobs run on the supervisor: leaving it cancels them, and the runner gives each back.
+            async with background.supervisor():
+                if service.worker is not None:
+                    await background.start(service.worker.poll(), key="knowledge_job")
+                try:
+                    yield
+                finally:
+                    service.worker = None
         finally:
             stop.set()
-            for rebuild in list(service.rebuilds):
-                rebuild.cancel()
-            tasks = {t for t in (beat, hand_off, embeds, *service.rebuilds) if t is not None}
+            tasks = {t for t in (beat, hand_off, embeds) if t is not None}
             if tasks:
                 # A loop still in its pass may finish it, within the time the platform gives a stopping process.
                 await asyncio.wait(tasks, timeout=Settings().stop_wait_s)
@@ -431,7 +438,11 @@ def create_kb_app(
     async def health_background() -> BackgroundHealthOut:  # pyright: ignore[reportUnusedFunction]
         """This service's background processes and their state; counts and error types only, no record's data."""
         return BackgroundHealthOut.model_validate(
-            {"processes": background_report(await LOCAL_BEATS.read(), "kb", time.time())}
+            {
+                "processes": background_report(
+                    [*await LOCAL_BEATS.read(), *await heartbeats(engine).read()], "kb", time.time()
+                )
+            }
         )
 
     kbs = APIRouter(prefix="/v1/knowledge-bases", tags=["knowledge-bases"], responses=errors)

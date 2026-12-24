@@ -21,7 +21,6 @@ from pydantic import BaseModel, ConfigDict, TypeAdapter
 
 from ops_service_kit.errors import ValidationFailed
 from ops_service_kit.http import Json, JsonList, JsonValue
-from ops_service_kit.ids import new_id
 from ops_service_kit.narrow import a_list, an_object, as_json, json_object
 from ops_sources import (
     AT_ONCE,
@@ -47,7 +46,7 @@ from .files import FileNotScanned, Stored
 from .origin import Origin, source_team
 from .schemas import PreviewPage, Scope, ScopesPage, SourcePreview
 from .settled import parse_error
-from .store.knowledge import ItemFetched, ItemRow, RunError, RunWrite, SourceRow
+from .store.knowledge import ItemFetched, ItemRow, RunError, RunWrite, SourceRow, next_run_id
 
 if TYPE_CHECKING:
     from .service import KnowledgeService, Who
@@ -317,7 +316,7 @@ async def sync_tool_source(
     tenant, team, source_id = who.tenant_id, str(s.team_id), str(s.id)
     act = f"kb-sync:{source_id}"
     # Named now, so an item this run leaves reading keeps it and its late outcome is counted on this run.
-    run_id = new_id("run")
+    run_id = next_run_id()
     place = _place(cfg)
     known = {i.path: i for i in await service.store.items(tenant, source_ids=[source_id])}
     state = _KnowledgeState(service, tenant, source_id, cfg, known)
@@ -458,6 +457,7 @@ async def sync_tool_source(
     if status == "skipped":
         run_status = "skipped"
     indexed = counts["upserted"] > 0 or counts["unchanged"] > 0
+    service.or_retry(run_status, errors, log)
     await service.settle_run(who, s, run_status, activate=indexed)
     if counts["upserted"] or counts["deleted"]:
         _, by_source = await service._joined(tenant)  # pyright: ignore[reportPrivateUsage]

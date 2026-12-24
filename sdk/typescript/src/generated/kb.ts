@@ -3662,6 +3662,10 @@ export interface components {
         };
         /** SyncRun */
         SyncRun: {
+            /** Attempt */
+            attempt?: number | null;
+            /** Attempts */
+            attempts?: number | null;
             /** Cancelledby */
             cancelledBy?: string | null;
             /** Counts */
@@ -3678,6 +3682,8 @@ export interface components {
             id: string;
             /** Log */
             log: string[];
+            /** Nexttryat */
+            nextTryAt?: string | null;
             /** Phases */
             phases: components["schemas"]["RunPhase"][];
             /** Sourceid */

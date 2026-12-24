@@ -8318,6 +8318,28 @@
       "SyncRun": {
         "additionalProperties": false,
         "properties": {
+          "attempt": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempt"
+          },
+          "attempts": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempts"
+          },
           "cancelledBy": {
             "anyOf": [
               {
@@ -8368,6 +8390,17 @@
             },
             "title": "Log",
             "type": "array"
+          },
+          "nextTryAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nexttryat"
           },
           "phases": {
             "items": {

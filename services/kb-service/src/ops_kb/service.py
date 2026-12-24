@@ -16,7 +16,8 @@ import dataclasses
 import hashlib
 import re
 import time
-from collections.abc import Coroutine, Iterable, Mapping
+from collections.abc import Iterable, Mapping
+from contextvars import Context
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import PurePosixPath
@@ -47,6 +48,8 @@ from ops_service_kit.narrow import json_list, json_object
 from ops_service_kit.settings import CardLimits, Settings
 from ops_sources import find_places
 from ops_store import documents, isolation
+from ops_store.job_runner import JobRunner
+from ops_store.jobs import LeaseLost
 from ops_store.listing import ListPage
 from ops_store.schedule import last_slot, next_run
 
@@ -112,6 +115,8 @@ from .source_settings import (
 from .store import DECIDABLE, KnowledgeStore
 from .store.document_list import SHOWN_STATUS, doc_type, document_page
 from .store.knowledge import (
+    HELD,
+    WAITING,
     AuditEntry,
     BaseChanges,
     BaseRow,
@@ -128,6 +133,7 @@ from .store.knowledge import (
     ItemRow,
     ItemSettled,
     ItemWrite,
+    JobRun,
     NewBase,
     NewSource,
     PieceWrite,
@@ -140,6 +146,8 @@ from .store.knowledge import (
     UnitWrite,
     VersionWrite,
     base_health,
+    jobs_for,
+    next_run_id,
     run_status,
 )
 from .store.vectors import PgVectorStore
@@ -537,6 +545,28 @@ def _without_scan_note(warning: str | None) -> str | None:
     return warning[: warning.index(SCAN_NOTE)].strip() or None
 
 
+# The tries a job gets before its run fails.
+TRIES = 3
+# How often a request that asked for a sync reads its run while it waits.
+WAIT_POLL_S = 0.5
+# Listing failures that pass: the system or the service in front of it did not answer.
+PASSING = frozenset({"UPSTREAM_UNREACHABLE", "UPSTREAM_ERROR", "UPSTREAM_TIMEOUT", "TIMEOUT"})
+
+
+class Retry(Exception):
+    """A try of a job's run failed in a way that may pass: the run is queued again. `name` is the error's class, safe
+    to keep on the job; `errors` are the run's."""
+
+    def __init__(self, name: str, message: str, errors: list[RunError]) -> None:
+        super().__init__(message)
+        self.name, self.message, self.errors = name, message, errors
+
+
+def passing(e: BaseException) -> bool:
+    """A refusal stays refused; a 5xx, a timeout, an unreachable service or a crash may not happen again."""
+    return not isinstance(e, ApiError) or e.status >= 500
+
+
 class Lease:
     """A source's sync lease held by one run: renewed every third of LEASE until released, so it outlives no stopped
     process and expires under no running one; released only by its own holder."""
@@ -549,7 +579,13 @@ class Lease:
     async def _keep(self) -> None:
         while True:
             await asyncio.sleep(LEASE.total_seconds() / 3)
-            if not await self.store.renew(self.tenant, self.source_id, owner=self.owner, seconds=LEASE.total_seconds()):
+            try:
+                held = await self.store.renew(
+                    self.tenant, self.source_id, owner=self.owner, seconds=LEASE.total_seconds()
+                )
+            except LeaseLost:
+                held = False
+            if not held:
                 self.lost = True
                 logger.warning("kb_lease_lost", source=self.source_id)
                 return
@@ -569,7 +605,9 @@ class Lease:
 
     async def release(self) -> None:
         await self._stop()
-        await self.store.release(self.tenant, self.source_id, owner=self.owner)
+        # A job that lost its row writes nothing, its source's lease included: the worker that took it holds that.
+        with contextlib.suppress(LeaseLost):
+            await self.store.release(self.tenant, self.source_id, owner=self.owner)
 
     async def finish(self, run_id: str, values: RunChanges) -> None:
         """Writes the run's end and frees the source in one transaction: whoever sees it finished may sync at once."""
@@ -652,8 +690,10 @@ class KnowledgeService:
             days=Settings().kb_scores_kept_days if scores_kept_days is None else scores_kept_days
         )
         self.card_limits = card_limits or Settings().kb_card
-        # Rebuilds running in this process, so stopping the service ends them and their runs say why.
-        self.rebuilds: set[asyncio.Task[None]] = set()
+        # The queue runs are asked on, and this process's worker while the app's lifespan runs one.
+        self.jobs = jobs_for(store.engine, "kb:ask")
+        self.worker: JobRunner | None = None
+        self._woken: set[asyncio.Task[int]] = set()
 
     # ── Serialising ──────────────────────────────────────────────────────
 
@@ -1321,8 +1361,8 @@ class KnowledgeService:
         row = row.model_copy(update={"file_ids": [f for f, _ in names], "file_names": dict(names)})
         await self.store.create_source(new_source(row, who.tenant_id), kb_ids)
         if i.get("sync"):
-            # Add source's Create and sync: the first run starts now, in the background, and shows on the source.
-            self._in_background(self._first_sync(who, row))
+            # Add source's Create and sync: the first run is queued now and shows on the source.
+            await self.queue_run(who, row, "first_sync", trigger="manual")
         return self._source(row, kb_ids)
 
     async def _made_config(self, who: Who, i: SourceInput, kind: str) -> Json | None:
@@ -1332,22 +1372,6 @@ class KnowledgeService:
         if self.table_rows:
             cfg[TABLE_ROWS_MOVED] = datetime.now(UTC).isoformat(timespec="seconds")
         return cfg or None
-
-    def _in_background(self, work: Coroutine[Any, Any, Any]) -> None:
-        """Work that outlives the request, ended when the service stops (as a rebuild is)."""
-        task = asyncio.create_task(work)
-        self.rebuilds.add(task)
-        task.add_done_callback(self.rebuilds.discard)
-
-    async def _first_sync(self, who: Who, s: SourceRow) -> None:
-        try:
-            if s.type == "tool":
-                await self.sync_tool(who, s, full=False, trigger="manual")
-            else:
-                await self._held_sync(who, s, full=False, retry=False)
-        except ApiError as e:
-            # A sync that could not start (the lease is held, the plugin turned off) is recorded on its source.
-            logger.info("kb_first_sync_not_started", source=s.id, code=e.code)
 
     async def source_kinds(self, who: Who) -> list[SourceKindView]:
         """Files, then each knowledge source the team's apps offer (none when this service reads no tools)."""
@@ -1539,21 +1563,97 @@ class KnowledgeService:
         return [{"fileId": f, "name": n} for f, n in used]
 
     async def sync(self, who: Who, source_id: str, *, full: bool = False, retry: bool = False) -> RunView:
+        """Queues the sync and waits for its run to end; asked while the source is busy, it runs after."""
         s = await self._changeable_source(who, source_id)
-        if s.type == "tool":
-            return await self.sync_tool(who, s, full=full, trigger="full" if full else "manual")
-        return await self._held_sync(who, s, full=full, retry=retry)
+        await self._syncable(who, s)
+        trigger = "full" if full else "retry" if retry else "manual"
+        run_id = await self.queue_run(who, s, "sync", trigger=trigger)
+        while True:
+            found = await self.store.runs(who.tenant_id, run_id=run_id)
+            if not found:
+                raise NotFound("No sync run with that id.")
+            if found[0].status not in WAITING:
+                return _run(found[0])
+            await asyncio.sleep(WAIT_POLL_S)
 
     async def scheduled_sync(self, who: Who, s: SourceRow) -> RunView:
-        """A sync the schedule starts, of either kind, recorded with trigger `schedule`."""
+        """A sync the schedule asks for, of either kind, queued with trigger `schedule`."""
+        await self._syncable(who, s)
+        run_id = await self.queue_run(who, s, "sync", trigger="schedule")
+        return _run((await self.store.runs(who.tenant_id, run_id=run_id))[0])
+
+    async def _syncable(self, who: Who, s: SourceRow) -> None:
+        """Refuses, before anything is queued, a sync that could not run."""
+        if s.type == "tool" and self.tools is None:
+            raise Conflict("This service reads no tools, so the source cannot sync.", code="tools_unavailable")
+        if s.status == "paused":
+            raise Conflict(f"{s.name} is paused; resume it to sync.", code="source_paused")
         if s.type == "tool":
-            return await self.sync_tool(who, s, full=False, trigger="schedule")
-        return await self._held_sync(who, s, full=False, retry=False, trigger="schedule")
+            await self.hosts_waiting(who, s)
+
+    async def queue_run(
+        self,
+        who: Who,
+        s: SourceRow,
+        kind: str,
+        *,
+        trigger: str,
+        total: int | None = None,
+        options: dict[str, JsonValue] | None = None,
+    ) -> str:
+        """The id of the run queued for the source: a new one with its job, or the one of this kind already waiting."""
+        counts = {} if total is None else {"total": total, "checked": 0, "rebuilt": 0}
+        run: RunWrite = {
+            "tenant_id": who.tenant_id,
+            "id": new_id("run"),
+            "source_id": str(s.id),
+            "trigger": trigger,
+            "started_at": datetime.now(UTC),
+            "duration_sec": 0.0,
+            "status": "queued",
+            "counts": counts,
+            "errors": [],
+            "log": [],
+            "started_by": who.email,
+        }
+        run_id = await self.store.queue_run(run, kind=kind, options=options or {}, jobs=self.jobs)
+        if self.worker is not None:
+            # Claimed now rather than at the next poll, in a context that holds nothing of this request.
+            task = asyncio.create_task(self.worker.pump(), context=Context())
+            self._woken.add(task)
+            task.add_done_callback(self._woken.discard)
+        return run_id
+
+    async def began(self, tenant: str) -> None:
+        """Marks the job's run running, once its source's lease is held."""
+        if held := HELD.get():
+            job = held[1]
+            await self.store.update_run(
+                tenant,
+                job.key,
+                {"status": "running", "started_at": datetime.now(UTC), "attempt": job.attempts, "next_try_at": None},
+            )
+
+    def or_retry(self, status: str, errors: list[RunError], log: list[str]) -> None:
+        """A job's listing that failed in a way that may pass is tried again before anything is settled."""
+        held = HELD.get()
+        if held is None or status != "failed" or not errors:
+            return
+        first = errors[0]
+        name, message = str(first.get("errorClass")), str(first.get("message"))
+        if first.get("phase") != "list" or name not in PASSING:
+            return
+        if held[1].attempts < TRIES:
+            raise Retry(name, message, errors)
+        if not any(message in line for line in log):
+            log.append(message)
 
     async def take_lease(self, tenant: str, source_id: str) -> Lease | None:
         """The source's lease, renewed in the background until released; None when another run holds it."""
-        owner = new_id("lease")
-        if not await self.store.claim(tenant, source_id, owner=owner, seconds=LEASE.total_seconds()):
+        held = HELD.get()
+        takes = None if held is None else f"job:{held[1].id}:"
+        owner = new_id("lease") if held is None else f"{takes}{held[1].generation}"
+        if not await self.store.claim(tenant, source_id, owner=owner, seconds=LEASE.total_seconds(), takes=takes):
             return None
         return Lease(self.store, tenant, source_id, owner)
 
@@ -1577,6 +1677,7 @@ class KnowledgeService:
             # Read again under the lease: a sync takes and lets go of the source's Files references, so it works from
             # the files the source holds now, not from a row read before another write or sync changed them.
             s = await self._source_row(who, source_id)
+            await self.began(who.tenant_id)
             with ai_run(self.ai_clients, who.tenant_id, ceiling=self.settings_of(s).ai_ceiling):
                 return await self._sync(who, s, lease, full=full, retry=retry, trigger=trigger, only=only)
         finally:
@@ -1605,6 +1706,10 @@ class KnowledgeService:
         await self.store.update_source(who.tenant_id, str(s.id), {"config": cfg})
         return s.model_copy(update={"config": cfg})
 
+    async def sync_files(self, who: Who, s: SourceRow, *, trigger: str) -> RunView:
+        """A file source's queued sync, as its job runs it."""
+        return await self._held_sync(who, s, full=trigger == "full", retry=trigger == "retry", trigger=trigger)
+
     async def sync_tool(self, who: Who, s: SourceRow, *, full: bool, trigger: str) -> RunView:
         """A tool source's sync under its lease, so a manual sync and the schedule never run it at once."""
         if self.tools is None:
@@ -1622,6 +1727,7 @@ class KnowledgeService:
             # the schedule saved its table rows marks under the same lease would write them away. Clearing the waiting
             # hosts saves the config whole too, so it runs on this row and under the lease, never before it.
             s = await self.hosts_approved(who, await self._source_row(who, str(s.id)))
+            await self.began(who.tenant_id)
             with ai_run(self.ai_clients, who.tenant_id, ceiling=self.settings_of(s).ai_ceiling):
                 run = _run(run_row(await sync_tool_source(self, self.tools, who, s, full=full, trigger=trigger)))
         finally:
@@ -1683,35 +1789,21 @@ class KnowledgeService:
         """Rebuilds, in the background, every item of the source built under other settings: split again from its
         stored reading, or read again when the OCR mode changed (not with `reread` False, which the schedule asks so
         that it rebuilds only what was split under other steps). Nothing is fetched from where the item came from. The
-        run holds the source's lease, so no sync runs beside it, and stops between two items when cancelled. `cards`
+        job holds the source's lease, so no sync runs beside it, and stops between two items when cancelled. `cards`
         adds the indexed items that have no card for their text, for a card step just approved: the card is not part
-        of the settings key, so only this call finds them. None when no item needs it, or a sync holds the source now
-        (that sync, or the next, rebuilds them)."""
+        of the settings key, so only this call finds them. None when no item needs it."""
         tenant, source_id = who.tenant_id, str(s.id)
         stale = [
             i
             for i in await self.store.items(tenant, source_ids=[source_id])
             if self.built_under_other_settings(s, i, reread=reread) or (cards and await self._lacks_card(tenant, i))
         ]
-        lease = await self.take_lease(tenant, source_id) if stale else None
-        if lease is None:
+        if not stale:
             return None
-        run: RunWrite = {
-            "tenant_id": tenant,
-            "id": new_id("run"),
-            "source_id": source_id,
-            "trigger": "settings",
-            "started_at": datetime.now(UTC),
-            "duration_sec": 0.0,
-            "status": "running",
-            "counts": {"total": len(stale), "checked": 0, "rebuilt": 0, "reading": 0, "failed": 0, "skipped": 0},
-            "errors": [],
-            "log": [],
-            "started_by": who.email,
-        }
-        await self.store.add_run(run)
-        self._in_background(self._rebuild(who, s, run, stale, lease))
-        return _run(run_row(run))
+        run_id = await self.queue_run(
+            who, s, "rebuild", trigger="settings", total=len(stale), options={"cards": cards, "reread": reread}
+        )
+        return _run((await self.store.runs(tenant, run_id=run_id))[0])
 
     async def _lacks_card(self, tenant: str, item: ItemRow) -> bool:
         """Whether an indexed document has no card written for its current text."""
@@ -1721,26 +1813,43 @@ class KnowledgeService:
             held = await self.store.card(tenant, item.id)
         return held is None or held.content_digest != item.content_digest
 
-    async def _rebuild(self, who: Who, s: SourceRow, run: RunWrite, stale: list[ItemRow], lease: Lease) -> None:
-        # A run of its own for the AI steps: its task may be made inside a sync, whose run it must not share.
+    async def rebuild(self, who: Who, s: SourceRow, run: JobRun) -> None:
+        """A rebuild job's work, under the source's lease. A try that follows another carries its count on: what that
+        one rebuilt is no longer stale."""
+        lease = await self.take_lease(who.tenant_id, str(s.id))
+        if lease is None:
+            raise Conflict(f"{s.name} is syncing or rebuilding now; wait for that run to end.", code="sync_running")
         try:
+            await self.began(who.tenant_id)
             with ai_run(self.ai_clients, who.tenant_id, ceiling=self.settings_of(s).ai_ceiling, fresh=True):
-                await self._rebuild_items(who, s, run, stale, lease)
+                await self._rebuild_items(who, s, run, lease)
         finally:
             await lease.release()
-        # Settings saved while it ran (an AI step approved just after a save) could not start their own rebuild, as
-        # this one held the source: it rebuilds what they changed now, so they never wait for the next sync.
-        found = await self.store.sources(who.tenant_id, [str(s.id)])
-        if found and self.key_of(found[0]) != self.key_of(s):
-            await self.start_rebuild(who, found[0])
 
-    async def _rebuild_items(self, who: Who, s: SourceRow, run: RunWrite, stale: list[ItemRow], lease: Lease) -> None:
-        tenant, source_id, run_id = who.tenant_id, str(s.id), str(run["id"])
-        counts: dict[str, int] = dict(run["counts"])
+    async def _rebuild_items(self, who: Who, s: SourceRow, run: JobRun, lease: Lease) -> None:
+        held = HELD.get()
+        assert held is not None
+        job = held[1]
+        tenant, source_id, run_id = who.tenant_id, str(s.id), job.key
+        options = run.job_options or {}
+        reread, cards = bool(options.get("reread", True)), bool(options.get("cards"))
+        stale = [
+            i
+            for i in await self.store.items(tenant, source_ids=[source_id])
+            if self.built_under_other_settings(s, i, reread=reread) or (cards and await self._lacks_card(tenant, i))
+        ]
+        done_before = run.counts.get("rebuilt", 0)
+        counts = {
+            "total": done_before + len(stale), "checked": done_before, "rebuilt": done_before,
+            "reading": 0, "failed": 0, "skipped": 0,
+        }  # fmt: skip
         log: list[str] = []
         errors: list[RunError] = []
         status = "success"
         at: ItemRow | None = None
+        phase = "parse"
+        started = datetime.now(UTC)
+        failure: Exception | None = None
         try:
             for item in stale:
                 at = item
@@ -1765,47 +1874,48 @@ class KnowledgeService:
                     if outcome == "failed":
                         errors.append(parse_error(done))
                 await self.store.update_run(tenant, run_id, {"counts": dict(counts)})
+            # What follows the last item is not that item's failure.
+            at, phase = None, "finish"
             if status == "success" and counts["failed"]:
                 status = "partial"
-        except asyncio.CancelledError:
-            status = "failed"
-            log.append("Stopped when the service stopped; save the settings again or sync to finish.")
-            raise
-        except Exception as e:
-            status = "failed"
-            log.append("Stopped on an error; save the settings again or sync to finish.")
-            # The class and a fixed message only: an exception's own text can carry a document's content.
-            failure: RunError = {
-                "phase": "parse",
-                "errorClass": type(e).__name__,
-                "message": "The rebuild stopped on an unexpected error.",
-            }
-            if at is not None:
-                failure["itemId"], failure["itemTitle"] = at.id, at.title
-            errors.append(failure)
-            logger.exception("kb_rebuild_failed", source=source_id, run=run_id)
-            raise
-        finally:
-            spent_on(counts, log)
-            ended = datetime.now(UTC)
-            await lease.finish(
-                run_id,
-                {
-                    "status": status,
-                    "counts": counts,
-                    "errors": errors,
-                    "log": log,
-                    "finished_at": ended,
-                    "duration_sec": round((ended - run["started_at"]).total_seconds(), 2),
-                },
-            )
             if counts["rebuilt"]:
                 _, by_source = await self._joined(tenant)
                 await self.store.refreshed(tenant, by_source.get(source_id, []))
                 await self.embed_now(tenant)
+        except LeaseLost:
+            raise
+        except Exception as e:
+            failure, status = e, "failed"
+            # The class and a fixed message only: an exception's own text can carry a document's content.
+            error: RunError = {
+                "phase": phase,
+                "errorClass": type(e).__name__,
+                "message": "The rebuild stopped on an unexpected error.",
+            }
+            if at is not None:
+                error["itemId"], error["itemTitle"] = at.id, at.title
+            errors.append(error)
+            logger.error("kb_rebuild_failed", source=source_id, run=run_id, error=type(e).__name__)
+        if failure is not None and passing(failure) and job.attempts < TRIES:
+            raise Retry(type(failure).__name__, f"The rebuild stopped on an error ({type(failure).__name__}).", errors)
+        if failure is not None:
+            log.append("Stopped on an error; save the settings again or sync to finish.")
+        spent_on(counts, log)
+        ended = datetime.now(UTC)
+        await lease.finish(
+            run_id,
+            {
+                "status": status,
+                "counts": counts,
+                "errors": errors,
+                "log": [*run.log, *log],
+                "finished_at": ended,
+                "duration_sec": round((ended - started).total_seconds(), 2),
+            },
+        )
 
     async def cancel_run(self, who: Who, run_id: str) -> RunView:
-        """Asks a running rebuild to stop between two items; 409 when it is not running."""
+        """Ends a queued run, or asks a running rebuild to stop between two items; 409 when it is neither."""
         found = await self.store.runs(who.tenant_id, run_id=run_id)
         if not found:
             raise NotFound("No sync run with that id.")
@@ -1834,7 +1944,7 @@ class KnowledgeService:
             raise Conflict(f"{s.name} is paused; resume it to sync.", code="source_paused")
         started = datetime.now(UTC)
         # Named now, so an item this run leaves reading keeps it and its late outcome is counted on this run.
-        run_id = new_id("run")
+        run_id = next_run_id()
         settings = self.settings_of(s)
         items = {i.path: i for i in await self.store.items(who.tenant_id, source_ids=[source_id])}
         # Each name's digest, the store's or the one this run just read, for the same content under another name.
@@ -4178,6 +4288,9 @@ def _run(r: RunRow) -> RunView:
         "log": r.log,
         **(RunParts(finishedAt=_iso(r.finished_at)) if r.finished_at else RunParts()),
         **(RunParts(cancelledBy=r.cancelled_by) if r.cancelled_by else RunParts()),
+        "attempt": r.attempt or 0,
+        "attempts": TRIES,
+        **(RunParts(nextTryAt=_iso(r.next_try_at)) if r.next_try_at else RunParts()),
     }
 
 
@@ -4806,6 +4919,7 @@ class BaseDetailView(BaseRowView, Rights, DetailParts):
 class RunParts(TypedDict, total=False):
     finishedAt: str | None
     cancelledBy: str
+    nextTryAt: str | None
 
 
 class RunView(RunParts):
@@ -4822,6 +4936,9 @@ class RunView(RunParts):
     phases: list[JsonValue]
     errors: list[JsonValue]
     log: list[JsonValue]
+    # The try running or waited for (0 before the first), and of how many.
+    attempt: int
+    attempts: int
 
 
 class Provisioned(TypedDict, total=False):

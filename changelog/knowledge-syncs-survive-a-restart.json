@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-23",
+  "title": "Syncs survive a restart",
+  "description": "A sync or rebuild now continues after a server restart, tries again after a passing failure, and teams share the queue fairly.",
+  "tag": "improved"
+}

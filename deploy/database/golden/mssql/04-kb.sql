@@ -1,6 +1,6 @@
 -- Ops AI schema for SQL Server, compiled from the store models by deploy/database/mssql.py; do not edit.
 -- For review; apply bundle.sql, not these.
--- kb-service, stamped at 20261222_0900_source_access
+-- kb-service, stamped at 20261223_0900_kb_jobs
 -- not on SQL Server yet: table kb_unit_vectors (PostgreSQL only)
 -- not on SQL Server yet: kb_units.tsv (TSVECTOR)
 CREATE TABLE kb_bases (
@@ -119,6 +119,28 @@ CREATE INDEX ix_kb_changes_at ON kb_changes (tenant_id, changed_at);
 GO
 CREATE INDEX ix_kb_changes_item_origin ON kb_changes (tenant_id, item_id, origin);
 GO
+CREATE TABLE kb_jobs (
+	id BIGINT NOT NULL IDENTITY, 
+	tenant_id VARCHAR(64) NOT NULL, 
+	team VARCHAR(64) NOT NULL, 
+	kind VARCHAR(32) NOT NULL, 
+	[key] VARCHAR(255) NOT NULL, 
+	status VARCHAR(16) NOT NULL, 
+	claimed_by VARCHAR(200) NULL, 
+	lease_expires_at FLOAT NULL, 
+	available_at FLOAT NOT NULL, 
+	attempts INTEGER NOT NULL, 
+	lapses INTEGER NOT NULL, 
+	generation INTEGER NOT NULL, 
+	error VARCHAR(2000) NULL, 
+	created_at FLOAT NOT NULL, 
+	finished_at FLOAT NULL, 
+	CONSTRAINT kb_jobs_pkey PRIMARY KEY (id), 
+	CONSTRAINT uq_kb_jobs_key UNIQUE (tenant_id, kind, [key])
+);
+GO
+CREATE INDEX ix_kb_jobs_due ON kb_jobs (status, available_at);
+GO
 CREATE TABLE kb_outbox (
 	id VARCHAR(64) NOT NULL, 
 	tenant_id VARCHAR(64) NOT NULL, 
@@ -136,6 +158,20 @@ CREATE TABLE kb_outbox (
 );
 GO
 CREATE INDEX ix_kb_outbox_due ON kb_outbox (sent_at, next_at);
+GO
+CREATE TABLE kb_heartbeats (
+	process VARCHAR(64) NOT NULL, 
+	instance VARCHAR(200) NOT NULL, 
+	started_at FLOAT NOT NULL, 
+	last_run_at FLOAT NULL, 
+	last_ok_at FLOAT NULL, 
+	next_run_at FLOAT NULL, 
+	done_hour INTEGER NOT NULL DEFAULT '0', 
+	waiting INTEGER NULL, 
+	last_error VARCHAR(2000) NULL, 
+	last_error_at FLOAT NULL, 
+	CONSTRAINT kb_heartbeats_pkey PRIMARY KEY (process, instance)
+);
 GO
 CREATE TABLE kb_base_sources (
 	tenant_id VARCHAR(64) NOT NULL, 
@@ -218,6 +254,11 @@ CREATE TABLE kb_runs (
 	started_by VARCHAR(200) NOT NULL, 
 	finished_at DATETIMEOFFSET NULL, 
 	cancelled_by VARCHAR(200) NULL, 
+	job_kind VARCHAR(16) NULL, 
+	queued_at DATETIMEOFFSET NULL, 
+	job_options NVARCHAR(max) NULL, 
+	attempt INTEGER NULL, 
+	next_try_at DATETIMEOFFSET NULL, 
 	CONSTRAINT kb_runs_pkey PRIMARY KEY (tenant_id, id), 
 	CONSTRAINT fk_kb_run_source FOREIGN KEY(tenant_id, source_id) REFERENCES kb_sources (tenant_id, id) ON DELETE CASCADE
 );
@@ -225,6 +266,8 @@ GO
 CREATE INDEX ix_kb_runs_source ON kb_runs (tenant_id, source_id, started_at);
 GO
 CREATE INDEX ix_kb_runs_started_at ON kb_runs (tenant_id, team_id, started_at);
+GO
+CREATE UNIQUE INDEX uq_kb_runs_queued ON kb_runs (tenant_id, source_id, job_kind) WHERE status = 'queued' AND attempt IS NULL AND job_kind IS NOT NULL;
 GO
 CREATE TABLE kb_item_versions (
 	tenant_id VARCHAR(64) NOT NULL, 
@@ -331,6 +374,12 @@ CREATE SECURITY POLICY ops_security.kb_changes_isolation
     ADD BLOCK PREDICATE ops_security.kb_team_write(tenant_id, team_id) ON dbo.kb_changes AFTER UPDATE
     WITH (STATE = ON, SCHEMABINDING = ON);
 GO
+CREATE SECURITY POLICY ops_security.kb_jobs_isolation
+    ADD FILTER PREDICATE ops_security.kb_team_read(tenant_id, team) ON dbo.kb_jobs,
+    ADD BLOCK PREDICATE ops_security.kb_team_write(tenant_id, team) ON dbo.kb_jobs AFTER INSERT,
+    ADD BLOCK PREDICATE ops_security.kb_team_write(tenant_id, team) ON dbo.kb_jobs AFTER UPDATE
+    WITH (STATE = ON, SCHEMABINDING = ON);
+GO
 CREATE SECURITY POLICY ops_security.kb_outbox_tenant
     ADD FILTER PREDICATE ops_security.kb_tenant_read(tenant_id) ON dbo.kb_outbox,
     ADD BLOCK PREDICATE ops_security.kb_tenant_write(tenant_id) ON dbo.kb_outbox AFTER INSERT,
@@ -378,5 +427,5 @@ CREATE TABLE alembic_version_kb (
     CONSTRAINT alembic_version_kb_pkc PRIMARY KEY (version_num)
 );
 GO
-INSERT INTO alembic_version_kb (version_num) VALUES ('20261222_0900_source_access');
+INSERT INTO alembic_version_kb (version_num) VALUES ('20261223_0900_kb_jobs');
 GO
