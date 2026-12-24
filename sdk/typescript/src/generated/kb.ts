@@ -1333,6 +1333,8 @@ export interface components {
             retiredAt?: string | null;
             /** Retiredby */
             retiredBy?: string | null;
+            /** Retiredbyname */
+            retiredByName?: string | null;
             /** Reviewby */
             reviewBy: string;
             /** Reviewdue */
@@ -2019,6 +2021,8 @@ export interface components {
             retiredAt?: string | null;
             /** Retiredby */
             retiredBy?: string | null;
+            /** Retiredbyname */
+            retiredByName?: string | null;
             /** Reviewby */
             reviewBy: string;
             /** Reviewdue */
@@ -2292,6 +2296,8 @@ export interface components {
             retiredAt?: string | null;
             /** Retiredby */
             retiredBy?: string | null;
+            /** Retiredbyname */
+            retiredByName?: string | null;
             /** Reviewby */
             reviewBy: string;
             /** Reviewdue */

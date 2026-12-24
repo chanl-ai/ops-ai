@@ -620,7 +620,10 @@ export interface RetrieveInput extends Omit<QueryInput, 'alsoKbIds'> {
 
 export type KbFilters = { health?: string[]; access?: string[] };
 export type SourceFilters = { type?: string[]; status?: string[]; schedule?: string[]; usedBy?: string[]; connectionId?: string[] };
-export type DocumentFilters = { sourceId?: string[]; status?: string[]; collection?: string[]; docType?: string[]; freshness?: string[]; sensitivity?: string[]; tags?: string[] };
+export type DocumentFilters = { sourceId?: string[]; status?: string[]; collection?: string[]; docType?: string[]; freshness?: string[]; sensitivity?: string[]; tags?: string[]; state?: string[]; owner?: string[]; empty?: string[]; unowned?: string[]; needsCheck?: string[]; staleReason?: string[] };
+
+export type BulkDocumentsInput = { ids: string[]; action: 'verify' | 'owner' | 'review' | 'retire' | 'restore'; owner?: string; reviewDue?: string };
+export type BulkDocumentsResult = Reply<'items_bulk'>;
 export type ItemFilters = { status?: string[]; mime?: string[]; errorClass?: string[] };
 
 export type { HeldReason, IngestSettings, ItemVersionRow, VersionStatus } from './knowledge-ingest';

@@ -902,6 +902,7 @@ class DocumentRow(TypedDict, closed=True):
     queries30d: int
     retiredAt: NotRequired[str | None]
     retiredBy: NotRequired[str | None]
+    retiredByName: NotRequired[str | None]
     reviewBy: str
     reviewDue: str
     sensitivity: str
@@ -1042,6 +1043,7 @@ class Item(TypedDict, closed=True):
     queries30d: int
     retiredAt: NotRequired[str | None]
     retiredBy: NotRequired[str | None]
+    retiredByName: NotRequired[str | None]
     reviewBy: str
     reviewDue: str
     sensitivity: str
@@ -1561,6 +1563,7 @@ class ItemWithDetail(TypedDict, closed=True):
     reading: NotRequired[ItemReading | None]
     retiredAt: NotRequired[str | None]
     retiredBy: NotRequired[str | None]
+    retiredByName: NotRequired[str | None]
     reviewBy: str
     reviewDue: str
     sensitivity: str

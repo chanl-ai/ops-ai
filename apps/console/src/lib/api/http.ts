@@ -77,7 +77,17 @@ export function createTransport(baseUrl: string) {
   }
   const get = <T>(p: string) => call<T>(p);
   const send = <T>(method: string, p: string, body?: unknown, headers?: Record<string, string>) => call<T>(p, { method, body: body ? JSON.stringify(body) : undefined, headers });
-  return { get, send, qs };
+  // A download needs the person's token, which a plain link cannot carry, so the bytes are fetched and handed over as a blob link.
+  const download = async (path: string, fallback: string) => {
+    const res = await fetchWithIdentity(`${baseUrl}${path}`);
+    if (!res.ok) {
+      const body = await res.json().catch(() => null);
+      throw new ApiError(body?.error?.message ?? `The export was refused (${res.status}).`, res.status, body?.error?.team, body?.error?.code);
+    }
+    const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? fallback;
+    return { url: URL.createObjectURL(await res.blob()), name };
+  };
+  return { get, send, qs, download };
 }
 
 /** Chat against its own service (the Runtime) while other areas use another client. */
@@ -247,12 +257,12 @@ export function createToolsOnlyHttp(baseUrl: string): Pick<OpsApi, 'toolModules'
 /** Knowledge bases, sources, documents and changes on kb-service, which serves the same routes under /v1. */
 export function createKnowledgeOnlyHttp(baseUrl: string): Pick<OpsApi, 'knowledge' | 'knowledgeChanges'> {
   const t = createTransport(`${baseUrl}/v1`);
-  return { knowledge: createKnowledgeHttp(t.get, t.send, t.qs), knowledgeChanges: createKnowledgeChangesHttp(t.get, t.send, t.qs) };
+  return { knowledge: createKnowledgeHttp(t.get, t.send, t.qs, t.download), knowledgeChanges: createKnowledgeChangesHttp(t.get, t.send, t.qs) };
 }
 
 /** REST client for a real Ops AI backend; responses use the `{ success, data }` envelope. */
 export function createHttpApi(baseUrl: string): OpsApi {
-  const { get, send } = createTransport(baseUrl);
+  const { get, send, download } = createTransport(baseUrl);
 
   return {
     overview: { get: () => get('/overview') },
@@ -323,7 +333,7 @@ export function createHttpApi(baseUrl: string): OpsApi {
       bulkUpdate: (ids, patch) => send('POST', '/gate-policies/bulk-update', { ids, patch }),
       bulkRemove: (ids) => send('POST', '/gate-policies/bulk-delete', { ids }),
     },
-    knowledge: createKnowledgeHttp(get, send, qs),
+    knowledge: createKnowledgeHttp(get, send, qs, download),
     cases: createCasesHttp(get, send, qs),
     chat: createChatHttp(get, send, qs, baseUrl),
     knowledgeChanges: createKnowledgeChangesHttp(get, send, qs),

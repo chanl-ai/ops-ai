@@ -6,7 +6,7 @@ import { usePagedQuery } from '@/hooks/paged-query';
 import { api } from '@/lib/api';
 import { sdk } from '@/lib/api/ops-sdk';
 import type {
-  DocumentFilters,
+  BulkDocumentsInput, DocumentFilters,
   ItemFilters,
   KbFilters,
   KnowledgeBaseInput,
@@ -166,6 +166,10 @@ export const usePauseSource = () => useWrite(({ id, paused }: { id: string; paus
 
 export const useVerifyItem = () => useWrite(({ id, verified, until }: { id: string; verified: boolean; until?: string }) => api.knowledge.items.verify(id, verified, until));
 export const useMarkOutdated = () => useWrite(({ id, note }: { id: string; note: string }) => api.knowledge.items.markOutdated(id, note));
+export const useRetireItem = () => useWrite((id: string) => api.knowledge.items.retire(id));
+export const useRestoreItem = () => useWrite((id: string) => api.knowledge.items.restore(id));
+export const useBulkDocuments = () => useWrite((i: BulkDocumentsInput) => api.knowledge.items.bulk(i));
+export const useExportDocuments = (id: string) => useMutation({ mutationFn: (p: ListParams<DocumentFilters>) => api.knowledge.kbs.exportDocuments(id, p) });
 export const useFlagItem = () => useWrite(({ id, kind, note }: { id: string; kind: 'outdated' | 'check'; note: string }) => api.knowledge.items.flag(id, { kind, note }));
 export const useSettleFlag = () => useWrite(({ id, status }: { id: string; status: 'resolved' | 'dismissed' }) => api.knowledge.items.settleFlag(id, status));
 export const useDeleteItem = () => useWrite((id: string) => api.knowledge.items.remove(id));

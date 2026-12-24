@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { AlertTriangle, BadgeCheck, CircleOff, Flag, MessageCircleQuestion } from 'lucide-react';
+import { AlertTriangle, Archive, ArchiveRestore, BadgeCheck, CircleOff, Flag, MessageCircleQuestion } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { DialogShell } from '@/components/shared/dialog-shell';
@@ -15,14 +15,14 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Textarea } from '@/components/ui/textarea';
-import { useFlagItem, useMarkOutdated, useSettleFlag, useVerifyItem } from '@/hooks/knowledge-queries';
+import { useFlagItem, useMarkOutdated, useRestoreItem, useRetireItem, useSettleFlag, useVerifyItem } from '@/hooks/knowledge-queries';
 import { useCan } from '@/hooks/me-queries';
 import { dateOnly, daysAgo, shortDate } from '@/lib/format';
 import type { ItemWithDetail } from '@/lib/types/knowledge';
 
 import { StatusBadge } from './knowledge-meta';
 
-type Trusted = Pick<ItemWithDetail, 'state' | 'staleReason' | 'verified' | 'reviewDue'>;
+type Trusted = Pick<ItemWithDetail, 'state' | 'verified'> & Partial<Pick<ItemWithDetail, 'staleReason' | 'reviewDue'>>;
 
 const KINDS = [
   { value: 'outdated', label: 'Outdated', hint: 'What it says is no longer true.' },
@@ -35,10 +35,11 @@ export function TrustBadges({ item }: { item: Trusted }) {
   const expired = item.state === 'verification_expired';
   return (
     <>
+      {item.state === 'retired' && <StatusBadge tone="warn" icon={Archive} label="Retired" />}
       {outdated && <StatusBadge tone="bad" icon={CircleOff} label="Outdated" />}
       {item.state === 'check_requested' && <StatusBadge tone="warn" icon={MessageCircleQuestion} label="Check requested" />}
       {expired && <StatusBadge tone="warn" icon={AlertTriangle} label="Verification expired" />}
-      {item.verified && !expired && !outdated && <StatusBadge tone="good" icon={BadgeCheck} label="Verified" />}
+      {item.verified && !expired && !outdated && item.state !== 'retired' && <StatusBadge tone="good" icon={BadgeCheck} label="Verified" />}
       {item.staleReason === 'Review overdue' && !outdated && <StatusBadge tone="warn" icon={AlertTriangle} label="Stale: review overdue" />}
       {item.verified && !expired && !outdated && item.reviewDue && <span className="text-xs text-muted-foreground">Review due {dateOnly(item.reviewDue)}</span>}
     </>
@@ -153,8 +154,11 @@ export function DocumentTrustActions({ item, size }: { item: ItemWithDetail; siz
   const canRead = useCan('knowledge', 'view') === true;
   const verify = useVerifyItem();
   const outdated = useMarkOutdated();
-  const [open, setOpen] = React.useState<'verify' | 'flag' | 'outdated' | null>(null);
+  const retire = useRetireItem();
+  const [open, setOpen] = React.useState<'verify' | 'flag' | 'outdated' | 'retire' | null>(null);
   const close = (o: boolean) => !o && setOpen(null);
+  // A retired document offers only Restore, which its banner holds.
+  if (item.state === 'retired') return null;
   return (
     <>
       {canEdit && (
@@ -182,6 +186,23 @@ export function DocumentTrustActions({ item, size }: { item: ItemWithDetail; siz
           <CircleOff className="size-4" /> Mark outdated
         </Button>
       )}
+      {canEdit && (
+        <Button size={size} variant="outline" data-testid="document-retire" onClick={() => setOpen('retire')}>
+          <Archive className="size-4" /> Retire document
+        </Button>
+      )}
+      <ConfirmActionDialog
+        open={open === 'retire'}
+        onOpenChange={close}
+        title={`Retire ${item.title}?`}
+        note="This runs as soon as you confirm."
+        consequence="Use this when nobody needs the document. It moves to the Retired view and Restore brings it back. If it is only out of date, use Mark outdated."
+        confirmLabel="Retire"
+        destructive
+        runsNow
+        isPending={retire.isPending}
+        onConfirm={() => retire.mutateAsync(item.id)}
+      />
       <VerifyDialog item={item} open={open === 'verify'} onOpenChange={close} />
       <FlagDialog item={item} open={open === 'flag'} onOpenChange={close} />
       <ConfirmActionDialog
@@ -203,16 +224,46 @@ export function DocumentTrustActions({ item, size }: { item: ItemWithDetail; siz
 export function TrustNotices({ item }: { item: ItemWithDetail }) {
   const canEdit = useCan('knowledge', 'edit') === true;
   const settle = useSettleFlag();
+  const restore = useRestoreItem();
   const flags = item.openFlags ?? [];
-  if (item.state !== 'outdated' && !flags.length) return null;
+  if (item.state !== 'outdated' && item.state !== 'retired' && !flags.length) return null;
   const decide = (id: string, status: 'resolved' | 'dismissed') => settle.mutate({ id, status }, { onError: (e) => toast.error('Couldn’t update the flag', { description: e.message }) });
   return (
     <div className="flex flex-col gap-3">
+      {item.state === 'retired' && (
+        <Alert data-testid="document-retired">
+          <Archive className="size-4" />
+          <AlertTitle>
+            Retired{item.retiredAt ? ` on ${dateOnly(item.retiredAt.slice(0, 10))}` : ''}
+            {item.retiredByName ? ` by ${item.retiredByName}` : ''}
+          </AlertTitle>
+          <AlertDescription>
+            <p>Search and answers no longer use this document.</p>
+            {canEdit && (
+              <LoadingButton
+                size="sm"
+                variant="outline"
+                className="mt-2"
+                data-testid="document-restore"
+                isLoading={restore.isPending}
+                onClick={() => restore.mutate(item.id, { onSuccess: () => toast.success('Restored'), onError: (e) => toast.error('Couldn’t restore the document', { description: e.message }) })}
+              >
+                <ArchiveRestore className="size-4" /> Restore
+              </LoadingButton>
+            )}
+          </AlertDescription>
+        </Alert>
+      )}
       {item.state === 'outdated' && (
         <Alert data-testid="document-outdated">
           <CircleOff className="size-4" />
           <AlertTitle>Outdated</AlertTitle>
-          <AlertDescription>What it says is no longer true, so search and answers leave it out. It stays in the Documents list and Verify brings it back.</AlertDescription>
+          <AlertDescription>
+            {item.outdatedStillUsed
+              ? 'What it says is no longer true. It is still used in search and answers where Leave out outdated documents is off.'
+              : 'What it says is no longer true, so search and answers leave it out. It stays in the Documents list and Verify brings it back.'}{' '}
+            To put away a document nobody needs, use Retire instead.
+          </AlertDescription>
         </Alert>
       )}
       {flags.length > 0 && (

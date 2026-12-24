@@ -51,6 +51,15 @@ def retired_parts(i: ItemRow) -> ItemParts:
     return {"retiredAt": i.retired_at.isoformat(), "retiredBy": i.retired_by or ""}
 
 
+async def view_parts(svc: KnowledgeService, who: Who, i: ItemRow) -> ItemParts:
+    """What one document's view adds: who retired it, by name."""
+    parts = await outdated_use(svc.store, who.tenant_id, i)
+    if i.retired_at is not None and i.retired_by:
+        named = await svc._owner_names(who, {i.retired_by})
+        parts["retiredByName"] = named.get(i.retired_by, i.retired_by)
+    return parts
+
+
 async def outdated_use(store: KnowledgeStore, tenant: str, i: ItemRow) -> ItemParts:
     """For an outdated document, whether a base reading it still uses outdated documents."""
     if i.outdated_at is None:

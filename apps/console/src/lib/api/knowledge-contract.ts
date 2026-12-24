@@ -3,6 +3,8 @@ import type {
   AiEstimate,
   HeldPreview,
   HeldPreviewInput,
+  BulkDocumentsInput,
+  BulkDocumentsResult,
   DocumentFilters,
   DocumentRow,
   Item,
@@ -58,7 +60,9 @@ export interface KnowledgeApi {
     attachSources(id: string, sourceIds: string[]): Promise<KnowledgeBase>;
     detachSource(id: string, sourceId: string): Promise<KnowledgeBase>;
     setSourceRules(id: string, sourceId: string, rules: Rule[]): Promise<KnowledgeBase>;
-    documents(id: string, params: ListParams<DocumentFilters>): Promise<ListResult<DocumentRow>>;
+    documents(id: string, params: ListParams<DocumentFilters>): Promise<ListResult<DocumentRow> & { bulkMax?: number }>;
+    /** Every row the filters keep, as a CSV file. */
+    exportDocuments(id: string, params: ListParams<DocumentFilters>): Promise<{ url: string; name: string }>;
     /** Searches this knowledge base (and `alsoKbIds`) and returns the answer with its retrieval trace. */
     query(id: string, input: QueryInput): Promise<PlaygroundAnswer>;
     /** A titled text written in the console, indexed in the base's pages source; the same title saves its next version. */
@@ -115,6 +119,9 @@ export interface KnowledgeApi {
     verify(id: string, verified: boolean, until?: string): Promise<Item>;
     /** Marks the document outdated: search and answers leave it out until it is verified again. */
     markOutdated(id: string, note: string): Promise<Item>;
+    retire(id: string): Promise<Item>;
+    restore(id: string): Promise<Item>;
+    bulk(input: BulkDocumentsInput): Promise<BulkDocumentsResult>;
     flag(id: string, input: { kind: 'outdated' | 'check'; note: string }): Promise<ItemFlag>;
     settleFlag(flagId: string, status: 'resolved' | 'dismissed'): Promise<ItemFlag>;
     setTags(id: string, tags: string[]): Promise<Item>;

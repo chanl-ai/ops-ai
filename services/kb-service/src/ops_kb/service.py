@@ -4270,7 +4270,7 @@ class KnowledgeService:
         settings = self.settings_of(s)
         return {
             **self._item(i, s, copies, named, flags),
-            **await cleanup.outdated_use(self.store, who.tenant_id, i),
+            **await cleanup.view_parts(self, who, i),
             "reading": reading.model_dump(by_alias=True, exclude_unset=True) if reading else None,
             "settingsUsed": {
                 "preset": settings.ingest.preset,
@@ -4930,6 +4930,7 @@ class ItemParts(TypedDict, total=False):
     pageCount: int
     verifiedAt: str
     retiredAt: str
+    retiredByName: str
     retiredBy: str
     outdatedStillUsed: bool
 

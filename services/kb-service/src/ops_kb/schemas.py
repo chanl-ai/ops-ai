@@ -660,6 +660,7 @@ class Item(Out):
     # When a person verified it, kept after the review date passes.
     verified_at: str | None = None
     retired_at: str | None = None
+    retired_by_name: str | None = None
     retired_by: str | None = None
     # On one outdated document's page: a base reading it turned "Leave out outdated documents" off.
     outdated_still_used: bool | None = None

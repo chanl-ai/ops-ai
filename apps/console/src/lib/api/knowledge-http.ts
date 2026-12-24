@@ -7,7 +7,7 @@ type Get = <T>(path: string) => Promise<T>;
 type Send = <T>(method: string, path: string, body?: unknown) => Promise<T>;
 
 /** REST routes for knowledge; `get`, `send` and `qs` come from the main HTTP client so auth and envelopes match. */
-export function createKnowledgeHttp(get: Get, send: Send, qs: (p: ListParams) => string): KnowledgeApi {
+export function createKnowledgeHttp(get: Get, send: Send, qs: (p: ListParams) => string, download: (path: string, name: string) => Promise<{ url: string; name: string }>): KnowledgeApi {
   return {
     kbs: {
       list: (p) => get(`/knowledge-bases?${qs(p)}`),
@@ -24,6 +24,7 @@ export function createKnowledgeHttp(get: Get, send: Send, qs: (p: ListParams) =>
       detachSource: (id, sourceId) => send('DELETE', `/knowledge-bases/${id}/sources/${sourceId}`),
       setSourceRules: (id, sourceId, rules) => send('PUT', `/knowledge-bases/${id}/sources/${sourceId}/rules`, { rules }),
       documents: (id, p) => get(`/knowledge-bases/${id}/documents?${qs(p)}`),
+      exportDocuments: (id, p) => download(`/knowledge-bases/${id}/documents?format=csv&${qs(p)}`, 'documents.csv'),
       query: (id, i) => send('POST', `/knowledge-bases/${id}/query`, i),
       addPage: (id, i) => send('POST', `/knowledge-bases/${id}/pages`, i),
       addDocuments: (id, fileIds) => send('POST', `/knowledge-bases/${id}/documents`, { fileIds }),
@@ -63,6 +64,9 @@ export function createKnowledgeHttp(get: Get, send: Send, qs: (p: ListParams) =>
       exclude: (ids) => send('POST', '/items/exclude', { ids }),
       verify: (id, verified, until) => send('POST', `/items/${id}/verify`, { verified, until }),
       markOutdated: (id, note) => send('PUT', `/items/${id}/outdated`, { note }),
+      retire: (id) => send('PUT', `/items/${id}/retired`, {}),
+      restore: (id) => send('DELETE', `/items/${id}/retired`),
+      bulk: (input) => send('POST', '/items/bulk', input),
       flag: (id, input) => send('POST', `/items/${id}/flags`, input),
       settleFlag: (flagId, status) => send('PATCH', `/knowledge-flags/${flagId}`, { status }),
       setTags: (id, tags) => send('PUT', `/items/${id}/tags`, { tags }),
