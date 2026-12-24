@@ -17,6 +17,7 @@ from ops_service_kit.errors import Forbidden, NotFound, ValidationFailed
 from ops_service_kit.http import In, Out
 from ops_service_kit.listing import ListParams
 from ops_service_kit.logging import get_logger
+from ops_store import isolation
 from ops_store.listing import ListPage
 
 from .service import KnowledgeService, Who, settings_of
@@ -163,9 +164,10 @@ async def _views(service: KnowledgeService, tenant: str, found: Sequence[rows.St
 
 
 async def listed(service: KnowledgeService, who: Who, kb_id: str, params: ListParams) -> ListPage:
-    await _own_base(service, who, kb_id)
-    page = await rows.page(service.store, who.tenant_id, kb_id, params)
-    views = await _views(service, who.tenant_id, [rows.StoredQuestion.model_validate(r) for r in page["data"]])
+    async with isolation.request_transaction():
+        await _own_base(service, who, kb_id)
+        page = await rows.page(service.store, who.tenant_id, kb_id, params)
+        views = await _views(service, who.tenant_id, [rows.StoredQuestion.model_validate(r) for r in page["data"]])
     page["data"] = [v.model_dump(mode="json") for v in views]
     return page
 
