@@ -138,7 +138,7 @@ function columns(actions: { open: (k: KnowledgeBaseRow, tab?: string) => void; r
       header: () => <span className="text-xs">Access</span>,
       cell: ({ row }) => {
         const a = row.original.access;
-        const on = { members: a.members.mode === 'all', selected: a.members.mode === 'selected', api: a.anyApiKey, mcp: a.mcp.enabled, public: a.publicLink.enabled };
+        const on = { members: a.members.mode === 'all', selected: a.members.mode === 'named', api: a.anyApiKey, mcp: a.mcp.enabled, public: a.publicLink.enabled };
         return (
           <div className="flex items-center gap-1.5">
             {actions.access.filter((x) => on[x.value]).map((x) => (
@@ -146,7 +146,7 @@ function columns(actions: { open: (k: KnowledgeBaseRow, tab?: string) => void; r
                 <TooltipTrigger asChild>
                   <x.icon className="size-3.5 text-muted-foreground" aria-label={x.label} />
                 </TooltipTrigger>
-                <TooltipContent>{x.value === 'mcp' ? `MCP tool ${a.mcp.toolName}` : x.value === 'selected' ? plural(a.members.principals.length, 'member or group', 'members or groups') : x.label}</TooltipContent>
+                <TooltipContent>{x.value === 'mcp' ? `MCP tool ${a.mcp.toolName}` : x.value === 'selected' ? plural(a.members.principals.length, 'person', 'people') : x.label}</TooltipContent>
               </Tooltip>
             ))}
           </div>

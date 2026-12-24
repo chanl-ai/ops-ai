@@ -94,6 +94,9 @@ kb_bases = sa.Table(
     sa.Column("pages_source_id", sa.String(64)),
     # Rises with each rename or recolour and once more on delete; `kb.changed` carries it (kb_0025).
     sa.Column("revision", sa.Integer, nullable=False, server_default=sa.text("0")),
+    # Who of the team reaches the base: `all` is every member, `named` only the people kb_base_grants lists (and those
+    # `service.Who.sees_named` lets in). Any other value reads as named, so an unknown mode never opens a base.
+    sa.Column("access_mode", sa.String(8), nullable=False, server_default="all"),
     # Name uniqueness per team: two of a team's knowledge bases with one name make a grant ambiguous to the person
     # granting it. Another team's names are not seen.
     sa.UniqueConstraint("tenant_id", "team_id", "name", name="uq_kb_bases_name"),
@@ -161,6 +164,23 @@ kb_base_sources = sa.Table(
     ),
     # A source's bases, and the cascade when a source is deleted, without reading every link of the tenant.
     sa.Index("ix_kb_base_sources_source", "tenant_id", "source_id"),
+    info={**TENANT_SCOPED, **TEAM_OWNED},
+)
+
+# The people a named base lists, each at `edit` (search, read and change it) or `read` (search and read it). Kept
+# beside the base and read in the query that loads it, so a share takes effect on the next request.
+kb_base_grants = sa.Table(
+    "kb_base_grants",
+    metadata,
+    sa.Column("tenant_id", sa.String(64), primary_key=True),
+    sa.Column("team_id", sa.String(64), nullable=False),
+    sa.Column("kb_id", sa.String(64), primary_key=True),
+    # The person's user id, as their token's `sub` names them.
+    sa.Column("principal_id", sa.String(200), primary_key=True),
+    sa.Column("level", sa.String(8), nullable=False),
+    sa.ForeignKeyConstraint(
+        ["tenant_id", "kb_id"], ["kb_bases.tenant_id", "kb_bases.id"], ondelete="CASCADE", name="fk_kb_grant_base"
+    ),
     info={**TENANT_SCOPED, **TEAM_OWNED},
 )
 
@@ -733,10 +753,54 @@ class BaseRow(Out):
     # source.
     pages_source_id: str | None = None
     revision: int
+    access_mode: str = "all"
+    # The reader's level on a named base (`edit` or `read`), read with the row; None when the base lists them not, or
+    # the read named no person.
+    level: str | None = None
+
+
+class Member(Out):
+    principal_id: str
+    level: str
+
+
+class Viewer(NamedTuple):
+    """Who lists bases: `person`, the user id grants name (None for a key or a service); `sees_named`, true for a
+    caller who reaches every named base; `shared_only`, true for a role that reaches no base open to the team."""
+
+    person: str | None
+    sees_named: bool
+    shared_only: bool = False
 
 
 # Every column of kb_bases but the tenant.
 BASE_COLUMNS = [c for c in kb_bases.c if c.name != "tenant_id"]
+
+
+def _level(person: str | None) -> sa.ColumnElement[Any]:
+    """The person's level on each base row, as a correlated read of their grant in the same statement."""
+    if person is None:
+        return sa.null().label("level")
+    g = kb_base_grants.c
+    mine = sa.select(g.level).where(
+        g.tenant_id == kb_bases.c.tenant_id, g.kb_id == kb_bases.c.id, g.principal_id == person
+    )
+    return mine.scalar_subquery().label("level")
+
+
+def member_visible(viewer: Viewer | None) -> sa.ColumnElement[bool]:
+    """The bases a list shows the viewer: open ones, and named ones that list them; every one when `sees_named`. Only
+    `all` is open, so a mode the code does not know stays shut."""
+    if viewer is None or viewer.sees_named:
+        return sa.true()
+    open_ = sa.false() if viewer.shared_only else kb_bases.c.access_mode == "all"
+    if viewer.person is None:
+        return open_
+    g = kb_base_grants.c
+    listed = sa.exists().where(
+        g.tenant_id == kb_bases.c.tenant_id, g.kb_id == kb_bases.c.id, g.principal_id == viewer.person
+    )
+    return sa.or_(open_, listed)
 
 
 class SourceRow(Out):
@@ -986,6 +1050,7 @@ class NewBase(TypedDict):
     last_refreshed_at: datetime | None
     template_id: str | None
     protection: NotRequired[str | None]
+    access_mode: NotRequired[str]
 
 
 class BaseChanges(TypedDict, total=False):
@@ -1227,9 +1292,10 @@ class KnowledgeStore(Store):
         q = sa.select(table.c.team_id).where(table.c.tenant_id == tenant, table.c.id == row_id, team_visible(table))
         return str((await c.execute(q)).scalar_one())
 
-    async def bases(self, tenant: str) -> list[BaseRow]:
+    async def bases(self, tenant: str, person: str | None = None) -> list[BaseRow]:
+        """Every base the acting team reads, each with `person`'s level on it."""
         async with self.tx() as c:
-            q = sa.select(*BASE_COLUMNS).where(kb_bases.c.tenant_id == tenant, team_visible(kb_bases))
+            q = sa.select(*BASE_COLUMNS, _level(person)).where(kb_bases.c.tenant_id == tenant, team_visible(kb_bases))
             return await rows(c, q, BaseRow)
 
     async def taken(self, tenant: str, *, name: str | None = None, kb_id: str | None = None) -> list[BaseName]:
@@ -1244,33 +1310,73 @@ class KnowledgeStore(Store):
         async with self.tx() as c:
             return await rows(c, q, BaseName)
 
-    async def team_bases(self, tenant: str, team: str | None) -> list[BaseRow]:
-        """The bases a person in `team` reads: the team's and those no team owns, as the picker offers."""
+    async def team_bases(self, tenant: str, team: str | None, person: str | None = None) -> list[BaseRow]:
+        """The bases a person in `team` reads: the team's and those no team owns, each with `person`'s level, so a
+        named base that does not list them is refused by name (`service.require_reach`) rather than missing."""
         t = kb_bases.c
         scope = t.team_id.is_(None) if team is None else sa.or_(t.team_id.is_(None), t.team_id == team)
         async with self.tx() as c:
-            q = sa.select(*BASE_COLUMNS).where(t.tenant_id == tenant, scope, team_visible(kb_bases))
+            q = sa.select(*BASE_COLUMNS, _level(person)).where(t.tenant_id == tenant, scope, team_visible(kb_bases))
             return await rows(c, q, BaseRow)
 
     async def base_options(
-        self, tenant: str, team: str | None, *, search: str, offset: int, limit: int, ids: list[str] | None = None
+        self,
+        tenant: str,
+        team: str | None,
+        *,
+        search: str,
+        offset: int,
+        limit: int,
+        ids: list[str] | None = None,
+        viewer: Viewer | None = None,
     ) -> list[BaseOption]:
-        """Knowledge bases a picker offers, by name: the caller's team's and those no team owns, whose name contains
-        `search`, or exactly `ids` when given. LIMIT and OFFSET run in the query."""
+        """Knowledge bases a picker offers, by name: the caller's team's and those no team owns that `viewer` reaches,
+        whose name contains `search`, or exactly `ids` when given. LIMIT and OFFSET run in the query."""
         t = kb_bases.c
         scope = t.team_id.is_(None) if team is None else sa.or_(t.team_id.is_(None), t.team_id == team)
-        q = sa.select(t.id, t.name, t.description, t.owner).where(t.tenant_id == tenant, scope, team_visible(kb_bases))
+        q = sa.select(t.id, t.name, t.description, t.owner).where(
+            t.tenant_id == tenant, scope, team_visible(kb_bases), member_visible(viewer)
+        )
         q = q.where(t.id.in_(ids) if ids is not None else contains(t.name, search))
         q = q.order_by(sa.func.lower(t.name), t.id).offset(offset).limit(limit)
         async with self.tx() as c:
             return await rows(c, q, BaseOption)
 
-    async def base(self, tenant: str, kb_id: str) -> BaseRow | None:
+    async def base(self, tenant: str, kb_id: str, person: str | None = None) -> BaseRow | None:
+        """The base, with `person`'s level on it read in the same statement."""
         async with self.tx() as c:
-            q = sa.select(*BASE_COLUMNS).where(
+            q = sa.select(*BASE_COLUMNS, _level(person)).where(
                 kb_bases.c.tenant_id == tenant, kb_bases.c.id == kb_id, team_visible(kb_bases)
             )
             return await one(c, q, BaseRow)
+
+    async def members(self, tenant: str, kb_id: str) -> list[Member]:
+        """The people a named base lists, by id."""
+        g = kb_base_grants.c
+        q = (
+            sa.select(g.principal_id, g.level)
+            .where(g.tenant_id == tenant, g.kb_id == kb_id, team_visible(kb_base_grants))
+            .order_by(g.principal_id)
+        )
+        async with self.tx() as c:
+            return await rows(c, q, Member)
+
+    async def set_members(
+        self, tenant: str, kb_id: str, mode: str, members: list[Member], *, audit: AuditEntry | None = None
+    ) -> None:
+        """Replaces who the base lists and its mode, with the change's audit entry, in one transaction."""
+        g = kb_base_grants.c
+        async with self.tx() as c:
+            team = await self._team_of(c, kb_bases, tenant, kb_id)
+            key = (kb_bases.c.tenant_id == tenant, kb_bases.c.id == kb_id)
+            await c.execute(sa.update(kb_bases).where(*key).values(access_mode=mode))
+            await c.execute(sa.delete(kb_base_grants).where(g.tenant_id == tenant, g.kb_id == kb_id))
+            if mode != "all" and members:
+                at = {"tenant_id": tenant, "team_id": team, "kb_id": kb_id}
+                grants = [{**at, "principal_id": m.principal_id, "level": m.level} for m in members]
+                await c.execute(sa.insert(kb_base_grants), grants)
+            if audit is not None:
+                await record_audit(c, kb_outbox, tenant_id=tenant, team_id=team, **audit)
 
     async def tenants(self) -> list[str]:
         """Every tenant holding a source; only the start-up move between file stores reads across tenants."""
@@ -1284,7 +1390,7 @@ class KnowledgeStore(Store):
         async with self.tx() as c:
             return await _sources_in(c, tenant, ids)
 
-    async def base_page(self, tenant: str, params: ListParams) -> BasePage:
+    async def base_page(self, tenant: str, params: ListParams, viewer: Viewer | None = None) -> BasePage:
         """One page of the team's knowledge bases, newest first, searched by name, description or owner, filtered by
         `templateId` and counted by health in SQL; then the page's links and the sources they read, so the statements
         are the same number whatever the page size. Health is the row's (`service._base`), in `base_health`'s order:
@@ -1311,7 +1417,7 @@ class KnowledgeStore(Store):
         q = (
             sa.select(*BASE_COLUMNS)
             .select_from(kb_bases.outerjoin(failed, failed.c.kb_id == b.id))
-            .where(b.tenant_id == tenant, team_visible(kb_bases))
+            .where(b.tenant_id == tenant, team_visible(kb_bases), member_visible(viewer))
         )
         async with self.tx() as c:
             page = await list_page(
@@ -1408,7 +1514,8 @@ class KnowledgeStore(Store):
                 )
                 return {str(r[0]): int(r[1]) for r in await c.execute(q)}
 
-    async def create_base(self, row: NewBase, source_ids: list[str]) -> None:
+    async def create_base(self, row: NewBase, source_ids: list[str], members: list[Member] | None = None) -> None:
+        """Inserts the base, its source links and, for a named base, the people it lists, in one transaction."""
         async with self.tx() as c:
             try:
                 async with self.attempt(c):
@@ -1420,6 +1527,10 @@ class KnowledgeStore(Store):
                     raise Conflict("A knowledge base with this name already exists.", code="name_taken") from e
                 raise Conflict(f"A knowledge base with id {row['id']} already exists.", code="id_taken") from e
             await self._link(c, row["tenant_id"], row["id"], source_ids)
+            if members and row.get("access_mode", "all") != "all":
+                at = {"tenant_id": row["tenant_id"], "team_id": row["team_id"], "kb_id": row["id"]}
+                grants = [{**at, "principal_id": m.principal_id, "level": m.level} for m in members]
+                await c.execute(sa.insert(kb_base_grants), grants)
             if written is not None:
                 await _changed(c, row["tenant_id"], written)
 

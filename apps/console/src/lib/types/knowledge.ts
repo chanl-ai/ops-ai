@@ -339,7 +339,7 @@ export interface MetadataProfile {
 }
 
 export interface KbAccess {
-  members: { mode: 'all' | 'selected'; principals: string[] };
+  members: { mode: 'all' | 'named'; principals: { id: string; level: 'edit' | 'read' }[] };
   anyApiKey: boolean;
   mcp: { enabled: boolean; toolName: string };
   publicLink: { enabled: boolean; slug: string; answerStyle: 'chat' | 'single'; password?: string; rateLimit: 60 | 300 | 1000; showSourceLinks: boolean };

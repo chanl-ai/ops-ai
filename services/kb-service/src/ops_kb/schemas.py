@@ -111,9 +111,19 @@ class MetadataProfile(Out):
     required: list[str]
 
 
-class AccessMembers(Out):
-    mode: str
-    principals: list[str]
+class AccessPrincipal(_Section):
+    """One person a named base lists: their user id and whether they change the base (`edit`) or only read it."""
+
+    id: str = Field(min_length=1, max_length=200)
+    level: Literal["edit", "read"]
+
+
+class AccessMembers(_Section):
+    """Who of the team reaches the base: `all` of it, or only the `named` people. Sent with a create or a change, it
+    replaces the list; a change without it leaves the list as it is."""
+
+    mode: Literal["all", "named"]
+    principals: list[AccessPrincipal] = Field(default_factory=list[AccessPrincipal], max_length=500)
 
 
 class PublicLink(Out):

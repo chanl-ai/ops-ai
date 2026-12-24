@@ -112,7 +112,7 @@ from .schemas import (
     WrittenItemIn,
 )
 from .search import HybridRetriever
-from .service import BaseInput, ItemInput, KnowledgeService, SourceInput, SourcePatchInput, Who
+from .service import BaseInput, ItemInput, KnowledgeService, SourceInput, SourcePatchInput, Who, shared_only
 from .store import AsyncEngine, KnowledgeStore, reachable
 from .store.knowledge import outbox_relay
 from .store.vectors import PgVectorStore
@@ -143,7 +143,14 @@ async def who(p: CurrentCaller, held: Annotated[dict[str, str] | None, Depends(p
     # knowledge_reader says.
     set_acting_team(acting_team_of(p, services=False))
     credentials = {} if p.kind == "service" else (held or {})
-    return Who(tenant_id=p.tenant_id, email=p.email or p.sub, team_id=p.team_id, caller=p, credentials=credentials)
+    return Who(
+        tenant_id=p.tenant_id,
+        email=p.email or p.sub,
+        team_id=p.team_id,
+        caller=p,
+        credentials=credentials,
+        shared_only=shared_only(p),
+    )
 
 
 Caller = Annotated[Who, Depends(who)]
@@ -161,12 +168,15 @@ async def knowledge_reader(p: CurrentTenantCaller) -> Who:
     """Knowledge-base refs and search: a person with knowledge.view in their team reads their team's
     bases and those no team owns; a service holding `knowledge:view` reads the tenant's, by the ids it already checked
     against its agent's grants, so no team is needed (a workflow worker acts with none)."""
+    scope = None
     if p.kind == "service":
         can(p, "knowledge", "view", what="knowledge")
     else:
-        can(p, "knowledge", "view", team=p.team_id, what="knowledge")
+        # A role reaching only shared knowledge passes here; each base then lets it in only where it is named.
+        scope = can(p, "knowledge", "view", team=p.team_id, what="knowledge", shared=True)
     set_acting_team(acting_team_of(p, services=False))
-    return Who(tenant_id=p.tenant_id, email=p.email or p.sub, team_id=p.team_id, caller=p)
+    shared = scope == "shared"
+    return Who(tenant_id=p.tenant_id, email=p.email or p.sub, team_id=p.team_id, caller=p, shared_only=shared)
 
 
 KnowledgeReader = Annotated[Who, Depends(knowledge_reader)]

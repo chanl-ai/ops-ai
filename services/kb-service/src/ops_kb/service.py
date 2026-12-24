@@ -74,6 +74,7 @@ from .readings import READING_PENDING, ReadingAnswer, Readings, page_readers, pa
 from .repeats import lines_of, repeated, without
 from .retrieval import Found, Lane, Passage, Retriever, Scope, Search
 from .schemas import (
+    AccessMembers,
     AccessSettings,
     AnswerSettings,
     IndexJob,
@@ -126,6 +127,7 @@ from .store.knowledge import (
     ItemRow,
     ItemSettled,
     ItemWrite,
+    Member,
     NewBase,
     NewSource,
     PieceWrite,
@@ -137,6 +139,7 @@ from .store.knowledge import (
     SourceRow,
     UnitWrite,
     VersionWrite,
+    Viewer,
     base_health,
     run_status,
 )
@@ -340,24 +343,60 @@ class Who:
     # A person's own identity headers, passed on when this service asks another on their behalf (a new source's
     # hosts, decided by the account's egress rule as theirs); empty for a service, the seed and the schedule.
     credentials: dict[str, str] = field(default_factory=dict[str, str])
+    # True when the caller's role reaches only the knowledge shared with them (a cell scoped `shared`), so a base open
+    # to the whole team stays closed to them and a named base must list them.
+    shared_only: bool = False
+
+    @property
+    def person(self) -> str | None:
+        """The user id a base's grants name: a signed-in person's token subject; None for a key, service or seed."""
+        return self.caller.sub if self.caller is not None and self.caller.kind == "person" else None
+
+    def viewer(self) -> Viewer:
+        """Who lists bases, for the store's filter (`member_visible`)."""
+        sees = self.caller is None or provisioner(self.caller)
+        sees = sees or (self.team_id is not None and self.sees_named(self.team_id))
+        return Viewer(self.person, sees, self.shared_only)
+
+    def sees_named(self, team_id: str) -> bool:
+        """Whether the caller reaches every named base of the team without being listed: a team admin or an AI Risk
+        holder. Kept in one place, since AI Risk's read action replaces `risk.manage` here when apps carry roles."""
+        if self.caller is None or self.caller.kind != "person":
+            return False
+        for area, action in (("risk", "manage"), ("team", "manage")):
+            try:
+                can(self.caller, area, action, team=team_id, what="every knowledge base of the team")
+            except Forbidden:
+                continue
+            return True
+        return False
 
     def require_builder(
-        self, team_id: str | None, action: str, step: str = "edit", protection: str | None = None
+        self,
+        team_id: str | None,
+        action: str,
+        step: str = "edit",
+        protection: str | None = None,
+        *,
+        shared: bool = False,
     ) -> None:
         """`can(knowledge, step)` in the team that owns the record, or the team the request acts in for a create or
         a record no team owns: 403 `role_required` naming the area and action otherwise. Knowledge is shared by its
-        team, so the grid gives every builder and admin of the team `knowledge.edit` on all of it."""
+        team, so the grid gives every builder and admin of the team `knowledge.edit` on all of it. `shared` says the
+        record lists the caller, which a cell scoped to shared items needs; a create is never shared."""
         if self.caller is None:
             return
-        can(self.caller, "knowledge", step, team=team_id or self.team_id, what=f"to {action}", protection=protection)
+        team = team_id or self.team_id
+        can(self.caller, "knowledge", step, team=team, what=f"to {action}", protection=protection, shared=shared)
 
-    def reads(self, team_id: str | None) -> bool:
+    def reads(self, team_id: str | None, *, shared: bool = False) -> bool:
         """Whether a person may read the team's knowledge (knowledge.view, what search asks). A service and the seed
-        are decided by the write's own check."""
+        are decided by the write's own check. `shared` is for a named base, which `reaches` then decides, so a role
+        reaching only shared knowledge reads it."""
         if self.caller is None or self.caller.kind == "service":
             return True
         try:
-            can(self.caller, "knowledge", "view", team=team_id or self.team_id, what="knowledge")
+            can(self.caller, "knowledge", "view", team=team_id or self.team_id, what="knowledge", shared=shared)
         except Forbidden:
             return False
         return True
@@ -366,6 +405,51 @@ class Who:
         """Only the provisioning service sets `templateId` or `protection`; the seed, with no caller, may."""
         if self.caller is not None and (body.get("templateId") is not None or body.get("protection") is not None):
             require_provisioner(self.caller, "knowledge")
+
+
+def shared_only(p: Principal) -> bool:
+    """Whether a person's role in the team they act in reaches only the knowledge shared with them."""
+    if p.kind != "person":
+        return False
+    try:
+        return can(p, "knowledge", "view", team=p.team_id, what="knowledge", shared=True) == "shared"
+    except Forbidden:
+        return False
+
+
+def provisioner(p: Principal) -> bool:
+    """The provisioning service (`knowledge:provision`), which sets who a base lists for platform's own records."""
+    return p.kind == "service" and "knowledge:provision" in p.scopes
+
+
+# What each level a named base gives lets its holder do. A level the code does not know gives nothing.
+LEVEL_STEPS: Mapping[str, frozenset[str]] = {
+    "read": frozenset({"view"}),
+    "edit": frozenset({"view", "edit", "delete"}),
+}
+
+
+def reaches(who: Who, b: BaseRow, step: str = "view") -> bool:
+    """Whether the caller may `step` (view, edit or delete) the base past its member list. An open base (`all`) is the
+    team's, but for a caller whose role reaches only what is shared with them. Any other mode reads as named, so it
+    lets in the people it lists at a level covering the step, its owner and creator, a team admin, an AI Risk holder,
+    the seed and the provisioning service. API keys and other services are refused: neither names a person."""
+    if b.access_mode == "all":
+        return not who.shared_only
+    c = who.caller
+    if c is None or provisioner(c):
+        return True
+    if c.kind != "person":
+        return False
+    if {c.sub, c.email} & {b.owner, b.created_by} - {None, ""} or who.sees_named(b.team_id):
+        return True
+    return step in LEVEL_STEPS.get(b.level or "", frozenset[str]())
+
+
+def require_reach(who: Who, b: BaseRow, step: str = "view") -> None:
+    """`reaches`, or 403 `not_shared`: the base exists for the caller's team, but they are not named on it."""
+    if not reaches(who, b, step):
+        raise Forbidden(f"The knowledge base {b.name} is shared with named people only.", code="not_shared")
 
 
 def _read_under(item: ItemRow, source: SourceRow, version: str, key: str) -> bool:
@@ -796,6 +880,8 @@ class KnowledgeService:
         counts: dict[str, SourceCounts],
         jobs: list[IndexJob] | None = None,
         named: Mapping[str, str] | None = None,
+        *,
+        members: list[Member] | None = None,
     ) -> BaseView:
         mine = [counts.get(sid, SourceCounts()) for sid in source_ids]
         # When the base was last read: its newest source sync, the same time each source row shows. Content changing
@@ -833,8 +919,12 @@ class KnowledgeService:
             "sync": settings["sync"],
             "sourceDefaults": settings["sourceDefaults"],
             "access": {
-                # Every base is searchable by its whole team; no narrower list is kept.
-                "members": {"mode": "all", "principals": []},
+                # `all` is the whole team; any other stored mode reads as named, as `reaches` treats it. A list shows
+                # the mode only; the detail and a change show the people too.
+                "members": {
+                    "mode": "all" if b.access_mode == "all" else "named",
+                    "principals": [{"id": m.principal_id, "level": m.level} for m in members or []],
+                },
                 "anyApiKey": False,
                 "mcp": settings["access"]["mcp"],
                 "publicLink": {
@@ -884,7 +974,7 @@ class KnowledgeService:
         owner as the hint. `ids` resolves stored values to labels; one not found is left out."""
         offset, window = options_window(None if ids else cursor, limit)
         rows = await self.store.base_options(
-            who.tenant_id, who.team_id, search=search, offset=offset, limit=window, ids=ids
+            who.tenant_id, who.team_id, search=search, offset=offset, limit=window, ids=ids, viewer=who.viewer()
         )
         options = [{"id": r.id, "label": r.name, "hint": r.owner or None, "disabled": None} for r in rows]
         return options_page(options, offset, limit)
@@ -905,7 +995,7 @@ class KnowledgeService:
     async def list_bases(self, who: Who, q: ListParams) -> ListPage:
         """A page of the team's bases, paged and counted in SQL with no other service asked; then, with no
         transaction open, agents-service's "used by" and platform-service's owner names for the page's bases."""
-        found = await self.store.base_page(who.tenant_id, q)
+        found = await self.store.base_page(who.tenant_id, q, who.viewer())
         if not found.bases:
             return found.page
         using = await self.agents.usage(who.tenant_id, who.team_id, [b.id for b in found.bases])
@@ -926,9 +1016,8 @@ class KnowledgeService:
         """The base with its sources, counts, jobs and coverage read in one transaction; then, with none open,
         agents-service's "used by"."""
         async with isolation.request_transaction():
-            b = await self.store.base(who.tenant_id, kb_id)
-            if b is None:
-                raise NotFound("No knowledge base with that id.")
+            b = await self._readable(who, kb_id)
+            members = await self.store.members(who.tenant_id, kb_id) if b.access_mode != "all" else []
             by_kb, by_source = await self._joined(who.tenant_id)
             attached = await self.store.sources(who.tenant_id, by_kb.get(kb_id, []))
             running = await self.store.running_sources(who.tenant_id)
@@ -938,7 +1027,7 @@ class KnowledgeService:
         using = await self.agents.usage(who.tenant_id, who.team_id, [kb_id])
         named = await self._owner_names(who, [b.owner])
         return {
-            **self._base(b, by_kb.get(kb_id, []), counts, jobs, named),
+            **self._base(b, by_kb.get(kb_id, []), counts, jobs, named, members=members),
             "sourceNames": [s.name for s in attached],
             **_used_by(using, kb_id),
             "attached": [
@@ -990,7 +1079,9 @@ class KnowledgeService:
         slug = _slug(name)
         defaults = narrow.an_object(sections_of(slug, {}, None, table_rows=self.table_rows), "settings")
         start = SECTIONS_READ({k: {**narrow.an_object(v, k), **preset.get(k, {})} for k, v in defaults.items()})
-        chosen = settled(start, {k: i.get(k) for k in SECTIONS})
+        sections, sent_members = split_members({k: i.get(k) for k in SECTIONS})
+        chosen = settled(start, sections)
+        members = self._members_at_create(who, sent_members)
         kept: dict[str, JsonValue] = {k: v for k, v in narrow.an_object(chosen, "settings").items() if k != "retrieval"}
         if rows_turned_off(None, i.get("sourceDefaults"), table_rows=self.table_rows):
             kept[TABLE_ROWS_OFF] = True
@@ -1011,26 +1102,49 @@ class KnowledgeService:
             "last_refreshed_at": None,
             "template_id": i.get("templateId"),
             "protection": i.get("protection"),
+            "access_mode": "all" if members is None else "named",
         }
-        await self.store.create_base(row, source_ids)
+        await self.store.create_base(row, source_ids, members)
         made = BaseRow.model_validate(
             {k: v for k, v in row.items() if k != "tenant_id"}
             | {"documents_source_id": None, "pages_source_id": None, "revision": 0}
         )
         return self._base(
-            made, source_ids, await self._counts(who.tenant_id), named=await self._owner_names(who, [made.owner])
+            made,
+            source_ids,
+            await self._counts(who.tenant_id),
+            named=await self._owner_names(who, [made.owner]),
+            members=members,
         )
 
     @staticmethod
+    def _members_at_create(who: Who, sent: AccessMembers | None) -> list[Member] | None:
+        """The grants a new base starts with: None for an open base; for a named one, the people sent, and the person
+        creating it at edit so they keep reaching what they made."""
+        if sent is None or sent.mode == "all":
+            return None
+        levels = {p.id: p.level for p in sent.principals}
+        if who.person is not None:
+            levels[who.person] = "edit"
+        return [Member(principal_id=k, level=v) for k, v in sorted(levels.items())]
+
+    @staticmethod
     def _may_change(
-        who: Who, team_id: str | None, what: str, step: str = "edit", protection: str | None = None
+        who: Who,
+        team_id: str | None,
+        what: str,
+        step: str = "edit",
+        protection: str | None = None,
+        *,
+        shared: bool = False,
     ) -> None:
         """Who changes knowledge (bases, sources, items, links): any builder or admin of the team that owns it.
         Knowledge is shared by the team; `owner` names who answers for the content, not
         who may change it. Viewers and reviewers get 403; the decision is `can()`'s. A system record is
-        changed by the provisioning service only."""
+        changed by the provisioning service only. `shared` is true for a named base that lists the caller at a level
+        covering the step, so a role that reaches only shared knowledge may change it."""
         who.require_builder(
-            team_id, f"{'delete' if step == 'delete' else 'change'} {what}", step, protection=protection
+            team_id, f"{'delete' if step == 'delete' else 'change'} {what}", step, protection=protection, shared=shared
         )
 
     def _rights(self, who: Who, team_id: str | None, what: str, protection: str | None) -> Rights:
@@ -1048,11 +1162,21 @@ class KnowledgeService:
 
     async def _changeable(self, who: Who, kb_id: str, step: str = "edit") -> BaseRow:
         """The knowledge base, when the caller may change it (`_may_change`)."""
-        b = await self.store.base(who.tenant_id, kb_id)
+        b = await self.store.base(who.tenant_id, kb_id, who.person)
         # A person who may not read the base gets the made-up id's answer, so a refusal never names it.
-        if b is None or not who.reads(b.team_id):
+        if b is None or not who.reads(b.team_id, shared=b.access_mode != "all"):
             raise NotFound("No knowledge base with that id.")
-        self._may_change(who, b.team_id, b.name, step, protection=b.protection)
+        require_reach(who, b, step)
+        self._may_change(who, b.team_id, b.name, step, protection=b.protection, shared=b.access_mode != "all")
+        return b
+
+    async def _readable(self, who: Who, kb_id: str) -> BaseRow:
+        """The knowledge base, when the caller may read it: 404 when their team does not read it, 403 `not_shared` when
+        it is named and does not list them."""
+        b = await self.store.base(who.tenant_id, kb_id, who.person)
+        if b is None or not who.reads(b.team_id, shared=b.access_mode != "all"):
+            raise NotFound("No knowledge base with that id.")
+        require_reach(who, b)
         return b
 
     async def update_base(self, who: Who, kb_id: str, patch: dict[str, Any]) -> BaseView:
@@ -1083,7 +1207,11 @@ class KnowledgeService:
         if patch.get("collections") is not None:
             values["collections"] = patch["collections"]
         # The route dumps the patch by field name, so the source defaults arrive as source_defaults.
-        sections = {k: patch.get(k, patch.get(re.sub(r"([A-Z])", r"_\1", k).lower())) for k in SECTIONS}
+        sent = {k: patch.get(k, patch.get(re.sub(r"([A-Z])", r"_\1", k).lower())) for k in SECTIONS}
+        sections, sent_members = split_members(sent)
+        members: list[Member] | None = None
+        if sent_members is not None:
+            members = await self._set_members(who, b, sent_members)
         if any(v is not None for v in sections.values()):
             current = settings_of(b, table_rows=self.table_rows)
             after = settled(current, sections)
@@ -1099,12 +1227,42 @@ class KnowledgeService:
             await self.store.update_base(who.tenant_id, kb_id, values, audit=entry)
         by_kb, _ = await self._joined(who.tenant_id)
         after = b.model_copy(update=values)
+        if members is None and after.access_mode != "all":
+            members = await self.store.members(who.tenant_id, kb_id)
+        elif sent_members is not None:
+            after = after.model_copy(update={"access_mode": sent_members.mode})
         return self._base(
             after,
             by_kb.get(kb_id, []),
             await self._counts(who.tenant_id),
             named=await self._owner_names(who, [after.owner]),
+            members=members,
         )
+
+    async def _set_members(self, who: Who, b: BaseRow, sent: AccessMembers) -> list[Member]:
+        """Replace who the base lists, audited as `knowledge.base.access`. Named keeps the owner and creator reaching it
+        through `reaches`, so the list sent is stored as sent. An empty list returned means the base is open again."""
+        mode = sent.mode
+        grants = [] if mode == "all" else [Member(principal_id=p.id, level=p.level) for p in sent.principals]
+        before = await self.store.members(who.tenant_id, b.id) if b.access_mode != "all" else []
+        now: JsonValue = {"mode": mode, "principals": [{"id": m.principal_id, "level": m.level} for m in grants]}
+        was: JsonValue = {
+            "mode": "all" if b.access_mode == "all" else "named",
+            "principals": [{"id": m.principal_id, "level": m.level} for m in before],
+        }
+        entry: AuditEntry | None = None
+        by = who.caller.sub if who.caller is not None else None
+        if by is not None and was != now:
+            entry = {
+                "actor": by,
+                "action": "knowledge.base.access",
+                "target_kind": "knowledge_base",
+                "target_id": b.id,
+                "summary": f"Changed who reaches {AUDITED['knowledge_base']} {b.name}",
+                "detail": {"name": b.name, "changes": {"members": {"from": was, "to": now}}},
+            }
+        await self.store.set_members(who.tenant_id, b.id, mode, grants, audit=entry)
+        return grants if mode != "all" else []
 
     async def attach(self, who: Who, kb_id: str, source_ids: list[str]) -> BaseView:
         b = await self._changeable(who, kb_id)
@@ -2760,9 +2918,13 @@ class KnowledgeService:
     async def readable_bases(self, who: Who) -> list[BaseRow]:
         """Every base of the tenant for a service, which checks its callers' grants itself; for a person, those of
         their team and those no team owns."""
+        return [b for b in await self._team_read(who) if reaches(who, b)]
+
+    async def _team_read(self, who: Who) -> list[BaseRow]:
+        """`readable_bases` before the member lists: what search refuses by name (403) rather than as unknown (404)."""
         if who.caller is not None and who.caller.kind == "service":
             return await self.store.bases(who.tenant_id)
-        return await self.store.team_bases(who.tenant_id, who.team_id)
+        return await self.store.team_bases(who.tenant_id, who.team_id, who.person)
 
     async def search(
         self, who: Who, kb_ids: list[str], question: str, *, limit: int | None = None, collection: str | None = None
@@ -2772,7 +2934,10 @@ class KnowledgeService:
         and a base a person may not read is unknown to them; a retired base is skipped, so an agent that still names it
         answers from its other bases. `limit`, when given, caps the pieces below what the bases allow."""
         tenant = who.tenant_id
-        readable = {b.id: b for b in await self.readable_bases(who)}
+        readable = {b.id: b for b in await self._team_read(who)}
+        for k in kb_ids:
+            if k in readable:
+                require_reach(who, readable[k])
         retired = await self.store.retired(tenant, [k for k in kb_ids if k not in readable])
         if missing := [k for k in kb_ids if k not in readable and k not in retired]:
             raise NotFound(f"No knowledge base with id {missing[0]}.")
@@ -2888,9 +3053,7 @@ class KnowledgeService:
         each lane's score, which lanes ran, and the embedding tokens the question cost. A base whose answer shape is
         answer_with_citations also gets an answer written from the passages (`_written`); when no model can write one,
         the passages come back as chunks with the reason in answerSkipped."""
-        b = await self.store.base(who.tenant_id, kb_id)
-        if b is None:
-            raise NotFound("No knowledge base with that id.")
+        b = await self._readable(who, kb_id)
         if b.last_refreshed_at is None:
             raise Conflict("This knowledge base has not indexed anything yet; sync a source first.", code="not_indexed")
         started = datetime.now(UTC)
@@ -2989,11 +3152,13 @@ class KnowledgeService:
         further base is read only when the caller may read it, and `read` lists the bases read, so a caller learns that
         one was left out without a second request. The first base's answer settings and query model write the answer,
         as the single-base query does; an answer citing a passage number the reply does not list is declined."""
-        readable = {b.id: b for b in await self.readable_bases(who)}
+        team = {b.id: b for b in await self._team_read(who)}
         ids = list(dict.fromkeys(kb_ids))
-        if ids[0] not in readable:
+        if ids[0] not in team:
             raise NotFound(f"No knowledge base with id {ids[0]}.")
-        bases = [readable[k] for k in ids if k in readable]
+        # Checked before any model step: a person not named on the first base learns nothing from its answer.
+        require_reach(who, team[ids[0]])
+        bases = [team[k] for k in ids if k in team and reaches(who, team[k])]
         started = time.monotonic()
         found = await self._retrieve(who.tenant_id, bases, question, rerank=True)
         passages = found.passages
@@ -3778,8 +3943,7 @@ class KnowledgeService:
         facets read, are worked out here from the base's sources. Read in one transaction; then, with none open, the
         owners' names, asked once for the page."""
         async with isolation.request_transaction():
-            if await self.store.base(who.tenant_id, kb_id) is None:
-                raise NotFound("No knowledge base with that id.")
+            await self._readable(who, kb_id)
             by_kb, _ = await self._joined(who.tenant_id)
             sources = {s.id: s for s in await self.store.sources(who.tenant_id, by_kb.get(kb_id, []))}
             freshness = {sid: self.freshness_of(s) for sid, s in sources.items()}
@@ -5285,6 +5449,20 @@ def settled(current: Sections, given: Mapping[str, JsonValue]) -> Sections:
             except InvalidIngestError as e:
                 raise ValidationFailed(str(e), code="invalid_settings") from e
     return SECTIONS_READ(out)
+
+
+def split_members(given: Mapping[str, Any]) -> tuple[dict[str, Any], AccessMembers | None]:
+    """The sections without `access.members`, and the member list sent (None when none was). The list is stored in
+    its own table, so the stored access section keeps the MCP offer only."""
+    access = given.get("access")
+    if not isinstance(access, dict) or "members" not in access:
+        return dict(given), None
+    rest = {k: v for k, v in cast(dict[str, Any], access).items() if k != "members"}
+    try:
+        members = AccessMembers.model_validate(access["members"])
+    except ValidationError as e:
+        raise ValidationFailed(_refusal("access.members", e), code="invalid_settings") from e
+    return {**given, "access": rest or None}, members
 
 
 def _refusal(section: str, e: ValidationError) -> str:

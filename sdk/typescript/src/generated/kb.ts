@@ -859,12 +859,32 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        /** AccessMembers */
+        /**
+         * AccessMembers
+         * @description Who of the team reaches the base: `all` of it, or only the `named` people. Sent with a create or a change, it
+         *     replaces the list; a change without it leaves the list as it is.
+         */
         AccessMembers: {
-            /** Mode */
-            mode: string;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "all" | "named";
             /** Principals */
-            principals: string[];
+            principals?: components["schemas"]["AccessPrincipal"][];
+        };
+        /**
+         * AccessPrincipal
+         * @description One person a named base lists: their user id and whether they change the base (`edit`) or only read it.
+         */
+        AccessPrincipal: {
+            /** Id */
+            id: string;
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "edit" | "read";
         };
         /** AddedDocuments */
         AddedDocuments: {

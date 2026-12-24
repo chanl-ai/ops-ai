@@ -1,6 +1,6 @@
 -- Ops AI schema for SQL Server, compiled from the store models by deploy/database/mssql.py; do not edit.
 -- For review; apply bundle.sql, not these.
--- kb-service, stamped at 20261222_0900_source_access
+-- kb-service, stamped at 20261223_0200_base_grants
 -- not on SQL Server yet: table kb_unit_vectors (PostgreSQL only)
 -- not on SQL Server yet: kb_units.tsv (TSVECTOR)
 CREATE TABLE kb_bases (
@@ -23,6 +23,7 @@ CREATE TABLE kb_bases (
 	documents_source_id VARCHAR(64) NULL, 
 	pages_source_id VARCHAR(64) NULL, 
 	revision INTEGER NOT NULL DEFAULT 0, 
+	access_mode VARCHAR(8) NOT NULL DEFAULT 'all', 
 	CONSTRAINT kb_bases_pkey PRIMARY KEY (tenant_id, id), 
 	CONSTRAINT uq_kb_bases_name UNIQUE (tenant_id, team_id, name)
 );
@@ -148,6 +149,16 @@ CREATE TABLE kb_base_sources (
 );
 GO
 CREATE INDEX ix_kb_base_sources_source ON kb_base_sources (tenant_id, source_id);
+GO
+CREATE TABLE kb_base_grants (
+	tenant_id VARCHAR(64) NOT NULL, 
+	team_id VARCHAR(64) NOT NULL, 
+	kb_id VARCHAR(64) NOT NULL, 
+	principal_id VARCHAR(200) NOT NULL, 
+	level VARCHAR(8) NOT NULL, 
+	CONSTRAINT kb_base_grants_pkey PRIMARY KEY (tenant_id, kb_id, principal_id), 
+	CONSTRAINT fk_kb_grant_base FOREIGN KEY(tenant_id, kb_id) REFERENCES kb_bases (tenant_id, id) ON DELETE CASCADE
+);
 GO
 CREATE TABLE kb_items (
 	tenant_id VARCHAR(64) NOT NULL, 
@@ -343,6 +354,12 @@ CREATE SECURITY POLICY ops_security.kb_base_sources_isolation
     ADD BLOCK PREDICATE ops_security.kb_team_write(tenant_id, team_id) ON dbo.kb_base_sources AFTER UPDATE
     WITH (STATE = ON, SCHEMABINDING = ON);
 GO
+CREATE SECURITY POLICY ops_security.kb_base_grants_isolation
+    ADD FILTER PREDICATE ops_security.kb_team_read(tenant_id, team_id) ON dbo.kb_base_grants,
+    ADD BLOCK PREDICATE ops_security.kb_team_write(tenant_id, team_id) ON dbo.kb_base_grants AFTER INSERT,
+    ADD BLOCK PREDICATE ops_security.kb_team_write(tenant_id, team_id) ON dbo.kb_base_grants AFTER UPDATE
+    WITH (STATE = ON, SCHEMABINDING = ON);
+GO
 CREATE SECURITY POLICY ops_security.kb_items_isolation
     ADD FILTER PREDICATE ops_security.kb_team_read(tenant_id, team_id) ON dbo.kb_items,
     ADD BLOCK PREDICATE ops_security.kb_team_write(tenant_id, team_id) ON dbo.kb_items AFTER INSERT,
@@ -378,5 +395,5 @@ CREATE TABLE alembic_version_kb (
     CONSTRAINT alembic_version_kb_pkc PRIMARY KEY (version_num)
 );
 GO
-INSERT INTO alembic_version_kb (version_num) VALUES ('20261222_0900_source_access');
+INSERT INTO alembic_version_kb (version_num) VALUES ('20261223_0200_base_grants');
 GO

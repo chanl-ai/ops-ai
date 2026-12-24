@@ -8,9 +8,9 @@ from typing import Any, Literal, NotRequired, TypeAlias
 from typing_extensions import TypedDict
 
 
-class AccessMembers(TypedDict, closed=True):
-    mode: str
-    principals: list[str]
+class AccessPrincipal(TypedDict, closed=True):
+    id: str
+    level: Literal["edit", "read"]
 
 
 class AddedFile(TypedDict, closed=True):
@@ -814,6 +814,11 @@ class WrittenItemIn(TypedDict, closed=True):
     text: NotRequired[str | None]
     title: NotRequired[str | None]
     url: NotRequired[str | None]
+
+
+class AccessMembers(TypedDict, closed=True):
+    mode: Literal["all", "named"]
+    principals: NotRequired[list[AccessPrincipal]]
 
 
 class AddedDocuments(TypedDict, closed=True):
