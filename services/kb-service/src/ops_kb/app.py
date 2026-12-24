@@ -423,9 +423,10 @@ def create_kb_app(
             raise Forbidden("This service token does not hold the events:emit scope.", code="scope_required")
         if not caller.tenant_id or caller.team_id != body.team_id:
             raise Forbidden("A service event's workspace and team are the ones its token names.", code="team_mismatch")
+        # Both ways: only agents-service reports answers, and it may send this service nothing else.
+        if (caller.sub == "service:agents") != (body.name in questions.EVENTS):
+            raise Forbidden("Only the agents service reports answers, and nothing else.", code="service_not_allowed")
         if body.name in questions.EVENTS:
-            if caller.sub != "service:agents":
-                raise Forbidden("Only the agents service reports answers.", code="service_not_allowed")
             with isolation.scope(caller.tenant_id, body.team_id):
                 written = await questions.receive(
                     service, Who(caller.tenant_id, "agents-service", body.team_id), body.name, body.key, body.payload

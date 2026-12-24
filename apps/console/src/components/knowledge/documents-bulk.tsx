@@ -16,6 +16,9 @@ export type BulkAsk = { action: BulkDocumentsInput['action']; rows: { id: string
 
 const DONE: Record<BulkDocumentsInput['action'], string> = { verify: 'verified', owner: 'given an owner', review: 'given a review date', retire: 'retired', restore: 'restored' };
 
+/** The bulk action that asks for an owner (not the Owner role). */
+const GIVE_OWNER: BulkAsk['action'] = 'owner';
+
 /** One toast for a bulk action: how many changed, how many were skipped, and why for each of those. */
 function report(action: BulkDocumentsInput['action'], res: BulkDocumentsResult) {
   const skipped = res.results.filter((r) => !r.ok);
@@ -29,7 +32,7 @@ function report(action: BulkDocumentsInput['action'], res: BulkDocumentsResult) 
 /** The dialogs behind the Documents tab's bulk bar. */
 export function DocumentsBulk({ ask, onClose, onDone }: { ask: BulkAsk | null; onClose: () => void; onDone: () => void }) {
   const bulk = useBulkDocuments();
-  const lookups = useKnowledgeLookups(ask?.action === 'owner');
+  const lookups = useKnowledgeLookups(ask?.action === GIVE_OWNER);
   const shown = useSticky(ask);
   const [date, setDate] = React.useState('');
   React.useEffect(() => {
@@ -48,7 +51,7 @@ export function DocumentsBulk({ ask, onClose, onDone }: { ask: BulkAsk | null; o
   return (
     <>
       <BulkFieldDialog
-        open={ask?.action === 'owner'}
+        open={ask?.action === GIVE_OWNER}
         onOpenChange={close}
         title="Set document owner"
         description="The owner answers for what a document says."

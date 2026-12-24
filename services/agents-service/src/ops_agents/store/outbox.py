@@ -34,6 +34,6 @@ def outbox_relay(engine: AsyncEngine, targets: Mapping[str, Poster]) -> Relay:
         routes=RELAY_ROUTES,
         targets=targets,
         role=SYSTEM_ROLE,
-        team_in_token=frozenset({"platform", "kb"}),
+        team_in_token=frozenset({"platform"}),
         path_by_target={"platform": AUDIT_ROUTE},
     )
