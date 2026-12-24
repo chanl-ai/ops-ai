@@ -23,6 +23,8 @@ builder a profile. No model is called.
 ## Before you start
 
 ```python tab="Python" tab-group="language"
+import time
+
 from ops_ai import OpsAI
 from ops_ai.errors import OpsError
 import pytest
@@ -125,7 +127,11 @@ files = ops.knowledge.add_source(
     type="tool",
     config={**{"plugin": "opsai.sharepoint", "source": "files"}, "values": {"sites": [site], "libraries": [s["id"] for s in libraries["scopes"]]}},
 )
-assert ops.raw.kb.sources_sync(files["id"], {"full": False})["status"] == "success"
+run = ops.raw.kb.sources_sync(files["id"], {"full": False})
+while run["status"] in ("queued", "running"):
+    time.sleep(1)
+    run = ops.raw.kb.sources_get_run(run["id"])
+assert run["status"] == "success"
 
 taken = {i["title"]: i["status"] for i in ops.raw.kb.sources_list_items(files["id"], page_size=100)["data"]}
 assert taken["leave.md"] == "indexed" and taken["expenses.txt"] == "indexed"
@@ -140,7 +146,12 @@ const files = await ops.knowledge.addSource('HR libraries', [policies.id], {
   type: 'tool',
   config: { ...SHAREPOINT, values: { sites: [site], libraries: libraries.scopes.map((s: any) => s.id) } },
 } as never);
-assert.equal(((await ops.raw.kb.sources_sync({ path: { source_id: files.id }, body: { full: false } as never })) as any).status, 'success');
+let run = (await ops.raw.kb.sources_sync({ path: { source_id: files.id }, body: { full: false } as never })) as any;
+while (['queued', 'running'].includes(run.status)) {
+  await new Promise((done) => setTimeout(done, 1000));
+  run = (await ops.raw.kb.sources_get_run({ path: { run_id: run.id } })) as any;
+}
+assert.equal(run.status, 'success');
 
 const rows = ((await ops.raw.kb.sources_list_items({ path: { source_id: files.id }, query: { pageSize: 100 } })) as any).data;
 const taken = Object.fromEntries(rows.map((r: any) => [r.title, r.status]));
@@ -155,7 +166,7 @@ assert.ok(found.passages.some((p: any) => p.text.includes('Twenty days') && Stri
 POLICIES=$(opsai kb create "Policies and runbooks" --owner maya@harborpine.example --json | jq -r .id)
 PICKED=$(echo "$LIBRARIES" | jq -r 'map(.id) | join(",")')
 FILES=$(opsai kb add-source "HR libraries" --kb "$POLICIES" "${SHAREPOINT[@]}" --value "sites=$SITE" --value "libraries=$PICKED" --json | jq -r .id)
-opsai kb sync "$FILES" --json | jq -e '.status == "success"'
+opsai kb sync "$FILES" --wait --json | jq -e '.status == "success"'
 
 opsai kb items "$FILES" --json | jq -e 'map({(.title): .status}) | add | .["leave.md"] == "indexed" and .["expenses.txt"] == "indexed"'
 opsai kb search "$POLICIES" "leave days a year" --json \
@@ -171,7 +182,11 @@ spaces = ops.raw.kb.sources_scopes({**CONFLUENCE, "query": "eng"})
 assert [(s["id"], s["title"]) for s in spaces["scopes"]] == [("ENG", "Engineering")]
 
 wiki = ops.knowledge.add_source("Engineering space", [policies["id"]], type="tool", config={**CONFLUENCE, "values": {"spaces": ["ENG"]}})
-assert ops.raw.kb.sources_sync(wiki["id"], {"full": False})["status"] == "success"
+run = ops.raw.kb.sources_sync(wiki["id"], {"full": False})
+while run["status"] in ("queued", "running"):
+    time.sleep(1)
+    run = ops.raw.kb.sources_get_run(run["id"])
+assert run["status"] == "success"
 
 deploy = ops.knowledge.search({"kbIds": [policies["id"]], "question": "deploy pipeline"})
 assert any("pipeline" in p["text"] and p["title"] for p in deploy["passages"])
@@ -182,7 +197,12 @@ const spaces = (await ops.raw.kb.sources_scopes({ body: { ...CONFLUENCE, query: 
 assert.deepEqual(spaces.scopes.map((s: any) => [s.id, s.title]), [['ENG', 'Engineering']]);
 
 const wiki = await ops.knowledge.addSource('Engineering space', [policies.id], { type: 'tool', config: { ...CONFLUENCE, values: { spaces: ['ENG'] } } } as never);
-assert.equal(((await ops.raw.kb.sources_sync({ path: { source_id: wiki.id }, body: { full: false } as never })) as any).status, 'success');
+run = (await ops.raw.kb.sources_sync({ path: { source_id: wiki.id }, body: { full: false } as never })) as any;
+while (['queued', 'running'].includes(run.status)) {
+  await new Promise((done) => setTimeout(done, 1000));
+  run = (await ops.raw.kb.sources_get_run({ path: { run_id: run.id } })) as any;
+}
+assert.equal(run.status, 'success');
 
 const deploy = (await ops.knowledge.search({ kbIds: [policies.id], question: 'deploy pipeline' })) as any;
 assert.ok(deploy.passages.some((p: any) => p.text.includes('pipeline') && p.title));
@@ -191,7 +211,7 @@ assert.ok(deploy.passages.some((p: any) => p.text.includes('pipeline') && p.titl
 ```bash tab="CLI"
 opsai kb scopes "${CONFLUENCE[@]}" --query eng --json | jq -e 'map([.id, .title]) == [["ENG", "Engineering"]]'
 WIKI=$(opsai kb add-source "Engineering space" --kb "$POLICIES" "${CONFLUENCE[@]}" --value spaces=ENG --json | jq -r .id)
-opsai kb sync "$WIKI" --json | jq -e '.status == "success"'
+opsai kb sync "$WIKI" --wait --json | jq -e '.status == "success"'
 opsai kb search "$POLICIES" "deploy pipeline" --json | jq -e 'any(.passages[]; (.text | contains("pipeline")) and .title)'
 ```
 

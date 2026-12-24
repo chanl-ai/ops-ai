@@ -30,6 +30,7 @@ from resources_desk import (
 from resources_desk import PLUGIN as PLUGIN_DESK
 from resources_desk import SOURCE as DESK
 from usecase_harness import (
+    sync_now,
     PLATFORM_INTERNAL_PORT,
     PLATFORM_PORT,
     ROOT,
@@ -581,16 +582,16 @@ def resource_stories(
         headers=kb_ops,
     )
     sid = str((data(source) or {}).get("id")) if source.status_code == 201 else None
-    synced = knowledge.post(f"/v1/sources/{sid}/sync", headers=kb_ops) if sid else None
+    run = sync_now(knowledge, sid, headers=kb_ops) if sid else None
     items = every_page(knowledge, f"/v1/sources/{sid}/items", headers=kb_ops) if sid else []
     titles = sorted(str(i.get("title")) for i in items)
     check(
         "57 the app's knowledge source is added to the team's knowledge base and its sync reads both articles",
         source.status_code == 201
-        and synced is not None
-        and synced.status_code == 200
+        and run is not None
+        and run["status"] == "success"
         and titles == ["Replace a meter", "Reset a password"],
-        {"source": said(source), "sync": said(synced) if synced else None, "titles": titles},
+        {"source": said(source), "sync": run, "titles": titles},
     )
 
     # 58. A team with the app off cannot add its knowledge source, and is told the app is off.
