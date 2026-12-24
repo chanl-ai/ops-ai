@@ -448,13 +448,13 @@ LEVEL_STEPS: Mapping[str, frozenset[str]] = {
 RISK_APP = "risk"
 
 
-def names_caller(c: Principal, stored: str | None) -> bool:
-    """Whether a base's owner or creator field names the caller: their user id, or, on a row written before those
-    fields held user ids, their email when the sign-in provider verified it."""
+def names_caller(c: Principal, stored: str | None, *, by_id: bool = True) -> bool:
+    """Whether a base's owner or creator field names the caller: their user id (unless `by_id` is false), or, on a row
+    written before those fields held user ids, their email when the sign-in provider verified it."""
     if not stored:
         return False
     if stored == c.sub:
-        return True
+        return by_id
     return "@" in stored and c.email_verified and bool(c.email) and c.email.lower() == stored.lower()
 
 
@@ -473,7 +473,9 @@ def reached_as(who: Who, b: BaseRow, step: str = "view") -> str | None:
         return "service"
     if c.kind != "person":
         return None
-    if names_caller(c, b.owner):
+    # The owner field is typed by whoever saves the base, so an id there lets no one in: the owner it names reaches
+    # the base through the grant written when that id was placed in the workspace's directory.
+    if names_caller(c, b.owner, by_id=False):
         return "owner"
     if names_caller(c, b.created_by):
         return "creator"
@@ -1217,18 +1219,24 @@ class KnowledgeService:
         return [Member(principal_id=k, level=v) for k, v in sorted(levels.items())]
 
     async def _owner_user_id(self, who: Who, owner: str) -> str | None:
-        """The user id an owner names, for an owner grant: a `usr_` id as written, an email by platform's directory.
-        None for an owner it cannot place (an unknown address, a team's name, the directory down), which stays a
-        display name and grants nothing."""
-        if owner.startswith("usr_"):
-            return owner
-        if "@" not in owner or self.people is None:
+        """The user id an owner names, for an owner grant, placed by platform's directory for the caller's workspace: a
+        `usr_` id the workspace knows, or the id of an email it knows. None for an owner it cannot place (an id or
+        address from nowhere, a team's name, the directory down), which stays a display name and grants nothing."""
+        is_id = owner.startswith("usr_")
+        if self.people is None:
+            # No directory wired (a single-team install, a test): an id is taken as written; an email has no lookup.
+            return owner if is_id else None
+        if not (is_id or "@" in owner):
             return None
-        found = await self.people.user_ids(who.tenant_id, {owner})
+        if is_id:
+            names = await self.people.names(who.tenant_id, {owner})
+            found = None if names is None else {owner: owner} if owner in names else {}
+        else:
+            found = await self.people.user_ids(who.tenant_id, {owner})
         if found is None:
             logger.warning("base_owner_not_placed", reason="directory_unavailable")
             return None
-        return found.get(owner.lower())
+        return found.get(owner if is_id else owner.lower())
 
     @staticmethod
     def _may_change(
@@ -1316,6 +1324,10 @@ class KnowledgeService:
         # The route dumps the patch by field name, so the source defaults arrive as source_defaults.
         sent = {k: patch.get(k, patch.get(re.sub(r"([A-Z])", r"_\1", k).lower())) for k in SECTIONS}
         sections, sent_members = split_members(sent)
+        # An open base turned named starts listing people; its owner, stored as an email by the console, needs the
+        # same grant by user id that a base made named gets at create.
+        if new_owner_id is None and b.access_mode == "all" and sent_members is not None and sent_members.mode != "all":
+            new_owner_id = await self._owner_user_id(who, values.get("owner", b.owner))
         members: list[Member] | None = None
         if sent_members is not None:
             members = await self._set_members(who, b, sent_members)

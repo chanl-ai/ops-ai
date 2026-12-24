@@ -815,9 +815,10 @@ def member_visible(viewer: Viewer | None, *, locked: bool = False) -> sa.ColumnE
     listed = sa.exists().where(
         g.tenant_id == kb_bases.c.tenant_id, g.kb_id == kb_bases.c.id, g.principal_id == viewer.person
     )
-    # The owner and creator reach a named base unlisted (service.names_caller), so their list shows it too.
+    # The creator, and an owner by verified email, reach a named base unlisted (service.names_caller), so their list
+    # shows it too. An owner stored as a user id reaches it through their grant.
     b = kb_bases.c
-    mine: list[sa.ColumnElement[bool]] = [b.owner == viewer.person, b.created_by == viewer.person]
+    mine: list[sa.ColumnElement[bool]] = [b.created_by == viewer.person]
     if viewer.verified_email:
         email = viewer.verified_email.lower()
         mine += [sa.func.lower(b.owner) == email, sa.func.lower(b.created_by) == email]
