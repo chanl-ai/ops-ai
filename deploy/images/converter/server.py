@@ -64,6 +64,17 @@ FILTERS = {".pptx": DECK_FILTER, ".xlsx": "pdf:calc_pdf_Export", ".html": "pdf:w
            ".htm": "pdf:writer_web_pdf_Export"}  # fmt: skip
 
 
+# Written into each call's fresh profile, so no macro runs whatever LibreOffice's defaults are.
+MACROS_OFF = """<?xml version="1.0" encoding="UTF-8"?>
+<oor:items xmlns:oor="http://openoffice.org/2001/registry">
+<item oor:path="/org.openoffice.Office.Common/Security/Scripting">
+<prop oor:name="DisableMacrosExecution" oor:op="fuse"><value>true</value></prop></item>
+<item oor:path="/org.openoffice.Office.Common/Security/Scripting">
+<prop oor:name="MacroSecurityLevel" oor:op="fuse"><value>3</value></prop></item>
+</oor:items>
+"""
+
+
 def of_its_format(data: bytes, suffix: str) -> bool:
     if suffix in (".html", ".htm"):
         return b"<" in data[:4096] and b"\x00" not in data[:4096]
@@ -145,6 +156,9 @@ def convert(data: bytes, suffix: str) -> tuple[int, bytes | str]:
         source.write_bytes(data)
         out = work / "out"
         out.mkdir()
+        settings = work / "profile" / "user"
+        settings.mkdir(parents=True)
+        (settings / "registrymodifications.xcu").write_text(MACROS_OFF)
         cmd = [
             "soffice", "--headless", "--norestore", "--nolockcheck", "--nodefault", "--nofirststartwizard",
             f"-env:UserInstallation=file://{work / 'profile'}",
