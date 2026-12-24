@@ -78,7 +78,7 @@ box-open: ## Forward the box's local address to http://localhost:5N00 on this Ma
 
 box-uc: ## Run use cases UC=<uc-224 | @sanity | @knowledge> at the ui layer on the box's synced checkout and bring each story's video and trace and the report back to .logs/uc/ here; a pass is logged for this commit [refused while the box is loaded or busy]
 	@[ -n "$${NAME:-}" ] && [ -n "$${UC:-}" ] || { echo "make box-uc: name the box and the use cases, e.g. NAME=ops-ai-box-2 UC=uc-224"; exit 2; }
-	@bash $(ROOT)/scripts/sprite-lane.sh uc "$$NAME" "$$UC"
+	@bash $(ROOT)/scripts/sprite-lane.sh uc "$$NAME" "$$UC" "$${LAYER:-ui}"
 
 box-commit: ## Commit the synced files on the box through make commit and its checks, MSG= (and BODY=, CHANGELOG=), then bring the commit back so this tree is that commit with nothing left over; push from here with make push
 	@[ -n "$${NAME:-}" ] && [ -n "$${MSG:-}" ] || { echo "make box-commit: name the box and the message, e.g. NAME=ops-ai-box-2 MSG='fix(x): y'"; exit 2; }

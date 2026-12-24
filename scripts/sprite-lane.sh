@@ -789,6 +789,8 @@ case "${1:-}" in
     sprite=$(sprite_name "${2:?usage: sprite-lane.sh uc <name> <use cases>}")
     uc=${3:?usage: sprite-lane.sh uc <name> <use cases>}
     case "$uc" in [0-9]*) uc="uc-$uc" ;; esac
+    layer=${4:-ui}
+    case "$layer" in ui | api) ;; *) die "the layer is ui or api (got $layer)" ;; esac
     exists "$sprite" || die "no box named $sprite"
     lane_tree
     hold_box "$sprite"
@@ -814,11 +816,17 @@ case "${1:-}" in
     ev=".logs/uc/$sprite-$id"
     # The video, trace and screenshots of each story land in test-results (packages/usecase-bdd for the runner, the checkout's
     # root for the report); each run starts from none, so what comes back is this run's.
-    script='cd ~/ops-ai && export PATH="$HOME/box/bin:/usr/lib/postgresql/18/bin:$PATH" UV_PYTHON=3.12 OPS_INFRA=external OPS_BOX=1 &&
+    # The box stack is started with DEMO_MODEL=fake (box-stack.sh), so @model stories may run: without UC_MODEL the target
+    # reads its model as unknown and skips them.
+    script='cd ~/ops-ai && export PATH="$HOME/box/bin:/usr/lib/postgresql/18/bin:$PATH" UV_PYTHON=3.12 OPS_INFRA=external OPS_BOX=1 UC_MODEL=stand-in &&
+      # The console is built to call its public address (OPS_PUBLIC_ORIGIN), which from inside the box is behind the box
+      # gate; the ui browser (usecase-bdd, which only this verb runs) sends those calls to the local front door, as box-walk does.
+      origin=$(sed -n "s/^OPS_PUBLIC_ORIGIN=//p" .env | tail -1) &&
+      case "$origin" in http*://localhost*) ;; http*) export UC_API_FROM="$origin" UC_API_TO=http://127.0.0.1:8082 ;; esac &&
       rm -rf test-results packages/usecase-bdd/test-results && mkdir -p test-results &&
-      make uc UC="$UC" TARGET=local LAYER=ui OUT=test-results/report.json'
+      make uc UC="$UC" TARGET=local LAYER="$LAYER" OUT=test-results/report.json'
     rc=0
-    box_detached "$sprite" "$id" "$scratch" "" "sprite-lane.sh run $2 --attach " "$script" "UC=$uc" || rc=$?
+    box_detached "$sprite" "$id" "$scratch" "" "sprite-lane.sh run $2 --attach " "$script" "UC=$uc" "LAYER=$layer" || rc=$?
     if [ "$rc" -ne 75 ]; then
       mkdir -p "$ev"
       "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- bash -c \
@@ -827,19 +835,23 @@ case "${1:-}" in
       videos=$(find "$ev" -name '*.webm' | wc -l | tr -d ' ')
       traces=$(find "$ev" -name 'trace.zip' | wc -l | tr -d ' ')
       echo "evidence: $ev ($videos video(s), $traces trace(s)); the run's log: $scratch/run.log"
-      if [ "$rc" -eq 0 ] && { [ "$videos" -eq 0 ] || [ "$traces" -eq 0 ]; }; then
+      # The api layer opens no browser, so it leaves no video or trace; only the ui layer is held to them.
+      if [ "$rc" -eq 0 ] && [ "$layer" = ui ] && { [ "$videos" -eq 0 ] || [ "$traces" -eq 0 ]; }; then
         echo "sprite-lane: the run passed but left no video or no trace; not counting it" >&2
         rc=1
       fi
     fi
     if [ "$rc" -eq 0 ]; then
       sha=$(git rev-parse HEAD)
+      # An api pass is not a walk of the screens: it is logged as its own journey, never as the ui one.
+      journey="box-uc:$uc"
+      [ "$layer" = ui ] || journey="box-uc-$layer:$uc"
       if [ -z "$(git status --porcelain)" ]; then
-        python3 "$(dirname "$0")/walk_log.py" log --sha "$sha" --result pass --journey "box-uc:$uc" --tree "$PWD" ||
+        python3 "$(dirname "$0")/walk_log.py" log --sha "$sha" --result pass --journey "$journey" --tree "$PWD" ||
           echo "sprite-lane: the walk line was not written" >&2
       else
         # A walk of files that are not committed yet counts for the commit that holds exactly them (box-commit writes it).
-        printf '%s %s\n' "$mac_hash" "box-uc:$uc" >"$(git rev-parse --absolute-git-dir)/box-uc-pass"
+        printf '%s %s\n' "$mac_hash" "$journey" >"$(git rev-parse --absolute-git-dir)/box-uc-pass"
         echo "uc: passed on the synced files; make box-commit logs the walk for the commit that holds them"
       fi
     fi
