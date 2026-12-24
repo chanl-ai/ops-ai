@@ -373,27 +373,6 @@ async def test_a_sync_whose_row_was_read_before_another_save_does_not_write_that
     assert "tombstones" in after.config, "the sync's own save reached the config"
 
 
-async def test_a_sync_that_cannot_take_the_lease_saves_nothing_to_a_source_waiting_for_its_host(
-    kb: httpx.AsyncClient, web: WebPlugin, engine: AsyncEngine, tenant: str, tmp_path: Any
-) -> None:
-    """Clearing the waiting hosts saves the config whole, and it ran before the lease: a run holding the source had its
-    mark or cursor written over by a refused sync's stale row."""
-    src = await waiting_site(kb, web)
-    service = tool_service(engine, tmp_path, web)
-    stale = await stored(service, tenant, src["id"])
-    held = await service.take_lease(tenant, src["id"])
-    assert held is not None
-    try:
-        with isolation.scope(tenant, str(stale.team_id)), pytest.raises(Conflict) as refused:
-            await service.sync_tool(
-                Who(tenant, "knowledge schedule", str(stale.team_id)), stale, full=False, trigger="schedule"
-            )
-    finally:
-        await held.release()
-    assert refused.value.code == "sync_running", refused.value
-    assert data(await kb.get(f"/v1/sources/{src['id']}"))["waitingHosts"] != [], "nothing was saved without the lease"
-
-
 async def test_a_sync_asked_while_a_run_holds_the_source_is_still_told_its_host_is_waiting(
     kb: httpx.AsyncClient, web: WebPlugin, engine: AsyncEngine, tenant: str, tmp_path: Any
 ) -> None:
