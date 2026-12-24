@@ -51,7 +51,7 @@ from ops_service_kit.logging import get_logger
 from ops_service_kit.names import slugify
 from ops_service_kit.narrow import json_list, json_object
 from ops_service_kit.settings import CardLimits, Settings
-from ops_sources import find_places
+from ops_sources import find_places, refuse_while_disconnected
 from ops_store import documents, isolation
 from ops_store.job_runner import JobRunner
 from ops_store.jobs import LeaseLost
@@ -1602,6 +1602,7 @@ class KnowledgeService:
         """Queues the sync and answers its run, `queued`, without waiting for it; the caller reads the run by id."""
         s = await self._changeable_source(who, source_id)
         await self._syncable(who, s)
+        await self._connected(who, s)
         trigger = "full" if full else "retry" if retry else "manual"
         return await self._queued(who, s, trigger)
 
@@ -1626,6 +1627,12 @@ class KnowledgeService:
             raise Conflict(f"{s.name} is paused; resume it to sync.", code="source_paused")
         if s.type == "tool":
             await self.hosts_waiting(who, s)
+
+    async def _connected(self, who: Who, s: SourceRow) -> None:
+        """A person asking to sync a source whose connection refused its sign-in is told now, not by a failed run."""
+        cfg = dict(s.config or {})
+        if s.type == "tool" and self.tools is not None and cfg.get("paused") == "needs_reconnect":
+            await refuse_while_disconnected(self.tools, who.tenant_id, str(s.team_id), cfg.get("connectionId"))
 
     async def queue_run(
         self,

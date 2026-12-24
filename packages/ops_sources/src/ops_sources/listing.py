@@ -87,6 +87,19 @@ def _less_overlap(stamp: str) -> str:
     return f"{(when - OVERLAP).astimezone(UTC):%Y-%m-%dT%H:%M:%SZ}"
 
 
+async def refuse_while_disconnected(reader: Reader, tenant: str, team: str, connection_id: JsonValue) -> None:
+    """409 `needs_reconnect` while the connection that refused its sign-in has not tested healthy again."""
+    healthy = any(
+        d.get("connectionId") == connection_id and d.get("connectionStatus") == "healthy"
+        for d in await reader.declared(tenant, team)
+    )
+    if not healthy:
+        raise Conflict(
+            "The connection refused its sign-in. Reconnect it and run Test connection, then read again.",
+            code="needs_reconnect",
+        )
+
+
 async def read_changes(
     reader: Reader,
     state: SourceState,
@@ -108,15 +121,7 @@ async def read_changes(
     """List what changed since `place`, page by page, saving the place after each page through `state`. `trigger`
     "full" ignores a saved page. Counts `listed`, `unchanged` and `skipped` into `counts`."""
     if place.paused == "needs_reconnect":
-        healthy = any(
-            d.get("connectionId") == connection_id and d.get("connectionStatus") == "healthy"
-            for d in await reader.declared(tenant, team)
-        )
-        if not healthy:
-            raise Conflict(
-                "The connection refused its sign-in. Reconnect it and run Test connection, then read again.",
-                code="needs_reconnect",
-            )
+        await refuse_while_disconnected(reader, tenant, team, connection_id)
         place.paused = None
     started = clock()
     last_full = place.last_full_at
