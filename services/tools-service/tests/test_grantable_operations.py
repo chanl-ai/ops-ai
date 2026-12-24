@@ -1,7 +1,8 @@
 """GET /v1/grantable-operations, what agents-service grants and hands a run from, and GET /v1/tools/{name},
 how many approvers a call needs, by failure mode: an operation that /v1/calls would refuse (hidden, unpublished,
 drifted) offered to an agent, a model handed no usable input schema, another tenant's operations listed, a person
-or a token without `tools:view` reading the list, and a registry operation's access class reported as unknown."""
+or a token without `tools:view` reading the list, a registry operation's access class reported as unknown, and a
+tool listed without its module's data class or the registry's own rows (what the MCP adapter lists from) gaining it."""
 
 from __future__ import annotations
 
@@ -10,6 +11,7 @@ from typing import Any
 import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from ops_tools.registry import ToolRegistry
 from ops_tools.store.modules import ModuleStore
 
 from .conftest import Api, service_headers, team_of
@@ -102,3 +104,20 @@ async def test_a_registry_operations_access_class_is_known(api: Api, engine: Asy
     assert data["approval"]["approvers"] == 1 and "selfApproval" not in data["approval"]
     missing = await api.client.get("/v1/tools/no_such_tool", headers=service_headers(api.tenant))
     assert missing.status_code == 404
+
+
+async def test_a_tool_carries_its_modules_data_class_and_the_registrys_own_rows_do_not(
+    api: Api, engine: AsyncEngine, local_catalog: Any
+) -> None:
+    store = ModuleStore(engine)
+    classes = {str(m["id"]): m["data_classification"] for m in await store.all_teams(api.tenant)}
+    rows = await grantable(api, team=await team_of(engine, api.tenant, "mod_core_banking"))
+    expected = {r["name"]: classes.get(r["moduleId"]) for r in rows}
+    assert len(set(expected.values())) > 1, "the seed offers tools of modules with different classes"
+    assert {r["name"]: r.get("dataClassification") for r in rows} == expected
+
+    # The registry's rows are what the MCP adapter lists from: they stay as they were, and a tool of the catalogue,
+    # which has no module, has no class to carry.
+    own = await ToolRegistry(local_catalog, store).grantable(api.tenant, lambda m, operation=None: True)
+    bare = await ToolRegistry(local_catalog).grantable(api.tenant)
+    assert own and bare and not [r["name"] for r in [*own, *bare] if "data_classification" in r]
