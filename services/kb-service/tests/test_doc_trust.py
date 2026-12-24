@@ -101,7 +101,20 @@ async def test_an_outdated_document_leaves_search_and_the_test_sheet_until_the_m
         assert await searched(james, kb_id, "outgoing wire costs") == ["Wire fees"]
 
 
-async def test_a_verified_document_moves_up_past_its_equal(engine: AsyncEngine, tenant: str) -> None:
+async def test_a_verified_document_passes_its_equal_and_never_one_scoring_over_15_percent_higher(
+    engine: AsyncEngine, tenant: str
+) -> None:
+    better = ("Wire cutoff", "A domestic wire sent after the 5 pm cutoff goes out the next business day.")
+    weaker = ("Parcel desk", "Domestic parcels sent before the 5 pm cutoff leave that day.")
+    cutoff = "domestic wire sent after the 5 pm cutoff"
+    hybrid = kb_client(engine, tenant, JAMES, embedder=ConceptEmbedder())
+    async with hybrid as james:
+        far_id, far = await base_with(james, better, weaker, name="Cutoffs")
+        found = data(await james.post(f"/v1/knowledge-bases/{far_id}/query", json={"question": cutoff}))["chunks"]
+        scores = {c["documentTitle"]: c["score"] for c in found}
+        assert scores["Wire cutoff"] > 1.15 * scores["Parcel desk"], scores
+        await verify(james, far["Parcel desk"])
+        assert await queried(james, far_id, cutoff) == ["Wire cutoff", "Parcel desk"]
     async with builder(engine, tenant) as james:
         kb_id, ids = await base_with(james, ("Fees one", FEES), ("Fees two", FEES))
         first, second = await queried(james, kb_id, "outgoing wire costs dollars")
