@@ -69,12 +69,14 @@ await run(
         await page.goto(`${consoleUrl}/risk`, { waitUntil: 'domcontentloaded' });
         const portfolio = page.getByTestId('risk-portfolio');
         await portfolio.waitFor({ timeout: 60_000 });
-        const tile = portfolio.getByText('Risk level critical', { exact: true });
+        // The critical count is the footer of the High or critical tile: "of N projects, X critical".
+        const tile = portfolio.getByText('High or critical', { exact: true }).first();
         const shown = await tile.waitFor({ timeout: 30_000 }).then(() => true, () => false);
-        const card = shown ? await tile.locator('xpath=../../..').innerText() : '';
-        const count = Number((card.match(/\n(\d+)\n/) ?? [])[1] ?? 0);
+        const card = shown ? await tile.locator('xpath=../..').innerText() : '';
+        const found = card.match(/High or critical\s+([\d,]+)\s+of [\d,]+ projects?, ([\d,]+) critical/);
+        const [both, critical] = [found?.[1], found?.[2]].map((n) => Number((n ?? '0').replaceAll(',', '')));
         await page.screenshot({ path: join(SHOTS, 'portfolio-critical-1440.png') });
-        check('2b the Portfolio summary counts the critical project', shown && count >= 1, { shown, card });
+        check('2b the Portfolio summary counts the critical project', critical >= 1 && both >= critical, { shown, card });
       }, page);
 
       await step('2c the Risk level filter offers Critical and keeps the critical project', async () => {
