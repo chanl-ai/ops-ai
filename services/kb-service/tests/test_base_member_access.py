@@ -7,6 +7,8 @@ platform-service's are, so the role comes from the token's roles map."""
 
 from __future__ import annotations
 
+from typing import Any
+
 import httpx
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -197,7 +199,9 @@ async def test_an_unlisted_team_admin_joins_a_named_base_by_one_audited_action(
         kb_id = await _base(james, "Vendor review", _named(("james", "edit")))
     async with _signed_in(engine, tenant, f"priya@{DOMAIN}", TEAM, {TEAM: "admin"}) as priya:
         before = await priya.get(f"/v1/knowledge-bases/{kb_id}")
-        assert (before.status_code, (before.json().get("error") or {}).get("code")) == (403, "not_shared"), before.text
+        body: dict[str, Any] = before.json()
+        error: dict[str, Any] = body.get("error") or {}
+        assert (before.status_code, error.get("code")) == (403, "not_shared"), before.text
         first = await priya.post(f"/v1/knowledge-bases/{kb_id}/admin-join")
         again = await priya.post(f"/v1/knowledge-bases/{kb_id}/admin-join")
         assert (first.status_code, again.status_code) == (200, 200), (first.text, again.text)
