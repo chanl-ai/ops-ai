@@ -1152,7 +1152,7 @@ class KnowledgeService:
         start = SECTIONS_READ({k: {**narrow.an_object(v, k), **preset.get(k, {})} for k, v in defaults.items()})
         sections, sent_members = split_members({k: i.get(k) for k in SECTIONS})
         chosen = settled(start, sections)
-        members = self._members_at_create(who, sent_members)
+        members = await self._members_at_create(who, owner, sent_members)
         kept: dict[str, JsonValue] = {k: v for k, v in narrow.an_object(chosen, "settings").items() if k != "retrieval"}
         if rows_turned_off(None, i.get("sourceDefaults"), table_rows=self.table_rows):
             kept[TABLE_ROWS_OFF] = True
@@ -1201,15 +1201,25 @@ class KnowledgeService:
             can(c, "risk", "manage", team=who.team_id, what="a knowledge base for an AI Risk project")
         return app
 
-    @staticmethod
-    def _members_at_create(who: Who, sent: AccessMembers | None) -> list[Member] | None:
-        """The grants a new base starts with: None for an open base; for a named one, the people sent, and the person
-        creating it as an editor so they keep reaching what they made."""
+    async def _members_at_create(self, who: Who, owner: str, sent: AccessMembers | None) -> list[Member] | None:
+        """The grants a new base starts with: None for an open base; for a named one, the people sent, the person
+        creating it at `editor` (they reach every step as its creator, stored by user id), and the owner at `owner` by
+        user id. Grants name user ids while the console sends the owner as an email, so the email is looked up in
+        platform's directory; one it cannot place (an unknown address, a team's name, the directory down) stays a
+        display name and grants nothing."""
         if sent is None or sent.mode == "all":
             return None
         levels = {p.id: p.level for p in sent.principals}
         if who.person is not None:
             levels[who.person] = "editor"
+        if owner.startswith("usr_"):
+            levels[owner] = "owner"
+        elif "@" in owner and self.people is not None:
+            found = await self.people.user_ids(who.tenant_id, {owner})
+            if found is None:
+                logger.warning("base_owner_not_placed", reason="directory_unavailable")
+            elif user_id := found.get(owner.lower()):
+                levels[user_id] = "owner"
         return [Member(principal_id=k, level=v) for k, v in sorted(levels.items())]
 
     @staticmethod

@@ -43,6 +43,11 @@ class PeopleDirectory(Protocol):
         the id; None when the directory cannot answer."""
         ...
 
+    async def user_ids(self, tenant_id: str, emails: set[str]) -> dict[str, str] | None:
+        """The user id of each email in `emails` the workspace knows, keyed by the lower-cased email; None when the
+        directory cannot answer."""
+        ...
+
 
 class PlatformPeople:
     def __init__(self, platform: ServiceClient) -> None:
@@ -50,12 +55,20 @@ class PlatformPeople:
         self.platform = platform
 
     async def names(self, tenant_id: str, keys: set[str]) -> dict[str, str] | None:
+        rows = await self._people(tenant_id, keys)
+        return None if rows is None else {key: p.name for p in rows for key in (p.email.lower(), p.id)}
+
+    async def user_ids(self, tenant_id: str, emails: set[str]) -> dict[str, str] | None:
+        rows = await self._people(tenant_id, {e for e in emails if "@" in e})
+        return None if rows is None else {p.email.lower(): p.id for p in rows}
+
+    async def _people(self, tenant_id: str, keys: set[str]) -> list[_Person] | None:
         emails = sorted(k.lower() for k in keys if "@" in k)
         ids = sorted(k for k in keys if "@" not in k)
         if not emails and not ids:
-            return {}
+            return []
         try:
-            rows = PEOPLE.validate_python(
+            return PEOPLE.validate_python(
                 await self.platform.get("/v1/people-names", params={"emails": emails, "ids": ids}, tenant=tenant_id)
             )
         except (ServiceCallError, ServiceUnreachable, ValidationError) as e:
@@ -63,7 +76,6 @@ class PlatformPeople:
             # stored owner instead of failing.
             log.warning("people_names_unavailable", error=type(e).__name__)
             return None
-        return {key: p.name for p in rows for key in (p.email.lower(), p.id)}
 
 
 class StaticPeople:
@@ -77,6 +89,18 @@ class StaticPeople:
         if self.down:
             return None
         return {_key(k): self._names[_key(k)] for k in keys if _key(k) in self._names}
+
+    async def user_ids(self, tenant_id: str, emails: set[str]) -> dict[str, str] | None:
+        """An email's user id is the one `usr_` key sharing its name; a name two ids share places nobody."""
+        if self.down:
+            return None
+        out: dict[str, str] = {}
+        for e in emails:
+            name = self._names.get(_key(e))
+            ids = [k for k, v in self._names.items() if k.startswith("usr_") and v == name]
+            if name is not None and len(ids) == 1:
+                out[_key(e)] = ids[0]
+        return out
 
 
 def _key(value: str) -> str:
