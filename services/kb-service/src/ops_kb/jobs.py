@@ -28,7 +28,7 @@ SLOTS = 2
 # The wait before the second try, the third, and any after a try the runner itself retries.
 BACKOFF_S = (30.0, 120.0, 480.0)
 # How long a job waits for a source another run holds; no try is used.
-HELD_WAIT_S = 30.0
+HELD_WAIT_S = 2.0
 
 
 def worker(service: KnowledgeService, *, beats: DbHeartbeats) -> JobRunner:
