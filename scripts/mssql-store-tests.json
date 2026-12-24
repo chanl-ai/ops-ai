@@ -25,6 +25,7 @@
       "tests/test_alias_current_index.py",
       "tests/test_spend_caps.py",
       "tests/test_key_spend_race.py",
+      "tests/test_connection_delete.py",
       "tests/test_spend_retention.py",
       "tests/test_budgets_and_replays.py"
     ],
