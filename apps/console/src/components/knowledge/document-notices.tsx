@@ -10,6 +10,7 @@ import { useSyncSource } from '@/hooks/knowledge-queries';
 import type { ItemWithDetail } from '@/lib/types/knowledge';
 
 import { documentCore, type CoreNotice } from './document-core';
+import { TrustBadges, TrustNotices } from './document-trust';
 import { FreshnessBadge, ItemStatusBadge, SensitivityBadge } from './knowledge-meta';
 
 const ICON: Record<CoreNotice['kind'], React.ReactNode> = {
@@ -22,12 +23,13 @@ const ICON: Record<CoreNotice['kind'], React.ReactNode> = {
 };
 
 /** The status, sensitivity, freshness, verified and version badges of a document; the sheet's tags and the page's line. */
-export function DocumentBadges({ item }: { item: Pick<ItemWithDetail, 'status' | 'sensitivity' | 'reviewBy' | 'freshness' | 'verified' | 'version'> }) {
+export function DocumentBadges({ item }: { item: Pick<ItemWithDetail, 'status' | 'sensitivity' | 'reviewBy' | 'freshness' | 'verified' | 'version' | 'state' | 'staleReason' | 'reviewDue'> }) {
   return (
     <span className="flex flex-wrap items-center gap-1.5" data-testid="document-badges">
       <ItemStatusBadge status={item.status} />
       <SensitivityBadge level={item.sensitivity} />
-      <FreshnessBadge reviewBy={item.reviewBy} freshness={item.freshness} />
+      {item.staleReason !== 'Review overdue' && <FreshnessBadge reviewBy={item.reviewBy} freshness={item.freshness} />}
+      <TrustBadges item={item} />
     </span>
   );
 }
@@ -37,8 +39,10 @@ export function DocumentBadges({ item }: { item: Pick<ItemWithDetail, 'status' |
 export function DocumentNotices({ item, onOpenItem }: { item: ItemWithDetail; onOpenItem?: (id: string) => void }) {
   const sync = useSyncSource();
   const { notices } = documentCore(item);
-  if (!notices.length) return null;
+  if (!notices.length) return <TrustNotices item={item} />;
   return (
+    <>
+    <TrustNotices item={item} />
     <div className="flex flex-col gap-3" data-testid="document-notices">
       {notices.map((n) => (
         <Alert key={n.kind} variant={n.kind === 'failed' ? 'destructive' : 'default'} data-testid={`document-notice-${n.kind}`}>
@@ -60,5 +64,6 @@ export function DocumentNotices({ item, onOpenItem }: { item: ItemWithDetail; on
         </Alert>
       ))}
     </div>
+    </>
   );
 }

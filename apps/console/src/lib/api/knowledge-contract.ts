@@ -6,6 +6,7 @@ import type {
   DocumentFilters,
   DocumentRow,
   Item,
+  ItemFlag,
   ItemFilters,
   ItemWithDetail,
   KbFilters,
@@ -111,7 +112,11 @@ export interface KnowledgeApi {
     reprocess(ids: string[]): Promise<BulkResult>;
     /** Adds an exclude rule for each item's path on its source. */
     exclude(ids: string[]): Promise<BulkResult>;
-    verify(id: string, verified: boolean): Promise<Item>;
+    verify(id: string, verified: boolean, until?: string): Promise<Item>;
+    /** Marks the document outdated: search and answers leave it out until it is verified again. */
+    markOutdated(id: string, note: string): Promise<Item>;
+    flag(id: string, input: { kind: 'outdated' | 'check'; note: string }): Promise<ItemFlag>;
+    settleFlag(flagId: string, status: 'resolved' | 'dismissed'): Promise<ItemFlag>;
     setTags(id: string, tags: string[]): Promise<Item>;
     setOwner(id: string, owner: string): Promise<Item>;
     /** Takes the document out of every base its source feeds; a page a tool source lists is tombstoned. */

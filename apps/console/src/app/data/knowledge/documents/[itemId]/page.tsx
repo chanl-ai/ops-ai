@@ -3,7 +3,7 @@
 import * as React from 'react';
 import Link from 'next/link';
 import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { BadgeCheck, Folder, Sparkles, Type } from 'lucide-react';
+import { Folder, Sparkles, Type } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { Badge } from '@/components/ui/badge';
@@ -20,6 +20,7 @@ import { ApiError } from '@/lib/api/contract';
 import { documentCore } from '@/components/knowledge/document-core';
 import { drawnAsPages, noPreviewReason, previewKind } from '@/components/shared/document-preview';
 import { DocumentBadges, DocumentNotices } from '@/components/knowledge/document-notices';
+import { DocumentTrustActions } from '@/components/knowledge/document-trust';
 import { FileDownloadButton } from '@/components/files/file-actions';
 import { FileViewer } from '@/components/files/file-viewer';
 import { READ_BY } from '@/components/knowledge/document-sheet';
@@ -27,8 +28,7 @@ import { blockById, DocumentText, textBoxes } from '@/components/knowledge/docum
 import { MimeIcon } from '@/components/knowledge/knowledge-meta';
 import { PageStepper } from '@/components/knowledge/page-stepper';
 import { useFile } from '@/hooks/file-queries';
-import { useItem, useItemText, useVerifyItem } from '@/hooks/knowledge-queries';
-import { useCan } from '@/hooks/me-queries';
+import { useItem, useItemText } from '@/hooks/knowledge-queries';
 import { mimeLabel, plural, shortDate } from '@/lib/format';
 import type { ItemText, ItemTextBlock } from '@/lib/types/knowledge';
 
@@ -71,8 +71,6 @@ export default function KnowledgeDocumentPage() {
   // The text is asked for only once the item answers, so a document the person cannot see makes one request, not two.
   const text = useItemText(itemId, page, !!item.data);
   const [wanted, setWanted] = React.useState<string | null>(null);
-  const verify = useVerifyItem();
-  const canVerify = useCan('knowledge', 'edit') === true;
   const [selected, setSelected] = React.useState<string | null>(null);
   React.useEffect(() => {
     // Select the paragraph a card's claim quotes once the page it is on has been read (not the page before it).
@@ -197,20 +195,9 @@ export default function KnowledgeDocumentPage() {
         </span>
       }
       actions={
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           {it.fileId && <FileDownloadButton fileId={it.fileId} name={it.path.split('/').pop() ?? it.title} label="Download original" />}
-          {canVerify && (
-            <Button
-              variant="outline"
-              disabled={verify.isPending}
-              data-testid="document-verify"
-              onClick={() =>
-                verify.mutate({ id: it.id, verified: !it.verified }, { onSuccess: () => toast.success(it.verified ? 'Verification removed' : 'Marked verified'), onError: (e) => toast.error('Couldn’t update verification', { description: e.message }) })
-              }
-            >
-              <BadgeCheck className="size-4" /> {it.verified ? 'Remove verification' : 'Mark verified'}
-            </Button>
-          )}
+          <DocumentTrustActions item={it} />
         </div>
       }
     >

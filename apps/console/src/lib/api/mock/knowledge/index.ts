@@ -837,6 +837,10 @@ export function createKnowledgeMock(deps: { agentNames: (kbName: string) => stri
           if (verified) it.reviewBy = new Date(Date.now() + 90 * 86400_000).toISOString().slice(0, 10);
           return it;
         }),
+      // The sample data keeps no review marks: these answer without changing it.
+      markOutdated: (iid) => run(() => itemOr404(iid)),
+      flag: (iid, input) => run(() => ({ id: `flag_${iid}`, itemId: itemOr404(iid).id, kind: input.kind, note: input.note, raisedBy: 'you', raisedAt: new Date().toISOString(), status: 'open' })),
+      settleFlag: (flagId, status) => run(() => ({ id: flagId, itemId: '', kind: 'check', note: '', raisedBy: 'you', raisedAt: new Date().toISOString(), status })),
       setTags: (iid, tags) =>
         run(() => {
           const it = itemOr404(iid);

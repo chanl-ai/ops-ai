@@ -3586,6 +3586,7 @@ class KnowledgeService:
         if verified:
             days = (await self.sync_rules(who.tenant_id, str(s.id)))["staleAfterDays"]
             values["review_by"] = until or datetime.now(UTC).date() + timedelta(days=int(days))
+            values |= {"outdated_at": None, "outdated_by": None, "outdated_note": None}
         return await self._changed_item(who, i, s, values)
 
     async def set_review_by(self, who: Who, item_id: str, review_due: date | None) -> ItemView:

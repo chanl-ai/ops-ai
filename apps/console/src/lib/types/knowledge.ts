@@ -207,6 +207,7 @@ export interface ItemDetail {
 
 /** What was read from an item's file, by section, each block with its places on the page (GET /v1/items/{id}/text). */
 export type ItemCard = Reply<'items_get_card'>;
+export type ItemFlag = NonNullable<Reply<'items_get'>['openFlags']>[number];
 export type ItemText = Reply<'items_get_text'>;
 export type ItemTextBlock = ItemText['sections'][number]['blocks'][number];
 
@@ -416,6 +417,10 @@ export interface Citation {
   fileId?: string;
   url?: string;
   precedenceNote?: string;
+  /** The cited document is verified and within its review date. */
+  verified?: boolean;
+  /** The cited document's review date has passed. */
+  reviewOverdue?: boolean;
   /** Past its review-by date; still served, flagged wherever the citation shows. */
   stale?: boolean;
   /** The source's connection was revoked, so this passage no longer updates from the source. */

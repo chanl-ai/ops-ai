@@ -46,7 +46,7 @@ const toneClass: Record<Tone, string> = {
 };
 
 /** Status always carries an icon and a label as well as a hue. */
-function StatusBadge({ tone, icon: Icon, label, spin }: { tone: Tone; icon: LucideIcon; label: string; spin?: boolean }) {
+export function StatusBadge({ tone, icon: Icon, label, spin }: { tone: Tone; icon: LucideIcon; label: string; spin?: boolean }) {
   return (
     <Badge variant="outline" className={cn('gap-1 whitespace-nowrap font-medium', toneClass[tone])}>
       <Icon className={cn('size-3', spin && 'animate-spin')} />

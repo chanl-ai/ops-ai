@@ -164,7 +164,10 @@ export const useTombstones = (id: string) => useTeamQuery({ queryKey: kk.tombsto
 export const useLiftTombstones = (id: string) => useWrite((ids: string[]) => api.knowledge.sources.liftTombstones(id, ids));
 export const usePauseSource = () => useWrite(({ id, paused }: { id: string; paused: boolean }) => api.knowledge.sources.setPaused(id, paused));
 
-export const useVerifyItem = () => useWrite(({ id, verified }: { id: string; verified: boolean }) => api.knowledge.items.verify(id, verified));
+export const useVerifyItem = () => useWrite(({ id, verified, until }: { id: string; verified: boolean; until?: string }) => api.knowledge.items.verify(id, verified, until));
+export const useMarkOutdated = () => useWrite(({ id, note }: { id: string; note: string }) => api.knowledge.items.markOutdated(id, note));
+export const useFlagItem = () => useWrite(({ id, kind, note }: { id: string; kind: 'outdated' | 'check'; note: string }) => api.knowledge.items.flag(id, { kind, note }));
+export const useSettleFlag = () => useWrite(({ id, status }: { id: string; status: 'resolved' | 'dismissed' }) => api.knowledge.items.settleFlag(id, status));
 export const useDeleteItem = () => useWrite((id: string) => api.knowledge.items.remove(id));
 export const useSetItemOwner = () => useWrite(({ id, owner }: { id: string; owner: string }) => api.knowledge.items.setOwner(id, owner));
 
