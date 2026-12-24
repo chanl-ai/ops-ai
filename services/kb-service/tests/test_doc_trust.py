@@ -44,10 +44,12 @@ def as_role(engine: AsyncEngine, tenant: str, role: str) -> httpx.AsyncClient:
     return _signed_in(engine, tenant, RAVI, TEAM, {TEAM: role})
 
 
-async def base_with(client: httpx.AsyncClient, *documents: tuple[str, str]) -> tuple[str, dict[str, str]]:
+async def base_with(
+    client: httpx.AsyncClient, *documents: tuple[str, str], name: str = "Payments"
+) -> tuple[str, dict[str, str]]:
     """A base fed by a text source holding `documents` (title, body), added in that order: (base id, ids by title)."""
-    base = data(await client.post("/v1/knowledge-bases", json={"name": "Payments", "owner": JAMES}), 201)
-    body = {"type": "text", "name": "Pages", "owner": JAMES, "kbIds": [base["id"]]}
+    base = data(await client.post("/v1/knowledge-bases", json={"name": name, "owner": JAMES}), 201)
+    body = {"type": "text", "name": f"{name} pages", "owner": JAMES, "kbIds": [base["id"]]}
     src = data(await client.post("/v1/sources", json=body), 201)
     ids: dict[str, str] = {}
     for title, text in documents:

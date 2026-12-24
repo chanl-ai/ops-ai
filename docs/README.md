@@ -766,6 +766,7 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/kb-service/keep-a-document-trusted.md` | uc-kb-2: Keep a document's trust current |
 | `usecases/kb-service/clean-up-a-bases-documents.md` | uc-kb-3: Clean up a knowledge base's documents |
 | `usecases/kb-service/search-several-bases-at-once.md` | uc-kb-4: Search several knowledge bases in one call |
+| `usecases/kb-service/work-a-bases-unanswered-questions.md` | uc-kb-5: Work a knowledge base's unanswered questions |
 | `usecases/platform-service/a-person-of-another-team-cannot.md` | uc-987: A person of another team cannot read this team's knowledge or tools |
 | `usecases/kb-service/delete-a-knowledge-base-and-free.md` | uc-990: Delete a knowledge base and free its documents |
 | `usecases/platform-service/the-second-line-reads-the-risk.md` | uc-991: The second line reads the risk portfolio, a project hub and a draft |
