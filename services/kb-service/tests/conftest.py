@@ -54,6 +54,12 @@ BOTH_DATABASES = frozenset(
         "test_statement_budget.py",
         "test_table_rows_default.py",
         "test_failed_document_shown_everywhere.py",
+        "test_durable_jobs.py",
+        "test_doc_trust.py",
+        "test_retire_and_clean_up.py",
+        "test_unused_documents.py",
+        "test_fix_list.py",
+        "test_fix_list_expiry.py",
     }
 )
 
