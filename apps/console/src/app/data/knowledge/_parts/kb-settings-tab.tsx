@@ -384,13 +384,18 @@ export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
                 </Select>
               )} />
             </FormField>
-            <div className="flex flex-col gap-1 text-xs text-muted-foreground">
-              <p>Verified documents are due for review after {v.sync.staleAfterDays} days.</p>
-              <p>Documents past their review date are still used, and marked stale.</p>
-              <p>Outdated documents are left out of search and answers. They stay in the Documents list.</p>
-              <p>Verified documents rank a little higher. The owner is told when a document is flagged or due for review.</p>
-            </div>
             <SwitchField control={control} name="sync.notifyOnFailure" id="set-notify" label="Tell the owner when a sync fails" description="An email and a Human Tasks item to the base’s owner after a failing sync." />
+          </div>
+        </SettingsSection>
+
+        <SettingsSection title="Trust and upkeep" description="Verified and outdated documents.">
+          <div className="flex flex-col gap-5">
+            <NumberInput control={control} name="sync.staleAfterDays" id="set-review-period" label="Review period (days)" hint={`Verified documents are due for review after ${v.sync.staleAfterDays} days.`} error={err('sync.staleAfterDays')?.message} />
+            <div className="flex flex-col gap-1 text-xs text-muted-foreground">
+              <p>Outdated documents are left out of search and answers. They stay in the Documents list.</p>
+              <p>Documents past their review date are still used, and marked stale.</p>
+              <p>Verified documents rank higher, and owners are told about flags and review dates.</p>
+            </div>
           </div>
         </SettingsSection>
 

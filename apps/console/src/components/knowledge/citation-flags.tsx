@@ -20,7 +20,7 @@ export function CitationFlags({ citation: c, className }: { citation: Citation; 
       )}
       {c.reviewOverdue && (
         <Badge variant="outline" className="h-4 border-warning/40 px-1 text-[10px] font-normal whitespace-nowrap text-warning-text">
-          Review overdue
+          Stale: review overdue
         </Badge>
       )}
       {c.stale && (

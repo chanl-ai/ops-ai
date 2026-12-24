@@ -60,9 +60,11 @@ class BasesCitation(TypedDict, closed=True):
     n: int
     page: NotRequired[int | None]
     pieceNumber: NotRequired[int | None]
+    reviewOverdue: NotRequired[bool | None]
     section: str
     snippet: str
     title: str
+    verified: NotRequired[bool | None]
     version: str
 
 
@@ -409,9 +411,11 @@ class PlaygroundCitation(TypedDict, closed=True):
     page: NotRequired[int | None]
     pieceNumber: NotRequired[int | None]
     readBy: NotRequired[str | None]
+    reviewOverdue: NotRequired[bool | None]
     section: str
     snippet: str
     title: str
+    verified: NotRequired[bool | None]
     version: str
 
 

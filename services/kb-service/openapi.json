@@ -470,6 +470,17 @@
             ],
             "title": "Piecenumber"
           },
+          "reviewOverdue": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewoverdue"
+          },
           "section": {
             "title": "Section",
             "type": "string"
@@ -481,6 +492,17 @@
           "title": {
             "title": "Title",
             "type": "string"
+          },
+          "verified": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verified"
           },
           "version": {
             "title": "Version",
@@ -5727,6 +5749,17 @@
             ],
             "title": "Readby"
           },
+          "reviewOverdue": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewoverdue"
+          },
           "section": {
             "title": "Section",
             "type": "string"
@@ -5738,6 +5771,17 @@
           "title": {
             "title": "Title",
             "type": "string"
+          },
+          "verified": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verified"
           },
           "version": {
             "title": "Version",

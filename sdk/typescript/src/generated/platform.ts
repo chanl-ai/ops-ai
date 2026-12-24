@@ -5142,6 +5142,8 @@ export interface components {
             page: number | null;
             /** Piecenumber */
             pieceNumber: number | null;
+            /** Reviewoverdue */
+            reviewOverdue?: boolean | null;
             /**
              * Role
              * @enum {string}
@@ -5153,6 +5155,8 @@ export interface components {
             snippet: string;
             /** Title */
             title: string;
+            /** Verified */
+            verified?: boolean | null;
             /** Version */
             version: string;
         };

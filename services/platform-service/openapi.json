@@ -7116,6 +7116,17 @@
             ],
             "title": "Piecenumber"
           },
+          "reviewOverdue": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewoverdue"
+          },
           "role": {
             "enum": [
               "project",
@@ -7135,6 +7146,17 @@
           "title": {
             "title": "Title",
             "type": "string"
+          },
+          "verified": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verified"
           },
           "version": {
             "title": "Version",

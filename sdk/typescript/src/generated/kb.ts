@@ -1092,12 +1092,16 @@ export interface components {
             page?: number | null;
             /** Piecenumber */
             pieceNumber?: number | null;
+            /** Reviewoverdue */
+            reviewOverdue?: boolean | null;
             /** Section */
             section: string;
             /** Snippet */
             snippet: string;
             /** Title */
             title: string;
+            /** Verified */
+            verified?: boolean | null;
             /** Version */
             version: string;
         };
@@ -2905,12 +2909,16 @@ export interface components {
             pieceNumber?: number | null;
             /** Readby */
             readBy?: string | null;
+            /** Reviewoverdue */
+            reviewOverdue?: boolean | null;
             /** Section */
             section: string;
             /** Snippet */
             snippet: string;
             /** Title */
             title: string;
+            /** Verified */
+            verified?: boolean | null;
             /** Version */
             version: string;
         };

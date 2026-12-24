@@ -993,6 +993,8 @@ class PlaygroundCitation(Out):
     # How the page was read: text (its own text layer), ocr (text read from the page picture) or model (a model
     # described the picture); None when the reading is not at hand.
     read_by: str | None = None
+    verified: bool | None = None
+    review_overdue: bool | None = None
     version: str
     snippet: str
 
@@ -1050,6 +1052,8 @@ class BasesCitation(Out):
     section: str
     page: int | None = None
     piece_number: int | None = None
+    verified: bool | None = None
+    review_overdue: bool | None = None
     version: str
     snippet: str
 

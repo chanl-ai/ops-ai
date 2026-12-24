@@ -3079,6 +3079,7 @@ class KnowledgeService:
                     **cast(CitationParts, {"page": p.page} if p.page else {}),
                     **piece_parts(p.position),
                     **cast(CitationParts, {"readBy": r} if (r := read_by.get((p.item_id, p.page or 1))) else {}),
+                    **trust_parts(p),
                     "version": f"v{p.version}",
                     "snippet": p.snippet,
                 }
@@ -3168,11 +3169,8 @@ class KnowledgeService:
                 cited["page"] = p.page
             if (piece := piece_parts(p.position).get("pieceNumber")) is not None:
                 cited["pieceNumber"] = piece
-            if p.boosted:
-                cited["verified"] = True
-            if p.review_overdue:
-                cited["reviewOverdue"] = True
-            citations.append({**cited, "version": f"v{p.version}", "snippet": p.snippet})
+            trusted = cast(Json, trust_parts(p))
+            citations.append({**cited, **trusted, "version": f"v{p.version}", "snippet": p.snippet})
         return {
             "id": new_id("qry"),
             "question": question,
@@ -5319,6 +5317,18 @@ class CitationParts(TypedDict, total=False):
     page: int
     pieceNumber: int
     readBy: str
+    verified: bool
+    reviewOverdue: bool
+
+
+def trust_parts(p: Passage) -> CitationParts:
+    """What a citation says of its document: verified and within its review date, or past that date."""
+    held: CitationParts = {}
+    if p.boosted:
+        held["verified"] = True
+    if p.review_overdue:
+        held["reviewOverdue"] = True
+    return held
 
 
 def piece_parts(position: int | None) -> CitationParts:
