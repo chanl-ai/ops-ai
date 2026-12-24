@@ -63,4 +63,4 @@ converter, which reads an old .doc from its drawn pages.
 ## Non-vacuous check
 
 Step 5 fails with "older format that cannot be read" while documents-service does not draw `application/msword`, and
-step 3 fails with "No parser" while the macro-enabled workbook type has no reader.
+step 3 fails with "is a type of file that cannot be read" while the macro-enabled workbook type has no reader.
