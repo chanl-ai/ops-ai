@@ -128,6 +128,9 @@ class Box:
         self.tmp, self.home, self.state = tmp, tmp / "box-home", tmp / "stub-state"
         self.home.mkdir()
         self.state.mkdir()
+        # A fixed, calm load for the stand-in box: the load check never reads the machine running the tests.
+        calm = tmp / "stand-in-loadavg"
+        calm.write_text("0.50 0.50 0.50 1/100 1\n")
         stub = tmp / "sprite"
         stub.write_text(STUB)
         stub.chmod(0o755)
@@ -141,6 +144,8 @@ class Box:
             "BOX_RUN_POLL": "0.3",
             "BOX_RUN_BACKOFF": "0",
             "BOX_STOP_GRACE": "0",
+            "BOX_LOADAVG": str(calm),
+            "BOX_CORES": "4",
         }
 
     def lane(self, *args: str, **env: str | None) -> subprocess.CompletedProcess[str]:

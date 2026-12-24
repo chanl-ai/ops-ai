@@ -9,11 +9,14 @@ from __future__ import annotations
 import copy
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from httpx import AsyncClient
 
-from tests.api.test_run_tables_team import OUTSIDER, OWNER
+from ops_agents.store.engine import EngineTransactions
+from ops_agents.store.tenancy import tenant_scope
+from ops_engine.store import DefinitionStore
+from tests.api.test_run_tables_team import OWNER
 from tests.api.test_write_approval_policy import (
     dev_platform,  # noqa: F401  # pyright: ignore[reportUnusedImport] - a fixture
 )
@@ -87,13 +90,30 @@ def email_summary_on(agent_id: str, workflow_id: str, name: str) -> dict[str, An
 async def test_used_in_names_email_workflows_of_the_acting_team_only(dev_platform: AsyncClient) -> None:  # noqa: F811
     """The Channels tab lists Email from `usedIn`: a workflow of another team that names the agent never shows."""
     client = dev_platform
-    for who, wid, name in ((OWNER, "fraud_by_email", "Fraud by email"), (OUTSIDER, "fraud_elsewhere", "Elsewhere")):
-        made = await client.post(
-            "/v1/workflows/definitions", json={"definition": email_summary_on("ag_fraud", wid, name)}, headers=who
+    made = await client.post(
+        "/v1/workflows/definitions",
+        json={"definition": email_summary_on("ag_fraud", "fraud_by_email", "Fraud by email")},
+        headers=OWNER,
+    )
+    assert made.status_code == 201, made.text
+    live = await client.post("/v1/workflows/definitions/fraud_by_email/publish-requests", json={}, headers=OWNER)
+    assert live.status_code == 201, live.text
+    # Another team's live workflow naming this team's agent: publishing refuses an agent the team cannot run, so the
+    # workflow is stored live directly, as it stands when an agent's team changed after it went live.
+    rt = cast(Any, client)._transport.app.state.runtime
+    elsewhere = email_summary_on("ag_fraud", "fraud_elsewhere", "Elsewhere")
+    with tenant_scope("local"):
+        store = DefinitionStore(EngineTransactions(rt.db))
+        version, _ = await store.publish(
+            "fraud_elsewhere",
+            name="Elsewhere",
+            definition=elsewhere,
+            digest="fraud_elsewhere".ljust(64, "e"),
+            now="2026-12-23T09:00:00.000Z",
+            by="omar@harborpine.example",
+            team="team_fraud",
         )
-        assert made.status_code == 201, made.text
-        live = await client.post(f"/v1/workflows/definitions/{wid}/publish-requests", json={}, headers=who)
-        assert live.status_code == 201, live.text
+        await store.go_live("fraud_elsewhere", version)
     uses = (await client.get("/v1/agents/ag_fraud", headers=OWNER)).json()["data"]["usedIn"]
     by_id = {u["workflowId"]: u for u in uses}
     assert by_id["fraud_by_email"]["channel"] == "email", uses

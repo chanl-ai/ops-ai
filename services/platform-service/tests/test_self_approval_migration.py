@@ -129,3 +129,84 @@ def test_only_admin_holds_approve_own_requests_after_the_revision_with_one_audit
     held, audit_again, _ = _state(database_url, tenant)
     assert held == {"admin"}
     assert len(audit_again) == 4
+
+
+def _cells(url: str, tenant: str) -> dict[str, str]:
+    (rows,) = asyncio.run(
+        _run(
+            url,
+            tenant,
+            [
+                (
+                    "SELECT role_id, scope FROM role_permissions WHERE tenant_id = :t AND area = 'approvals' "
+                    "AND action = 'decide'",
+                    {"t": tenant},
+                )
+            ],
+        )
+    )
+    return dict(rows)
+
+
+def test_two_tenants_each_get_back_their_own_cells_after_up_down_up_down(
+    database_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("OPS_DATABASE_URL", database_url)
+    first, second, now = new_id("ten"), new_id("ten"), now_iso()
+    command.downgrade(alembic_config(), BEFORE)
+    try:
+        # The same role id in both tenants, holding the cell with different scopes; only the second has a Builder that
+        # holds it, and a Viewer in the first never held it.
+        held = {
+            first: {"admin": "all", "loan_desk": "all"},
+            second: {"admin": "all", "loan_desk": "own", "builder": "own"},
+        }
+        for tenant, cells in held.items():
+            writes: list[tuple[str, dict[str, Any]]] = [
+                (
+                    "INSERT INTO tenants (id, name, status, allowed_domains, created_at) "
+                    "VALUES (:t, :t, 'active', '[]', :now)",
+                    {"t": tenant, "now": now},
+                )
+            ]
+            for role in [*cells, *(["viewer"] if tenant == first else [])]:
+                writes.append(
+                    (
+                        "INSERT INTO roles (tenant_id, id, name, builtin, description, created_at) "
+                        "VALUES (:t, :id, :id, :b, '', :now)",
+                        {"t": tenant, "id": role, "b": False, "now": now},
+                    )
+                )
+            for role, scope in cells.items():
+                writes.append(
+                    (
+                        "INSERT INTO role_permissions (tenant_id, role_id, area, action, scope) "
+                        "VALUES (:t, :r, 'approvals', 'decide', :s)",
+                        {"t": tenant, "r": role, "s": scope},
+                    )
+                )
+            asyncio.run(_run(database_url, tenant, writes))
+        command.upgrade(alembic_config(), "head")
+        command.downgrade(alembic_config(), BEFORE)
+        assert _cells(database_url, first) == held[first]
+        assert _cells(database_url, second) == held[second]
+        # A cell changes while the revision is rolled back; the next rollback restores the latest run's entry.
+        asyncio.run(
+            _run(
+                database_url,
+                first,
+                [
+                    (
+                        "UPDATE role_permissions SET scope = 'team' WHERE tenant_id = :t AND role_id = 'loan_desk' "
+                        "AND area = 'approvals' AND action = 'decide'",
+                        {"t": first},
+                    )
+                ],
+            )
+        )
+        command.upgrade(alembic_config(), "head")
+        command.downgrade(alembic_config(), BEFORE)
+        assert _cells(database_url, first) == {"admin": "all", "loan_desk": "team"}
+        assert _cells(database_url, second) == held[second]
+    finally:
+        command.upgrade(alembic_config(), "head")

@@ -42,8 +42,8 @@ def main() -> None:
             data(k.post(f"/v1/sources/{src['id']}/items", json={"name": name, "title": title, "text": text}))
         plain = search(k, base["id"], "domestic wire")
         check(
-            "1 by default the agents' search runs neither step and names neither",
-            plain.get("passages") and "rerank" not in plain and "rewrite" not in plain,
+            "1 by default the agents' search does not rewrite the question",
+            plain.get("passages") and "rewrite" not in plain,
             {k2: plain.get(k2) for k2 in ("rerank", "rewrite")},
         )
         fused = [p["title"] for p in plain["passages"]]
@@ -61,6 +61,12 @@ def main() -> None:
                 "rerank": ranked.get("rerank"),
                 "ranked": [(p["title"], p.get("reranked")) for p in ranked.get("passages", [])],
             },
+        )
+        answered = search(k, base["id"], "domestic wire")
+        check(
+            "2b with rerank on, the search agents use follows the model's scores too and says it reranked",
+            answered.get("rerank", {}).get("ran") is True and answered["passages"][0]["title"] == "Wire fees",
+            {"rerank": answered.get("rerank"), "titles": [p["title"] for p in answered.get("passages", [])]},
         )
         data(k.patch(f"/v1/knowledge-bases/{base['id']}", json={"retrieval": {"rerank": False}}))
         unranked = data(k.post(f"/v1/knowledge-bases/{base['id']}/query", json={"question": "domestic wire"}))

@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-22",
+  "title": "Searches stay inside the knowledge given",
+  "description": "Agents and workflow steps search only given knowledge bases. Older MCP links search nothing until they are made again with their knowledge bases named.",
+  "tag": "improved"
+}

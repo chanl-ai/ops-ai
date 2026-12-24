@@ -15,7 +15,8 @@
       "tests/store/test_skill_pins_migration.py",
       "tests/store/test_type_seeds_race.py",
       "tests/engine/test_fair_claim.py",
-      "tests/engine/test_chat_turns.py"
+      "tests/engine/test_chat_turns.py",
+      "tests/api/test_workflow_publish_agent_steps.py"
     ],
     "models-service": [
       "tests/test_call_log_isolation_migration.py",
@@ -82,6 +83,8 @@
       "tests/test_api_keys.py",
       "tests/test_step_up.py",
       "tests/test_role_assignments.py",
+      "tests/test_self_approval_migration.py",
+      "tests/test_self_approval_reset_migration.py",
       "tests/test_risk_projects.py",
       "tests/test_risk_corpus.py",
       "tests/test_risk_register.py",

@@ -197,6 +197,13 @@ class FileFacts(_Model):
     removed_chars: int = 0
     warnings: list[str] = Field(default_factory=list[str])
 
+    @model_validator(mode="after")
+    def unpaged_without_pages(self) -> FileFacts:
+        """A reading that counts no pages and says nothing of paging has none to cite."""
+        if "paged" not in self.model_fields_set and not self.page_count:
+            self.paged = False
+        return self
+
 
 class UnreadPage(_Model):
     page: int
