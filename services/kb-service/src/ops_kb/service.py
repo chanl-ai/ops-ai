@@ -1212,15 +1212,23 @@ class KnowledgeService:
         levels = {p.id: p.level for p in sent.principals}
         if who.person is not None:
             levels[who.person] = "editor"
-        if owner.startswith("usr_"):
-            levels[owner] = "owner"
-        elif "@" in owner and self.people is not None:
-            found = await self.people.user_ids(who.tenant_id, {owner})
-            if found is None:
-                logger.warning("base_owner_not_placed", reason="directory_unavailable")
-            elif user_id := found.get(owner.lower()):
-                levels[user_id] = "owner"
+        if owner_id := await self._owner_user_id(who, owner):
+            levels[owner_id] = "owner"
         return [Member(principal_id=k, level=v) for k, v in sorted(levels.items())]
+
+    async def _owner_user_id(self, who: Who, owner: str) -> str | None:
+        """The user id an owner names, for an owner grant: a `usr_` id as written, an email by platform's directory.
+        None for an owner it cannot place (an unknown address, a team's name, the directory down), which stays a
+        display name and grants nothing."""
+        if owner.startswith("usr_"):
+            return owner
+        if "@" not in owner or self.people is None:
+            return None
+        found = await self.people.user_ids(who.tenant_id, {owner})
+        if found is None:
+            logger.warning("base_owner_not_placed", reason="directory_unavailable")
+            return None
+        return found.get(owner.lower())
 
     @staticmethod
     def _may_change(
@@ -1277,6 +1285,7 @@ class KnowledgeService:
         b = await self._changeable(who, kb_id)
         who.require_provisioner_for(patch)
         values: BaseChanges = {}
+        new_owner_id: str | None = None
         if patch.get("templateId"):
             values["template_id"] = patch["templateId"]
         if patch.get("protection"):
@@ -1296,6 +1305,7 @@ class KnowledgeService:
             # Changing who owns a named base changes who reaches it, so it takes what changing its list takes.
             if b.access_mode != "all" and str(patch["owner"]).strip() != b.owner:
                 require_reach(who, b, "share")
+                new_owner_id = await self._owner_user_id(who, str(patch["owner"]).strip())
             values["owner"] = str(patch["owner"]).strip()
         if patch.get("description") is not None:
             values["description"] = patch["description"]
@@ -1309,6 +1319,8 @@ class KnowledgeService:
         members: list[Member] | None = None
         if sent_members is not None:
             members = await self._set_members(who, b, sent_members)
+        if new_owner_id is not None and (sent_members is None or sent_members.mode != "all"):
+            members = await self._grant_owner(who, b, new_owner_id, members)
         if any(v is not None for v in sections.values()):
             current = settings_of(b, table_rows=self.table_rows)
             after = settled(current, sections)
@@ -1335,6 +1347,42 @@ class KnowledgeService:
             named=await self._owner_names(who, [after.owner]),
             members=members,
         )
+
+    async def _grant_owner(self, who: Who, b: BaseRow, user_id: str, current: list[Member] | None) -> list[Member]:
+        """A named base's new owner listed at `owner` by user id, so an owner stored as an email keeps reaching the
+        base whatever their token says. Other grants stay as they are, the old owner's included: taking access away
+        is a change to the list, which the caller makes on purpose."""
+        before = current if current is not None else await self.store.members(who.tenant_id, b.id)
+        if any(m.principal_id == user_id and m.level == "owner" for m in before):
+            return before
+        grants = sorted(
+            [m for m in before if m.principal_id != user_id] + [Member(principal_id=user_id, level="owner")],
+            key=lambda m: m.principal_id,
+        )
+
+        def principals(ms: list[Member]) -> JsonValue:
+            return [{"id": m.principal_id, "level": m.level} for m in ms]
+
+        entry: AuditEntry | None = None
+        if who.caller is not None:
+            entry = {
+                "actor": who.caller.sub,
+                "action": "knowledge.base.access",
+                "target_kind": "knowledge_base",
+                "target_id": b.id,
+                "summary": f"Changed who reaches {AUDITED['knowledge_base']} {b.name}",
+                "detail": {
+                    "name": b.name,
+                    "changes": {
+                        "members": {
+                            "from": {"mode": "named", "principals": principals(before)},
+                            "to": {"mode": "named", "principals": principals(grants)},
+                        }
+                    },
+                },
+            }
+        await self.store.set_members(who.tenant_id, b.id, "named", grants, audit=entry)
+        return grants
 
     async def _set_members(self, who: Who, b: BaseRow, sent: AccessMembers) -> list[Member]:
         """Replace who the base lists, audited as `knowledge.base.access`. Named keeps the owner and creator reaching it
