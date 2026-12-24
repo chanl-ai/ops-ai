@@ -6008,6 +6008,17 @@
             ],
             "title": "Note"
           },
+          "onNote": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Onnote"
+          },
           "shownOn": {
             "enum": [
               "policies",

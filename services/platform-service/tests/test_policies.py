@@ -66,6 +66,8 @@ DEFAULTS: dict[str, Any] = {
     "aiStepsMaskPersonalData": {},
     # Per team and off until a team turns them on: strict skill publishing, and evals required to publish an agent.
     "evalsRequired": {},
+    # Per team, no team set: an agent with no owner publishes until a team turns this on.
+    "ownerRequired": {},
     # No plugin is on until the platform admin turns it on for the install.
 }
 # What GET /v1/policies lists while the install's AI Risk area is off: the AI Risk settings are left out.
@@ -204,6 +206,13 @@ async def test_only_who_holds_settings_manage_changes_a_policy_and_the_change_is
     assert claims["policies"] == {**in_token, "stepUp": True}
     me = await signin.public.get("/v1/me", headers={"Authorization": f"Bearer {token}"})
     assert me.json()["data"]["policies"] == {**DEFAULTS, "stepUp": True}
+
+
+async def test_a_switchs_on_note_is_served_with_its_policy_and_with_no_other(signin: SignInRig) -> None:
+    # The Policies page draws the line from the reply; a policy that declares none sends no field.
+    listed = await signin.public.get("/v1/policies", headers=signin.admin)
+    said = {p["key"]: p["onNote"] for p in listed.json()["data"] if "onNote" in p}
+    assert said == {"ownerRequired": "Agents with no owner are refused at their next publish."}
 
 
 async def test_a_key_or_value_the_catalogue_does_not_take_is_a_400(signin: SignInRig) -> None:

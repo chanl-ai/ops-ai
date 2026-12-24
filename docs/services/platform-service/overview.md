@@ -96,6 +96,7 @@ table lists them as that file holds them on the date in the status line. A per-t
 | `extractionFloor` | Extraction confidence floor | workspace | 0.8 | The lowest confidence an Extract from file step may accept; no step can ask for less. |
 | `stepUp` | Step-up on every approval | workspace | off | Every approver confirms their sign-in again before deciding. Off: only operations that ask for it. |
 | `publishReview` | Publish reviews | per team | major changes | Which of a team's publishes wait for review: always, major changes only (the default), or never. |
+| `ownerRequired` | Require an owner to publish | per team | off | Whether an agent needs an owner before it can be published. |
 | `companySignInRequired` | Company sign-in required | workspace | off | People on the workspace's verified company domains sign in only through the company's provider; named break-glass Security admins keep a password. Off: passwords follow the sign-in providers. |
 | `chatThreadsOwnerOnly` | Private chat threads | workspace | on | Each chat thread is read only by the person who started it. Off: the team's admins read them too. |
 | `memoryRetentionDays` | Memory retention | workspace | none | How long agents keep what they remember about each person. Unset: kept until the person removes it. |
