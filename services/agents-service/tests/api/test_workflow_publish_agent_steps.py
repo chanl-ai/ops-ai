@@ -70,13 +70,29 @@ async def an_agent(c: AsyncClient, who: dict[str, str], *, published: bool = Tru
     return str(made["id"])
 
 
-async def publish_naming(c: AsyncClient, agent_id: str) -> tuple[Any, str]:
-    """Team A's builder saves a workflow whose step `summarise` runs `agent_id` and asks to publish it."""
+async def save_naming(c: AsyncClient, agent_id: str) -> str:
+    """Team A's builder saves a workflow whose step `summarise` runs `agent_id`."""
     wid = f"flow_{uuid4().hex[:8]}"
     d = summary_on(agent_id)
     d["id"], d["name"] = wid, "Customer summary"
     _data(await c.post("/v1/workflows/definitions", json={"definition": d}, headers=BUILDER_A), 201)
+    return wid
+
+
+async def publish_naming(c: AsyncClient, agent_id: str) -> tuple[Any, str]:
+    """Team A's builder saves a workflow whose step `summarise` runs `agent_id` and asks to publish it."""
+    wid = await save_naming(c, agent_id)
     return await c.post(f"/v1/workflows/definitions/{wid}/publish-requests", json={}, headers=BUILDER_A), wid
+
+
+async def preview_of(c: AsyncClient, wid: str) -> dict[str, Any]:
+    return dict(_data(await c.get(f"/v1/workflows/definitions/{wid}/publish-preview", headers=BUILDER_A)))
+
+
+async def paused_agent(c: AsyncClient, who: dict[str, str]) -> str:
+    agent_id = await an_agent(c, who)
+    _data(await c.post(f"/v1/agents/{agent_id}/paused", json={"paused": True}, headers=who))
+    return agent_id
 
 
 def refusal(r: Any) -> dict[str, Any]:
@@ -113,5 +129,43 @@ async def test_a_step_naming_a_live_published_agent_of_the_team_publishes_with_n
     mine = await an_agent(c, ADMIN_A)
     r, wid = await publish_naming(c, mine)
     assert r.status_code == 201, r.text
-    preview = _data(await c.get(f"/v1/workflows/definitions/{wid}/publish-preview", headers=BUILDER_A))
+    preview = await preview_of(c, wid)
     assert [b for b in preview["blockers"] if b["node"] == STEP] == [], preview
+    # A live agent is not a reason to warn: the warnings list exists and is empty.
+    assert preview["warnings"] == [], preview
+
+
+async def test_the_preview_warns_naming_the_step_when_its_agent_of_the_team_is_paused(stack: AsyncClient) -> None:
+    c = stack
+    wid = await save_naming(c, await paused_agent(c, ADMIN_A))
+    preview = await preview_of(c, wid)
+    assert [b for b in preview["blockers"] if b["node"] == STEP] == [], preview
+    assert len(preview["warnings"]) == 1, preview
+    warning = preview["warnings"][0]
+    assert (warning["level"], warning["code"], warning["node"], warning["field"]) == (
+        "warning",
+        "agent_paused",
+        STEP,
+        "agent",
+    ), warning
+    assert STEP in warning["message"] and "paused" in warning["message"], warning
+
+
+async def test_a_paused_agent_does_not_stop_the_publish(stack: AsyncClient) -> None:
+    r, _ = await publish_naming(stack, await paused_agent(stack, ADMIN_A))
+    assert r.status_code == 201, r.text
+
+
+async def test_another_teams_paused_agent_stays_the_same_refusal_as_an_unknown_one_and_gives_no_warning(
+    stack: AsyncClient,
+) -> None:
+    c = stack
+    theirs = await paused_agent(c, ADMIN_B)
+    theirs_name = _data(await c.get(f"/v1/agents/{theirs}", headers=ADMIN_B))["name"]
+    other = await preview_of(c, await save_naming(c, theirs))
+    missing = await preview_of(c, await save_naming(c, f"ag_{uuid4().hex[:8]}"))
+    # Still a blocker, and the step is not also warned about: a warning would tell the publisher that another team's
+    # agent exists and is paused.
+    assert [b["code"] for b in other["blockers"] if b["node"] == STEP] == ["agent_not_available"], other
+    assert other["warnings"] == [] and missing["warnings"] == [], (other, missing)
+    assert theirs_name not in str(other) and theirs not in str(other["warnings"]), other
