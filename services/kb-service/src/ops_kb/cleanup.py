@@ -90,7 +90,8 @@ async def retire(svc: KnowledgeService, who: Who, item_id: str, *, reason: str =
         raise Conflict(f"{s.name} is syncing or rebuilding now; wait for that run to end.", code="sync_running")
     try:
         values: ItemChanges = {"retired_at": datetime.now(UTC), "retired_by": who.email, "retired_reason": reason}
-        await _attachments(svc, who, i, values)
+        # One already retired on its own keeps its own retirement, so restoring this document leaves it retired.
+        await _attachments(svc, who, i, values, lambda child: child.retired_at is None)
         return await svc._changed_item(who, i, s, values)
     finally:
         await lease.release()
@@ -99,13 +100,16 @@ async def retire(svc: KnowledgeService, who: Who, item_id: str, *, reason: str =
 async def restore(svc: KnowledgeService, who: Who, item_id: str) -> ItemView:
     i, s = await svc._changeable_item(who, item_id)
     values: ItemChanges = {"retired_at": None, "retired_by": None, "retired_reason": None}
-    await _attachments(svc, who, i, values)
+    # Those retired with it carry its own retirement time.
+    await _attachments(svc, who, i, values, lambda child: child.retired_at == i.retired_at)
     return await svc._changed_item(who, i, s, values)
 
 
-async def _attachments(svc: KnowledgeService, who: Who, i: ItemRow, values: ItemChanges) -> None:
+async def _attachments(
+    svc: KnowledgeService, who: Who, i: ItemRow, values: ItemChanges, which: Callable[[ItemRow], bool]
+) -> None:
     for child in await svc.store.items(who.tenant_id, source_ids=[i.source_id]):
-        if child.parent_id == i.id:
+        if child.parent_id == i.id and which(child):
             await svc.store.update_item(who.tenant_id, str(child.id), values)
 
 
