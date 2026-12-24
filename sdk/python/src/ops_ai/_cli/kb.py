@@ -205,7 +205,7 @@ def _ended(kb: Any, run: Any) -> Any:
     """The run once it is neither queued nor running. A failed try is queued again, so this covers the retries."""
     while run["status"] in ("queued", "running"):
         time.sleep(1)
-        run = kb.sync_runs_get(run["id"])
+        run = kb.sources_get_run(run["id"])
     return run
 
 
