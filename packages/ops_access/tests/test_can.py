@@ -428,6 +428,21 @@ def test_a_grid_encodes_into_a_short_claim_and_back() -> None:
     assert len(str(encode_grid([(a, x, "all") for a in AREAS for x in ACTIONS if in_catalogue(a, x)]))) < 690
 
 
+def test_a_shared_cell_survives_the_claim_round_trip_under_its_own_key() -> None:
+    grants: list[Grant] = [("knowledge", "view", "all"), ("knowledge", "edit", "shared"), ("files", "view", "shared")]
+    claim = encode_grid(grants)
+    # A service built before the scope skips the area it does not know, so a shared cell is never read as `all`.
+    assert set(claim) == {"knowledge", "knowledge~shared", "files~shared"}, claim
+    assert sorted(decode_grid(claim)) == sorted(grants)
+
+
+async def test_a_shared_cell_is_refused_unless_the_record_names_the_caller() -> None:
+    shared_only = {"viewer": encode_grid([("knowledge", "view", "shared")])}
+    p = await person(access={"team_a": ["viewer"]}, grids=shared_only)
+    refused("not_shared", ACCESS.can, p, "knowledge", "view", team="team_a")
+    assert ACCESS.can(p, "knowledge", "view", team="team_a", shared=True) == "shared"
+
+
 async def test_a_refusal_names_the_roles_the_workspaces_edited_grid_gives_the_cell() -> None:
     """An admin unticked Builder's secrets_egress.create: a refusal names who holds it in this workspace now, never the
     seed grid's roles."""

@@ -8,13 +8,15 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+import sqlalchemy as sa
 
 from ops_access import BUILTIN_ROLES, can
 from ops_platform.store.groups import GroupStore
 from ops_platform.store.roles import RoleStore
+from ops_platform.store.tables import role_permissions
 from ops_service_kit.errors import Forbidden
 
-from .conftest import Platform
+from .conftest import Platform, seed_tx
 from .test_holders import ask
 from .test_permissions import _principal, bearer, claims, grant  # pyright: ignore[reportPrivateUsage]
 
@@ -334,6 +336,18 @@ async def test_the_roles_list_the_holders_and_the_live_check_read_a_built_in_rol
     assert counts["builder"] == 1 and "builder" not in decides and ben.user_id not in held and not live
     _, _, held, live = await readers(("knowledge", "view"))
     assert ben.user_id in held and live, held
+
+
+async def test_a_stored_cell_with_a_scope_this_build_does_not_know_reads_as_shared_never_all(
+    platform: Platform,
+) -> None:
+    owner, ah = await _admin(platform)
+    made = await platform.public.post("/v1/roles", headers=ah, json={"name": "Case desk", "permissions": CASE_DESK})
+    role_id = made.json()["data"]["id"]
+    async with seed_tx(platform.engine, owner.tenant_id) as c:
+        await c.execute(sa.update(role_permissions).where(role_permissions.c.role_id == role_id).values(scope="future"))
+    grids = await RoleStore(platform.store).grids(owner.tenant_id, [role_id])
+    assert sorted(grids[role_id]) == [("knowledge", "create", "shared"), ("knowledge", "edit", "shared")], grids
 
 
 async def test_a_copy_of_admin_leaves_approve_own_requests_out(platform: Platform) -> None:
