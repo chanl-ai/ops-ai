@@ -7,6 +7,7 @@ import type { ColumnDef } from '@tanstack/react-table';
 import { Database, Globe, KeyRound, FlaskConical, Plus, RefreshCw, Server, Trash2, Users } from 'lucide-react';
 import { toast } from 'sonner';
 
+import { toastSync } from '@/components/knowledge/sync-toast';
 import { DataTableColumnHeader } from '@/components/data-table-column-header';
 import { DataTableRowActions } from '@/components/data-table-row-actions';
 import { DataTableWithViews } from '@/components/data-table-with-views';
@@ -200,7 +201,7 @@ export default function KnowledgeBasesPage() {
     () =>
       columns({
         open,
-        refresh: (k) => refresh.mutate(k.id, { onSuccess: () => toast.success(`Refreshing ${k.name}`), onError: (e) => toast.error(`Couldn’t refresh ${k.name}`, { description: e.message }) }),
+        refresh: (k) => toastSync(refresh.mutateAsync(k.id), `Refreshing ${k.name}…`, `Couldn’t refresh ${k.name}`),
         remove: setDeleting,
         canBuild,
         access,

@@ -6,6 +6,7 @@ import type { ColumnDef } from '@tanstack/react-table';
 import { History, Square, Undo2 } from 'lucide-react';
 import { toast } from 'sonner';
 
+import { toastSync } from '@/components/knowledge/sync-toast';
 import { DataTableColumnHeader } from '@/components/data-table-column-header';
 import { DataTableWithViews } from '@/components/data-table-with-views';
 import { RunStatusBadge, triggerLabel } from '@/components/knowledge/knowledge-meta';
@@ -121,7 +122,7 @@ export function SourceHistoryTab({ source, onSync }: { source: SourceDetail; onS
   if (query.isError && !query.data) return <QueryError what="sync runs" onRetry={() => query.refetch()} error={query.error} retrying={query.isFetching} />;
 
   const startRun = (opts: { full?: boolean; retry?: boolean }, done: string) =>
-    sync.mutate({ id: source.id, opts }, { onSuccess: (r) => (toast.success(done), setRun(r.id)), onError: (e) => toast.error('Couldn’t start the run', { description: e.message }) });
+    toastSync(sync.mutateAsync({ id: source.id, opts }).then((r) => (setRun(r.id), r)), done, 'Couldn’t start the run');
 
   return (
     <div className="flex flex-col gap-4">
@@ -158,8 +159,8 @@ export function SourceHistoryTab({ source, onSync }: { source: SourceDetail; onS
         busy={sync.isPending}
         cancelling={!!run.data && cancelling === run.data.id}
         onCancel={() => run.data && cancelRun(run.data)}
-        onRetryFailed={() => startRun({ retry: true }, 'Retrying failed items')}
-        onFullSync={() => startRun({ full: true }, 'Full resync started')}
+        onRetryFailed={() => startRun({ retry: true }, 'Retrying failed items…')}
+        onFullSync={() => startRun({ full: true }, 'Full resync…')}
       />
     </div>
   );

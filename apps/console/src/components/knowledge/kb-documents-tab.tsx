@@ -6,6 +6,7 @@ import type { ColumnDef } from '@tanstack/react-table';
 import { Archive, ArchiveRestore, BadgeCheck, CalendarClock, Download, ExternalLink, FileText, RefreshCw, Settings2, UserRound } from 'lucide-react';
 import { toast } from 'sonner';
 
+import { toastSync } from '@/components/knowledge/sync-toast';
 import { DataTableColumnHeader } from '@/components/data-table-column-header';
 import { DataTableRowActions } from '@/components/data-table-row-actions';
 import { DataTableWithViews } from '@/components/data-table-with-views';
@@ -114,7 +115,7 @@ export function KbDocumentsTab({ kb, canBuild }: { kb: KnowledgeBaseDetail; canB
   const refresh = React.useCallback(
     (d: DocumentRow) =>
       // A document is refreshed by syncing the source it came from; kb-service has no per-document refresh.
-      sync.mutate({ id: d.sourceId }, { onSuccess: () => toast.success(`Refreshing ${d.sourceName}`, { description: `${d.title} is read again with the rest of its source.` }), onError: (e) => toast.error(`Couldn’t refresh ${d.title}`, { description: e.message }) }),
+      toastSync(sync.mutateAsync({ id: d.sourceId }), `Refreshing ${d.sourceName}, the source of ${d.title}…`, `Couldn’t refresh ${d.title}`),
     [sync],
   );
 

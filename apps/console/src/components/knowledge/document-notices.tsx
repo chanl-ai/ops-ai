@@ -3,6 +3,7 @@
 import * as React from 'react';
 import { AlertTriangle, Copy, History, MinusCircle, PauseCircle } from 'lucide-react';
 
+import { toastSync } from '@/components/knowledge/sync-toast';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { LoadingButton } from '@/components/shared/loading-button';
@@ -51,7 +52,7 @@ export function DocumentNotices({ item, onOpenItem }: { item: ItemWithDetail; on
           <AlertDescription className="flex flex-col items-start gap-2">
             <p>{n.body}</p>
             {n.retry && (
-              <LoadingButton size="sm" variant="outline" isLoading={sync.isPending} data-testid="document-retry" onClick={() => sync.mutate({ id: item.sourceId, opts: { retry: true } })}>
+              <LoadingButton size="sm" variant="outline" isLoading={sync.isPending} data-testid="document-retry" onClick={() => toastSync(sync.mutateAsync({ id: item.sourceId, opts: { retry: true } }), 'Retrying…', 'Couldn’t retry')}>
                 Retry
               </LoadingButton>
             )}

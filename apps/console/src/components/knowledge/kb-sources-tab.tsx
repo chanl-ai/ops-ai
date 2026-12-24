@@ -7,6 +7,7 @@ import type { ColumnDef } from '@tanstack/react-table';
 import { ExternalLink, Loader2, Plug, RefreshCw, Unlink } from 'lucide-react';
 import { toast } from 'sonner';
 
+import { toastSync } from '@/components/knowledge/sync-toast';
 import { DataTableColumnHeader } from '@/components/data-table-column-header';
 import { DataTableRowActions } from '@/components/data-table-row-actions';
 import { DataTableWithViews } from '@/components/data-table-with-views';
@@ -82,15 +83,10 @@ export function KbSourcesTab({ kb, canBuild }: { kb: KnowledgeBaseDetail; canBui
   const openSource = React.useCallback((r: KbSourceView) => router.push(`/data/sources/${r.sourceId}`), [router]);
   const syncNow = React.useCallback(
     (r: KbSourceView) =>
-      syncSource.mutate(
-        { id: r.sourceId },
-        {
-          onSuccess: () => {
-            watched.watch(r.sourceId);
-            toast.success(`Syncing ${r.source.name}`);
-          },
-          onError: (e) => toast.error(`Couldn’t sync ${r.source.name}`, { description: e.message }),
-        },
+      toastSync(
+        syncSource.mutateAsync({ id: r.sourceId }).then((run) => (watched.watch(r.sourceId), run)),
+        `Syncing ${r.source.name}…`,
+        `Couldn’t sync ${r.source.name}`,
       ),
     [syncSource, watched.watch],
   );

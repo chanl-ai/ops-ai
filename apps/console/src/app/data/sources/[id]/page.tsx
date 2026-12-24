@@ -6,6 +6,7 @@ import { useParams, useRouter } from 'next/navigation';
 import { ChevronDown, CircleDashed, Layers, Pause, Play, RefreshCw, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 
+import { toastSync } from '@/components/knowledge/sync-toast';
 import { SensitivityBadge, SourceKindIcon, SourceStatusBadge } from '@/components/knowledge/knowledge-meta';
 import { SourceHostsWaiting } from '@/components/knowledge/source-hosts-waiting';
 import { ConnectionChip } from '@/components/integrations/integration-meta';
@@ -68,7 +69,7 @@ export default function SourcePage() {
   const s = query.data;
   const running = !!s.running;
   const fail = (what: string) => (e: Error) => toast.error(`Couldn’t ${what}`, { description: e.message });
-  const startSync = (opts: SyncOptions | undefined, done: string) => sync.mutate({ id: s.id, opts }, { onSuccess: () => toast.success(done), onError: fail('start the sync') });
+  const startSync = (opts: SyncOptions | undefined, doing: string) => toastSync(sync.mutateAsync({ id: s.id, opts }), doing, 'Couldn’t sync');
   const togglePause = () =>
     pause.mutate({ id: s.id, paused: s.status !== 'paused' }, { onSuccess: (x) => toast.success(x.status === 'paused' ? 'Schedule paused' : 'Schedule resumed', { description: s.name }), onError: fail('change the schedule') });
   const tabHref = (t: string, q?: string) => `/data/sources/${s.id}?tab=${t}${q ? `&${q}` : ''}`;
@@ -97,7 +98,7 @@ export default function SourcePage() {
         actions={
           s.canEdit === false ? undefined : (
           <div className="flex items-center">
-            <LoadingButton className="rounded-r-none" isLoading={sync.isPending} disabled={syncBlocked} onClick={() => startSync(undefined, `Syncing ${s.name}`)}>
+            <LoadingButton className="rounded-r-none" isLoading={sync.isPending} disabled={syncBlocked} onClick={() => startSync(undefined, `Syncing ${s.name}…`)}>
               <RefreshCw className="size-4" /> {running ? 'Syncing…' : 'Sync now'}
             </LoadingButton>
             <DropdownMenu>
@@ -173,7 +174,7 @@ export default function SourcePage() {
                     <Button size="sm" variant="outline" asChild>
                       <Link href={tabHref('settings')}>Open settings</Link>
                     </Button>
-                    <LoadingButton size="sm" isLoading={sync.isPending} onClick={() => startSync(undefined, `Activated ${s.name}; the first sync has started`)}>
+                    <LoadingButton size="sm" isLoading={sync.isPending} onClick={() => startSync(undefined, `Activated ${s.name}; running the first sync…`)}>
                       Activate and sync
                     </LoadingButton>
                   </div>
@@ -210,13 +211,13 @@ export default function SourcePage() {
               <SourceOverview
                 source={s}
                 busy={sync.isPending}
-                onSync={() => startSync(undefined, `Syncing ${s.name}`)}
-                onRetryFailed={() => startSync({ retry: true }, `Retrying ${plural(s.itemsFailed, 'failed item')}`)}
+                onSync={() => startSync(undefined, `Syncing ${s.name}…`)}
+                onRetryFailed={() => startSync({ retry: true }, `Retrying ${plural(s.itemsFailed, 'failed item')}…`)}
                 tabHref={tabHref}
               />
             )}
-            {tab === 'items' && <SourceItemsTab source={s} onSync={() => startSync(undefined, `Syncing ${s.name}`)} />}
-            {tab === 'history' && <SourceHistoryTab source={s} onSync={() => startSync(undefined, `Syncing ${s.name}`)} />}
+            {tab === 'items' && <SourceItemsTab source={s} onSync={() => startSync(undefined, `Syncing ${s.name}…`)} />}
+            {tab === 'history' && <SourceHistoryTab source={s} onSync={() => startSync(undefined, `Syncing ${s.name}…`)} />}
             {tab === 'settings' && (
               // The source's own flags (its detail asks the write routes' check): the settings stay readable, not editable.
               <BuilderFieldset area="knowledge" canEdit={s.canEdit}>
@@ -238,18 +239,10 @@ export default function SourcePage() {
                 </Button>
                 <LoadingButton
                   isLoading={sync.isPending}
-                  onClick={() =>
-                    sync.mutate(
-                      { id: s.id, opts: { full: true } },
-                      {
-                        onSuccess: () => {
-                          toast.success(`Full resync of ${s.name} started`);
-                          setFullOpen(false);
-                        },
-                        onError: fail('start the resync'),
-                      },
-                    )
-                  }
+                  onClick={() => {
+                    setFullOpen(false);
+                    toastSync(sync.mutateAsync({ id: s.id, opts: { full: true } }), `Full resync of ${s.name}…`, 'Couldn’t start the resync');
+                  }}
                 >
                   Full resync
                 </LoadingButton>
