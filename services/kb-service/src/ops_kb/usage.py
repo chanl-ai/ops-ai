@@ -22,7 +22,7 @@ async def record(store: KnowledgeStore, tenant: str, item_ids: Iterable[str]) ->
         done = asyncio.get_running_loop().create_future()
         pending.add(done)
         done.add_done_callback(pending.discard)
-        await background.start(_write(store, tenant, ids, done), key="kb_usage")
+        await background.start(_write(store, tenant, ids, done), key="knowledge_job")
 
 
 async def settled() -> None:
