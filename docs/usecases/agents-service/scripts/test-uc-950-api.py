@@ -2,7 +2,8 @@
 
 A prompt holding `{{ }}` text is flagged on save and cannot be published; an If that reads a field the run's input
 lacks fails the run instead of taking the false way past the approval; a review that names its deciding role is
-refused to a reviewer without that role and decided by one with it. No model is called."""
+refused to a reviewer without that role and decided by one with it; a workflow whose agent step names an agent the
+team has not published is refused at publish. No model is called."""
 
 from __future__ import annotations
 
@@ -119,6 +120,31 @@ with ExitStack() as stack:
         and done.get("status") == "succeeded",
         {"refused": [refused.status_code, refused.text[:200]], "decided": [decided.status_code, decided.text[:200]],
          "run": done.get("status")},
+    )
+
+    def publish_running(agent_id: str, name: str) -> Any:
+        d = templated()
+        d["id"], d["name"] = f"uc950_{name}_{TAG}", f"Invoice check {name} {TAG}"
+        d["nodes"][1]["parameters"] = {"agent": agent_id, "prompt": "Look up the invoice."}
+        api.post("/v1/workflows/definitions", json={"definition": d}, headers=TEAM)
+        return api.post(f"/v1/workflows/definitions/{d['id']}/publish-requests", json={}, headers=TEAM)
+
+    def refused_at_agent(r: Any) -> bool:
+        error = (r.json() or {}).get("error") or {}
+        return r.status_code == 422 and error.get("code") == "agent_not_available" and error["details"]["node"] == "agent"
+
+    agent = data(api.post("/v1/agents", json={"name": f"Invoice checker {TAG}", "role": "Checks invoices"}, headers=TEAM)) or {}
+    unknown = publish_running(f"ag_nobody_{TAG}", "unknown")
+    draft = publish_running(str(agent.get("id")), "draft")
+    going = api.post(
+        f"/v1/agents/{agent.get('id')}/publish-requests", json={"version": agent.get("version"), "note": "go"}, headers=TEAM
+    )
+    usable = publish_running(str(agent.get("id")), "live")
+    check(
+        "4 an agent step naming an unknown or unpublished agent is refused at publish, and publishes once it is live",
+        refused_at_agent(unknown) and refused_at_agent(draft) and going.status_code == 201 and usable.status_code == 201,
+        {"unknown": [unknown.status_code, unknown.text[:300]], "draft": [draft.status_code, draft.text[:300]],
+         "agent": [going.status_code, going.text[:300]], "live": [usable.status_code, usable.text[:300]]},
     )
 
 finish()

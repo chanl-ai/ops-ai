@@ -182,15 +182,46 @@ async def _missing_tools(rt: Runtime, definition: Json) -> list[Blocker]:
     return out
 
 
+async def _missing_agents(rt: Runtime, definition: Json, team_id: str | None) -> list[Blocker]:
+    """An agent step whose agent the run could not start: not published, or not in the team the run enters, which is
+    the workflow's own (`team_id`; a workflow no team owns runs across the account). Another team's agent is refused in
+    the same words as one that does not exist, so the refusal never tells which ids other teams hold."""
+    steps = [
+        (nid, str(cast(Json, n.get("parameters") or {}).get("agent") or ""))
+        for nid, n in nodes_of(definition).items()
+        if n.get("type") == "ops.ai.agent"
+    ]
+    held = await registry(rt).helpers({agent for _, agent in steps if agent})
+    out: list[Blocker] = []
+    for nid, agent in steps:
+        found = held.get(agent)
+        runs = found is not None and found.published_version is not None and (not team_id or found.team_id == team_id)
+        if agent and not runs:
+            message = (
+                f"Step {nid} runs agent {agent}, which is not a published agent of this team; publish the agent or "
+                "choose another."
+            )
+            err = Unprocessable(message, code="agent_not_available", details={"node": nid, "field": "agent"})
+            check: Json = {
+                "node": nid,
+                "level": "error",
+                "code": "agent_not_available",
+                "message": message,
+                "field": "agent",
+            }
+            out.append(Blocker(check, err))
+    return out
+
+
 async def blockers(
     rt: Runtime, me: Principal, row: DefinitionRow, definition: Json, *, digest: str | None = None
 ) -> list[Blocker]:
     """Every reason publishing `definition` as a version of `row`'s workflow is refused: a publish request already
-    open, its error checks, AI steps while the team has them off, an email trigger on a mailbox the publisher may not
-    bind, accounts the team does not have, and with `digest` (the definition as its version would store it) a stored
-    version it equals that is no draft. The publish dialog lists them all and the publish refuses on the first, before
-    any version is made, so the two cannot differ. Asks platform-service and tools-service, so it runs with no
-    transaction open."""
+    open, its error checks, a tool or an agent its steps cannot run, AI steps while the team has them off, an email
+    trigger on a mailbox the publisher may not bind, accounts the team does not have, and with
+    `digest` (the definition as its version would store it) a stored version it equals that is no draft. The publish
+    dialog lists them all and the publish refuses on the first, before any version is made, so the two cannot differ.
+    Asks platform-service and tools-service, so it runs with no transaction open."""
     out: list[Blocker] = []
     if (request := await pending(rt, row.workflow_id)) is not None:
         message = f"Version {request.version} is waiting for review ({request.id}); decide it in Reviews first."
@@ -228,6 +259,7 @@ async def blockers(
         )
         out += [Blocker(c, failing) for c in checks]
     out += await _missing_tools(rt, definition)
+    out += await _missing_agents(rt, definition, row.team_id)
     team = current_team() or (row.team_id or "")
     # The owning team's policy, as a version is stored under (`_store_version`): a workflow no team owns runs none.
     if (uses := ai_steps_gate.ai_nodes(d, REGISTRY)) and not await ai_steps_gate.allowed(rt, row.team_id):
