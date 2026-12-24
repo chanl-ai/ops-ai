@@ -84,6 +84,7 @@ export function useAddDataSource(kb: KnowledgeBaseDetail, on?: { pageAdded?: (d:
         saving={addPage.isPending}
         onSubmit={(input) =>
           addPage.mutateAsync(input).then((d) => {
+            if ('outcome' in d) return void toast.success(`Added ${input.title}`, { description: 'It is indexed once the rebuild of this knowledge base ends.' });
             on?.pageAdded?.(d);
             toast.success(`Added ${d.title}`, { description: d.status === 'indexed' ? 'Indexed; agents can cite it now.' : d.error });
           })

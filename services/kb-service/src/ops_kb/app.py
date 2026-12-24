@@ -608,9 +608,17 @@ def create_kb_app(
             return Response(text, media_type="text/csv", headers=headers)
         return ok({**await service.documents(who, kb_id, q), "bulkMax": Settings().kb_bulk_max})
 
-    @kbs.post("/{kb_id}/pages", status_code=201, response_model=Envelope[Item])
+    @kbs.post(
+        "/{kb_id}/pages",
+        status_code=201,
+        response_model=Envelope[Item],
+        responses={202: {"model": Envelope[WrittenItem]}},
+    )
     async def add_page(kb_id: str, body: PageIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
-        return ok(await service.add_page(who, kb_id, body.title, body.text), 201)
+        """A page as a document of the base. While a rebuild or sync holds the base's pages it answers 202 `queued`,
+        with the run that will index it."""
+        page = await service.add_page(who, kb_id, body.title, body.text)
+        return ok(page, 202 if page.get("outcome") == "queued" else 201)
 
     @kbs.post("/{kb_id}/documents", response_model=Envelope[AddedDocuments])
     async def add_documents(kb_id: str, body: FileIdsIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]

@@ -70,7 +70,7 @@ export interface KnowledgeApi {
     /** Searches this knowledge base (and `alsoKbIds`) and returns the answer with its retrieval trace. */
     query(id: string, input: QueryInput): Promise<PlaygroundAnswer>;
     /** A titled text written in the console, indexed in the base's pages source; the same title saves its next version. */
-    addPage(id: string, input: { title: string; text: string }): Promise<DocumentRow>;
+    addPage(id: string, input: { title: string; text: string }): Promise<DocumentRow | WrittenItem>;
     /** Files already in Files (each the team's and scanned clean), added to the base's documents source and synced. */
     addDocuments(id: string, fileIds: string[]): Promise<{ sourceId: string; files: { fileId: string; name: string }[]; run: SyncRun }>;
     bulkRefresh(ids: string[]): Promise<BulkResult>;

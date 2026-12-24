@@ -426,7 +426,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Add Page */
+        /**
+         * Add Page
+         * @description A page as a document of the base. While a rebuild or sync holds the base's pages it answers 202 `queued`,
+         *     with the run that will index it.
+         */
         post: operations["knowledge_bases_add_page"];
         delete?: never;
         options?: never;
@@ -7049,6 +7053,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_Item_"];
+                };
+            };
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_WrittenItem_"];
                 };
             };
             /** @description Invalid request */

@@ -3999,7 +3999,8 @@ class KnowledgeService:
     async def add_page(self, who: Who, kb_id: str, title: str, text: str) -> Json:
         """A page written in the console: a titled text, stored as a Markdown file in the base's own pages source
         (made and attached the first time), synced at once, and returned as its document. A page under a title the
-        base already has is that page's next version."""
+        base already has is that page's next version. While a rebuild or sync holds that source the page is stored
+        and the answer is `put_item`'s `queued` one, not a document."""
         title, text = title.strip(), text.strip()
         if not title:
             raise ValidationFailed("Give the page a title.")
@@ -4027,16 +4028,16 @@ class KnowledgeService:
                 # text source it always was, keeping its files and versions, so the next page is written into it.
                 await self.store.update_source(who.tenant_id, source_id, {"type": "text"})
         page: ItemInput = {"name": f"{_slug(title) or 'page'}.md", "title": title, "text": text}
-        put = await self.put_item(who, source_id, page, queue=False)
-        return json_object(put["item"])
+        put = await self.put_item(who, source_id, page)
+        return cast(Json, put) if put["outcome"] == "queued" else json_object(put["item"])
 
-    async def put_item(self, who: Who, source_id: str, i: ItemInput, *, queue: bool = True) -> WrittenItemView:
+    async def put_item(self, who: Who, source_id: str, i: ItemInput) -> WrittenItemView:
         """One item written into a typed text or push source, by its `name`: stored as a file through files-service
         like an upload, then indexed by the source's sync. The same name with the same content is `unchanged` and
         starts no run, so a caller may send it again safely; the same name with new content is its next version.
         `text` is Markdown (a `title` becomes its heading) or another text type by `mime`; `content` is base64 bytes
         of a file such as a PDF, with its `mime`. While a rebuild or sync holds the source, the content is stored and
-        the answer is `queued`, with the sync run that indexes it after (not with `queue` False, which refuses)."""
+        the answer is `queued`, with the sync run that indexes it after."""
         s = await self._changeable_source(who, source_id)
         if s.type not in WRITTEN_TYPES:
             raise ValidationFailed(
@@ -4072,7 +4073,7 @@ class KnowledgeService:
             try:
                 run = await self._held_sync(who, row, full=False, retry=False, only=name)
             except Conflict as e:
-                if not queue or e.code != "sync_running":
+                if e.code != "sync_running":
                     raise
                 return await self._write_queued(who, row, name, before, str(i.get("url") or "").strip())
             log = [str(x) for x in cast(list[object], run.get("log") or [])]

@@ -15464,6 +15464,7 @@
     },
     "/v1/knowledge-bases/{kb_id}/pages": {
       "post": {
+        "description": "A page as a document of the base. While a rebuild or sync holds the base's pages it answers 202 `queued`,\nwith the run that will index it.",
         "operationId": "knowledge_bases_add_page",
         "parameters": [
           {
@@ -15560,6 +15561,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_WrittenItem_"
+                }
+              }
+            },
+            "description": "Accepted"
           },
           "400": {
             "content": {

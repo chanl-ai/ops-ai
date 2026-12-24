@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from usecase_harness import check, client, data, finish, person, scratch
+from usecase_harness import check, client, data, finish, person, scratch, until
 
 NO_ANSWER = "I could not find that in the payments handbook."
 # The fee sits past the first 280 characters of its page, where the top passage's snippet ends.
@@ -46,6 +46,23 @@ def first_passage(k: Any, kb_id: str, question: str) -> str:
     return chunks[0].get("text", "") if chunks else ""
 
 
+def write_item(k: Any, source_id: str, **item: str) -> None:
+    """Writes one item. While a rebuild holds the source the write answers 202 queued, so this waits for its run."""
+    reply = k.post(f"/v1/sources/{source_id}/items", json=item)
+    if reply.status_code != 202:
+        data(reply)
+        return
+    run_id = data(reply)["run"]["id"]
+
+    def ended() -> dict[str, Any] | None:
+        run = data(k.get(f"/v1/sync-runs/{run_id}"))
+        return run if run and run["status"] not in ("queued", "running") else None
+
+    run = until(ended, 600)
+    if not run or run["status"] != "success":
+        raise RuntimeError(f"queued write of {item['name']}: run {run_id} is {run and run['status']}")
+
+
 def left_behind(prefix: str) -> list[str]:
     """What the roles team still lists under the run's prefix once the sweep has run."""
     with client("kb", "builder") as k:
@@ -70,7 +87,7 @@ def main() -> None:
             k.post("/v1/sources", json={"type": "text", "name": run.name("payment-pages"), "kbIds": [base["id"]]})
         )
         text = f"## International wires\n\n{LEAD}{FACT}"
-        data(k.post(f"/v1/sources/{src['id']}/items", json={"name": "wire-fees", "title": "Wire fees", "text": text}))
+        write_item(k, src["id"], name="wire-fees", title="Wire fees", text=text)
 
         cost = ask(k, base["id"], "what does an international wire cost")
         check(
@@ -102,7 +119,12 @@ def main() -> None:
         steps = [s for s in src["ingest"]["strategies"] if s != "table_rows"]
         steps.insert(steps.index("context_headers") + 1, "table_rows")
         data(k.patch(f"/v1/sources/{src['id']}", json={"ingest": {"strategies": steps}}))
-        data(k.post(f"/v1/sources/{src['id']}/items", json={"name": "wire-cut-offs", "title": "Wire cut-offs", "text": TABLE}))
+        write_item(k, src["id"], name="wire-cut-offs", title="Wire cut-offs", text=TABLE)
+        for n in ASKED:
+            got = ask(k, base["id"], f"what is the fee for a {n} wire")
+            print("PROBE", n, {a: b for a, b in got.items() if a not in ("chunks", "answer", "citations")})
+            for c in got.get("chunks", []):
+                print("PROBE", c.get("text", "")[:60].replace(chr(10), " "), {a: b for a, b in c.items() if "core" in a or "ank" in a})
         first = {name: first_passage(k, base["id"], f"what is the fee for a {name} wire") for name in ASKED}
         check(
             "4 a question answered by one table row gets the whole row, not a value cut off partway through it",
