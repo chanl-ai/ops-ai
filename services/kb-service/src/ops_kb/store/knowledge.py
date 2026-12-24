@@ -242,7 +242,7 @@ kb_items = sa.Table(
     sa.Column("warning", sa.Text),
     sa.Column("page_count", sa.Integer),
     sa.Column("chunk_count", sa.Integer, nullable=False),
-    sa.Column("owner", sa.String(200), nullable=False),
+    sa.Column("owner", sa.String(200), nullable=False, info=LISTED),
     # A person confirmed the document is right; who and when, so the claim can be checked.
     sa.Column("verified", sa.Boolean, nullable=False, server_default=sa.false()),
     sa.Column("verified_by", sa.String(200)),
@@ -288,6 +288,10 @@ kb_items = sa.Table(
     sa.Column("outdated_at", sa.DateTime(timezone=True)),
     sa.Column("outdated_by", sa.String(200)),
     sa.Column("outdated_note", sa.Text),
+    # A person retired it: out of search, answers and the default list until restored. A sync leaves the mark.
+    sa.Column("retired_at", sa.DateTime(timezone=True)),
+    sa.Column("retired_by", sa.String(200)),
+    sa.Column("retired_reason", sa.Text),
     sa.ForeignKeyConstraint(
         ["tenant_id", "source_id"],
         ["kb_sources.tenant_id", "kb_sources.id"],
@@ -299,6 +303,7 @@ kb_items = sa.Table(
     # A source's and a base's documents sort by these.
     sa.Index("ix_kb_items_title", "tenant_id", "team_id", "title"),
     sa.Index("ix_kb_items_status", "tenant_id", "team_id", "status"),
+    sa.Index("ix_kb_items_owner", "tenant_id", "team_id", "owner"),
     sa.Index("ix_kb_items_size", "tenant_id", "team_id", "size"),
     sa.Index("ix_kb_items_processed_at", "tenant_id", "team_id", "processed_at"),
     info={**TENANT_SCOPED, **TEAM_OWNED},
@@ -952,6 +957,9 @@ class ItemRow(Out):
     review_by: date | None = None
     review_due_told: date | None = None
     outdated_at: datetime | None = None
+    retired_at: datetime | None = None
+    retired_by: str | None = None
+    retired_reason: str | None = None
     outdated_by: str | None = None
     outdated_note: str | None = None
 
@@ -1226,6 +1234,9 @@ class ItemChanges(ItemFetched, total=False):
     reading_run: str | None
     review_by: date | None
     outdated_at: datetime | None
+    retired_at: datetime | None
+    retired_by: str | None
+    retired_reason: str | None
     outdated_by: str | None
     outdated_note: str | None
 
@@ -1979,6 +1990,7 @@ class KnowledgeStore(Store):
             i.c.tenant_id == tenant,
             i.c.review_by < today,
             i.c.outdated_at.is_(None),
+            i.c.retired_at.is_(None),
             sa.or_(i.c.review_due_told.is_(None), i.c.review_due_told != i.c.review_by),
             team_visible(i),
         )

@@ -52,7 +52,7 @@ from ops_store.background import report as background_report
 from ops_store.outbox import run_relay
 from ops_store.team_scope import acting_team_of, set_acting_team
 
-from . import jobs
+from . import cleanup, jobs
 from .agents import AgentDirectory, AgentsUsage
 from .ai import AiClients, models_clients
 from .embedding import Backlog, Embedder, ModelsEmbedder, keep_embedding
@@ -69,9 +69,11 @@ from .schemas import (
     AnswersIn,
     AttachIn,
     BasesAnswer,
+    BulkIn,
+    BulkOut,
     ChangeList,
     DecideIn,
-    DocumentRow,
+    DocumentList,
     DraftEdit,
     FileIdsIn,
     FlagIn,
@@ -97,6 +99,7 @@ from .schemas import (
     PluginSource,
     PreviewIn,
     QueryIn,
+    RetireIn,
     ReviewByIn,
     ScopesIn,
     ScopesPage,
@@ -514,7 +517,7 @@ def create_kb_app(
     async def attach_sources(kb_id: str, body: AttachIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         return ok(await service.attach(who, kb_id, body.source_ids))
 
-    @kbs.get("/{kb_id}/documents", response_model=Envelope[ListResult[DocumentRow]], dependencies=SEARCHERS)
+    @kbs.get("/{kb_id}/documents", response_model=Envelope[DocumentList], dependencies=SEARCHERS)
     async def list_documents(  # pyright: ignore[reportUnusedFunction]
         kb_id: str,
         who: Person,
@@ -529,9 +532,17 @@ def create_kb_app(
         freshness: Annotated[list[str] | None, Query()] = None,
         sensitivity: Annotated[list[str] | None, Query()] = None,
         tags: Annotated[list[str] | None, Query()] = None,
-    ) -> JSONResponse:
+        state: Annotated[list[str] | None, Query()] = None,
+        owner: Annotated[list[str] | None, Query()] = None,
+        empty: Annotated[list[Literal["true", "false"]] | None, Query()] = None,
+        unowned: Annotated[list[Literal["true", "false"]] | None, Query()] = None,
+        needs_check: Annotated[list[Literal["true", "false"]] | None, Query(alias="needsCheck")] = None,
+        stale_reason: Annotated[list[str] | None, Query(alias="staleReason")] = None,
+        format: Literal["json", "csv"] = "json",
+    ) -> Response:
         """A base's documents. Each filter keeps rows matching any of its values; each facet counts its values over
-        the rows the other filters keep, so a chip's counts say what choosing it would show."""
+        the rows the other filters keep, so a chip's counts say what choosing it would show. Retired documents are
+        listed only when `state` asks for them. `format=csv` answers every row the filters keep, as a file."""
         # No `Tx`: the owners' names are asked of platform-service after the page's transaction ends.
         filters = {
             "sourceId": source_id,
@@ -541,10 +552,20 @@ def create_kb_app(
             "freshness": freshness,
             "sensitivity": sensitivity,
             "tags": tags,
+            "state": state,
+            "owner": owner,
+            "empty": empty,
+            "unowned": unowned,
+            "needsCheck": needs_check,
+            "staleReason": stale_reason,
         }
-        chosen = {k: v for k, v in filters.items() if v}
+        chosen = {k: list(v) for k, v in filters.items() if v}
         q = ListParams(page=page, page_size=page_size, search=search or None, filters=chosen)
-        return ok(await service.documents(who, kb_id, q))
+        if format == "csv":
+            text = await cleanup.export_csv(service, who, kb_id, q)
+            headers = {"Content-Disposition": 'attachment; filename="documents.csv"'}
+            return Response(text, media_type="text/csv", headers=headers)
+        return ok({**await service.documents(who, kb_id, q), "bulkMax": Settings().kb_bulk_max})
 
     @kbs.post("/{kb_id}/pages", status_code=201, response_model=Envelope[Item])
     async def add_page(kb_id: str, body: PageIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
@@ -702,6 +723,23 @@ def create_kb_app(
     @items.delete("/{item_id}/outdated", name="clear_outdated", response_model=Envelope[Item])
     async def clear_outdated(item_id: str, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         return ok(await service.set_outdated(who, item_id, note=None))
+
+    @items.put("/{item_id}/retired", name="retire", response_model=Envelope[Item])
+    async def retire_item(item_id: str, who: Caller, body: RetireIn | None = None) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        """Retires the document: out of every search, answer and the default list until it is restored."""
+        return ok(await cleanup.retire(service, who, item_id, reason=body.reason if body else ""))
+
+    @items.delete("/{item_id}/retired", name="restore", response_model=Envelope[Item])
+    async def restore_item(item_id: str, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        return ok(await cleanup.restore(service, who, item_id))
+
+    @items.post("/bulk", name="bulk", response_model=Envelope[BulkOut])
+    async def bulk_items(body: BulkIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        """One action on many documents, each checked as its single route checks it, with a result per id."""
+        done = await cleanup.bulk(
+            service, who, body.ids, body.action, until=body.until, owner=body.owner, review_due=body.review_due
+        )
+        return ok(done)
 
     @items.post("/{item_id}/flags", name="flag", response_model=Envelope[ItemFlag])
     async def flag_item(item_id: str, body: FlagIn, who: Person) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]

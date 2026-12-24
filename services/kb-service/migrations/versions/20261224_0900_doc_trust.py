@@ -1,8 +1,8 @@
 """A document's review date and outdated mark, and the flags people raise on it
 
 kb_items gains the date its review is due, the date the owner was last told it passed, and who marked it outdated and
-why. kb_item_flags holds one row per flag, held to the item's team, and one
-flag per person and document. Nothing is backfilled: a document verified before
+why, and who retired it. kb_item_flags holds one row per flag, held to the item's team, and one
+open flag per person and document. Nothing is backfilled: a document verified before
 this has no review date. Runs on PostgreSQL and SQL Server.
 
 Revision ID: 20261224_0900_doc_trust
@@ -26,6 +26,9 @@ ITEM_COLUMNS = (
     ("outdated_at", sa.DateTime(timezone=True)),
     ("outdated_by", sa.String(200)),
     ("outdated_note", sa.Text()),
+    ("retired_at", sa.DateTime(timezone=True)),
+    ("retired_by", sa.String(200)),
+    ("retired_reason", sa.Text()),
 )
 
 revision = "20261224_0900_doc_trust"
@@ -47,6 +50,8 @@ def _marked() -> sa.Table:
 def upgrade() -> None:
     for name, kind in ITEM_COLUMNS:
         op.add_column("kb_items", sa.Column(name, kind))
+    # The documents list filters and counts by owner.
+    op.create_index("ix_kb_items_owner", "kb_items", ["tenant_id", "team_id", "owner"])
     op.create_table(
         TABLE,
         sa.Column("tenant_id", sa.String(64), primary_key=True),
@@ -94,5 +99,6 @@ def downgrade() -> None:
     op.drop_index(INDEX, table_name=TABLE)
     op.drop_table(TABLE)
     with op.batch_alter_table("kb_items") as b:
-        for name, _ in reversed(ITEM_COLUMNS):
-            b.drop_column(name)
+        op.drop_index("ix_kb_items_owner", table_name="kb_items")
+    for name, _ in reversed(ITEM_COLUMNS):
+        b.drop_column(name)

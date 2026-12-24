@@ -58,6 +58,7 @@ from ops_store.jobs import LeaseLost
 from ops_store.listing import ListPage
 from ops_store.schedule import last_slot, next_run
 
+from . import cleanup
 from .agents import AgentDirectory, Usage
 from .ai import CARD_STEP, AiClients, ai_run, card_lost_claims, on_step, spent_on
 from .cards import on_stored_pieces, repointed, shown_claims, write_card
@@ -424,7 +425,19 @@ def pagination(total: int, page: int, page_size: int) -> PageJSON:
 
 
 # The Documents table's filters that are facets, by the row field each counts.
-DOCUMENT_FACETS = ("sourceId", "status", "collection", "docType", "freshness", "sensitivity", "tags")
+DOCUMENT_FACETS = (
+    "sourceId",
+    "status",
+    "collection",
+    "docType",
+    "freshness",
+    "sensitivity",
+    "tags",
+    "state",
+    "owner",
+    "empty",
+    "staleReason",
+)
 # The settings a source's patch may change, each validated and applied by its stage (source_settings.py).
 SETTINGS_KEYS = ("parsing", "cleaning", "ingest", "rules", "metadataMapping", "schedule", "aiCeiling")
 # The keys in a source's `config` that settle the table rows default on it (`split_upgrade`); the API never shows them.
@@ -3841,7 +3854,9 @@ class KnowledgeService:
         if overdue:
             review = ReviewState(freshness="stale", reviewBy=review["reviewBy"])
         state = (
-            "outdated"
+            "retired"
+            if i.retired_at
+            else "outdated"
             if i.outdated_at
             else "check_requested"
             if opened
@@ -3888,6 +3903,7 @@ class KnowledgeService:
             "collection": s.collection,
             "verified": i.verified,
             **(ItemParts(verifiedAt=i.verified_at.isoformat()) if i.verified_at else ItemParts()),
+            **cleanup.retired_parts(i),
             "queries30d": 0,
             **(ItemParts(pageCount=i.page_count) if i.page_count else ItemParts()),
             "fileId": i.file_id,
@@ -4055,6 +4071,7 @@ class KnowledgeService:
         """The base's documents, chosen, counted and paged in SQL; a source's freshness and tags, which the filters and
         facets read, are worked out here from the base's sources. Read in one transaction; then, with none open, the
         owners' names, asked once for the page."""
+        gone = await cleanup.former_owners(self, who, kb_id)
         async with isolation.request_transaction():
             if await self.store.base(who.tenant_id, kb_id) is None:
                 raise NotFound("No knowledge base with that id.")
@@ -4062,7 +4079,17 @@ class KnowledgeService:
             sources = {s.id: s for s in await self.store.sources(who.tenant_id, by_kb.get(kb_id, []))}
             freshness = {sid: self.freshness_of(s) for sid, s in sources.items()}
             tags = {sid: s.tags for sid, s in sources.items()}
-            page, items = await document_page(self.store, who.tenant_id, kb_id, q, freshness=freshness, tags=tags)
+            page, items = await document_page(
+                self.store,
+                who.tenant_id,
+                kb_id,
+                q,
+                freshness=freshness,
+                tags=tags,
+                me=who.email,
+                today=datetime.now(UTC).date(),
+                gone=gone,
+            )
             copies = await self._copies(who, items)
             flags = await self._open_flags(who, items)
         named = await self._item_people(who, items, flags)
@@ -4243,6 +4270,7 @@ class KnowledgeService:
         settings = self.settings_of(s)
         return {
             **self._item(i, s, copies, named, flags),
+            **await cleanup.outdated_use(self.store, who.tenant_id, i),
             "reading": reading.model_dump(by_alias=True, exclude_unset=True) if reading else None,
             "settingsUsed": {
                 "preset": settings.ingest.preset,
@@ -4787,11 +4815,6 @@ def scope_of(r: Retrieval) -> Scope:
     )
 
 
-def leaves_out_outdated(b: BaseRow) -> bool:
-    """Whether a base's search leaves outdated documents out: it does unless the base turned that off."""
-    return narrow.an_object((b.settings or {}).get("sync") or {}, "sync").get("leaveOutOutdated") is not False
-
-
 def search_settings(bases: list[BaseRow], *, limit: int | None = None) -> Search:
     """One search over several bases: the lanes any of them asks for, the lowest threshold, the mean weight toward
     meaning and the largest piece limit, so no base gets less than it asks; `limit` caps the pieces further. Scopes do
@@ -4808,7 +4831,7 @@ def search_settings(bases: list[BaseRow], *, limit: int | None = None) -> Search
         weight=sum(float(r["hybridWeight"]) for r in settings) / len(settings),
         limit=min(most, limit) if limit else most,
         scopes={
-            b.id: dataclasses.replace(scope_of(r), use_outdated=not leaves_out_outdated(b))
+            b.id: dataclasses.replace(scope_of(r), use_outdated=not cleanup.leaves_out_outdated(b))
             for b, r in zip(bases, settings, strict=True)
         },
     )
@@ -4906,6 +4929,9 @@ class ItemParts(TypedDict, total=False):
     folder: str
     pageCount: int
     verifiedAt: str
+    retiredAt: str
+    retiredBy: str
+    outdatedStillUsed: bool
 
 
 class ItemView(ItemParts):

@@ -65,6 +65,15 @@ export const kbOperations = {
     "query": [],
     "stream": false
   },
+  "items_bulk": {
+    "body": "json",
+    "headers": [],
+    "method": "POST",
+    "path": "/v1/items/bulk",
+    "pathParams": [],
+    "query": [],
+    "stream": false
+  },
   "items_clear_outdated": {
     "body": null,
     "headers": [],
@@ -156,6 +165,28 @@ export const kbOperations = {
     "headers": [],
     "method": "PUT",
     "path": "/v1/items/{item_id}/outdated",
+    "pathParams": [
+      "item_id"
+    ],
+    "query": [],
+    "stream": false
+  },
+  "items_restore": {
+    "body": null,
+    "headers": [],
+    "method": "DELETE",
+    "path": "/v1/items/{item_id}/retired",
+    "pathParams": [
+      "item_id"
+    ],
+    "query": [],
+    "stream": false
+  },
+  "items_retire": {
+    "body": "json",
+    "headers": [],
+    "method": "PUT",
+    "path": "/v1/items/{item_id}/retired",
     "pathParams": [
       "item_id"
     ],
@@ -314,7 +345,14 @@ export const kbOperations = {
       "docType",
       "freshness",
       "sensitivity",
-      "tags"
+      "tags",
+      "state",
+      "owner",
+      "empty",
+      "unowned",
+      "needsCheck",
+      "staleReason",
+      "format"
     ],
     "stream": false
   },

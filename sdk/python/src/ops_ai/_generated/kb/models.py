@@ -68,6 +68,22 @@ class BasesCitation(TypedDict, closed=True):
     version: str
 
 
+class BulkIn(TypedDict, closed=True):
+    action: Literal["verify", "owner", "review", "retire", "restore"]
+    ids: list[str]
+    owner: NotRequired[str | None]
+    reviewDue: NotRequired[str | None]
+    until: NotRequired[str | None]
+
+
+class BulkResult(TypedDict, closed=True):
+    code: NotRequired[str | None]
+    id: str
+    message: NotRequired[str | None]
+    ok: bool
+    title: NotRequired[str | None]
+
+
 class CardClaim(TypedDict, closed=True):
     page: int | None
     pieceId: str
@@ -487,6 +503,10 @@ class RerankOut(TypedDict, closed=True):
     skipped: NotRequired[str | None]
 
 
+class RetireIn(TypedDict, closed=True):
+    reason: NotRequired[str]
+
+
 class RetrievalSettings(TypedDict, closed=True):
     chunkLimit: int
     filters: FilterGroup
@@ -846,6 +866,12 @@ class BasesAnswer(TypedDict, closed=True):
     synthesisMs: int
 
 
+class BulkOut(TypedDict, closed=True):
+    done: int
+    results: list[BulkResult]
+    skipped: int
+
+
 class DocumentRow(TypedDict, closed=True):
     acl: list[str]
     chunkCount: int
@@ -867,12 +893,15 @@ class DocumentRow(TypedDict, closed=True):
     mimeType: str
     modifiedAt: str
     openFlags: list[ItemFlag]
+    outdatedStillUsed: NotRequired[bool | None]
     owner: str
     ownerName: str
     pageCount: NotRequired[int | None]
     path: str
     processedAt: NotRequired[str | None]
     queries30d: int
+    retiredAt: NotRequired[str | None]
+    retiredBy: NotRequired[str | None]
     reviewBy: str
     reviewDue: str
     sensitivity: str
@@ -904,6 +933,11 @@ class EnvelopeAiEstimate(TypedDict, closed=True):
 
 class EnvelopeBasesAnswer(TypedDict, closed=True):
     data: BasesAnswer
+    success: Literal[True]
+
+
+class EnvelopeBulkOut(TypedDict, closed=True):
+    data: BulkOut
     success: Literal[True]
 
 
@@ -999,12 +1033,15 @@ class Item(TypedDict, closed=True):
     mimeType: str
     modifiedAt: str
     openFlags: list[ItemFlag]
+    outdatedStillUsed: NotRequired[bool | None]
     owner: str
     ownerName: str
     pageCount: NotRequired[int | None]
     path: str
     processedAt: NotRequired[str | None]
     queries30d: int
+    retiredAt: NotRequired[str | None]
+    retiredBy: NotRequired[str | None]
     reviewBy: str
     reviewDue: str
     sensitivity: str
@@ -1164,12 +1201,6 @@ class Lanes(TypedDict, closed=True):
     asked: list[str]
     ran: list[str]
     skipped: list[SkippedLane]
-
-
-class ListResultDocumentRow(TypedDict, closed=True):
-    data: list[DocumentRow]
-    facets: dict[str, dict[str, int]]
-    pagination: Pagination
 
 
 class ListResultItemChunk(TypedDict, closed=True):
@@ -1396,8 +1427,20 @@ class ChangeList(TypedDict, closed=True):
     viewCounts: ChangeViewCounts
 
 
+class DocumentList(TypedDict, closed=True):
+    bulkMax: int
+    data: list[DocumentRow]
+    facets: dict[str, dict[str, int]]
+    pagination: Pagination
+
+
 class EnvelopeChangeList(TypedDict, closed=True):
     data: ChangeList
+    success: Literal[True]
+
+
+class EnvelopeDocumentList(TypedDict, closed=True):
+    data: DocumentList
     success: Literal[True]
 
 
@@ -1413,11 +1456,6 @@ class EnvelopeKnowledgeBase(TypedDict, closed=True):
 
 class EnvelopeKnowledgeChange(TypedDict, closed=True):
     data: KnowledgeChange
-    success: Literal[True]
-
-
-class EnvelopeListResultDocumentRow(TypedDict, closed=True):
-    data: ListResultDocumentRow
     success: Literal[True]
 
 
@@ -1513,6 +1551,7 @@ class ItemWithDetail(TypedDict, closed=True):
     mimeType: str
     modifiedAt: str
     openFlags: list[ItemFlag]
+    outdatedStillUsed: NotRequired[bool | None]
     owner: str
     ownerName: str
     pageCount: NotRequired[int | None]
@@ -1520,6 +1559,8 @@ class ItemWithDetail(TypedDict, closed=True):
     processedAt: NotRequired[str | None]
     queries30d: int
     reading: NotRequired[ItemReading | None]
+    retiredAt: NotRequired[str | None]
+    retiredBy: NotRequired[str | None]
     reviewBy: str
     reviewDue: str
     sensitivity: str

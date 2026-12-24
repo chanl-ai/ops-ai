@@ -659,9 +659,13 @@ class Item(Out):
     version_status: str
     # When a person verified it, kept after the review date passes.
     verified_at: str | None = None
+    retired_at: str | None = None
+    retired_by: str | None = None
+    # On one outdated document's page: a base reading it turned "Leave out outdated documents" off.
+    outdated_still_used: bool | None = None
     # The day its review is due, blank with none. `review_by` stays the source's next sync.
     review_due: str
-    # One of outdated, check_requested, verification_expired, stale, verified, unverified.
+    # One of retired, outdated, check_requested, verification_expired, stale, verified, unverified.
     state: str
     # Why `freshness` is stale: "Sync overdue" or "Review overdue"; blank otherwise.
     stale_reason: str
@@ -672,6 +676,39 @@ class DocumentRow(Item):
     source_name: str
     # What the document is, for the Documents table's Type column and filter (store.document_list.doc_type).
     doc_type: Literal["pdf", "word", "spreadsheet", "slides", "web", "text", "typed", "app", "other"]
+
+
+class RetireIn(In):
+    reason: str = Field(default="", max_length=500)
+
+
+class BulkIn(In):
+    """One action on many documents. `until` goes with verify, `owner` with owner, `reviewDue` with review."""
+
+    ids: list[str] = Field(min_length=1)
+    action: Literal["verify", "owner", "review", "retire", "restore"]
+    until: date | None = None
+    owner: str | None = None
+    review_due: date | None = None
+
+
+class BulkResult(Out):
+    id: str
+    title: str | None = None
+    ok: bool
+    code: str | None = None
+    message: str | None = None
+
+
+class BulkOut(Out):
+    results: list[BulkResult]
+    done: int
+    skipped: int
+
+
+class DocumentList(ListResult[DocumentRow]):
+    # The most documents one bulk action takes, as this install set it.
+    bulk_max: int
 
 
 class ItemUnit(Out):

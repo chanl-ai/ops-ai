@@ -69,6 +69,14 @@ def main(argv: list[str]) -> int:
     flag.add_argument("item")
     flag.add_argument("--kind", choices=["outdated", "check"], default="check")
     flag.add_argument("--note", default="")
+    for act, says in (("retire", "take a document out of search and answers"), ("restore", "bring it back")):
+        acts.add_parser(act, parents=common, help=says).add_argument("item")
+    bulk = sub.add_parser("bulk", parents=common, help="one action on many documents, with a result for each")
+    bulk.add_argument("action", choices=["verify", "owner", "review", "retire", "restore"])
+    bulk.add_argument("items", nargs="+", help="document ids")
+    bulk.add_argument("--owner", help="for owner: who the documents go to")
+    bulk.add_argument("--review-due", help="for review: the date, YYYY-MM-DD")
+    bulk.add_argument("--until", help="for verify: the review date, YYYY-MM-DD")
     set_ = sub.add_parser("set", parents=common, help="a base's retrieval settings, as its Retrieval tab sets them")
     set_.add_argument("kb")
     set_.add_argument("--rerank", choices=["on", "off"])
@@ -152,7 +160,15 @@ def _dispatch(ns: argparse.Namespace, ops: OpsAI) -> int:
         if ns.act == "verify":
             until = {"until": ns.until} if ns.until else {}
             return emit(ns, kb.items_verify(ns.item, {"verified": True, **until}))
+        if ns.act == "retire":
+            return emit(ns, kb.items_retire(ns.item, {}))
+        if ns.act == "restore":
+            return emit(ns, kb.items_restore(ns.item))
         return emit(ns, kb.items_flag(ns.item, {"kind": ns.kind, "note": ns.note}))
+    if ns.verb == "bulk":
+        given = {"owner": ns.owner, "reviewDue": ns.review_due, "until": ns.until}
+        body = {"ids": ns.items, "action": ns.action, **{k: v for k, v in given.items() if v}}
+        return emit(ns, kb.items_bulk(body))
     if ns.verb == "set":
         return emit(ns, kb.knowledge_bases_update(ns.kb, {"retrieval": _retrieval(ns)}))
     if ns.verb == "push":

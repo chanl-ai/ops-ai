@@ -412,6 +412,8 @@ class Settings(BaseSettings):
     # for the whole install (there is no per-team switch); rows are turned on per source after the table eval, and
     # `true` here turns them on as the default for every source.
     kb_table_rows_default: bool = False
+    # The most documents one bulk action on a knowledge base takes (POST /v1/items/bulk).
+    kb_bulk_max: int = Field(default=200, ge=1, le=1000)
     attachments_ocr: Literal["off", "auto", "always"] = "auto"
     # runner-service: runs code tools' functions in Python on WASM, with no network and no secrets.
     # tools-service calls it at runner_url; unset, a code operation fails runner_unavailable. The CPython WASI build is

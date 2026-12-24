@@ -229,12 +229,17 @@ CREATE TABLE kb_items (
 	outdated_at DATETIMEOFFSET NULL, 
 	outdated_by VARCHAR(200) NULL, 
 	outdated_note VARCHAR(max) NULL, 
+	retired_at DATETIMEOFFSET NULL, 
+	retired_by VARCHAR(200) NULL, 
+	retired_reason VARCHAR(max) NULL, 
 	CONSTRAINT kb_items_pkey PRIMARY KEY (tenant_id, id), 
 	CONSTRAINT fk_kb_item_source FOREIGN KEY(tenant_id, source_id) REFERENCES kb_sources (tenant_id, id) ON DELETE CASCADE, 
 	CONSTRAINT uq_kb_items_path UNIQUE (tenant_id, source_id, path)
 );
 GO
 CREATE INDEX ix_kb_items_content ON kb_items (tenant_id, content_digest);
+GO
+CREATE INDEX ix_kb_items_owner ON kb_items (tenant_id, team_id, owner);
 GO
 CREATE INDEX ix_kb_items_processed_at ON kb_items (tenant_id, team_id, processed_at);
 GO

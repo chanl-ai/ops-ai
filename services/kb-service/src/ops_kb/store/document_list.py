@@ -8,7 +8,8 @@ facet is a statement whatever the number of documents. The page's items are then
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
+from datetime import date
 from typing import Any
 
 import sqlalchemy as sa
@@ -17,7 +18,16 @@ from ops_service_kit.listing import ListParams
 from ops_store.listing import ListPage, Several, list_page
 from ops_store.team_scope import team_visible
 
-from .knowledge import ITEM_COLUMNS, ITEM_SORTS, ItemRow, KnowledgeStore, kb_base_sources, kb_items, kb_sources
+from .knowledge import (
+    ITEM_COLUMNS,
+    ITEM_SORTS,
+    ItemRow,
+    KnowledgeStore,
+    kb_base_sources,
+    kb_item_flags,
+    kb_items,
+    kb_sources,
+)
 
 # The console's word for an item being read.
 SHOWN_STATUS = {"reading": "processing"}
@@ -71,6 +81,59 @@ def doc_type_sql() -> sa.ColumnElement[str]:
     )
 
 
+# Every state a document shows but `retired`: the list's default, so a retired one is asked for by name.
+LIVE_STATES = ("outdated", "check_requested", "verification_expired", "stale", "verified", "unverified")
+
+
+def _flag(on: sa.ColumnElement[bool]) -> sa.ColumnElement[str]:
+    return sa.case((on, "true"), else_="false")
+
+
+def owner_columns(
+    tenant: str,
+    today: date,
+    me: str,
+    freshness: Mapping[str, str],
+    gone: Collection[str],
+) -> dict[str, sa.ColumnElement[str]]:
+    """What the clean-up list filters and counts by, worked out per document as `service._item` shows it."""
+    i, f = kb_items.c, kb_item_flags.c
+    flagged = sa.exists().where(
+        f.tenant_id == tenant, f.item_id == i.id, f.status == "open", team_visible(kb_item_flags)
+    )
+    overdue = sa.and_(i.review_by.is_not(None), i.review_by < today)
+    behind = i.source_id.in_(sorted(s for s, v in freshness.items() if v == "stale"))
+    unscheduled = sorted(s for s, v in freshness.items() if v == "no_schedule")
+    state = sa.case(
+        (i.retired_at.is_not(None), "retired"),
+        (i.outdated_at.is_not(None), "outdated"),
+        (flagged, "check_requested"),
+        (sa.and_(overdue, i.verified), "verification_expired"),
+        (sa.or_(overdue, behind), "stale"),
+        (i.verified, "verified"),
+        else_="unverified",
+    )
+    return {
+        "state": state,
+        "owner": i.owner,
+        "empty": _flag(sa.and_(i.status == "indexed", i.chunk_count == 0)),
+        "unowned": _flag(i.owner.in_(sorted(gone))),
+        "needsCheck": _flag(sa.and_(i.owner == me, sa.or_(flagged, overdue))),
+        "freshness": sa.case(
+            (sa.or_(overdue, behind), "stale"), (i.source_id.in_(unscheduled), "no_schedule"), else_="fresh"
+        ),
+        "staleReason": sa.case((overdue, "review_overdue"), (behind, "sync_overdue")),
+    }
+
+
+async def owners_of(store: KnowledgeStore, tenant: str, source_ids: Sequence[str]) -> list[str]:
+    """Each owner the documents of these sources name, once."""
+    i = kb_items.c
+    q = sa.select(i.owner).where(i.tenant_id == tenant, i.source_id.in_(source_ids), team_visible(kb_items)).distinct()
+    async with store.tx() as conn:
+        return [str(o) for o in (await conn.execute(q)).scalars()]
+
+
 def _pairs(name: str, pairs: Sequence[tuple[str, str]]) -> sa.Select[*tuple[Any, ...]]:
     """(source id, value) pairs as a select; none at all is a select of no rows, as VALUES needs one row."""
     if not pairs:
@@ -87,6 +150,9 @@ async def document_page(
     *,
     freshness: Mapping[str, str],
     tags: Mapping[str, Sequence[str]],
+    me: str,
+    today: date,
+    gone: Collection[str],
 ) -> tuple[ListPage, list[ItemRow]]:
     """One page of the base's documents, oldest first and then by id, searched by title or path. Each filter keeps
     rows matching any of its values, and each facet counts its values over the rows the other filters keep. The
@@ -103,6 +169,9 @@ async def document_page(
     source = sa.select(s.id, s.collection).where(s.tenant_id == tenant, team_visible(kb_sources))
     shown = sa.case(*((i.status == stored, name) for stored, name in SHOWN_STATUS.items()), else_=i.status)
     kind = doc_type_sql()
+    own = owner_columns(tenant, today, me, freshness, gone)
+    if "state" not in params.filters:
+        params = params.model_copy(update={"filters": {**params.filters, "state": list(LIVE_STATES)}})
     async with store.tx() as conn:
         page = await list_page(
             conn,
@@ -111,12 +180,11 @@ async def document_page(
             search=[i.title, i.path],
             sortable=ITEM_SORTS,
             default_sort=i.created_at.asc(),
-            filters={"sourceId": i.source_id, "status": shown, "docType": kind},
-            facets={"sourceId": i.source_id, "status": shown, "docType": kind},
+            filters={"sourceId": i.source_id, "status": shown, "docType": kind, **own},
+            facets={"sourceId": i.source_id, "status": shown, "docType": kind, **own},
             several={
                 "collection": Several(i.source_id, source),
                 "sensitivity": Several(i.source_id, source.with_only_columns(s.id, s.sensitivity)),
-                "freshness": Several(i.source_id, _pairs("freshness", sorted(freshness.items()))),
                 "tags": Several(
                     i.source_id, _pairs("tags", sorted({(sid, t) for sid, ts in tags.items() for t in ts}))
                 ),
