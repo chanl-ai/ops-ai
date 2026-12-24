@@ -514,6 +514,12 @@ export function createKnowledgeMock(deps: { agentNames: (kbName: string) => stri
           link.rules = rules;
           return k;
         }),
+      // Nothing asks the sample bases, so their list is empty.
+      unanswered: (_, p) => run(() => ({ data: [], pagination: { page: p.page, pageSize: p.pageSize, total: 0, totalPages: 0, hasNext: false, hasPrev: false }, facets: {} })),
+      changeQuestion: (questionId) =>
+        run(() => {
+          throw new ApiError(`No question with id ${questionId}.`, 404);
+        }),
       documents: (kid, p) =>
         run((m) => {
           const k = kbOr404(kid);

@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { BookOpenCheck, CheckCircle2, Inbox, ListChecks, UserCheck, XCircle } from 'lucide-react';
+import { BookOpenCheck, CheckCircle2, CircleHelp, Inbox, ListChecks, UserCheck, Wrench, XCircle } from 'lucide-react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { toast } from 'sonner';
 
@@ -10,15 +10,18 @@ import { ORIGIN_OPTIONS, OriginChip, TrustChip } from '@/components/knowledge/ch
 import { type ChangeRow, changeColumns, decidable } from '@/components/knowledge/changes/change-columns';
 import { ChangeDetailBody } from '@/components/knowledge/changes/change-detail';
 import { FaqDraftEditor, needsSave } from '@/components/knowledge/changes/faq-draft-editor';
+import { QuestionsToFix } from '@/components/knowledge/questions-to-fix';
 import { DetailSheet } from '@/components/shared/detail-sheet';
 import { PageSkeleton } from '@/components/shared/page-skeleton';
 import { ListEmpty, QueryError } from '@/components/shared/query-states';
 import { countLabel, SavedViewTabs } from '@/components/shared/saved-view-tabs';
 import { serverPagination } from '@/components/shared/server-pagination';
 import { useDecideChanges, useEditChange, useKnowledgeChange, useKnowledgeChanges } from '@/hooks/knowledge-change-queries';
+import { useOpenQuestions } from '@/hooks/knowledge-question-queries';
 import { useListParams } from '@/hooks/use-list-params';
 import { ApiError } from '@/lib/api/contract';
 import { plural } from '@/lib/format';
+import type { KnowledgeBaseDetail } from '@/lib/types/knowledge';
 import type { ChangeFilters, ChangeView, KnowledgeChange } from '@/lib/types/knowledge-changes';
 
 /**
@@ -26,8 +29,12 @@ import type { ChangeFilters, ChangeView, KnowledgeChange } from '@/lib/types/kno
  * bases under Reviews, and for one base on its Changes tab (`kbId`). A draft is approved, rejected or edited here, one
  * at a time from its sheet or many at once from the selection. The open change lives in `?change=`.
  */
-export function KnowledgeChangesQueue({ kbId }: { kbId?: string }) {
+export function KnowledgeChangesQueue({ kb }: { kb?: KnowledgeBaseDetail }) {
+  const kbId = kb?.id;
   const [view, setView] = React.useState<ChangeView>('open');
+  // A base's tab also lists what it could not answer: two views of its own beside the changes.
+  const [fix, setFix] = React.useState<'questions' | 'solved' | null>(null);
+  const openQuestions = useOpenQuestions(kbId);
   const list = useListParams<ChangeFilters>('summary');
   const query = useKnowledgeChanges({ ...list.params, view, kbId });
   const decide = useDecideChanges();
@@ -105,11 +112,19 @@ export function KnowledgeChangesQueue({ kbId }: { kbId?: string }) {
           { id: 'mine', label: countLabel('Mine', counts?.mine), icon: UserCheck },
           { id: 'resolved', label: countLabel('Decided', counts?.resolved), icon: CheckCircle2 },
           { id: 'all', label: 'All', icon: ListChecks },
+          ...(kbId
+            ? [
+                { id: 'questions', label: countLabel('Questions to fix', openQuestions), icon: CircleHelp },
+                { id: 'solved', label: 'Solved', icon: Wrench },
+              ]
+            : []),
         ]}
         savedViews={[]}
-        activePresetId={view}
+        activePresetId={fix ?? view}
         activeSavedViewId={null}
         onSelectPreset={(id) => {
+          if (id === 'questions' || id === 'solved') return setFix(id);
+          setFix(null);
           setView(id as ChangeView);
           list.reset();
         }}
@@ -119,6 +134,9 @@ export function KnowledgeChangesQueue({ kbId }: { kbId?: string }) {
         canSave={false}
       />
 
+      {kb && fix ? (
+        <QuestionsToFix key={fix} kb={kb} solved={fix === 'solved'} />
+      ) : (
       <DataTableWithViews
         columns={columns}
         data={tableRows}
@@ -148,6 +166,7 @@ export function KnowledgeChangesQueue({ kbId }: { kbId?: string }) {
           />
         }
       />
+      )}
 
       <DetailSheet
         open={!!active}

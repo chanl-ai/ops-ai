@@ -23,6 +23,8 @@ export function createKnowledgeHttp(get: Get, send: Send, qs: (p: ListParams) =>
       attachSources: (id, sourceIds) => send('POST', `/knowledge-bases/${id}/sources`, { sourceIds }),
       detachSource: (id, sourceId) => send('DELETE', `/knowledge-bases/${id}/sources/${sourceId}`),
       setSourceRules: (id, sourceId, rules) => send('PUT', `/knowledge-bases/${id}/sources/${sourceId}/rules`, { rules }),
+      unanswered: (id, p) => get(`/knowledge-bases/${id}/unanswered?${qs(p)}`),
+      changeQuestion: (questionId, input) => send('PATCH', `/knowledge-unanswered/${questionId}`, input),
       documents: (id, p) => get(`/knowledge-bases/${id}/documents?${qs(p)}`),
       exportDocuments: (id, p) => download(`/knowledge-bases/${id}/documents?format=csv&${qs(p)}`, 'documents.csv'),
       query: (id, i) => send('POST', `/knowledge-bases/${id}/query`, i),

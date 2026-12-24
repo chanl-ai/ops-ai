@@ -641,3 +641,24 @@ export interface WrittenItemInput {
 }
 
 export type WrittenItem = Narrow<Reply<'sources_put_item'>, { item: Item }>;
+
+export interface UnansweredQuestion {
+  id: string;
+  kbId: string;
+  question: string;
+  kind: 'unanswered' | 'reported';
+  status: 'open' | 'solved' | 'discarded';
+  reasons: string[];
+  cited: { id: string; title: string }[];
+  count: number;
+  firstAsked: string;
+  lastAsked: string;
+  assignee: string | null;
+  solvedBy: string | null;
+  solvedAt: string | null;
+  fixed: { id: string; title: string } | null;
+}
+
+export type UnansweredFilters = { status?: UnansweredQuestion['status'][]; kind?: UnansweredQuestion['kind'][]; assignee?: string[] };
+
+export type UnansweredQuestionInput = { status?: UnansweredQuestion['status']; assignee?: string; fixedItemId?: string };

@@ -1,3 +1,4 @@
+import type { UnansweredFilters, UnansweredQuestion, UnansweredQuestionInput } from '@/lib/types/knowledge';
 import type { BulkResult } from '@/lib/types/domain';
 import type {
   AiEstimate,
@@ -44,6 +45,9 @@ import type { ListParams, ListResult, OptionsPage, OptionsParams } from '@/lib/t
 /** Data Hub knowledge: knowledge bases, the sources that feed them, and the items sources produce. */
 export interface KnowledgeApi {
   kbs: {
+    /** The questions the base could not answer and the answers marked wrong; only its own team reads them. */
+    unanswered(id: string, params: ListParams<UnansweredFilters>): Promise<ListResult<UnansweredQuestion>>;
+    changeQuestion(questionId: string, input: UnansweredQuestionInput): Promise<UnansweredQuestion>;
     list(params: ListParams<KbFilters>): Promise<ListResult<KnowledgeBaseRow>>;
     /** The knowledge picker: bases searched and paged on the server, storing their ids; `ids` labels stored ones. */
     options(p: OptionsParams): Promise<OptionsPage>;
