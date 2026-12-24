@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-23",
+  "title": "Delete a model connection",
+  "description": "Admins can delete a model connection no alias uses. Its saved key goes with it, unless another connection signs in with that key.",
+  "tag": "new"
+}

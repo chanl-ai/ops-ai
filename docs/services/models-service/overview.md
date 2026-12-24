@@ -71,6 +71,13 @@ flowchart LR
 
 Admin and admission routes take a service token. Provider types, connections, provider keys and reading aliases also take an account admin's token (`settings.manage`); a connection's `secrets` are saved as the provider key its `keyRef` names and never returned. Each account has its own aliases, so two accounts may hold the same name: another account's call through one, its knobs and its versions answer 404 `alias_not_found`, and binding a version to another account's connection answers 404 `provider_not_found`. A completion or embedding that names no account (`X-Tenant-Id`) is refused 400 `tenant_required`. Creating an alias, adding a version and choosing the chat model take the same `settings.manage` cell from the roles matrix, so an account admin changes them and a person without the cell is refused (403 `admin_only`). Builders read an alias's knobs through agents-service (`GET /v1/model-aliases/{name}/knobs`).
 
+`DELETE /v1/models/providers/{id}` deletes one of the account's connections (`settings.manage`), or with
+`?scope=install` the install's shared one (`install.manage`). While an alias is served from it, it answers 409
+`connection_in_use` naming each such alias and deletes nothing. Otherwise the alias versions already retired on it go
+too, and so does its saved key unless another connection signs in with that key, all in one transaction. An alias
+write locks the connection it names, so one made during a delete either keeps the connection or is refused 404
+`provider_not_found`. A shared connection the install's settings name is made again at the next start.
+
 Services that are not agents call through one client, `ops_service_kit.model_calls`: `ModelCalls.structured` (a
 `final_result` answer, with an optional run id, extra message parts such as page images, and a `Usage` it adds the
 billed tokens to; tools-service's sending check, kb-service's query rewrite and rerank, documents-service's

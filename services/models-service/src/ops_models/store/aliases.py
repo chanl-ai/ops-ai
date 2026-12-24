@@ -102,8 +102,10 @@ class Aliases(Store):
     requires: ClassVar[frozenset[Guarantee]] = frozenset({Guarantee.TRANSACTION, Guarantee.CAS})
 
     async def _bindable(self, c: Any, provider_id: str) -> bool:
-        """Whether a version may be bound to `provider_id`: a connection of the caller's account."""
-        return bool(await c.scalar(sa.select(p.c.id).where(mine(), p.c.id == provider_id)))
+        """Whether a version may be bound to `provider_id`: a connection of the caller's account. Its row stays
+        locked until the version is written, so a delete of the connection (Providers.delete) waits and then sees
+        the alias, or this waits and finds the connection gone."""
+        return bool(await c.scalar(locked(sa.select(p.c.id).where(mine(), p.c.id == provider_id), p)))
 
     async def current(self, name: str) -> ServingAlias | None:
         """The version serving `name`, with its connection's type, base URL, key name, api-version and regions."""
