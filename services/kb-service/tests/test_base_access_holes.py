@@ -7,6 +7,7 @@ matches only a caller whose email is verified."""
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from tempfile import mkdtemp
 from typing import Any
@@ -21,11 +22,13 @@ from ops_kb.agents import StaticAgents
 from ops_kb.app import create_kb_app
 from ops_kb.files import KnowledgeFiles
 from ops_kb.people import StaticPeople
+from ops_kb.store.knowledge import outbox_relay
 from ops_policy import mint
 from ops_service_kit.settings import Settings
 
 from .test_bases_and_sources import data
 from .test_ownership import PLATFORM, _jwks, _no_keys  # pyright: ignore[reportPrivateUsage]
+from .test_settings_audit import AuditLog
 
 TEAM = "team_ops"
 DOMAIN = "harborpine.example"
@@ -255,6 +258,42 @@ async def test_changing_a_bases_owner_to_an_email_nobody_has_grants_no_one(engin
         assert moved.status_code == 200
     async with _as(engine, tenant, "ravi", verified=False, people=people) as ravi:
         assert _refused(await ravi.get(f"/v1/knowledge-bases/{kb_id}")) == (403, "not_shared")
+
+
+async def test_an_open_base_made_named_keeps_its_owner_email_person_able_to_use_it(
+    engine: AsyncEngine, tenant: str
+) -> None:
+    people = StaticPeople({f"maya@{DOMAIN}": "Maya", "usr_maya": "Maya"})
+    async with _as(engine, tenant, "maya", verified=False, people=people) as maya:
+        kb_id = await _make(maya, "Vendor review", f"maya@{DOMAIN}")
+        named = await maya.patch(f"/v1/knowledge-bases/{kb_id}", json={"access": _named(("nadia", "viewer"))})
+        assert named.status_code == 200
+        got = await maya.get(f"/v1/knowledge-bases/{kb_id}")
+        listed = {r["id"] for r in data(await maya.get("/v1/knowledge-bases"))["data"]}
+        assert (got.status_code, kb_id in listed) == (200, True)
+
+
+async def test_an_owner_transfer_writes_one_access_entry_naming_the_base_the_new_owner_and_the_actor(
+    engine: AsyncEngine, tenant: str
+) -> None:
+    people = StaticPeople({f"ravi@{DOMAIN}": "Ravi", "usr_ravi": "Ravi"})
+    async with _as(engine, tenant, "maya", people=people) as maya:
+        kb_id = await _make(maya, "Vendor review", "usr_maya", access=_named(("nadia", "viewer")))
+        assert (await maya.patch(f"/v1/knowledge-bases/{kb_id}", json={"owner": f"ravi@{DOMAIN}"})).status_code == 200
+    log = AuditLog()
+    relay = outbox_relay(engine, {"platform": log.client()})
+    while await relay.once():
+        pass
+    [entry] = [e for e in log.about(kb_id) if e["payload"]["action"] == "knowledge.base.access"]
+    assert entry["actor"] == "usr_maya", entry
+    assert "usr_ravi" in json.dumps(entry["payload"]["detail"]), entry
+
+
+async def test_an_owner_given_as_a_user_id_is_granted_as_written(engine: AsyncEngine, tenant: str) -> None:
+    async with _as(engine, tenant, "maya", people=StaticPeople({})) as maya:
+        kb_id = await _make(maya, "Vendor review", "usr_ravi", access=_named(("nadia", "viewer")))
+    async with _as(engine, tenant, "ravi", verified=False, people=StaticPeople({})) as ravi:
+        assert (await ravi.get(f"/v1/knowledge-bases/{kb_id}")).status_code == 200
 
 
 async def test_a_base_is_still_made_when_the_people_directory_is_down_and_only_its_creator_is_granted(
