@@ -2273,6 +2273,19 @@ class KnowledgeStore(Store):
                     raise
         raise AssertionError("unreachable")
 
+    async def queue_daily(self, tenant: str, team: str, *, kind: str, since: float, jobs: Jobs) -> bool:
+        """Queues the team's `kind` job unless it already ran since `since` (the start of the day, in epoch seconds):
+        one row per team, opened again each day. Whether a job is now waiting."""
+        async with self.tx() as c:
+            row, created = await jobs.enqueue(c, tenant_id=tenant, team=team, kind=kind, key=team)
+            if created:
+                return True
+            j = kb_jobs
+            old = sa.select(j.c.id).where(j.c.tenant_id == tenant, j.c.id == row["id"], j.c.finished_at < since)
+            if (await c.execute(old)).first() is None:
+                return False
+            return await jobs.reopen(c, row["id"], reset=True)
+
     async def job_run(self, tenant: str, run_id: str) -> JobRun | None:
         r = kb_runs
         cols = (r.c.source_id, r.c.trigger, r.c.status, r.c.started_by, r.c.job_options, r.c.counts, r.c.log)

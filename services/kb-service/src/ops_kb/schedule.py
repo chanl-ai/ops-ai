@@ -189,16 +189,16 @@ async def purge_scores(service: KnowledgeService, now: datetime) -> int:
     return deleted
 
 
-async def tell_review_due(service: KnowledgeService, now: datetime) -> int:
-    """Tells each owner once of a document whose review date passed; the number told."""
-    told = 0
+async def queue_review_due(service: KnowledgeService, now: datetime) -> int:
+    """Queues the daily job of each team with a document past its review date; the number queued."""
+    queued = 0
     for tenant in await service.store.tenants():
         with isolation.tenant_wide(REVIEW_DUE, tenant_id=tenant):
-            due_items = await service.store.review_due(tenant, now.date())
-        for i in due_items:
-            with isolation.scope(tenant, str(i.team_id)):
-                told += await service.tell_review_due(Who(tenant, "knowledge schedule", str(i.team_id)), i)
-    return told
+            teams = {str(i.team_id) for i in await service.store.review_due(tenant, now.date())}
+        for team in sorted(teams):
+            with isolation.scope(tenant, team):
+                queued += await service.queue_review_due(tenant, team, now)
+    return queued
 
 
 async def keep_syncing(service: KnowledgeService, stop: asyncio.Event) -> None:
@@ -209,7 +209,7 @@ async def keep_syncing(service: KnowledgeService, stop: asyncio.Event) -> None:
         now = datetime.now(UTC)
         synced = len(await run_due(service, now))
         settled = await finish_readings(service) + await end_stale_runs(service, now)
-        rebuilt = len(await rebuild_stale(service)) + await tell_review_due(service, now)
+        rebuilt = len(await rebuild_stale(service)) + await queue_review_due(service, now)
         return synced + settled + rebuilt + await purge_withdrawn(service, now) + await purge_scores(service, now)
 
     await background.run("knowledge_schedule", once, stop=stop, store=background.LOCAL)

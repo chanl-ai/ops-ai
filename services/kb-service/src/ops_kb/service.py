@@ -431,6 +431,7 @@ TABLE_ROWS_OFF = "tableRowsOff"
 FAILING_EVENT = "knowledge.source.failing"
 FLAGGED_EVENT = "knowledge.document.flagged"
 REVIEW_DUE_EVENT = "knowledge.document.review_due"
+REVIEW_DUE_JOB = "review_due"
 FAILING_AFTER_RUNS = 2
 FAILING_AFTER = timedelta(days=1)
 
@@ -1626,12 +1627,24 @@ class KnowledgeService:
             "started_by": who.email,
         }
         run_id = await self.store.queue_run(run, kind=kind, options=options or {}, jobs=self.jobs)
+        self._claim_now()
+        return run_id
+
+    def _claim_now(self) -> None:
+        """A job just queued is claimed now rather than at the next poll, in a context that holds nothing of this
+        request."""
         if self.worker is not None:
-            # Claimed now rather than at the next poll, in a context that holds nothing of this request.
             task = asyncio.create_task(self.worker.pump(), context=Context())
             self._woken.add(task)
             task.add_done_callback(self._woken.discard)
-        return run_id
+
+    async def queue_review_due(self, tenant: str, team: str, now: datetime) -> bool:
+        """Queues the team's daily job that tells owners of passed review dates."""
+        day = now.astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+        queued = await self.store.queue_daily(tenant, team, kind=REVIEW_DUE_JOB, since=day.timestamp(), jobs=self.jobs)
+        if queued:
+            self._claim_now()
+        return queued
 
     async def began(self, tenant: str) -> None:
         """Marks the job's run running, once its source's lease is held."""
@@ -3593,21 +3606,15 @@ class KnowledgeService:
         return self._item(i.model_copy(update=values), s, await self._copies(who, [i]), named, flags)
 
     async def flag_item(self, who: Who, item_id: str, *, kind: str, note: str) -> FlagView:
-        """A member's "this is wrong". `knowledge_flags.create` in the document's team, which a person who may not
-        change knowledge holds; the document stays in answers and its owner is told."""
+        """A member's "this is wrong", from anyone who may read the team's knowledge; the document stays in answers
+        and its owner is told."""
         found = await self.store.items(who.tenant_id, item_id=item_id)
         if not found:
             raise NotFound("No item with that id.")
         i = found[0]
         s = await self._source_row(who, i.source_id)
         if who.caller is not None:
-            can(
-                who.caller,
-                "knowledge_flags",
-                "create",
-                team=s.team_id or who.team_id,
-                what="a flag on a document (knowledge_flags.create)",
-            )
+            can(who.caller, "knowledge", "view", team=s.team_id or who.team_id, what=str(i.title))
         row = FlagRow(
             id=new_id("flag"),
             item_id=item_id,

@@ -1,7 +1,7 @@
-"""Syncs and rebuilds as leased jobs on kb_jobs (`ops_store.jobs`), run by the shared runner: kinds `first_sync`,
-`sync` and `rebuild`, keyed by the run's id, two at once in a process. The run row says what to do and keeps what came
-of it. Every store write of a job holds its row first (`store.knowledge.HELD`), so a worker that lost its lease writes
-nothing."""
+"""Syncs and rebuilds as leased jobs on kb_jobs (`ops_store.jobs`), run by the shared runner: kinds `first_sync`, `sync`
+and `rebuild`, keyed by the run's id, two at once in a process. The run row says what to do and keeps what came of
+it. A fourth kind, `review_due`, is one a day per team, keyed by the team. Every store write of a job holds its row
+first (`store.knowledge.HELD`), so a worker that lost its lease writes nothing."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from ops_store.background import DbHeartbeats
 from ops_store.job_runner import POLL_S, Busy, JobRunner, worker_name
 from ops_store.jobs import DONE, Job, Jobs, LeaseLost
 
-from .service import TRIES, KnowledgeService, Retry, Who, passing
+from .service import REVIEW_DUE_JOB, TRIES, KnowledgeService, Retry, Who, passing
 from .store.knowledge import HELD, WAITING, JobRun, SourceRow, jobs_for
 
 log = get_logger(__name__)
@@ -37,7 +37,21 @@ def worker(service: KnowledgeService, *, beats: DbHeartbeats) -> JobRunner:
     )  # fmt: skip
     for kind in KINDS:
         runner.register(kind, partial(run_job, service, jobs))
+    runner.register(REVIEW_DUE_JOB, partial(tell_review_due, service, jobs))
     return runner
+
+
+async def tell_review_due(service: KnowledgeService, jobs: Jobs, job: Job) -> None:
+    """Tells each owner once of a document of the job's team whose review date passed."""
+    with isolation.scope(job.tenant_id, job.team):
+        token = HELD.set((jobs, job))
+        try:
+            who = Who(job.tenant_id, "knowledge schedule", job.team)
+            for i in await service.store.review_due(job.tenant_id, datetime.now(UTC).date()):
+                await service.tell_review_due(who, i)
+            await jobs.finish(job, DONE)
+        finally:
+            HELD.reset(token)
 
 
 async def run_job(service: KnowledgeService, jobs: Jobs, job: Job) -> None:
