@@ -30,6 +30,12 @@ from tests.api.test_action_roles import REVIEWER
 from tests.api.test_activity import email, two_teams
 from tests.api.test_case_routes import started_run
 from tests.api.test_team_default_agent import Stack, stack  # noqa: F401  # pyright: ignore[reportUnusedImport]
+from tests.api.test_workflow_publish_agent_steps import (  # noqa: F401
+    ADMIN_B,
+    decide,
+    reviewed,  # pyright: ignore[reportUnusedImport]
+    url,  # pyright: ignore[reportUnusedImport]
+)
 from tests.engine.test_lifecycle_rights import BUILDER, TENANT, VIEWER, person
 from tests.run_rows import write_run
 
@@ -343,6 +349,36 @@ async def test_latest_chosen_through_a_review_stays_latest_when_approved(stack: 
     assert decided.status_code == 200, decided.text
     [row] = (await channels(c, BUILDER, type="chat"))["data"]
     assert row["serves"]["version"] == "latest", row["serves"]
+
+
+async def test_another_team_neither_reads_nor_decides_a_chat_channels_websites_review(
+    reviewed: Stack,  # noqa: F811
+) -> None:
+    # A deployment is read as the acting team, so from another team its review must not count as owned by no team.
+    c, rt = reviewed
+    await widget(reviewed)
+    rt.policies = AlwaysReview()
+    [before] = (await channels(c, BUILDER, type="chat"))["data"]
+    asked = await c.patch("/v1/channels/wd_branch", json={"origins": ["https://new.example"]}, headers=BUILDER)
+    assert asked.status_code == 202, asked.text
+    review = asked.json()["data"]["reviewId"]
+    own = await c.get("/reviews", headers=REVIEWER)
+    assert own.status_code == 200 and review in own.text, own.text
+    problems: list[str] = []
+    read = await c.get(f"/v1/publish-requests/{review}", headers=ADMIN_B)
+    if read.status_code != 404:
+        problems.append(f"read: {read.status_code}")
+    listed = await c.get("/reviews", headers=ADMIN_B)
+    if listed.status_code != 200 or review in listed.text:
+        problems.append(f"list: {listed.status_code}, lists it: {review in listed.text}")
+    for decision in ("approved", "rejected", "returned"):
+        r = await decide(c, review, decision, ADMIN_B)
+        if r.status_code != 403 or r.json()["error"]["code"] != "role_required":
+            problems.append(f"{decision}: {r.status_code} {r.text[:120]}")
+    assert not problems, "\n".join(problems)
+    kept = await c.get(f"/v1/publish-requests/{review}", headers=REVIEWER)
+    assert kept.status_code == 200 and kept.json()["data"]["status"] == "pending", kept.text
+    assert (await channels(c, BUILDER, type="chat"))["data"] == [before]
 
 
 def key(kid: str, *, team: str = "team_ops", status: str = "active", **more: Any) -> dict[str, Any]:
