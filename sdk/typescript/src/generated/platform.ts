@@ -2652,7 +2652,7 @@ export interface components {
             personId: string;
             refusedBy: components["schemas"]["CheckRefusal"] | null;
             /** Scope */
-            scope: ("all" | "own") | null;
+            scope: ("all" | "own" | "shared") | null;
             /** Teamid */
             teamId: string;
         };
@@ -3061,7 +3061,7 @@ export interface components {
              * @default all
              * @enum {string}
              */
-            scope: "all" | "own";
+            scope: "all" | "own" | "shared";
         };
         /** CertificateOut */
         CertificateOut: {
@@ -3270,7 +3270,7 @@ export interface components {
              * Scope
              * @enum {string}
              */
-            scope: "all" | "own";
+            scope: "all" | "own" | "shared";
             /** Securityteamonly */
             securityTeamOnly: boolean;
         };
@@ -4148,7 +4148,7 @@ export interface components {
         GridRow: {
             /** Actions */
             actions: {
-                [key: string]: ("all" | "own") | null;
+                [key: string]: ("all" | "own" | "shared") | null;
             };
             /** Area */
             area: string;
@@ -4820,7 +4820,7 @@ export interface components {
              * Scope
              * @enum {string}
              */
-            scope: "all" | "own";
+            scope: "all" | "own" | "shared";
         };
         /** PermissionVersionOut */
         PermissionVersionOut: {
@@ -6291,7 +6291,7 @@ export interface components {
             /** Roles */
             roles: components["schemas"]["RoleRef"][];
             /** Scope */
-            scope: ("all" | "own") | null;
+            scope: ("all" | "own" | "shared") | null;
             /** Teamid */
             teamId: string;
         };

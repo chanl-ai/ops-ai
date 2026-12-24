@@ -15,8 +15,10 @@ services' own checks allowed before they called `can` (`scripts/tests/test_built
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
+from importlib import resources
 from typing import Literal
 
 AREAS = (
@@ -80,8 +82,12 @@ AREAS = (
     "risk",
 )
 ACTIONS = ("view", "create", "edit", "publish", "delete", "run", "decide", "manage")
-Scope = Literal["all", "own"]
-SCOPES: tuple[Scope, ...] = ("all", "own")
+# `shared`: only the items shared with the person by name (a knowledge base naming them), at the level the item gives.
+# A route that does not read the item's people refuses it (`Access.can`), so the scope never opens a whole team.
+Scope = Literal["all", "own", "shared"]
+SCOPES: tuple[Scope, ...] = ("all", "own", "shared")
+# The widest first: `all` beats `own`, which beats `shared`, when two roles grant one action.
+_SCOPE_RANK: Mapping[str, int] = {"all": 0, "own": 1, "shared": 2}
 
 # An assignment whose team is this applies in every team its subject belongs to.
 ANY_TEAM = "*"
@@ -190,10 +196,11 @@ class BuiltinRole:
 
 
 def _merge(*parts: Iterable[Grant]) -> tuple[Grant, ...]:
-    """One row per (area, action), `all` kept over `own`, in catalogue order."""
+    """One row per (area, action), the widest scope kept (`_SCOPE_RANK`), in catalogue order."""
     best: dict[tuple[str, str], Scope] = {}
     for area, action, scope in (g for part in parts for g in part):
-        if best.get((area, action)) != "all":
+        held = best.get((area, action))
+        if held is None or _SCOPE_RANK[scope] < _SCOPE_RANK[held]:
             best[(area, action)] = scope
     order = {(a, x): (AREAS.index(a), ACTIONS.index(x)) for a in AREAS for x in ACTIONS}
     return tuple((a, x, s) for (a, x), s in sorted(best.items(), key=lambda kv: order[kv[0]]))
@@ -279,7 +286,28 @@ OWNER = BuiltinRole(
 )
 # The cell only the install's own account's Owner holds: changing the shared default model every account may call.
 INSTALL_CELL: Grant = ("install", "manage", "all")
-BUILTIN_ROLES = (ADMIN, BUILDER, REVIEWER, VIEWER, SECURITY_ADMIN, CHAT_USER, OWNER)
+
+
+def _manifest_roles(app: str) -> tuple[BuiltinRole, ...]:
+    """The built-in roles an app declares in `manifests/<app>.json`. A cell outside the catalogue or an unknown scope
+    fails the import, so a wrong manifest never ships a role that grants something else."""
+    raw = json.loads(resources.files("ops_access").joinpath("manifests", f"{app}.json").read_text(encoding="utf-8"))
+    out: list[BuiltinRole] = []
+    for r in raw["roles"]:
+        grants: list[Grant] = []
+        for g in r["grants"]:
+            area, action, scope = str(g["area"]), str(g["action"]), str(g["scope"])
+            if not in_catalogue(area, action) or scope not in SCOPES:
+                raise ValueError(f"manifest {app}: {r['id']} grants {area}.{action} at {scope}, outside the catalogue")
+            grants.append((area, action, scope))
+        out.append(BuiltinRole(str(r["id"]), str(r["name"]), str(r["description"]), _merge(grants)))
+    return tuple(out)
+
+
+# Project contributor (AI Risk): a person who works on the knowledge of the projects they are named on, and nothing
+# else in the team; it holds no AI Risk cell (decided 2026-12-23).
+(PROJECT_CONTRIBUTOR,) = _manifest_roles("risk")
+BUILTIN_ROLES = (ADMIN, BUILDER, REVIEWER, VIEWER, SECURITY_ADMIN, CHAT_USER, OWNER, PROJECT_CONTRIBUTOR)
 BUILTIN_IDS = frozenset(r.id for r in BUILTIN_ROLES)
 # The roles a new workspace starts with and people are given, each editable and reset to this seed. Security admin and
 # Owner are seeded too but attached by rule, never picked: Security admin comes with Admin of the Security team, Owner
@@ -442,22 +470,30 @@ _LETTER = {
 _ACTION_OF = {v: k for k, v in _LETTER.items()}
 
 
+# `shared` cells travel under their own key, `<area>~shared`: a service built before the scope existed skips an area it
+# does not know, so it refuses the cell instead of reading it as `all`.
+_SHARED_KEY = "~shared"
+
+
 def encode_grid(grants: Iterable[Grant]) -> dict[str, str]:
     out: dict[str, str] = {}
     for area, action, scope in grants:
         letter = _LETTER[action]
-        out[area] = out.get(area, "") + (letter.upper() if scope == "own" else letter)
+        key = f"{area}{_SHARED_KEY}" if scope == "shared" else area
+        out[key] = out.get(key, "") + (letter.upper() if scope == "own" else letter)
     return out
 
 
 def decode_grid(claim: Mapping[str, str]) -> tuple[Grant, ...]:
     """The grants an encoded grid holds; an area or letter outside the catalogue is left out."""
     out: list[Grant] = []
-    for area, letters in claim.items():
+    for key, letters in claim.items():
+        shared = key.endswith(_SHARED_KEY)
+        area = key.removesuffix(_SHARED_KEY)
         if area not in AREAS:
             continue
         for ch in str(letters):
             action = _ACTION_OF.get(ch.lower())
             if action is not None:
-                out.append((area, action, "own" if ch.isupper() else "all"))
+                out.append((area, action, "shared" if shared else "own" if ch.isupper() else "all"))
     return tuple(out)

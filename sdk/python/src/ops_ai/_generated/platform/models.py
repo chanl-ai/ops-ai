@@ -168,7 +168,7 @@ class CategoryMix(TypedDict, closed=True):
 class CellIn(TypedDict, closed=True):
     action: str
     area: str
-    scope: NotRequired[Literal["all", "own"]]
+    scope: NotRequired[Literal["all", "own", "shared"]]
 
 
 class CertificateOut(TypedDict, closed=True):
@@ -391,7 +391,7 @@ class GrantingRole(TypedDict, closed=True):
 
 
 class GridRow(TypedDict, closed=True):
-    actions: dict[str, Literal["all", "own"] | None]
+    actions: dict[str, Literal["all", "own", "shared"] | None]
     area: str
 
 
@@ -634,7 +634,7 @@ class PeopleCountOut(TypedDict, closed=True):
 class PermissionOut(TypedDict, closed=True):
     action: str
     area: str
-    scope: Literal["all", "own"]
+    scope: Literal["all", "own", "shared"]
 
 
 class PermissionVersionOut(TypedDict, closed=True):
@@ -1276,7 +1276,7 @@ class WhyOut(TypedDict, closed=True):
     personId: str
     refusedBy: CheckRefusal | None
     roles: list[RoleRef]
-    scope: Literal["all", "own"] | None
+    scope: Literal["all", "own", "shared"] | None
     teamId: str
 
 
@@ -1328,7 +1328,7 @@ class AccessCheckOut(TypedDict, closed=True):
     grantedBy: list[GrantingRole]
     personId: str
     refusedBy: CheckRefusal | None
-    scope: Literal["all", "own"] | None
+    scope: Literal["all", "own", "shared"] | None
     teamId: str
 
 
@@ -1413,7 +1413,7 @@ class EffectivePermission(TypedDict, closed=True):
     action: str
     area: str
     roles: list[GrantingRole]
-    scope: Literal["all", "own"]
+    scope: Literal["all", "own", "shared"]
     securityTeamOnly: bool
 
 

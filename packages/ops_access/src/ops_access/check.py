@@ -39,6 +39,7 @@ from .catalogue import (
     BUILTIN_ROLES,
     GROUP_SUFFIX,
     MEMBER_ROLE_TO_BUILTIN,
+    SCOPES,
     SECRET_WRITES,
     SECURITY_TEAM_ACTIONS,
     SELF_APPROVAL,
@@ -141,7 +142,7 @@ class Access:
         grids = self.grids.known(p.tenant_id, p.permission_version, [r for r in roles if r not in p.grids])
         grids |= {r: decode_grid(p.grids[r]) for r in roles if r in p.grids}
         scopes = {s for grants in grids.values() for a, x, s in grants if (a, x) == (area, action)}
-        widest: Scope | None = "all" if "all" in scopes else "own" if "own" in scopes else None
+        widest: Scope | None = next((s for s in SCOPES if s in scopes), None)
         if widest == "all" and (area, action) == ("chat", "view") and policy(p, "chatThreadsOwnerOnly"):
             return "own"
         return widest
@@ -174,11 +175,15 @@ class Access:
         speaking_of: str | None = None,
         role: str | None = None,
         in_team: bool = False,
+        shared: bool = False,
     ) -> Scope:
-        """Returns the scope the caller holds, or raises 403. `team` is the team that owns the record (None: the team
-        the request acts in, for a create); `owner` is the record's owner or creator (email), for `own` scope.
-        `from_any_team` reads the role in `team` whatever team the request acts in: a review is decided by the role in
-        the team that reviews it. `code` is the error code a role refusal carries, for a route that documented
+        """Returns the scope the caller holds, or raises 403. `shared` is true when the record names the caller at a
+        level that covers the action; a role holding the action only at `shared` scope is refused without it, so a
+        route that never reads an item's people never opens one through that scope. `team` is the team that owns the
+        record (None: the team the request acts in, for a create); `owner` is the record's owner or creator (email),
+        for `own` scope. `from_any_team` reads the role in `team` whatever team the request acts in: a review is
+        decided by the role in the team that reviews it. `code` is the error code a role refusal carries, for a route
+        that documented
         its own before `can` (`not_team_admin`, `builder_only`). `protection` is the record's: editing or
         deleting a `system` record also needs `<area>.manage`, which the grid gives admins and not builders; the
         provisioning service needs only its scopes, and its next run puts back the fields the template owns.
@@ -249,6 +254,13 @@ class Access:
                 f"{your} role lets you {action} only {own} own; {what} is someone else's.",
                 code="role_required",
                 details={"teamId": held_in, "area": area, "action": action, "scope": "own"},
+            )
+        if scope == "shared" and not shared:
+            raise Forbidden(
+                f"{your} role lets you {action} only what is shared with {'them' if speaking_of else 'you'}; "
+                f"{what} is not.",
+                code="not_shared",
+                details={"teamId": held_in, "area": area, "action": action, "scope": "shared"},
             )
         if role is not None:
             # A step may name the membership (`approver`) as the console's role list shows it, or the role id.
@@ -361,6 +373,7 @@ def can(
     protection: str | None = None,
     role: str | None = None,
     in_team: bool = False,
+    shared: bool = False,
 ) -> Scope:
     """`Access.can` with built-in grids and the Security team the token names."""
     return DEFAULT.can(
@@ -377,6 +390,7 @@ def can(
         protection=protection,
         role=role,
         in_team=in_team,
+        shared=shared,
     )
 
 

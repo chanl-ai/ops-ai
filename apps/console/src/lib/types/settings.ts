@@ -30,7 +30,7 @@ export type Member = Narrow<Reply<'members_list'>['data'][number], { role: Membe
 /** A role of the workspace (GET /v1/roles): what it grants and how many hold it. */
 export type RoleSummary = Reply<'roles_list'>['data'][number];
 
-type Grid = { area: string; actions: Record<string, 'own' | 'all' | null> }[];
+type Grid = { area: string; actions: Record<string, 'own' | 'all' | 'shared' | null> }[];
 
 /** A role and its grid (GET /v1/roles/{id}): every area, each action's scope or null when not granted. */
 export type RoleDetail = Narrow<Reply<'roles_read'>, { grid: Grid }>;

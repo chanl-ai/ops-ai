@@ -335,7 +335,7 @@ class RoleIn(In):
 class CellIn(In):
     area: str = Field(min_length=1, max_length=32)
     action: str = Field(min_length=1, max_length=16)
-    scope: Literal["all", "own"] = "all"
+    scope: Literal["all", "own", "shared"] = "all"
 
 
 class RoleCellsIn(In):
@@ -507,7 +507,8 @@ class AuditPage(ListResult[AuditEntryOut]):
     )
 
 
-Scope = Literal["all", "own"]
+# `shared`: only the items shared with the person by name (Project contributor's knowledge and files).
+Scope = Literal["all", "own", "shared"]
 
 
 class RoleOut(Out):

@@ -142,7 +142,8 @@
               {
                 "enum": [
                   "all",
-                  "own"
+                  "own",
+                  "shared"
                 ],
                 "type": "string"
               },
@@ -1365,7 +1366,8 @@
             "default": "all",
             "enum": [
               "all",
-              "own"
+              "own",
+              "shared"
             ],
             "title": "Scope",
             "type": "string"
@@ -1928,7 +1930,8 @@
           "scope": {
             "enum": [
               "all",
-              "own"
+              "own",
+              "shared"
             ],
             "title": "Scope",
             "type": "string"
@@ -3889,7 +3892,8 @@
                 {
                   "enum": [
                     "all",
-                    "own"
+                    "own",
+                    "shared"
                   ],
                   "type": "string"
                 },
@@ -5825,7 +5829,8 @@
           "scope": {
             "enum": [
               "all",
-              "own"
+              "own",
+              "shared"
             ],
             "title": "Scope",
             "type": "string"
@@ -10722,7 +10727,8 @@
               {
                 "enum": [
                   "all",
-                  "own"
+                  "own",
+                  "shared"
                 ],
                 "type": "string"
               },

@@ -22,11 +22,13 @@ from ops_access import (
     BUILTIN_ROLES,
     INSTALL_CELL,
     OWNER,
+    SCOPES,
     SELF_APPROVAL,
     Access,
     Assignment,
     Grant,
     Grids,
+    Scope,
     access_role,
     active,
     builtin_roles_for,
@@ -748,7 +750,9 @@ def _effective(cells: Sequence[Any], role_ids: list[str]) -> dict[str, list[Gran
     """(role id, area, action, scope) rows read through `effective_grids`."""
     out: dict[str, list[Grant]] = {}
     for role_id, area, action, scope in cells:
-        out.setdefault(str(role_id), []).append((str(area), str(action), "own" if scope == "own" else "all"))
+        # An unknown scope reads as `shared`, the narrowest, so a row this build does not know never widens a role.
+        held: Scope = scope if scope in SCOPES else "shared"
+        out.setdefault(str(role_id), []).append((str(area), str(action), held))
     return {r: list(g) for r, g in effective_grids(out, [r for r in role_ids if r in out or r in BUILTIN_IDS]).items()}
 
 

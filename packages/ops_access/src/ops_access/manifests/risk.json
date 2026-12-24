@@ -1,0 +1,23 @@
+{
+  "app": "risk",
+  "roles": [
+    {
+      "id": "project_contributor",
+      "name": "Project contributor",
+      "description": "Works on the knowledge and files of the risk projects they are named on, and chats with the team's agents in their own threads. Opens nothing else in AI Risk.",
+      "grants": [
+        {"area": "knowledge", "action": "view", "scope": "shared"},
+        {"area": "knowledge", "action": "create", "scope": "shared"},
+        {"area": "knowledge", "action": "edit", "scope": "shared"},
+        {"area": "files", "action": "view", "scope": "shared"},
+        {"area": "files", "action": "create", "scope": "shared"},
+        {"area": "files", "action": "edit", "scope": "shared"},
+        {"area": "chat", "action": "view", "scope": "own"},
+        {"area": "chat", "action": "edit", "scope": "own"},
+        {"area": "chat", "action": "delete", "scope": "own"},
+        {"area": "chat", "action": "run", "scope": "all"},
+        {"area": "memory", "action": "edit", "scope": "own"}
+      ]
+    }
+  ]
+}

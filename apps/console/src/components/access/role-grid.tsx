@@ -12,7 +12,8 @@ import type { RoleDetail } from '@/lib/types/settings';
 type GridRow = RoleDetail['grid'][number];
 
 /**
- * A role's grid: one row per area, one column per action; a cell says All or Own, or nothing when not granted. With
+ * A role's grid: one row per area, one column per action; a cell says All, Own or Shared (only items shared with the
+ * person by name), or nothing when not granted. With
  * `onToggle` each cell is a checkbox: ticking grants it on every record, unticking takes it away, and a cell held on
  * one's own records keeps that scope while ticked.
  */
@@ -53,11 +54,12 @@ export function RoleGrid({
                     data-testid={`cell-${row.original.area}-${action}`}
                   />
                   {scope === 'own' && <span className="text-xs text-muted-foreground">Own</span>}
+                  {scope === 'shared' && <span className="text-xs text-muted-foreground">Shared</span>}
                 </label>
               );
             return scope ? (
               <Badge variant="outline" className={scope === 'all' ? 'border-success/40 bg-success/10 text-success-text' : ''} data-testid={`cell-${row.original.area}-${action}`}>
-                {scope === 'all' ? 'All' : 'Own'}
+                {scope === 'all' ? 'All' : scope === 'shared' ? 'Shared' : 'Own'}
               </Badge>
             ) : null;
           },
