@@ -26,5 +26,6 @@ what nobody stands behind.
 
 | Layer | Script | State |
 |---|---|---|
-| api, cli | | service and command tests only; no script yet |
+| api | `kb-service/scripts/test-uc-kb-3-api.py` | written, not yet run |
+| cli | | command tests only; no script yet |
 | ui | | steps walked; no script yet |

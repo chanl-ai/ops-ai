@@ -33,7 +33,7 @@ I know what to add or correct.
 
 | Layer | Script | State |
 |---|---|---|
-| api | | service tests only; no script yet |
+| api | `kb-service/scripts/test-uc-kb-5-api.py` | written, not yet run |
 | sdk | | gap |
 | cli | | gap |
 | ui | | steps walked; no script yet |

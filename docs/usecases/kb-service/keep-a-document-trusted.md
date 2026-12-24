@@ -25,5 +25,6 @@ As a builder, I want to verify documents until a date and mark old ones outdated
 
 | Layer | Script | State |
 |---|---|---|
-| api, cli | | service and command tests only; no script yet |
+| api | `kb-service/scripts/test-uc-kb-2-api.py` | written, not yet run |
+| cli | | command tests only; no script yet |
 | ui | | steps walked; no script yet |

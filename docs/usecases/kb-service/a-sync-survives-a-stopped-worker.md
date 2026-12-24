@@ -32,7 +32,7 @@ As a builder, I want a sync to finish after the server running it stops, so that
 
 | Layer | Script | State |
 |---|---|---|
-| api | | service tests only; no script yet |
+| api | | no script: a use case on the target cannot stop its server; kb-service's `test_durable_jobs.py` covers the restart |
 | ui | | steps 5 to 8 are walked; no script yet |
 
 ## Non-vacuous check

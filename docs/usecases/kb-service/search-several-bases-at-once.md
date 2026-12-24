@@ -32,7 +32,7 @@ strict base stays strict beside a loose one.
 
 | Layer | Script | State |
 |---|---|---|
-| api | | service and tool tests only; no script yet |
+| api | `kb-service/scripts/test-uc-kb-4-api.py` | written, not yet run |
 | sdk | | step 7 written; no script yet |
 | cli | | step 8 written; no script yet |
 | ui | | steps walked; no script yet |
