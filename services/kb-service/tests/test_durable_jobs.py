@@ -137,7 +137,8 @@ async def two_files(client: httpx.AsyncClient) -> str:
     src = await file_source(client)
     await upload(client, src["id"], "hardship.pdf", HARDSHIP)
     await upload(client, src["id"], "rates.pdf", RATES)
-    data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    asked = data(await client.post(f"/v1/sources/{src['id']}/sync"), 202)
+    await ended(client, asked["id"])
     return str(src["id"])
 
 
@@ -250,16 +251,16 @@ async def test_sync_now_asked_twice_during_a_run_queues_one_run_that_picks_up_th
         gate.shut()
         first = (await queued_rebuild(c, src))["id"]
         await asyncio.wait_for(gate.held.wait(), WAIT_S)
-        asks = [asyncio.create_task(c.post(f"/v1/sources/{src}/sync")) for _ in range(2)]
+        one, two = [data(await c.post(f"/v1/sources/{src}/sync"), 202) for _ in range(2)]
+        assert one["id"] == two["id"] != first and one["status"] == "queued", (one, two)
 
         async def one_waits() -> bool:
             return [r["status"] for r in await runs_of(c, src)].count("queued") == 1
 
         await until("one queued run", one_waits)
-        assert not any(a.done() for a in asks), [a.result().text for a in asks if a.done()]
         gate.opened.set()
-        one, two = [data(await a) for a in asks]
-        assert one["id"] == two["id"] != first and one["status"] == "success", (one, two)
+        one = await ended(c, one["id"])
+        assert one["status"] == "success", one
         assert one["attempt"] == 1, f"waiting for the run before it used tries: {one}"
         assert one["startedAt"] >= (await ended(c, first))["finishedAt"], one
 
@@ -315,7 +316,7 @@ async def test_a_passing_outage_is_tried_three_times_and_counts_as_one_failed_ru
                 "values": {"start": ["https://help.northbank.test/"]}}}  # fmt: skip
         src = data(await c.post("/v1/sources", json=body), 201)["id"]
         web.call = down  # type: ignore[method-assign]
-        ask = asyncio.create_task(c.post(f"/v1/sources/{src}/sync"))
+        asked = data(await c.post(f"/v1/sources/{src}/sync"), 202)
 
         def tried(n: int) -> Callable[[], Coroutine[Any, Any, Any]]:
             async def waiting() -> dict[str, Any] | None:
@@ -330,7 +331,7 @@ async def test_a_passing_outage_is_tried_three_times_and_counts_as_one_failed_ru
             assert backoff - 15 < wait.total_seconds() <= backoff and run["attempts"] == 3, run
             assert data(await c.get(f"/v1/sources/{src}"))["health"]["failedRuns"] == 0, "a try counted as a run"
             await set_jobs(engine, tenant, available_at=0.0)
-        run = data(await ask)
+        run = await ended(c, asked["id"])
         assert (run["status"], run["attempt"]) == ("failed", 3), run
         assert sum("did not answer" in line for line in run["log"]) == 3, run["log"]
         assert data(await c.get(f"/v1/sources/{src}"))["health"]["failedRuns"] == 1

@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from ops_ingest.reading.models import NOT_DESCRIBED
 from ops_kb.files import KnowledgeFiles
 
-from .conftest import kb_client
+from .conftest import kb_client, sync_run
 from .pdfs import blank_scan_pdf
 from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
@@ -53,7 +53,7 @@ async def test_a_pdf_that_is_only_a_drawing_says_no_text_was_found_and_is_not_a_
     async with kb_client(engine, tenant, files=intake, readings=readings) as client:
         src = await file_source(client)
         await upload(client, src["id"], "floor-plan.pdf", blank_scan_pdf())
-        await client.post(f"/v1/sources/{src['id']}/sync")
+        await sync_run(client, src["id"])
         item = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"][0]
     said = [v for v in item.values() if isinstance(v, str) and NO_TEXT_FOUND.search(v)]
     shown = (item["status"], item.get("errorClass"), item.get("error"), item.get("warning"))
@@ -69,7 +69,7 @@ async def test_with_page_pictures_off_a_drawing_is_still_indexed_and_says_no_tex
     async with kb_client(engine, tenant, files=intake, readings=readings) as client:
         src = await file_source(client)
         await upload(client, src["id"], "floor-plan.pdf", blank_scan_pdf())
-        await client.post(f"/v1/sources/{src['id']}/sync")
+        await sync_run(client, src["id"])
         item = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"][0]
     shown = (item["status"], item.get("errorClass"), item.get("error"), item.get("warning"))
     assert item["status"] == "indexed" and "errorClass" not in item, f"status, errorClass, error, warning: {shown}"
@@ -98,7 +98,7 @@ async def test_two_different_drawings_in_one_base_are_not_taken_for_copies_of_ea
         src = data(await client.post("/v1/sources", json=body), 201)
         await upload(client, src["id"], "floor-plan.pdf", _drawing_of(1))
         await upload(client, src["id"], "roof-plan.pdf", _drawing_of(3))
-        await client.post(f"/v1/sources/{src['id']}/sync")
+        await sync_run(client, src["id"])
         items = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"]
     shown = [(i["title"], i["status"], i.get("duplicateOf"), i.get("warning")) for i in items]
     assert len(items) == 2 and all(i["status"] == "indexed" and "duplicateOf" not in i for i in items), shown

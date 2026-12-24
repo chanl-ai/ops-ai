@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from ops_kb.store.knowledge import kb_sources
 from ops_store import isolation
 
+from .conftest import sync_run
 from .pdfs import HARDSHIP, policy_pdf
 from .test_bases_and_sources import data
 from .test_kb_audit_bugs import base_of
@@ -43,7 +44,7 @@ async def test_a_documents_review_by_is_the_sources_next_sync_when_fresh_and_the
 ) -> None:
     src = await file_source(client)
     await upload(client, src["id"], "hardship.pdf", HARDSHIP)
-    data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    await sync_run(client, src["id"])
     kb_row = await base_of(client, src["id"])
     assert (await _document(client, kb_row["id"]))["reviewBy"] == ""  # no schedule: nothing to review against
     slot = (datetime.now(UTC) - timedelta(hours=2)).strftime("%H:%M")
@@ -64,10 +65,10 @@ async def test_the_changes_queue_carries_the_same_freshness_and_review_by_as_its
     src = await file_source(client)
     kb_row = await base_of(client, src["id"])
     await upload(client, src["id"], "rates.pdf", HARDSHIP)
-    data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    await sync_run(client, src["id"])
     changed = policy_pdf("Rate Sheet", [("1 Fixed rates", "The five-year fixed mortgage rate is now 5.19 percent.")])
     await upload(client, src["id"], "rates.pdf", changed)
-    data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    await sync_run(client, src["id"])
     slot = (datetime.now(UTC) - timedelta(hours=2)).strftime("%H:%M")
     data(
         await client.patch(f"/v1/sources/{src['id']}", json={"schedule": {"kind": "daily", "time": slot, "tz": "UTC"}})

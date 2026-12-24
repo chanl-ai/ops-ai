@@ -29,6 +29,7 @@ from ops_service_kit.errors import Conflict
 from ops_service_kit.settings import Settings
 from ops_store import isolation
 
+from .conftest import Serving, run_end, sync_run
 from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
 from .test_rebuild import finished
@@ -127,8 +128,8 @@ async def kb(engine: AsyncEngine, tenant: str, web: WebPlugin, tmp_path: Any) ->
     auth = Auth.for_dev(Settings(), audience="kb", name="james", email="james@harborpine.example", tenant_id=tenant)
     files = KnowledgeFiles(tmp_path)
     app = create_kb_app(engine, auth=auth, files=files, agents=StaticAgents(), tools=web,  # type: ignore[arg-type]
-                        readings=LocalReadings(files), schedule=False)  # fmt: skip
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://kb") as c:
+                        readings=LocalReadings(files))  # fmt: skip
+    async with Serving(app, base_url="http://kb") as c:
         yield c
 
 
@@ -155,15 +156,15 @@ async def search(kb: httpx.AsyncClient, kb_id: str, question: str) -> list[dict[
 
 async def test_a_page_now_refused_or_gone_leaves_search_on_the_next_run(kb: httpx.AsyncClient, web: WebPlugin) -> None:
     src, base = await site_source(kb)
-    first = data(await kb.post(f"/v1/sources/{src['id']}/sync"))
+    first = await sync_run(kb, src["id"])
     assert first["counts"]["upserted"] == 2, first
     assert await search(kb, base["id"], "early repayment charge 58 days interest")
     web.refused[f"{SITE}/lending/fees"] = "Refused by robots.txt"
-    run = data(await kb.post(f"/v1/sources/{src['id']}/sync"))
+    run = await sync_run(kb, src["id"])
     assert run["counts"]["deleted"] == 1 and any("Refused by robots.txt" in line for line in run["log"]), run
     assert await search(kb, base["id"], "early repayment charge 58 days interest") == []
     del web.pages[f"{SITE}/lending/early-repayment"]
-    assert data(await kb.post(f"/v1/sources/{src['id']}/sync"))["counts"]["deleted"] == 1
+    assert (await sync_run(kb, src["id"]))["counts"]["deleted"] == 1
 
 
 async def test_a_page_read_while_listing_is_not_fetched_again_and_fetches_go_one_at_a_time(
@@ -171,11 +172,11 @@ async def test_a_page_read_while_listing_is_not_fetched_again_and_fetches_go_one
 ) -> None:
     src, _ = await site_source(kb)
     web.inline.add(f"{SITE}/lending/fees")
-    run = data(await kb.post(f"/v1/sources/{src['id']}/sync"))
+    run = await sync_run(kb, src["id"])
     assert run["counts"]["upserted"] == 2 and web.got() == [f"{SITE}/lending/early-repayment"], (run, web.calls)
     assert web.most == 1
     web.calls.clear()
-    again = data(await kb.post(f"/v1/sources/{src['id']}/sync"))
+    again = await sync_run(kb, src["id"])
     assert again["counts"]["upserted"] == 0, again
 
 
@@ -216,11 +217,18 @@ async def test_a_line_on_most_pages_of_the_site_is_dropped_and_pages_rebuilt_wit
         for n in range(4)
     }
     src, base = await site_source(kb)
-    first = data(await kb.post(f"/v1/sources/{src['id']}/sync"))
+    first = await sync_run(kb, src["id"])
     assert first["counts"]["upserted"] == 4, first
     web.calls.clear()
-    runs = data(await kb.get(f"/v1/sources/{src['id']}/runs"))["data"]
-    rebuild = next(r for r in runs if r["trigger"] == "settings")
+    runs: list[dict[str, Any]] = []
+    rebuild: dict[str, Any] | None = None
+    for _ in range(500):
+        # Queued by the sync's job once its own run has ended.
+        runs = data(await kb.get(f"/v1/sources/{src['id']}/runs"))["data"]
+        if rebuild := next((r for r in runs if r["trigger"] == "settings"), None):
+            break
+        await asyncio.sleep(0.02)
+    assert rebuild, runs
     done = await finished(kb, rebuild["id"])
     assert (done["status"], done["counts"]["rebuilt"]) == ("success", 4), done
     assert web.calls == [], "the rebuild reads the snapshots"
@@ -252,7 +260,7 @@ async def test_page_fetches_keep_to_the_slower_of_the_sources_rate_and_its_crawl
         web.pages[f"{SITE}/help/{n}"] = html(f"Help {n}", f"Help page number {n} about loans.")
     web.pace = 0.2
     src, _ = await site_source(kb)
-    data(await kb.post(f"/v1/sources/{src['id']}/sync"))
+    await sync_run(kb, src["id"])
     gaps = [b - a for a, b in zip(web.arrived, web.arrived[1:], strict=False)]
     assert len(web.arrived) == 8 and min(gaps) >= 0.18, gaps
 
@@ -265,9 +273,9 @@ async def test_a_page_whose_text_did_not_change_keeps_its_version_whatever_its_b
     url = f"{SITE}/lending/fees"
     web.pages[url] = html("Fees", "An early repayment charge may apply.") + "<footer>Served 10:00</footer>"
     src, _ = await site_source(kb)
-    data(await kb.post(f"/v1/sources/{src['id']}/sync"))
+    await sync_run(kb, src["id"])
     web.pages[url] = html("Fees", "An early repayment charge may apply.") + "<footer>Served 10:00:59 UTC</footer>"
-    again = data(await kb.post(f"/v1/sources/{src['id']}/sync"))
+    again = await sync_run(kb, src["id"])
     item = next(i for i in data(await kb.get(f"/v1/sources/{src['id']}/items"))["data"] if i["path"] == url)
     assert item["version"] == "v1" and again["counts"]["unchanged"] >= 1, (item["version"], again["counts"])
 
@@ -323,6 +331,8 @@ async def test_a_builders_new_site_is_fetched_only_once_an_admin_approves_its_ho
     # its own schedule is manual.
     web.listed.add("help.northbank.test")
     assert await beat(engine, tmp_path, web, tenant, src["id"])
+    [queued] = [r for r in data(await kb.get(f"/v1/sources/{src['id']}/runs"))["data"] if r["trigger"] == "schedule"]
+    assert (await run_end(kb, queued))["status"] == "success"
     items = data(await kb.get(f"/v1/sources/{src['id']}/items"))["data"]
     assert len(items) == len(web.pages), items
     assert data(await kb.get(f"/v1/sources/{src['id']}"))["waitingHosts"] == []

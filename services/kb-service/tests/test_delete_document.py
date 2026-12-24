@@ -9,6 +9,7 @@ from typing import Any
 import httpx
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from .conftest import sync_run
 from .test_bases_and_sources import data
 from .test_ownership import _signed_in  # pyright: ignore[reportPrivateUsage]
 from .test_schedule_health import kb, site, web  # noqa: F401  # pyright: ignore[reportUnusedImport]
@@ -67,7 +68,7 @@ async def test_a_deleted_document_leaves_every_base_and_a_sync_does_not_read_it_
     for b in bases:
         assert await titles(client, b, "outgoing wire costs") >= {"Wire fees"}
     assert (await client.delete(f"/v1/items/{fees}")).status_code == 204
-    data(await client.post(f"/v1/sources/{src}/sync"))
+    await sync_run(client, src)
     for b in bases:
         assert "Wire fees" not in await titles(client, b, "outgoing wire costs"), b
         assert await titles(client, b, "debit card withdraws a day") == {"Card limits"}, b
@@ -82,14 +83,14 @@ async def test_a_deleted_page_stays_gone_after_a_sync_until_its_tombstone_is_lif
 ) -> None:
     src = await site(kb)
     page = f"{SITE}/lending/fees"
-    await kb.post(f"/v1/sources/{src['id']}/sync")
+    await sync_run(kb, src["id"])
     held: list[dict[str, Any]] = data(await kb.get(f"/v1/sources/{src['id']}/items"))["data"]
     fees = next(i for i in held if i["path"] == page)
     assert (await kb.delete(f"/v1/items/{fees['id']}")).status_code == 204
-    data(await kb.post(f"/v1/sources/{src['id']}/sync"))
+    await sync_run(kb, src["id"])
     paths = {i["path"] for i in data(await kb.get(f"/v1/sources/{src['id']}/items"))["data"]}
     assert page not in paths and len(paths) == len(held) - 1, paths
     assert [t["id"] for t in data(await kb.get(f"/v1/sources/{src['id']}/tombstones"))] == [page]
     data(await kb.post(f"/v1/sources/{src['id']}/tombstones/lift", json={"ids": [page]}))
-    data(await kb.post(f"/v1/sources/{src['id']}/sync"))
+    await sync_run(kb, src["id"])
     assert page in {i["path"] for i in data(await kb.get(f"/v1/sources/{src['id']}/items"))["data"]}
