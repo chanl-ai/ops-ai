@@ -134,6 +134,18 @@ def test_a_macro_file_locked_with_a_password_says_so(reader: Any, name: str, giv
         reader(locked, filename=name, mime_type=MACRO_SAMPLES[name][1] if given else None)
 
 
+@pytest.mark.parametrize(
+    ("name", "kind"),
+    [("memo.docx", "a Word"), ("rates.xlsx", "an Excel"), ("deck.pptx", "a PowerPoint")],
+)
+@pytest.mark.parametrize("reader", [parse, read], ids=["parse", "read"])
+def test_a_broken_office_file_is_refused_in_plain_words(reader: Any, name: str, kind: str) -> None:
+    with pytest.raises(ValueError) as e:
+        reader(b"PK\x03\x04 cut off part way through the upload", filename=name)
+
+    assert str(e.value) == f"{name} is not {kind} file that can be opened"
+
+
 def test_a_file_that_cannot_be_read_says_which_files_can() -> None:
     with pytest.raises(UnsupportedFormatError) as e:
         parse(b"PK", filename="model.numbers")
