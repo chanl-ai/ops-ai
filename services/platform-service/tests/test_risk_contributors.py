@@ -31,14 +31,14 @@ async def test_a_new_risk_projects_base_is_named_with_its_owner_and_the_chosen_c
     signin: SignInRig,
 ) -> None:
     helper = await _in_security_team(signin, f"risk-helper@{signin.zone}", "viewer")
-    asked = [{"userId": _user_id(helper), "level": "read"}]
+    asked = [{"userId": _user_id(helper), "level": "viewer"}]
     made = await signin.public.post(PROJECTS, json=_body("Vendor review", contributors=asked), headers=signin.admin)
     assert made.status_code == 201, made.text
     [base] = rig.kb.bases.values()
     members = base["access"]["members"]
     assert members["mode"] == "named", members
     assert sorted((p["id"], p["level"]) for p in members["principals"]) == sorted(
-        [(_user_id(signin.admin), "owner"), (_user_id(helper), "read")]
+        [(_user_id(signin.admin), "owner"), (_user_id(helper), "viewer")]
     ), members
 
 
