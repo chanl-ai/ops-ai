@@ -42,7 +42,7 @@ await withUiStack(
       await row.waitFor({ timeout: 45_000 });
       await shootBothWidths(admin, 'kb-service', 'uc-kb-5-open', async () => {
         await drawn(admin.getByText(MISS));
-        const list = await admin.locator('main').innerText();
+        const list = await row.innerText();
         check(`1 and 6 at ${admin.viewportSize().width}: one open question, asked twice, with no asker named`, list.includes(MISS) && /\b2\b/.test(list) && !list.includes(PEOPLE.james) && (await fits()), list.slice(0, 600));
       });
       await admin.setViewportSize({ width: 1440, height: 1000 });
@@ -62,9 +62,9 @@ await withUiStack(
       await admin.getByTestId(`assign-question-${question.id}`).click();
       await admin.locator('#question-pick').click();
       await admin.getByPlaceholder('Search people…').fill('Richardson');
-      await admin.getByRole('option', { name: /Richardson/ }).first().click();
+      await admin.getByRole('option', { name: /richardson/i }).first().click();
       await admin.getByTestId('confirm-question-pick').click();
-      check('3 the question shows the person it was assigned to', await drawn(row.getByText(/Richardson/)), 'assignee');
+      check('3 the question shows the person it was assigned to', await drawn(row.getByText(/richardson/i)), 'assignee');
 
       await act('Mark solved');
       await admin.getByTestId('confirm-question-pick').click();

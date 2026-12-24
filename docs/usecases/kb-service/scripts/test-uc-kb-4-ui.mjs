@@ -31,7 +31,7 @@ await withUiStack(
       const strict = await base('Strict wire rules', 0.9);
       const loose = await base('Branch notes', 0);
       const { agentId } = await publishAgent(james, { name: `Wire desk ${STAMP}`, role: 'Answers questions about wires', made });
-      await james.agents.update(agentId, { knowledgeBaseIds: [strict, loose] });
+      await james.agents.update(agentId, { collections: [strict, loose] });
 
       const admin = await consoleSignIn(browser, consoleUrl, PEOPLE.james, PASSWORD, errors);
       await admin.goto(`${consoleUrl}/build/agents/${agentId}/knowledge`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
