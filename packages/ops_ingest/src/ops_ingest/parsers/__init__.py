@@ -44,7 +44,7 @@ _BY_EXTENSION = {
 
 # A macro-enabled Office file is the same package as its plain twin with a different main part type and a macro
 # part nobody runs here. Each maps to the plain format it is read as, with the two content types swapped.
-_MACRO_TWINS = {
+MACRO_TWINS = {
     "application/vnd.ms-word.document.macroenabled.12": (
         DOCX_MIME,
         b"application/vnd.ms-word.document.macroEnabled.main+xml",
@@ -112,11 +112,14 @@ def detect_mime(filename: str, mime_type: str | None = None) -> str:
 
 def _plain_twin(data: bytes, mime: str) -> tuple[bytes, str]:
     """A macro-enabled Office file rewritten as its plain twin, so the plain reader opens it; other files as given."""
-    twin = _MACRO_TWINS.get(mime)
+    twin = MACRO_TWINS.get(mime)
     if twin is None:
         return data, mime
     plain, macro_type, plain_type = twin
-    src = zipfile.ZipFile(io.BytesIO(data))
+    try:
+        src = zipfile.ZipFile(io.BytesIO(data))
+    except zipfile.BadZipFile:
+        return data, plain  # the plain reader refuses it in its own words
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         for item in src.infolist():
