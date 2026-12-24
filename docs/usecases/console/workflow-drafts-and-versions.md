@@ -38,6 +38,7 @@ with no save state and no Publish.
 | 16 | The developer publishes the working copy in one call | Version 2 exists |
 | 17 | `opsai workflows save-copy`, then `diff` | The copy is saved; the diff names the changed step |
 | 18 | `opsai workflows publish --working-copy` | The next version is live with the change |
+| 19 | Priya pauses the Payee checker agent that the live New payee check workflow's Check payee step runs; James's copy has a broken Note the new limit step and he opens Publish; then the step is fixed, Priya resumes the agent on its page and James opens Publish again (decided 2026-12-24: a paused agent blocks a publish) | The dialog has a row reading "Payee checker (uc-761) is paused. Resume it to publish." with "Used by step Check payee" under it and an Open agent link to the agent's page, and no Fix on that row; the other step's row keeps Fix; Publish is off. After the resume and the fix, Publish lists no problem |
 
 ## Scripts
 

@@ -217,6 +217,97 @@ await withUiStack(
         check('12 Reload shows the newest saved copy every time, five times in a row', shown.every((r) => r.put === 200 && r.val && r.kept), shown);
         await priya.close();
       });
+
+      // Decided 2026-12-24: a paused agent blocks the publish. The row sends the builder to the agent, since the fix is
+      // a resume there and not a change to the workflow.
+      await step('19 a paused agent blocks Publish with Open agent and no Fix, and clears once the agent is resumed', async () => {
+        const P = await as(PRIYA);
+        const payee = (await (await fetch(`${agents}/v1/agents`, { method: 'POST', headers: J, body: JSON.stringify({ name: 'Payee checker (uc-761)', role: 'Checks new payees' }) })).json()).data;
+        const sent = await (await fetch(`${agents}/v1/agents/${payee.id}/publish-requests`, { method: 'POST', headers: J, body: JSON.stringify({ version: payee.version, note: 'first' }) })).json();
+        await approvePublishRequest(sent.data, M);
+        const PAYEE_FLOW = `uc761_payee_${Math.random().toString(36).slice(2, 6)}`;
+        const flow = {
+          schemaVersion: 2,
+          id: PAYEE_FLOW,
+          name: 'New payee check (uc-761)',
+          nodes: [
+            node('start', 'ops.trigger.request', 'Payee added', 0),
+            node('payee', 'ops.ai.agent', 'Check payee', 300, { agent: payee.id, prompt: 'Check the new payee.' }),
+            node('note', 'ops.data.set', 'Note the new limit', 600, { values: { limit: '$.input.limit' } }),
+            node('done', 'ops.flow.end', 'Done', 900, { outcome: 'done' }),
+            node('failed', 'ops.flow.end', 'Failed', 900, { outcome: 'error' }),
+          ],
+          connections: [
+            { from: { node: 'start', port: 'payload' }, to: { node: 'payee', port: 'in' } },
+            { from: { node: 'payee', port: 'ok' }, to: { node: 'note', port: 'in' } },
+            { from: { node: 'payee', port: 'error' }, to: { node: 'failed', port: 'in' } },
+            { from: { node: 'note', port: 'out' }, to: { node: 'done', port: 'in' } },
+          ],
+        };
+        const flowPath = `/v1/workflows/definitions/${PAYEE_FLOW}`;
+        await fetch(`${agents}/v1/workflows/definitions`, { method: 'POST', headers: J, body: JSON.stringify({ definition: flow }) });
+        const first = await (await fetch(`${agents}${flowPath}/publish-requests`, { method: 'POST', headers: J, body: JSON.stringify({ note: 'first' }) })).json();
+        await approvePublishRequest(first.data, M);
+        const paused = await fetch(`${agents}/v1/agents/${payee.id}/paused`, { method: 'POST', headers: P, body: JSON.stringify({ paused: true }) });
+
+        // A second problem on another step, so the dialog shows a Fix row beside the agent's row. Saved through the API:
+        // this step is about the dialog, not the editor.
+        const saveCopy = async (values) => {
+          const read = (await (await fetch(`${agents}${flowPath}`, { headers: J })).json()).data;
+          const d = JSON.parse(JSON.stringify(read.workingCopy?.definition ?? flow));
+          d.nodes.find((x) => x.id === 'note').parameters = { values };
+          return (await fetch(`${agents}${flowPath}/working-copy`, { method: 'PUT', headers: J, body: JSON.stringify({ definition: d, baseVersion: read.saveBase.version, baseDigest: read.saveBase.digest }) })).status;
+        };
+        const brokePut = await saveCopy(5);
+        await page.goto(`${consoleUrl}/build/workflows/definitions/${PAYEE_FLOW}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await page.locator('[data-testid="definition-node"]').first().waitFor({ timeout: 120_000 });
+        await page.getByTestId('definition-publish').click();
+        await page.getByTestId('definition-publish-blockers').waitFor({ timeout: 30_000 });
+        const said = 'Payee checker (uc-761) is paused. Resume it to publish.';
+        const listed = await page.getByTestId('definition-publish-blockers').innerText();
+        const openAgent = page.getByTestId('definition-publish-open-agent');
+        const opens = await openAgent.count();
+        const href = opens === 1 ? await openAgent.getAttribute('href') : null;
+        // The widest box around Open agent that holds no Fix must still hold the paused message: that box is its row.
+        const rowHasNoFix = opens === 1 && (await openAgent.evaluate((el, text) => {
+          let row = el;
+          while (row.parentElement && !row.parentElement.querySelector('[data-testid="definition-publish-fix"]')) row = row.parentElement;
+          return row.textContent.includes(text);
+        }, said));
+        const fixes = await page.getByTestId('definition-publish-fix').count();
+        const submitOff = await page.getByTestId('definition-publish-submit').isDisabled();
+        await shootBothWidths(page, 'console', 'uc-761-publish-paused-agent', async () => page.waitForTimeout(300));
+        await page.setViewportSize({ width: 1440, height: 1000 });
+        await page.keyboard.press('Escape');
+
+        // The other problem fixed, Priya resumes the agent on its page, and Publish lists nothing.
+        await page.goto('about:blank');
+        const fixPut = { status: await saveCopy({ limit: '$.input.limit', reason: '$.input.reason' }) };
+        const admin = await consoleSignIn(browser, consoleUrl, PRIYA, PASSWORD, errors);
+        await admin.goto(`${consoleUrl}/build/agents/${payee.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await admin.getByRole('button', { name: 'More actions' }).click();
+        await admin.getByRole('menuitem', { name: /Resume agent/ }).click();
+        const confirm = admin.getByRole('dialog').getByRole('button', { name: 'Resume' });
+        if (await confirm.isVisible({ timeout: 2_000 }).catch(() => false)) await confirm.click();
+        let resumed = false;
+        for (let tries = 0; tries < 30 && !resumed; tries += 1) {
+          resumed = (await (await fetch(`${agents}/v1/agents/${payee.id}`, { headers: P })).json()).data?.paused === false;
+          if (!resumed) await admin.waitForTimeout(1000);
+        }
+        await admin.close();
+        await page.goto(`${consoleUrl}/build/workflows/definitions/${PAYEE_FLOW}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await page.locator('[data-testid="definition-node"]').first().waitFor({ timeout: 120_000 });
+        await page.getByTestId('definition-publish').click();
+        await page.getByTestId('definition-publish-next').waitFor({ timeout: 30_000 });
+        const left = await page.getByTestId('definition-publish-blockers').count();
+        const leftText = left ? await page.getByTestId('definition-publish-blockers').innerText() : '';
+        check(
+          '19 a paused agent blocks Publish with Open agent and no Fix, and clears once the agent is resumed',
+          paused.status === 200 && listed.includes(said) && listed.includes('Used by step Check payee') && opens === 1 && href === `/build/agents/${payee.id}` && rowHasNoFix && fixes >= 1 && submitOff && resumed && fixPut.status === 200 && left === 0,
+          { paused: paused.status, brokePut, fixPut: fixPut.status, listed, opens, href, rowHasNoFix, fixes, submitOff, resumed, left, leftText },
+        );
+        await page.keyboard.press('Escape');
+      });
       check('no page errors', errors.length === 0, errors);
     } finally {
       await browser.close();
