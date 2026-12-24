@@ -219,7 +219,7 @@ async def subject_team(rt: Runtime, req: PublishRequestRow) -> str | None:
     if kind == "widget":
         return await widgets(rt).owner_team(subject)
     if kind == deployment_reviews.KIND:
-        return await deployment_reviews.team(rt, req)
+        return deployment_reviews.team(req)
     if kind == tool_module_reviews.KIND:
         return await tool_module_reviews.team(rt, req)
     if kind == tool_access_reviews.KIND:
@@ -227,7 +227,8 @@ async def subject_team(rt: Runtime, req: PublishRequestRow) -> str | None:
     if kind == egress_host_reviews.KIND:
         return await egress_host_reviews.team(rt)
     if kind == engine_lifecycle.KIND:
-        row = await engine_lifecycle.definitions(rt).serving(subject)
+        # The requested version, as `_owners` reads it: before a first publish no version serves the workflow.
+        row = await engine_lifecycle.definitions(rt).row(subject, int(req.version))
         return (row.team_id if row is not None else None) or None
     return await workflow_registry(rt).owner_team(subject)
 
