@@ -3118,6 +3118,25 @@
         "title": "Envelope[TeamDeleteCheckOut]",
         "type": "object"
       },
+      "Envelope_TeamPeople_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/TeamPeople"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ],
+        "title": "Envelope[TeamPeople]",
+        "type": "object"
+      },
       "Envelope_Union_RiskAssessment__NoneType__": {
         "additionalProperties": false,
         "properties": {
@@ -9997,6 +10016,26 @@
         "title": "SubjectOptions",
         "type": "object"
       },
+      "TeamAdminName": {
+        "additionalProperties": false,
+        "description": "An admin of the team.",
+        "properties": {
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "name"
+        ],
+        "title": "TeamAdminName",
+        "type": "object"
+      },
       "TeamDeleteCheckOut": {
         "additionalProperties": false,
         "description": "Whether a team may be deleted now and why not: the Delete card reads it in one call.",
@@ -10143,6 +10182,32 @@
         "title": "TeamOut",
         "type": "object"
       },
+      "TeamPeople": {
+        "additionalProperties": false,
+        "description": "Who may be named on a team's record, and the team's admins.",
+        "properties": {
+          "admins": {
+            "items": {
+              "$ref": "#/components/schemas/TeamAdminName"
+            },
+            "title": "Admins",
+            "type": "array"
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/TeamPerson"
+            },
+            "title": "People",
+            "type": "array"
+          }
+        },
+        "required": [
+          "people",
+          "admins"
+        ],
+        "title": "TeamPeople",
+        "type": "object"
+      },
       "TeamPermissions": {
         "additionalProperties": false,
         "properties": {
@@ -10176,6 +10241,36 @@
           "heldInTeam"
         ],
         "title": "TeamPermissions",
+        "type": "object"
+      },
+      "TeamPerson": {
+        "additionalProperties": false,
+        "description": "An active member of the team.",
+        "properties": {
+          "admin": {
+            "title": "Admin",
+            "type": "boolean"
+          },
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "name",
+          "role",
+          "admin"
+        ],
+        "title": "TeamPerson",
         "type": "object"
       },
       "TeamRenameIn": {
@@ -32691,6 +32786,168 @@
           "teams"
         ],
         "x-ops-public": "sdk"
+      }
+    },
+    "/v1/team-people": {
+      "get": {
+        "description": "Which of the people `emails` names (any case) are active members of the team, each with their name, role and\nwhether they are a team admin, and every admin of the team, so a service can say who may be named on a team's\nrecord. Service tokens only, with the `settings:view` scope, reading their own tenant's: 403 `scope_required`\nfor any other caller.",
+        "operationId": "teams_people",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "teamId",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "title": "Teamid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "emails",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 1000,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Emails"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_TeamPeople_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not allowed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflicts with the current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Refused by a rule"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Over a budget or rate limit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "People",
+        "tags": [
+          "teams"
+        ],
+        "x-ops-public": "internal"
       }
     },
     "/v1/teams": {
