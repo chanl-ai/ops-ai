@@ -74,16 +74,15 @@ def main() -> None:
             {key: shown.get(key) for key in ("state", "staleReason", "openFlags")},
         )
         with client("kb", "chat_user") as chat:
-            flags = [chat.post(f"/v1/items/{item}/flags", json={"kind": "check"}).status_code for _ in range(2)]
             refused = [
+                chat.post(f"/v1/items/{item}/flags", json={"kind": "check"}).status_code,
                 chat.post(f"/v1/items/{item}/verify", json={"verified": True}).status_code,
                 chat.put(f"/v1/items/{item}/outdated", json={"note": "no"}).status_code,
             ]
-        mine = [f for f in document()["openFlags"] if f["raisedBy"] == person("chat_user")]
         check(
-            "7 a Chat user flags it, once while the flag is open, and can neither verify it nor mark it outdated",
-            flags[0] in (200, 201) and len(mine) == 1 and all(code in (403, 404) for code in refused),
-            {"flags": flags, "open": mine, "refused": refused},
+            "7 a Chat user, who cannot read the base, can neither flag, verify nor mark it outdated",
+            refused == [403, 403, 403] and document()["state"] == "verification_expired",
+            {"refused": refused, "state": document()["state"]},
         )
     finish()
 

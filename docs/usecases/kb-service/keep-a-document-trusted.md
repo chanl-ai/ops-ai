@@ -10,7 +10,8 @@ As a builder, I want to verify documents until a date and mark old ones outdated
 
 ## Who may flag
 
-Anyone who can read a base may flag a document in it, once while their flag is open (decided 2026-12-24).
+Anyone who can read a base may flag a document in it, once while their flag is open (decided 2026-12-24). A Viewer
+can; a Chat user cannot read a base, so cannot flag.
 
 ## Steps and expected results
 
@@ -22,7 +23,7 @@ Anyone who can read a base may flag a document in it, once while their flag is o
 | 4 | Admin opens Needs my check | Wire fees is listed with the flag and its note |
 | 5 | Admin marks Wire fees outdated and asks the agent again | The agent does not cite it and answers with the base's message |
 | 6 | Admin clears the mark, sets the review date to yesterday and opens the document | Verification expired, stale: review overdue |
-| 7 | A Chat user flags Wire fees twice, then tries to verify it and mark it outdated | One open flag of theirs; both changes are refused |
+| 7 | A Chat user tries to flag, verify and mark Wire fees outdated | Each is refused with 403: a Chat user cannot read a base |
 | 8 | Steps 1, 3 and 6 as Admin and Viewer at 1440 and 390 wide | Each state is in words and nothing is clipped |
 
 ## Acceptance layers

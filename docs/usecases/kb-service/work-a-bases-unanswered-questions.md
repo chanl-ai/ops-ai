@@ -33,7 +33,8 @@ I know what to add or correct.
 
 | Layer | Script | State |
 |---|---|---|
-| api | `kb-service/scripts/test-uc-kb-5-api.py` | written, not yet run |
+| api | `kb-service/scripts/test-uc-kb-5-api.py` | steps 1 and 3 to 5; written, not yet run |
+| test | `services/agents-service/tests/api/test_knowledge_reports.py` | step 2: a thumbs down sends the question and what the answer cited |
 | sdk | | gap |
 | cli | | gap |
 | ui | | steps walked; no script yet |
