@@ -290,11 +290,14 @@ async def test_an_owner_transfer_writes_one_access_entry_naming_the_base_the_new
     assert "usr_ravi" in json.dumps(entry["payload"]["detail"]), entry
 
 
-async def test_an_owner_given_as_a_user_id_is_granted_as_written(engine: AsyncEngine, tenant: str) -> None:
-    async with _as(engine, tenant, "maya", people=StaticPeople({})) as maya:
-        kb_id = await _make(maya, "Vendor review", "usr_ravi", access=_named(("nadia", "viewer")))
-    async with _as(engine, tenant, "ravi", verified=False, people=StaticPeople({})) as ravi:
-        assert (await ravi.get(f"/v1/knowledge-bases/{kb_id}")).status_code == 200
+async def test_an_owner_given_as_a_user_id_the_workspace_does_not_know_gets_no_grant(
+    engine: AsyncEngine, tenant: str
+) -> None:
+    people = StaticPeople({"usr_maya": "Maya"})
+    async with _as(engine, tenant, "maya", people=people) as maya:
+        kb_id = await _make(maya, "Vendor review", "usr_ghost", access=_named(("nadia", "viewer")))
+    async with _as(engine, tenant, "ghost", verified=False, people=people) as ghost:
+        assert _refused(await ghost.get(f"/v1/knowledge-bases/{kb_id}")) == (403, "not_shared")
 
 
 async def test_a_base_is_still_made_when_the_people_directory_is_down_and_only_its_creator_is_granted(
