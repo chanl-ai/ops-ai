@@ -303,6 +303,18 @@ def test_kb_search_plain_view_prints_each_passages_piece_number_and_place(
         assert f" #{passage['pieceNumber']} {passage['location']}: " in line, lines
 
 
+def test_kb_doc_verify_and_flag_send_the_date_and_the_note_to_the_items_routes(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[httpx.Request] = []
+    _use(monkeypatch, "kb", _client(seen, lambda _r: _ok({"id": "itm_1"})))
+
+    assert main(["kb", "doc", "verify", "itm_1", "--until", "2027-01-31", "--json"]) == 0
+    assert seen[-1].url.path == "/api/kb/v1/items/itm_1/verify"
+    assert json.loads(seen[-1].content) == {"verified": True, "until": "2027-01-31"}
+    assert main(["kb", "doc", "flag", "itm_1", "--kind", "outdated", "--note", "old fee", "--json"]) == 0
+    assert seen[-1].url.path == "/api/kb/v1/items/itm_1/flags"
+    assert json.loads(seen[-1].content) == {"kind": "outdated", "note": "old fee"}
+
+
 def test_skills_apply_saves_the_named_skill_as_a_draft_and_an_export_applies_again(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
