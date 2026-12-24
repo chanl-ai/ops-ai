@@ -803,6 +803,19 @@ def member_visible(viewer: Viewer | None) -> sa.ColumnElement[bool]:
     return sa.or_(open_, listed)
 
 
+def source_visible(viewer: Viewer) -> sa.ColumnElement[bool]:
+    """A source the viewer may list: one no base reads (the team's, but for a role reaching only shared knowledge),
+    or one read by a base the viewer sees (`member_visible`)."""
+    link = kb_base_sources.c
+    read_by = (
+        sa.select(link.kb_id)
+        .join(kb_bases, sa.and_(kb_bases.c.tenant_id == link.tenant_id, kb_bases.c.id == link.kb_id))
+        .where(link.tenant_id == kb_sources.c.tenant_id, link.source_id == kb_sources.c.id)
+    )
+    unread = sa.false() if viewer.shared_only else ~sa.exists(read_by)
+    return sa.or_(unread, sa.exists(read_by.where(member_visible(viewer))))
+
+
 class SourceRow(Out):
     """A source as stored, but the tenant, with `item_counts` (its documents by status, and `chunks` indexed) and the
     database's clock when it was read (`db_now`), which a lease is judged by."""
@@ -1445,12 +1458,15 @@ class KnowledgeStore(Store):
             sources = await _sources_in(c, tenant, read) if read else []
         return BasePage(page, found, links, sources)
 
-    async def source_page(self, tenant: str, params: ListParams) -> SourcePage:
+    async def source_page(self, tenant: str, params: ListParams, viewer: Viewer | None = None) -> SourcePage:
         """One page of the team's sources, newest first, searched by name, owner or collection and counted by type
         and status in SQL; then, for the page's sources only, their item counts, the bases each feeds and whether a
-        run is going, so the statements are the same number whatever the page size."""
+        run is going, so the statements are the same number whatever the page size. `viewer` leaves out, in the same
+        query, a source no base it sees reads, and from `feeds` the bases it does not see."""
         s = kb_sources.c
         q = sa.select(*SOURCE_COLUMNS, db_now().label("db_now")).where(s.tenant_id == tenant, team_visible(kb_sources))
+        if viewer is not None and not viewer.sees_named:
+            q = q.where(source_visible(viewer))
         async with self.tx() as c:
             page = await list_page(
                 c,
@@ -1471,7 +1487,7 @@ class KnowledgeStore(Store):
                     kb_base_sources.join(kb_bases, sa.and_(base.tenant_id == link.tenant_id, base.id == link.kb_id))
                 )
                 .where(link.tenant_id == tenant, link.source_id.in_(ids), team_visible(kb_base_sources))
-                .where(team_visible(kb_bases))
+                .where(team_visible(kb_bases), member_visible(viewer))
                 .order_by(link.source_id, link.kb_id)
             )
             feeds: dict[str, list[BaseName]] = {}
@@ -1494,6 +1510,18 @@ class KnowledgeStore(Store):
                 kb_base_sources.c.tenant_id == tenant, team_visible(kb_base_sources)
             )
             return [(r.kb_id, r.source_id) for r in await c.execute(q)]
+
+    async def source_readers(self, tenant: str, source_id: str, person: str | None = None) -> list[BaseRow]:
+        """The acting team's bases that read the source, each with `person`'s level, in one statement: what decides
+        whether a named base's member list lets the caller at the source (`service.require_source_reach`)."""
+        link = kb_base_sources.c
+        async with self.tx() as c:
+            q = (
+                sa.select(*BASE_COLUMNS, _level(person))
+                .join(kb_base_sources, sa.and_(link.tenant_id == kb_bases.c.tenant_id, link.kb_id == kb_bases.c.id))
+                .where(kb_bases.c.tenant_id == tenant, link.source_id == source_id, team_visible(kb_bases))
+            )
+            return await rows(c, q, BaseRow)
 
     async def other_readers(self, tenant: str, source_ids: list[str], kb_id: str) -> dict[str, int]:
         """How many bases other than `kb_id`, in any team, read each source; a count only, no id or name. The row

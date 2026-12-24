@@ -1,6 +1,8 @@
 # The statement budget of each kb-service GET at 5 and 50 rows (ops_service_kit.testing.budget_check, data-access
 # standard DA1 and DA6), measured on PostgreSQL by tests/test_statement_budget.py. A route is one transaction on one
 # connection, with no other service called while it is open, unless its row lists more and says why.
+# A route reached by a source, item, run or change id adds one statement: the bases reading that source with the
+# caller's level on each, which a named base's member list is judged by.
 
 ["GET /health"]
 queries = 0
@@ -10,20 +12,20 @@ queries = 0
 
 # The item, its source, pieces, versions and copy in one transaction; documents-service is asked with none open.
 ["GET /v1/items/{item_id}"]
-queries = 6
+queries = 7
 
 # The item, its source, its reading reference, and its index units with their line boxes, in one transaction;
 # documents-service is asked for the reading with none open.
 ["GET /v1/items/{item_id}/text"]
-queries = 4
+queries = 5
 
 # The item, its source and its card, four statements in one transaction; documents-service is asked for the reading with none open.
 ["GET /v1/items/{item_id}/card"]
-queries = 4
+queries = 5
 
 # The item, the page's count, the page, and the page's index units.
 ["GET /v1/items/{item_id}/chunks"]
-queries = 4
+queries = 5
 
 # The page, its count, the health GROUP BY, the page's links, and its sources with their item counts.
 ["GET /v1/knowledge-bases"]
@@ -48,7 +50,7 @@ queries = 13
 queries = 8
 
 ["GET /v1/knowledge-changes/{change_id}"]
-queries = 5
+queries = 6
 
 ["GET /v1/knowledge/lookups"]
 queries = 4
@@ -64,7 +66,7 @@ queries = 7
 not_budgeted = "requires the plugin query parameter, which the budget's call by path cannot send"
 
 ["GET /v1/sources/{source_id}"]
-queries = 8
+queries = 9
 
 # Two transactions, one per store read (the source, its items); the sampled files are read from storage with none open.
 ["GET /v1/sources/{source_id}/ai-estimate"]
@@ -73,13 +75,13 @@ transactions = 2
 connections = 2
 
 ["GET /v1/sources/{source_id}/items"]
-queries = 5
+queries = 6
 
 ["GET /v1/sources/{source_id}/runs"]
-queries = 5
+queries = 6
 
 ["GET /v1/sources/{source_id}/tombstones"]
 queries = 2
 
 ["GET /v1/sync-runs/{run_id}"]
-queries = 1
+queries = 2

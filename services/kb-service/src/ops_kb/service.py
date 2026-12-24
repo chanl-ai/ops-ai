@@ -1327,7 +1327,7 @@ class KnowledgeService:
     # ── Sources ──────────────────────────────────────────────────────────
 
     async def list_sources(self, who: Who, q: ListParams) -> ListPage:
-        found = await self.store.source_page(who.tenant_id, q)
+        found = await self.store.source_page(who.tenant_id, q, who.viewer())
         found.page["data"] = [
             {
                 **self._source(s, [b.id for b in found.feeds.get(s.id, [])]),
@@ -1368,6 +1368,7 @@ class KnowledgeService:
         s = next((x for x in found if x.id == source_id), None)
         if s is None:
             raise NotFound("No source with that id.")
+        await self.reach_source(who, source_id)
         counts = {str(x.id): self._count_of(x) for x in found}
         recent = [_run(r) for r in (await self.store.runs(who.tenant_id, source_id=source_id))[:5]]
         items = await self.store.items(who.tenant_id, source_ids=[source_id])
@@ -1617,12 +1618,31 @@ class KnowledgeService:
         return found[0]
 
     async def _changeable_source(self, who: Who, source_id: str, step: str = "edit") -> SourceRow:
-        """The source, when the caller may change what it holds (`_may_change`)."""
+        """The source, when the caller may change what it holds (`_may_change`) in every base that reads it."""
         s = await self._source_row(who, source_id)
-        if not who.reads(s.team_id):
+        named = await self.reach_source(who, source_id, step)
+        if not who.reads(s.team_id, shared=named):
             raise NotFound("No source with that id.")
-        self._may_change(who, s.team_id, s.name, step)
+        self._may_change(who, s.team_id, s.name, step, shared=named)
         return s
+
+    async def reach_source(self, who: Who, source_id: str, step: str = "view") -> bool:
+        """403 `not_shared` unless the caller reaches the source through its bases: to view, at least one base that
+        reads it; to change it, every one, since a change shows in each. A source no base reads keeps the team's
+        rule, but for a role reaching only shared knowledge, which nothing shares it with. True when a named base
+        let the caller in, so the team check that follows accepts a role scoped to shared items."""
+        if who.caller is None:
+            return False
+        readers = await self.store.source_readers(who.tenant_id, source_id, who.person)
+        if not readers:
+            if who.shared_only:
+                raise Forbidden("That source is not shared with you.", code="not_shared")
+            return False
+        let_in = [b for b in readers if reaches(who, b, step)]
+        if not let_in or (step != "view" and len(let_in) < len(readers)):
+            shut = next(b for b in readers if b not in let_in)
+            require_reach(who, shut, step)
+        return any(b.access_mode != "all" for b in let_in)
 
     async def upload(self, who: Who, source_id: str, data: bytes, *, name: str, mime: str) -> Uploaded:
         """Stores bytes kb-service writes itself (a page, a pushed item, the demo seed) and adds them to the source
@@ -3265,6 +3285,7 @@ class KnowledgeService:
 
     async def source_runs(self, who: Who, source_id: str, q: ListParams) -> ListPage:
         await self._source_row(who, source_id)
+        await self.reach_source(who, source_id)
         page, runs = await self.store.run_page(who.tenant_id, source_id, q)
         page["data"] = [{**_run(r)} for r in runs]
         return page
@@ -3273,6 +3294,7 @@ class KnowledgeService:
         found = await self.store.runs(who.tenant_id, run_id=run_id)
         if not found:
             raise NotFound("No sync run with that id.")
+        await self.reach_source(who, found[0].source_id)
         return _run(found[0])
 
     async def update_source(self, who: Who, source_id: str, patch: SourcePatchInput) -> SourceRebuilt:
@@ -3554,9 +3576,10 @@ class KnowledgeService:
             raise NotFound("No item with that id.")
         i = found[0]
         s = await self._source_row(who, i.source_id)
-        if not who.reads(s.team_id):
+        named = await self.reach_source(who, s.id, step)
+        if not who.reads(s.team_id, shared=named):
             raise NotFound("No item with that id.")
-        self._may_change(who, s.team_id, i.title, step)
+        self._may_change(who, s.team_id, i.title, step, shared=named)
         return i, s
 
     async def delete_item(self, who: Who, item_id: str) -> None:
@@ -3705,6 +3728,8 @@ class KnowledgeService:
         The From facet counts the view before it is filtered by origin, so every origin shows its count."""
         size = max(1, min(page_size, MAX_PAGE_SIZE))
         origins = None if not origin else [CHANGE_ORIGINS.get(o, o) for o in origin]
+        if kb_id is not None:
+            await self._readable(who, kb_id)
         found = await self.store.change_page(
             who.tenant_id,
             view=view,
@@ -3727,6 +3752,7 @@ class KnowledgeService:
         found = await self.store.changes(who.tenant_id, ids=[change_id])
         if not found:
             raise NotFound("No change with that id.")
+        await self.reach_source(who, found[0].source_id)
         [out] = await self._changes_out(who, found)
         return out
 
@@ -3790,6 +3816,7 @@ class KnowledgeService:
         page."""
         async with isolation.request_transaction():
             s = await self._source_row(who, source_id)
+            await self.reach_source(who, source_id)
             page, items = await self.store.item_page(who.tenant_id, source_id, q)
             copies = await self._copies(who, items)
         named = await self._owner_names(who, (i.owner for i in items))
@@ -4014,6 +4041,7 @@ class KnowledgeService:
                 raise NotFound("No item with that id.")
             i = found[0]
             s = await self._source_row(who, i.source_id)
+            await self.reach_source(who, s.id)
         settings = self.settings_of(s)
         answer: Json | None = None
         if i.file_id and self.readings is not None:
@@ -4033,6 +4061,7 @@ class KnowledgeService:
                 raise NotFound("No item with that id.")
             i = found[0]
             s = await self._source_row(who, i.source_id)
+            await self.reach_source(who, s.id)
             card = await self.store.card(who.tenant_id, item_id)
         empty: Json = {
             "itemId": item_id,
@@ -4097,8 +4126,10 @@ class KnowledgeService:
         """A page of the item's pieces, searched by text in SQL, each with what search matches it as: the pieces tab of
         a document, which a long document cannot load whole."""
         async with isolation.request_transaction():
-            if not await self.store.items(who.tenant_id, item_id=item_id):
+            found = await self.store.items(who.tenant_id, item_id=item_id)
+            if not found:
                 raise NotFound("No item with that id.")
+            await self.reach_source(who, found[0].source_id)
             page, chunks = await self.store.chunk_page(who.tenant_id, item_id, params)
             units = await self.store.units(who.tenant_id, item_id, [c.id for c in chunks])
         searched: dict[str, list[SearchedAs]] = {}
@@ -4115,6 +4146,7 @@ class KnowledgeService:
                 raise NotFound("No item with that id.")
             i = found[0]
             s = await self._source_row(who, i.source_id)
+            await self.reach_source(who, s.id)
             chunks = await self.store.chunks(who.tenant_id, item_id)
             units = await self.store.units(who.tenant_id, item_id)
             versions = await self.store.versions(who.tenant_id, item_id)
