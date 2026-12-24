@@ -128,7 +128,10 @@ async def test_the_owner_replacing_the_member_list_moves_access_and_writes_one_a
     async with _person(engine, tenant, "ravi") as ravi, _person(engine, tenant, "nadia") as nadia:
         assert (await _searched(ravi, kb_id), await _searched(nadia, kb_id)) == (200, 403)
     log = AuditLog()
-    await outbox_relay(engine, {"platform": log.client()}).once()
+    # A pass takes a capped batch, so rows an earlier test left unsent would fill it: drain until nothing is delivered.
+    relay = outbox_relay(engine, {"platform": log.client()})
+    while await relay.once():
+        pass
     [entry] = [e for e in log.about(kb_id) if e["payload"]["action"] == "knowledge.base.access"]
     members = entry["payload"]["detail"]["changes"]["members"]
     assert [p["id"] for p in members["from"]["principals"]] == ["usr_james", "usr_nadia"], members
