@@ -41,7 +41,7 @@ from ops_kb.store.knowledge import ItemRow
 from ops_service_kit.settings import Settings
 from ops_store import isolation
 
-from .conftest import kb_client
+from .conftest import Serving, kb_client, sync_run
 from .pdfs import DAMAGED_PDF, HARDSHIP, RATES, blank_scan_pdf
 from .readings_fake import LocalReadings, NoWords
 from .test_bases_and_sources import data
@@ -60,7 +60,7 @@ async def base_with_a_failed_document(client: httpx.AsyncClient) -> str:
     body = {"name": "Teller", "owner": "maya@harborpine.example", "sourceIds": [src["id"]]}
     kb = data(await client.post("/v1/knowledge-bases", json=body), 201)
     await upload(client, src["id"], "broken.pdf", DAMAGED_PDF)
-    run = data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    run = await sync_run(client, src["id"])
     assert run["counts"]["failed"] == 1, run
     return str(kb["id"])
 
@@ -83,9 +83,9 @@ async def test_a_base_whose_only_document_is_a_drawing_is_not_degraded(
         body = {"name": "Plans", "owner": "maya@harborpine.example", "sourceIds": [src["id"]]}
         kb = data(await client.post("/v1/knowledge-bases", json=body), 201)
         await upload(client, src["id"], "floor-plan.pdf", blank_scan_pdf())
-        run = data(await client.post(f"/v1/sources/{src['id']}/sync"))
+        run = await sync_run(client, src["id"])
         got = data(await client.get(f"/v1/knowledge-bases/{kb['id']}"))
-        again = data(await client.post(f"/v1/sources/{src['id']}/sync"))
+        again = await sync_run(client, src["id"])
     assert run["counts"]["failed"] == 0, run
     assert got["health"] == "healthy" and got["stats"]["failures"] == 0, (got["health"], got["stats"])
     # Indexed like any document: a second sync leaves it alone rather than reading it again every time.
@@ -100,7 +100,7 @@ async def test_a_scan_nobody_looked_at_is_not_a_drawing(engine: AsyncEngine, ten
         src = await file_source(client)
         data(await client.patch(f"/v1/sources/{src['id']}", json={"parsing": {"ocr": "off"}}))
         await upload(client, src["id"], "scan.pdf", blank_scan_pdf())
-        run = data(await client.post(f"/v1/sources/{src['id']}/sync"))
+        run = await sync_run(client, src["id"])
         items = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"]
     assert run["counts"]["failed"] == 1, run
     assert items[0]["status"] == "failed" and "no text that could be read" in items[0]["error"], items[0]
@@ -164,7 +164,7 @@ async def test_a_document_still_reading_or_skipped_is_counted_but_does_not_degra
         rates, reading = await base_with(client, ("rates.pdf", RATES))
         fid = next(iter(data(await client.get(f"/v1/sources/{rates['id']}"))["config"]["fileIds"]))
         readings.pending[fid] = 1
-        data(await client.post(f"/v1/sources/{rates['id']}/sync"))
+        await sync_run(client, rates["id"])
 
         claims = data(
             await client.post("/v1/knowledge-bases", json={"name": "Claims", "owner": "james@harborpine.example"}), 201
@@ -173,7 +173,7 @@ async def test_a_document_still_reading_or_skipped_is_counted_but_does_not_degra
         copy = await source_in(client, [claims["id"]], "Policy pages", cleaning={"duplicates": "skip"})
         for source, name in ((first, "late.html"), (copy, "late-notice.html")):
             await html_file(client, source["id"], name, PAGE)
-            data(await client.post(f"/v1/sources/{source['id']}/sync"))
+            await sync_run(client, source["id"])
 
         seen: dict[str, Any] = {}
         for label, kb_id in (("reading", reading["id"]), ("skipped", claims["id"])):
@@ -254,7 +254,7 @@ async def test_a_reading_that_fails_after_the_sync_is_held_by_the_job_and_the_so
         listed = data(await client.get("/v1/sources"))["data"]
         # The fix the failed row asks for: a clean copy under the same name, read by the next sync.
         await upload(client, src["id"], "scan.pdf", HARDSHIP)
-        data(await client.post(f"/v1/sources/{src['id']}/sync"))
+        await sync_run(client, src["id"])
         fixed = await overview(client)
     [job, *_] = failed["jobs"]
     row = failed["attached"][0]["source"]
@@ -339,10 +339,10 @@ async def test_a_reading_that_fails_while_a_newer_sync_is_in_flight_is_counted_o
         src, _ = await base_with(client, ("scan.pdf", RATES))
         [fid] = file_ids(data(await client.get(f"/v1/sources/{src['id']}")))
         readings.pending[fid] = 2
-        data(await client.post(f"/v1/sources/{src['id']}/sync"))
+        await sync_run(client, src["id"])
         await upload(client, src["id"], "hardship.pdf", HARDSHIP)
         readings.armed = True
-        sync = asyncio.create_task(client.post(f"/v1/sources/{src['id']}/sync"))
+        sync = asyncio.create_task(sync_run(client, src["id"]))
         try:
             await asyncio.wait_for(readings.second_asked.wait(), 30)
             assert readings.first == fid, "the second sync asks for the scan first, then holds on the other file"
@@ -350,7 +350,7 @@ async def test_a_reading_that_fails_while_a_newer_sync_is_in_flight_is_counted_o
             assert await reading_failed(client, tenant, fid) == 1
         finally:
             readings.release.set()
-        data(await asyncio.wait_for(sync, 30))
+        await asyncio.wait_for(sync, 30)
         newer, older = (await newest_runs(client, src["id"]))[:2]
     assert [(r["counts"]["failed"], r["counts"]["reading"]) for r in (newer, older)] == [(1, 0), (0, 1)], (newer, older)
     assert newer["counts"]["upserted"] == 1, newer["counts"]
@@ -385,7 +385,7 @@ async def test_two_readings_of_one_sync_failing_at_once_are_both_counted(
         fids = file_ids(data(await client.get(f"/v1/sources/{src['id']}")))
         for fid in fids:
             readings.pending[fid] = 1
-        synced = data(await client.post(f"/v1/sources/{src['id']}/sync"))
+        synced = await sync_run(client, src["id"])
         for fid in fids:
             readings.fail_in_background(fid, *OCR_MISSING)
         settled = await asyncio.gather(*(reading_failed(client, tenant, fid) for fid in fids))
@@ -407,7 +407,7 @@ async def test_a_reading_a_newer_sync_asked_for_again_is_counted_on_the_newer_ru
         src, _ = await base_with(client, ("scan.pdf", RATES))
         [fid] = file_ids(data(await client.get(f"/v1/sources/{src['id']}")))
         readings.pending[fid] = 2
-        synced = [data(await client.post(f"/v1/sources/{src['id']}/sync")) for _ in range(2)]
+        synced = [await sync_run(client, src["id"]) for _ in range(2)]
         readings.fail_in_background(fid, *OCR_MISSING)
         assert await reading_failed(client, tenant, fid) == 1
         runs = await newest_runs(client, src["id"])
@@ -427,7 +427,7 @@ async def test_a_reading_that_fails_while_a_settings_rebuild_is_still_running_is
         src, _ = await base_with(client, ("scan.pdf", RATES))
         data(await client.patch(f"/v1/sources/{src['id']}", json={"parsing": {"ocr": "off"}}))
         await upload(client, src["id"], "hardship.pdf", HARDSHIP)
-        data(await client.post(f"/v1/sources/{src['id']}/sync"))
+        await sync_run(client, src["id"])
         readings.armed = True
         # "auto", not "always": both read these text PDFs again, and only "always" needs a tesseract binary to succeed.
         saved = data(await client.patch(f"/v1/sources/{src['id']}", json={"parsing": {"ocr": "auto"}}))
@@ -457,7 +457,7 @@ async def test_a_reading_that_ends_indexed_after_the_sync_moves_to_upserted_and_
         src, _ = await base_with(client, ("review.pdf", review_pdf()))
         [fid] = file_ids(data(await client.get(f"/v1/sources/{src['id']}")))
         readings.pending[fid] = 1
-        data(await client.post(f"/v1/sources/{src['id']}/sync"))
+        await sync_run(client, src["id"])
         settled = await reading_event(client, tenant, "reading.finished", fid)
         [read, *_] = await newest_runs(client, src["id"])
         item = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"][0]
@@ -504,9 +504,8 @@ async def tool_client(
         agents=StaticAgents(),
         tools=tools,  # type: ignore[arg-type]
         readings=readings,
-        schedule=False,
     )
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://kb") as c:
+    async with Serving(app, base_url="http://kb") as c:
         yield c
 
 

@@ -19,7 +19,7 @@ from ops_kb.service import KnowledgeService
 from ops_kb.store import KnowledgeStore
 from ops_store import isolation
 
-from .conftest import kb_client
+from .conftest import kb_client, sync_run
 from .pdfs import HARDSHIP, RATES
 from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
@@ -45,7 +45,7 @@ class HeldReadings(LocalReadings):
 async def finished(client: httpx.AsyncClient, run_id: str) -> dict[str, Any]:
     for _ in range(200):
         run = data(await client.get(f"/v1/sync-runs/{run_id}"))
-        if run["status"] != "running":
+        if run["status"] not in ("queued", "running"):
             return run
         await asyncio.sleep(0.02)
     raise AssertionError("the rebuild never finished")
@@ -61,7 +61,7 @@ async def two_files(client: httpx.AsyncClient) -> dict[str, Any]:
     src = await file_source(client)
     await upload(client, src["id"], "hardship.pdf", HARDSHIP)
     await upload(client, src["id"], "rates.pdf", RATES)
-    data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    await sync_run(client, src["id"])
     return src
 
 
@@ -92,8 +92,6 @@ async def test_a_running_rebuild_holds_off_a_sync_and_stops_when_cancelled(engin
         readings.release.clear()
         saved = data(await client.patch(f"/v1/sources/{src['id']}", json={"ingest": {"size": 300}}))
         run_id = saved["rebuild"]["id"]
-        busy = await client.post(f"/v1/sources/{src['id']}/sync")
-        assert busy.status_code == 409 and busy.json()["error"]["code"] == "sync_running", busy.text
         listed = data(await client.get("/v1/sources"))["data"]
         assert next(s for s in listed if s["id"] == src["id"])["running"] is True
         assert data(await client.post(f"/v1/sync-runs/{run_id}/cancel"))["cancelledBy"]
@@ -103,29 +101,21 @@ async def test_a_running_rebuild_holds_off_a_sync_and_stops_when_cancelled(engin
         again = await client.post(f"/v1/sync-runs/{run_id}/cancel")
         assert again.status_code == 409 and again.json()["error"]["code"] == "run_not_running", again.text
         assert data(await client.get(f"/v1/sources/{src['id']}"))["reindexNeeded"] is True
-        assert (await client.post(f"/v1/sources/{src['id']}/sync")).status_code == 200, "the lease is released"
+        assert (await sync_run(client, src["id"]))["status"] == "success", "the lease is released"
 
 
 async def test_settings_saved_during_a_rebuild_are_rebuilt_when_it_ends(engine: AsyncEngine, tenant: str) -> None:
-    """A save while a rebuild holds the source cannot start its own; without a second rebuild its items would wait for
-    the next sync under the old settings (an AI step approved just after a save would write nothing)."""
+    """A second save before the first rebuild has ended is rebuilt too; otherwise its items would wait for the next sync
+    under the old settings (an AI step approved just after a save would write nothing)."""
     client, readings = held(engine, tenant)
     async with client:
         src = await two_files(client)
         readings.release.clear()
         first = data(await client.patch(f"/v1/sources/{src['id']}", json={"ingest": {"size": 300}}))["rebuild"]
         later = data(await client.patch(f"/v1/sources/{src['id']}", json={"ingest": {"size": 500}}))
-        assert later["rebuild"] is None, "the running rebuild holds the source"
         readings.release.set()
-        await finished(client, first["id"])
-        runs: list[dict[str, Any]] = []
-        for _ in range(200):
-            runs = data(await client.get(f"/v1/sources/{src['id']}/runs"))["data"]
-            if len(runs) >= 3 and runs[0]["status"] != "running":
-                break
-            await asyncio.sleep(0.02)
-        assert [r["trigger"] for r in runs[:2]] == ["settings", "settings"], runs
-        assert runs[0]["status"] == "success" and runs[0]["counts"]["rebuilt"] == 2, runs[0]
+        for run_id in (first["id"], later["rebuild"]["id"]):
+            assert (await finished(client, run_id))["status"] == "success"
         assert data(await client.get(f"/v1/sources/{src['id']}"))["reindexNeeded"] is False
 
 
@@ -152,14 +142,12 @@ async def test_a_rebuild_longer_than_its_lease_never_overlaps_a_sync_and_is_not_
         for _ in range(4):
             # Several leases' worth of time: the running rebuild keeps renewing its own.
             await asyncio.sleep(0.3)
-            busy = await client.post(f"/v1/sources/{src['id']}/sync")
-            assert busy.status_code == 409 and busy.json()["error"]["code"] == "sync_running", busy.text
             with isolation.tenant_wide("test: the stale-run sweep", tenant_id=tenant):
                 assert await store.end_stale_runs(tenant, reason="stopped") == 0
         readings.release.set()
         run = await finished(client, rebuild["id"])
         assert run["status"] == "success", run
-        assert (await client.post(f"/v1/sources/{src['id']}/sync")).status_code == 200
+        assert (await sync_run(client, src["id"]))["status"] == "success"
 
 
 async def test_a_lease_is_released_only_by_its_holder(engine: AsyncEngine, tenant: str) -> None:

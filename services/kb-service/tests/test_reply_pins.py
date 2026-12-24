@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import re
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any, cast
 
@@ -18,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from ops_identity.fastapi import DEV_TEAM
 from ops_kb.files import FilesServiceIntake
 
-from .conftest import kb_client
+from .conftest import kb_client, run_end, sync_run
 from .files_fake import FakeFilesService
 from .pdfs import HARDSHIP, RATES, policy_pdf
 from .test_add_existing_files import stored
@@ -95,10 +96,13 @@ async def test_the_knowledge_routes_keep_every_key_value_and_error_object(
     seen["noName"] = answer(await client.post("/v1/knowledge-bases", json={"owner": "maya@harborpine.example"}))
     await upload(client, sid, "hardship.pdf", HARDSHIP)
     await upload(client, sid, "rates.pdf", RATES)
-    seen["sync"] = answer(await client.post(f"/v1/sources/{sid}/sync"))
+    asked = await client.post(f"/v1/sources/{sid}/sync")
+    seen["sync"] = answer(asked)
+    # Ended before the next upload, so the next ask queues a run of its own.
+    await run_end(client, asked.json()["data"])
     changed = policy_pdf("Rate Sheet", [("1 Fixed rates", "The five-year fixed mortgage rate is now 5.19 percent.")])
     await upload(client, sid, "rates.pdf", changed)
-    await client.post(f"/v1/sources/{sid}/sync")
+    await sync_run(client, sid)
     seen["listBases"] = answer(await client.get("/v1/knowledge-bases"))
     seen["listBasesSearched"] = answer(await client.get("/v1/knowledge-bases", params={"search": "snak"}))
     seen["options"] = answer(await client.get("/v1/knowledge-bases/options"))
@@ -166,7 +170,8 @@ async def test_every_body_route_accepts_the_names_the_console_and_services_send(
     fake = FakeFilesService()
     files = fake.client()
     seen: dict[str, Any] = {}
-    async with kb_client(engine, tenant, files=FilesServiceIntake(files)) as client:
+    # Never entered, so no worker runs: what a request queues stays queued and the later replies do not move.
+    async with nullcontext(kb_client(engine, tenant, files=FilesServiceIntake(files))) as client:
         fid = await stored(fake, files, tenant, "rates.pdf", RATES)
         doc = await stored(fake, files, tenant, "hardship.pdf", HARDSHIP)
         src = (await client.post("/v1/sources", json={"type": "file", "name": "Policies", "aiCeiling": 2.5})).json()
@@ -202,7 +207,7 @@ async def test_every_body_route_accepts_the_names_the_console_and_services_send(
         for key, (method, path, body) in sent.items():
             seen[key] = answer(await client.request(method, path, json=body))
     event = {"name": "reading.failed", "key": "evt_1", "teamId": DEV_TEAM, "payload": {"fileId": "fil_missing1"}}
-    async with kb_client(engine, tenant) as client:
+    async with nullcontext(kb_client(engine, tenant)) as client:
         page = {"title": "Fees", "text": "No fee to defer."}
         seen["addPage"] = answer(await client.post(f"/v1/knowledge-bases/{kb}/pages", json=page))
         push = (await client.post("/v1/sources", json={"type": "push", "name": "Rules", "kbIds": [kb]})).json()

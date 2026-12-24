@@ -13,6 +13,7 @@ import { join } from 'node:path';
 
 import { chooseMatchedTool, findMatchedTool, showHeldTools } from '../../lib/tools_picker.mjs';
 import { AGENTS_PORT, KB_PORT, PLATFORM_PORT, ROOT, TOOLS_PORT, check, chromium, evidenceDir, finish, withUiStack, required } from '@ops-ai/usecase-runner/harness';
+import { untilEnded } from '../../lib/sync_runs.mjs';
 
 const agents = `http://127.0.0.1:${AGENTS_PORT}`;
 const tools = `http://127.0.0.1:${TOOLS_PORT}`;
@@ -126,14 +127,19 @@ try {
 
       // S3: the source through kb-service's API, synced through it; its listing tool is now plain plugin data.
       const source = required(await call(kb, 'POST', '/v1/sources', priya, { type: 'tool', name: 'Salesforce articles', config: { plugin: PLUGIN, source: 'articles' }, kbIds: [base.id] }), 'create the source');
-      const sync = async (full) => call(kb, 'POST', `/v1/sources/${source.id}/sync`, priya, { full });
+      const sync = async (full) => {
+        const asked = await call(kb, 'POST', `/v1/sources/${source.id}/sync`, priya, { full });
+        if (asked.status !== 202) return asked;
+        const run = await untilEnded(asked.data, async (id) => (await call(kb, 'GET', `/v1/sync-runs/${id}`, priya)).data);
+        return { status: asked.status, data: run, text: JSON.stringify(run).slice(0, 400) };
+      };
       const fetched = async () => (await fakeState()).fetched;
       const runOf = (r) => r.data?.status ?? r.data?.run?.status;
 
       await step('12 the articles source syncs through the data listing tool: three articles and one attachment', async () => {
         const run = await sync(false);
         const got = await fetched();
-        check('12 the articles source syncs through the data listing tool: three articles and one attachment', run.status === 200 && runOf(run) === 'success' && JSON.stringify([...got].sort()) === JSON.stringify(ARTICLES), { status: run.status, run: run.text, fetched: got });
+        check('12 the articles source syncs through the data listing tool: three articles and one attachment', run.status === 202 && runOf(run) === 'success' && JSON.stringify([...got].sort()) === JSON.stringify(ARTICLES), { status: run.status, run: run.text, fetched: got });
       });
 
       await step('13 a rate limit on the listing\'s second page stops a full sync partial, its place saved', async () => {

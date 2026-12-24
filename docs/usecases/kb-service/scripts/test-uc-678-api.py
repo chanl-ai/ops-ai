@@ -20,7 +20,7 @@ from fake_sharepoint_confluence import FAILING_QUERY, connect, stack
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.platypus import Paragraph, SimpleDocTemplate
-from usecase_harness import in_team, dev_user, KB_PORT, agents, check, data, every_page, finish, save_agent, sse, new_agent
+from usecase_harness import in_team, dev_user, KB_PORT, agents, check, data, every_page, finish, save_agent, sse, new_agent, sync_now
 
 RUN = int(time.time())
 OWNER = "maya@harborpine.example"
@@ -160,7 +160,7 @@ def main() -> None:
         policies["p2"].permissions = [{"id": "c", "grantedToV2": {"group": {"id": "g-finance"}}}]
         base = data(k.post("/v1/knowledge-bases", json={"name": f"Policies and runbooks {RUN}", "owner": OWNER}))
         files = source(k, base["id"], SHAREPOINT, "files", {"sites": [ids.SITE_HR], "libraries": list(libs)})
-        first = data(k.post(f"/v1/sources/{files['id']}/sync"))
+        first = sync_now(k, files['id'])
         taken = items(k, files["id"])
         # Who may read each file is kept on its version, shown on the item's own page.
         allowed = {
@@ -194,7 +194,7 @@ def main() -> None:
         before = len(graph.downloads())
         graph.edit(ids.LIB_POLICIES, "p2", b"Claim expenses within 14 days of the trip.\n")
         graph.remove(ids.LIB_POLICIES, "p1")
-        second = data(k.post(f"/v1/sources/{files['id']}/sync"))
+        second = sync_now(k, files['id'])
         fetched = [p.split("/")[-2] for p in graph.downloads()[before:]]
         check(
             "4 the second sync fetches only the changed file, and indexes its new text",
@@ -220,7 +220,7 @@ def main() -> None:
             offered or spaces.text[:300],
         )
         pages = source(k, base["id"], CONFLUENCE, "spaces", {"spaces": ["ENG"]})
-        wiki_first = data(k.post(f"/v1/sources/{pages['id']}/sync"))
+        wiki_first = sync_now(k, pages['id'])
         held = items(k, pages["id"])
         deploy = search(k, base["id"], "deploy pipeline")
         check(
@@ -233,7 +233,7 @@ def main() -> None:
         )  # fmt: skip
         before = len(wiki.bodies())
         wiki.edit("101", "<p>Deploy with the release train on Tuesdays.</p>")
-        wiki_second = data(k.post(f"/v1/sources/{pages['id']}/sync"))
+        wiki_second = sync_now(k, pages['id'])
         bodies = [r.url.path.rsplit("/", 1)[-1] for r in wiki.bodies()[before:]]
         train = search(k, base["id"], "deploy release train")
         check(
@@ -246,10 +246,10 @@ def main() -> None:
         # Step 6b: an edited page whose fetch fails once is fetched on the next sync, though nothing new changed.
         wiki.edit("102", "<p>Page the primary, then the secondary after ten minutes.</p>")
         systems.failing.add("102")
-        broken = data(k.post(f"/v1/sources/{pages['id']}/sync"))
+        broken = sync_now(k, pages['id'])
         systems.failing.discard("102")
         before = len(wiki.bodies())
-        mended = data(k.post(f"/v1/sources/{pages['id']}/sync"))
+        mended = sync_now(k, pages['id'])
         again = [r.url.path.rsplit("/", 1)[-1] for r in wiki.bodies()[before:]]
         later = search(k, base["id"], "page the secondary after ten minutes")
         check(

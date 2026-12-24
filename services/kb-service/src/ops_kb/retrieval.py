@@ -54,6 +54,8 @@ class Passage:
     chunk_id: str = ""
     # A person marked the item checked (its Verify action).
     verified: bool = False
+    boosted: bool = False
+    review_overdue: bool = False
     # The reranker's score from 0 to 10 when a rerank ran (query_steps.py).
     reranked: float | None = None
     # The piece's place in the document's reading order (its pieces tab's index); None for a passage made elsewhere.
@@ -73,6 +75,8 @@ class Scope:
     include_untagged: bool = True
     match: str = "all"
     conditions: tuple[tuple[str, str, str], ...] = ()
+    # The base turned "Leave out outdated documents" off.
+    use_outdated: bool = False
 
     def narrows(self) -> bool:
         return bool(
@@ -83,6 +87,17 @@ class Scope:
             or not self.include_untagged
             or self.conditions
         )
+
+
+@dataclass(frozen=True)
+class BaseRule:
+    """What one base asks of a search: its lanes, each lane's floor, its weight toward meaning and its piece limit."""
+
+    lanes: tuple[Lane, ...]
+    threshold: float
+    meaning_threshold: float
+    weight: float
+    limit: int
 
 
 @dataclass(frozen=True)
@@ -106,6 +121,18 @@ class Search:
     # The request's own metadata conditions for every base, all or any of them by `match`.
     match: str = "all"
     conditions: tuple[tuple[str, str, str], ...] = ()
+    # Only pieces of documents whose verification has not expired.
+    verified_only: bool = False
+    # Each base's own rules by its id; a base not named takes the values above.
+    rules: dict[str, BaseRule] = field(default_factory=dict[str, BaseRule])
+    # The rewritten question of each base that has one; the others are searched with the question as asked.
+    questions: dict[str, str] = field(default_factory=dict[str, str])
+    # False while a rerank still has to choose: the bases' limits then apply after it.
+    capped: bool = True
+
+    def rule(self, kb_id: str) -> BaseRule:
+        own = self.rules.get(kb_id)
+        return own or BaseRule(self.lanes, self.threshold, self.meaning_threshold, self.weight, self.limit)
 
 
 class LaneSkipped(TypedDict):
@@ -155,12 +182,30 @@ def snippet(text: str, width: int = 280) -> str:
     return text if len(text) <= width else text[: width - 1].rsplit(" ", 1)[0] + "…"
 
 
-def fuse(lanes: Mapping[str, Sequence[KeywordHit] | Sequence[MeaningHit]], how: Search) -> list[Passage]:
+# A verified piece's fused score is lifted this much before the cut, so it never passes one scoring over 15% higher.
+VERIFIED_BOOST = 1.15
+
+
+def fuse(
+    lanes: Mapping[str, Sequence[KeywordHit] | Sequence[MeaningHit]], how: Search, kb_ids: Sequence[str] = ()
+) -> list[Passage]:
     """Each lane's unit hits (best first, already above the threshold) to pieces, fused by weighted reciprocal rank."""
-    weight = {"meaning": how.weight, "keyword": 1.0 - how.weight}
-    if len(lanes) == 1:
-        # One lane ran: its order is the order, at its full weight.
-        weight = dict.fromkeys(lanes, 1.0)
+    place = {kb_id: n for n, kb_id in enumerate(kb_ids)}
+    # A piece two bases share is cited from the first of them in the call, and weighed as that base asks.
+    cited: dict[str, str] = {}
+    for rows in lanes.values():
+        for row in rows:
+            piece, kb_id = str(row["chunk_id"]), str(row["kb_id"])
+            if piece not in cited or place.get(kb_id, 0) < place.get(cited[piece], 0):
+                cited[piece] = kb_id
+
+    def weight(piece: str, lane: str) -> float:
+        rule = how.rule(cited[piece])
+        # One lane for this piece's base: its order is the order, at its full weight.
+        if len(lanes) == 1 or len(rule.lanes) == 1:
+            return 1.0
+        return rule.weight if lane == "meaning" else 1.0 - rule.weight
+
     best: dict[str, tuple[int, KeywordHit | MeaningHit]] = {}
     scores: dict[str, float] = {}
     lane_scores: dict[str, dict[str, float]] = {}
@@ -173,24 +218,32 @@ def fuse(lanes: Mapping[str, Sequence[KeywordHit] | Sequence[MeaningHit]], how: 
                 continue
             seen.add(piece)
             rank += 1
-            scores[piece] = scores.get(piece, 0.0) + weight[lane] / (RRF_K + rank)
+            scores[piece] = scores.get(piece, 0.0) + weight(piece, lane) / (RRF_K + rank)
             lane_scores.setdefault(piece, {})[lane] = round(float(r["lane_score"]), 3)
             # The unit named is the best one of the lane that ranked the piece highest.
             if piece not in best or rank < best[piece][0]:
                 best[piece] = (rank, r)
+    for piece, (_, r) in best.items():
+        if r["boosted"]:
+            scores[piece] *= VERIFIED_BOOST
     # Two scores closer than one rank step at the top (1/(k+1) - 1/(k+2)) are one position, and the lanes' own scores
     # order them; a bigger gap keeps the weighted order, so the hybrid weight still decides what it should.
     order = sorted(scores, key=lambda k: (int(scores[k] / RANK_STEP), sum(lane_scores[k].values())), reverse=True)
     per_item: dict[str, int] = {}
     out: list[Passage] = []
+    per_base: dict[str, int] = {}
     for piece in order:
         r = best[piece][1]
+        kb_id = cited[piece]
+        if how.capped and per_base.get(kb_id, 0) >= how.rule(kb_id).limit:
+            continue
         if per_item.get(r["item_id"], 0) >= PER_ITEM:
             continue
         per_item[r["item_id"]] = per_item.get(r["item_id"], 0) + 1
+        per_base[kb_id] = per_base.get(kb_id, 0) + 1
         out.append(
             Passage(
-                kb_id=r["kb_id"],
+                kb_id=kb_id,
                 item_id=r["item_id"],
                 version=r["version"],
                 title=r["title"],
@@ -207,6 +260,8 @@ def fuse(lanes: Mapping[str, Sequence[KeywordHit] | Sequence[MeaningHit]], how: 
                 lanes=lane_scores[piece],
                 chunk_id=piece,
                 verified=bool(r["verified"]),
+                boosted=bool(r["boosted"]),
+                review_overdue=bool(r["review_overdue"]),
             )
         )
         if len(out) == how.limit:

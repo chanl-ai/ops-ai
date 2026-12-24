@@ -25,7 +25,7 @@ from ops_kb.store.knowledge import kb_sources
 from ops_service_kit.settings import FilesEndpoint, Settings
 from ops_store import isolation
 
-from .conftest import kb_client
+from .conftest import first_try_failed, kb_client, sync_run
 from .files_fake import FakeFilesService
 from .pdfs import RATES
 from .readings_fake import LocalReadings
@@ -44,7 +44,7 @@ async def test_a_start_moves_files_from_kb_services_own_store_into_files_service
     async with kb_client(engine, tenant, files=old) as before:
         src = await file_source(before)
         await upload(before, src["id"], "rates.pdf", RATES)
-        data(await before.post(f"/v1/sources/{src['id']}/sync"))
+        await sync_run(before, src["id"])
     fake = FakeFilesService()
     files = fake.client()
     intake = FilesServiceIntake(files)
@@ -62,7 +62,7 @@ async def test_a_start_moves_files_from_kb_services_own_store_into_files_service
         await fake.client(service="scanner", scopes=["files:decide"]).report_scan(
             tenant, moved["config"]["fileIds"][0], status="clean", engine="clamav"
         )
-        run = data(await after.post(f"/v1/sources/{src['id']}/sync"))
+        run = await sync_run(after, src["id"])
     assert (run["counts"]["unchanged"], run["counts"]["failed"]) == (1, 0), run
     assert (await files.get(tenant, "team_ops", moved["config"]["fileIds"][0])).name == "rates.pdf", moved
 
@@ -79,10 +79,9 @@ async def test_a_refusal_from_files_service_says_what_failed_not_a_generic_error
         fid = await stored(fake, files, tenant, "rates.pdf", RATES)
         data(await client.post(f"/v1/sources/{src['id']}/files", json={"fileIds": [fid]}))
         fake.refuse = 401
-        r = await client.post(f"/v1/sources/{src['id']}/sync")
-        assert r.status_code == 503, r.text
-        body = r.json()["error"]
-        assert body["code"] == "files_unavailable" and "refused" in body["message"] and "try again" in body["message"]
+        run = await first_try_failed(client, src["id"])
+        [tried] = [line for line in run["log"] if line.startswith("Try 1 of 3")]
+        assert "refused" in tried and "try again" in tried, run
         refused = await client.post(f"/v1/sources/{src['id']}/files", json={"fileIds": [fid]})
         assert refused.status_code == 503 and refused.json()["error"]["code"] == "files_unavailable", refused.text
 
@@ -153,7 +152,7 @@ async def test_an_item_written_before_its_scan_is_kept_and_held_in_files_once_a_
             held = data(await client.get(f"/v1/sources/{src['id']}"))["config"]["fileIds"][-1:]
             waiting.update({f: x["referenceCount"] for f, x in fake.files.items()})
             await scanned()
-            data(await client.post(f"/v1/sources/{src['id']}/sync"))
+            await sync_run(client, src["id"])
             return held
 
         first = await write("Raised within 120 days.")
@@ -189,7 +188,7 @@ async def test_a_new_version_of_one_name_keeps_the_file_another_name_holds(engin
             )
             said.append((name, res.status_code))
             await scan_all(fake, tenant)
-            data(await client.post(f"/v1/sources/{src['id']}/sync"))
+            await sync_run(client, src["id"])
             if len(said) == 3:
                 sixty = next(fid for fid in fake.files if b"60" in fake.blobs[fid])
                 assert fake.files[sixty]["referenceCount"] == 1, "a refused write keeps the name's own file"
@@ -229,7 +228,7 @@ async def test_a_version_its_scan_refuses_marks_the_item_failed_and_a_resend_aft
         item = {"name": "window", "title": "Chargeback window", "text": "Raised within 120 days."}
         await client.post(f"/v1/sources/{src}/items", json=item)
         await scan_all(fake, tenant, "infected")
-        run = data(await client.post(f"/v1/sources/{src}/sync"))
+        run = await sync_run(client, src)
         assert run["counts"]["failed"] == 1 and any("found it infected" in x for x in run["log"]), run
         again = data(await client.post(f"/v1/sources/{src}/items", json=item))["item"]
         assert again["status"] == "failed" and "scan" in str(again), again
@@ -248,7 +247,7 @@ async def test_removing_a_source_lets_go_of_every_file_it_held(engine: AsyncEngi
         for text in ("Raised within 120 days.", "Raised within 90 days."):
             await client.post(f"/v1/sources/{src}/items", json={"name": "window", "title": "W", "text": text})
             await scan_all(fake, tenant)
-            data(await client.post(f"/v1/sources/{src}/sync"))
+            await sync_run(client, src)
         assert sorted(f["referenceCount"] for f in fake.files.values()) == [0, 1], fake.files
         assert (await client.delete(f"/v1/sources/{src}")).status_code == 204
     assert all(f["referenceCount"] == 0 for f in fake.files.values()), fake.files
@@ -272,7 +271,7 @@ async def test_two_writes_of_one_name_at_once_leave_only_the_newest_file_held(en
         src = await push_source(client)
         body = [{"name": "window", "title": "W", "text": f"Raised within {d} days."} for d in (120, 90, 60)]
         await asyncio.gather(*(client.post(f"/v1/sources/{src}/items", json=b) for b in body), return_exceptions=True)
-        data(await client.post(f"/v1/sources/{src}/sync"))
+        await sync_run(client, src)
         held = data(await client.get(f"/v1/sources/{src}"))["config"]["fileIds"]
     counts = {fid: f["referenceCount"] for fid, f in fake.files.items()}
     assert counts == {fid: int(fid in held) for fid in counts} and len(held) == 1, (held, counts)
@@ -296,7 +295,7 @@ async def test_a_refused_new_version_leaves_the_indexed_one_answering_search(eng
                 f"/v1/sources/{src['id']}/items", json={"name": "window", "title": "Window", "text": text}
             )
             await scan_all(fake, tenant, verdict)
-            run = data(await client.post(f"/v1/sources/{src['id']}/sync"))
+            run = await sync_run(client, src["id"])
         item = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"][0]
         found = data(await client.post(f"/v1/knowledge-bases/{kb['id']}/query", json={"question": "chargeback days"}))
     assert run["counts"]["failed"] == 1 and run["errors"][0]["errorClass"] == "scan", run
@@ -388,7 +387,7 @@ async def test_earlier_content_sent_again_after_a_refused_version_clears_the_sca
         for text, verdict in (("Raised within 120 days.", "clean"), ("Raised within 90 days.", "infected")):
             await client.post(f"/v1/sources/{src}/items", json={**body, "text": text})
             await scan_all(fake, tenant, verdict)
-            data(await client.post(f"/v1/sources/{src}/sync"))
+            await sync_run(client, src)
         assert "infected" in (data(await client.get(f"/v1/sources/{src}/items"))["data"][0].get("warning") or "")
         again = data(await client.post(f"/v1/sources/{src}/items", json=body))["item"]
     assert again["status"] == "indexed" and "infected" not in (again.get("warning") or ""), again
@@ -432,7 +431,7 @@ async def test_a_source_whose_files_cannot_be_released_is_kept_to_retry(engine: 
             f"/v1/sources/{src}/items", json={"name": "window", "title": "W", "text": "Raised in 120 days."}
         )
         await scan_all(fake, tenant)
-        data(await client.post(f"/v1/sources/{src}/sync"))
+        await sync_run(client, src)
         fake.refuse = 401
         refused = await client.delete(f"/v1/sources/{src}")
         fake.refuse = None

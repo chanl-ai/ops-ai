@@ -53,6 +53,7 @@ export function RunSheet({
   run,
   onOpenChange,
   navigation,
+  canEdit,
   blocked,
   busy,
   cancelling,
@@ -63,6 +64,8 @@ export function RunSheet({
   run: SyncRun | null;
   onOpenChange: (open: boolean) => void;
   navigation?: DetailSheetNavigation;
+  /** Whether the reader may start and cancel runs; without it the sheet only shows the run. */
+  canEdit: boolean;
   /** Why new runs cannot start (connection revoked, another run in progress); undefined when they can. */
   blocked?: string;
   busy: boolean;
@@ -87,6 +90,7 @@ export function RunSheet({
       testId="run-sheet"
       footerActions={
         run &&
+        canEdit &&
         (running ? (
           <LoadingButton size="sm" variant="outline" isLoading={cancelling} onClick={onCancel}>
             <Square className="size-3.5" /> Cancel run
@@ -105,7 +109,7 @@ export function RunSheet({
     >
       {run && (
         <div className="flex flex-col gap-5">
-          {blocked && !running && <p className="text-xs text-muted-foreground">New runs can’t start: {blocked.toLowerCase()}.</p>}
+          {canEdit && blocked && !running && <p className="text-xs text-muted-foreground">New runs can’t start: {blocked.toLowerCase()}.</p>}
 
           <div>
             <FieldRow label="Trigger" value={triggerLabel(run.trigger)} />

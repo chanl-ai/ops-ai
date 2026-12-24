@@ -25,7 +25,7 @@ from .contract import (
     source_values,
 )
 from .fetching import GONE_TWICE, Fetched, Fetcher, OnItem, Pacer
-from .listing import FULL_EVERY, MAX_PAGES, OVERLAP, STALE_CURSOR, Listing, read_changes
+from .listing import FULL_EVERY, MAX_PAGES, OVERLAP, STALE_CURSOR, Listing, read_changes, refuse_while_disconnected
 from .places import find_places
 from .reader import ToolReader
 from .state import Held, Place, Reader, SourceState
@@ -62,5 +62,6 @@ __all__ = [
     "places_of",
     "read_changes",
     "refusal_of",
+    "refuse_while_disconnected",
     "source_values",
 ]

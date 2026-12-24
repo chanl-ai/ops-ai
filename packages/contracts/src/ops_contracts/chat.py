@@ -30,6 +30,8 @@ class Citation(ReplyShape):
     url: str | None = None
     precedence_note: str | None = None
     stale: bool | None = None
+    verified: bool | None = None
+    review_overdue: bool | None = None
     connection_revoked: bool | None = None
     in_force_on: str | None = None
     superseded_today: bool | None = None

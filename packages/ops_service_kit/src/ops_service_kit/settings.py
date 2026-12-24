@@ -412,6 +412,10 @@ class Settings(BaseSettings):
     # for the whole install (there is no per-team switch); rows are turned on per source after the table eval, and
     # `true` here turns them on as the default for every source.
     kb_table_rows_default: bool = False
+    # The most documents one bulk action on a knowledge base takes (POST /v1/items/bulk).
+    kb_bulk_max: int = Field(default=200, ge=1, le=1000)
+    # The most knowledge bases one search call spans.
+    kb_bases_per_call: int = Field(default=10, ge=1, le=50)
     attachments_ocr: Literal["off", "auto", "always"] = "auto"
     # runner-service: runs code tools' functions in Python on WASM, with no network and no secrets.
     # tools-service calls it at runner_url; unset, a code operation fails runner_unavailable. The CPython WASI build is
@@ -656,6 +660,11 @@ class Settings(BaseSettings):
     # The `area:action` scopes each calling service may hold in its tokens to this one (ops_access). A token listing a
     # scope its service is not given here is refused, so no service can mint itself more than this.
     # Every service-to-service call is on a public route, so each caller's needs are listed here.
+    # Scopes a service may hold at one callee only, on top of service_scopes: callee name to caller to scopes.
+    # agents-service reports withheld and rejected answers to kb-service and holds events:emit nowhere else.
+    service_scopes_at: dict[str, dict[str, list[str]]] = Field(
+        default_factory=lambda: {"kb": {"agents": ["events:emit"]}}
+    )
     service_scopes: dict[str, list[str]] = Field(
         default_factory=lambda: {
             "scanner": ["files:decide"],
@@ -974,6 +983,13 @@ class Settings(BaseSettings):
         if problem := reserved_problem(self.bootstrap_tenant_id, "bootstrap_tenant_id"):
             raise ValueError(problem)
         return self
+
+    def scopes_at(self, callee: str) -> dict[str, list[str]]:
+        """What each service may claim on `callee`'s routes."""
+        here = self.service_scopes_at.get(callee, {})
+        return {
+            name: [*self.service_scopes.get(name, []), *here.get(name, [])] for name in {*self.service_scopes, *here}
+        }
 
     @model_validator(mode="after")
     def _plugin_scopes(self) -> Settings:

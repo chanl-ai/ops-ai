@@ -20,7 +20,7 @@ from ops_identity.fastapi import DEV_TEAM
 from ops_kb.store import KnowledgeStore
 from ops_store import isolation
 
-from .conftest import intakes
+from .conftest import intakes, sync_run
 from .test_bases_and_sources import data
 from .test_rebuild import finished
 from .test_retrieval import ask
@@ -63,7 +63,7 @@ async def base_of(client: httpx.AsyncClient, *files: tuple[str, bytes, str]) -> 
     for name, content, mime in files:
         stored = await intakes[client].put("t", DEV_TEAM, content, name=name, mime=mime, actor="james")
         data(await client.post(f"/v1/sources/{src['id']}/files", json={"fileIds": [stored.file_id]}))
-    data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    await sync_run(client, src["id"])
     return src, kb
 
 
@@ -103,7 +103,7 @@ async def test_a_sync_retitles_an_unchanged_file_indexed_under_its_metadata_titl
     item = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"][0]
     with isolation.scope(tenant, DEV_TEAM):
         await KnowledgeStore(engine).update_item(tenant, item["id"], {"title": "(anonymous)"})
-    data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    await sync_run(client, src["id"])
     synced = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"][0]
     top = (await ask(client, kb["id"], "What is the late payment fee?"))["citations"][0]
     assert (synced["title"], synced["version"], top["title"]) == (
@@ -128,7 +128,7 @@ async def test_a_titled_file_keeps_its_title_and_an_untitled_one_cites_its_file_
     )
     wire = (await ask(client, kb["id"], "What is the daily wire limit?"))["citations"][0]
     hours = (await ask(client, kb["id"], "What are the branch hours on Saturday?"))["citations"][0]
-    again = data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    again = await sync_run(client, src["id"])
     assert wire["title"] == "Wire Transfer Policy" and wire["section"].endswith("4.2 Daily limits"), wire
     assert hours["title"] == "branch-hours.txt", hours
     assert again["counts"]["unchanged"] == 3 and again["counts"]["upserted"] == 0, again["counts"]

@@ -19,7 +19,7 @@ from ops_kb.files import KnowledgeFiles
 from ops_policy import Ed25519Signer, mint
 from ops_service_kit.settings import Settings
 
-from .conftest import kb_client
+from .conftest import Serving, kb_client
 from .test_bases_and_sources import data, source
 
 OWNED_BY_MAYA = {"name": "Lending policies", "owner": "maya@harborpine.example"}
@@ -91,7 +91,7 @@ def _signed_in(engine: AsyncEngine, tenant: str, email: str, team: str, roles: d
         "auth_method": "session",
     }
     headers = {"Authorization": f"Bearer {mint(claims, PLATFORM, ttl_s=TEST_TOKEN_TTL_S)}", "X-Team-Id": team}
-    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://kb", headers=headers)
+    return Serving(app, base_url="http://kb", headers=headers)
 
 
 async def test_an_admin_of_another_team_cannot_change_it(engine: AsyncEngine, tenant: str) -> None:

@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { FILES_PORT, KB_PORT, PLATFORM_PORT, ROOT, check, chromium, finish, shootBothWidths, videoToGif, withUiStack } from '@ops-ai/usecase-runner/harness';
+import { readRun, untilEnded } from '../../lib/sync_runs.mjs';
 
 const kb = `http://127.0.0.1:${KB_PORT}`;
 const files = `http://127.0.0.1:${FILES_PORT}`;
@@ -89,6 +90,7 @@ await withUiStack(
       const res = await added;
       const body = res ? (await res.json()).data : undefined;
       const sent = res ? JSON.parse(res.request().postData() ?? '{}').fileIds : [];
+      if (body?.run) body.run = await untilEnded(body.run, readRun(kb, H));
       check('one call adds the upload and the picked file, and both index', res?.status() === 200 && sent?.length === 2 && sent.includes(existing.id) && body?.run?.counts?.upserted === 2, { status: res?.status(), sent, counts: body?.run?.counts });
 
       await page.reload({ waitUntil: 'domcontentloaded' });
@@ -102,7 +104,8 @@ await withUiStack(
       // A file that cannot be read says why in its row, whole, at both widths: wrapped on a desktop, under the title on a
       // phone, where the Status column sits off screen behind the table's sideways scroll.
       const damaged = await putInFiles(H, `damaged-${TAG}.pdf`, Buffer.from(`%PDF-1.4\n${'not a pdf '.repeat(60)}${TAG}`));
-      await fetch(`${kb}/v1/knowledge-bases/${kbId}/documents`, { method: 'POST', headers: { ...H, 'Content-Type': 'application/json' }, body: JSON.stringify({ fileIds: [damaged.id] }) });
+      const broken = await fetch(`${kb}/v1/knowledge-bases/${kbId}/documents`, { method: 'POST', headers: { ...H, 'Content-Type': 'application/json' }, body: JSON.stringify({ fileIds: [damaged.id] }) });
+      await untilEnded((await broken.json()).data?.run, readRun(kb, H));
       const REASON = 'The file is damaged or is not the kind of file it says it is, so it could not be read.';
       const readable = (width) => page.evaluate(({ reason, width }) => {
         const shown = [...document.querySelectorAll('td *')].filter((el) => el.textContent === reason && el.children.length === 0 && el.getBoundingClientRect().width > 0);

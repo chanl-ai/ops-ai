@@ -57,11 +57,21 @@ class KnowledgeSearch:
                 # explicitly; leaving them out never widens a search to every base of the team.
                 return ToolOutcome(False, {"error": NAME_THEM})
             # Named by id or by name; the whole team's only when asked for explicitly.
-            by = {str(b["id"]): str(b["id"]) for b in bases} | {str(b["name"]).lower(): str(b["id"]) for b in bases}
+            known = {str(b["id"]) for b in bases}
+            called: dict[str, list[str]] = {}
+            for b in bases:
+                called.setdefault(str(b["name"]).lower(), []).append(str(b["id"]))
+            if shared := [n for n in named if n not in known and len(called.get(n.lower(), [])) > 1]:
+                both = ", ".join(called[shared[0].lower()])
+                why = f"Two knowledge bases are named {shared[0]}: name one by its id ({both})."
+                return ToolOutcome(False, {"error": why})
+            by = {i: i for i in known} | {n: ids[0] for n, ids in called.items()}
             unknown = [n for n in named if n not in by and n.lower() not in by]
-            if unknown:
-                return ToolOutcome(False, {"error": f"The team has no knowledge base {', '.join(unknown)}."})
-            ids = list(dict.fromkeys(by.get(n) or by[n.lower()] for n in named)) or [str(b["id"]) for b in bases]
+            missing = f"The team has no knowledge base {', '.join(unknown)}."
+            if unknown and len(unknown) == len(named):
+                return ToolOutcome(False, {"error": missing})
+            found_names = [n for n in named if n not in unknown]
+            ids = list(dict.fromkeys(by.get(n) or by[n.lower()] for n in found_names)) or [str(b["id"]) for b in bases]
             refused: list[Json] = []
             if grant is not None and not grant.all_team:
                 given = {by.get(g) or by.get(g.lower()) for g in grant.bases}
@@ -74,15 +84,19 @@ class KnowledgeSearch:
                         for i in ids
                         if i not in given
                     ]
-                ids = [i for i in ids if i in given]
+                order = [by.get(g) or by.get(g.lower()) for g in grant.bases]
+                # In the order the agent lists them: that order picks the no-answer message of bases that differ.
+                ids = sorted((i for i in ids if i in given), key=order.index)
                 if not ids:
                     why = " ".join(str(r["reason"]) for r in refused) or NO_GRANT
                     return ToolOutcome(False, {"error": why, **({"refused": refused} if refused else {})})
             if not ids:
                 return ToolOutcome(True, {"passages": [], "note": "The team has no knowledge bases yet."})
-            # No count: the bases' own retrieval settings decide how many passages return.
+            # With no `limit`, the bases' own retrieval settings decide how many passages return.
             left_ms = max(1, SEARCH_WAIT_MS - int((time.monotonic() - started) * 1000))
             body = {"kbIds": ids, "question": query, "deadlineMs": left_ms}
+            # The call's own narrowing; kb-service only ever makes a search stricter with it.
+            body |= {k: arguments[k] for k in ("limit", "filters", "verifiedOnly") if arguments.get(k) is not None}
             found = cast(Json, await self.kb.post("/v1/knowledge-bases/search", body, tenant=tenant, team=team))
         except (ServiceCallError, ServiceUnreachable) as e:
             # Said plainly, so the agent says knowledge is unavailable instead of answering as if nothing matched.
@@ -105,4 +119,7 @@ class KnowledgeSearch:
         ]
         # Whether the passages were reranked, or why not, so a trace of this call says so.
         rerank = {"rerank": found["rerank"]} if found.get("rerank") else {}
-        return ToolOutcome(True, {"passages": passages, **rerank, **({"refused": refused} if refused else {})})
+        out: dict[str, Any] = {"passages": passages, "searched": [names[i] for i in ids], **rerank}
+        if unknown:
+            out["note"] = missing
+        return ToolOutcome(True, {**out, **({"refused": refused} if refused else {})})

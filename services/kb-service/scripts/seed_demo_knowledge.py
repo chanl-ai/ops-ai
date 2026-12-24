@@ -173,6 +173,15 @@ class Seeded:
     fee_source: str
 
 
+async def synced(kb: httpx.AsyncClient, source_id: str) -> dict[str, Any]:
+    """Asks for the source's sync and reads its run until it has ended."""
+    run = data(await kb.post(f"/v1/sources/{source_id}/sync"), 202)
+    while run["status"] in ("queued", "running"):
+        await asyncio.sleep(0.5)
+        run = data(await kb.get(f"/v1/sync-runs/{run['id']}"))
+    return run
+
+
 async def seed_base(
     kb: httpx.AsyncClient,
     store: Store,
@@ -214,7 +223,7 @@ async def seed_base(
     for src, (source_name, pdfs) in zip(sources, files.items(), strict=True):
         ids = [await store(kb, file_name, body) for file_name, body in pdfs.items()]
         data(await kb.post(f"/v1/sources/{src['id']}/files", json={"fileIds": ids}))
-        run = data(await kb.post(f"/v1/sources/{src['id']}/sync"))
+        run = await synced(kb, str(src["id"]))
         if run["status"] not in ("success", "unchanged"):
             raise SystemExit(f"sync of {source_name} ended {run['status']}: {run.get('errors')}")
     return str(base["id"]), [str(s["id"]) for s in sources]
@@ -251,7 +260,7 @@ async def replace_fee_schedule(kb: httpx.AsyncClient, store: Store, seeded: Seed
     """Version 2 of the fee schedule under the same file name: the sync replaces v1 and the Changes page shows it."""
     file_id = await store(kb, "fee-schedule.pdf", pdf)
     data(await kb.post(f"/v1/sources/{seeded.fee_source}/files", json={"fileIds": [file_id]}))
-    return data(await kb.post(f"/v1/sources/{seeded.fee_source}/sync"))
+    return await synced(kb, seeded.fee_source)
 
 
 async def ask(kb_for: dict[str, httpx.AsyncClient], seeded: Seeded) -> list[dict[str, Any]]:

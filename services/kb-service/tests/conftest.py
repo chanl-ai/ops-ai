@@ -5,10 +5,13 @@ PostgreSQL-only search lanes or have not been run on SQL Server yet, and run on 
 
 from __future__ import annotations
 
+import asyncio
 import os
 from collections.abc import AsyncIterator, Iterator
+from contextlib import AbstractAsyncContextManager
 from pathlib import Path
 from tempfile import mkdtemp
+from typing import Any, Self
 from uuid import uuid4
 from weakref import WeakKeyDictionary
 
@@ -16,9 +19,11 @@ import httpx
 import pytest
 from alembic import command
 from alembic.config import Config
+from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from ops_identity import Auth, CurrentPrincipal
+from ops_kb import app as kb_app
 from ops_kb.agents import AgentDirectory, StaticAgents
 from ops_kb.ai import AiClients
 from ops_kb.app import create_kb_app, who
@@ -109,6 +114,82 @@ async def engine(database_url: str) -> AsyncIterator[AsyncEngine]:
 intakes: WeakKeyDictionary[httpx.AsyncClient, FileIntake] = WeakKeyDictionary()
 
 
+async def _idle(*_: object, **__: object) -> None:
+    return
+
+
+class Serving(httpx.AsyncClient):
+    """A client whose app runs its real job worker while the client is open. The app's periodic loops stay off, since
+    each test drives those itself."""
+
+    def __init__(self, app: FastAPI, **kwargs: Any) -> None:
+        super().__init__(transport=httpx.ASGITransport(app=app), **kwargs)
+        self.app = app
+        self.lifespans: list[AbstractAsyncContextManager[Any]] = []
+
+    async def __aenter__(self) -> Self:
+        with pytest.MonkeyPatch.context() as patched:
+            for loop in ("keep_syncing", "run_relay", "keep_embedding"):
+                patched.setattr(kb_app, loop, _idle)
+            lifespan = self.app.router.lifespan_context(self.app)
+            await lifespan.__aenter__()
+        self.lifespans.append(lifespan)
+        return await super().__aenter__()
+
+    async def __aexit__(self, *exc: Any) -> None:
+        await super().__aexit__(*exc)
+        await self.lifespans.pop().__aexit__(*exc)
+
+
+async def sync_run(client: httpx.AsyncClient, source_id: str, **request: Any) -> dict[str, Any]:
+    """Sync now, then the run once it has ended."""
+    asked = await client.post(f"/v1/sources/{source_id}/sync", **request)
+    assert asked.status_code == 202, asked.text
+    run = asked.json()["data"]
+    assert run["status"] == "queued", run
+    return await run_end(client, run, request.get("headers"))
+
+
+async def run_end(client: httpx.AsyncClient, run: dict[str, Any], headers: Any = None) -> dict[str, Any]:
+    """The run once it is neither queued nor running."""
+    for _ in range(1500):
+        run = (await client.get(f"/v1/sync-runs/{run['id']}", headers=headers)).json()["data"]
+        if run["status"] not in ("queued", "running"):
+            return run
+        await asyncio.sleep(0.02)
+    raise AssertionError(f"the sync never ended: {run}")
+
+
+async def first_try_failed(client: httpx.AsyncClient, source_id: str, **request: Any) -> dict[str, Any]:
+    """Sync now, then the run once its first try has failed in a way that may pass and it waits for the next."""
+    asked = await client.post(f"/v1/sources/{source_id}/sync", **request)
+    assert asked.status_code == 202, asked.text
+    run: dict[str, Any] = asked.json()["data"]
+    for _ in range(1500):
+        run = (await client.get(f"/v1/sync-runs/{run['id']}")).json()["data"]
+        if run["status"] == "queued" and run.get("nextTryAt"):
+            return run
+        await asyncio.sleep(0.02)
+    raise AssertionError(f"the try never ended: {run}")
+
+
+async def refreshed(client: httpx.AsyncClient, kb_id: str, route: str = "refresh") -> list[dict[str, Any]]:
+    """The knowledge base's Refresh, or its retry-failed: the run of each source it queued, once all have ended."""
+    asked = await client.post(f"/v1/knowledge-bases/{kb_id}/{route}")
+    assert asked.status_code == 202, asked.text
+    runs = asked.json()["data"]
+    assert [r["status"] for r in runs] == ["queued"] * len(runs), runs
+    return [await run_end(client, r) for r in runs]
+
+
+async def documents_added(client: httpx.AsyncClient, kb_id: str, file_ids: list[str]) -> dict[str, Any]:
+    """Files added to a knowledge base, with the run that read them once it has ended."""
+    asked = await client.post(f"/v1/knowledge-bases/{kb_id}/documents", json={"fileIds": file_ids})
+    assert asked.status_code == 200, asked.text
+    added = asked.json()["data"]
+    return {**added, "run": await run_end(client, added["run"])}
+
+
 def kb_client(
     engine: AsyncEngine,
     tenant: str,
@@ -145,7 +226,7 @@ def kb_client(
         app.dependency_overrides[who] = as_admin
     # Every JSON response is checked against the app's own OpenAPI document.
     hooks = {"response": [response_checker(app)]}
-    client = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://kb", event_hooks=hooks)
+    client = Serving(app, base_url="http://kb", event_hooks=hooks)
     intakes[client] = intake
     return client
 

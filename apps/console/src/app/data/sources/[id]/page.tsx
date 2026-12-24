@@ -95,6 +95,7 @@ export default function SourcePage() {
         }
         backHref="/data/connectors"
         actions={
+          s.canEdit === false ? undefined : (
           <div className="flex items-center">
             <LoadingButton className="rounded-r-none" isLoading={sync.isPending} disabled={syncBlocked} onClick={() => startSync(undefined, `Syncing ${s.name}`)}>
               <RefreshCw className="size-4" /> {running ? 'Syncing…' : 'Sync now'}
@@ -119,6 +120,7 @@ export default function SourcePage() {
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
+          )
         }
         tabs={
           <>

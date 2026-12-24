@@ -66,6 +66,22 @@ class Several:
     values: Rows
 
 
+async def _counted(
+    conn: AsyncConnection, counts: Mapping[str, sa.Select[*tuple[Any, ...]]], *, together: bool
+) -> dict[str, dict[str, int]]:
+    """Each facet's (value, n) rows, a statement each or all as one union."""
+    counted: dict[str, dict[str, int]] = {name: {} for name in counts}
+    if together and counts:
+        named = (q.add_columns(sa.literal(name, sa.String).label("facet")) for name, q in counts.items())
+        for value, n, name in await conn.execute(sa.union_all(*named)):
+            if value is not None:
+                counted[str(name)][str(value)] = int(n)
+        return counted
+    for name, q in counts.items():
+        counted[name] = {str(value): int(n) for value, n in await conn.execute(q) if value is not None}
+    return counted
+
+
 async def list_page(
     conn: AsyncConnection,
     query: Rows,
@@ -79,6 +95,7 @@ async def list_page(
     labels: Mapping[str, Rows] = _NONE,
     several: Mapping[str, Several] = _NONE,
     key: Sequence[sa.ColumnElement[Any]] = (),
+    facets_together: bool = False,
 ) -> ListPage:
     """count(*), ORDER BY, LIMIT and OFFSET, one GROUP BY per facet, all on `query`; `labels` maps each facet value to
     its label in the same transaction. default_sort is required: SQL Server's OFFSET needs an ORDER BY.
@@ -91,6 +108,7 @@ async def list_page(
     query keys may use, and a key they do not name is ignored; `params.ids` answers exactly those rows by the
     primary key of `query`'s first table, whatever the search says, with the context's tenant for a (tenant_id, id) key
     (a key of more than one other column raises ValueError).
+    `facets_together` counts every facet in one statement (a UNION ALL), for facets whose values are all text.
     A `labels` entry is a select of (value, label), read for the values its facet counted. A `several` entry is a
     filter and a facet of a field each row holds several values of (`Several`). A facet may be an expression (a CASE
     of a code's label): it is grouped by name in a subquery, which SQL Server needs when the expression has bound
@@ -120,24 +138,23 @@ async def list_page(
     order += _key_order(query, order, descending, key)
     rows = await conn.execute(listed.order_by(None).order_by(*order).limit(params.page_size).offset(offset))
 
-    counted: dict[str, dict[str, int]] = {}
+    counts: dict[str, sa.Select[*tuple[Any, ...]]] = {}
     for name, column in facets.items():
         others = [clause for key, clause in wanted.items() if key != name]
         inner = query.where(*chosen, *others).with_only_columns(column.label("value"), maintain_column_froms=True)
         grouped = inner.order_by(None).subquery()
-        q = sa.select(grouped.c.value, sa.func.count()).group_by(grouped.c.value)
-        counted[name] = {str(value): int(n) for value, n in await conn.execute(q) if value is not None}
+        counts[name] = sa.select(grouped.c.value, sa.func.count().label("n")).group_by(grouped.c.value)
     for name, field in several.items():
         others = [clause for key, clause in wanted.items() if key != name]
         keys = query.where(*chosen, *others).with_only_columns(field.key.label("key"), maintain_column_froms=True)
         listed_keys = keys.order_by(None).subquery()
         pairs = _pairs(field)
-        q = (
-            sa.select(pairs.c.value, sa.func.count())
+        counts[name] = (
+            sa.select(pairs.c.value, sa.func.count().label("n"))
             .select_from(listed_keys.join(pairs, pairs.c.key == listed_keys.c.key))
             .group_by(pairs.c.value)
         )
-        counted[name] = {str(value): int(n) for value, n in await conn.execute(q) if value is not None}
+    counted = await _counted(conn, counts, together=facets_together)
 
     named = {name: await _labels(conn, read, sorted(counted.get(name, {}))) for name, read in labels.items()}
     data = [dict(r) for r in rows.mappings()]

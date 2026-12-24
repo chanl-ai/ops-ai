@@ -23,6 +23,7 @@ from ops_kb.tool_sources import Answer
 from ops_service_kit.http import JsonValue
 from ops_service_kit.settings import Settings
 
+from .conftest import Serving, first_try_failed, sync_run
 from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
 
@@ -135,9 +136,8 @@ async def kb(engine: AsyncEngine, tenant: str, tools: FakeTools) -> AsyncIterato
         agents=StaticAgents(),
         tools=tools,  # type: ignore[arg-type]
         readings=LocalReadings(intake),
-        schedule=False,
     )
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://kb") as c:
+    async with Serving(app, base_url="http://kb") as c:
         yield c
 
 
@@ -156,7 +156,7 @@ async def items(kb: httpx.AsyncClient, source_id: str) -> dict[str, dict[str, An
 
 
 async def sync(kb: httpx.AsyncClient, source_id: str, *, full: bool = False) -> dict[str, Any]:
-    return data(await kb.post(f"/v1/sources/{source_id}/sync", json={"full": full}))
+    return await sync_run(kb, source_id, json={"full": full})
 
 
 async def test_a_second_sync_fetches_nothing_unchanged(kb: httpx.AsyncClient, tools: FakeTools) -> None:
@@ -343,11 +343,11 @@ async def test_a_fetch_that_raises_fails_the_sync_and_keeps_nothing(kb: httpx.As
 
     tools.call = call  # type: ignore[method-assign]
     src = await source(kb)
-    r = await kb.post(f"/v1/sources/{src['id']}/sync", json={"full": False})
-    assert r.status_code == 500 and r.json()["error"]["code"] == "internal", r.text
-    assert data(await kb.get(f"/v1/sources/{src['id']}/runs"))["data"] == []
+    run = await first_try_failed(kb, src["id"], json={"full": False})
+    assert run["log"] == ["Try 1 of 3: Stopped on an unexpected error (RuntimeError)."], run
     assert await items(kb, src["id"]) == {}
-    # The failed run holds no lock: the next sync reads every article.
+    # The failed try holds no lock: once its run is cancelled, the next sync reads every article.
+    data(await kb.post(f"/v1/sync-runs/{run['id']}/cancel"))
     tools.call = real  # type: ignore[method-assign]
     again = await sync(kb, src["id"])
     assert again["status"] == "success" and again["counts"]["upserted"] == 4, again
@@ -359,9 +359,10 @@ async def test_a_source_that_declares_no_get_tool_calls_no_tool_named_none(
     """A stored null get tool was sent as the text "None", so the gateway was asked for a tool nobody declared."""
     tools.get_tool = None
     src = await source(kb)
-    r = await kb.post(f"/v1/sources/{src['id']}/sync", json={"full": False})
+    run = await first_try_failed(kb, src["id"], json={"full": False})
     assert "None" not in {t for t, _ in tools.calls}, tools.calls
-    assert r.status_code == 500 and await items(kb, src["id"]) == {}, r.text
+    assert await items(kb, src["id"]) == {}, run
+    data(await kb.post(f"/v1/sync-runs/{run['id']}/cancel"))
 
 
 async def test_an_article_whose_fetch_failed_once_is_fetched_again_on_the_next_sync(

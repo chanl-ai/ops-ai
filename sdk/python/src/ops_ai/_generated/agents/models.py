@@ -584,12 +584,14 @@ class Citation(TypedDict, closed=True):
     page: int | None
     pieceNumber: int | None
     precedenceNote: str | None
+    reviewOverdue: bool | None
     section: str
     snippet: str
     stale: bool | None
     supersededToday: bool | None
     title: str
     url: str | None
+    verified: bool | None
     version: str
 
 

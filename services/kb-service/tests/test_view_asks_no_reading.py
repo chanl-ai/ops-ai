@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_kb.files import KnowledgeFiles
 
-from .conftest import kb_client
+from .conftest import kb_client, sync_run
 from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
 from .test_item_card import Ai, CardAi, cards_on
@@ -33,7 +33,7 @@ async def test_opening_the_text_and_card_of_a_document_asks_for_no_reading(
         indexed = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"][0]["id"]
         fid = next(iter(data(await client.get(f"/v1/sources/{src['id']}"))["config"]["fileIds"]))
         await upload(client, src["id"], "broken.pdf", b"not a pdf at all")
-        data(await client.post(f"/v1/sources/{src['id']}/sync"))
+        await sync_run(client, src["id"])
         items = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"]
         failed = next(i["id"] for i in items if i["status"] == "failed")
         # documents-service's reading of the indexed document has since failed: asking would read the file again.

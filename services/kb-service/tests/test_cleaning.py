@@ -14,7 +14,7 @@ from ops_identity.fastapi import DEV_TEAM
 from ops_ingest.reading import READER_VERSION
 from ops_kb.files import KnowledgeFiles
 
-from .conftest import intakes, kb_client
+from .conftest import intakes, kb_client, sync_run
 from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
 from .test_rebuild import finished
@@ -50,7 +50,7 @@ async def test_furniture_is_left_out_and_turning_it_back_on_reads_nothing_again(
     async with kb_client(engine, tenant, files=intake, readings=readings) as client:
         src = await source_in(client, [], "Claims pages", cleaning={"furniture": True, "mainContent": True})
         await html_file(client, src["id"], "late.html", PAGE)
-        data(await client.post(f"/v1/sources/{src['id']}/sync"))
+        await sync_run(client, src["id"])
         cleaned = await texts(client, src["id"])
         assert "30 day window" in cleaned
         assert "cookies" not in cleaned and "Contact" not in cleaned and "claims line" not in cleaned, cleaned
@@ -77,9 +77,9 @@ async def test_the_same_text_in_two_sources_of_a_base_answers_once(client: httpx
     old = await source_in(client, [kb["id"]], "Help centre")
     new = await source_in(client, [kb["id"]], "Policy pages")
     await html_file(client, old["id"], "late.html", PAGE)
-    data(await client.post(f"/v1/sources/{old['id']}/sync"))
+    await sync_run(client, old["id"])
     await html_file(client, new["id"], "late-notice.html", PAGE)
-    data(await client.post(f"/v1/sources/{new['id']}/sync"))
+    await sync_run(client, new["id"])
     found = data(
         await client.post(
             "/v1/knowledge-bases/search", json={"kbIds": [kb["id"]], "question": "claim after the 30 day window delay"}
@@ -103,9 +103,9 @@ async def test_skip_keeps_a_second_copy_out_of_search(client: httpx.AsyncClient)
     old = await source_in(client, [kb["id"]], "Help centre")
     new = await source_in(client, [kb["id"]], "Policy pages", cleaning={"duplicates": "skip"})
     await html_file(client, old["id"], "late.html", PAGE)
-    data(await client.post(f"/v1/sources/{old['id']}/sync"))
+    await sync_run(client, old["id"])
     await html_file(client, new["id"], "late-notice.html", PAGE)
-    data(await client.post(f"/v1/sources/{new['id']}/sync"))
+    await sync_run(client, new["id"])
     [skipped] = data(await client.get(f"/v1/sources/{new['id']}/items"))["data"]
     assert skipped["status"] == "skipped" and "already in Telling us late" in skipped["warning"], skipped
     [kept] = data(await client.get(f"/v1/sources/{old['id']}/items"))["data"]

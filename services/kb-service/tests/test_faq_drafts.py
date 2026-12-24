@@ -22,7 +22,7 @@ from ops_kb.files import KnowledgeFiles
 from ops_kb.store.knowledge import kb_changes, kb_sources
 from ops_store import isolation
 
-from .conftest import kb_client
+from .conftest import kb_client, sync_run
 from .pdfs import policy_pdf
 from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
@@ -82,7 +82,7 @@ async def drafted(client: httpx.AsyncClient) -> tuple[dict[str, Any], dict[str, 
     body = {"name": "Wires", "owner": "james@harborpine.example", "sourceIds": [src["id"]]}
     kb = data(await client.post("/v1/knowledge-bases", json=body), 201)
     await upload(client, src["id"], "wires.pdf", policy_pdf("Wire handbook", SECTIONS))
-    data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    await sync_run(client, src["id"])
     approved = data(await client.post(f"/v1/sources/{src['id']}/ai-approval", json={"decision": "approve"}))
     await finished(client, approved["rebuild"]["id"])
     return src, kb
@@ -171,7 +171,7 @@ async def test_a_changed_section_is_drafted_again_and_its_approved_pair_marked_f
     ai.asked.clear()
     changed = [SECTIONS[0], ("Cut-off", "Wires sent after five in the afternoon leave on the next business day.")]
     await upload(client, src["id"], "wires.pdf", policy_pdf("Wire handbook", changed))
-    data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    await sync_run(client, src["id"])
     assert ai.asked == ["Cut-off"], "the unchanged section is not drafted again"
     open_now = await queue(client)
     assert sorted((d["status"], d["faq"]["answer"]) for d in open_now) == [

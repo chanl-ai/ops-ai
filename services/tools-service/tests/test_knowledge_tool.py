@@ -7,9 +7,10 @@ from __future__ import annotations
 import base64
 import json
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, cast
 
 import httpx
+import pytest
 
 from ops_identity import ServiceClient, dev_service_signer
 from ops_service_kit.http import Json
@@ -82,6 +83,33 @@ async def test_a_knowledge_base_is_named_by_its_name_and_another_teams_is_not_fo
     assert named.ok and kb.asked[-1]["kbIds"] == ["kb_policies"], named.output
     other = await kb.tool().run({"query": "q", "collections": ["Retail"]}, tenant=TENANT, team=OPS)
     assert not other.ok and "Retail" in str(other.output), other.output
+
+
+async def test_one_unknown_name_is_named_and_the_others_are_still_searched() -> None:
+    kb = FakeKb()
+    asked: Json = {"query": "q", "collections": ["Card policies", "Old name"]}
+    out = await kb.tool().run(asked, tenant=TENANT, team=OPS)
+    assert out.ok and kb.asked[-1]["kbIds"] == ["kb_policies"], out.output
+    assert "Old name" in json.dumps(out.output), out.output
+
+
+async def test_two_bases_with_one_name_are_refused_with_both_ids(monkeypatch: pytest.MonkeyPatch) -> None:
+    twice = [{"id": "kb_a", "name": "Fees"}, {"id": "kb_b", "name": "Fees"}]
+    monkeypatch.setitem(BASES, OPS, twice)
+    kb = FakeKb()
+    out = await kb.tool().run({"query": "q", "collections": ["Fees"]}, tenant=TENANT, team=OPS)
+    assert not out.ok and "kb_a" in str(out.output) and "kb_b" in str(out.output), out.output
+    assert kb.asked == []
+
+
+async def test_the_calls_limit_filters_and_verified_only_reach_the_search() -> None:
+    kb = FakeKb()
+    filters: Json = {"match": "all", "conditions": [{"key": "product", "op": "eq", "value": "card"}]}
+    wanted: dict[str, Any] = {"limit": 3, "filters": filters, "verifiedOnly": True}
+    asked = cast(Json, {"query": "q", "collections": ["Card policies"]} | wanted)
+    out = await kb.tool().run(asked, tenant=TENANT, team=OPS)
+    assert out.ok, out.output
+    assert {k: kb.asked[-1].get(k) for k in wanted} == wanted, kb.asked[-1]
 
 
 async def test_kb_services_outage_is_a_tool_error_not_no_results() -> None:

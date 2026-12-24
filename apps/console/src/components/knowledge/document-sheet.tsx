@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { BadgeCheck, BookOpen, ExternalLink, Search, Trash2, UserRound } from 'lucide-react';
+import { BookOpen, ExternalLink, Search, Trash2, UserRound } from 'lucide-react';
 
 import { FileDownloadButton } from '@/components/files/file-actions';
 import { DetailSheet, type DetailSheetNavigation } from '@/components/shared/detail-sheet';
@@ -31,6 +31,7 @@ import { drawnAsPages, previewKind } from '@/components/shared/document-preview'
 
 import { documentCore } from './document-core';
 import { DocumentNotices } from './document-notices';
+import { DocumentTrustActions, TrustBadges } from './document-trust';
 import { FreshnessBadge, ItemStatusBadge, MimeIcon, SensitivityBadge } from './knowledge-meta';
 import { SheetOriginal } from './sheet-original';
 
@@ -65,7 +66,6 @@ export function DocumentSheet({
   navigation,
   owners,
   busy,
-  onVerify,
   onSetOwner,
   onDelete,
   onOpenItem,
@@ -80,7 +80,6 @@ export function DocumentSheet({
   navigation?: DetailSheetNavigation;
   owners: string[];
   busy: boolean;
-  onVerify: (verified: boolean) => void;
   onSetOwner: (owner: string) => Promise<unknown>;
   /** Deletes the document; the sheet closes when it resolves. */
   onDelete: () => Promise<unknown>;
@@ -142,12 +141,8 @@ export function DocumentSheet({
             <>
               <ItemStatusBadge status={item.status} />
               <SensitivityBadge level={item.sensitivity} />
-              <FreshnessBadge reviewBy={item.reviewBy} freshness={item.freshness} />
-              {item.verified && (
-                <Badge variant="outline" className="gap-1 font-normal">
-                  <BadgeCheck className="size-3 text-success-text" /> Verified
-                </Badge>
-              )}
+              {item.staleReason !== 'Review overdue' && <FreshnessBadge reviewBy={item.reviewBy} freshness={item.freshness} />}
+              <TrustBadges item={item} />
               {item.version && item.version !== 'v0' && (
                 <Badge variant="outline" className="font-mono text-[11px] font-normal">
                   {item.version}
@@ -168,11 +163,9 @@ export function DocumentSheet({
                 </Link>
               </Button>
               {item.fileId && <FileDownloadButton fileId={item.fileId} name={item.path.split('/').pop() ?? item.title} label="Download original" />}
+              <DocumentTrustActions item={item} size="sm" />
               {canEdit && (
                 <>
-                  <Button size="sm" variant="outline" disabled={busy} onClick={() => onVerify(!item.verified)}>
-                    <BadgeCheck className="size-3.5" /> {item.verified ? 'Remove verification' : 'Mark verified'}
-                  </Button>
                   <Button
                     size="sm"
                     variant="outline"

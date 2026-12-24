@@ -93,6 +93,8 @@ class KbCitation(_Reply):
     section: str
     page: int | None = None
     piece_number: int | None = None
+    verified: bool | None = None
+    review_overdue: bool | None = None
     version: str
     snippet: str
 

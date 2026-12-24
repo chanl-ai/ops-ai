@@ -10,8 +10,10 @@ team of the base, source or document they belong to.
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Mapping
-from datetime import datetime
+from collections.abc import AsyncGenerator, Mapping
+from contextlib import asynccontextmanager
+from contextvars import ContextVar
+from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Any, ClassVar, Literal, NamedTuple, NotRequired, TypedDict, cast
 
 import sqlalchemy as sa
@@ -28,13 +30,15 @@ from ops_service_kit.logging import get_logger
 from ops_store import Guarantee, isolation
 from ops_store.audit import AUDIT_EVENT, AUDIT_ROUTE
 from ops_store.audit import record as record_audit
+from ops_store.background import DbHeartbeats, heartbeats_table
 from ops_store.database import open_database, reachable
-from ops_store.dialect import Vector, db_after, db_now, insert_ignore, locked
+from ops_store.dialect import Vector, db_after, db_epoch, db_now, insert_ignore, locked
+from ops_store.jobs import CLAIMED, DONE, FAILED, QUEUED, Job, Jobs, jobs_table
 from ops_store.listing import LISTED, ListPage, list_page
 from ops_store.outbox import Event, KbChanged, Poster, Relay, outbox_table, relay
 from ops_store.outbox import add as add_event
 from ops_store.rows import one, rows
-from ops_store.schema import TEAM_OWNED, TENANT_SCOPED, dialect_indexes, postgres_only
+from ops_store.schema import TEAM_OWNED, TENANT_SCOPED, dialect_indexes, postgres_only, team_owned
 from ops_store.search import contains
 from ops_store.store import Store
 from ops_store.team_scope import any_team, team_visible
@@ -237,8 +241,10 @@ kb_items = sa.Table(
     # Indexed, with pages left unread (no text layer, or past the page limit), and why.
     sa.Column("warning", sa.Text),
     sa.Column("page_count", sa.Integer),
+    # The last search that returned the document, stamped at most once a day (usage.py).
+    sa.Column("last_used_at", sa.DateTime(timezone=True)),
     sa.Column("chunk_count", sa.Integer, nullable=False),
-    sa.Column("owner", sa.String(200), nullable=False),
+    sa.Column("owner", sa.String(200), nullable=False, info=LISTED),
     # A person confirmed the document is right; who and when, so the claim can be checked.
     sa.Column("verified", sa.Boolean, nullable=False, server_default=sa.false()),
     sa.Column("verified_by", sa.String(200)),
@@ -277,6 +283,17 @@ kb_items = sa.Table(
     # The run that counted the item as reading: a reading that ends after that run moves the count on it and on no
     # other. Null for a read never left waiting, and for one left waiting before this column existed.
     sa.Column("reading_run", sa.String(64)),
+    # The day its review is due, set by a verify or directly, and the passed date its owner was last told about.
+    sa.Column("review_by", sa.Date),
+    sa.Column("review_due_told", sa.Date),
+    # A person marked it outdated: search and answers leave it out until the mark is cleared.
+    sa.Column("outdated_at", sa.DateTime(timezone=True)),
+    sa.Column("outdated_by", sa.String(200)),
+    sa.Column("outdated_note", sa.Text),
+    # A person retired it: out of search, answers and the default list until restored. A sync leaves the mark.
+    sa.Column("retired_at", sa.DateTime(timezone=True)),
+    sa.Column("retired_by", sa.String(200)),
+    sa.Column("retired_reason", sa.Text),
     sa.ForeignKeyConstraint(
         ["tenant_id", "source_id"],
         ["kb_sources.tenant_id", "kb_sources.id"],
@@ -288,8 +305,76 @@ kb_items = sa.Table(
     # A source's and a base's documents sort by these.
     sa.Index("ix_kb_items_title", "tenant_id", "team_id", "title"),
     sa.Index("ix_kb_items_status", "tenant_id", "team_id", "status"),
+    sa.Index("ix_kb_items_owner", "tenant_id", "team_id", "owner"),
     sa.Index("ix_kb_items_size", "tenant_id", "team_id", "size"),
     sa.Index("ix_kb_items_processed_at", "tenant_id", "team_id", "processed_at"),
+    info={**TENANT_SCOPED, **TEAM_OWNED},
+)
+
+kb_usage_since = sa.Table(
+    "kb_usage_since",
+    metadata,
+    sa.Column("tenant_id", sa.String(64), primary_key=True),
+    sa.Column("team_id", sa.String(64), primary_key=True),
+    sa.Column("started_at", sa.DateTime(timezone=True), nullable=False),
+    info={**TENANT_SCOPED, **TEAM_OWNED},
+)
+
+# The questions a base could not answer and the answers marked wrong: one row per base and masked question.
+kb_unanswered = sa.Table(
+    "kb_unanswered",
+    metadata,
+    sa.Column("tenant_id", sa.String(64), primary_key=True),
+    sa.Column("team_id", sa.String(64), nullable=False),
+    sa.Column("id", sa.String(64), primary_key=True),
+    sa.Column("kb_id", sa.String(64), nullable=False),
+    sa.Column("key", sa.String(64), nullable=False),
+    sa.Column("question", sa.Text, nullable=False),
+    sa.Column("kind", sa.String(16), nullable=False, info=LISTED),  # unanswered | reported
+    sa.Column("reasons", sa.JSON, nullable=False),
+    sa.Column("cited", sa.JSON, nullable=False),  # item ids the reported answer cited
+    sa.Column("events", sa.JSON, nullable=False),  # the latest event keys counted, so a redelivery adds nothing
+    sa.Column("asked", sa.Integer, nullable=False),
+    sa.Column("first_asked_at", sa.DateTime(timezone=True), nullable=False),
+    sa.Column("last_asked_at", sa.DateTime(timezone=True), nullable=False),
+    sa.Column("status", sa.String(16), nullable=False, info=LISTED),  # open | solved | discarded
+    sa.Column("assignee", sa.String(200), info=LISTED),
+    sa.Column("solved_by", sa.String(200)),
+    sa.Column("solved_at", sa.DateTime(timezone=True)),
+    sa.Column("fixed_item_id", sa.String(64)),
+    sa.UniqueConstraint("tenant_id", "kb_id", "key", name="uq_kb_unanswered_key"),
+    sa.Index("ix_kb_unanswered_list", "tenant_id", "kb_id", "status", "last_asked_at"),
+    sa.Index("ix_kb_unanswered_expiry", "tenant_id", "last_asked_at"),
+    info={**TENANT_SCOPED, **TEAM_OWNED},
+)
+
+kb_item_flags = sa.Table(
+    "kb_item_flags",
+    metadata,
+    sa.Column("tenant_id", sa.String(64), primary_key=True),
+    sa.Column("team_id", sa.String(64), nullable=False),
+    sa.Column("id", sa.String(64), primary_key=True),
+    sa.Column("item_id", sa.String(64), nullable=False),
+    sa.Column("kind", sa.String(16), nullable=False),  # outdated | check
+    sa.Column("note", sa.Text, nullable=False),
+    sa.Column("raised_by", sa.String(200), nullable=False),
+    sa.Column("raised_at", sa.DateTime(timezone=True), nullable=False),
+    sa.Column("status", sa.String(16), nullable=False),  # open | resolved | dismissed
+    sa.Column("resolved_by", sa.String(200)),
+    sa.Column("resolved_at", sa.DateTime(timezone=True)),
+    sa.ForeignKeyConstraint(
+        ["tenant_id", "item_id"], ["kb_items.tenant_id", "kb_items.id"], ondelete="CASCADE", name="fk_kb_flag_item"
+    ),
+    sa.Index(
+        "uq_kb_flag_open_person",
+        "tenant_id",
+        "item_id",
+        "raised_by",
+        unique=True,
+        postgresql_where=sa.text("status = 'open'"),
+        mssql_where=sa.text("status = 'open'"),
+    ),
+    sa.Index("ix_kb_item_flags_item", "tenant_id", "item_id", "status"),
     info={**TENANT_SCOPED, **TEAM_OWNED},
 )
 
@@ -449,6 +534,13 @@ kb_runs = sa.Table(
     sa.Column("finished_at", sa.DateTime(timezone=True)),
     # Who asked a running rebuild to stop; it stops between two items.
     sa.Column("cancelled_by", sa.String(200)),
+    # The job that runs it (ops_store.jobs, keyed by the run's id): null on a run made before runs were jobs.
+    sa.Column("job_kind", sa.String(16)),
+    sa.Column("queued_at", sa.DateTime(timezone=True)),
+    sa.Column("job_options", sa.JSON),
+    # The try running or waited for, and when a failed one is tried again.
+    sa.Column("attempt", sa.Integer),
+    sa.Column("next_try_at", sa.DateTime(timezone=True)),
     sa.ForeignKeyConstraint(
         ["tenant_id", "source_id"],
         ["kb_sources.tenant_id", "kb_sources.id"],
@@ -458,8 +550,42 @@ kb_runs = sa.Table(
     sa.Index("ix_kb_runs_source", "tenant_id", "source_id", "started_at"),
     # A source's runs sort by start time.
     sa.Index("ix_kb_runs_started_at", "tenant_id", "team_id", "started_at"),
+    # One run of each kind waits per source: a second ask, from any server, gets the one already queued. A run waiting
+    # for its next try has started, so it does not count.
+    sa.Index(
+        "uq_kb_runs_queued",
+        "tenant_id",
+        "source_id",
+        "job_kind",
+        unique=True,
+        postgresql_where=sa.text("status = 'queued' AND attempt IS NULL"),
+        mssql_where=sa.text("status = 'queued' AND attempt IS NULL"),
+    ),
     info={**TENANT_SCOPED, **TEAM_OWNED},
 )
+
+kb_jobs = jobs_table(metadata, "kb_jobs", info={**TENANT_SCOPED, **team_owned("team")})
+# Their own MetaData: the table holds no tenant data, and every table of `metadata` is a team or tenant table.
+heartbeat_metadata = sa.MetaData()
+kb_heartbeats = heartbeats_table(heartbeat_metadata, "kb_heartbeats")
+
+# The job this task works for: every store transaction it opens first holds the job's row, so a worker that lost its
+# lease writes nothing (ops_store.jobs.LeaseLost).
+HELD: ContextVar[tuple[Jobs, Job] | None] = ContextVar("kb_held_job", default=None)
+JOB_LEASE_S = 90.0
+# Columns of a run that are the job's, never shown.
+_HIDDEN = ("tenant_id", "team_id", "started_by", "job_kind", "queued_at", "job_options")
+WAITING = ("queued", "running")
+
+
+def jobs_for(engine: AsyncEngine, owner: str, *, slots: int = 1) -> Jobs:
+    """The knowledge job queue as one worker (`owner`) sees it."""
+    return Jobs(engine, kb_jobs, owner, JOB_LEASE_S, slots=slots, role=SYSTEM_ROLE)
+
+
+def heartbeats(engine: AsyncEngine) -> DbHeartbeats:
+    """The heartbeat store every kb worker writes to, as the system role."""
+    return DbHeartbeats(engine, kb_heartbeats, role=SYSTEM_ROLE)
 
 
 # The audit entries of settings changes, written in the transaction of the change and relayed to platform-service's
@@ -788,6 +914,20 @@ class RunRow(Out):
     log: list[JsonValue]
     finished_at: datetime | None = None
     cancelled_by: str | None = None
+    attempt: int | None = None
+    next_try_at: datetime | None = None
+
+
+class JobRun(Out):
+    """What a worker reads of the run its job names."""
+
+    source_id: str
+    trigger: str
+    status: str
+    started_by: str
+    job_options: dict[str, JsonValue] | None = None
+    counts: Annotated[dict[str, int], BeforeValidator(_whole_counts)]
+    log: list[str]
 
 
 class CardWrite(TypedDict):
@@ -853,6 +993,27 @@ class ItemRow(Out):
     lines: list[JsonValue] | None
     reading_run: str | None = None
     gone_count: int
+    review_by: date | None = None
+    review_due_told: date | None = None
+    outdated_at: datetime | None = None
+    retired_at: datetime | None = None
+    retired_by: str | None = None
+    retired_reason: str | None = None
+    outdated_by: str | None = None
+    outdated_note: str | None = None
+    # Whether the read found an open flag, so a page with none reads no flags; true where the read did not ask.
+    has_flags: bool = True
+    last_used_at: datetime | None = None
+
+
+class FlagRow(Out):
+    id: str
+    item_id: str
+    kind: str
+    note: str
+    raised_by: str
+    raised_at: datetime
+    status: str
 
 
 # Every column of kb_items but the tenant, which the caller already holds.
@@ -864,6 +1025,14 @@ ITEM_SORTS: dict[str, sa.ColumnElement[Any]] = {
     "processedAt": kb_items.c.processed_at,
 }
 ITEM_COLUMNS = [c for c in kb_items.c if c.name != "tenant_id"]
+
+
+def _has_flags(tenant: str) -> sa.Label[bool]:
+    f = kb_item_flags
+    open_flag = sa.exists().where(
+        f.c.tenant_id == tenant, f.c.item_id == kb_items.c.id, f.c.status == "open", team_visible(f)
+    )
+    return sa.case((open_flag, sa.true()), else_=sa.false()).label("has_flags")
 
 
 class SameText(Out):
@@ -901,22 +1070,30 @@ class SourcePage(NamedTuple):
 
 
 async def _item_counts(c: AsyncConnection, tenant: str, ids: list[str] | None) -> dict[str, dict[str, int]]:
-    """Each source's documents by status, and `chunks` for its indexed ones, from its items; every source's when
-    `ids` is None."""
+    """Each source's documents by status, `chunks` for its indexed ones and how many of them are `retired`, from its
+    items; every source's when `ids` is None."""
     i = kb_items.c
     counted = (
-        sa.select(i.source_id, i.status, sa.func.count().label("n"), sa.func.coalesce(sa.func.sum(i.chunk_count), 0))
+        sa.select(
+            i.source_id,
+            i.status,
+            sa.func.count().label("n"),
+            sa.func.coalesce(sa.func.sum(i.chunk_count), 0),
+            sa.func.count(i.retired_at),
+        )
         .where(i.tenant_id == tenant, team_visible(kb_items))
         .group_by(i.source_id, i.status)
     )
     if ids is not None:
         counted = counted.where(i.source_id.in_(ids))
     counts: dict[str, dict[str, int]] = {}
-    for source_id, status, n, chunks in await c.execute(counted):
+    for source_id, status, n, chunks, retired in await c.execute(counted):
         mine = counts.setdefault(str(source_id), {})
         mine[str(status)] = int(n)
         if status == "indexed":
             mine["chunks"] = int(chunks)
+        if retired:
+            mine["retired"] = mine.get("retired", 0) + int(retired)
     return counts
 
 
@@ -1113,6 +1290,13 @@ class ItemChanges(ItemFetched, total=False):
     content_digest: str | None
     duplicate_of: str | None
     reading_run: str | None
+    review_by: date | None
+    outdated_at: datetime | None
+    retired_at: datetime | None
+    retired_by: str | None
+    retired_reason: str | None
+    outdated_by: str | None
+    outdated_note: str | None
 
 
 class VersionWrite(TypedDict):
@@ -1210,7 +1394,28 @@ class RunChanges(TypedDict, total=False):
     counts: dict[str, int]
     errors: list[RunError]
     log: list[str]
-    finished_at: datetime
+    finished_at: datetime | None
+    started_at: datetime
+    trigger: str
+    job_options: dict[str, JsonValue]
+    attempt: int
+    next_try_at: datetime | None
+
+
+def next_run_id() -> str:
+    """The id of the run this task writes: the job's, inside a job."""
+    held = HELD.get()
+    return held[1].key if held is not None else new_id("run")
+
+
+async def _ends_job(c: AsyncConnection, run_id: str, status: str, errors: list[RunError]) -> bool:
+    """Ends the held job in the transaction that ends its run, so a run seen ended has an ended job."""
+    held = HELD.get()
+    if held is None or held[1].key != run_id or status in WAITING:
+        return False
+    error = str(errors[0].get("errorClass")) if status == "failed" and errors else None
+    await held[0].finish(held[1], FAILED if status == "failed" else DONE, error, conn=c)
+    return True
 
 
 class KnowledgeStore(Store):
@@ -1220,6 +1425,13 @@ class KnowledgeStore(Store):
     role = ROLE
     system_role = SYSTEM_ROLE
     requires: ClassVar[frozenset[Guarantee]] = frozenset({Guarantee.TRANSACTION})
+
+    @asynccontextmanager
+    async def tx(self) -> AsyncGenerator[AsyncConnection]:
+        async with super().tx() as c:
+            if (held := HELD.get()) is not None:
+                await held[0].hold(c, held[1])
+            yield c
 
     @staticmethod
     async def _team_of(c: AsyncConnection, table: sa.Table, tenant: str, row_id: str) -> str:
@@ -1374,7 +1586,7 @@ class KnowledgeStore(Store):
             going = sa.select(kb_runs.c.source_id).where(
                 kb_runs.c.tenant_id == tenant,
                 kb_runs.c.source_id.in_(ids),
-                kb_runs.c.status == "running",
+                kb_runs.c.status.in_(WAITING),
                 team_visible(kb_runs),
             )
             running = {str(r[0]) for r in await c.execute(going.distinct())}
@@ -1509,6 +1721,8 @@ class KnowledgeStore(Store):
 
     async def remove_source(self, tenant: str, source_id: str) -> bool:
         async with self.tx() as c:
+            runs = sa.select(kb_runs.c.id).where(kb_runs.c.tenant_id == tenant, kb_runs.c.source_id == source_id)
+            await c.execute(sa.delete(kb_jobs).where(kb_jobs.c.tenant_id == tenant, kb_jobs.c.key.in_(runs)))
             q = sa.delete(kb_sources).where(kb_sources.c.tenant_id == tenant, kb_sources.c.id == source_id)
             return (await c.execute(q)).rowcount > 0
 
@@ -1517,7 +1731,7 @@ class KnowledgeStore(Store):
     async def items(
         self, tenant: str, *, source_ids: list[str] | None = None, item_id: str | None = None
     ) -> list[ItemRow]:
-        q = sa.select(*ITEM_COLUMNS).where(kb_items.c.tenant_id == tenant, team_visible(kb_items))
+        q = sa.select(*ITEM_COLUMNS, _has_flags(tenant)).where(kb_items.c.tenant_id == tenant, team_visible(kb_items))
         if source_ids is not None:
             q = q.where(kb_items.c.source_id.in_(source_ids))
         if item_id is not None:
@@ -1770,6 +1984,77 @@ class KnowledgeStore(Store):
             team = await self._team_of(c, kb_sources, tenant, source_id)
             await add_event(c, kb_outbox, tenant_id=tenant, team_id=team, name=name, key=new_id("evt"), payload=payload)
 
+    async def add_flag(self, tenant: str, row: FlagRow, *, name: str, payload: dict[str, JsonValue]) -> None:
+        """Writes the flag and the event that asks the owner, in one transaction. One person flags a document once."""
+        try:
+            async with self.tx() as c:
+                team = await self._team_of(c, kb_items, tenant, row.item_id)
+                await c.execute(sa.insert(kb_item_flags).values(tenant_id=tenant, team_id=team, **row.model_dump()))
+                await add_event(
+                    c, kb_outbox, tenant_id=tenant, team_id=team, name=name, key=new_id("evt"), payload=payload
+                )
+        except IntegrityError as e:
+            raise Conflict("You have already flagged this document.", code="already_flagged") from e
+
+    async def flags(
+        self, tenant: str, *, item_ids: list[str] | None = None, flag_id: str | None = None
+    ) -> list[FlagRow]:
+        """One flag by its id, or the open flags of `item_ids`, oldest first."""
+        f = kb_item_flags
+        q = sa.select(*[f.c[n] for n in FlagRow.model_fields]).where(f.c.tenant_id == tenant, team_visible(f))
+        if item_ids is not None:
+            q = q.where(f.c.item_id.in_(item_ids), f.c.status == "open")
+        if flag_id is not None:
+            q = q.where(f.c.id == flag_id)
+        async with self.tx() as c:
+            return await rows(c, q.order_by(f.c.raised_at, f.c.id), FlagRow)
+
+    async def settle_flag(self, tenant: str, flag_id: str, *, status: str, by: str) -> None:
+        f = kb_item_flags
+        async with self.tx() as c:
+            await c.execute(
+                sa.update(f)
+                .where(f.c.tenant_id == tenant, f.c.id == flag_id, team_visible(f))
+                .values(status=status, resolved_by=by, resolved_at=db_now())
+            )
+
+    async def tell_review_due(self, tenant: str, item: ItemRow, *, name: str, payload: dict[str, JsonValue]) -> bool:
+        """Writes the event for a passed review date once: the date is recorded on the item in the same transaction,
+        and a pass that finds it recorded writes nothing."""
+        i = kb_items
+        async with self.tx() as c:
+            marked = await c.execute(
+                sa.update(i)
+                .where(
+                    i.c.tenant_id == tenant,
+                    i.c.id == item.id,
+                    i.c.review_by == item.review_by,
+                    sa.or_(i.c.review_due_told.is_(None), i.c.review_due_told != i.c.review_by),
+                    team_visible(i),
+                )
+                .values(review_due_told=item.review_by)
+            )
+            if not marked.rowcount:
+                return False
+            await add_event(
+                c, kb_outbox, tenant_id=tenant, team_id=item.team_id, name=name, key=new_id("evt"), payload=payload
+            )
+        return True
+
+    async def review_due(self, tenant: str, today: date) -> list[ItemRow]:
+        """The documents whose review date has passed and whose owner was not told of that date."""
+        i = kb_items
+        q = sa.select(*ITEM_COLUMNS).where(
+            i.c.tenant_id == tenant,
+            i.c.review_by < today,
+            i.c.outdated_at.is_(None),
+            i.c.retired_at.is_(None),
+            sa.or_(i.c.review_due_told.is_(None), i.c.review_due_told != i.c.review_by),
+            team_visible(i),
+        )
+        async with self.tx() as c:
+            return await rows(c, q.order_by(i.c.id), ItemRow)
+
     @staticmethod
     async def _files_of(c: AsyncConnection, key: tuple[sa.ColumnElement[bool], ...]) -> sa.Row[Any, Any]:
         """A source's files and their names, its row locked until the transaction ends so two changes to its files
@@ -1967,16 +2252,20 @@ class KnowledgeStore(Store):
                 (kb_chunks, kb_chunks.c.item_id),
                 (kb_item_versions, kb_item_versions.c.item_id),
                 (kb_item_cards, kb_item_cards.c.item_id),
+                (kb_item_flags, kb_item_flags.c.item_id),
             ):
                 await c.execute(sa.delete(table).where(table.c.tenant_id == tenant, column.in_(item_ids)))
             q = sa.delete(kb_items).where(kb_items.c.tenant_id == tenant, kb_items.c.id.in_(item_ids))
             return (await c.execute(q)).rowcount
 
-    async def claim(self, tenant: str, source_id: str, *, owner: str, seconds: float) -> bool:
+    async def claim(self, tenant: str, source_id: str, *, owner: str, seconds: float, takes: str | None = None) -> bool:
         """Takes the source's sync lease for `owner` for `seconds` by the database's clock, when nobody holds it (or a
-        holder's ran out): true when taken, so two syncs of one source never run at once."""
+        holder's ran out): true when taken, so two syncs of one source never run at once. `takes` is a holder prefix
+        also taken over: a job retaken after its worker died takes back its own source's lease."""
         s = kb_sources
         free = sa.or_(s.c.lease_until.is_(None), s.c.lease_until < db_now())
+        if takes is not None:
+            free = sa.or_(free, s.c.lease_owner.startswith(takes, autoescape=True))
         async with self.tx() as c:
             q = (
                 sa.update(s)
@@ -2011,8 +2300,104 @@ class KnowledgeStore(Store):
                 ended = await _ended_readings(c, tenant, str(row["id"]))
                 counts, status = _recounted(row["counts"], ended, trigger=row["trigger"], status=row["status"])
                 row = {**row, "counts": counts, "status": status}
-            await c.execute(sa.insert(kb_runs).values(**row, team_id=team))
-            return row
+            held = HELD.get()
+            if held is None or held[1].key != str(row["id"]):
+                await c.execute(sa.insert(kb_runs).values(**row, team_id=team))
+                return row
+            # The job's run was written when it was queued: its end goes on that row, after what earlier tries logged.
+            r = kb_runs
+            here = (r.c.tenant_id == tenant, r.c.id == row["id"], team_visible(r))
+            earlier = (await c.execute(sa.select(r.c.log).where(*here))).scalar_one()
+            values = {k: v for k, v in row.items() if k not in ("tenant_id", "id", "source_id", "started_by")}
+            values["log"] = [*(earlier or []), *row["log"]]
+            await c.execute(sa.update(r).where(*here).values(**values, finished_at=db_now(), next_try_at=None))
+            ended = await _ends_job(c, str(row["id"]), row["status"], row["errors"])
+        if ended:
+            # The job is over: what this task writes after it is not the job's.
+            HELD.set(None)
+        return cast(RunWrite, {**row, "log": values["log"]})
+
+    async def queue_run(self, run: RunWrite, *, kind: str, options: dict[str, JsonValue], jobs: Jobs) -> str:
+        """Writes the run `queued` with its job in one transaction and returns its id; while the source has a queued run
+        of this kind, that run's id, with what this ask adds to it (a full sync, the cards)."""
+        tenant, source_id = str(run["tenant_id"]), str(run["source_id"])
+        r = kb_runs
+        waiting = sa.select(r.c.id, r.c.trigger, r.c.job_options).where(
+            r.c.tenant_id == tenant,
+            r.c.source_id == source_id,
+            r.c.job_kind == kind,
+            r.c.status == "queued",
+            r.c.attempt.is_(None),
+            team_visible(r),
+        )
+        for last in (False, True):
+            try:
+                async with self.tx() as c:
+                    if found := (await c.execute(waiting)).first():
+                        added: dict[str, JsonValue] = {
+                            **(found.job_options or {}),
+                            **{k: v for k, v in options.items() if v},
+                        }
+                        trigger = run["trigger"] if run["trigger"] in ("full", "retry") else found.trigger
+                        await c.execute(
+                            sa.update(r)
+                            .where(r.c.tenant_id == tenant, r.c.id == found.id)
+                            .values(job_options=added, trigger=trigger)
+                        )
+                        return str(found.id)
+                    team = await self._team_of(c, kb_sources, tenant, source_id)
+                    await c.execute(
+                        sa.insert(r).values(**run, team_id=team, job_kind=kind, job_options=options, queued_at=db_now())
+                    )
+                    await jobs.enqueue(c, tenant_id=tenant, team=team, kind=kind, key=str(run["id"]))
+                    return str(run["id"])
+            except IntegrityError:
+                # Another server queued it between the read and the write: read again and return that one.
+                if last:
+                    raise
+        raise AssertionError("unreachable")
+
+    async def queue_daily(self, tenant: str, team: str, *, kind: str, since: float, jobs: Jobs) -> bool:
+        """Queues the team's `kind` job unless it already ran since `since` (the start of the day, in epoch seconds):
+        one row per team, opened again each day. Whether a job is now waiting."""
+        async with self.tx() as c:
+            row, created = await jobs.enqueue(c, tenant_id=tenant, team=team, kind=kind, key=team)
+            if created:
+                return True
+            j = kb_jobs
+            old = sa.select(j.c.id).where(j.c.tenant_id == tenant, j.c.id == row["id"], j.c.finished_at < since)
+            if (await c.execute(old)).first() is None:
+                return False
+            return await jobs.reopen(c, row["id"], reset=True)
+
+    async def job_run(self, tenant: str, run_id: str) -> JobRun | None:
+        r = kb_runs
+        cols = (r.c.source_id, r.c.trigger, r.c.status, r.c.started_by, r.c.job_options, r.c.counts, r.c.log)
+        async with self.tx() as c:
+            found = await rows(c, sa.select(*cols).where(r.c.tenant_id == tenant, r.c.id == run_id), JobRun)
+        return found[0] if found else None
+
+    async def end_lost_jobs(self, tenant: str) -> list[str]:
+        """Ends the runs whose job failed without writing them (its worker was lost too often), with the job's reason;
+        the source ids, each to be settled once."""
+        r, j = kb_runs, kb_jobs
+        q = (
+            sa.select(r.c.id, r.c.source_id, r.c.log, j.c.error)
+            .join(j, (j.c.tenant_id == r.c.tenant_id) & (j.c.key == r.c.id))
+            .where(r.c.tenant_id == tenant, r.c.status.in_(WAITING), j.c.status == FAILED)
+        )
+        ended: list[str] = []
+        async with self.tx() as c:
+            for row in (await c.execute(q)).all():
+                why = str(row.error or "The job failed.")
+                done = await c.execute(
+                    sa.update(r)
+                    .where(r.c.tenant_id == tenant, r.c.id == row.id, r.c.status.in_(WAITING))
+                    .values(status="failed", finished_at=db_now(), next_try_at=None, log=[*(row.log or []), why])
+                )
+                if done.rowcount:
+                    ended.append(str(row.source_id))
+        return ended
 
     async def same_content(self, tenant: str, item_id: str, digest: str) -> list[SameText]:
         """Indexed items other than `item_id` with the same cleaned content, in a source read by any knowledge base
@@ -2087,11 +2472,58 @@ class KnowledgeStore(Store):
                 if "status" in values:
                     values["status"] = status
             await c.execute(sa.update(r).where(r.c.tenant_id == tenant, r.c.id == run_id).values(**values))
+            ended = "status" in values and await _ends_job(c, run_id, values["status"], values.get("errors", []))
+        if ended:
+            HELD.set(None)
+
+    async def due_now(self, tenant: str, source_id: str) -> None:
+        """Makes the source's queued runs' jobs due: those snoozed while another run held the source, not those
+        waiting to try again after a failure."""
+        r, j = kb_runs, kb_jobs
+        waiting = sa.select(r.c.id).where(
+            r.c.tenant_id == tenant, r.c.source_id == source_id, r.c.status == "queued", r.c.attempt.is_(None),
+            team_visible(r),
+        )  # fmt: skip
+        async with self.tx() as c:
+            await c.execute(
+                sa.update(j)
+                .where(j.c.tenant_id == tenant, j.c.key.in_(waiting), j.c.status == QUEUED)
+                .values(available_at=db_epoch())
+            )
 
     async def cancel_run(self, tenant: str, run_id: str, *, by: str) -> bool:
-        """Asks a running run to stop; true when it was running and nobody had asked yet."""
-        r = kb_runs
+        """Ends a queued run and its job, or asks a running one to stop; true when it was one of these and nobody had
+        asked yet."""
+        r, j, s = kb_runs, kb_jobs, kb_sources
         async with self.tx() as c:
+            # The job's row first, as every write of its worker takes it (`tx`), so a cancel and a worker never wait
+            # on each other. A claimed job ended here can write nothing more, so its source is freed for the next run.
+            mine = sa.select(j.c.id).where(j.c.tenant_id == tenant, j.c.key == run_id)
+            job_id = (await c.execute(locked(mine, j))).scalars().first()
+            waiting = sa.select(r.c.source_id).where(r.c.tenant_id == tenant, r.c.id == run_id, r.c.status == "queued")
+            if job_id is not None and (source_id := (await c.execute(waiting)).scalar()) is not None:
+                await c.execute(
+                    sa.update(s)
+                    .where(
+                        s.c.tenant_id == tenant,
+                        s.c.id == source_id,
+                        s.c.lease_owner.startswith(f"job:{job_id}:", autoescape=True),
+                        team_visible(s),
+                    )
+                    .values(lease_until=None, lease_owner=None)
+                )
+            queued = await c.execute(
+                sa.update(r)
+                .where(r.c.tenant_id == tenant, r.c.id == run_id, r.c.status == "queued")
+                .values(status="cancelled", cancelled_by=by, finished_at=db_now(), next_try_at=None)
+            )
+            if queued.rowcount == 1:
+                await c.execute(
+                    sa.update(j)
+                    .where(j.c.tenant_id == tenant, j.c.key == run_id, j.c.status.in_((QUEUED, CLAIMED)))
+                    .values(status=DONE, finished_at=db_epoch())
+                )
+                return True
             q = (
                 sa.update(r)
                 .where(r.c.tenant_id == tenant, r.c.id == run_id, r.c.status == "running", r.c.cancelled_by.is_(None))
@@ -2101,14 +2533,15 @@ class KnowledgeStore(Store):
 
     async def running_sources(self, tenant: str) -> set[str]:
         q = sa.select(kb_runs.c.source_id).where(
-            kb_runs.c.tenant_id == tenant, kb_runs.c.status == "running", team_visible(kb_runs)
+            kb_runs.c.tenant_id == tenant, kb_runs.c.status.in_(WAITING), team_visible(kb_runs)
         )
         async with self.tx() as c:
             return {str(r[0]) for r in await c.execute(q.distinct())}
 
     async def end_stale_runs(self, tenant: str, *, reason: str) -> int:
         """Ends runs still marked running whose source's lease has lapsed: the process running them stopped, since a
-        running sync or rebuild renews its lease for as long as it runs, however long that is."""
+        running sync or rebuild renews its lease for as long as it runs, however long that is. A run with a job is left
+        to its job (`end_lost_jobs` ends those whose job failed)."""
         r, s = kb_runs, kb_sources
         held = sa.exists().where(
             s.c.tenant_id == r.c.tenant_id,
@@ -2119,7 +2552,7 @@ class KnowledgeStore(Store):
         async with self.tx() as c:
             q = (
                 sa.update(r)
-                .where(r.c.tenant_id == tenant, r.c.status == "running", ~held)
+                .where(r.c.tenant_id == tenant, r.c.status == "running", r.c.job_kind.is_(None), ~held)
                 .values(status="failed", finished_at=db_now(), log=[reason])
             )
             return int((await c.execute(q)).rowcount or 0)
@@ -2134,7 +2567,7 @@ class KnowledgeStore(Store):
         limit: int | None = None,
     ) -> list[RunRow]:
         """Runs newest first: of one source, of any of `source_ids`, or one run; `limit` keeps the newest."""
-        shown = (col for col in kb_runs.c if col.name not in ("tenant_id", "team_id", "started_by"))
+        shown = (col for col in kb_runs.c if col.name not in _HIDDEN)
         q = sa.select(*shown).where(kb_runs.c.tenant_id == tenant, team_visible(kb_runs))
         if source_id is not None:
             q = q.where(kb_runs.c.source_id == source_id)
@@ -2150,7 +2583,7 @@ class KnowledgeStore(Store):
     async def run_page(self, tenant: str, source_id: str, params: ListParams) -> tuple[ListPage, list[RunRow]]:
         """One page of a source's runs, newest first, searched by who started it and how, counted by status in SQL."""
         r = kb_runs.c
-        shown = (col for col in kb_runs.c if col.name not in ("tenant_id", "team_id", "started_by"))
+        shown = (col for col in kb_runs.c if col.name not in _HIDDEN)
         q = sa.select(*shown).where(r.tenant_id == tenant, r.source_id == source_id, team_visible(kb_runs))
         async with self.tx() as c:
             page = await list_page(
@@ -2164,10 +2597,27 @@ class KnowledgeStore(Store):
             )
         return page, [RunRow.model_validate(row) for row in page["data"]]
 
+    async def stamp_used(self, tenant: str, item_ids: list[str]) -> None:
+        """Marks the documents a search returned, those not marked in the last day; the first mark of a team starts
+        its count."""
+        i = kb_items.c
+        now = datetime.now(UTC)
+        stale = sa.or_(i.last_used_at.is_(None), i.last_used_at < now - timedelta(days=1))
+        mine = (i.tenant_id == tenant, i.id.in_(item_ids), team_visible(kb_items))
+        async with self.tx() as c:
+            done = await c.execute(sa.update(kb_items).where(*mine, stale).values(last_used_at=now))
+            if not done.rowcount:
+                return
+            for team in (await c.execute(sa.select(i.team_id).where(*mine).distinct())).scalars().all():
+                row = {"tenant_id": tenant, "team_id": team, "started_at": now}
+                await c.execute(insert_ignore(c, kb_usage_since, row, keys=("tenant_id", "team_id")))
+
     async def item_page(self, tenant: str, source_id: str, params: ListParams) -> tuple[ListPage, list[ItemRow]]:
         """One page of a source's documents, oldest first, searched by title or path and counted by status in SQL."""
         i = kb_items.c
-        q = sa.select(*ITEM_COLUMNS).where(i.tenant_id == tenant, i.source_id == source_id, team_visible(kb_items))
+        q = sa.select(*ITEM_COLUMNS, _has_flags(tenant)).where(
+            i.tenant_id == tenant, i.source_id == source_id, team_visible(kb_items)
+        )
         async with self.tx() as c:
             page = await list_page(
                 c,

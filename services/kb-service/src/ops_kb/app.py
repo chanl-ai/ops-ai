@@ -45,13 +45,14 @@ from ops_service_kit.http import (
 from ops_service_kit.listing import ListParams, ListQuery
 from ops_service_kit.model_calls import ModelCalls
 from ops_service_kit.settings import Settings
-from ops_store import isolation
+from ops_store import background, isolation
 from ops_store.audit import AUDIT_SCOPE
 from ops_store.background import LOCAL as LOCAL_BEATS
 from ops_store.background import report as background_report
 from ops_store.outbox import run_relay
 from ops_store.team_scope import acting_team_of, set_acting_team
 
+from . import cleanup, jobs, questions
 from .agents import AgentDirectory, AgentsUsage
 from .ai import AiClients, models_clients
 from .embedding import Backlog, Embedder, ModelsEmbedder, keep_embedding
@@ -68,14 +69,19 @@ from .schemas import (
     AnswersIn,
     AttachIn,
     BasesAnswer,
+    BulkIn,
+    BulkOut,
     ChangeList,
     DecideIn,
-    DocumentRow,
+    DocumentList,
     DraftEdit,
     FileIdsIn,
+    FlagIn,
+    FlagStatusIn,
     Item,
     ItemCard,
     ItemChunk,
+    ItemFlag,
     ItemText,
     ItemWithDetail,
     KnowledgeBase,
@@ -86,12 +92,15 @@ from .schemas import (
     KnowledgeChange,
     Lookups,
     NamedRef,
+    OutdatedIn,
     OwnerIn,
     PageIn,
     PlaygroundAnswer,
     PluginSource,
     PreviewIn,
     QueryIn,
+    RetireIn,
+    ReviewByIn,
     ScopesIn,
     ScopesPage,
     SearchIn,
@@ -114,7 +123,7 @@ from .schemas import (
 from .search import HybridRetriever
 from .service import BaseInput, ItemInput, KnowledgeService, SourceInput, SourcePatchInput, Who
 from .store import AsyncEngine, KnowledgeStore, reachable
-from .store.knowledge import outbox_relay
+from .store.knowledge import heartbeats, outbox_relay
 from .store.vectors import PgVectorStore
 from .tool_sources import ToolReader
 
@@ -337,6 +346,7 @@ def create_kb_app(
         stop = asyncio.Event()
         runs = (reader is not None or readings is not None) and schedule
         beat = asyncio.create_task(keep_syncing(service, stop)) if runs else None
+        service.worker = jobs.worker(service, beats=heartbeats(engine)) if schedule else None
         targets = {k: v for k, v in (("platform", audit_log), ("agents", events)) if v is not None}
         hand_off = asyncio.create_task(run_relay(outbox_relay(engine, targets), key="kb_relay", stop=stop))
         embeds = (
@@ -345,12 +355,17 @@ def create_kb_app(
             else None
         )
         try:
-            yield
+            # Jobs run on the supervisor: leaving it cancels them, and the runner gives each back.
+            async with background.supervisor():
+                if service.worker is not None:
+                    await background.start(service.worker.poll(), key="knowledge_job")
+                try:
+                    yield
+                finally:
+                    service.worker = None
         finally:
             stop.set()
-            for rebuild in list(service.rebuilds):
-                rebuild.cancel()
-            tasks = {t for t in (beat, hand_off, embeds, *service.rebuilds) if t is not None}
+            tasks = {t for t in (beat, hand_off, embeds) if t is not None}
             if tasks:
                 # A loop still in its pass may finish it, within the time the platform gives a stopping process.
                 await asyncio.wait(tasks, timeout=Settings().stop_wait_s)
@@ -392,7 +407,14 @@ def create_kb_app(
     )
     errors = error_responses()
 
-    @app.post("/v1/events", name="receive", status_code=202, tags=["events"], response_model=Envelope[EventOut])
+    @app.post(
+        "/v1/events",
+        name="receive",
+        status_code=202,
+        tags=["events"],
+        response_model=Envelope[EventOut],
+        responses=errors,
+    )
     async def receive_event(caller: CurrentService, body: EventIn) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """A service event: reading.finished and reading.failed from documents-service index, or fail with the
         reason, the source items waiting on that file. Service tokens with `events:emit` only, for the team the token
@@ -401,6 +423,15 @@ def create_kb_app(
             raise Forbidden("This service token does not hold the events:emit scope.", code="scope_required")
         if not caller.tenant_id or caller.team_id != body.team_id:
             raise Forbidden("A service event's workspace and team are the ones its token names.", code="team_mismatch")
+        # Both ways: only agents-service reports answers, and it may send this service nothing else.
+        if (caller.sub == "service:agents") != (body.name in questions.EVENTS):
+            raise Forbidden("Only the agents service reports answers, and nothing else.", code="service_not_allowed")
+        if body.name in questions.EVENTS:
+            with isolation.scope(caller.tenant_id, body.team_id):
+                written = await questions.receive(
+                    service, Who(caller.tenant_id, "agents-service", body.team_id), body.name, body.key, body.payload
+                )
+            return ok({"name": body.name, "key": body.key, "status": "handled", "items": written}, 202)
         settled, handled = 0, body.name in READING_EVENTS
         file_id = str(body.payload.get("fileId") or "")
         if handled and file_id:
@@ -431,10 +462,37 @@ def create_kb_app(
     async def health_background() -> BackgroundHealthOut:  # pyright: ignore[reportUnusedFunction]
         """This service's background processes and their state; counts and error types only, no record's data."""
         return BackgroundHealthOut.model_validate(
-            {"processes": background_report(await LOCAL_BEATS.read(), "kb", time.time())}
+            {
+                "processes": background_report(
+                    [*await LOCAL_BEATS.read(), *await heartbeats(engine).read()], "kb", time.time()
+                )
+            }
         )
 
     kbs = APIRouter(prefix="/v1/knowledge-bases", tags=["knowledge-bases"], responses=errors)
+
+    @kbs.get(
+        "/{kb_id}/unanswered",
+        name="list_unanswered",
+        response_model=Envelope[ListResult[questions.Question]],
+        dependencies=SEARCHERS,
+    )
+    async def list_unanswered(  # noqa: PLR0917 - FastAPI reads each parameter from the signature  # pyright: ignore[reportUnusedFunction]
+        kb_id: str,
+        who: Caller,
+        page: Annotated[int, Query(ge=1)] = 1,
+        page_size: Annotated[int, Query(alias="pageSize", ge=1)] = 25,
+        search: str | None = None,
+        status: Annotated[list[Literal["open", "solved", "discarded"]] | None, Query()] = None,
+        kind: Annotated[list[Literal["unanswered", "reported"]] | None, Query()] = None,
+        assignee: Annotated[list[str] | None, Query()] = None,
+    ) -> JSONResponse:
+        """The questions the base could not answer and the answers marked wrong, the latest asked first. Only the
+        base's own team reads them."""
+        filters = {"status": status, "kind": kind, "assignee": assignee}
+        chosen = {k: list(v) for k, v in filters.items() if v}
+        params = ListParams(page=page, page_size=page_size, search=search or None, filters=chosen)
+        return ok(await questions.listed(service, who, kb_id, params))
 
     @kbs.get("", name="list", response_model=Envelope[ListResult[KnowledgeBaseRow]], dependencies=SEARCHERS)
     async def list_knowledge_bases(who: Caller, q: ListQuery) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
@@ -498,7 +556,7 @@ def create_kb_app(
     async def attach_sources(kb_id: str, body: AttachIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         return ok(await service.attach(who, kb_id, body.source_ids))
 
-    @kbs.get("/{kb_id}/documents", response_model=Envelope[ListResult[DocumentRow]], dependencies=SEARCHERS)
+    @kbs.get("/{kb_id}/documents", response_model=Envelope[DocumentList], dependencies=SEARCHERS)
     async def list_documents(  # pyright: ignore[reportUnusedFunction]
         kb_id: str,
         who: Person,
@@ -513,9 +571,18 @@ def create_kb_app(
         freshness: Annotated[list[str] | None, Query()] = None,
         sensitivity: Annotated[list[str] | None, Query()] = None,
         tags: Annotated[list[str] | None, Query()] = None,
-    ) -> JSONResponse:
+        state: Annotated[list[str] | None, Query()] = None,
+        owner: Annotated[list[str] | None, Query()] = None,
+        empty: Annotated[list[Literal["true", "false"]] | None, Query()] = None,
+        unowned: Annotated[list[Literal["true", "false"]] | None, Query()] = None,
+        needs_check: Annotated[list[Literal["true", "false"]] | None, Query(alias="needsCheck")] = None,
+        stale_reason: Annotated[list[str] | None, Query(alias="staleReason")] = None,
+        unused: Annotated[list[Literal["true", "false"]] | None, Query()] = None,
+        format: Literal["json", "csv"] = "json",
+    ) -> Response:
         """A base's documents. Each filter keeps rows matching any of its values; each facet counts its values over
-        the rows the other filters keep, so a chip's counts say what choosing it would show."""
+        the rows the other filters keep, so a chip's counts say what choosing it would show. Retired documents are
+        listed only when `state` asks for them. `format=csv` answers every row the filters keep, as a file."""
         # No `Tx`: the owners' names are asked of platform-service after the page's transaction ends.
         filters = {
             "sourceId": source_id,
@@ -525,14 +592,33 @@ def create_kb_app(
             "freshness": freshness,
             "sensitivity": sensitivity,
             "tags": tags,
+            "state": state,
+            "owner": owner,
+            "empty": empty,
+            "unowned": unowned,
+            "needsCheck": needs_check,
+            "staleReason": stale_reason,
+            "unused": unused,
         }
-        chosen = {k: v for k, v in filters.items() if v}
+        chosen = {k: list(v) for k, v in filters.items() if v}
         q = ListParams(page=page, page_size=page_size, search=search or None, filters=chosen)
-        return ok(await service.documents(who, kb_id, q))
+        if format == "csv":
+            text = await cleanup.export_csv(service, who, kb_id, q)
+            headers = {"Content-Disposition": 'attachment; filename="documents.csv"'}
+            return Response(text, media_type="text/csv", headers=headers)
+        return ok({**await service.documents(who, kb_id, q), "bulkMax": Settings().kb_bulk_max})
 
-    @kbs.post("/{kb_id}/pages", status_code=201, response_model=Envelope[Item])
+    @kbs.post(
+        "/{kb_id}/pages",
+        status_code=201,
+        response_model=Envelope[Item],
+        responses={202: {"model": Envelope[WrittenItem]}},
+    )
     async def add_page(kb_id: str, body: PageIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
-        return ok(await service.add_page(who, kb_id, body.title, body.text), 201)
+        """A page as a document of the base. While a rebuild or sync holds the base's pages it answers 202 `queued`,
+        with the run that will index it."""
+        page = await service.add_page(who, kb_id, body.title, body.text)
+        return ok(page, 202 if page.get("outcome") == "queued" else 201)
 
     @kbs.post("/{kb_id}/documents", response_model=Envelope[AddedDocuments])
     async def add_documents(kb_id: str, body: FileIdsIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
@@ -547,13 +633,13 @@ def create_kb_app(
     async def detach_source(kb_id: str, source_id: str, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         return ok(await service.detach(who, kb_id, source_id))
 
-    @kbs.post("/{kb_id}/refresh", name="refresh", response_model=Envelope[KnowledgeBase])
+    @kbs.post("/{kb_id}/refresh", name="refresh", status_code=202, response_model=Envelope[list[SyncRun]])
     async def refresh_knowledge_base(kb_id: str, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
-        return ok(await service.refresh(who, kb_id))
+        return ok(await service.refresh(who, kb_id), 202)
 
-    @kbs.post("/{kb_id}/retry-failed", response_model=Envelope[KnowledgeBase])
+    @kbs.post("/{kb_id}/retry-failed", status_code=202, response_model=Envelope[list[SyncRun]])
     async def retry_failed(kb_id: str, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
-        return ok(await service.refresh(who, kb_id, retry=True))
+        return ok(await service.refresh(who, kb_id, retry=True), 202)
 
     @kbs.delete("/{kb_id}", name="remove", status_code=204, response_class=Response)
     async def remove_knowledge_base(kb_id: str, who: Caller) -> Response:  # pyright: ignore[reportUnusedFunction]
@@ -624,11 +710,11 @@ def create_kb_app(
         kept while the source reads it. The next sync indexes them."""
         return ok(await service.add_files(who, source_id, body.file_ids))
 
-    @sources.post("/{source_id}/sync", name="sync", response_model=Envelope[SyncRun])
+    @sources.post("/{source_id}/sync", name="sync", status_code=202, response_model=Envelope[SyncRun])
     async def sync_source(
         source_id: str, who: Caller, body: Annotated[SyncIn, Body(default_factory=SyncIn)]
     ) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
-        return ok(await service.sync(who, source_id, full=body.full, retry=body.retry))
+        return ok(await service.sync(who, source_id, full=body.full, retry=body.retry), 202)
 
     @sources.get("/{source_id}/runs", response_model=Envelope[ListResult[SyncRun]], dependencies=SEARCHERS)
     async def list_runs(source_id: str, who: Person, _: Tx, q: ListQuery) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
@@ -651,11 +737,17 @@ def create_kb_app(
     async def resume_source(source_id: str, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         return ok(await service.set_paused(who, source_id, paused=False))
 
-    @sources.post("/{source_id}/items", response_model=Envelope[WrittenItem])
+    @sources.post(
+        "/{source_id}/items",
+        response_model=Envelope[WrittenItem],
+        responses={202: {"model": Envelope[WrittenItem]}},
+    )
     async def put_item(source_id: str, body: WrittenItemIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """Writes one item into a typed text or push source by its name, kept as a file and indexed at once. Sending
-        the same name and content again changes nothing and starts no sync; new content is the item's next version."""
-        return ok(await service.put_item(who, source_id, cast(ItemInput, body.model_dump(exclude_none=True))))
+        the same name and content again changes nothing and starts no sync; new content is the item's next version.
+        While a rebuild or sync holds the source it answers 202 `queued`, with the run that will index it."""
+        written = await service.put_item(who, source_id, cast(ItemInput, body.model_dump(exclude_none=True)))
+        return ok(written, 202 if written["outcome"] == "queued" else 200)
 
     @sources.get("/{source_id}/items", response_model=Envelope[ListResult[Item]], dependencies=SEARCHERS)
     async def list_items(source_id: str, who: Person, q: ListQuery) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
@@ -672,7 +764,55 @@ def create_kb_app(
 
     @items.post("/{item_id}/verify", name="verify", response_model=Envelope[Item])
     async def verify_item(item_id: str, body: VerifyIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
-        return ok(await service.verify_item(who, item_id, verified=body.verified))
+        return ok(await service.verify_item(who, item_id, verified=body.verified, until=body.until))
+
+    @items.patch("/{item_id}/review-by", name="set_review_by", response_model=Envelope[Item])
+    async def set_review_by(item_id: str, body: ReviewByIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        return ok(await service.set_review_by(who, item_id, body.review_due))
+
+    @items.put("/{item_id}/outdated", name="mark_outdated", response_model=Envelope[Item])
+    async def mark_outdated(item_id: str, body: OutdatedIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        """Marks the document outdated: every search and answer leaves it out until the mark is cleared."""
+        return ok(await service.set_outdated(who, item_id, note=body.note))
+
+    @items.delete("/{item_id}/outdated", name="clear_outdated", response_model=Envelope[Item])
+    async def clear_outdated(item_id: str, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        return ok(await service.set_outdated(who, item_id, note=None))
+
+    @items.put("/{item_id}/retired", name="retire", response_model=Envelope[Item])
+    async def retire_item(item_id: str, who: Caller, body: RetireIn | None = None) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        """Retires the document: out of every search, answer and the default list until it is restored."""
+        return ok(await cleanup.retire(service, who, item_id, reason=body.reason if body else ""))
+
+    @items.delete("/{item_id}/retired", name="restore", response_model=Envelope[Item])
+    async def restore_item(item_id: str, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        return ok(await cleanup.restore(service, who, item_id))
+
+    @items.post("/bulk", name="bulk", response_model=Envelope[BulkOut])
+    async def bulk_items(body: BulkIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        """One action on many documents, each checked as its single route checks it, with a result per id."""
+        done = await cleanup.bulk(
+            service, who, body.ids, body.action, until=body.until, owner=body.owner, review_due=body.review_due
+        )
+        return ok(done)
+
+    @items.post("/{item_id}/flags", name="flag", response_model=Envelope[ItemFlag])
+    async def flag_item(item_id: str, body: FlagIn, who: Person) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        """Says the document is wrong or asks for a check; the owner is told and the document stays in answers."""
+        return ok(await service.flag_item(who, item_id, kind=body.kind, note=body.note))
+
+    unanswered = APIRouter(prefix="/v1/knowledge-unanswered", tags=["knowledge-bases"], responses=errors)
+
+    @unanswered.patch("/{question_id}", name="change", response_model=Envelope[questions.Question])
+    async def change_question(question_id: str, body: questions.QuestionIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        """Assigns a question, marks it solved (naming the fixed document) or discards it."""
+        return ok((await questions.change(service, who, question_id, body)).model_dump(mode="json"))
+
+    flags = APIRouter(prefix="/v1/knowledge-flags", tags=["items"], responses=errors)
+
+    @flags.patch("/{flag_id}", name="settle_flag", response_model=Envelope[ItemFlag])
+    async def settle_flag(flag_id: str, body: FlagStatusIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        return ok(await service.settle_flag(who, flag_id, status=body.status))
 
     @items.delete("/{item_id}", name="delete", status_code=204, response_class=Response)
     async def delete_item(item_id: str, who: Caller) -> Response:  # pyright: ignore[reportUnusedFunction]
@@ -785,5 +925,7 @@ def create_kb_app(
     app.include_router(changes)
     app.include_router(kbs)
     app.include_router(items)
+    app.include_router(flags)
+    app.include_router(unanswered)
     app.include_router(sources)
     return app

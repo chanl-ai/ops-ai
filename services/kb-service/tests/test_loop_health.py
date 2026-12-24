@@ -22,6 +22,7 @@ from ops_kb.app import create_kb_app
 from ops_kb.files import KnowledgeFiles
 from ops_service_kit.settings import Settings
 from ops_store import background
+from ops_store.jobs import Jobs
 from ops_store.outbox import Relay
 from ops_store.testing import loop_reports_failure
 
@@ -81,6 +82,13 @@ async def test_an_embedding_pass_that_raises_shows_on_health(
 ) -> None:
     async with serving(engine, tenant, tmp_path, "kb_embed", monkeypatch) as client:
         await loop_reports_failure(client, "kb_embed", lambda: monkeypatch.setattr(embedding, "embed_all", broken))
+
+
+async def test_a_job_worker_that_cannot_claim_shows_on_health(
+    engine: AsyncEngine, tenant: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with serving(engine, tenant, tmp_path, "knowledge_jobs", monkeypatch) as client:
+        await loop_reports_failure(client, "knowledge_jobs", lambda: monkeypatch.setattr(Jobs, "claim", broken))
 
 
 def test_shutdown_waits_less_than_the_platform_grace_before_it_kills() -> None:

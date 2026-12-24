@@ -8495,6 +8495,18 @@
             "default": null,
             "title": "Precedencenote"
           },
+          "reviewOverdue": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Reviewoverdue"
+          },
           "section": {
             "title": "Section",
             "type": "string"
@@ -8543,6 +8555,18 @@
             "default": null,
             "title": "Url"
           },
+          "verified": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Verified"
+          },
           "version": {
             "title": "Version",
             "type": "string"
@@ -8561,6 +8585,8 @@
           "url",
           "precedenceNote",
           "stale",
+          "verified",
+          "reviewOverdue",
           "connectionRevoked",
           "inForceOn",
           "supersededToday",

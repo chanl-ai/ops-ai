@@ -1,0 +1,6 @@
+{
+  "title": "Find documents no search has used",
+  "description": "A knowledge base's clean-up list has an Unused view of documents not returned by a search in 90 days.",
+  "tag": "new",
+  "date": "2026-12-24"
+}
