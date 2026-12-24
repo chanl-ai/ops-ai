@@ -173,3 +173,39 @@ async def test_a_member_not_on_a_named_base_is_refused_its_sources_items_and_run
     async with _person(engine, tenant, "ravi") as ravi:
         seen = [(await ravi.get(f"{path}{tail}")).status_code for tail in ("", "/items", "/runs")]
     assert seen == [403, 403, 403], seen
+
+
+async def test_an_editor_cannot_change_the_member_list_but_an_owner_can(engine: AsyncEngine, tenant: str) -> None:
+    people = (("james", "owner"), ("maya", "owner"), ("nadia", "edit"), ("ravi", "read"))
+    async with _person(engine, tenant, "james") as james:
+        kb_id = await _base(james, "Vendor review", _named(*people))
+    swap = {"access": _named(*people, ("leo", "read"))}
+    async with _person(engine, tenant, "nadia") as nadia:
+        own = await nadia.patch(f"/v1/knowledge-bases/{kb_id}", json={"description": "Changed"})
+        refused = await nadia.patch(f"/v1/knowledge-bases/{kb_id}", json=swap)
+        assert (own.status_code, refused.status_code) == (200, 403), (own.text, refused.text)
+    # Maya is an owner and not the creator, so it is the level that lets her through.
+    async with _person(engine, tenant, "maya") as maya:
+        changed = await maya.patch(f"/v1/knowledge-bases/{kb_id}", json=swap)
+        assert changed.status_code == 200, changed.text
+
+
+async def test_an_unlisted_team_admin_joins_a_named_base_by_one_audited_action(
+    engine: AsyncEngine, tenant: str
+) -> None:
+    async with _person(engine, tenant, "james") as james:
+        kb_id = await _base(james, "Vendor review", _named(("james", "edit")))
+    async with _signed_in(engine, tenant, f"priya@{DOMAIN}", TEAM, {TEAM: "admin"}) as priya:
+        before = await priya.get(f"/v1/knowledge-bases/{kb_id}")
+        assert (before.status_code, (before.json().get("error") or {}).get("code")) == (403, "not_shared"), before.text
+        first = await priya.post(f"/v1/knowledge-bases/{kb_id}/admin-join")
+        again = await priya.post(f"/v1/knowledge-bases/{kb_id}/admin-join")
+        assert (first.status_code, again.status_code) == (200, 200), (first.text, again.text)
+        shown = data(await priya.get(f"/v1/knowledge-bases/{kb_id}"))["access"]["members"]["principals"]
+    assert ("usr_priya", "read") in [(p["id"], p["level"]) for p in shown], shown
+    log = AuditLog()
+    relay = outbox_relay(engine, {"platform": log.client()})
+    while await relay.once():
+        pass
+    joins = [e for e in log.about(kb_id) if "join" in e["payload"]["action"]]
+    assert len(joins) == 1, [e["payload"]["action"] for e in log.about(kb_id)]

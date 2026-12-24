@@ -38,7 +38,7 @@ async def test_a_new_risk_projects_base_is_named_with_its_owner_and_the_chosen_c
     members = base["access"]["members"]
     assert members["mode"] == "named", members
     assert sorted((p["id"], p["level"]) for p in members["principals"]) == sorted(
-        [(_user_id(signin.admin), "edit"), (_user_id(helper), "read")]
+        [(_user_id(signin.admin), "owner"), (_user_id(helper), "read")]
     ), members
 
 
