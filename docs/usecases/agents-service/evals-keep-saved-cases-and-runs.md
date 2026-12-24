@@ -37,6 +37,7 @@ and agents and the scripted model, so no real model is called.
 | S8 | The same gate through the Python SDK: the run carries its gate and cost, and the publish is refused | sdk | 30, 31, 32 | 31 |
 | S9 | `opsai agents eval` exits 1 on a blocked gate, 0 when open, 2 when it cannot run (an agent with no saved cases says "no eval cases yet"), and `--cases` keeps no run | cli | 33, 34, 35, 36, 37, 38 | 33 |
 | S10 | Request publish names the failing step and Publish is disabled; after the case is fixed and run again, Publish is enabled | ui | 22, 23, 24, 25, 26 | 23 |
+| S11 | Discarding a draft removes the draft's runs and keeps the live version's | api | 8 | 8 |
 
 ## Preconditions
 
@@ -55,6 +56,7 @@ and agents and the scripted model, so no real model is called.
 | 5 | The viewer tries to save cases | 403 |
 | 6 | A member of another team reads suites and tries to save | No rows, zero runs counted, 404 on save |
 | 7 | Anyone reads the tab counts and asks for Evidence | Only suites, runs and gates are counted; 404 for evidence |
+| 8 | The builder saves a draft of the live agent, runs its cases, then discards the draft | The draft's run is gone, the live version's two runs stay, and the agent is back on its live version |
 | 16 to 20 | James opens the agent's Evals tab (real cases, no preview badge or sample text), adds a judge case (refused without its rubric), saves it and runs the saved cases | One run is kept and shown with its pass rate and a cost that includes judging |
 | 21 | Ravi opens the same tab | The latest run shows; no Add case or Run evals |
 | 11 to 15 | The same through the Python SDK | As steps 1 to 6 |

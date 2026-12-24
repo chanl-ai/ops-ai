@@ -1,8 +1,9 @@
 """uc-751, api layer: docs/usecases/agents-service/evals-keep-saved-cases-and-runs.md. A builder saves test cases on an
 agent and runs them twice; the Evals page's three reads list the suite and both runs; a viewer reads but cannot save; a
 member of a second team sees nothing of it. S7: a failing judged case, run through the CLI's trigger, stops the publish
-request naming its step, and a team that requires evals refuses an agent with no cases. Platform sign-in and
-agents-service on the scripted model."""
+request naming its step, and a team that requires evals refuses an agent with no cases. S11: discarding a draft
+removes the draft's runs and keeps the live version's. Platform sign-in and agents-service on the scripted
+model."""
 
 from __future__ import annotations
 
@@ -20,6 +21,7 @@ from usecase_harness import (
     finish,
     new_agent,
     platform,
+    save_agent,
 )
 
 AUTH = {
@@ -85,6 +87,24 @@ with platform() as (identity, _internal), agents(env={**AUTH, **PRICED}) as api:
         "7 evidence and judges are not offered: no count, and their routes answer 404",
         set(suites["tabCounts"]) == {"suites", "runs", "gates"} and api.get("/v1/assurance/evidence", headers=viewer).status_code == 404,
         suites["tabCounts"],
+    )
+
+    # S11: the discard deletes eval runs as the service's own database role, which a test on SQLite never checks.
+    live = data(api.get(f"/v1/agents/{AGENT}", headers=builder))
+    draft = data(save_agent(api, AGENT, {"role": "Answers branch questions, reworded"}, headers=builder))
+    tried = api.post(f"/v1/agents/{AGENT}/eval-runs", headers=builder)
+    dropped = api.delete(f"/v1/agents/{AGENT}/draft", headers=builder)
+    left = data(api.get(f"/v1/agents/{AGENT}/eval-runs", headers=builder))["data"]
+    now = data(api.get(f"/v1/agents/{AGENT}", headers=builder))
+    check(
+        "8 discarding a draft removes its run, keeps the live version's two runs and returns to the live version",
+        draft["version"] > live["version"]
+        and tried.status_code == 200
+        and data(tried)["version"] == draft["version"]
+        and dropped.status_code < 300
+        and [r["id"] for r in left] == ids[::-1]
+        and now["version"] == live["version"],
+        {"discard": dropped.status_code, "body": dropped.text[:200], "left": len(left), "version": now.get("version")},
     )
 
     # S7: a failing case with a judge check, run the way the CLI runs it.
