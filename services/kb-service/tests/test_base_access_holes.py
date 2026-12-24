@@ -233,6 +233,30 @@ async def test_a_named_bases_owner_email_that_names_a_person_gives_that_person_a
         assert (await ravi.get(f"/v1/knowledge-bases/{kb_id}")).status_code == 200
 
 
+async def test_changing_a_bases_owner_to_an_email_that_names_a_person_makes_them_an_owner(
+    engine: AsyncEngine, tenant: str
+) -> None:
+    people = StaticPeople({f"ravi@{DOMAIN}": "Ravi", "usr_ravi": "Ravi"})
+    async with _as(engine, tenant, "maya", people=people) as maya:
+        kb_id = await _make(maya, "Vendor review", "usr_maya", access=_named(("nadia", "viewer")))
+        moved = await maya.patch(f"/v1/knowledge-bases/{kb_id}", json={"owner": f"ravi@{DOMAIN}"})
+        assert moved.status_code == 200
+    async with _as(engine, tenant, "ravi", verified=False, people=people) as ravi:
+        got = await ravi.get(f"/v1/knowledge-bases/{kb_id}")
+        changed = await ravi.patch(f"/v1/knowledge-bases/{kb_id}", json={"description": "Changed"})
+        assert (got.status_code, changed.status_code) == (200, 200)
+
+
+async def test_changing_a_bases_owner_to_an_email_nobody_has_grants_no_one(engine: AsyncEngine, tenant: str) -> None:
+    people = StaticPeople({"usr_maya": "Maya"})
+    async with _as(engine, tenant, "maya", people=people) as maya:
+        kb_id = await _make(maya, "Vendor review", "usr_maya", access=_named(("nadia", "viewer")))
+        moved = await maya.patch(f"/v1/knowledge-bases/{kb_id}", json={"owner": f"ravi@{DOMAIN}"})
+        assert moved.status_code == 200
+    async with _as(engine, tenant, "ravi", verified=False, people=people) as ravi:
+        assert _refused(await ravi.get(f"/v1/knowledge-bases/{kb_id}")) == (403, "not_shared")
+
+
 async def test_a_base_is_still_made_when_the_people_directory_is_down_and_only_its_creator_is_granted(
     engine: AsyncEngine, tenant: str
 ) -> None:
