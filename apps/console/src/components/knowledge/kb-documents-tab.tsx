@@ -50,6 +50,7 @@ const SORT_COLUMNS = { title: 'title', refreshed: 'processedAt' };
 const VIEWS: { id: string; label: string; filters: DocumentFilters; empty?: [string, string] }[] = [
   { id: 'all', label: 'All documents', filters: {} },
   { id: 'empty', label: 'Empty', filters: { empty: ['true'] }, empty: ['No empty documents', 'Documents with no readable text appear here.'] },
+  { id: 'unused', label: 'Unused', filters: { unused: ['true'] }, empty: ['No unused documents', 'Documents not cited in the last 90 days appear here.'] },
   { id: 'unowned', label: 'Unowned', filters: { unowned: ['true'] }, empty: ['No unowned documents', 'Documents whose owner has left appear here.'] },
   { id: 'stale', label: 'Stale', filters: { freshness: ['stale'] }, empty: ['No stale documents', 'Documents past their sync or review date appear here.'] },
   { id: 'needs_check', label: 'Needs my check', filters: { needsCheck: ['true'] }, empty: ['Nothing needs your check', 'Documents you own that are flagged or due for review appear here.'] },

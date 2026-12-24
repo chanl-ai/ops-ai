@@ -6696,6 +6696,7 @@ export interface operations {
                 unowned?: ("true" | "false")[] | null;
                 needsCheck?: ("true" | "false")[] | null;
                 staleReason?: string[] | null;
+                unused?: ("true" | "false")[] | null;
                 format?: "json" | "csv";
             };
             header?: never;

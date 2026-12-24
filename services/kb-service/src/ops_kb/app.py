@@ -538,6 +538,7 @@ def create_kb_app(
         unowned: Annotated[list[Literal["true", "false"]] | None, Query()] = None,
         needs_check: Annotated[list[Literal["true", "false"]] | None, Query(alias="needsCheck")] = None,
         stale_reason: Annotated[list[str] | None, Query(alias="staleReason")] = None,
+        unused: Annotated[list[Literal["true", "false"]] | None, Query()] = None,
         format: Literal["json", "csv"] = "json",
     ) -> Response:
         """A base's documents. Each filter keeps rows matching any of its values; each facet counts its values over
@@ -558,6 +559,7 @@ def create_kb_app(
             "unowned": unowned,
             "needsCheck": needs_check,
             "staleReason": stale_reason,
+            "unused": unused,
         }
         chosen = {k: list(v) for k, v in filters.items() if v}
         q = ListParams(page=page, page_size=page_size, search=search or None, filters=chosen)

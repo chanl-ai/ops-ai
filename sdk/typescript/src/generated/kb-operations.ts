@@ -352,6 +352,7 @@ export const kbOperations = {
       "unowned",
       "needsCheck",
       "staleReason",
+      "unused",
       "format"
     ],
     "stream": false

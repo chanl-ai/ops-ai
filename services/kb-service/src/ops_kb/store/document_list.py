@@ -9,7 +9,7 @@ facet is a statement whatever the number of documents. The page's items are then
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping, Sequence
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
 import sqlalchemy as sa
@@ -27,6 +27,7 @@ from .knowledge import (
     kb_item_flags,
     kb_items,
     kb_sources,
+    kb_usage_since,
 )
 
 # The console's word for an item being read.
@@ -82,11 +83,23 @@ def doc_type_sql() -> sa.ColumnElement[str]:
 
 
 # Every state a document shows but `retired`: the list's default, so a retired one is asked for by name.
+UNUSED_AFTER_DAYS = 90
 LIVE_STATES = ("outdated", "check_requested", "verification_expired", "stale", "verified", "unverified")
 
 
 def _flag(on: sa.ColumnElement[bool]) -> sa.ColumnElement[str]:
     return sa.case((on, "true"), else_="false")
+
+
+def _unused(tenant: str, today: date) -> sa.ColumnElement[bool]:
+    """Not returned by a search in 90 days: said only once the team has been counted that long, and the document
+    has been there that long."""
+    i, u = kb_items.c, kb_usage_since.c
+    cut = datetime.combine(today, time.min, UTC) - timedelta(days=UNUSED_AFTER_DAYS)
+    counted = sa.exists().where(
+        u.tenant_id == tenant, u.team_id == i.team_id, u.started_at <= cut, team_visible(kb_usage_since)
+    )
+    return sa.and_(counted, i.created_at <= cut, sa.or_(i.last_used_at.is_(None), i.last_used_at <= cut))
 
 
 def owner_columns(
@@ -119,6 +132,7 @@ def owner_columns(
         "empty": _flag(sa.and_(i.status == "indexed", i.chunk_count == 0)),
         "unowned": _flag(i.owner.in_(sorted(gone))),
         "needsCheck": _flag(sa.and_(i.owner == me, sa.or_(flagged, overdue))),
+        "unused": _flag(_unused(tenant, today)),
         "freshness": sa.case(
             (sa.or_(overdue, behind), "stale"), (i.source_id.in_(unscheduled), "no_schedule"), else_="fresh"
         ),

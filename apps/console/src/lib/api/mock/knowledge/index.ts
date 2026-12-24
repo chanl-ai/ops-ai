@@ -520,7 +520,7 @@ export function createKnowledgeMock(deps: { agentNames: (kbName: string) => stri
           const ids = new Set(k.sources.map((l) => l.sourceId));
           const rows: DocumentRow[] = items
             .filter((it) => ids.has(it.sourceId) && it.status !== 'excluded' && (it.state === 'retired') === !!p.filters?.state?.includes('retired'))
-            .filter((it) => (!p.filters?.empty || it.chunkCount === 0) && (!p.filters?.unowned || !it.owner) && (!p.filters?.needsCheck || it.state === 'check_requested'))
+            .filter((it) => (!p.filters?.empty || it.chunkCount === 0) && (!p.filters?.unowned || !it.owner) && (!p.filters?.needsCheck || it.state === 'check_requested') && !p.filters?.unused)
             .map((it) => ({ ...it, sourceName: sources.find((s) => s.id === it.sourceId)?.name ?? it.sourceId, freshness: isStale(it) ? 'stale' : 'fresh', docType: mockDocType(it.mimeType, sources.find((s) => s.id === it.sourceId)?.type) }));
           return list(rows, p, {
             text: (d) => `${d.title} ${d.path}`,

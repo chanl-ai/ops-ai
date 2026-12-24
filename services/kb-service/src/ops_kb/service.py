@@ -58,7 +58,7 @@ from ops_store.jobs import LeaseLost
 from ops_store.listing import ListPage
 from ops_store.schedule import last_slot, next_run
 
-from . import cleanup, multi_base
+from . import cleanup, multi_base, usage
 from .agents import AgentDirectory, Usage
 from .ai import CARD_STEP, AiClients, ai_run, card_lost_claims, on_step, spent_on
 from .cards import on_stored_pieces, repointed, shown_claims, write_card
@@ -437,6 +437,7 @@ DOCUMENT_FACETS = (
     "owner",
     "empty",
     "staleReason",
+    "unused",
 )
 # The settings a source's patch may change, each validated and applied by its stage (source_settings.py).
 SETTINGS_KEYS = ("parsing", "cleaning", "ingest", "rules", "metadataMapping", "schedule", "aiCeiling")
@@ -2983,10 +2984,11 @@ class KnowledgeService:
         pool = dataclasses.replace(pool, questions=questions)
         found = await self.retriever.search(tenant, [b.id for b in bases], question, pool, deadline=deadline)
         found = dataclasses.replace(found, rewrite=rewrite)
-        if steps.rerank_alias is None:
-            return found
-        by = None if within_s is None else deadline - RERANK_MARGIN_S
-        return await self._reranked(tenant, found, judged, steps.rerank_alias, how, by=by)
+        if steps.rerank_alias is not None:
+            by = None if within_s is None else deadline - RERANK_MARGIN_S
+            found = await self._reranked(tenant, found, judged, steps.rerank_alias, how, by=by)
+        usage.record(self.store, tenant, [p.item_id for p in found.passages])
+        return found
 
     async def _rewritten(
         self, tenant: str, question: str, groups: list[tuple[str, str, list[str]]], deadline: float

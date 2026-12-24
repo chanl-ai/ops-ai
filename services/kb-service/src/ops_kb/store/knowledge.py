@@ -13,7 +13,7 @@ import hashlib
 from collections.abc import AsyncGenerator, Mapping
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
-from datetime import date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Any, ClassVar, Literal, NamedTuple, NotRequired, TypedDict, cast
 
 import sqlalchemy as sa
@@ -241,6 +241,8 @@ kb_items = sa.Table(
     # Indexed, with pages left unread (no text layer, or past the page limit), and why.
     sa.Column("warning", sa.Text),
     sa.Column("page_count", sa.Integer),
+    # The last search that returned the document, stamped at most once a day (usage.py).
+    sa.Column("last_used_at", sa.DateTime(timezone=True)),
     sa.Column("chunk_count", sa.Integer, nullable=False),
     sa.Column("owner", sa.String(200), nullable=False, info=LISTED),
     # A person confirmed the document is right; who and when, so the claim can be checked.
@@ -306,6 +308,15 @@ kb_items = sa.Table(
     sa.Index("ix_kb_items_owner", "tenant_id", "team_id", "owner"),
     sa.Index("ix_kb_items_size", "tenant_id", "team_id", "size"),
     sa.Index("ix_kb_items_processed_at", "tenant_id", "team_id", "processed_at"),
+    info={**TENANT_SCOPED, **TEAM_OWNED},
+)
+
+kb_usage_since = sa.Table(
+    "kb_usage_since",
+    metadata,
+    sa.Column("tenant_id", sa.String(64), primary_key=True),
+    sa.Column("team_id", sa.String(64), primary_key=True),
+    sa.Column("started_at", sa.DateTime(timezone=True), nullable=False),
     info={**TENANT_SCOPED, **TEAM_OWNED},
 )
 
@@ -964,6 +975,7 @@ class ItemRow(Out):
     outdated_note: str | None = None
     # Whether the read found an open flag, so a page with none reads no flags; true where the read did not ask.
     has_flags: bool = True
+    last_used_at: datetime | None = None
 
 
 class FlagRow(Out):
@@ -2517,6 +2529,21 @@ class KnowledgeStore(Store):
                 facets={"status": r.status},
             )
         return page, [RunRow.model_validate(row) for row in page["data"]]
+
+    async def stamp_used(self, tenant: str, item_ids: list[str]) -> None:
+        """Marks the documents a search returned, those not marked in the last day; the first mark of a team starts
+        its count."""
+        i = kb_items.c
+        now = datetime.now(UTC)
+        stale = sa.or_(i.last_used_at.is_(None), i.last_used_at < now - timedelta(days=1))
+        mine = (i.tenant_id == tenant, i.id.in_(item_ids), team_visible(kb_items))
+        async with self.tx() as c:
+            done = await c.execute(sa.update(kb_items).where(*mine, stale).values(last_used_at=now))
+            if not done.rowcount:
+                return
+            for team in (await c.execute(sa.select(i.team_id).where(*mine).distinct())).scalars().all():
+                row = {"tenant_id": tenant, "team_id": team, "started_at": now}
+                await c.execute(insert_ignore(c, kb_usage_since, row, keys=("tenant_id", "team_id")))
 
     async def item_page(self, tenant: str, source_id: str, params: ListParams) -> tuple[ListPage, list[ItemRow]]:
         """One page of a source's documents, oldest first, searched by title or path and counted by status in SQL."""

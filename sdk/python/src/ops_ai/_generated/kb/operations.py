@@ -294,6 +294,7 @@ OPERATIONS: dict[str, Operation] = {
             "unowned",
             "needsCheck",
             "staleReason",
+            "unused",
             "format",
         ],
         "stream": False,
@@ -767,6 +768,7 @@ class Operations:
         unowned: list[str] | None = None,
         needs_check: list[str] | None = None,
         stale_reason: list[str] | None = None,
+        unused: list[str] | None = None,
         format: str | None = None,
     ) -> DocumentList:
         "List Documents"
@@ -791,6 +793,7 @@ class Operations:
                 "unowned": unowned,
                 "needsCheck": needs_check,
                 "staleReason": stale_reason,
+                "unused": unused,
                 "format": format,
             },
             {},
@@ -1214,6 +1217,7 @@ class AsyncOperations:
         unowned: list[str] | None = None,
         needs_check: list[str] | None = None,
         stale_reason: list[str] | None = None,
+        unused: list[str] | None = None,
         format: str | None = None,
     ) -> DocumentList:
         "List Documents"
@@ -1238,6 +1242,7 @@ class AsyncOperations:
                 "unowned": unowned,
                 "needsCheck": needs_check,
                 "staleReason": stale_reason,
+                "unused": unused,
                 "format": format,
             },
             {},

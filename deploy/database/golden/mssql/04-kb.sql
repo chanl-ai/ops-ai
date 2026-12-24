@@ -1,6 +1,6 @@
 -- Ops AI schema for SQL Server, compiled from the store models by deploy/database/mssql.py; do not edit.
 -- For review; apply bundle.sql, not these.
--- kb-service, stamped at 20261224_0900_doc_trust
+-- kb-service, stamped at 20261224_1000_doc_last_used
 -- not on SQL Server yet: table kb_unit_vectors (PostgreSQL only)
 -- not on SQL Server yet: kb_units.tsv (TSVECTOR)
 CREATE TABLE kb_bases (
@@ -90,6 +90,13 @@ CREATE TABLE kb_item_cards (
 	claims NVARCHAR(max) NOT NULL, 
 	created_at DATETIMEOFFSET NOT NULL, 
 	CONSTRAINT kb_item_cards_pkey PRIMARY KEY (tenant_id, item_id)
+);
+GO
+CREATE TABLE kb_usage_since (
+	tenant_id VARCHAR(64) NOT NULL, 
+	team_id VARCHAR(64) NOT NULL, 
+	started_at DATETIMEOFFSET NOT NULL, 
+	CONSTRAINT kb_usage_since_pkey PRIMARY KEY (tenant_id, team_id)
 );
 GO
 CREATE TABLE kb_changes (
@@ -202,6 +209,7 @@ CREATE TABLE kb_items (
 	error VARCHAR(max) NULL, 
 	warning VARCHAR(max) NULL, 
 	page_count INTEGER NULL, 
+	last_used_at DATETIMEOFFSET NULL, 
 	chunk_count INTEGER NOT NULL, 
 	owner VARCHAR(200) NOT NULL, 
 	verified BIT NOT NULL DEFAULT 0, 
@@ -398,6 +406,12 @@ CREATE SECURITY POLICY ops_security.kb_item_cards_isolation
     ADD BLOCK PREDICATE ops_security.kb_team_write(tenant_id, team_id) ON dbo.kb_item_cards AFTER UPDATE
     WITH (STATE = ON, SCHEMABINDING = ON);
 GO
+CREATE SECURITY POLICY ops_security.kb_usage_since_isolation
+    ADD FILTER PREDICATE ops_security.kb_team_read(tenant_id, team_id) ON dbo.kb_usage_since,
+    ADD BLOCK PREDICATE ops_security.kb_team_write(tenant_id, team_id) ON dbo.kb_usage_since AFTER INSERT,
+    ADD BLOCK PREDICATE ops_security.kb_team_write(tenant_id, team_id) ON dbo.kb_usage_since AFTER UPDATE
+    WITH (STATE = ON, SCHEMABINDING = ON);
+GO
 CREATE SECURITY POLICY ops_security.kb_changes_isolation
     ADD FILTER PREDICATE ops_security.kb_team_read(tenant_id, team_id) ON dbo.kb_changes,
     ADD BLOCK PREDICATE ops_security.kb_team_write(tenant_id, team_id) ON dbo.kb_changes AFTER INSERT,
@@ -463,5 +477,5 @@ CREATE TABLE alembic_version_kb (
     CONSTRAINT alembic_version_kb_pkc PRIMARY KEY (version_num)
 );
 GO
-INSERT INTO alembic_version_kb (version_num) VALUES ('20261224_0900_doc_trust');
+INSERT INTO alembic_version_kb (version_num) VALUES ('20261224_1000_doc_last_used');
 GO
