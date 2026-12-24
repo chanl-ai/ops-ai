@@ -145,6 +145,15 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "knowledge_bases_admin_join": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/knowledge-bases/{kb_id}/admin-join",
+        "pathParams": ["kb_id"],
+        "query": [],
+        "stream": False,
+    },
     "knowledge_bases_answer": {
         "body": "json",
         "headers": [],
@@ -640,6 +649,10 @@ class Operations:
         "Remove"
         return self._t.call(SERVICE, OPERATIONS["knowledge_bases_remove"], {"kb_id": kb_id}, {}, {}, None)  # type: ignore[no-any-return]
 
+    def knowledge_bases_admin_join(self, kb_id: str, body: AdminJoinIn) -> KnowledgeBaseDetail:
+        "Admin Join"
+        return self._t.call(SERVICE, OPERATIONS["knowledge_bases_admin_join"], {"kb_id": kb_id}, {}, {}, body)  # type: ignore[no-any-return]
+
     def knowledge_bases_list_documents(
         self,
         kb_id: str,
@@ -1040,6 +1053,10 @@ class AsyncOperations:
     async def knowledge_bases_remove(self, kb_id: str) -> Any:
         "Remove"
         return await self._t.call(SERVICE, OPERATIONS["knowledge_bases_remove"], {"kb_id": kb_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    async def knowledge_bases_admin_join(self, kb_id: str, body: AdminJoinIn) -> KnowledgeBaseDetail:
+        "Admin Join"
+        return await self._t.call(SERVICE, OPERATIONS["knowledge_bases_admin_join"], {"kb_id": kb_id}, {}, {}, body)  # type: ignore[no-any-return]
 
     async def knowledge_bases_list_documents(
         self,

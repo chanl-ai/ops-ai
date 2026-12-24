@@ -113,10 +113,11 @@ class MetadataProfile(Out):
 
 
 class AccessPrincipal(_Section):
-    """One person a named base lists: their user id and whether they change the base (`edit`) or only read it."""
+    """One person a named base lists: their user id and whether they also change who it lists (`owner`), change the
+    base (`edit`) or only read it. A base can have several owners."""
 
     id: str = Field(min_length=1, max_length=200)
-    level: Literal["edit", "read"]
+    level: Literal["owner", "edit", "read"]
 
 
 class AccessMembers(_Section):
@@ -383,6 +384,15 @@ class KnowledgeBaseRow(KnowledgeBase):
     agent_names: list[str]
     agents_elsewhere: int = 0
     agents_known: bool = True
+    # True for a named base a team admin is not listed on: listed so they can open it as team admin (POST
+    # .../admin-join), with no source names; every other read of it answers 403 not_shared until they do.
+    locked: bool = False
+
+
+class AdminJoinIn(In):
+    """Why a team admin opens a named base they are not listed on; kept on the audit entry."""
+
+    reason: str | None = Field(default=None, min_length=1, max_length=500)
 
 
 class RunPhase(Out):

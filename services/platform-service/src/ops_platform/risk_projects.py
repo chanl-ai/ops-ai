@@ -63,6 +63,11 @@ class SubjectIn(In):
     id: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
 
 
+class ContributorIn(In):
+    user_id: str = Field(min_length=1, max_length=64)
+    level: Literal["edit", "read"]
+
+
 class RiskProjectIn(In):
     # The console makes one per dialog so a repeated create finds its first result; kb-service takes the base id
     # `kb_<id>`, so it is lower case.
@@ -92,8 +97,26 @@ class RiskProjectIn(In):
         ),
     )
 
+    contributors: list[ContributorIn] = Field(
+        default_factory=list[ContributorIn],
+        max_length=50,
+        description=(
+            "Who else works on the project's documents, each at edit or read. The owner and the creator are listed as "
+            "owners of the project's knowledge base, so they need not be named here."
+        ),
+    )
+
     def owner(self, actor: Actor) -> str:
         return self.owner_user_id or actor.user_id
+
+    def members(self, actor: Actor) -> list[dict[str, str]]:
+        """The base's member list: the owner and creator at owner, then each contributor at the level asked; a person
+        named twice keeps the first, so a contributor named as the owner stays an owner."""
+        listed: dict[str, str] = {self.owner(actor): "owner"}
+        listed.setdefault(actor.user_id, "owner")
+        for c in self.contributors:
+            listed.setdefault(c.user_id, c.level)
+        return [{"id": k, "level": v} for k, v in listed.items()]
 
 
 class RiskSubjectRef(Out):
@@ -257,7 +280,7 @@ class ProjectCreate:
             await self.lines.add(actor, new_line)
         kb_id = f"kb_{project_id}"
         try:
-            await self._make_base(person, calls, kb_id, body.name, owner=body.owner(actor))
+            await self._make_base(person, calls, kb_id, body.name, owner=body.owner(actor), members=body.members(actor))
         except ServiceUnavailable:
             # It may have made the base before the connection broke: one delete, unless a create of this id saved
             # its row meanwhile and so owns the base.
@@ -419,12 +442,15 @@ class ProjectCreate:
             )
         return found
 
-    async def _make_base(self, person: Person, calls: PersonCalls, kb_id: str, name: str, *, owner: str) -> None:
+    async def _make_base(
+        self, person: Person, calls: PersonCalls, kb_id: str, name: str, *, owner: str, members: list[dict[str, str]]
+    ) -> None:
         body: NewBase = {
             "id": kb_id,
             "name": f"Risk: {name}",
             "owner": owner,
             "description": f"Documents of the AI Risk project {name}.",
+            "access": {"members": {"mode": "named", "principals": members}},
         }
         try:
             await calls.make_base(person, body)

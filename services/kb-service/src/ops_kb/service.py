@@ -357,21 +357,19 @@ class Who:
     def viewer(self) -> Viewer:
         """Who lists bases, for the store's filter (`member_visible`)."""
         sees = self.caller is None or provisioner(self.caller)
-        sees = sees or (self.team_id is not None and self.sees_named(self.team_id))
-        return Viewer(self.person, sees, self.shared_only)
+        admin = self.team_id is not None and self.team_admin(self.team_id)
+        return Viewer(self.person, sees, self.shared_only, admin)
 
-    def sees_named(self, team_id: str) -> bool:
-        """Whether the caller reaches every named base of the team without being listed: a team admin or an AI Risk
-        holder. Kept in one place, since AI Risk's read action replaces `risk.manage` here when apps carry roles."""
+    def team_admin(self, team_id: str) -> bool:
+        """Whether the caller is a person who manages the team. It does not open a named base: it lists the ones that
+        do not name them as locked and lets them join one (`admin_join`), at read, with a reason on the audit log."""
         if self.caller is None or self.caller.kind != "person":
             return False
-        for area, action in (("risk", "manage"), ("team", "manage")):
-            try:
-                can(self.caller, area, action, team=team_id, what="every knowledge base of the team")
-            except Forbidden:
-                continue
-            return True
-        return False
+        try:
+            can(self.caller, "team", "manage", team=team_id, what="the team's knowledge bases")
+        except Forbidden:
+            return False
+        return True
 
     def require_builder(
         self,
@@ -428,14 +426,16 @@ def provisioner(p: Principal) -> bool:
 LEVEL_STEPS: Mapping[str, frozenset[str]] = {
     "read": frozenset({"view"}),
     "edit": frozenset({"view", "edit", "delete"}),
+    "owner": frozenset({"view", "edit", "delete", "share"}),
 }
 
 
 def reaches(who: Who, b: BaseRow, step: str = "view") -> bool:
-    """Whether the caller may `step` (view, edit or delete) the base past its member list. An open base (`all`) is the
-    team's, but for a caller whose role reaches only what is shared with them. Any other mode reads as named, so it
-    lets in the people it lists at a level covering the step, its owner and creator, a team admin, an AI Risk holder,
-    the seed and the provisioning service. API keys and other services are refused: neither names a person."""
+    """Whether the caller may `step` (view, edit, delete or share) the base past its member list. An open base (`all`)
+    is the team's, but for a caller whose role reaches only what is shared with them. Any other mode reads as named, so
+    it lets in the people it lists at a level covering the step, its owner and creator, the seed and the provisioning
+    service. A team admin or an AI Risk holder it does not list is refused like anyone else; an admin joins first.
+    API keys and other services are refused: neither names a person."""
     if b.access_mode == "all":
         return not who.shared_only
     c = who.caller
@@ -443,7 +443,7 @@ def reaches(who: Who, b: BaseRow, step: str = "view") -> bool:
         return True
     if c.kind != "person":
         return False
-    if {c.sub, c.email} & {b.owner, b.created_by} - {None, ""} or who.sees_named(b.team_id):
+    if {c.sub, c.email} & {b.owner, b.created_by} - {None, ""}:
         return True
     return step in LEVEL_STEPS.get(b.level or "", frozenset[str]())
 
@@ -1004,15 +1004,40 @@ class KnowledgeService:
         named = await self._owner_names(who, (b.owner for b in found.bases))
         counts = {s.id: self._count_of(s) for s in found.sources}
         names = {s.id: s.name for s in found.sources}
-        found.page["data"] = [
-            {
+        rows: list[dict[str, Any]] = []
+        for b in found.bases:
+            locked = not reaches(who, b)
+            row = {
                 **self._base(b, found.links.get(b.id, []), counts, named=named),
-                "sourceNames": [names[s] for s in found.links.get(b.id, []) if s in names],
+                "sourceNames": [] if locked else [names[s] for s in found.links.get(b.id, []) if s in names],
                 **_used_by(using, b.id),
             }
-            for b in found.bases
-        ]
+            rows.append({**row, "locked": True} if locked else row)
+        found.page["data"] = rows
         return found.page
+
+    async def admin_join(self, who: Who, kb_id: str, reason: str | None) -> BaseDetailView:
+        """A team admin lists themself on a named base at read, with their reason on the audit entry
+        (`knowledge.base.admin_join`), and gets the base. Anyone else is refused; an open base or one that already
+        lets them in answers as it is, writing nothing."""
+        found = await self.store.base(who.tenant_id, kb_id, who.person)
+        if found is None or not who.reads(found.team_id, shared=found.access_mode != "all"):
+            raise NotFound("No knowledge base with that id.")
+        if who.team_id is None or who.person is None or not who.team_admin(who.team_id):
+            raise Forbidden("Only a team admin opens a knowledge base they are not named on.", code="not_team_admin")
+        if not reaches(who, found):
+            entry: AuditEntry = {
+                "actor": who.person,
+                "action": "knowledge.base.admin_join",
+                "target_kind": "knowledge_base",
+                "target_id": kb_id,
+                "summary": f"Opened {AUDITED['knowledge_base']} {found.name} as team admin",
+                "detail": {"name": found.name, "owner": found.owner, "reason": reason, "level": "read"},
+            }
+            await self.store.add_member(
+                who.tenant_id, kb_id, Member(principal_id=who.person, level="read"), audit=entry
+            )
+        return await self.get_base(who, kb_id)
 
     async def get_base(self, who: Who, kb_id: str) -> BaseDetailView:
         """The base with its sources, counts, jobs and coverage read in one transaction; then, with none open,
@@ -1243,7 +1268,11 @@ class KnowledgeService:
 
     async def _set_members(self, who: Who, b: BaseRow, sent: AccessMembers) -> list[Member]:
         """Replace who the base lists, audited as `knowledge.base.access`. Named keeps the owner and creator reaching it
-        through `reaches`, so the list sent is stored as sent. An empty list returned means the base is open again."""
+        through `reaches`, so the list sent is stored as sent. An empty list returned means the base is open again.
+        Changing a named base's list takes `share`: an owner it lists, its owner or creator, or a team admin; a person
+        listed to edit changes the base but not who it lists."""
+        if b.access_mode != "all":
+            require_reach(who, b, "share")
         mode = sent.mode
         grants = [] if mode == "all" else [Member(principal_id=p.id, level=p.level) for p in sent.principals]
         before = await self.store.members(who.tenant_id, b.id) if b.access_mode != "all" else []

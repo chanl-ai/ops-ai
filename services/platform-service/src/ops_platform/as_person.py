@@ -14,7 +14,7 @@ attempt with the wait `risk_answer_timeout_s`.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal, TypedDict
+from typing import Any, Literal, TypedDict
 
 from pydantic import BaseModel, ConfigDict, JsonValue
 from pydantic.alias_generators import to_camel
@@ -61,6 +61,8 @@ class NewBase(TypedDict):
     name: str
     owner: str
     description: str
+    # Named: only the people listed reach the project's documents (kb-service's access.members).
+    access: dict[str, Any]
 
 
 class _Reply(BaseModel):

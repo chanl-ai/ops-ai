@@ -10,12 +10,16 @@ from typing_extensions import TypedDict
 
 class AccessPrincipal(TypedDict, closed=True):
     id: str
-    level: Literal["edit", "read"]
+    level: Literal["owner", "edit", "read"]
 
 
 class AddedFile(TypedDict, closed=True):
     fileId: str
     name: str
+
+
+class AdminJoinIn(TypedDict, closed=True):
+    reason: NotRequired[str | None]
 
 
 class AiApprovalIn(TypedDict, closed=True):
@@ -1073,6 +1077,7 @@ class KnowledgeBaseRow(TypedDict, closed=True):
     jobs: list[IndexJob]
     lastRefreshedAt: NotRequired[str | None]
     lastSyncAt: NotRequired[str | None]
+    locked: NotRequired[bool]
     metadataProfile: MetadataProfile
     name: str
     owner: str
@@ -1512,6 +1517,7 @@ class KnowledgeBaseDetail(TypedDict, closed=True):
     jobs: list[IndexJob]
     lastRefreshedAt: NotRequired[str | None]
     lastSyncAt: NotRequired[str | None]
+    locked: NotRequired[bool]
     metadataKeys: list[str]
     metadataProfile: MetadataProfile
     name: str

@@ -766,11 +766,14 @@ class Member(Out):
 
 class Viewer(NamedTuple):
     """Who lists bases: `person`, the user id grants name (None for a key or a service); `sees_named`, true for a
-    caller who reaches every named base; `shared_only`, true for a role that reaches no base open to the team."""
+    caller who reaches every named base (the seed and the provisioning service); `shared_only`, true for a role that
+    reaches no base open to the team; `team_admin`, true for a team admin, whose base list also shows the named bases
+    that do not list them, as locked."""
 
     person: str | None
     sees_named: bool
     shared_only: bool = False
+    team_admin: bool = False
 
 
 # Every column of kb_bases but the tenant.
@@ -788,10 +791,11 @@ def _level(person: str | None) -> sa.ColumnElement[Any]:
     return mine.scalar_subquery().label("level")
 
 
-def member_visible(viewer: Viewer | None) -> sa.ColumnElement[bool]:
-    """The bases a list shows the viewer: open ones, and named ones that list them; every one when `sees_named`. Only
-    `all` is open, so a mode the code does not know stays shut."""
-    if viewer is None or viewer.sees_named:
+def member_visible(viewer: Viewer | None, *, locked: bool = False) -> sa.ColumnElement[bool]:
+    """The bases a list shows the viewer: open ones, and named ones that list them; every one when `sees_named`, or
+    with `locked` for a team admin (the base list, which marks the ones they are not listed on). Only `all` is open,
+    so a mode the code does not know stays shut."""
+    if viewer is None or viewer.sees_named or (locked and viewer.team_admin and not viewer.shared_only):
         return sa.true()
     open_ = sa.false() if viewer.shared_only else kb_bases.c.access_mode == "all"
     if viewer.person is None:
@@ -1391,6 +1395,24 @@ class KnowledgeStore(Store):
             if audit is not None:
                 await record_audit(c, kb_outbox, tenant_id=tenant, team_id=team, **audit)
 
+    async def add_member(self, tenant: str, kb_id: str, member: Member, *, audit: AuditEntry) -> bool:
+        """Lists one more person on a named base, with the audit entry, in one transaction; False when they were
+        already listed, which writes nothing."""
+        g = kb_base_grants.c
+        async with self.tx() as c:
+            team = await self._team_of(c, kb_bases, tenant, kb_id)
+            held = sa.select(g.level).where(
+                g.tenant_id == tenant, g.kb_id == kb_id, g.principal_id == member.principal_id
+            )
+            if (await c.execute(held)).first() is not None:
+                return False
+            row = {"tenant_id": tenant, "team_id": team, "kb_id": kb_id}
+            await c.execute(
+                sa.insert(kb_base_grants), [{**row, "principal_id": member.principal_id, "level": member.level}]
+            )
+            await record_audit(c, kb_outbox, tenant_id=tenant, team_id=team, **audit)
+            return True
+
     async def tenants(self) -> list[str]:
         """Every tenant holding a source; only the start-up move between file stores reads across tenants."""
         async with self.system_tx(MOVE_TENANTS) as c:
@@ -1430,7 +1452,7 @@ class KnowledgeStore(Store):
         q = (
             sa.select(*BASE_COLUMNS)
             .select_from(kb_bases.outerjoin(failed, failed.c.kb_id == b.id))
-            .where(b.tenant_id == tenant, team_visible(kb_bases), member_visible(viewer))
+            .where(b.tenant_id == tenant, team_visible(kb_bases), member_visible(viewer, locked=True))
         )
         async with self.tx() as c:
             page = await list_page(

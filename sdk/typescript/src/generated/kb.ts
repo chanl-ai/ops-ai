@@ -292,6 +292,27 @@ export interface paths {
         patch: operations["knowledge_bases_update"];
         trace?: never;
     };
+    "/v1/knowledge-bases/{kb_id}/admin-join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Admin Join
+         * @description A team admin not named on a named base lists themself at read, with any reason given kept on the audit log,
+         *     and gets the base. 403 `not_team_admin` for anyone else; a base that already lets them in answers as it is.
+         */
+        post: operations["knowledge_bases_admin_join"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/knowledge-bases/{kb_id}/documents": {
         parameters: {
             query?: never;
@@ -875,7 +896,8 @@ export interface components {
         };
         /**
          * AccessPrincipal
-         * @description One person a named base lists: their user id and whether they change the base (`edit`) or only read it.
+         * @description One person a named base lists: their user id and whether they also change who it lists (`owner`), change the
+         *     base (`edit`) or only read it. A base can have several owners.
          */
         AccessPrincipal: {
             /** Id */
@@ -884,7 +906,7 @@ export interface components {
              * Level
              * @enum {string}
              */
-            level: "edit" | "read";
+            level: "owner" | "edit" | "read";
         };
         /** AddedDocuments */
         AddedDocuments: {
@@ -900,6 +922,14 @@ export interface components {
             fileId: string;
             /** Name */
             name: string;
+        };
+        /**
+         * AdminJoinIn
+         * @description Why a team admin opens a named base they are not listed on; kept on the audit entry.
+         */
+        AdminJoinIn: {
+            /** Reason */
+            reason?: string | null;
         };
         /** AiApprovalIn */
         AiApprovalIn: {
@@ -2214,6 +2244,11 @@ export interface components {
             lastRefreshedAt?: string | null;
             /** Lastsyncat */
             lastSyncAt?: string | null;
+            /**
+             * Locked
+             * @default false
+             */
+            locked: boolean;
             /** Metadatakeys */
             metadataKeys: string[];
             metadataProfile: components["schemas"]["MetadataProfile"];
@@ -2385,6 +2420,11 @@ export interface components {
             lastRefreshedAt?: string | null;
             /** Lastsyncat */
             lastSyncAt?: string | null;
+            /**
+             * Locked
+             * @default false
+             */
+            locked: boolean;
             metadataProfile: components["schemas"]["MetadataProfile"];
             /** Name */
             name: string;
@@ -5538,6 +5578,113 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_KnowledgeBase_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    knowledge_bases_admin_join: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kb_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["AdminJoinIn"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_KnowledgeBaseDetail_"];
                 };
             };
             /** @description Invalid request */

@@ -173,6 +173,17 @@ export const kbOperations = {
     "query": [],
     "stream": false
   },
+  "knowledge_bases_admin_join": {
+    "body": "json",
+    "headers": [],
+    "method": "POST",
+    "path": "/v1/knowledge-bases/{kb_id}/admin-join",
+    "pathParams": [
+      "kb_id"
+    ],
+    "query": [],
+    "stream": false
+  },
   "knowledge_bases_answer": {
     "body": "json",
     "headers": [],
