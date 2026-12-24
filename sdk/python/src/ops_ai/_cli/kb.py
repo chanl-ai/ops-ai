@@ -104,6 +104,19 @@ def main(argv: list[str]) -> int:
     search = sub.add_parser("search", parents=common, help="ask a knowledge base, as its Playground tab does")
     search.add_argument("kb")
     search.add_argument("question")
+    search.add_argument("--kb", dest="also", action="append", default=[], help="search this base too; repeat")
+    unanswered = sub.add_parser("unanswered", help="questions a base could not answer, or answered wrongly")
+    asked = unanswered.add_subparsers(dest="act", required=True)
+    listed = asked.add_parser("list", parents=common, help="a base's questions, the latest asked first")
+    listed.add_argument("kb")
+    listed.add_argument("--status", action="append", choices=["open", "solved", "discarded"])
+    listed.add_argument("--search")
+    assign = asked.add_parser("assign", parents=common, help="say who works a question")
+    assign.add_argument("question")
+    assign.add_argument("assignee", help="their email; an empty string unassigns")
+    solve = asked.add_parser("solve", parents=common, help="mark a question solved")
+    solve.add_argument("question")
+    solve.add_argument("--item", help="the document that fixed it")
     changes = sub.add_parser("changes", parents=common, help="knowledge changes waiting on review")
     changes.add_argument("--kb")
     changes.add_argument("--view")
@@ -190,7 +203,20 @@ def _dispatch(ns: argparse.Namespace, ops: OpsAI) -> int:
             return emit(ns, _ended(kb, run) if ns.wait else run)
         runs = kb.knowledge_bases_refresh(ns.target)
         return emit(ns, [_ended(kb, r) for r in runs] if ns.wait else runs)
+    if ns.verb == "unanswered":
+        if ns.act == "list":
+            rows = every_page(
+                lambda **q: kb.knowledge_bases_list_unanswered(ns.kb, status=ns.status, **q), search=ns.search
+            )
+            return table(ns, rows, "id", "question", "status", "count", "assignee")
+        if ns.act == "assign":
+            return emit(ns, kb.knowledge_bases_change(ns.question, {"assignee": ns.assignee}))
+        fixed = {"fixedItemId": ns.item} if ns.item else {}
+        return emit(ns, kb.knowledge_bases_change(ns.question, {"status": "solved", **fixed}))
     if ns.verb == "search":
+        if ns.also:
+            found = kb.knowledge_bases_search({"kbIds": [ns.kb, *ns.also], "question": ns.question})
+            return emit(ns, found, text=_answer(found))
         answer = kb.knowledge_bases_query(ns.kb, {"question": ns.question})
         return emit(ns, answer, text=_answer(answer))
     if ns.verb == "changes":
@@ -277,7 +303,9 @@ def add_files(
 def _answer(answer: Any) -> str:
     if not isinstance(answer, dict):
         return short(answer, 400)
-    lines = [str(answer.get("answer") or answer.get("text") or "").strip() or "(no answer)"]
+    written = str(answer.get("answer") or answer.get("text") or "").strip()
+    # A search across bases writes no answer, so only its passages print.
+    lines = [written or "(no answer)"] if "answers" not in answer else []
     # `passages` carry each piece's number and place, as --json prints them and the pieces tab shows them; `chunks` and
     # `citations` carry only one of the two, so they are read when a reply has no passages.
     for hit in answer.get("passages") or answer.get("chunks") or answer.get("results") or answer.get("citations") or []:
