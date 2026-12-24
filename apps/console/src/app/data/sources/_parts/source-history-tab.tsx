@@ -63,6 +63,7 @@ export function SourceHistoryTab({ source, onSync }: { source: SourceDetail; onS
   const rows: Row[] = React.useMemo(() => runs.map((r) => ({ ...r, onRowClick: (x: SyncRun) => setRun(x.id) })), [runs]); // eslint-disable-line react-hooks/exhaustive-deps
   const blocked = source.status === 'revoked' ? 'Connection revoked' : source.running ? 'A run is in progress' : undefined;
   const cancelling = cancel.isPending ? cancel.variables : undefined;
+  const canEdit = source.canEdit !== false;
 
   const columns = React.useMemo<ColumnDef<Row>[]>(
     () => [
@@ -113,7 +114,7 @@ export function SourceHistoryTab({ source, onSync }: { source: SourceDetail; onS
         enableHiding: false,
       },
     ],
-    [cancelRun, cancelling],
+    [cancelRun, cancelling, canEdit],
   );
 
   if (query.isPending) return <PageSkeleton statCards={0} tableRows={6} />;
@@ -138,7 +139,7 @@ export function SourceHistoryTab({ source, onSync }: { source: SourceDetail; onS
             noun="sync runs"
             filtered={list.isFiltered}
             description="The first sync runs when the source is added, then on its schedule. Each run is recorded here."
-            createLabel={source.status === 'revoked' || source.status === 'draft' ? undefined : 'Sync now'}
+            createLabel={!canEdit || source.status === 'revoked' || source.status === 'draft' ? undefined : 'Sync now'}
             onCreate={onSync}
           />
         }
@@ -152,6 +153,7 @@ export function SourceHistoryTab({ source, onSync }: { source: SourceDetail; onS
             ? { currentIndex: idx, totalCount: runs.length, onPrev: idx > 0 ? () => setRun(runs[idx - 1].id) : undefined, onNext: idx < runs.length - 1 ? () => setRun(runs[idx + 1].id) : undefined }
             : undefined
         }
+        canEdit={canEdit}
         blocked={blocked}
         busy={sync.isPending}
         cancelling={!!run.data && cancelling === run.data.id}
@@ -168,6 +170,7 @@ function TombstoneList({ source }: { source: SourceDetail }) {
   const query = useTombstones(source.id);
   const lift = useLiftTombstones(source.id);
   const rows = React.useMemo(() => query.data ?? [], [query.data]);
+  const canEdit = source.canEdit !== false;
   const lifting = lift.isPending ? lift.variables?.[0] : undefined;
   const columns = React.useMemo<ColumnDef<Tombstone>[]>(
     () => [
@@ -177,7 +180,7 @@ function TombstoneList({ source }: { source: SourceDetail }) {
       {
         id: 'lift',
         meta: { className: 'w-24' },
-        cell: ({ row }) => (
+        cell: ({ row }) => canEdit && (
           <LoadingButton
             size="sm"
             variant="outline"
@@ -195,7 +198,7 @@ function TombstoneList({ source }: { source: SourceDetail }) {
         enableHiding: false,
       },
     ],
-    [lift, lifting],
+    [lift, lifting, canEdit],
   );
   if (query.isError) return <QueryError what="removed addresses" onRetry={() => query.refetch()} error={query.error} retrying={query.isFetching} />;
   return (
