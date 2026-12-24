@@ -233,11 +233,11 @@ async def review_waiting(c: AsyncClient, rt: Any, agent_id: str) -> tuple[str, s
     return wid, str(review["id"])
 
 
-async def decide(c: AsyncClient, request_id: str, decision: str) -> Any:
+async def decide(c: AsyncClient, request_id: str, decision: str, who: dict[str, str] = ADMIN_A) -> Any:
     body: dict[str, Any] = {"decision": decision}
     if decision != "approved":
         body["reason"] = "Not this week"
-    return await c.post(f"/v1/publish-requests/{request_id}/decision", json=body, headers=ADMIN_A)
+    return await c.post(f"/v1/publish-requests/{request_id}/decision", json=body, headers=who)
 
 
 async def test_approving_an_open_review_while_its_agent_is_paused_is_refused_and_approves_once_resumed(
@@ -313,3 +313,47 @@ async def test_approving_a_review_whose_other_team_agent_was_paused_since_is_ref
     unavailable_without_paused(await decide(c, str(asked["id"]), "approved"))
     assert _data(await c.get(f"/v1/publish-requests/{asked['id']}", headers=ADMIN_A))["status"] == "pending"
     assert _data(await c.get(f"/v1/workflows/definitions/{wid}", headers=ADMIN_A))["liveVersion"] is None
+
+
+def not_their_review(r: Any) -> None:
+    """The refusal a decision gets from an admin of a team that does not own what the request ships."""
+    assert r.status_code == 403 and r.json()["error"]["code"] == "role_required", r.text
+
+
+async def still_waiting(c: AsyncClient, wid: str, request_id: str) -> None:
+    assert _data(await c.get(f"/v1/publish-requests/{request_id}", headers=ADMIN_A))["status"] == "pending"
+    assert _data(await c.get(f"/v1/workflows/definitions/{wid}", headers=BUILDER_A))["liveVersion"] is None
+
+
+async def test_another_teams_admin_cannot_approve_a_workflows_first_publish(
+    reviewed: tuple[AsyncClient, Any],
+) -> None:
+    # Before a first version is live the workflow serves nothing, and its owning team must still be found.
+    c, rt = reviewed
+    wid, request_id = await review_waiting(c, rt, await an_agent(c, ADMIN_A))
+    not_their_review(await decide(c, request_id, "approved", ADMIN_B))
+    await still_waiting(c, wid, request_id)
+
+
+async def test_another_teams_admin_approving_a_first_publish_is_not_told_its_agent_is_paused(
+    reviewed: tuple[AsyncClient, Any],
+) -> None:
+    c, rt = reviewed
+    agent_id = await an_agent(c, ADMIN_A)
+    name = _data(await c.get(f"/v1/agents/{agent_id}", headers=ADMIN_A))["name"]
+    wid, request_id = await review_waiting(c, rt, agent_id)
+    await set_paused(c, agent_id, True)
+    r = await decide(c, request_id, "approved", ADMIN_B)
+    assert name not in r.text and "paused" not in r.text.lower(), r.text
+    not_their_review(r)
+    await still_waiting(c, wid, request_id)
+
+
+@pytest.mark.parametrize("decision", ["rejected", "returned"])
+async def test_another_teams_admin_cannot_turn_down_a_workflows_first_publish(
+    reviewed: tuple[AsyncClient, Any], decision: str
+) -> None:
+    c, rt = reviewed
+    wid, request_id = await review_waiting(c, rt, await an_agent(c, ADMIN_A))
+    not_their_review(await decide(c, request_id, decision, ADMIN_B))
+    await still_waiting(c, wid, request_id)
