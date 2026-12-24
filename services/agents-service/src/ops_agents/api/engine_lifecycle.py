@@ -186,7 +186,8 @@ async def _missing_tools(rt: Runtime, definition: Json) -> list[Blocker]:
 async def _agent_problems(rt: Runtime, definition: Json, team_id: str | None) -> list[Blocker]:
     """An agent step whose agent the run could not start, in step order: not published, not in the team the run enters
     (the workflow's own, `team_id`; a workflow no team owns runs across the account), or paused. Another team's agent is
-    refused in the same words as one that does not exist, so the refusal never tells which ids other teams hold."""
+    refused in the same words as one that does not exist, so the refusal never tells which ids other teams hold: on a
+    workflow no team owns, only the acting team's paused agent, or one no team owns, is said to be paused."""
     steps = [
         (nid, str(cast(Json, n.get("parameters") or {}).get("agent") or ""))
         for nid, n in nodes_of(definition).items()
@@ -199,7 +200,12 @@ async def _agent_problems(rt: Runtime, definition: Json, team_id: str | None) ->
             continue
         found = held.get(agent)
         err: ApiError
-        if found is None or found.published_version is None or (team_id and found.team_id != team_id):
+        if (
+            found is None
+            or found.published_version is None
+            or (team_id and found.team_id != team_id)
+            or (found.paused and found.team_id not in (team_id or current_team(), ""))
+        ):
             err = Unprocessable(
                 f"Step {nid} runs agent {agent}, which is not a published agent of this team; publish the agent or "
                 "choose another.",
@@ -207,10 +213,8 @@ async def _agent_problems(rt: Runtime, definition: Json, team_id: str | None) ->
                 details={"node": nid, "field": "agent"},
             )
         elif found.paused:
-            # A workflow no team owns may run any team's agent; that agent's name stays with its own team.
-            name = found.name if found.team_id == (team_id or current_team()) else f"Agent {agent}"
             err = Conflict(
-                f"{name} is paused. Resume it to publish.",
+                f"{found.name} is paused. Resume it to publish.",
                 code=AGENT_PAUSED,
                 details={"node": nid, "field": "agent"},
             )
@@ -409,12 +413,11 @@ async def view(rt: Runtime, req: PublishRequestRow, *, name: str | None = None) 
 
 
 async def require_agents_running(rt: Runtime, req: PublishRequestRow) -> None:
-    """Refuses to approve a request whose version runs an agent paused since it was asked, as the publish itself would
-    be (409 `agent_paused`)."""
+    """Refuses to approve a request whose version runs an agent it could not start, one paused or gone since it was
+    asked, as the publish itself would be (409 `agent_paused`, 422 `agent_not_available`)."""
     row = await definitions(rt).row(str(req.subject_id), int(req.version))
     if row is not None:
-        found = await _agent_problems(rt, row.definition, row.team_id)
-        refuse([b for b in found if b.error.code == AGENT_PAUSED])
+        refuse(await _agent_problems(rt, row.definition, row.team_id))
 
 
 async def approve(rt: Runtime, req: PublishRequestRow) -> None:
