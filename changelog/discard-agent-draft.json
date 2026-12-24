@@ -1,6 +1,6 @@
 {
   "date": "2026-12-24",
   "title": "Discarding an agent's draft works again",
-  "description": "Discard draft on an agent's Versions tab failed with an error. It now removes the draft and its test runs, and keeps the live version.",
+  "description": "Discard draft on an agent's Versions tab failed with an error. It now removes the draft and its eval runs, and keeps the live version and its eval runs.",
   "tag": "fix"
 }
