@@ -99,6 +99,6 @@ def downgrade() -> None:
     op.drop_index(INDEX, table_name=TABLE)
     op.drop_table(TABLE)
     with op.batch_alter_table("kb_items") as b:
-        op.drop_index("ix_kb_items_owner", table_name="kb_items")
-    for name, _ in reversed(ITEM_COLUMNS):
-        b.drop_column(name)
+        b.drop_index("ix_kb_items_owner")
+        for name, _ in reversed(ITEM_COLUMNS):
+            b.drop_column(name)
