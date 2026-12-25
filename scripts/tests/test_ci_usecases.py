@@ -333,6 +333,9 @@ def test_a_picked_story_runs_on_the_jobs_stack(tmp_path: Path, monkeypatch: pyte
     assert ci_usecases.needs_stack(["story-uc-1013"], tmp_path)
     assert ci_usecases.usecase_batch.run("story-uc-1013", 60)[1] == 0
     assert ran == [["make", "-s", "uc", "UC=@uc-1013", "TARGET=local", "LAYER=all"]], ran
+    # `make uc` takes no slot, so its time limit counts from the start.
+    monkeypatch.setattr(ci_usecases.usecase_batch.subprocess, "Popen", lambda cmd, **kw: real(["sleep", "5"], **kw))
+    assert ci_usecases.usecase_batch.run("story-uc-1013", 0.2)[1] == 124
 
 
 def test_stories_run_one_at_a_time_and_the_nightly_runs_each(
