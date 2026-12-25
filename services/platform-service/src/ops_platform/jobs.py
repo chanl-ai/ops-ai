@@ -22,7 +22,7 @@ from pydantic import BaseModel, ValidationError
 from ops_access import ANY_TEAM
 from ops_identity import ServiceClient
 from ops_identity.client import ServiceCallError, ServiceUnreachable, segment
-from ops_service_kit.errors import NotFound
+from ops_service_kit.errors import NotFound, Unauthorized
 from ops_service_kit.http import Out, Pagination, pagination
 from ops_service_kit.jobs import (
     ALL_TEAMS,
@@ -48,6 +48,8 @@ JOBS = "/v1/jobs"
 # How far back the counts look for failed jobs; running and stuck ones are counted however old they are.
 RECENT_FAILURES = timedelta(hours=24)
 NO_ANSWER = "The service that runs this job did not answer in time. Open the job again to see whether it changed."
+
+SIGN_IN_AGAIN = "Your sign-in has ended. Sign in again to see the jobs."
 
 JobAction = Literal["retry", "cancel"]
 
@@ -80,6 +82,8 @@ NONE_READABLE = JobsPage(
     counts=JobCounts(by_state={}, by_kind={}),
     unreachable=[],
 )
+# What an owner answers with when it does not accept the person's sign-in (401): the whole list answers 401.
+SIGNED_OUT = NONE_READABLE.model_copy()
 
 
 @dataclass(frozen=True)
@@ -140,13 +144,16 @@ class Jobs:
         async with asyncio.TaskGroup() as group:
             asked = {owner: group.create_task(self._ask(owner, person, q)) for owner in self.owners}
         found = {owner: task.result() for owner, task in asked.items()}
+        if any(page is SIGNED_OUT for page in found.values()):
+            # The owner is up and does not accept the person's sign-in: they sign in again, the list is not shortened.
+            raise Unauthorized(SIGN_IN_AGAIN)
         return Answers(
             pages=[page for page in found.values() if page is not None],
             unreachable=[owner for owner, page in found.items() if page is None],
         )
 
     async def _ask(self, owner: str, person: Person, q: JobsParams) -> JobsPage | None:
-        """One owner's page; None when it did not answer."""
+        """One owner's page; None when it did not answer, SIGNED_OUT when it refused the person's sign-in."""
         try:
             return _read(JobsPage, await self._call(owner, person, "GET", JOBS, _query(q)))
         except ServiceUnreachable as e:
@@ -155,6 +162,8 @@ class Jobs:
             # The person may not read jobs there: none to show, and the service is not down.
             if e.status == 403:
                 return NONE_READABLE
+            if e.status == 401:
+                return SIGNED_OUT
             log.warning("jobs_owner_refused", owner=owner, status=e.status, code=e.code)
         return None
 
