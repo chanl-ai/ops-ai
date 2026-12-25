@@ -786,3 +786,4 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/kb-service/add-word-forms-and-macro-enabled.md` | uc-1011: Add Word forms and macro-enabled Office files |
 | `usecases/agents-service/fair-run-turns.md` | uc-1012: Fair run turns |
 | `usecases/agents-service/chat-gives-the-conversation-the-screen.md` | uc-1014: Chat gives the conversation the screen, on a laptop and on a phone |
+| `usecases/agents-service/an-agent-names-its-owner.md` | uc-agents-8: An agent names its owner, sponsor and data class, and a team can require an owner to publish |

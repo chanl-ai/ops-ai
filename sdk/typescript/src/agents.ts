@@ -251,6 +251,13 @@ export class Agents {
     return this.raw.agents.agents_save_spec({ path: { agent_id: id }, body: body as never });
   }
 
+  /** Sets the agent's owner and sponsor (an email of an active member of its team) and declared data class. A field
+   * left out stays as it is and null clears it. No draft is saved and what is live does not change. Answers the agent
+   * with its `governance`. */
+  setGovernance(id: string, change: components['schemas']['GovernanceIn']) {
+    return this.raw.agents.agents_set_governance({ path: { agent_id: id }, body: change as never });
+  }
+
   /** The agent as a spec document, the file `apply` takes back. */
   async export(id: string) {
     return (await this.spec(id)).spec;

@@ -54,6 +54,7 @@ from ...store.guardrails import GuardrailConfig
 from ...store.skills import LABELS as SKILL_LABELS
 from ...store.template_copies import TemplateCopies, TemplateCopyRow
 from ...store.tenancy import current_team
+from ..agent_governance import starting_people
 from ..agent_registry import GUARDRAILS, AgentCaps, AgentSpec, registry
 from ..auth import Principal, caller, maker, reader_of, require_builder
 from ..child_runs import team_workflows
@@ -494,7 +495,9 @@ async def _make_agent(rt: Runtime, me: Principal, team: str, t: OfferedTemplate,
     model = body.model_alias or str(b.get("model") or "")
     await require_known_alias(rt, model)
     name = body.name or str(b.get("name") or t["title"])
-    return await registry(rt).create(_spec_of(t, name, model, tools, body.knowledge_bases), by=me.actor, team_id=team)
+    owner, sponsor = await starting_people(rt, me, team)
+    spec = _spec_of(t, name, model, tools, body.knowledge_bases)
+    return await registry(rt).create(spec, by=me.actor, team_id=team, owner=owner, sponsor=sponsor)
 
 
 async def _skill_content(rt: Runtime, team: str, t: OfferedTemplate | Json, name: str, bases: list[str]) -> Json:

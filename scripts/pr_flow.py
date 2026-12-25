@@ -316,12 +316,12 @@ def failure_annotation(job_id: int | str) -> str:
 
 
 def red_jobs(run: str) -> list[tuple[str, int | None]]:
-    """Each failed job of a run, by name and id. ci-ok and ready only repeat that another job failed."""
+    """Each failed job of a run, by name and id. ci-ok, ready and verify only repeat that another job failed."""
     jobs = json.loads(gh("run", "view", run, "--json", "jobs"))["jobs"]
     return [
         (job["name"], job.get("databaseId"))
         for job in jobs
-        if job.get("conclusion") in RED and job["name"] not in ("ci-ok", "ready")
+        if job.get("conclusion") in RED and job["name"] not in ("ci-ok", "ready", "verify")
     ]
 
 

@@ -273,6 +273,7 @@ export function createHttpApi(baseUrl: string): OpsApi {
       requestPublish: (id, version, note, follows) => send('POST', `/agents/${id}/publish-requests`, { version, note, follows }),
       publishPreview: (id, version) => get(`/agents/${id}/publish-preview?version=${version}`),
       publishCheck: (id, version) => get(`/agents/${id}/publish-check?version=${version}`),
+      setGovernance: (id, change) => send('PUT', `/agents/${id}/governance`, change),
       promptView: (id, version) => get(`/agents/${id}/prompt${version === undefined ? '' : `?version=${version}`}`),
       draftBrief: async (id, description) => {
         // The chat builder drafts the whole spec; every part but the prompt is accepted, so only the brief changes.

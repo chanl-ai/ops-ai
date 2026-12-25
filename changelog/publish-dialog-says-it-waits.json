@@ -1,0 +1,1 @@
+{"date":"2026-12-25","title":"Publish dialog says when a request will wait","description":"When a publish setting cannot be read, the publish dialog now says the request will wait for a reviewer instead of saying it publishes immediately.","tag":"fix"}

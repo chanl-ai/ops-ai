@@ -238,6 +238,8 @@ await withUiStack(
         await maya.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 60_000 });
         await maya.goto(`${consoleUrl}/agents/${agent.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
         const locked = maya.getByTestId('locked-agents-publish');
+        // The page has a second locked button, Edit owner and class: this ⓘ is the one beside Publish.
+        const why = locked.locator('..').getByTestId('locked-why');
         if (
           !(await locked.waitFor({ timeout: 45_000 }).then(
             () => true,
@@ -256,7 +258,7 @@ await withUiStack(
           throw new Error(`no locked Publish; header: ${header.slice(0, 200)}; canPublish ${detail.data?.canPublish}; versions ${JSON.stringify((detail.data?.versions ?? []).map((v) => v.state))}`);
         }
         const disabled = await locked.isDisabled();
-        await maya.getByTestId('locked-why').hover();
+        await why.hover();
         const tip = maya.getByTestId('locked-why-text').first();
         await tip.waitFor({ timeout: 15_000 });
         // The reason is the permission check's own; until it arrives the tip names the permission alone, so wait for who to ask.
@@ -269,7 +271,7 @@ await withUiStack(
           // Focus opens the tooltip as a keyboard user would, and holds it open where a hover may not survive a resize.
           await maya.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
           await maya.waitForTimeout(400);
-          await maya.getByTestId('locked-why').focus();
+          await why.focus();
           const open = await maya
             .locator('[data-testid="locked-why-text"][data-state$="open"]')
             .first()
@@ -280,7 +282,7 @@ await withUiStack(
             );
           if (!open)
             throw new Error(
-              `tooltip closed at ${width}: trigger ${await maya.getByTestId('locked-why').getAttribute('data-state')}; tips ${JSON.stringify(await maya.locator('[data-testid="locked-why-text"]').evaluateAll((els) => els.map((e) => [e.getAttribute('data-state'), getComputedStyle(e).visibility, e.getBoundingClientRect().width])))}; focused ${await maya.evaluate(() => document.activeElement?.getAttribute('data-testid'))}`,
+              `tooltip closed at ${width}: trigger ${await why.getAttribute('data-state')}; tips ${JSON.stringify(await maya.locator('[data-testid="locked-why-text"]').evaluateAll((els) => els.map((e) => [e.getAttribute('data-state'), getComputedStyle(e).visibility, e.getBoundingClientRect().width])))}; focused ${await maya.evaluate(() => document.activeElement?.getAttribute('data-testid'))}`,
             );
           await maya.waitForTimeout(400);
           await maya.screenshot({ path: join(SHOTS, `locked-why-${width}.png`) });

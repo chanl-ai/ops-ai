@@ -20,7 +20,8 @@ export interface IndexRow {
 
 const SHORT = /^Short title:\s*(.+?)\s*$/m;
 // `Id: \`uc-001\`` on the older pages, a `| Id | \`uc-001\` |` row in the job-folder pages' table.
-const ID = /Id(?::|\s*\|)\s*`(uc-\d{3,})`/;
+// The id is uc-NNN or uc-<area>-<n>, as the registry reads it (registry.ts).
+const ID = /Id(?::|\s*\|)\s*`(uc-(?:\d{3,}|[a-z]+-\d+))`/;
 
 /** Doc path and short title by use case id; each doc is read once. */
 function scanDocs(root: string, services: string[]): Map<string, { doc: string; short?: string }> {

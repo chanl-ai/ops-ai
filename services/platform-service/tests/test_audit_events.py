@@ -7,6 +7,7 @@ from typing import Any
 from uuid import uuid4
 
 from ops_identity import mint_service_token
+from ops_identity.testing import TEST_TOKEN_TTL_S
 
 from .conftest import CALLER, Platform
 from .test_audit_route import audit
@@ -15,7 +16,13 @@ from .test_members import as_admin
 
 def _token(tenant: str, team: str | None, scopes: list[str]) -> dict[str, str]:
     token = mint_service_token(
-        CALLER, service="agents", audience="platform", tenant_id=tenant, team_id=team, scopes=scopes, ttl_s=3600
+        CALLER,
+        service="agents",
+        audience="platform",
+        tenant_id=tenant,
+        team_id=team,
+        scopes=scopes,
+        ttl_s=TEST_TOKEN_TTL_S,
     )
     return {"Authorization": f"Bearer {token}"}
 
