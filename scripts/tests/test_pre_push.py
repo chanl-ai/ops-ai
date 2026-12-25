@@ -3,7 +3,10 @@ must not block a push of clean commits, and a lint error in a pushed commit must
 
 from __future__ import annotations
 
+import os
+import signal
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -18,9 +21,9 @@ def git(repo: Path, *args: str) -> str:
     return done.stdout.strip()
 
 
-def push(repo: Path, since: str, to: str) -> subprocess.CompletedProcess[str]:
+def push(repo: Path, since: str, to: str, extra: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
     refs = f"refs/heads/main {to} refs/heads/main {since}\n"
-    env = {"PATH": "/usr/bin:/bin", "OPS_RUFF": RUFF, "HOME": str(repo), "OPS_FULL_HOOK": "1"}
+    env = {"PATH": "/usr/bin:/bin", "OPS_RUFF": RUFF, "HOME": str(repo), "OPS_FULL_HOOK": "1", **(extra or {})}
     return subprocess.run(
         ["sh", str(repo / ".githooks/pre-push")],
         cwd=repo,
@@ -382,3 +385,195 @@ def test_a_hotfix_push_with_no_card_and_no_plan_passes_even_on_a_rule_file(tmp_p
         check=False,
     )
     assert done.returncode == 0, done.stdout + done.stderr
+
+
+# A stand-in for `make checks-push`: what it runs is proven in test_checks_push.py. This one fails as that does, on a
+# pushed file holding PLANTED, and fails when the hook did not put the uv stand-in first on PATH.
+CHECKS_MAKEFILE = """checks-push:
+\t@if grep -q PLANTED $$(cat $(CHECKS_PUSH_FILES)); then echo "checks-push: failed: known-traps "; exit 1; fi
+\t@case "$$(command -v uv)" in */.bin/uv) ;; *) echo "uv is not the stand-in"; exit 1 ;; esac
+\t@echo "checks-push: ran known-traps"
+"""
+
+
+def checks_repo(tmp_path: Path, script: str = "reads CHECKS_PUSH_FILES") -> tuple[Path, str]:
+    repo, _ = make_repo(tmp_path)
+    if (ROOT / "scripts/hook-checks.sh").exists():
+        (repo / "scripts/hook-checks.sh").write_text((ROOT / "scripts/hook-checks.sh").read_text())
+    (repo / "scripts/checks_push.py").write_text(f"# {script}\n")
+    (repo / "make").mkdir()
+    (repo / "make/checks.mk").write_text(CHECKS_MAKEFILE)
+    (repo / "Makefile").write_text("include make/checks.mk\n")
+    (repo / ".venv/bin").mkdir(parents=True)
+    for tool in ("ruff", "python"):
+        (repo / ".venv/bin" / tool).symlink_to(ROOT / ".venv/bin" / tool)
+    git(repo, "add", "scripts", "make", "Makefile")
+    git(repo, "commit", "-qm", "the checks")
+    base = git(repo, "rev-parse", "HEAD")
+    git(repo, "update-ref", "refs/remotes/origin/develop", base)
+    return repo, base
+
+
+def tools(repo: Path) -> dict[str, str]:
+    """uv and node as a developer's machine has them; the hook needs only that they are found."""
+    bin_dir = repo.parent / "tools"
+    bin_dir.mkdir(exist_ok=True)
+    for name in ("uv", "node"):
+        (bin_dir / name).write_text("#!/bin/sh\nexit 0\n")
+        (bin_dir / name).chmod(0o755)
+    return {"PATH": f"{bin_dir}:/usr/bin:/bin"}
+
+
+def push_note(
+    repo: Path, base: str, text: str, message: str, extra: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
+    (repo / "note.md").write_text(text)
+    git(repo, "add", "note.md")
+    git(repo, "commit", "-qm", message)
+    return push(repo, base, git(repo, "rev-parse", "HEAD"), {**tools(repo), **(extra or {})})
+
+
+def test_a_push_that_fails_a_quick_check_is_refused_and_a_clean_one_goes_through(tmp_path: Path) -> None:
+    repo, base = checks_repo(tmp_path)
+    done = push_note(repo, base, "PLANTED\n", "a note")
+    assert done.returncode != 0, done.stdout + done.stderr
+    assert "checks-push: failed: known-traps" in done.stdout, done.stdout
+    assert push_note(repo, git(repo, "rev-parse", "HEAD"), "fine\n", "another note").returncode == 0
+
+
+def test_a_checkpoint_push_reports_a_red_quick_check_and_goes_on(tmp_path: Path) -> None:
+    repo, base = checks_repo(tmp_path)
+    done = push_note(repo, base, "PLANTED\n", "wip [skip ci]")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "checkpoint push, so it goes on" in done.stdout, done.stdout
+
+
+def test_make_flags_handed_down_by_make_push_do_not_turn_a_red_check_green(tmp_path: Path) -> None:
+    """`make push` runs git, and so this hook, inside a make recipe, which hands its own MAKEFLAGS down: with `i`
+    (ignore errors) the inner make exits 0 whatever failed."""
+    repo, base = checks_repo(tmp_path)
+    done = push_note(repo, base, "PLANTED\n", "a note", extra={"MAKEFLAGS": "i"})
+    assert done.returncode != 0 and "known-traps" in done.stdout, done.stdout + done.stderr
+
+
+def test_a_tree_with_no_environment_pushes_and_says_what_it_skipped(tmp_path: Path) -> None:
+    repo, base = checks_repo(tmp_path)
+    (repo / ".venv/bin/ruff").unlink()
+    done = push_note(repo, base, "PLANTED\n", "a note", extra={"OPS_RUFF": ""})
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "SKIPPED lint, format and the quick checks" in done.stdout and ".venv" in done.stdout, done.stdout
+
+
+def test_the_type_checker_in_the_export_resolves_first_party_code_to_the_export(tmp_path: Path) -> None:
+    """The shared venv's installs read the working tree, so without this a type check of the pushed commit reads other
+    code and reports names as not exported."""
+    seen = """checks-push:
+\t@grep -q 'root = "services/s", extraPaths = \\["packages/p/src", ' pyproject.toml
+\t@grep -q 'root = ".", extraPaths = \\["packages/p/src", ' pyproject.toml
+\t@echo "checks-push: ran nothing"
+"""
+    repo, _ = checks_repo(tmp_path)
+    (repo / "make/checks.mk").write_text(seen)
+    (repo / "packages/p/src").mkdir(parents=True)
+    (repo / "packages/p/src/p.py").write_text("x = 1\n")
+    (repo / "pyproject.toml").write_text(
+        '[tool.pyright]\nexecutionEnvironments = [\n    { root = "services/s", extraPaths = ["services/s"] },\n'
+        '    { root = "." },\n]\n'
+    )
+    git(repo, "add", "make", "packages", "pyproject.toml")
+    git(repo, "commit", "-qm", "a package")
+    base = git(repo, "rev-parse", "HEAD")
+    done = push_note(repo, base, "fine\n", "a note")
+    assert done.returncode == 0, done.stdout + done.stderr
+
+
+def test_a_branch_cut_before_the_quick_checks_still_pushes(tmp_path: Path) -> None:
+    repo, base = checks_repo(tmp_path, "an older one")
+    done = push_note(repo, base, "PLANTED\n", "a note")
+    assert done.returncode == 0 and "no make checks-push that reads" in done.stdout, done.stdout + done.stderr
+
+
+def committed(repo: Path, name: str, text: str, message: str) -> str:
+    (repo / name).parent.mkdir(parents=True, exist_ok=True)
+    (repo / name).write_text(text)
+    git(repo, "add", name)
+    git(repo, "commit", "-qm", message)
+    return git(repo, "rev-parse", "HEAD")
+
+
+def with_checks(tmp_path: Path, recipe: str) -> tuple[Path, str]:
+    """checks_repo with another stand-in target, on origin/develop."""
+    repo, _ = checks_repo(tmp_path)
+    base = committed(repo, "make/checks.mk", f"checks-push:\n\t{recipe}\n", "other checks")
+    git(repo, "update-ref", "refs/remotes/origin/develop", base)
+    return repo, base
+
+
+def test_an_interrupted_push_leaves_no_copy_of_the_commit_behind(tmp_path: Path) -> None:
+    repo, base = with_checks(tmp_path, "@touch $(HOME)/running; sleep 30")
+    head = committed(repo, "note.md", "fine\n", "a note")
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    env = {**tools(repo), "OPS_RUFF": RUFF, "HOME": str(repo), "TMPDIR": str(scratch)}
+    # A test run started in the background ignores SIGINT, and a shell cannot trap an ignored signal. A signal this
+    # process handles is back at its default in the child.
+    before = signal.signal(signal.SIGINT, signal.default_int_handler)
+    try:
+        hook = subprocess.Popen(
+            ["sh", str(repo / ".githooks/pre-push")],
+            cwd=repo,
+            env=env,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            start_new_session=True,
+        )
+    finally:
+        signal.signal(signal.SIGINT, before)
+    assert hook.stdin
+    hook.stdin.write(f"refs/heads/main {head} refs/heads/main {base}\n")
+    hook.stdin.close()
+    deadline = time.monotonic() + 60
+    while not (repo / "running").exists() and time.monotonic() < deadline:
+        time.sleep(0.1)
+    assert (repo / "running").exists(), "the checks never started"
+    os.killpg(hook.pid, signal.SIGINT)
+    assert hook.wait(timeout=60) != 0
+    assert list(scratch.glob("ops-pre-push.*")) == []
+
+
+def test_history_checks_read_the_pushed_commit_not_the_one_checked_out(tmp_path: Path) -> None:
+    repo, base = with_checks(tmp_path, '@echo "checks-push: ran head=$$(git rev-parse HEAD)"')
+    git(repo, "switch", "-qc", "other")
+    pushed = committed(repo, "note.md", "fine\n", "a note")
+    git(repo, "switch", "-q", "-")
+    committed(repo, "elsewhere.md", "x\n", "not pushed")
+    done = push(repo, base, pushed, tools(repo))
+    assert done.returncode == 0 and f"ran head={pushed}" in done.stdout, done.stdout + done.stderr
+
+
+def test_a_red_that_a_checkpoint_push_let_through_is_reported_by_the_next_push(tmp_path: Path) -> None:
+    """The checks cover what the branch changed since it left develop, not only what this push adds."""
+    repo, base = checks_repo(tmp_path)
+    assert push_note(repo, base, "PLANTED\n", "wip [skip ci]").returncode == 0
+    there = git(repo, "rev-parse", "HEAD")
+    head = committed(repo, "more.md", "fine\n", "more work")
+    done = push(repo, there, head, tools(repo))
+    assert done.returncode != 0 and "known-traps" in done.stdout, done.stdout + done.stderr
+
+
+def test_a_check_that_did_not_run_says_so_and_a_failed_copy_refuses(tmp_path: Path) -> None:
+    repo, base = checks_repo(tmp_path)
+    head = committed(repo, "note.md", "fine\n", "a note")
+    env = tools(repo)
+    shim = repo.parent / "tools/git"
+    shim.write_text('#!/bin/sh\n[ "$1" = archive ] && exit 1\nexec /usr/bin/git "$@"\n')
+    shim.chmod(0o755)
+    done = push(repo, base, head, env)
+    assert done.returncode != 0 and "could not copy the pushed commit" in done.stdout, done.stdout + done.stderr
+    shim.unlink()
+    git(repo, "rm", "-q", "make/checks.mk")
+    git(repo, "commit", "-qm", "no list")
+    done = push(repo, base, git(repo, "rev-parse", "HEAD"), env)
+    assert done.returncode == 0 and "SKIPPED the quick checks" in done.stdout, done.stdout + done.stderr
