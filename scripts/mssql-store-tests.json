@@ -10,6 +10,7 @@
       "tests/store/test_threads_list.py",
       "tests/store/test_skill_step_tools_migration.py",
       "tests/store/test_stale_saves.py",
+      "tests/store/test_publish_at_once.py",
       "tests/store/test_discard_draft_grants.py",
       "tests/store/test_schedule_teams_migration.py",
       "tests/store/test_workflow_schedules.py",
