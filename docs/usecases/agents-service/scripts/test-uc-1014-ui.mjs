@@ -155,9 +155,9 @@ await withUiStack(
       check('5 the agent opens from the more menu', there, page.url());
 
       // Step 6: a title as long as the service keeps must not push the knowledge button or a base's remove button out of
-      // the bar, and keyboard focus shows the whole title. 768 is the narrowest width that still draws the button in the
-      // bar; below it the more menu holds it (step 2). The open side menu narrows the bar enough at 768 to fold the chips into
-      // the Knowledge list.
+      // the bar, and keyboard focus shows the whole title. A bar under 480px keeps the button in the more menu (step 2).
+      // At 768 the open side menu leaves 492px, which keeps the button in the bar and folds the chips into the Knowledge
+      // list. The chat list must stay folded here: open, it takes the bar under 480px.
       const bar = page.getByTestId('chat-bar');
       // By accessible name: a folded button also says how many bases are chosen, which its aria-label does not always carry.
       const knowledge = bar.getByRole('button', { name: /^(Knowledge(, \d+ selected)?|Add knowledge)$/ });
