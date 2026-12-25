@@ -10,7 +10,8 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Collection
 
-from ops_ingest.reading.models import NOT_DESCRIBED
+from ops_ingest.reading.models import NOT_DESCRIBED, Cell
+from ops_ingest.reading.parsed import cleaned_out, table_rows
 from ops_ingest.strategies.clean import dropped_line
 from ops_kb.repeats import line_digest
 from ops_kb.source_settings import Cleaning
@@ -40,11 +41,11 @@ def dropped_by(
     lines = set(repeats) if cleaning.site_repeats else set[str]()
 
     def dropped(b: Json) -> bool:
-        if cleaning.furniture and b.get("furniture"):
+        kind = str(b.get("kind"))
+        marks = {"in_furniture": bool(b.get("furniture")), "in_main": bool(b.get("main"))}
+        if cleaned_out(kind=kind, furniture=cleaning.furniture, only_main=has_main, **marks):
             return True
-        if has_main and not b.get("main") and b.get("kind") != "title":
-            return True
-        if b.get("kind") != "paragraph":
+        if kind != "paragraph":
             return False
         text = str(b.get("text") or "")
         return line_digest(text) in lines or (boilerplate and dropped_line(text))
@@ -103,14 +104,23 @@ def _notes(pages: list[Json]) -> list[str]:
 
 
 def _rows_text(block: Json) -> str:
-    """A table's text as one line per row, cells joined by ' | ' (the form its pieces are searched in); the block's own
-    text lists one cell per line, which cannot be read across to match a value to its measure."""
-    rows: dict[int, dict[int, str]] = {}
-    for c in (json_object(x) for x in json_list(block.get("cells"))):
-        rows.setdefault(narrow.field(c, "row", int, 0), {})[narrow.field(c, "col", int, 0)] = str(c.get("text") or "")
+    """A table's text as one line per row, cells joined by ' | ' (the form its pieces are searched in), by the
+    reader's own rows; the block's own text lists one cell per line, which cannot be read across to match a value to
+    its measure."""
+    cells = [
+        Cell(
+            id=str(c.get("id") or ""),
+            row=narrow.field(c, "row", int, 0),
+            col=narrow.field(c, "col", int, 0),
+            col_span=narrow.field(c, "colSpan", int, 1),
+            text=str(c.get("text") or ""),
+        )
+        for c in (json_object(x) for x in json_list(block.get("cells")))
+    ]
+    rows = table_rows(cells)
     if not rows:
         return str(block.get("text") or "")
-    return "\n".join(" | ".join(rows[r][c] for c in sorted(rows[r])) for r in sorted(rows))
+    return "\n".join(" | ".join(row) for row in rows)
 
 
 def item_text(
