@@ -134,7 +134,13 @@ _TEMPLATES: tuple[Operation, ...] = (
 # each calls, as the console does, and the cells it may use. Agents run them through the gateway's module call
 # (tools.LocalToolRunner), the MCP address through its platform-tool call.
 _WORKSPACE_ROUTES: dict[str, tuple[str, str, Callable[[Json], tuple[str, Json]], tuple[str, ...]]] = {
-    "draft_agent": ("agents", "POST", _body("/v1/agents", ("name", "role", "instructions")), ("agents:create",)),
+    # agents:view with create: agents-service asks a service for the view cell on every /v1/agents route.
+    "draft_agent": (
+        "agents",
+        "POST",
+        _body("/v1/agents", ("name", "role", "instructions")),
+        ("agents:view", "agents:create"),
+    ),
     "invite_people": ("platform", "POST", _body("/v1/settings/members/invite", ("emails", "role")), ("access:create",)),
 }
 WORKSPACE: tuple[Operation, ...] = tuple(

@@ -45,6 +45,7 @@ import type { ReferencesApi } from './references-contract';
 import type { WikiApi } from './wiki-contract';
 import type {
   Agent,
+  AgentGovernanceChange,
   AgentInput,
   AgentVersion,
   AgentPatch,
@@ -142,6 +143,9 @@ export interface OpsApi {
     resetInstructionSections(): Promise<InstructionSectionList>;
     /** What stops the newest draft from publishing, each with the field it is in; opens and changes nothing. */
     publishCheck(id: string, version: number): Promise<AgentPublishCheck>;
+    /** Sets the owner, sponsor or declared data class; saves no draft and answers the agent. 422 `not_in_team` or
+     * `class_below_tools`, 503 when the team's people or the tools' classes cannot be read. */
+    setGovernance(id: string, change: AgentGovernanceChange): Promise<Agent>;
     /** Whether publishing the newest draft would wait for review, and why; opens and changes nothing. */
     publishPreview(id: string, version: number): Promise<PublishPreview>;
     /** Pauses or resumes the agent for new runs. 409 when pausing an agent that has never been published. */

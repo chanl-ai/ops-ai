@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import enum
 import threading
 import uuid
 from collections.abc import AsyncIterator, Iterator
@@ -17,6 +18,19 @@ _BACKGROUND: set[asyncio.Task[None]] = set()
 
 PLANNED = "This command is planned; the public API for it is not shipped."
 SPEC_VERSION = "ops.ai/v2"
+
+
+class _Unset(enum.Enum):
+    """An argument left out, which is not None: None is sent, and clears."""
+
+    UNSET = enum.auto()
+
+
+_UNSET = _Unset.UNSET
+
+
+def _governance_body(**fields: str | _Unset | None) -> dict[str, str | None]:
+    return {key: value for key, value in fields.items() if not isinstance(value, _Unset)}
 
 
 def _agent_graph(id: str) -> str:
@@ -384,6 +398,20 @@ class Agents:
         """Brings the default list back and returns it (needs settings.manage)."""
         return self._raw.agents.agents_reset_instruction_sections()  # type: ignore[no-any-return]
 
+    def set_governance(
+        self,
+        id: str,
+        *,
+        owner: str | _Unset | None = _UNSET,
+        sponsor: str | _Unset | None = _UNSET,
+        data_class: str | _Unset | None = _UNSET,
+    ) -> Any:
+        """Sets the agent's owner and sponsor (an email of an active member of its team) and declared data class
+        (`public`, `internal`, `confidential` or `restricted`). An argument left out stays as it is and None clears it.
+        No draft is saved and what is live does not change. Answers the agent with its `governance`."""
+        body = _governance_body(owner=owner, sponsor=sponsor, dataClass=data_class)
+        return self._raw.agents.agents_set_governance(id, body)
+
     def pause(self, id: str) -> Any:
         return self._raw.agents.agents_set_paused(id, {"paused": True})
 
@@ -655,6 +683,18 @@ class AsyncAgents:
     async def reset_instruction_sections(self) -> dict[str, Any]:
         """Brings the default list back and returns it (needs settings.manage)."""
         return await self._raw.agents.agents_reset_instruction_sections()  # type: ignore[no-any-return]
+
+    async def set_governance(
+        self,
+        id: str,
+        *,
+        owner: str | _Unset | None = _UNSET,
+        sponsor: str | _Unset | None = _UNSET,
+        data_class: str | _Unset | None = _UNSET,
+    ) -> Any:
+        """As Agents.set_governance."""
+        body = _governance_body(owner=owner, sponsor=sponsor, dataClass=data_class)
+        return await self._raw.agents.agents_set_governance(id, body)
 
     async def pause(self, id: str) -> Any:
         return await self._raw.agents.agents_set_paused(id, {"paused": True})

@@ -6444,6 +6444,23 @@
             "title": "Approvers",
             "type": "integer"
           },
+          "dataClassification": {
+            "anyOf": [
+              {
+                "enum": [
+                  "public",
+                  "internal",
+                  "confidential",
+                  "restricted"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dataclassification"
+          },
           "description": {
             "title": "Description",
             "type": "string"

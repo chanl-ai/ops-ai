@@ -677,6 +677,7 @@ class PolicyOut(TypedDict, closed=True):
         "record_id",
     ]
     note: NotRequired[str | None]
+    onNote: NotRequired[str | None]
     shownOn: Literal["policies", "approvals", "risk"]
     title: str
     value: bool | int | float | str | dict[str, Any] | list[str] | None
@@ -1172,6 +1173,11 @@ class SubjectOptions(TypedDict, closed=True):
     nextCursor: str | None
 
 
+class TeamAdminName(TypedDict, closed=True):
+    email: str
+    name: str
+
+
 class TeamDeleteCheckOut(TypedDict, closed=True):
     canDelete: bool
     daysLeft: int | None
@@ -1200,6 +1206,13 @@ class TeamOut(TypedDict, closed=True):
     ownerGroups: list[str]
     role: str
     scope: str
+
+
+class TeamPerson(TypedDict, closed=True):
+    admin: bool
+    email: str
+    name: str
+    role: str
 
 
 class TeamRenameIn(TypedDict, closed=True):
@@ -1833,6 +1846,11 @@ class SessionOut(TypedDict, closed=True):
     token: str
 
 
+class TeamPeople(TypedDict, closed=True):
+    admins: list[TeamAdminName]
+    people: list[TeamPerson]
+
+
 class TeamPermissions(TypedDict, closed=True):
     heldInTeam: list[EffectivePermission]
     permissions: list[EffectivePermission]
@@ -1962,6 +1980,11 @@ class EnvelopeRiskProject(TypedDict, closed=True):
 
 class EnvelopeSessionOut(TypedDict, closed=True):
     data: SessionOut
+    success: Literal[True]
+
+
+class EnvelopeTeamPeople(TypedDict, closed=True):
+    data: TeamPeople
     success: Literal[True]
 
 
