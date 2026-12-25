@@ -1,7 +1,7 @@
 """An agent's owner, sponsor and data class, by failure mode: a data class reported lower than the tools the agent
-holds (or as public when nobody knows), a class declared below the tools' saved anyway, and a change to who answers
-for an agent that leaves no audit entry. Through the real app; platform-service and tools-service are HTTP stand-ins
-answering the routes this service calls."""
+holds (or as public when nobody knows), a class declared below the tools' saved anyway, a new agent owned by someone
+outside its team, and a save that changes nothing recorded as a change. Through the real app; platform-service and
+tools-service are HTTP stand-ins answering the routes this service calls."""
 
 from __future__ import annotations
 
@@ -24,7 +24,17 @@ from ops_agents.store.base import metadata
 from ops_agents.store.outbox import agents_outbox
 from ops_agents.store.tenancy import current_tenant, tenant_scope, tenant_tx
 from ops_engine.store import metadata as engine_metadata
-from ops_identity import Auth, Identity, ServiceAuth, ServiceClient, dev_service_signer, service_verifiers
+from ops_identity import (
+    ACTING_FOR_HEADER,
+    ActingForTokens,
+    Auth,
+    Identity,
+    ServiceAuth,
+    ServiceClient,
+    dev_service_signer,
+    mint_service_token,
+    service_verifiers,
+)
 from ops_identity.testing import TEST_TOKEN_TTL_S
 from ops_policy import mint
 from ops_service_kit.settings import Settings
@@ -36,6 +46,7 @@ from .test_write_approval_policy import PLATFORM, introspect, jwks
 
 TENANT, TEAM, OTHER_TEAM = "local", "team_ops", "team_lending"
 BEA, ADA, VIK = "bea@harborpine.example", "ada@harborpine.example", "vik@harborpine.example"
+KIM = "kim@harborpine.example"  # an admin of the workspace, in no team below
 
 
 def person(email: str, role: str, team: str = TEAM, *, acting: str | None = None) -> dict[str, str]:
@@ -56,6 +67,20 @@ def person(email: str, role: str, team: str = TEAM, *, acting: str | None = None
 
 
 BUILDER, ADMIN = person(BEA, "builder"), person(ADA, "admin")
+
+
+async def tools_service(acting_for: str | None = None) -> dict[str, str]:
+    """tools-service's token in `TEAM`, with the token platform-service signs for the person its call acts for (the
+    Ops assistant's draft_agent and an MCP link both call so)."""
+    scopes = ["agents:view", "agents:create"]
+    token = mint_service_token(
+        dev_service_signer(), service="tools", audience="agents", tenant_id=TENANT, scopes=scopes, team_id=TEAM
+    )
+    headers = {"Authorization": f"Bearer {token}"}
+    if acting_for is not None:
+        people = ActingForTokens.for_dev(PLATFORM, service="tools", audience="agents")
+        headers[ACTING_FOR_HEADER] = await people.token(tenant_id=TENANT, email=acting_for, team_id=TEAM)
+    return headers
 
 
 def _ok(r: httpx.Response, status: int = 200) -> Any:
@@ -169,10 +194,11 @@ async def rig(monkeypatch: pytest.MonkeyPatch, tools: list[dict[str, Any]] | Non
     async with engine.begin() as c:
         await c.run_sync(metadata.create_all)
         await c.run_sync(engine_metadata.create_all)
-    auth = Auth(
-        Identity(audience="agents", jwks=jwks, introspect=introspect, key_cache_s=0),
-        ServiceAuth(audience="agents", verifiers=service_verifiers(settings, "agents")),
+    services = ServiceAuth(
+        audience="agents", verifiers=service_verifiers(settings, "agents"), scopes=settings.service_scopes
     )
+    identity = Identity(audience="agents", jwks=jwks, introspect=introspect, key_cache_s=0, services=services)
+    auth = Auth(identity, services)
     app = app_module.create_app(
         settings,
         model=scripted_model(),
@@ -231,6 +257,28 @@ async def test_the_data_class_is_the_highest_of_the_tools_and_never_public_when_
             True,
             "restricted",
         ), unread
+
+
+async def test_a_new_agent_is_owned_by_the_person_who_makes_it_only_when_they_are_in_its_team(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def owner(headers: dict[str, str], read_as: dict[str, str] = BUILDER) -> str | None:
+        made = (await r.governance(await r.agent(headers), read_as))["owner"]
+        return made["email"] if made else None
+
+    async with rig(monkeypatch) as r:
+        assert await owner(BUILDER) == BEA
+        assert await owner(await tools_service(acting_for=BEA)) == BEA, "the person a service acts for made it"
+
+        visiting = person(KIM, "admin", acting=OTHER_TEAM)
+        assert await owner(visiting, visiting) is None, "owned by a person who is not in the agent's team"
+        assert await owner(await tools_service(acting_for=KIM)) is None
+        assert await owner(await tools_service()) is None, "no person made it"
+
+        r.platform.down = True
+        aid = await r.agent()  # still 201
+        unread = await r.governance(aid)
+        assert (unread["owner"], unread["sponsor"]) == (None, None), unread
 
 
 async def test_each_changed_governance_field_leaves_one_audit_entry_and_no_change_leaves_none(
