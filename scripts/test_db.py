@@ -139,7 +139,8 @@ async def reuse_or_drop(url: str) -> None:
                 await c.execute(text(f'drop database if exists "{parsed.database}" with (force)'))
                 return
             print(
-                f"test_db: reusing {parsed.database}; rows from an earlier run are in it (OPS_TEST_FRESH=1 drops it)",
+                # One `make verify` gives every suite the same database, so the rows may be another suite's of this run.
+                f"test_db: reusing {parsed.database}; it may hold rows (OPS_TEST_FRESH=1 drops it first)",
                 file=sys.stderr,
             )
     finally:
