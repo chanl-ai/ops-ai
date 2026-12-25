@@ -135,6 +135,10 @@ def describe(rule: Rule) -> str:
 
 
 def evaluate_rules(rules: list[Rule], item: ItemFacts) -> RuleDecision:
+    # A rule with a blank value says nothing, whichever kind it is: as an exclude rule it must not match every item,
+    # and as an include rule it must not leave every item matching none. A save refuses one (`validate_rule`); this is
+    # for a rule saved before that check.
+    rules = [r for r in rules if r.value.strip()]
     for rule in rules:
         if rule.kind == "exclude" and matches(rule, item):
             return RuleDecision(included=False, rule_id=rule.id, excluded_by=describe(rule))

@@ -103,6 +103,7 @@ PNG scan and a two-page TIFF scan, all of a made-up enrolment form.
 | R4 | `*` in a path glob crosses folders | `test_rules.py::test_single_star_stays_in_folder` |
 | R5 | Title, MIME, modified-after or size-under rules are ignored or mis-parsed | `test_rules.py::test_rule_fields` |
 | R6 | An exclude rule with an empty value matches every item, so a sync removes every document | `test_rules.py::test_an_exclude_rule_with_no_title_words_matches_no_document` |
+| R7 | An include rule with an empty value matches no item, so every item matches no include rule and a sync removes every document | `test_rules.py::test_an_include_rule_with_no_title_words_leaves_every_document_in` |
 
 ## Seen failing
 

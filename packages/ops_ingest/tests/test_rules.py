@@ -74,3 +74,11 @@ def test_an_exclude_rule_with_no_title_words_matches_no_document() -> None:
     for value in ("", "   "):
         decision = evaluate_rules([rule("exclude", "title", value)], item())
         assert decision.included, decision.excluded_by
+
+
+def test_an_include_rule_with_no_title_words_leaves_every_document_in() -> None:
+    """A blank rule says nothing. Read as an include rule that matches no title, it would leave no document matching
+    any include rule, and the next sync would take every document of the source out."""
+    for value in ("", "   "):
+        decision = evaluate_rules([rule("include", "title", value)], item())
+        assert decision.included, decision.excluded_by
