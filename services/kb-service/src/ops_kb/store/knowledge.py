@@ -808,6 +808,10 @@ class CardRow(Out):
     claims: list[JsonValue]
 
 
+# An item's status describes its newest file; in these, the version indexed before it may still answer.
+NEWEST_NOT_INDEXED = ("reading", "failed")
+
+
 class ItemRow(Out):
     """A document of a source: its file, current version, reading state and what its fetch and index were built
     from. `team_id` stays: the schedule reads which team's file each waiting item belongs to."""
@@ -849,6 +853,18 @@ class ItemRow(Out):
     lines: list[JsonValue] | None
     reading_run: str | None = None
     gone_count: int
+    current_file_id: str | None = None
+
+    @property
+    def answering_file_id(self) -> str:
+        """The file of the version that answers. `file_id` is the newest one; while that is being read or has failed,
+        an earlier version's pieces stay live and its file is the current version's. Empty when that file is not
+        known: the current version names none, or none is recorded and the newest file was never indexed."""
+        if self.current_file_id == "":
+            return ""
+        if self.status in NEWEST_NOT_INDEXED and self.chunk_count:
+            return self.current_file_id or ""
+        return self.file_id
 
 
 # Every column of kb_items but the tenant, which the caller already holds.
@@ -859,7 +875,18 @@ ITEM_SORTS: dict[str, sa.ColumnElement[Any]] = {
     "sizeBytes": kb_items.c.size,
     "processedAt": kb_items.c.processed_at,
 }
-ITEM_COLUMNS = [c for c in kb_items.c if c.name != "tenant_id"]
+ITEM_COLUMNS = [
+    *(c for c in kb_items.c if c.name != "tenant_id"),
+    sa.select(kb_item_versions.c.file_id)
+    .where(
+        kb_item_versions.c.tenant_id == kb_items.c.tenant_id,
+        kb_item_versions.c.item_id == kb_items.c.id,
+        kb_item_versions.c.status == "current",
+    )
+    .correlate(kb_items)
+    .scalar_subquery()
+    .label("current_file_id"),
+]
 
 
 class SameText(Out):
@@ -1852,20 +1879,56 @@ class KnowledgeStore(Store):
                 .values(last_refreshed_at=db_now())
             )
 
-    async def reindex(self, tenant: str, item_id: str, values: ItemChanges, chunks: list[PieceWrite]) -> None:
+    async def reindex(
+        self,
+        tenant: str,
+        item_id: str,
+        values: ItemChanges,
+        chunks: list[PieceWrite],
+        *,
+        source_id: str,
+        version: int,
+        only_if: str | None = None,
+        late: bool = False,
+    ) -> None:
         """Rebuilds an item's chunks from the same content, keeping its version: the old chunks are withdrawn in the
-        transaction that inserts the new ones."""
+        transaction that inserts the new ones. An item no longer at `version` (or in `only_if`) raises ItemSettled and
+        nothing is written; `late` is as for `update_item`."""
+        key = (kb_items.c.tenant_id == tenant, kb_items.c.id == item_id, kb_items.c.version == version)
+        guard = () if only_if is None else (kb_items.c.status == only_if,)
         async with self.tx() as c:
             team = await self._team_of(c, kb_items, tenant, item_id)
+            if late:
+                await _hold_source(c, tenant, source_id)
             stored, units = _with_team(chunks, team)
-            await c.execute(
-                sa.update(kb_items).where(kb_items.c.tenant_id == tenant, kb_items.c.id == item_id).values(**values)
-            )
+            written = await c.execute(sa.update(kb_items).where(*key, *guard).values(**values))
+            if written.rowcount == 0:
+                raise ItemSettled(item_id)
             stored, units = await _keep_unchanged(c, tenant, item_id, stored, units)
             if stored:
                 await c.execute(sa.insert(kb_chunks), stored)
             if units:
                 await c.execute(sa.insert(kb_units), units)
+            if late:
+                await _count_late(c, tenant, item_id, str(values.get("status")))
+
+    async def keep_current_version(self, tenant: str, item_id: str, *, version: int, file_id: str, digest: str) -> None:
+        """Records on the current version the file and digest it answers from, before the item takes a newer file's:
+        a read of the same text moves the item to a new snapshot without a new version. `version` is the one the caller
+        read, so a version made since keeps its own file. An item stored with no version row gets it here."""
+        v = kb_item_versions
+        mine = (v.c.tenant_id == tenant, v.c.item_id == item_id, team_visible(v))
+        q = sa.update(v).where(*mine, v.c.version == version, v.c.status == "current")
+        async with self.tx() as c:
+            if (await c.execute(q.values(file_id=file_id, digest=digest))).rowcount:
+                return
+            if (await c.execute(sa.select(v.c.version).where(*mine))).first() is not None:
+                return
+            team = await self._team_of(c, kb_items, tenant, item_id)
+            row = {"tenant_id": tenant, "team_id": team, "item_id": item_id, "version": version, "file_id": file_id,
+                   "digest": digest, "status": "current", "created_by": "knowledge sync",
+                   "created_at": db_now()}  # fmt: skip
+            await c.execute(sa.insert(v).values(**row))
 
     async def add_item(self, tenant: str, item: ItemWrite) -> None:
         """An item with no version yet (waiting for its reading, or failed before one), in its source's team."""
@@ -1886,15 +1949,25 @@ class KnowledgeStore(Store):
             return await rows(c, q.order_by(kb_items.c.created_at, kb_items.c.id), ItemRow)
 
     async def update_item(
-        self, tenant: str, item_id: str, values: ItemChanges, *, only_if: str | None = None, late: bool = False
+        self,
+        tenant: str,
+        item_id: str,
+        values: ItemChanges,
+        *,
+        only_if: str | None = None,
+        version: int | None = None,
+        late: bool = False,
     ) -> bool:
         """With `only_if`, written only while the item still has that status, so of two workers settling one reading
-        the second writes nothing; whether a row was written. `late` marks a reading that ended after the run that
+        the second writes nothing; `version` does the same for an item approved at a newer version since it was read.
+        Whether a row was written. `late` marks a reading that ended after the run that
         counted it: that run's counts move with the write, in its transaction."""
         i = kb_items
         q = sa.update(i).where(i.c.tenant_id == tenant, i.c.id == item_id)
         if only_if is not None:
             q = q.where(i.c.status == only_if)
+        if version is not None:
+            q = q.where(i.c.version == version)
         async with self.tx() as c:
             if late:
                 source = sa.select(i.c.source_id).where(
@@ -2164,12 +2237,16 @@ class KnowledgeStore(Store):
             team = await self._team_of(conn, kb_items, tenant, str(rows[0]["item_id"]))
             await conn.execute(sa.insert(kb_changes), [{**r, "tenant_id": tenant, "team_id": team} for r in rows])
 
-    async def update_change(self, tenant: str, change_id: str, values: ChangeChanges) -> None:
+    async def update_change(self, tenant: str, change_id: str, values: ChangeChanges) -> bool:
+        """Whether a row was written. A person's decision or edit (`decided_by` or `detail`), and a sync's mark that
+        a newer change replaces this one (`superseded`), are written only while the change can still be decided: of
+        two made at once the second writes nothing, so a sync never writes over a decision."""
         c = kb_changes
+        q = sa.update(c).where(c.c.tenant_id == tenant, c.c.id == change_id, team_visible(c))
+        if "decided_by" in values or "detail" in values or values.get("status") == "superseded":
+            q = q.where(c.c.status.in_(DECIDABLE))
         async with self.tx() as conn:
-            await conn.execute(
-                sa.update(c).where(c.c.tenant_id == tenant, c.c.id == change_id, team_visible(c)).values(**values)
-            )
+            return (await conn.execute(q.values(**values))).rowcount > 0
 
     async def replace_faq_units(self, tenant: str, item_id: str, units: list[FaqUnitWrite]) -> None:
         """The item's approved FAQ pairs as units of its live pieces, in place of the ones it had."""

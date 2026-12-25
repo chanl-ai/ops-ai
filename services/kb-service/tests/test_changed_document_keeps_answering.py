@@ -1,0 +1,837 @@
+"""A document whose newest version is not indexed yet, by failure mode: the indexed version leaving keyword or meaning
+search while the new one waits, cannot be read or holds no text; its citation opening the new version's file; a
+connected source letting go of the file the answering version was built from; a change held for review, then rejected,
+leaving the document out of search and shown as processing with the held version's page picture; and a skipped copy
+answering once it changes; a change approved while a sync reads the document cited by the earlier version's file; an
+approval during a files-service outage answered as failed and then recorded as superseded; and a retry after a failed
+rebuild of an unchanged document counted as a new version. Readings are
+readings_fake.LocalReadings, the embedding model is vectors_fake.ConceptEmbedder and the connected system is
+test_tool_sources.FakeTools. Files is the files-service fake where a test reads what Files holds (the connected source
+and the held change), and kb-service's local file store elsewhere, as the meaning-search fixture sets it up."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import contextvars
+from collections.abc import AsyncIterator, Awaitable, Callable
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+import sqlalchemy as sa
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from ops_identity import Auth
+from ops_identity.fastapi import DEV_TEAM
+from ops_kb.agents import StaticAgents
+from ops_kb.app import create_kb_app
+from ops_kb.files import FilesServiceIntake, KnowledgeFiles
+from ops_kb.store.knowledge import KnowledgeStore, kb_items
+from ops_service_kit.settings import Settings
+from ops_store import isolation
+
+from . import test_tool_sources as tool_source
+from .conftest import kb_client
+from .files_fake import FakeFilesService
+from .pdfs import DAMAGED_PDF, RATES, blank_scan_pdf, policy_pdf
+from .readings_fake import LocalReadings
+from .test_add_existing_files import Drawn, add, stored
+from .test_bases_and_sources import data
+from .test_cleaning import PAGE, html_file, source_in
+from .test_files_service_intake import (
+    _MidSync,  # pyright: ignore[reportPrivateUsage]
+    _ScannedAtOnce,  # pyright: ignore[reportPrivateUsage]
+)
+from .test_meaning_search import HELP, PARAPHRASE, SECTIONS, Stack
+from .test_meaning_search import stack as stack  # noqa: PLC0414 - the fixture
+from .test_readings import documents
+from .test_retrieval import ask
+from .test_sync import upload
+
+OWNER = "james@harborpine.example"
+# Shares its words with the early repayment section, so the keyword lane finds it; PARAPHRASE shares one word with
+# it, so only the meaning lane does.
+IN_ITS_WORDS = "early repayment charge on my loan"
+CHANGED_HELP = policy_pdf(
+    "Customer help", [*SECTIONS[:1], ("Early repayment", "Repaying a loan ahead carries no fee.")]
+)
+CHANGED_RATES = policy_pdf(
+    "Rate Sheet", [("1 Fixed rates", "The five-year fixed mortgage rate is now 5.19 percent for insured borrowers.")]
+)
+
+
+@pytest.fixture(autouse=True)
+async def nothing_left_reading(engine: AsyncEngine, tenant: str) -> AsyncIterator[None]:
+    """Ends what a case leaves waiting for its reading: the knowledge schedule's tests share this database, ask every
+    tenant's waiting items again and count what they settle."""
+    yield
+    left = sa.update(kb_items).where(kb_items.c.tenant_id == tenant, kb_items.c.status == "reading")
+    with isolation.tenant_wide("test teardown: no item of this test's tenant stays waiting", tenant_id=tenant):
+        async with isolation.isolated_tx(engine) as conn:
+            await conn.execute(left.values(status="failed"))
+
+
+async def indexed_help(stack: Stack, **source: Any) -> tuple[dict[str, Any], dict[str, Any], str]:
+    """A base whose one file source holds help.pdf, indexed: the source, the base and the file's id."""
+    body = {"type": "file", "name": "Help PDFs", "collection": "Help", "owner": OWNER, **source}
+    src = data(await stack.client.post("/v1/sources", json=body), 201)
+    kb = data(
+        await stack.client.post("/v1/knowledge-bases", json={"name": "Help", "owner": OWNER, "sourceIds": [src["id"]]}),
+        201,
+    )
+    first = await upload(stack.client, src["id"], "help.pdf", HELP)
+    assert data(await stack.client.post(f"/v1/sources/{src['id']}/sync"))["counts"]["upserted"] == 1
+    return src, kb, first["fileId"]
+
+
+async def answering(stack: Stack, kb_id: str) -> dict[str, tuple[str, str | None] | None]:
+    """What each search lane answers the early repayment question with: the section it found and the file its
+    citation opens, or None when the lane found nothing."""
+    out: dict[str, tuple[str, str | None] | None] = {}
+    for lane, question in (("keyword", IN_ITS_WORDS), ("meaning", PARAPHRASE)):
+        found = await stack.search(kb_id, question)
+        hit = next((p for p in found["passages"] if lane in p["lanes"]), None)
+        out[lane] = (hit["section"].split(" > ")[-1], hit.get("fileId")) if hit else None
+    return out
+
+
+async def only_item(client: httpx.AsyncClient, source_id: str) -> dict[str, Any]:
+    [item] = data(await client.get(f"/v1/sources/{source_id}/items"))["data"]
+    return item
+
+
+@pytest.mark.parametrize("reading", ["still being read", "documents-service out of reach"])
+async def test_a_new_version_waiting_for_its_reading_leaves_the_indexed_one_answering_both_lanes(
+    stack: Stack, reading: str
+) -> None:
+    """While a document's new version waits for its reading (documents-service is still reading it, or cannot be
+    reached), keyword and meaning search answer from the indexed version and its citation opens that version's file."""
+    src, kb, first = await indexed_help(stack)
+    before = await answering(stack, kb["id"])
+    assert before == {"keyword": ("Early repayment", first), "meaning": ("Early repayment", first)}, before
+    second = (await upload(stack.client, src["id"], "help.pdf", CHANGED_HELP))["fileId"]
+    if reading == "still being read":
+        stack.readings.pending[second] = 1
+    else:
+        stack.readings.down = True
+    run = data(await stack.client.post(f"/v1/sources/{src['id']}/sync"))
+    stack.readings.down = False
+    item = await only_item(stack.client, src["id"])
+    assert (run["counts"]["reading"], item["status"]) == (1, "processing"), (run, item)
+    assert await answering(stack, kb["id"]) == before
+
+
+async def test_a_new_version_that_cannot_be_read_leaves_the_indexed_one_answering_both_lanes(
+    stack: Stack, engine: AsyncEngine
+) -> None:
+    """A new version the reader cannot open fails the document's reading, and keyword and meaning search go on
+    answering from the indexed version, whose file the citation opens. The document view shows that version's file and
+    text too, how its pages were read, and search goes on saying how a cited page was read, while the document's
+    status and error describe the new one."""
+    src, kb, first = await indexed_help(stack)
+
+    async def viewed() -> tuple[str | None, str | None, list[Any], Any]:
+        """The document view: the file the document names, the file and text read from it, and how its pages
+        were read."""
+        item = await only_item(stack.client, src["id"])
+        text = data(await stack.client.get(f"/v1/items/{item['id']}/text"))
+        detail = data(await stack.client.get(f"/v1/items/{item['id']}"))
+        return item.get("fileId"), text["fileId"], text["sections"], detail.get("reading")
+
+    async def cited_as_read() -> list[str | None]:
+        """How each cited page was read, for an item indexed before it kept that: asked of its file."""
+        item = await only_item(stack.client, src["id"])
+        async with engine.begin() as conn:
+            await conn.execute(sa.update(kb_items).where(kb_items.c.id == item["id"]).values(page_readers=None))
+        return [c.get("readBy") for c in (await ask(stack.client, kb["id"], IN_ITS_WORDS))["citations"]]
+
+    before, view = await answering(stack, kb["id"]), await viewed()
+    read = await cited_as_read()
+    assert before == {"keyword": ("Early repayment", first), "meaning": ("Early repayment", first)}, before
+    assert view[:2] == (first, first) and "claim" in str(view[2]) and view[3], view
+    assert read and set(read) == {"text"}, read
+    await upload(stack.client, src["id"], "help.pdf", DAMAGED_PDF)
+    run = data(await stack.client.post(f"/v1/sources/{src['id']}/sync"))
+    item = await only_item(stack.client, src["id"])
+    assert (run["counts"]["failed"], item["status"], bool(item.get("error"))) == (1, "failed", True), (run, item)
+    assert (await answering(stack, kb["id"]), await viewed()) == (before, view)
+    assert await cited_as_read() == read
+
+
+async def test_a_new_version_with_no_text_leaves_the_indexed_one_answering_both_lanes(stack: Stack) -> None:
+    """A new version that is read and holds no text (a scan in a source that reads no page pictures) fails with that
+    reason, and the indexed version's text stays in keyword and meaning search under its own file."""
+    src, kb, first = await indexed_help(stack, parsing={"ocr": "off"})
+    before = await answering(stack, kb["id"])
+    assert before == {"keyword": ("Early repayment", first), "meaning": ("Early repayment", first)}, before
+    second = (await upload(stack.client, src["id"], "help.pdf", blank_scan_pdf()))["fileId"]
+    data(await stack.client.post(f"/v1/sources/{src['id']}/sync"))
+    item = await only_item(stack.client, src["id"])
+    # The reading itself succeeded, so this is a version with no text and not one that could not be read.
+    read = stack.readings.kept[second, "off"]["status"]
+    assert (read, item["status"], item.get("errorClass")) == ("done", "failed", "parse"), (read, item)
+    assert await answering(stack, kb["id"]) == before
+
+
+class _Connected:
+    """kb-service reading a connected system's articles, its snapshots kept in the files-service fake."""
+
+    def __init__(self, client: httpx.AsyncClient, files: FakeFilesService, readings: LocalReadings) -> None:
+        self.client, self.files, self.readings = client, files, readings
+        self.source_id = ""
+
+    async def lost_card(self, kb_id: str) -> tuple[str, str | None, str | None]:
+        """The lost card article as its source lists it and as search cites it: status, version and cited file."""
+        item = (await tool_source.items(self.client, self.source_id))["Report a lost card"]
+        body = {"kbIds": [kb_id], "question": "report lost card block"}
+        found = data(await self.client.post("/v1/knowledge-bases/search", json=body))["passages"]
+        hit = next((p for p in found if p["itemId"] == item["id"]), None)
+        return item["status"], item["version"], hit.get("fileId") if hit else None
+
+
+@pytest.fixture
+async def connected(engine: AsyncEngine, tenant: str) -> AsyncIterator[tuple[_Connected, tool_source.FakeTools]]:
+    tools, fake = tool_source.FakeTools(), _ScannedAtOnce()
+    intake = FilesServiceIntake(fake.client())
+    readings = LocalReadings(intake)
+    auth = Auth.for_dev(Settings(), audience="kb", name="james", email=OWNER, tenant_id=tenant)
+    app = create_kb_app(
+        engine,
+        auth=auth,
+        files=intake,
+        agents=StaticAgents(),
+        tools=tools,  # type: ignore[arg-type]
+        readings=readings,
+        schedule=False,
+    )
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://kb") as client:
+        yield _Connected(client, fake, readings), tools
+
+
+async def test_a_connected_source_keeps_the_answering_versions_file_until_the_new_version_is_indexed(
+    connected: tuple[_Connected, tool_source.FakeTools], tenant: str
+) -> None:
+    """An article that changed in the connected system while its new version cannot be read yet: the snapshot the
+    indexed version was built from stays held in Files and is the file its citation opens. Once the new version is
+    indexed, the old snapshot is let go and the new one is held."""
+    kb, tools = connected
+    src = await tool_source.source(kb.client)
+    kb.source_id = src["id"]
+    base = data(
+        await kb.client.post("/v1/knowledge-bases", json={"name": "Cards", "owner": OWNER, "sourceIds": [src["id"]]}),
+        201,
+    )
+    assert (await tool_source.sync(kb.client, src["id"]))["counts"]["upserted"] == 4
+    status, version, old = await kb.lost_card(base["id"])
+    assert (status, version) == ("indexed", "v1") and old is not None, (status, version, old)
+    assert kb.files.files[old]["referenceCount"] == 1, kb.files.files[old]
+    known = set(kb.files.files)
+    tools.articles["ka2"] |= {"updated_at": "2026-10-09T09:00:00Z", "body": "<p>Block it in the app at once.</p>"}
+    kb.readings.down = True
+    await tool_source.sync(kb.client, src["id"])
+    kb.readings.down = False
+    [new] = set(kb.files.files) - known
+    waiting = (*(await kb.lost_card(base["id"])), kb.files.files[old]["referenceCount"])
+    event = {
+        "name": "reading.finished",
+        "key": f"reading.finished:{new}",
+        "teamId": DEV_TEAM,
+        "payload": {"fileId": new},
+    }
+    assert (await kb.client.post("/v1/events", json=event, headers=documents(tenant))).status_code == 202
+    await tool_source.sync(kb.client, src["id"], full=True)
+    counts = (kb.files.files[old]["referenceCount"], kb.files.files[new]["referenceCount"])
+    indexed = (*(await kb.lost_card(base["id"])), counts)
+    # Each: status, version, the file the citation opens, then references held (old snapshot; old and new).
+    assert (waiting, indexed) == (("processing", "v1", old, 1), ("indexed", "v2", new, (0, 1))), (waiting, indexed)
+
+
+class _DrawnWhenAsked(Drawn):
+    """documents-service naming the PDF it drew a file into on a reading read as it is, as on one asked for."""
+
+    async def reading_now(self, tenant: str, team: str, file_id: str, *, ocr: str, pictures: str | None = None) -> Any:
+        got = await super().reading_now(tenant, team, file_id, ocr=ocr, pictures=pictures)
+        if got.get("status") == "done":
+            if file_id not in self.drawings:
+                pdf = b"%PDF-1.4 drawing of " + file_id.encode()
+                self.drawings[file_id] = await stored(self.fake, self.files, tenant, f"{file_id}.pdf", pdf, team=team)
+            got = {**got, "renditionId": self.drawings[file_id]}
+        return got
+
+
+async def test_a_change_held_after_a_late_reading_then_rejected_leaves_the_current_version_answering_and_shown(
+    engine: AsyncEngine, tenant: str
+) -> None:
+    """A base that reviews changes, and a new version whose reading ends after its sync: the change is held, the
+    current version answers while it waits and after it is rejected, and the document then shows as indexed with the
+    page picture of the current version, never the held one's."""
+    fake = FakeFilesService()
+    files = fake.client()
+    intake = FilesServiceIntake(files)
+    readings = _DrawnWhenAsked(intake, fake, files)
+    async with kb_client(engine, tenant, files=intake, readings=readings) as client:
+        kb = data(
+            await client.post(
+                "/v1/knowledge-bases", json={"name": "Rates", "owner": OWNER, "sync": {"changes": "review"}}
+            ),
+            201,
+        )
+        src = await source_in(client, [kb["id"]], "Rate sheets")
+
+        async def rate() -> list[str]:
+            body = {"kbIds": [kb["id"]], "question": "five-year fixed mortgage rate for insured borrowers"}
+            found = data(await client.post("/v1/knowledge-bases/search", json=body))["passages"]
+            return ["4.89" if "4.89" in p["text"] else "5.19" if "5.19" in p["text"] else "other" for p in found]
+
+        first = await stored(fake, files, tenant, "rates.pdf", RATES)
+        data(await add(client, src["id"], first))
+        data(await client.post(f"/v1/sources/{src['id']}/sync"))
+        item = await only_item(client, src["id"])
+        shown = data(await client.get(f"/v1/items/{item['id']}/text"))["renditionId"]
+        assert (item["status"], await rate(), shown) == ("indexed", ["4.89"], readings.drawings[first]), item
+        second = await stored(fake, files, tenant, "rates.pdf", CHANGED_RATES)
+        data(await add(client, src["id"], second))
+        readings.pending[second] = 1
+        data(await client.post(f"/v1/sources/{src['id']}/sync"))
+        assert (await only_item(client, src["id"]))["status"] == "processing"
+        event = {
+            "name": "reading.finished",
+            "key": f"reading.finished:{second}",
+            "teamId": DEV_TEAM,
+            "payload": {"fileId": second},
+        }
+        assert (await client.post("/v1/events", json=event, headers=documents(tenant))).status_code == 202
+        waiting = data(await client.get("/v1/knowledge-changes", params={"view": "open"}))["data"]
+        [held] = [c for c in waiting if c["documentId"] == item["id"]]
+        assert held["toVersion"] == "v2", held
+        while_held = await rate()
+        data(await client.post("/v1/knowledge-changes/decide", json={"ids": [held["id"]], "decision": "reject"}))
+        after = await only_item(client, src["id"])
+        picture = data(await client.get(f"/v1/items/{item['id']}/text"))["renditionId"]
+        seen = (while_held, after["status"], after["version"], await rate(), picture)
+    assert seen == (["4.89"], "indexed", "v1", ["4.89"], readings.drawings[first]), (
+        f"answers while held, status, version, answers after the rejection, page picture: {seen}"
+    )
+
+
+async def test_a_skipped_copy_that_changes_stays_out_of_search_while_its_new_version_is_read(
+    engine: AsyncEngine, tenant: str, tmp_path: Path
+) -> None:
+    """A document left out of search as a copy of another keeps the text it was skipped for; when it changes and its
+    new version waits for a reading, that text still answers once, from the document that was kept."""
+    intake = KnowledgeFiles(tmp_path)
+    readings = LocalReadings(intake)
+    question = {"question": "claim after the 30 day window delay"}
+    async with kb_client(engine, tenant, files=intake, readings=readings) as client:
+        kb = data(await client.post("/v1/knowledge-bases", json={"name": "Claims", "owner": OWNER}), 201)
+        old = await source_in(client, [kb["id"]], "Help centre")
+        new = await source_in(client, [kb["id"]], "Policy pages", cleaning={"duplicates": "skip"})
+        await html_file(client, old["id"], "late.html", PAGE)
+        data(await client.post(f"/v1/sources/{old['id']}/sync"))
+        await html_file(client, new["id"], "late-notice.html", PAGE)
+        data(await client.post(f"/v1/sources/{new['id']}/sync"))
+        kept, copy = await only_item(client, old["id"]), await only_item(client, new["id"])
+        assert (kept["status"], copy["status"]) == ("indexed", "skipped"), (kept, copy)
+        # The copy is the same file as the original, so this client's Files keeps it under the original's name.
+        await html_file(client, new["id"], copy["path"], PAGE.replace(b"30 day window", b"45 day window"))
+        readings.down = True
+        data(await client.post(f"/v1/sources/{new['id']}/sync"))
+        readings.down = False
+        changed = await only_item(client, new["id"])
+        assert (changed["id"], changed["status"]) == (copy["id"], "processing"), changed
+        found = data(await client.post("/v1/knowledge-bases/search", json={"kbIds": [kb["id"]], **question}))
+    assert [p["itemId"] for p in found["passages"]] == [kept["id"]], found["passages"]
+
+
+def _rates(passages: list[dict[str, Any]]) -> list[str]:
+    return ["4.89" if "4.89" in p["text"] else "5.19" if "5.19" in p["text"] else "other" for p in passages]
+
+
+async def _held_rate_change(
+    client: httpx.AsyncClient, fake: FakeFilesService, files: Any, tenant: str
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], str]:
+    """A base that reviews changes, its rate sheet indexed at 4.89, and the 5.19 sheet a sync read and held for
+    review: the base, the source, the held change and the held version's file."""
+    kb = data(
+        await client.post("/v1/knowledge-bases", json={"name": "Rates", "owner": OWNER, "sync": {"changes": "review"}}),
+        201,
+    )
+    src = await source_in(client, [kb["id"]], "Rate sheets")
+    for body in (RATES, CHANGED_RATES):
+        newest = await stored(fake, files, tenant, "rates.pdf", body)
+        data(await add(client, src["id"], newest))
+        data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    [held] = data(await client.get("/v1/knowledge-changes", params={"view": "open"}))["data"]
+    item = await only_item(client, src["id"])
+    assert (held["toVersion"], item["status"], item["version"]) == ("v2", "indexed", "v1"), (held, item)
+    return kb, src, held, newest
+
+
+async def _rate_answers(client: httpx.AsyncClient, kb_id: str) -> list[dict[str, Any]]:
+    body = {"kbIds": [kb_id], "question": "five-year fixed mortgage rate for insured borrowers"}
+    return data(await client.post("/v1/knowledge-bases/search", json=body))["passages"]
+
+
+async def test_a_change_approved_while_a_sync_reads_the_document_is_cited_by_its_own_file(
+    engine: AsyncEngine, tenant: str
+) -> None:
+    """A held change approved while a sync is part-way through the same document (it has listed the document and is
+    taking the newest file, whose reading then waits): search answers with the approved text, and its citation opens
+    the approved version's file, never the file of the version the sync listed."""
+    fake = FakeFilesService()
+    files = fake.client()
+    intake = _MidSync(files)
+    readings = LocalReadings(intake)
+    async with kb_client(engine, tenant, files=intake, readings=readings) as client:
+        kb, src, held, approved_file = await _held_rate_change(client, fake, files, tenant)
+        decided: list[httpx.Response] = []
+
+        async def approve() -> None:
+            body = {"ids": [held["id"]], "decision": "approve"}
+            decided.append(await client.post("/v1/knowledge-changes/decide", json=body))
+
+        intake.during = approve
+        readings.pending[approved_file] = 1
+        data(await client.post(f"/v1/sources/{src['id']}/sync"))
+        [approval] = decided
+        assert [c["status"] for c in data(approval)] == ["approved"], approval.text
+        found = await _rate_answers(client, kb["id"])
+    assert (_rates(found), [p.get("fileId") for p in found]) == (["5.19"], [approved_file]), found
+
+
+class _FilesWithOutage(FakeFilesService):
+    """A files-service that stops answering while `out`: each call ends as a dropped connection does."""
+
+    out = False
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        if self.out:
+            raise httpx.ConnectError("files-service did not answer", request=request)
+        return super().handle(request)
+
+
+async def test_an_approval_while_files_cannot_be_reached_is_recorded_once_as_approved(
+    engine: AsyncEngine, tenant: str
+) -> None:
+    """Approving a held change to a document shown with a page picture while files-service, which holds that picture
+    for the source, cannot be reached: the approval succeeds, the change reads approved, the new text answers, and
+    approving it again is refused as already decided."""
+    fake = _FilesWithOutage()
+    files = fake.client()
+    intake = FilesServiceIntake(files)
+    readings = _DrawnWhenAsked(intake, fake, files)
+    async with kb_client(engine, tenant, files=intake, readings=readings) as client:
+        kb, _, held, _ = await _held_rate_change(client, fake, files, tenant)
+        body = {"ids": [held["id"]], "decision": "approve"}
+        fake.out = True
+        first = await client.post("/v1/knowledge-changes/decide", json=body)
+        fake.out = False
+        again = await client.post("/v1/knowledge-changes/decide", json=body)
+        listed = data(await client.get("/v1/knowledge-changes", params={"view": "all"}))["data"]
+        [status] = [c["status"] for c in listed if c["id"] == held["id"]]
+        seen = (first.status_code, status, _rates(await _rate_answers(client, kb["id"])), again.status_code)
+    assert seen == (200, "approved", ["5.19"], 409), (
+        f"the approval, the change's status, what answers, approving again: {seen}; {first.text}; {again.text}"
+    )
+
+
+class _ReaderThatCanBreak(LocalReadings):
+    """documents-service whose reader fails every file while `broken`, as with its OCR engine missing."""
+
+    broken = False
+
+    async def reading(self, tenant: str, team: str, file_id: str, *, ocr: str, pictures: str | None = None) -> Any:
+        if self.broken:
+            head = {"fileId": file_id, "readerVersion": "reading-1", "settings": {"ocr": ocr, "language": "eng"}}
+            return {**head, "status": "failed", "error": {"code": "ocr_unavailable", "message": "OCR not installed"}}
+        return await super().reading(tenant, team, file_id, ocr=ocr, pictures=pictures)
+
+
+async def test_a_retry_of_an_unchanged_document_that_failed_a_rebuild_keeps_its_version(
+    engine: AsyncEngine, tenant: str, tmp_path: Path
+) -> None:
+    """An indexed document whose unchanged file is read again by a full sync and fails, then is retried with the
+    reader working: it is indexed as the version it was, with no change recorded, and it answers."""
+    intake = KnowledgeFiles(tmp_path)
+    readings = _ReaderThatCanBreak(intake)
+    question = {"question": "claim after the 30 day window delay"}
+    async with kb_client(engine, tenant, files=intake, readings=readings) as client:
+        kb = data(await client.post("/v1/knowledge-bases", json={"name": "Claims", "owner": OWNER}), 201)
+        src = await source_in(client, [kb["id"]], "Help centre")
+        await html_file(client, src["id"], "late.html", PAGE)
+        data(await client.post(f"/v1/sources/{src['id']}/sync"))
+
+        async def shown() -> tuple[str, str, list[str], list[str]]:
+            """The document's status and version, the changes recorded for it, and the documents that answer."""
+            item = await only_item(client, src["id"])
+            changes = data(await client.get("/v1/knowledge-changes", params={"view": "all"}))["data"]
+            found = data(await client.post("/v1/knowledge-bases/search", json={"kbIds": [kb["id"]], **question}))
+            answers = [p["itemId"] for p in found["passages"]]
+            return item["status"], item["version"], [c["id"] for c in changes if c["documentId"] == item["id"]], answers
+
+        before = await shown()
+        assert before[:2] == ("indexed", "v1") and before[3], before
+        readings.broken = True
+        run = data(await client.post(f"/v1/sources/{src['id']}/sync", json={"full": True}))
+        readings.broken = False
+        failed = await shown()
+        assert (run["counts"]["failed"], failed[0]) == (1, "failed"), (run, failed)
+        data(await client.post(f"/v1/sources/{src['id']}/sync", json={"retry": True}))
+        after = await shown()
+    assert after == before, f"status, version, changes recorded, answering documents: {after}, before: {before}"
+
+
+async def test_a_document_first_read_on_a_retry_is_version_one_and_answers_while_its_next_file_is_unread(
+    engine: AsyncEngine, tenant: str
+) -> None:
+    """A document whose first read fails and whose retry reads it is indexed as version 1. When its file then changes
+    and the new one cannot be read, search answers with the first file's text and the citation opens the first file."""
+    fake = FakeFilesService()
+    files = fake.client()
+    intake = FilesServiceIntake(files)
+    readings = _ReaderThatCanBreak(intake)
+    async with kb_client(engine, tenant, files=intake, readings=readings) as client:
+        kb = data(await client.post("/v1/knowledge-bases", json={"name": "Rates", "owner": OWNER}), 201)
+        src = await source_in(client, [kb["id"]], "Rate sheets")
+        first = await stored(fake, files, tenant, "rates.pdf", RATES)
+        data(await add(client, src["id"], first))
+        readings.broken = True
+        data(await client.post(f"/v1/sources/{src['id']}/sync"))
+        assert (await only_item(client, src["id"]))["status"] == "failed"
+        readings.broken = False
+        data(await client.post(f"/v1/sources/{src['id']}/sync", json={"retry": True}))
+        read = await only_item(client, src["id"])
+        data(await add(client, src["id"], await stored(fake, files, tenant, "rates.pdf", CHANGED_RATES)))
+        readings.broken = True
+        data(await client.post(f"/v1/sources/{src['id']}/sync"))
+        found = await _rate_answers(client, kb["id"])
+    seen = (read["status"], read["version"], _rates(found), [p.get("fileId") for p in found])
+    assert seen == ("indexed", "v1", ["4.89"], [first]), (
+        f"after the retry: status, version; with the next file unread: what answers, the file cited: {seen}"
+    )
+
+
+@pytest.mark.parametrize("then", ["its next file cannot be read", "its next file waits for review"])
+async def test_a_document_indexed_with_no_version_recorded_keeps_answering_until_its_change_is_live(
+    engine: AsyncEngine, tenant: str, then: str
+) -> None:
+    """A document indexed with no version recorded keeps answering from the file it was read from: while a changed
+    file cannot be read, and, in a base that reviews changes, while the changed text waits for approval."""
+    fake = FakeFilesService()
+    files = fake.client()
+    intake = FilesServiceIntake(files)
+    readings = _ReaderThatCanBreak(intake)
+    review = {"sync": {"changes": "review"}} if then.endswith("review") else {}
+    async with kb_client(engine, tenant, files=intake, readings=readings) as client:
+        kb = data(await client.post("/v1/knowledge-bases", json={"name": "Rates", "owner": OWNER, **review}), 201)
+        src = await source_in(client, [kb["id"]], "Rate sheets")
+        first = await stored(fake, files, tenant, "rates.pdf", RATES)
+        data(await add(client, src["id"], first))
+        data(await client.post(f"/v1/sources/{src['id']}/sync"))
+        item = await only_item(client, src["id"])
+        # Set in the database: an earlier release stored a document first read on a retry this way, and none does now.
+        async with engine.begin() as c:
+            for sql in (
+                "UPDATE kb_items SET version = 0 WHERE id = :i",
+                "UPDATE kb_chunks SET version = 0 WHERE item_id = :i",
+                "DELETE FROM kb_item_versions WHERE item_id = :i",
+            ):
+                await c.execute(sa.text(sql), {"i": item["id"]})
+        stored_so = await only_item(client, src["id"])
+        before = await _rate_answers(client, kb["id"])
+        assert (stored_so["status"], stored_so["version"], _rates(before)) == ("indexed", "v0", ["4.89"]), stored_so
+        data(await add(client, src["id"], await stored(fake, files, tenant, "rates.pdf", CHANGED_RATES)))
+        readings.broken = not review
+        data(await client.post(f"/v1/sources/{src['id']}/sync"))
+        found = await _rate_answers(client, kb["id"])
+        waiting = data(await client.get("/v1/knowledge-changes", params={"view": "open"}))["data"]
+    seen = (_rates(found), [p.get("fileId") for p in found], len(waiting))
+    assert seen == (["4.89"], [first], 1 if review else 0), f"what answers, the file cited, changes waiting: {seen}"
+
+
+THIRD_RATES = policy_pdf(
+    "Rate Sheet", [("1 Fixed rates", "The five-year fixed mortgage rate is now 6.42 percent for insured borrowers.")]
+)
+
+
+async def _approve(client: httpx.AsyncClient, change_id: str) -> list[str]:
+    body = {"ids": [change_id], "decision": "approve"}
+    return [c["status"] for c in data(await client.post("/v1/knowledge-changes/decide", json=body))]
+
+
+async def _cited(client: httpx.AsyncClient, kb_id: str) -> list[tuple[str, str | None]]:
+    """Each answer to the rate question: the rate its text gives and the file its citation opens."""
+    found = await _rate_answers(client, kb_id)
+    return list(zip(_rates(found), [p.get("fileId") for p in found], strict=True))
+
+
+async def test_a_change_approved_while_a_sync_reads_the_same_text_saved_again_is_cited_by_its_own_file(
+    engine: AsyncEngine, tenant: str
+) -> None:
+    """A held change approved while a sync is reading the current version's text saved again as another file: the
+    approved text answers and its citation opens the approved version's file, not the file the sync was reading."""
+    fake = FakeFilesService()
+    files = fake.client()
+    intake = _MidSync(files)
+    async with kb_client(engine, tenant, files=intake, readings=LocalReadings(intake)) as client:
+        kb, src, held, approved_file = await _held_rate_change(client, fake, files, tenant)
+        data(await add(client, src["id"], await stored(fake, files, tenant, "rates.pdf", RATES + b"\n% saved again\n")))
+        decided: list[list[str]] = []
+
+        async def approve() -> None:
+            decided.append(await _approve(client, held["id"]))
+
+        intake.during = approve
+        data(await client.post(f"/v1/sources/{src['id']}/sync"))
+        assert decided == [["approved"]], decided
+        cited = await _cited(client, kb["id"])
+    assert cited == [("5.19", approved_file)], cited
+
+
+@pytest.mark.parametrize("then", ["its newest file is unread", "its newest file is held for review"])
+async def test_a_document_with_no_version_recorded_and_an_unread_newest_file_never_cites_that_file(
+    stack: Stack, engine: AsyncEngine, then: str
+) -> None:
+    """A document stored with live pieces, no version recorded and a newest file not yet read: its text still answers
+    keyword and meaning search, and neither a citation nor the document view names the unread file as its source. In
+    a base that reviews changes, holding the newest file's text for review leaves that so."""
+    review = then.endswith("review")
+    src, kb, _ = await indexed_help(stack)
+    if review:
+        data(await stack.client.patch(f"/v1/knowledge-bases/{kb['id']}", json={"sync": {"changes": "review"}}))
+    second = (await upload(stack.client, src["id"], "help.pdf", CHANGED_HELP))["fileId"]
+    stack.readings.pending[second] = 1
+    data(await stack.client.post(f"/v1/sources/{src['id']}/sync"))
+    item = await only_item(stack.client, src["id"])
+    assert item["status"] == "processing", item
+    # Set in the database: an earlier release stored a document first read on a retry this way, and none does now.
+    async with engine.begin() as c:
+        for sql in (
+            "UPDATE kb_items SET version = 0 WHERE id = :i",
+            "UPDATE kb_chunks SET version = 0 WHERE item_id = :i",
+            "DELETE FROM kb_item_versions WHERE item_id = :i",
+        ):
+            await c.execute(sa.text(sql), {"i": item["id"]})
+    viewed = None
+    if review:
+        data(await stack.client.post(f"/v1/sources/{src['id']}/sync"))
+        waiting = data(await stack.client.get("/v1/knowledge-changes", params={"view": "open"}))["data"]
+        assert len(waiting) == 1, waiting
+    else:
+        viewed = data(await stack.client.get(f"/v1/items/{item['id']}/text"))["fileId"]
+    seen = (await answering(stack, kb["id"]), viewed)
+    assert seen == ({"keyword": ("Early repayment", None), "meaning": ("Early repayment", None)}, None), (
+        f"the unread file is {second}; each lane's section and cited file, then the document view's file: {seen}"
+    )
+
+
+async def test_text_approved_earlier_and_since_replaced_is_offered_for_review_when_it_returns(
+    engine: AsyncEngine, tenant: str
+) -> None:
+    """Text that was approved, then replaced by a later approved version, and is found again at the source is held for
+    review once more. While that change waits, and after it is rejected, later syncs do not offer that text twice."""
+    fake = FakeFilesService()
+    files = fake.client()
+    intake = FilesServiceIntake(files)
+    async with kb_client(engine, tenant, files=intake, readings=LocalReadings(intake)) as client:
+        kb, src, held, second = await _held_rate_change(client, fake, files, tenant)
+        assert await _approve(client, held["id"]) == ["approved"]
+        data(await add(client, src["id"], await stored(fake, files, tenant, "rates.pdf", THIRD_RATES)))
+        data(await client.post(f"/v1/sources/{src['id']}/sync"))
+        [third] = data(await client.get("/v1/knowledge-changes", params={"view": "open"}))["data"]
+        assert await _approve(client, third["id"]) == ["approved"]
+        assert _rates(await _rate_answers(client, kb["id"])) == ["other"]
+        data(await add(client, src["id"], second))
+
+        async def offered() -> list[str]:
+            """After a sync: the ids of the changes waiting that offer the returned text."""
+            data(await client.post(f"/v1/sources/{src['id']}/sync"))
+            waiting = data(await client.get("/v1/knowledge-changes", params={"view": "open"}))["data"]
+            return [c["id"] for c in waiting if "5.19" in c["after"]]
+
+        first, again = await offered(), await offered()
+        for change_id in again:
+            body = {"ids": [change_id], "decision": "reject"}
+            data(await client.post("/v1/knowledge-changes/decide", json=body))
+        seen = (len(first), again == first, await offered())
+    assert seen == (1, True, []), (
+        f"offered when it returned, the same one a sync later, offered after a rejection: {seen}"
+    )
+
+
+@pytest.mark.parametrize("other", ["approve", "reject"])
+async def test_two_decisions_on_one_change_at_once_record_one_and_refuse_the_other(
+    engine: AsyncEngine, tenant: str, other: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two decisions on one held change that overlap: one succeeds and the other is refused as already decided. Two
+    approvals make one new version; an approval and a rejection leave the change's status matching what answers.
+
+    The overlap is made in the store: the first approval is held inside its transaction, its writes not yet committed,
+    until the second decision reaches its own write (or, should the second wait on the first, for a few seconds)."""
+    fake = FakeFilesService()
+    files = fake.client()
+    intake = FilesServiceIntake(files)
+    written, reached = asyncio.Event(), asyncio.Event()
+    plain_index, plain_change = KnowledgeStore.index_version, KnowledgeStore.update_change
+
+    async def index_version(self: KnowledgeStore, *a: Any, **k: Any) -> Any:
+        if written.is_set():
+            reached.set()
+        return await plain_index(self, *a, **k)
+
+    async def update_change(self: KnowledgeStore, tenant_id: str, change_id: str, values: Any) -> Any:
+        deciding = values.get("status") in ("approved", "rejected")
+        if deciding and written.is_set():
+            reached.set()
+            return await plain_change(self, tenant_id, change_id, values)
+        out = await plain_change(self, tenant_id, change_id, values)
+        if deciding:
+            written.set()
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(reached.wait(), 5)
+        return out
+
+    async with kb_client(engine, tenant, files=intake, readings=LocalReadings(intake)) as client:
+        kb, src, held, _ = await _held_rate_change(client, fake, files, tenant)
+
+        async def decide(decision: str) -> int:
+            body = {"ids": [held["id"]], "decision": decision}
+            try:
+                return (await client.post("/v1/knowledge-changes/decide", json=body)).status_code
+            except Exception:  # an error the service did not answer is its 500
+                return 500
+
+        monkeypatch.setattr(KnowledgeStore, "index_version", index_version)
+        monkeypatch.setattr(KnowledgeStore, "update_change", update_change)
+        approval = asyncio.create_task(decide("approve"))
+        await asyncio.wait_for(written.wait(), 20)
+        answered = sorted([await decide(other), await approval])
+        monkeypatch.undo()
+        listed = data(await client.get("/v1/knowledge-changes", params={"view": "all"}))["data"]
+        [status] = [c["status"] for c in listed if c["id"] == held["id"]]
+        version = (await only_item(client, src["id"]))["version"]
+        seen = (answered, status, version, _rates(await _rate_answers(client, kb["id"])))
+    approved, rejected = ([200, 409], "approved", "v2", ["5.19"]), ([200, 409], "rejected", "v1", ["4.89"])
+    allowed = (approved,) if other == "approve" else (approved, rejected)
+    assert seen in allowed, f"the two answers, the change's status, the document's version, what answers: {seen}"
+
+
+class _MidRead(LocalReadings):
+    """documents-service that runs `during` once, as it is asked for a reading."""
+
+    during: Callable[[], Awaitable[object]] | None = None
+
+    async def reading(self, tenant: str, team: str, file_id: str, *, ocr: str, pictures: str | None = None) -> Any:
+        if (during := self.during) is not None:
+            self.during = None
+            await during()
+        return await super().reading(tenant, team, file_id, ocr=ocr, pictures=pictures)
+
+
+async def test_a_rebuild_that_listed_a_document_before_its_change_was_approved_leaves_the_approved_version(
+    engine: AsyncEngine, tenant: str
+) -> None:
+    """A full sync that listed a document at its earlier version and reads that version's file while a held change is
+    approved: the approved version stays as approved, answering with its own text under its own file."""
+    fake = FakeFilesService()
+    files = fake.client()
+    intake = FilesServiceIntake(files)
+    readings = _MidRead(intake)
+    async with kb_client(engine, tenant, files=intake, readings=readings) as client:
+        kb, src, held, approved_file = await _held_rate_change(client, fake, files, tenant)
+        # The source's newest file is the first one again, so a full sync splits the first version from its own file.
+        data(await add(client, src["id"], await stored(fake, files, tenant, "rates.pdf", RATES)))
+        data(await client.post(f"/v1/sources/{src['id']}/sync"))
+        decided: list[list[str]] = []
+
+        async def approve() -> None:
+            decided.append(await _approve(client, held["id"]))
+
+        readings.during = approve
+        data(await client.post(f"/v1/sources/{src['id']}/sync", json={"full": True}))
+        assert decided == [["approved"]], decided
+        seen = ((await only_item(client, src["id"]))["version"], await _cited(client, kb["id"]))
+    assert seen == ("v2", [("5.19", approved_file)]), f"the document's version, then each answer and its file: {seen}"
+
+
+@pytest.mark.parametrize("decision", ["approve", "reject"])
+async def test_a_change_decided_as_a_sync_replaces_it_keeps_its_decision(
+    engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch, decision: str
+) -> None:
+    """A sync that found a newer file marks the change it held before as replaced. A person's decision recorded on
+    that change just before the mark is written stands: it reads approved or rejected, never superseded."""
+    fake = FakeFilesService()
+    files = fake.client()
+    intake = FilesServiceIntake(files)
+    async with kb_client(engine, tenant, files=intake, readings=LocalReadings(intake)) as client:
+        _, src, held, _ = await _held_rate_change(client, fake, files, tenant)
+        data(await add(client, src["id"], await stored(fake, files, tenant, "rates.pdf", THIRD_RATES)))
+        plain, decided = KnowledgeStore.update_change, list[int]()
+
+        async def decide() -> httpx.Response:
+            return await client.post("/v1/knowledge-changes/decide", json={"ids": [held["id"]], "decision": decision})
+
+        async def update_change(self: KnowledgeStore, tenant_id: str, change_id: str, values: Any) -> Any:
+            if not decided and values.get("status") == "superseded":
+                decided.append(0)
+                # Another caller's request: its own context, so it shares no transaction with the sync.
+                answer = await asyncio.create_task(decide(), context=contextvars.Context())
+                decided[0] = answer.status_code
+            return await plain(self, tenant_id, change_id, values)
+
+        monkeypatch.setattr(KnowledgeStore, "update_change", update_change)
+        await client.post(f"/v1/sources/{src['id']}/sync")
+        monkeypatch.undo()
+        status = data(await client.get(f"/v1/knowledge-changes/{held['id']}"))["status"]
+    want = "approved" if decision == "approve" else "rejected"
+    assert (decided, status) == ([200], want), f"the decision's answer, then the change's status: {(decided, status)}"
+
+
+@pytest.mark.parametrize("then", ["a newer file waits to be read", "the answering text is saved again", "a full sync"])
+async def test_a_document_whose_answering_version_names_no_file_never_cites_a_file_that_does_not_answer(
+    engine: AsyncEngine, tenant: str, then: str
+) -> None:
+    """A document with no version recorded whose changed file was held for review answers with its earlier text and
+    names no file for it. A still newer file waiting to be read leaves that so, and so does a full sync, which keeps
+    the held text out of search. Only a file with the answering text itself becomes the file its answers cite."""
+    fake = FakeFilesService()
+    files = fake.client()
+    intake = FilesServiceIntake(files)
+    readings = LocalReadings(intake)
+    async with kb_client(engine, tenant, files=intake, readings=readings) as client:
+        body = {"name": "Rates", "owner": OWNER, "sync": {"changes": "review"}}
+        kb = data(await client.post("/v1/knowledge-bases", json=body), 201)
+        src = await source_in(client, [kb["id"]], "Rate sheets")
+
+        async def saved(pdf: bytes, *, waits: int = 0) -> str:
+            file_id = await stored(fake, files, tenant, "rates.pdf", pdf)
+            data(await add(client, src["id"], file_id))
+            readings.pending[file_id] = waits
+            data(await client.post(f"/v1/sources/{src['id']}/sync"))
+            return file_id
+
+        await saved(RATES)
+        held_file = await saved(CHANGED_RATES, waits=1)
+        item = await only_item(client, src["id"])
+        assert item["status"] == "processing", item
+        # Set in the database: an earlier release stored a document first read on a retry this way, and none does now.
+        async with engine.begin() as c:
+            for sql in (
+                "UPDATE kb_items SET version = 0 WHERE id = :i",
+                "UPDATE kb_chunks SET version = 0 WHERE item_id = :i",
+                "DELETE FROM kb_item_versions WHERE item_id = :i",
+            ):
+                await c.execute(sa.text(sql), {"i": item["id"]})
+        data(await client.post(f"/v1/sources/{src['id']}/sync"))
+        assert await _cited(client, kb["id"]) == [("4.89", None)], f"the held file is {held_file}"
+        want: list[tuple[str, str | None]] = [("4.89", None)]
+        if then == "a newer file waits to be read":
+            await saved(THIRD_RATES, waits=1)
+        elif then == "the answering text is saved again":
+            want = [("4.89", await saved(RATES))]
+        else:
+            data(await client.post(f"/v1/sources/{src['id']}/sync", json={"full": True}))
+        seen = await _cited(client, kb["id"])
+    assert seen == want, f"the held file is {held_file}; each answer's rate and the file it cites: {seen}"

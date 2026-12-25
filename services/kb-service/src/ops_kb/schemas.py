@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import Field
+from pydantic import Field, StringConstraints
 
 from ops_service_kit.http import In, Json, JsonValue, ListResult, Out
 from ops_service_kit.names import Name
@@ -296,6 +296,11 @@ class AttachIn(In):
     source_ids: list[str]
 
 
+# The name to keep a file's document under, by file id, such as its path inside an added folder. Files keeps base
+# names only.
+FileNames = dict[str, Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=400)]] | None
+
+
 class SourceIn(In):
     type: str
     name: Name
@@ -305,6 +310,7 @@ class SourceIn(In):
     status: str | None = None
     tags: list[str] = Field(default=[])
     file_ids: list[str] = Field(default=[])
+    names: FileNames = None
     kb_ids: list[str] = Field(default=[])
     sync: bool = False
     # A "tool" source's plugin and source names: {"plugin": "opsai.salesforce", "source": "articles"}. Any
@@ -1238,11 +1244,25 @@ class SourcePatch(In):
 
 class FileIdsIn(In):
     file_ids: list[str] = Field(min_length=1, max_length=50)
+    names: FileNames = None
+
+
+class AddDocumentsIn(FileIdsIn):
+    """The files to add to a knowledge base's documents."""
 
 
 class AddedFile(Out):
     file_id: str
     name: str
+    # Another file already had this name in the source: this one takes that document's place.
+    replaced: bool
+    # A document held under this file's base name alone, from an add without its folder. It stays and still answers.
+    beside: str | None = None
+
+
+class CreatedSource(Source):
+    # The files named at creation, as the add routes answer them.
+    files: list[AddedFile] = Field(default=[])
 
 
 class AddedDocuments(Out):

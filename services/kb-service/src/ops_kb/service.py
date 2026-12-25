@@ -110,6 +110,7 @@ from .source_settings import (
 from .store import DECIDABLE, KnowledgeStore
 from .store.document_list import SHOWN_STATUS, doc_type, document_page
 from .store.knowledge import (
+    NEWEST_NOT_INDEXED,
     AuditEntry,
     BaseChanges,
     BaseRow,
@@ -523,6 +524,9 @@ PRECEDENCE = [
 
 # A refused newer version's note on an indexed item, kept after any other warning so it can be taken off alone.
 SCAN_NOTE = "A newer version was not read:"
+# `duplicate_of` on a skipped copy while its newer file is read or has failed: search leaves out any item with a value
+# there, and an empty one names no other document. The next indexed version clears it.
+SKIPPED_COPY = ""
 
 
 def _without_scan_note(warning: str | None) -> str | None:
@@ -1243,7 +1247,7 @@ class KnowledgeService:
             },
         }
 
-    async def create_source(self, who: Who, i: SourceInput) -> SourceView:
+    async def create_source(self, who: Who, i: SourceInput) -> CreatedSourceView:
         who.require_builder(who.team_id, "create a source", "create")
         kind = str(i.get("type") or "")
         if kind not in SOURCE_TYPES_IN_PHASE:
@@ -1303,13 +1307,18 @@ class KnowledgeService:
             given["ingest"] = {**dict(given.get("ingest") or {}), "strategies": [*steps, "card"]}
         row = row.model_copy(update={"settings": wire(self._merged(self.settings_of(row), given))})
         # Files named at creation are checked and referenced like any added later, before the source exists.
-        names = [await self._use_file(who, row, f) for f in dict.fromkeys(i.get("fileIds") or [])]
-        row = row.model_copy(update={"file_ids": [f for f, _ in names], "file_names": dict(names)})
+        as_names = _names_of(i.get("names"), i.get("fileIds") or [])
+        used = [await self._use_file(who, row, f) for f in dict.fromkeys(i.get("fileIds") or [])]
+        newest: dict[str | None, str] = {}
+        added = [_added(f, as_names.get(f, filed), newest) for f, filed in used]
+        row = row.model_copy(
+            update={"file_ids": [a["fileId"] for a in added], "file_names": {a["fileId"]: a["name"] for a in added}}
+        )
         await self.store.create_source(new_source(row, who.tenant_id), kb_ids)
         if i.get("sync"):
             # Add source's Create and sync: the first run starts now, in the background, and shows on the source.
             self._in_background(self._first_sync(who, row))
-        return self._source(row, kb_ids)
+        return {**self._source(row, kb_ids), "files": added}
 
     async def _made_config(self, who: Who, i: SourceInput, kind: str) -> Json | None:
         """The `config` a new source is saved with: a tool source's reading, and, for any source made while table rows
@@ -1430,7 +1439,7 @@ class KnowledgeService:
             await self._let_go(
                 who,
                 s,
-                {f for f in {*s.file_ids, *(f for i in items for f in (i.file_id, i.rendition_id))} if f},
+                {*s.file_ids, *(f for i in items for f in (i.file_id, i.answering_file_id, i.rendition_id) if f)},
                 strict=True,
             )
             if not await self.store.remove_source(who.tenant_id, source_id):
@@ -1506,12 +1515,18 @@ class KnowledgeService:
             ) from e
         return file_id, name
 
-    async def add_files(self, who: Who, source_id: str, file_ids: list[str]) -> list[dict[str, str]]:
+    async def add_files(
+        self, who: Who, source_id: str, file_ids: list[str], as_names: dict[str, str] | None = None
+    ) -> list[AddedFileView]:
         """Adds files already in Files to the source by id. Every id is checked before any is added, so a refused id
         leaves the source as it was, and the references Files took for the ids before it are released; an id the
-        source holds is added once."""
+        source holds is added once. A file is `replaced` when another file already has its name in the source, or
+        came before it in this add: the newer one takes that document's place. `as_names` gives the name to keep a
+        file under in place of the one Files holds."""
         s = await self._changeable_source(who, source_id)
+        as_names = _names_of(as_names, file_ids)
         held = set(s.file_ids)
+        names = {(s.file_names or {}).get(f): f for f in s.file_ids}
         used: list[tuple[str, str]] = []
         try:
             for f in dict.fromkeys(file_ids):
@@ -1520,9 +1535,11 @@ class KnowledgeService:
             # Every reference taken is let go, a refused release only logged, so the caller learns the first refusal.
             await self._let_go(who, s, {f for f, _ in used if f not in held})
             raise
-        for file_id, name in used:
-            await self.store.add_file(who.tenant_id, source_id, file_id, name)
-        return [{"fileId": f, "name": n} for f, n in used]
+        added: list[AddedFileView] = []
+        for file_id, filed in used:
+            name = await self.store.add_file(who.tenant_id, source_id, file_id, as_names.get(file_id, filed))
+            added.append(_added(file_id, name, names))
+        return added
 
     async def sync(self, who: Who, source_id: str, *, full: bool = False, retry: bool = False) -> RunView:
         s = await self._changeable_source(who, source_id)
@@ -1907,7 +1924,8 @@ class KnowledgeService:
                     await self.files.use(
                         who.tenant_id, source_team(s), found.file_id, source_id=s.id, source_name=s.name
                     )
-            item = await self._read_file(who, s, existing, name=name, found=found, rebuild=same, run=run_id)
+            rebuild = same
+            item = await self._read_file(who, s, existing, name=name, found=found, rebuild=rebuild, run=run_id)
             if item.status not in ("failed", "reading"):
                 # Indexed: the earlier version no longer answers. A read still going or failed keeps it until a sync
                 # finds this version unchanged.
@@ -2129,23 +2147,31 @@ class KnowledgeService:
                 # A version a sync held for review: approving indexes it; it cannot be edited.
                 if decision == "edit":
                     raise Conflict("A synced version is approved or rejected, not edited.", code="draft_decided")
-                values["status"] = "rejected"
                 if decision == "approve":
-                    values["status"] = "approved" if await self._apply_held(who, d) else "superseded"
-                await self.store.update_change(who.tenant_id, change_id, values)
+                    if await self._apply_held(who, d, values):
+                        continue
+                    values["status"] = "superseded"
+                else:
+                    values["status"] = "rejected"
+                await self._decide(who, change_id, values)
                 continue
             if decision == "edit":
                 detail: dict[str, JsonValue] = {**detail_of(d), **(edit or {})}
                 values = {"detail": detail, "after": f"Q: {detail['question']}\nA: {detail['answer']}"}
             else:
                 values["status"] = "approved" if decision == "approve" else "rejected"
-            await self.store.update_change(who.tenant_id, change_id, values)
+            await self._decide(who, change_id, values)
             items.add(str(d.item_id))
         for item_id in items:
             await self._faq_units(who, item_id)
         await self.embed_now(who.tenant_id)
         decided = {c["id"]: c for c in await self._changes_out(who, await self.store.changes(who.tenant_id, ids=ids))}
         return [decided[i] for i in ids]
+
+    async def _decide(self, who: Who, change_id: str, values: ChangeChanges) -> None:
+        """Records a decision or an edit; refused when another one reached the change first."""
+        if not await self.store.update_change(who.tenant_id, change_id, values):
+            raise Conflict("That draft was just decided; there is nothing to decide.", code="draft_decided")
 
     async def _known_questions(self, tenant: str, item_id: str) -> dict[str, list[str]]:
         """The questions the item's live pieces have, by piece_digest of their text: a piece split again with the same
@@ -2167,6 +2193,16 @@ class KnowledgeService:
         )
         return mapped.values
 
+    async def _is_own_file(self, who: Who, existing: ItemRow, digest: str) -> bool:
+        """Whether `digest` is that of the file the item's current version was built from. While a newer file is
+        waited for or has failed, the item holds that file's digest and the version row holds its own."""
+        if existing.current_file_id == "":
+            return False
+        if existing.status not in NEWEST_NOT_INDEXED:
+            return existing.digest == digest
+        rows = await self.store.versions(who.tenant_id, existing.id)
+        return any(v.status == "current" and v.digest == digest for v in rows)
+
     async def _reindex(
         self,
         who: Who,
@@ -2174,11 +2210,14 @@ class KnowledgeService:
         existing: ItemRow,
         *,
         name: str,
+        found: Stored,
         doc: ParsedDocument,
         read_with: str,
         readers: dict[str, str] | None = None,
         title_given: str | None = None,
         lines: list[str] | None = None,
+        late: bool = False,
+        extra: ItemFetched | None = None,
     ) -> Settled:
         """The same content split again from its stored reading under its current version: no new version, no change
         row, and the file's bytes are not read again."""
@@ -2191,7 +2230,17 @@ class KnowledgeService:
             warning = _unread(doc)
         else:
             error = _empty(doc)
+        if error and existing.status in NEWEST_NOT_INDEXED and existing.chunk_count:
+            # Writing no pieces would withdraw the ones that answer now.
+            failed = await self._failed(who, s, existing, name=name, found=found, error=error, late=late)
+            return replace(failed, set_aside=True)
         values: ItemChanges = {
+            # A fetched item read again keeps its new markers and address, as a new version would.
+            **(extra or {}),
+            "file_id": found.file_id,
+            "digest": found.digest,
+            "mime": found.mime,
+            "size": found.size,
             "title": title,
             "page_count": pages,
             "status": "failed" if error else "indexed",
@@ -2206,7 +2255,18 @@ class KnowledgeService:
             "content_digest": None if error else document_digest(doc, split_settings(settings)),
             "processed_at": datetime.now(UTC),
         }
-        await self.store.reindex(who.tenant_id, existing.id, values, chunks)
+        if existing.duplicate_of == SKIPPED_COPY:
+            values["duplicate_of"] = None
+        waiting = "reading" if existing.status == "reading" else None
+        try:
+            await self.store.reindex(
+                who.tenant_id, existing.id, values, chunks, source_id=s.id, version=existing.version,
+                only_if=waiting, late=late and waiting is not None,
+            )  # fmt: skip
+        except ItemSettled:
+            return settled_row(existing, {}, unchanged=True)
+        if existing.answering_file_id not in (existing.file_id, found.file_id):
+            await self._let_go_unused(who, s, [existing.answering_file_id])
         await self._settle_drafts(who, s, existing.id, chunks, result)
         if not error:
             await self._write_card(
@@ -2311,10 +2371,14 @@ class KnowledgeService:
         lines = lines_of(doc)
         if cleaning.site_repeats:
             doc = without(doc, set(repeats_of(s)))
+        # A version is split again only from its own file. Anything else is the next version, so a first success
+        # after a failed read is version 1.
+        if existing is not None and (rebuild or existing.status in NEWEST_NOT_INDEXED):
+            rebuild = await self._is_own_file(who, existing, found.digest)
         if rebuild and existing is not None:
             settled = await self._reindex(
-                who, s, existing, name=name, doc=doc, read_with=read_with(answer), readers=page_readers(answer),
-                title_given=origin.title, lines=lines,
+                who, s, existing, name=name, found=found, doc=doc, read_with=read_with(answer),
+                readers=page_readers(answer), title_given=origin.title, lines=lines, late=settle, extra=origin.extra,
             )  # fmt: skip
         else:
             fetched: ItemFetched = {**origin.extra, "lines": lines}
@@ -2324,7 +2388,8 @@ class KnowledgeService:
                 extra=fetched,
                 title_given=origin.title, allowed=origin.allowed, late=settle,
             )  # fmt: skip
-        await self._keep_rendition(who, s, existing, settled.id, answer.renditionId)
+        if not settled.set_aside:
+            await self._keep_rendition(who, s, existing, settled.id, answer.renditionId)
         return settled
 
     async def _keep_rendition(
@@ -2351,7 +2416,7 @@ class KnowledgeService:
         still uses; Files keeps a released snapshot or drawing for its retention days, then deletes it."""
         left = await self.store.items(who.tenant_id, source_ids=[str(s.id)])
         row = await self.store.sources(who.tenant_id, [str(s.id)])
-        held = {i.file_id for i in left} | {i.rendition_id for i in left if i.rendition_id}
+        held = {f for i in left for f in (i.file_id, i.answering_file_id, i.rendition_id) if f}
         held |= set(row[0].file_ids) if row else set()
         await self._let_go(who, s, {f for f in file_ids if f and f not in held})
 
@@ -2380,12 +2445,25 @@ class KnowledgeService:
             }
             if run is not None:
                 values["reading_run"] = run
+            await self._keep_answering(who, existing, values)
             await self.store.update_item(who.tenant_id, existing.id, values)
             return settled_row(existing, values)
         item = self._placeholder(who, s, name, found, origin)
         item["reading_run"] = run
         await self.store.add_item(who.tenant_id, item)
         return settled_new(item)
+
+    async def _keep_answering(self, who: Who, existing: ItemRow, values: ItemChanges) -> None:
+        """Before `values` mark an item as waiting for, or failed on, a newer file: what answers now is recorded."""
+        if existing.status not in ("indexed", "skipped"):
+            return
+        # A version that names no file stays so: the item's file is not the one that answers.
+        if existing.current_file_id != "":
+            await self.store.keep_current_version(
+                who.tenant_id, existing.id, version=existing.version, file_id=existing.file_id, digest=existing.digest
+            )
+        if existing.status == "skipped":
+            values["duplicate_of"] = SKIPPED_COPY
 
     async def _failed(
         self,
@@ -2406,6 +2484,7 @@ class KnowledgeService:
                                    "processed_at": datetime.now(UTC)}  # fmt: skip
             waiting = "reading" if existing.status == "reading" else None
             settling = late and waiting is not None
+            await self._keep_answering(who, existing, values)
             if not await self.store.update_item(who.tenant_id, existing.id, values, only_if=waiting, late=settling):
                 return settled_row(existing, {}, unchanged=True)
             return settled_row(existing, values)
@@ -2497,7 +2576,14 @@ class KnowledgeService:
                 kept["tag"] = fetched["tag"]
             if "gone_count" in fetched:
                 kept["gone_count"] = fetched["gone_count"]
-            await self.store.update_item(who.tenant_id, existing.id, kept)
+            if not await self.store.update_item(who.tenant_id, existing.id, kept, version=existing.version):
+                # A version approved since this read keeps its own file.
+                return replace(settled_row(existing, {}, unchanged=True), set_aside=True)
+            if existing.current_file_id == "":
+                # The newest file holds the text that answers, so it is the one to cite again.
+                await self.store.keep_current_version(
+                    who.tenant_id, existing.id, version=existing.version, file_id=file_id, digest=digest
+                )
             return settled_row(existing, kept, unchanged=True)
         item_id = existing.id if existing else new_id("itm")
         version = (existing.version + 1) if existing else 1
@@ -2511,6 +2597,11 @@ class KnowledgeService:
             warning = _unread(doc)
         else:
             error = _empty(doc)
+        if error and existing is not None and existing.chunk_count:
+            # index_version would withdraw the pieces that answer now.
+            found = Stored(file_id, name, mime, size, digest, False)
+            failed = await self._failed(who, s, existing, name=name, found=found, error=error, late=late)
+            return replace(failed, set_aside=True)
         item: ItemWrite = {
             "tenant_id": who.tenant_id,
             "id": item_id,
@@ -2550,8 +2641,9 @@ class KnowledgeService:
             "created_at": now,
         }
         change = None
-        # An item that was only waiting for its first reading (version 0) has nothing to compare.
-        if existing is not None and existing.version > 0:
+        # An item that was only waiting for its first reading has nothing to compare. One stored as version 0 with
+        # pieces answering has.
+        if existing is not None and (existing.version > 0 or existing.chunk_count):
             before = await self.store.chunks(who.tenant_id, item_id)
             change = _change(who, s, item, existing.version, before, chunks, now)
         if (
@@ -2561,7 +2653,7 @@ class KnowledgeService:
             and existing.content_digest != item.get("content_digest")
             and (await self.sync_rules(who.tenant_id, str(s.id)))["changes"] == "review"
         ):
-            return await self._hold(who, existing, item, version_row, chunks, change)
+            return await self._hold(who, s, existing, item, version_row, chunks, change, late=late)
         # An item waiting on its reading is written only while it still waits: of two workers settling one reading,
         # the second writes nothing.
         waiting = "reading" if existing is not None and existing.status == "reading" else None
@@ -2573,6 +2665,9 @@ class KnowledgeService:
         except ItemSettled:
             assert existing is not None
             return settled_row(existing, {}, unchanged=True)
+        if existing is not None and existing.answering_file_id not in (existing.file_id, file_id):
+            # The version that answered while this one was read is replaced now.
+            await self._let_go_unused(who, s, [existing.answering_file_id])
         await self._settle_drafts(who, s, item_id, chunks, result)
         if not error:
             await self._write_card(
@@ -2643,19 +2738,23 @@ class KnowledgeService:
     async def _hold(  # noqa: PLR0917 - one call site, every argument a different part of the version
         self,
         who: Who,
+        s: SourceRow,
         existing: ItemRow,
         item: ItemWrite,
         version_row: VersionWrite,
         chunks: list[PieceWrite],
         change: ChangeWrite,
+        *,
+        late: bool,
     ) -> Settled:
         """A changed version a base feeding this source reviews: kept in Changes as a pending change with the version
         built, while search keeps serving the current one. Approving it indexes the version as built. The same content
         found again (still waiting, or rejected) is not held twice."""
         held = [c for c in await self.store.changes(who.tenant_id) if c.item_id == existing.id]
         digest = str(item.get("content_digest"))
-        if any(c.origin == "sync" and detail_of(c).get("digest") == digest for c in held):
-            return settled_row(existing, {}, unchanged=True)
+        offered = (c for c in held if c.origin == "sync" and c.status in ("pending", "rejected"))
+        if any(detail_of(c).get("digest") == digest for c in offered):
+            return await self._put_back(who, s, existing, late=late)
         for c in held:
             if c.origin == "sync" and c.status == "pending":
                 await self.store.update_change(who.tenant_id, str(c.id), {"status": "superseded"})
@@ -2678,20 +2777,80 @@ class KnowledgeService:
             "detail": detail,
         }
         await self.store.add_drafts(who.tenant_id, [draft])
-        return settled_row(existing, {}, unchanged=True)
+        return await self._put_back(who, s, existing, late=late)
 
-    async def _apply_held(self, who: Who, change: ChangeRow) -> bool:
-        """Indexes the version a held change carries, as a sync would have when it found it; False when the document
-        moved on since (its version is no longer the one the change started from), and nothing is indexed."""
+    async def _put_back(self, who: Who, s: SourceRow, existing: ItemRow, *, late: bool) -> Settled:
+        """The item of a held change is left as it was before the newer file was waited for: the status, file and
+        digest of the version that answers. `late` is as for `_failed`."""
+        unchanged = replace(settled_row(existing, {}, unchanged=True), set_aside=True)
+        if existing.status not in NEWEST_NOT_INDEXED or not (existing.version or existing.chunk_count):
+            return unchanged
+        rows = await self.store.versions(who.tenant_id, existing.id)
+        current = next((v for v in rows if v.status == "current"), None)
+        # A document left waiting with no version row has no earlier file to go back to. It keeps the newest one,
+        # and a row naming no file records that this is not the file that answers.
+        file_id = existing.current_file_id or existing.file_id
+        skipped = existing.duplicate_of == SKIPPED_COPY
+        values: ItemChanges = {
+            "status": "skipped" if skipped else "indexed",
+            "file_id": file_id,
+            "digest": current.digest if current and existing.current_file_id else existing.digest,
+            "error_class": None,
+            "error": None,
+        }
+        if skipped:
+            values["duplicate_of"] = None
+        with contextlib.suppress(FileMissing, FileNotScanned):
+            found = await self.files.describe(who.tenant_id, source_team(s), file_id)
+            values["mime"], values["size"] = found.mime, found.size
+        waiting = existing.status == "reading"
+        async with isolation.request_transaction():
+            if not await self.store.update_item(
+                who.tenant_id, existing.id, values, only_if=existing.status, late=late and waiting
+            ):
+                return unchanged
+            if current is None:
+                await self.store.keep_current_version(
+                    who.tenant_id, existing.id, version=existing.version, file_id="", digest=""
+                )
+        return replace(settled_row(existing, values, unchanged=True), set_aside=True)
+
+    async def _apply_held(self, who: Who, change: ChangeRow, decided: ChangeChanges) -> bool:
+        """Indexes the version a held change carries, as a sync would have when it found it, and records the approval
+        (`decided`) in the same transaction; False when the document moved on since (its version is no longer the one
+        the change started from), and nothing is written."""
         held = HELD_VERSION.validate_python(_from_json_safe(detail_of(change)["held"]))
         current = await self.store.items(who.tenant_id, source_ids=[change.source_id])
         now = next((i for i in current if i.id == change.item_id), None)
         if now is None or now.version != change.from_version:
             return False
-        await self.store.index_version(
-            who.tenant_id, held["item"], held["version"], held["chunks"], new=False, change=None
-        )
+        async with isolation.request_transaction():
+            # First: a second decision waits on this row and then finds it decided, before anything is indexed.
+            await self._decide(who, change.id, {**decided, "status": "approved"})
+            await self.store.index_version(
+                who.tenant_id, held["item"], held["version"], held["chunks"], new=False, change=None
+            )
+        [s] = await self.store.sources(who.tenant_id, [change.source_id])
+        try:
+            await self._let_go_unused(who, s, [now.answering_file_id])
+            await self._keep_rendition(who, s, now, now.id, await self._rendition_of(who, s, held["item"]["file_id"]))
+        except ServiceUnavailable:
+            # The approval stands. The earlier drawing stays held until the document is next split again.
+            logger.warning("kb_approval_picture_failed", source=s.id, item=now.id)
         return True
+
+    async def _rendition_of(self, who: Who, s: SourceRow, file_id: str) -> str | None:
+        """The PDF an approved version's file was drawn into, from its stored reading; None with no reading now."""
+        if self.readings is None:
+            return None
+        ocr = self.settings_of(s).parsing.ocr
+        try:
+            answer = await self.readings.reading_now(
+                who.tenant_id, source_team(s), file_id, ocr=ocr, pictures=s.sensitivity
+            )
+        except (DocumentsRefused, ServiceUnreachable):
+            return None
+        return ReadingAnswer.model_validate(answer).renditionId if answer.get("status") == "done" else None
 
     async def _duplicates(self, who: Who, s: SourceRow, item: Settled) -> Settled:
         """An item whose cleaned text another indexed item in the same knowledge base already holds. Flagged (the
@@ -3015,13 +3174,13 @@ class KnowledgeService:
         async def read(item_id: str) -> tuple[str, dict[str, JsonValue] | None]:
             i = items.get(item_id)
             s = sources.get(i.source_id) if i else None
-            if i is None or s is None or not i.file_id:
+            if i is None or s is None or not i.answering_file_id:
                 return item_id, None
             try:
                 answer = await readings.reading(
                     who.tenant_id,
                     source_team(s),
-                    i.file_id,
+                    i.answering_file_id,
                     ocr=self.settings_of(s).parsing.ocr,
                     pictures=s.sensitivity,
                 )
@@ -3384,7 +3543,9 @@ class KnowledgeService:
                 mine = {f for f in s.file_ids if names.get(f) == i.path} | {i.file_id}
                 dropped = await self.store.drop_files(who.tenant_id, str(s.id), mine, owner=lease.owner) or set()
             await self.store.remove_items(who.tenant_id, [g.id for g in gone])
-            await self._let_go_unused(who, s, [*dropped, *(f for g in gone for f in (g.file_id, g.rendition_id))])
+            await self._let_go_unused(
+                who, s, [*dropped, *(f for g in gone for f in (g.file_id, g.answering_file_id, g.rendition_id))]
+            )
         finally:
             await lease.release()
 
@@ -3580,7 +3741,7 @@ class KnowledgeService:
             "verified": i.verified,
             "queries30d": 0,
             **(ItemParts(pageCount=i.page_count) if i.page_count else ItemParts()),
-            "fileId": i.file_id,
+            "fileId": i.answering_file_id,
             "digest": i.digest,
             "family": i.id,
             "versionStatus": "current",
@@ -3702,7 +3863,9 @@ class KnowledgeService:
         named = await self._owner_names(who, [item.owner])
         return {"outcome": outcome, "item": self._item(item, found, await self._copies(who, [item]), named)}
 
-    async def add_documents(self, who: Who, kb_id: str, file_ids: list[str]) -> AddedDocumentsView:
+    async def add_documents(
+        self, who: Who, kb_id: str, file_ids: list[str], names: dict[str, str] | None = None
+    ) -> AddedDocumentsView:
         """Files from Files added to the base: into its own documents source, made and attached the first
         time, then synced at once, which also activates the source. Returns the source id, the files and the run."""
         b = await self._changeable(who, kb_id)
@@ -3727,7 +3890,7 @@ class KnowledgeService:
             )
             source_id = str(created["id"])
         try:
-            added = await self.add_files(who, source_id, file_ids)
+            added = await self.add_files(who, source_id, file_ids, names)
         except (UnknownFile, Conflict, ServiceUnavailable):
             # Files records a reference against the source, so it is made before the check; a refused first add must
             # not leave the base an empty documents source.
@@ -3768,13 +3931,13 @@ class KnowledgeService:
         """How the item's file was read and what cleaning removed, page by page, from its stored reading; None for an
         item with no file or while documents-service has no finished reading for it. Viewing an item asks for no
         reading: asking for a failed one reads the file again."""
-        if self.readings is None or not i.file_id:
+        if self.readings is None or not i.answering_file_id:
             return None
         settings = self.settings_of(s)
         ocr = settings.parsing.ocr
         try:
             answer = await self.readings.reading_now(
-                who.tenant_id, source_team(s), i.file_id, ocr=ocr, pictures=s.sensitivity
+                who.tenant_id, source_team(s), i.answering_file_id, ocr=ocr, pictures=s.sensitivity
             )
         except (DocumentsRefused, ServiceUnreachable):
             return None
@@ -3818,14 +3981,14 @@ class KnowledgeService:
             s = await self._source_row(who, i.source_id)
         settings = self.settings_of(s)
         answer: Json | None = None
-        if i.file_id and self.readings is not None:
+        if i.answering_file_id and self.readings is not None:
             try:
                 answer = await self.readings.reading(
-                    who.tenant_id, source_team(s), i.file_id, ocr=settings.parsing.ocr, pictures=s.sensitivity
+                    who.tenant_id, source_team(s), i.answering_file_id, ocr=settings.parsing.ocr, pictures=s.sensitivity
                 )
             except (DocumentsRefused, ServiceUnreachable):
                 answer = None
-        return item_text(item_id, i.file_id or None, i.mime or None, answer, settings.cleaning, page=page)
+        return item_text(item_id, i.answering_file_id or None, i.mime or None, answer, settings.cleaning, page=page)
 
     async def item_card(self, who: Who, item_id: str) -> Json:
         """The item's card, or why it has none. Another team's item is not found, as for the item itself."""
@@ -3845,7 +4008,7 @@ class KnowledgeService:
             "summary": "",
             "claims": [],
         }
-        if i.status == "failed":
+        if i.status == "failed" and not i.chunk_count:
             return {**empty, "reason": "This document could not be read, so it has no card."}
         settings = split_settings(self.settings_of(s))
         if "card" not in settings.strategies:
@@ -3876,19 +4039,19 @@ class KnowledgeService:
     async def _shown_text(self, who: Who, i: ItemRow, s: SourceRow) -> list[tuple[int | None, str]] | None:
         """Every paragraph the document view shows for the item, with its page, from documents-service's reading; None
         when there is no reading to check against."""
-        if not i.file_id or self.readings is None:
+        if not i.answering_file_id or self.readings is None:
             return None
         settings = self.settings_of(s)
         try:
             answer = await self.readings.reading(
-                who.tenant_id, source_team(s), i.file_id, ocr=settings.parsing.ocr, pictures=s.sensitivity
+                who.tenant_id, source_team(s), i.answering_file_id, ocr=settings.parsing.ocr, pictures=s.sensitivity
             )
         except (DocumentsRefused, ServiceUnreachable):
             return None
         if answer.get("status") != "done":
             return None
         shown: list[tuple[int | None, str]] = []
-        view = item_text(i.id, i.file_id, i.mime or None, answer, settings.cleaning, every_page=True)
+        view = item_text(i.id, i.answering_file_id, i.mime or None, answer, settings.cleaning, every_page=True)
         for section in json_list(view.get("sections")):
             for block in json_list(json_object(section).get("blocks")):
                 b = json_object(block)
@@ -4768,6 +4931,7 @@ class SourceInput(TypedDict, total=False):
     status: str | None
     tags: list[str]
     fileIds: list[str]
+    names: dict[str, str] | None
     kbIds: list[str]
     sync: bool
     config: Json | None
@@ -5027,9 +5191,42 @@ class WrittenItemView(TypedDict):
     item: ItemView
 
 
+class AddedFileView(TypedDict):
+    fileId: str
+    name: str
+    replaced: bool
+    beside: NotRequired[str]
+
+
+class CreatedSourceView(SourceView):
+    files: list[AddedFileView]
+
+
+def _added(file_id: str, name: str, newest: dict[str | None, str]) -> AddedFileView:
+    """One added file, `replaced` when another file holds its name in `newest`, which then holds this one. A file
+    named by its folder path is `beside` a document held under its base name alone, which stays."""
+    replaced = newest.get(name, file_id) != file_id
+    newest[name] = file_id
+    added: AddedFileView = {"fileId": file_id, "name": name, "replaced": replaced}
+    folder, _, base = name.rpartition("/")
+    if folder and newest.get(base, file_id) != file_id:
+        added["beside"] = base
+    return added
+
+
+def _names_of(names: dict[str, str] | None, file_ids: list[str]) -> dict[str, str]:
+    """The names given with an add, refused when one is for a file that is not being added or cannot be stored."""
+    names = names or {}
+    if others := sorted(set(names) - set(file_ids)):
+        raise ValidationFailed(f"names has ids that are not in this add: {', '.join(others[:5])}.")
+    if any("\x00" in n for n in names.values()):
+        raise ValidationFailed("A file name cannot hold a NUL character.")
+    return names
+
+
 class AddedDocumentsView(TypedDict):
     sourceId: str
-    files: list[dict[str, str]]
+    files: list[AddedFileView]
     run: RunView
 
 

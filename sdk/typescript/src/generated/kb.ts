@@ -866,6 +866,18 @@ export interface components {
             /** Principals */
             principals: string[];
         };
+        /**
+         * AddDocumentsIn
+         * @description The files to add to a knowledge base's documents.
+         */
+        AddDocumentsIn: {
+            /** Fileids */
+            fileIds: string[];
+            /** Names */
+            names?: {
+                [key: string]: string;
+            } | null;
+        };
         /** AddedDocuments */
         AddedDocuments: {
             /** Files */
@@ -876,10 +888,14 @@ export interface components {
         };
         /** AddedFile */
         AddedFile: {
+            /** Beside */
+            beside?: string | null;
             /** Fileid */
             fileId: string;
             /** Name */
             name: string;
+            /** Replaced */
+            replaced: boolean;
         };
         /** AiApprovalIn */
         AiApprovalIn: {
@@ -1081,6 +1097,83 @@ export interface components {
             /** Resolved */
             resolved: number;
         };
+        /** CreatedSource */
+        CreatedSource: {
+            /**
+             * Aiceiling
+             * @default 5
+             */
+            aiCeiling: number;
+            /** Aistepswaiting */
+            aiStepsWaiting: string[];
+            cleaning: components["schemas"]["SourceCleaning"];
+            /** Collection */
+            collection: string;
+            /** Config */
+            config: components["schemas"]["ToolSourceConfig"] | components["schemas"]["FileSourceConfig"];
+            /** Createdat */
+            createdAt: string;
+            /** Deletedatsource */
+            deletedAtSource: string;
+            /**
+             * Files
+             * @default []
+             */
+            files: components["schemas"]["AddedFile"][];
+            health: components["schemas"]["SourceHealth"];
+            /** Id */
+            id: string;
+            ingest: components["schemas"]["SourceIngest"];
+            /** Itemsfailed */
+            itemsFailed: number;
+            /** Itemsindexed */
+            itemsIndexed: number;
+            /** Itemspending */
+            itemsPending: number;
+            /** Kind */
+            kind: string;
+            /** Kindlabel */
+            kindLabel: string;
+            /** Lastrunstatus */
+            lastRunStatus?: string | null;
+            /** Lastsyncat */
+            lastSyncAt?: string | null;
+            /** Metadatamapping */
+            metadataMapping: components["schemas"]["SourceMetadataMapping"][];
+            /** Name */
+            name: string;
+            /** Nextsyncat */
+            nextSyncAt?: string | null;
+            /** Notifyonfailure */
+            notifyOnFailure: boolean;
+            /** Owner */
+            owner: string;
+            parsing: components["schemas"]["SourceParsing"];
+            permissions: components["schemas"]["SourcePermissions"];
+            rebuild?: components["schemas"]["SyncRun"] | null;
+            /** Rules */
+            rules: components["schemas"]["SourceRule"][];
+            /** Schedule */
+            schedule: components["schemas"]["ScheduleManual"] | components["schemas"]["ScheduleHourly"] | components["schemas"]["ScheduleDaily"] | components["schemas"]["ScheduleWeekly"];
+            /** Scopesummary */
+            scopeSummary: string;
+            /** Sensitivity */
+            sensitivity: string;
+            /** Staleafterdays */
+            staleAfterDays: number;
+            /** Status */
+            status: string;
+            /** Tags */
+            tags: string[];
+            /** Titlefrom */
+            titleFrom: string;
+            /** Type */
+            type: string;
+            /** Usedbykbids */
+            usedByKbIds: string[];
+            /** Waitinghosts */
+            waitingHosts: components["schemas"]["WaitingHost"][];
+        };
         /** DecideIn */
         DecideIn: {
             /**
@@ -1236,6 +1329,15 @@ export interface components {
         /** Envelope[ChangeList] */
         Envelope_ChangeList_: {
             data: components["schemas"]["ChangeList"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
+        /** Envelope[CreatedSource] */
+        Envelope_CreatedSource_: {
+            data: components["schemas"]["CreatedSource"];
             /**
              * Success
              * @constant
@@ -1603,6 +1705,10 @@ export interface components {
         FileIdsIn: {
             /** Fileids */
             fileIds: string[];
+            /** Names */
+            names?: {
+                [key: string]: string;
+            } | null;
         };
         /** FileSourceConfig */
         FileSourceConfig: {
@@ -3348,6 +3454,10 @@ export interface components {
             }[] | null;
             /** Name */
             name: string;
+            /** Names */
+            names?: {
+                [key: string]: string;
+            } | null;
             /** Owner */
             owner?: string | null;
             /** Parsing */
@@ -5736,7 +5846,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["FileIdsIn"];
+                "application/json": components["schemas"]["AddDocumentsIn"];
             };
         };
         responses: {
@@ -7215,7 +7325,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_Source_"];
+                    "application/json": components["schemas"]["Envelope_CreatedSource_"];
                 };
             };
             /** @description Invalid request */
