@@ -238,7 +238,7 @@ jobs:
           # Only the checks run the chat loader in a browser; installing one took most of a test shard's time.
           browser: ${{ matrix.service == 'agents-service' && !startsWith(matrix.part, 'test') }}
           infra: "true"
-          # documents-service is a short suite (scripts/ci-plan.sh SHORT): its tests run in the shared verify job alone.
+          # documents-service has one `verify` job of its own (scripts/ci-plan.sh), which runs its tests.
           document_tools: ${{ contains(matrix.service, 'documents-service') && matrix.part == 'verify' }}
       - name: S3 test store
         # The S3 plugin's tests run against it and skip without it. A service container takes no command, and

@@ -111,9 +111,12 @@ def test_every_job_that_runs_the_list_has_the_browser_the_list_needs() -> None:
 
 def test_every_run_of_the_documents_suite_installs_its_reading_tools_the_same_way() -> None:
     """documents-service's tests fail, rather than skip, without pandoc and Tesseract, so every job that runs them asks
-    the setup action for both."""
+    the setup action for both, and the step it asks for installs both."""
+    action = yaml.safe_load((ROOT / ".github/actions/setup/action.yml").read_text())["runs"]["steps"]
+    install = next(s["run"] for s in action if "inputs.document_tools" in s.get("if", ""))
+    assert {"pandoc", "tesseract-ocr"} <= set(install.split()), install
     full = yaml.safe_load((ROOT / ".github/workflows/verify-full.yml").read_text())
-    for name, job in (("verify-full", full["jobs"]["verify"]), ("ci service", CI["jobs"]["service"])):
+    for name, job in (("verify-full", full["jobs"]["part"]), ("ci service", CI["jobs"]["service"])):
         setup = next(s for s in job["steps"] if s.get("uses") == "./.github/actions/setup")
         asked = str(setup.get("with", {}).get("document_tools", "false"))
         assert asked == "true" or "documents-service" in asked, f"job {name} installs no reading tools: {asked}"
