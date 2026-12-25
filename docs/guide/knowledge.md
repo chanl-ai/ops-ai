@@ -325,6 +325,27 @@ command line, run `opsai kb delete-document <id>` with the id `opsai kb document
 | Push | Items another system sends one at a time with `opsai kb push`, each with an optional link that search cites | built |
 | Website, SharePoint, Confluence | Pages read through an installed plugin, picked in **Add source** | built, not yet run against a customer's own tenant |
 
+### Add a website source
+
+A source read through an installed app is made with `--plugin`, `--source` and one `--value` for each of its inputs:
+
+```bash
+opsai kb add-source "Clinic help pages" --kb <kb-id> --plugin opsai.web --source site \
+  --value start=https://help.clinic.example/ --value follow_links=true --value max_pages=200 --value rate=2
+```
+
+Each value is sent in the type the source declares for that input, as **Add source** in the console sends it:
+
+| The input is | Write it as | Example |
+|---|---|---|
+| A yes or no | `true` or `false` | `--value follow_links=true` |
+| A whole number or a number | The number | `--value max_pages=200`, `--value rate=0.5` |
+| A list, such as start pages, include rules or picked sites | The items with commas between them | `--value include=/fees/**,/opening-hours/**` |
+
+A value that does not fit its input's type, such as `max_pages=many`, is refused with the input named, and no source
+is made. An input the source does not declare is sent as a list and the service decides. `opsai kb scopes` lists
+what a picker offers, such as a SharePoint site's libraries.
+
 ### Change a source's settings
 
 `opsai kb source <source-id>` prints a source with its settings, and `opsai kb set-source` changes them. It saves only

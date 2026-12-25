@@ -36,6 +36,7 @@ Not released yet. Upgrade from 1.0.0 or later.
 
 **Fixed**
 
+- `opsai kb add-source --plugin ... --value` sends each value in the type the source declares, so a website's `follow_links=true` and `max_pages=200` arrive as a yes/no and a number. Every value used to be sent as a list of text. A value that does not fit its type is refused before the source is made.
 - `opsai kb changes` shows where each change came from, its document's title and a summary. The origin and title columns used to be dashes.
 
 ### Version 1.3.0

@@ -33,6 +33,8 @@ SET_SOURCE = (
     "Changing a cleaning switch, --duplicates or --split splits the stored readings again and reads no file. Both run "
     "in the background. Rules are applied at the next sync."
 )
+# What a plugin source's input takes, in words, by the type its plugin declares.
+INPUT_WORDS = {"boolean": "true or false", "integer": "a whole number", "number": "a number"}
 # What a base's search and its rewrite step can be set to, as the service keeps them.
 SEARCH_MODES = ("keyword", "meaning", "hybrid")
 REWRITE_MODES = ("off", "rewrite")
@@ -68,7 +70,11 @@ def main(argv: list[str]) -> int:
     add_source.add_argument("--plugin", help="a plugin's source, e.g. opsai.sharepoint; the type is then tool")
     add_source.add_argument("--source", help="which of the plugin's sources, e.g. files")
     add_source.add_argument(
-        "--value", action="append", default=[], metavar="NAME=ID[,ID]", help="what was picked for a picker; repeat"
+        "--value",
+        action="append",
+        default=[],
+        metavar="NAME=VALUE",
+        help="one input of the plugin's source, in the type it declares: ids as a,b; true or false; a number; repeat",
     )
     add_source.add_argument("--access", help="who reads its documents; team (the default) is the only value")
     set_source = sub.add_parser(
@@ -252,6 +258,41 @@ def _rows_of(found: Any, key: str) -> list[Any]:
     return list(found.get(key) or []) if isinstance(found, dict) else []
 
 
+def _values(ops: OpsAI, ns: argparse.Namespace) -> dict[str, Any]:
+    """Each `--value` in the type the plugin's source declares for that input, as Add source sends it: the kinds list
+    names every input of every source a team can add. An input the source does not declare, or a source the list does
+    not hold, goes as a list of text, for the service to judge."""
+    kinds = ops.raw.kb.sources_kinds() if ns.value else []
+    kind = next(
+        (k for k in kinds if isinstance(k, dict) and (k.get("plugin"), k.get("source")) == (ns.plugin, ns.source)), {}
+    )
+    declared = kind.get("inputs") if isinstance(kind.get("inputs"), dict) else {}
+    out: dict[str, Any] = {}
+    for pair in ns.value:
+        name, _, text = pair.partition("=")
+        spec = declared.get(name)
+        out[name] = _typed(name, text, spec.get("type") if isinstance(spec, dict) else None)
+    return out
+
+
+def _typed(name: str, text: str, declared: object) -> Any:
+    """One value as its input's declared type; text that is not of that type is refused with the input named."""
+    try:
+        if declared == "boolean":
+            return {"true": True, "false": False}[text.strip().lower()]
+        if declared == "integer":
+            return int(text)
+        if declared == "number":
+            return float(text)
+    except (KeyError, ValueError):
+        raise ValueError(
+            f"{name}: {text!r} is not {INPUT_WORDS[str(declared)]}, which this source takes for it"
+        ) from None
+    if declared == "string":
+        return text
+    return [item for item in text.split(",") if item]
+
+
 def _source_options() -> argparse.ArgumentParser:
     """The settings a source keeps, for `add-source` and `set-source` alike."""
     parent = argparse.ArgumentParser(add_help=False)
@@ -315,11 +356,7 @@ def _source_settings(ns: argparse.Namespace) -> dict[str, Any]:
 def _add_source(ops: OpsAI, ns: argparse.Namespace) -> Any:
     fields: dict[str, Any] = {}
     if ns.plugin:
-        values = {}
-        for pair in ns.value:
-            name, _, ids = pair.partition("=")
-            values[name] = [i for i in ids.split(",") if i]
-        fields["config"] = {"plugin": ns.plugin, "source": ns.source, "values": values}
+        fields["config"] = {"plugin": ns.plugin, "source": ns.source, "values": _values(ops, ns)}
     if ns.access is not None:
         fields["access"] = ns.access
     fields.update(_source_settings(ns))

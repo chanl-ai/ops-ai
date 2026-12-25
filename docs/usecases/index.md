@@ -251,7 +251,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-672 | documents-service | A scan, a half scan and a filled form are each read once by documents-service and cited from a knowledge base by the OCR'd page | api, sdk | `documents-service/files-read-once.md` |
 | uc-673 | agents-service | A scanned file attached in chat is read with OCR and reaches the agent whole | api, ui | `agents-service/scanned-chat-attachment.md` |
 | uc-674 | tools-service | An app's page shows one state and its next action | ui | `tools-service/app-page-one-state.md` |
-| uc-675 | kb-service | A website source keeps a knowledge base current, and answers cite it | api, sdk | `kb-service/a-website-source-keeps-a-knowledge.md` |
+| uc-675 | kb-service | A website source keeps a knowledge base current, and answers cite it | api, sdk, cli | `kb-service/a-website-source-keeps-a-knowledge.md` |
 | uc-676 | kb-service | Push knowledge from another system | api, ui | `kb-service/typed-text-and-pushed-items.md` |
 | uc-677 | kb-service | Turn on rerank and query rewrite | api, ui | `knowledge/rerank-and-rewrite.md` |
 | uc-678 | kb-service | Take in SharePoint libraries and Confluence spaces | api, ui | `knowledge/sharepoint-and-confluence.md` |
@@ -364,7 +364,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-agents-6 | agents-service | A case record keeps its case number and account id readable and masks a person's own numbers | api | `(no doc)` |
 | uc-agents-7 | agents-service | A Salesforce write waiting for approval is masked for a viewer and real for its approver | api | `(no doc)` |
 | uc-993 | kb-service | Open one document in the sheet and on its page and read it the same | ui | `kb-service/open-one-document-in-the-sheet.md` |
-| uc-994 | kb-service | A document says what it is and what it claims | api, cli | `kb-service/a-document-says-what-it-is.md` |
+| uc-994 | kb-service | A document says what it is and what it claims | api, cli, ui | `kb-service/a-document-says-what-it-is.md` |
 | uc-995 | tools-service | A team is never offered another team's tool | api | `tools-service/a-team-is-never-offered-another.md` |
 | uc-996 | tools-service | A tool asks first at once | api, sdk, cli | `tools-service/a-tool-asks-first-at-once.md` |
 | uc-997 | documents-service | Split a loan packet and move a page | api | `documents-service/split-a-loan-packet-and-move.md` |
