@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import importlib.util
 import os
+import shutil
 import subprocess
 import sys
 from collections.abc import Iterator
@@ -294,13 +295,18 @@ def test_create_makes_a_missing_database_once_and_leaves_an_existing_one(databas
         asyncio.run(exists(drop_it=True))
 
 
-def test_an_offset_stack_stops_at_a_database_this_checkout_never_used(database: str, tmp_path: Path) -> None:
-    """An offset another checkout used before still has its database; migrating it would move that stack's schema."""
+def test_an_offset_stack_stops_at_a_database_another_checkout_used(database: str, tmp_path: Path) -> None:
+    """Every worktree shares the run folder of an offset, so the checkout is told apart by what the folder records."""
     name = f"ops_scratch_{os.getpid()}_adopt"
     url = database.rsplit("/", 1)[0] + f"/{name}"
+    shared, mine, other = tmp_path / "offset-7", tmp_path / "mine", tmp_path / "other"
+    mine.mkdir()
+    other.mkdir()
 
-    def create(run: str, *flags: str) -> subprocess.CompletedProcess[str]:
-        cmd = [sys.executable, str(SCRIPT), url, "--create", "--run-dir", str(tmp_path / run), *flags]
+    def create(
+        checkout: Path, *flags: str, run: Path = shared, do: str = "--create"
+    ) -> subprocess.CompletedProcess[str]:
+        cmd = [sys.executable, str(SCRIPT), url, do, "--run-dir", str(run), "--checkout", str(checkout), *flags]
         return subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT, check=False)
 
     async def forget() -> None:
@@ -310,12 +316,31 @@ def test_an_offset_stack_stops_at_a_database_this_checkout_never_used(database: 
         finally:
             await admin.close()
 
+    def stops(res: subprocess.CompletedProcess[str], *words: str) -> None:
+        assert res.returncode != 0 and all(w in res.stderr for w in (name, "ADOPT_DB=1 RESET=1", *words)), res
+
     try:
-        assert create("mine").returncode == 0
-        assert create("mine").returncode == 0, "the checkout that made it goes on, migrated or not"
-        stopped = create("other")
-        assert stopped.returncode != 0 and name in stopped.stderr and "ADOPT_DB=1" in stopped.stderr, stopped
-        assert create("other", "--adopt").returncode == 0
-        assert create("other").returncode == 0
+        assert create(mine).returncode == 0
+        assert create(mine).returncode == 0, "the checkout that made it goes on"
+        stops(create(other, do="--check-owner"), str(mine))
+        stops(create(other), str(mine))
+        assert create(mine).returncode == 0, "a refused checkout records nothing"
+        # A stack started before the record existed: its run stamps name the checkout.
+        (shared / "db-made").unlink()
+        (shared / "agents.rev").write_text(f"{mine} 0123abc\n")
+        stops(create(other), str(mine))
+        assert create(mine).returncode == 0
+        stops(create(other, run=tmp_path / "another-clone"), "has not used it")
+        shutil.rmtree(mine)
+        stops(create(other), f"{mine}, which is gone")
+        assert create(other, "--adopt").returncode == 0
+        assert create(other).returncode == 0
     finally:
         asyncio.run(forget())
+
+
+def test_make_up_checks_the_database_before_it_claims_the_offset_or_stops_a_service() -> None:
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("MAKE", "MFLAGS", "PYTEST_CURRENT_TEST"))}
+    cmd = ["make", "-n", "up", "OPS_INFRA=shared", "OPS_PORT_OFFSET=7"]
+    plan = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT, env=env, check=True).stdout
+    assert 0 <= plan.find("--check-owner") < plan.find("check-offset") < plan.find("stop-stale"), plan[:2000]
