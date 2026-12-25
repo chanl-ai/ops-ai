@@ -455,7 +455,7 @@ function ThreadView({
                 {newerVersion && <span className="block">{newerVersion}</span>}
               </TooltipContent>
             </Tooltip>
-            {newerVersion && <span className="hidden shrink-0 text-[11px] text-muted-foreground @min-[1000px]/chat-bar:inline">({newerVersion})</span>}
+            {newerVersion && <span className="hidden shrink-0 text-[11px] text-muted-foreground @6xl/chat-bar:inline">({newerVersion})</span>}
             {picksKnowledge && <KbChips kbs={kbs} within={within} value={t.kbIds} onChange={changeKnowledge} disabled={readOnly} agentName={agent?.name} oneLine />}
           </>
         )}

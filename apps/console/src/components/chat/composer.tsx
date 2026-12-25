@@ -52,21 +52,35 @@ export function KbChips({ kbs, within, value, onChange, disabled, agentName, one
   // Four or more chips, or a header too narrow for fewer, fold into the Knowledge list, which then holds them.
   const folds = oneLine && !disabled && picker && selected.length > 0;
   const strip = React.useRef<HTMLDivElement>(null);
+  const [open, setOpen] = React.useState(false);
   const [folded, setFolded] = React.useState(false);
+  const trigger = React.useRef<HTMLButtonElement>(null);
+  const list = React.useRef<HTMLDivElement>(null);
+  // Read again when the count changes under an open list, so the chips show in exactly one place; a picked base leaves focus on the search.
+  React.useLayoutEffect(() => {
+    if (!open) return;
+    setFolded(folds && !strip.current?.offsetParent);
+    list.current?.querySelector<HTMLElement>('[cmdk-input]')?.focus();
+  }, [open, folds, selected.length]);
+  // The remove button leaves with its chip, so focus moves first: to the list's search, or from the header to its button.
+  const remove = (id: string, from: HTMLElement) => {
+    (from.closest('[role="dialog"]')?.querySelector<HTMLElement>('[cmdk-input]') ?? trigger.current)?.focus();
+    onChange(value.filter((v) => v !== id));
+  };
   // A squeezed chip may show no name, so its remove button says which base it drops; a reader's chip has no button and is the stop itself.
   const chips = selected.map((k) => {
     const chip = (
-      <Badge key={k.id} variant="outline" tabIndex={disabled ? 0 : undefined} className={cn('h-7 gap-1.5 rounded-full bg-background pr-0 pl-2 font-normal', oneLine && 'min-w-14 shrink', disabled && 'pr-2 focus-visible:ring-inset')}>
+      <Badge key={k.id} variant="outline" tabIndex={disabled ? 0 : undefined} role={disabled ? 'group' : undefined} aria-label={disabled ? k.name : undefined} className={cn('h-7 gap-1.5 rounded-full bg-background pr-0 pl-2 font-normal', oneLine && 'min-w-14 shrink', disabled && 'pr-2 focus-visible:ring-inset')}>
         <KbDot color={k.color} className="size-2 shrink-0" />
         <span className="max-w-40 min-w-0 truncate">{k.name}</span>
         {!disabled && (
           <Tooltip>
             <TooltipTrigger asChild>
-              <Button type="button" variant="ghost" size="icon" className="size-6 shrink-0 rounded-full" onClick={() => onChange(value.filter((v) => v !== k.id))} aria-label={`Remove ${k.name}`}>
+              <Button type="button" variant="ghost" size="icon" className="size-6 shrink-0 rounded-full" onClick={(e) => remove(k.id, e.currentTarget)} aria-label={`Remove ${k.name}`}>
                 <X className="size-3" />
               </Button>
             </TooltipTrigger>
-            <TooltipContent>Remove {k.name}</TooltipContent>
+            <TooltipContent className="max-w-80 break-words">Remove {k.name}</TooltipContent>
           </Tooltip>
         )}
       </Badge>
@@ -74,7 +88,7 @@ export function KbChips({ kbs, within, value, onChange, disabled, agentName, one
     return disabled ? (
       <Tooltip key={k.id}>
         <TooltipTrigger asChild>{chip}</TooltipTrigger>
-        <TooltipContent>{k.name}</TooltipContent>
+        <TooltipContent className="max-w-80 break-words">{k.name}</TooltipContent>
       </Tooltip>
     ) : (
       chip
@@ -89,8 +103,8 @@ export function KbChips({ kbs, within, value, onChange, disabled, agentName, one
       ? ['@3xl/chat-bar:hidden', '@max-3xl/chat-bar:hidden', '@3xl/chat-bar:min-w-24 @min-[1000px]/chat-bar:min-w-41']
       : ['@xl/chat-bar:hidden', '@max-xl/chat-bar:hidden', '@xl/chat-bar:min-w-24 @min-[1000px]/chat-bar:min-w-41'];
   // The least room the bar leaves this control: the Knowledge button, and one chip down to its dot and remove button.
-  const room = disabled ? 'min-w-0' : folds && !always ? cn('min-w-12', chipRoom) : 'min-w-8 @min-[1000px]/chat-bar:min-w-30';
-  // Folded, the button's name carries the count. Where the width decides that, the name is read from a span CSS can trim.
+  const room = disabled ? 'min-w-0' : folds ? cn('min-w-12', always ? '@min-[1000px]/chat-bar:min-w-30' : chipRoom) : 'min-w-8 @min-[1000px]/chat-bar:min-w-30';
+  // Folded, the button's name carries the count. It is read from a span, so CSS can trim the count where the chips show.
   const nameId = React.useId();
   const counted = `, ${selected.length} selected`;
   return (
@@ -99,12 +113,12 @@ export function KbChips({ kbs, within, value, onChange, disabled, agentName, one
         {chips}
       </div>
       {!disabled && picker && (
-        <Popover onOpenChange={(open) => open && setFolded(folds && !strip.current?.offsetParent)}>
+        <Popover open={open} onOpenChange={setOpen}>
           <Tooltip>
             {/* The popover's trigger is the outer one, so the button's open state is the list's and not the tooltip's. */}
             <PopoverTrigger asChild>
               <TooltipTrigger asChild>
-                <Button variant="outline" size="sm" className="h-6 gap-1 rounded-full px-2 text-xs" aria-label={value.length ? `Knowledge${always ? counted : ''}` : 'Add knowledge'} aria-labelledby={folds && !always ? nameId : undefined}>
+                <Button ref={trigger} variant="outline" size="sm" className="h-6 gap-1 rounded-full px-2 text-xs" aria-label={value.length ? 'Knowledge' : 'Add knowledge'} aria-labelledby={folds ? nameId : undefined}>
                   {value.length ? <Plus className={cn('size-3', folds && whenShown)} /> : <Database className="size-3" />}
                   {folds && (
                     <span className={cn('flex items-center gap-1 tabular-nums', whenFolded)}>
@@ -113,7 +127,7 @@ export function KbChips({ kbs, within, value, onChange, disabled, agentName, one
                     </span>
                   )}
                   <span className={cn(oneLine && 'sr-only @min-[1000px]/chat-bar:not-sr-only')}>{value.length ? 'Knowledge' : 'Add knowledge'}</span>
-                  {folds && !always && (
+                  {folds && (
                     <span id={nameId} className="sr-only">
                       Knowledge<span className={whenFolded}>{counted}</span>
                     </span>
@@ -123,7 +137,7 @@ export function KbChips({ kbs, within, value, onChange, disabled, agentName, one
             </PopoverTrigger>
             <TooltipContent className={oneLine ? undefined : 'hidden'}>{value.length ? 'Knowledge' : 'Add knowledge'}</TooltipContent>
           </Tooltip>
-          <PopoverContent align="start" className="w-72 p-0">
+          <PopoverContent ref={list} align="start" className="w-72 p-0">
             <div className="border-b px-3 py-2 text-xs font-medium">{within && agentName ? `${agentName} can answer from` : 'Answer from these knowledge bases'}</div>
             <KbMenu within={within} agentName={agentName} value={value} onChange={onChange} />
             {/* After the search, so opening the list lands there and not on a remove button. */}
