@@ -83,7 +83,7 @@ export function GovernanceSheet({
   const minimum = refused?.code === 'class_below_tools' ? (refused.details?.minimum as DataClass | undefined) : undefined;
   const notInTeam = (field: Field) => {
     const who = outside?.find((p) => p.field === field);
-    const label = field === 'owner' ? owner.label : sponsor.label;
+    const label = { owner: owner.label, sponsor: sponsor.label }[field];
     return who ? `${label ?? who.email} isn’t in ${teamName}. Pick someone in the team.` : undefined;
   };
   const classError = minimum ? `Can’t be lower than ${SENSITIVITY_LABEL[minimum]}, the highest class among this agent’s tools.` : undefined;
