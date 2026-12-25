@@ -5,9 +5,10 @@
 A run lists the changed items page by page from the saved place, saving it after each page, and compares each item's
 marker with what is held, so only items whose marker moved are fetched. A full listing (the first, after a week, or
 every run of a source that lists whole) sees every item, so the reading service can remove what was not listed. A
-rate limit ends the run partial and the next resumes from the saved page; a saved page the system no longer honours
-restarts the listing once; a refused sign-in pauses the source until its connection is healthy again. An item whose
-fetch failed on FETCH_TRIES runs in a row is left, still listed and so never removed, until its marker moves."""
+rate limit ends the run partial with what it listed so far fetched, and the next resumes from the saved page; a saved
+page the system no longer honours restarts the listing once; a refused sign-in pauses the source until its connection
+is healthy again. An item whose fetch failed on FETCH_TRIES runs in a row is left, still listed and so never removed,
+until its marker moves."""
 
 from __future__ import annotations
 
@@ -41,8 +42,11 @@ class Listing:
     # Read from the first page of a full listing (or finishing one carried over runs): every item was seen.
     full: bool
     whole: bool
-    # Stopped at the page cap: the next run lists on from the saved place.
+    # Stopped at the page cap or at the system's rate limit: the next run lists on from the saved place.
     resumes: bool = False
+    # Stopped at the system's rate limit, and the seconds it asked to wait when it named them.
+    rate_limited: bool = False
+    retry_after_s: float | None = None
     status: str = "success"
     stopped: str = ""
     seen: set[str] = field(default_factory=set[str])
@@ -185,8 +189,13 @@ async def read_changes(
             continue
         if not page.ok:
             if page.code == "RATE_LIMITED":
+                # What the pages before it listed is fetched now, and the next run lists on from the saved page.
                 found.status = "partial"
                 found.stopped = "Stopped at the system's rate limit; the next run continues from here."
+                found.resumes = found.rate_limited = True
+                found.retry_after_s = page.retry_after_s
+                if whole:
+                    place.seen_so_far = sorted(carried | seen)
             elif page.code in RECONNECT:
                 found.status, found.stopped = "failed", "The connection refused its sign-in; reconnect it."
                 place.paused = "needs_reconnect"

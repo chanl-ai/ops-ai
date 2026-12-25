@@ -246,7 +246,7 @@ async def test_an_article_gone_from_the_listing_goes_with_its_attachment(
 
 async def test_a_rate_limit_mid_listing_resumes_from_the_saved_page(kb: httpx.AsyncClient, tools: FakeTools) -> None:
     src = await source(kb)
-    tools.fail[f"{LIST}:2"] = "RATE_LIMITED"
+    tools.waits[f"{LIST}:2"] = iter([0.01] * 4)
     stopped = await sync(kb, src["id"])
     assert stopped["status"] == "partial", stopped
     tools.calls.clear()
@@ -263,7 +263,7 @@ async def test_a_saved_page_the_system_no_longer_honours_restarts_the_listing(
     # A saved page goes stale: Salesforce drops a query locator after a while (INVALID_ARGUMENTS), and a sealed cursor
     # stops opening once its key changes (INVALID_INPUT). Resending it would fail every run from then on.
     src = await source(kb)
-    tools.fail[f"{LIST}:2"] = "RATE_LIMITED"
+    tools.waits[f"{LIST}:2"] = iter([0.01] * 4)
     assert (await sync(kb, src["id"]))["status"] == "partial"
     tools.fail[f"{LIST}:2"] = code
     tools.calls.clear()

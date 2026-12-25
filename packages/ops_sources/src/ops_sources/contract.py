@@ -47,6 +47,8 @@ class Answer:
     message: str = ""
     # Not called: the run was asked to stop first.
     stopped: bool = False
+    # At a rate limit, the seconds the system asked to wait, when it named them.
+    retry_after_s: float | None = None
 
 
 class ToolNames(TypedDict, total=False):

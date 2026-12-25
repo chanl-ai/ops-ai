@@ -57,6 +57,8 @@ class Fetched:
     gone_now: list[str] = field(default_factory=list[str])
     # A fetch hit the system's rate limit, so the run is partial.
     rate_limited: bool = False
+    # The longest wait the system named at that limit, when it named one.
+    retry_after_s: float | None = None
     # Ids whose fetch failed for the first time on their current version: each is said once, as one failure.
     failed_first: list[str] = field(default_factory=list[str])
     # Ids whose fetch failed and are tried again on the next run, so the run must not settle as a success.
@@ -155,6 +157,8 @@ class Fetcher:
                 )
                 if got.code == "RATE_LIMITED":
                     done.rate_limited = True
+                    if got.retry_after_s is not None:
+                        done.retry_after_s = max(done.retry_after_s or 0.0, got.retry_after_s)
                 if got.code not in PASSING:
                     self._failed(place, done, r, got, final=got.code in final)
                 continue

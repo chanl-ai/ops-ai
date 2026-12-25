@@ -5,11 +5,11 @@ gateway like any agent's call. kb-service holds no token and loads no plugin cod
 the team's sign-in and sends it through the egress policy, and every page and fetch is in the call log. A sync lists
 the changed items page by page from the last watermark, saving the cursor after each page, fetches only those whose
 marker moved, and decides unchanged or next version by the content's digest. A full listing (the first, then weekly
-or as often as the plugin declares) removes items the system no longer lists. Salesforce's rate limit ends the run
-partial and the next run resumes from the saved page; a refused sign-in pauses the source until Test connection passes
-again. The listing and the paced fetch are `ops_sources`, shared with every service that reads a source; this module
-is its knowledge state (the place in the source's config, the held items as knowledge items) and what a fetched item
-becomes."""
+or as often as the plugin declares) removes items the system no longer lists. At an app's rate limit a job's run
+waits as long as the app names and carries on from the saved page, three times at most; a refused sign-in pauses the
+source until Test connection passes again. The listing and the paced fetch are `ops_sources`, shared with every
+service that reads a source; this module is its knowledge state (the place in the source's config, the held items as
+knowledge items) and what a fetched item becomes."""
 
 from __future__ import annotations
 
@@ -396,6 +396,8 @@ async def sync_tool_source(
     removed_at_source = listing.removed_at_source
     tombstones = place.tombstones
     gone = [i.path for i in known.values() if not i.parent_id] if full and listing.whole else []
+    # The app's rate limit stopped the listing or a fetch, and the longest wait it named.
+    slowed, wait = listing.rate_limited, listing.retry_after_s
     if status == "success" or listing.resumes:
 
         async def cancelled() -> bool:
@@ -476,7 +478,9 @@ async def sync_tool_source(
 
         done = await fetcher.fetch_changed(place, counts, listing.errors, log, on_listed=listed, on_fetched=fetched)
         if done.rate_limited:
-            status = "partial"
+            status, slowed = "partial", True
+            if done.retry_after_s is not None:
+                wait = max(wait or 0.0, done.retry_after_s)
         elif done.retrying and status == "success":
             # The watermark stays, so the next sync lists the items whose fetch failed and tries them again.
             status = "partial"
@@ -524,14 +528,17 @@ async def sync_tool_source(
                     f"{known[p].title}: no longer listed by the system, {'kept and flagged' if keep else 'removed'}"
                 )
         listing.settle(place, "cancelled" if stopped_by else status)
-    if stopped:
+    if stopped and not slowed:
         log.append(stopped)
     if by := await service.cancelled_by(tenant, run_id):
         # The next run lists from the start: a saved page would skip what this one left unfetched.
         place.cursor = place.seen_so_far = None
         log.append(f"Cancelled by {by}.")
-    tries.count(counts)
     await state.save(place)
+    if slowed and not by:
+        # A job's run waits and carries on from the place just saved; any other says where it stopped.
+        log.append(await service.or_carry_on(tenant, wait, errors, log))
+    tries.count(counts)
     run_status = "partial" if status == "partial" else "failed" if status == "failed" else "success"
     if status == "skipped":
         run_status = "skipped"

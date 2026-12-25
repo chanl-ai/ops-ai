@@ -17,7 +17,7 @@ from ops_store.job_runner import POLL_S, Busy, JobRunner, worker_name
 from ops_store.jobs import DONE, Job, Jobs, LeaseLost
 
 from . import questions
-from .service import REVIEW_DUE_JOB, TRIES, KnowledgeService, Retry, Who, passing
+from .service import REVIEW_DUE_JOB, SLOW_DOWNS, SLOWED, TRIES, KnowledgeService, Retry, SlowedDown, Who, passing
 from .store import questions as stored
 from .store.knowledge import HELD, WAITING, JobRun, SourceRow, jobs_for
 
@@ -101,6 +101,8 @@ async def _run(service: KnowledgeService, jobs: Jobs, job: Job, run: JobRun, s: 
             await _failed(service, job, run, s, who, type(e).__name__, e.message)
     except Retry as e:
         await _again(service, jobs, job, run, s, who, e)
+    except SlowedDown as e:
+        await _carry_on(service, jobs, job, run, e)
     except ModelCallError as e:
         if e.status == 429 and e.code in ("rate_limited", "provider_rate_limited"):
             raise Busy(e.retry_after) from e
@@ -159,6 +161,25 @@ async def _again(  # noqa: PLR0917 - the job, its run and why it failed
         },
     )
     await jobs.retry(job, wait, error=e.name)
+
+
+async def _carry_on(service: KnowledgeService, jobs: Jobs, job: Job, run: JobRun, e: SlowedDown) -> None:
+    """Queues the run again after the wait the app asked for, on the same run and job, with the try given back."""
+    # Read again: the part of the run that just stopped may have kept what it indexed on the options.
+    now = await service.store.job_run(job.tenant_id, job.key)
+    said = f"The app asked to slow down; carrying on in {e.wait_s:g} seconds (wait {e.waits} of {SLOW_DOWNS})."
+    await service.store.update_run(
+        job.tenant_id,
+        job.key,
+        {
+            "status": "queued",
+            "next_try_at": datetime.now(UTC) + timedelta(seconds=e.wait_s),
+            "job_options": {**((now.job_options if now else None) or {}), SLOWED: e.waits},
+            "log": [*run.log, *e.log, said],
+            "errors": e.errors,
+        },
+    )
+    await jobs.snooze(job, e.wait_s)
 
 
 async def _failed(  # noqa: PLR0917 - the job, its run and why it failed

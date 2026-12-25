@@ -72,5 +72,11 @@ class ToolReader:
         answer = json_object(data)
         if not answer.get("ok"):
             error = json_object(json_object(answer.get("output")).get("error"))
-            return Answer(False, code=str(error.get("code") or "TOOL_FAILED"), message=str(error.get("message") or ""))
+            wait = error.get("retryAfterS")
+            return Answer(
+                False,
+                code=str(error.get("code") or "TOOL_FAILED"),
+                message=str(error.get("message") or ""),
+                retry_after_s=float(wait) if isinstance(wait, int | float) and not isinstance(wait, bool) else None,
+            )
         return Answer(True, answer.get("output"))
