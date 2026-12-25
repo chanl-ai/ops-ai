@@ -182,6 +182,8 @@ class KnowledgeSourceView(Out):
     # Every listing names every item, so each run finds what left the source.
     lists_whole: bool = False
     fetch_at_once: int = 4
+    # The days between two complete listings of the source, which find what was deleted there.
+    complete_list_days: int = 7
     # Its items are pages of one website.
     site: bool = False
     # Its items are files a watched folder can copy into Files.
@@ -896,6 +898,7 @@ def plugins_router(
                         preview_tool=m.operation(s.preview) if s.preview else None,
                         lists_whole=s.lists_whole,
                         fetch_at_once=s.fetch_at_once,
+                        complete_list_days=s.complete_list_days,
                         site=s.site,
                         files=s.files,
                         inputs={k: f.model_dump(exclude_none=True) for k, f in s.inputs.items()},

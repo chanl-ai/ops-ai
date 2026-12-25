@@ -4208,6 +4208,11 @@ export interface components {
         KnowledgeSourceView: {
             /** Changestool */
             changesTool?: string | null;
+            /**
+             * Completelistdays
+             * @default 7
+             */
+            completeListDays: number;
             /** Connectionid */
             connectionId: string | null;
             /** Connectionstatus */

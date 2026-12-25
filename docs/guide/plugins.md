@@ -499,7 +499,7 @@ A list item may carry `content` and `mime` when listing had to read it anyway (a
 does not fetch it again. A listed item with `skipped: "<reason>"` is not taken in, and an indexed copy leaves search
 with the reason in the run's log. An item skipped for its size also carries `skipped_code: "TOO_LARGE"`: a watched
 folder records it as a failed file with its size, while an item a rule leaves out (no code) is not a failure. `lists_whole: true` says every listing names every item, so each run finds what
-left the source; `fetch_at_once` (1 to 16, 4) is how many items kb-service fetches from the source at once; `site:
+left the source; `fetch_at_once` (1 to 16, 4) is how many items kb-service fetches from the source at once; `complete_list_days` (1 to 30, 7) is how often a sync lists the whole source to find what was deleted there, so an app that does not report deletes says 1 and a deleted page is gone within a day; `site:
 true` says the items are one website's pages, so a source starts with a website's cleaning; `files: true` says the
 items are files with bytes (documents, not pages or records), so Files › Watch a folder offers the source and keeps each
 item as an entry with a version per change (the SharePoint app sets it).

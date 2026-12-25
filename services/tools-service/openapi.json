@@ -7084,6 +7084,11 @@
             ],
             "title": "Changestool"
           },
+          "completeListDays": {
+            "default": 7,
+            "title": "Completelistdays",
+            "type": "integer"
+          },
           "connectionId": {
             "anyOf": [
               {

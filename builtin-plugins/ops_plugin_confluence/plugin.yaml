@@ -79,6 +79,8 @@ knowledge_sources:
     scopes: list_spaces
     # A fetch is two calls for a page and a few more with attachments; Data Center sites are often small servers.
     fetch_at_once: 4
+    # The site does not report deleted pages, so each space is listed whole once a day to find them.
+    complete_list_days: 1
     inputs:
       spaces: { type: array, picker: space, description: "Space keys" }
       attachments: { type: boolean, required: false, description: "Also take in each page's attachments" }

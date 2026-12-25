@@ -529,6 +529,7 @@ class KindField(TypedDict, closed=True):
 
 class KnowledgeSourceView(TypedDict, closed=True):
     changesTool: NotRequired[str | None]
+    completeListDays: NotRequired[int]
     connectionId: str | None
     connectionStatus: str | None
     deletedTool: str | None

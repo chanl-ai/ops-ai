@@ -358,7 +358,8 @@ class KnowledgeSource(Strict):
       `{"unchanged": true}` when the `tag` it is sent matches the item's version tag;
     - `changes` (list_changes, optional): items added or changed since a cursor and the next cursor, so a sync lists
       only what changed; without it each sync lists from the watermark;
-    - `deleted` (list_deleted, optional): ids removed since a time; without it the weekly full listing finds deletes;
+    - `deleted` (list_deleted, optional): ids removed since a time; without it a complete listing finds deletes,
+      every `complete_list_days` days;
     - `scopes` (list_scopes, optional): what a person picks when adding the source (sites and libraries, spaces),
       searched by `query`;
     - `preview` (preview, optional): what a source with these settings would take in, before anything is stored:
@@ -389,6 +390,10 @@ class KnowledgeSource(Strict):
     files: bool = False
     # How many items kb-service fetches at once from this source; a website's crawler asks one at a time per site.
     fetch_at_once: int = Field(default=4, ge=1, le=16)
+    # The days between two complete listings, which find what was deleted at an app that does not report deletes: 1
+    # for such an app, so a deleted page is gone within a day. Only changed items are fetched, so its cost is the
+    # listing's calls.
+    complete_list_days: int = Field(default=7, ge=1, le=30)
     inputs: dict[str, InputField] = Field(default_factory=dict[str, InputField])
     egress_from: str | None = None
     schedule: Schedule = Field(default_factory=Schedule)

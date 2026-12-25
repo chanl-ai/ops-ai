@@ -115,6 +115,8 @@ class Declared(BaseModel):
     previewTool: str | None = None  # noqa: N815
     listsWhole: bool = False  # noqa: N815
     fetchAtOnce: int | None = None  # noqa: N815
+    # The days between two complete listings the plugin declares; None from a tools-service that does not say.
+    completeListDays: int | None = None  # noqa: N815
     site: bool = False
     files: bool = False
     getTakesTag: bool = False  # noqa: N815

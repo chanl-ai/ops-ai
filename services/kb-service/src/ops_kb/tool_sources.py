@@ -4,11 +4,12 @@ A "tool" source names a plugin's knowledge source: its list tool and its get too
 gateway like any agent's call. kb-service holds no token and loads no plugin code: tools-service signs each call with
 the team's sign-in and sends it through the egress policy, and every page and fetch is in the call log. A sync lists
 the changed items page by page from the last watermark, saving the cursor after each page, fetches only those whose
-marker moved, and decides unchanged or next version by the content's digest. A full listing (the first, and weekly)
-removes items the system no longer lists. Salesforce's rate limit ends the run partial and the next run resumes from
-the saved page; a refused sign-in pauses the source until Test connection passes again. The listing and the paced
-fetch are `ops_sources`, shared with every service that reads a source; this module is its knowledge state (the place
-in the source's config, the held items as knowledge items) and what a fetched item becomes."""
+marker moved, and decides unchanged or next version by the content's digest. A full listing (the first, then weekly
+or as often as the plugin declares) removes items the system no longer lists. Salesforce's rate limit ends the run
+partial and the next run resumes from the saved page; a refused sign-in pauses the source until Test connection passes
+again. The listing and the paced fetch are `ops_sources`, shared with every service that reads a source; this module
+is its knowledge state (the place in the source's config, the held items as knowledge items) and what a fetched item
+becomes."""
 
 from __future__ import annotations
 
@@ -16,7 +17,7 @@ import base64
 from collections.abc import Callable
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, TypedDict, cast
 
 from pydantic import BaseModel, ConfigDict, TypeAdapter
@@ -113,6 +114,9 @@ class SourceConfig(TypedDict, total=False):
     listsWhole: bool | None
     # Read with int(); a string or float an older writer stored still reads.
     fetchAtOnce: int | float | str | None
+    # The days between two complete listings, as the plugin declared them when the source was made or first synced
+    # after the plugin said; without it the listing is complete every FULL_EVERY.
+    completeListDays: int | None
     site: bool | None
     getTakesTag: bool | None
     connectionId: str | None
@@ -222,6 +226,7 @@ async def source_config(reader: ToolReader | None, who: Who, wanted: dict[str, J
         "previewTool": found.previewTool,
         "listsWhole": found.listsWhole,
         "fetchAtOnce": found.fetchAtOnce or AT_ONCE,
+        "completeListDays": found.completeListDays,
         # Its items are a website's pages, so it starts with a website's cleaning and splitting.
         "site": found.site,
         "getTakesTag": found.getTakesTag,
@@ -302,6 +307,24 @@ def _keep(cfg: SourceConfig, place: Place) -> None:
             cfg[key] = value  # pyright: ignore[reportGeneralTypeIssues] - each key's value is its own declared type
 
 
+async def _complete_every(reader: ToolReader, cfg: SourceConfig, tenant: str, team: str) -> timedelta:
+    """How long after a complete listing the next one is due: the days the source's plugin declares, else FULL_EVERY.
+    A source made before plugins declared them asks once and keeps the answer, so an app that reports no deletes is
+    listed whole daily without the source being made again."""
+    if "completeListDays" not in cfg:
+        named = next(
+            (
+                d.completeListDays
+                for d in await declared_sources(reader, tenant, team)
+                if d.plugin == cfg.get("plugin") and d.source == cfg.get("source")
+            ),
+            None,
+        )
+        cfg["completeListDays"] = named
+    days = cfg.get("completeListDays")
+    return timedelta(days=days) if days else FULL_EVERY
+
+
 class _KnowledgeState:
     """ops_sources' state port on a knowledge source: the place in the source's config, saved whole, and the held
     items as the source's knowledge items, read live so an item written earlier in the run answers as written."""
@@ -365,7 +388,7 @@ async def sync_tool_source(
         counts=counts,
         clock=clock,
         max_pages=MAX_PAGES,
-        full_every=FULL_EVERY,
+        full_every=await _complete_every(reader, cfg, tenant, team),
     )
     started, full, seen, log = listing.started, listing.full, listing.seen, listing.log
     errors = cast(list[RunError], listing.errors)

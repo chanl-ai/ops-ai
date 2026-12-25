@@ -186,7 +186,7 @@ def list_pages(
 @tool(access="read")
 def list_page_changes(ctx: Context, source: dict[str, Any], cursor: str | None = None) -> dict[str, Any]:
     """Pages added or edited since `cursor` (the start time of the pass before). Deletions are not in this feed: the
-    weekly full listing finds them."""
+    daily complete listing finds them (`complete_list_days` in plugin.yaml)."""
     return _pass(ctx, source, cursor, changes=True)
 
 
