@@ -174,6 +174,39 @@ async def test_a_sources_copies_are_read_without_pairing_every_text_with_every_d
     assert sorted(c.id for c in named) == items[:2]
 
 
+SOURCES, BASES, TEXTS, SHARED = 20, 10, 40, 20
+
+
+async def test_a_sources_copies_are_read_in_step_with_the_answer_for_an_account_the_statistics_do_not_know(
+    engine: AsyncEngine, tenant: str
+) -> None:
+    """Statistics taken before an account wrote its rows leave the planner expecting about one of each, so it rescans
+    whatever it joins once per row. Every base here reads every source, which makes each rescan a long one."""
+    await seeded_among_other_accounts(engine, f"other-{tenant}", shared=0)
+    store = KnowledgeStore(engine)
+    sources = [source_row(tenant, "team_ops", f"Site {n}") for n in range(SOURCES)]
+    bases = [base_row(tenant, "team_ops", f"Desk {n}") for n in range(BASES)]
+    with isolation.scope(tenant, "team_ops"):
+        for source in sources:
+            await store.create_source(source, [])
+        for base in bases:
+            await store.create_base(base, [s["id"] for s in sources])
+    items: list[dict[str, Any]] = [
+        item_row(source["id"], f"Page {n}")
+        | {"content_digest": f"same-{n}" if at < 2 and n < SHARED else f"own-{at}-{n}", "chunk_count": 1}
+        for at, source in enumerate(sources)
+        for n in range(TEXTS)
+    ]
+    await insert_rows(engine, tenant, "team_ops", kb_items, *items)
+
+    with isolation.scope(tenant, "team_ops"), ran_with(engine, "kb_base_sources") as ran:
+        found = await store.text_copies(tenant, source_id=sources[0]["id"])
+
+    assert len(found) == 2 * SHARED * BASES
+    read = sum([await visited(engine, tenant, *one) for one in ran])
+    assert read < 5 * (len(items) + SOURCES * BASES + len(found))
+
+
 async def test_a_base_with_a_condition_reads_only_the_pieces_of_the_documents_it_compares(
     engine: AsyncEngine, tenant: str, client: httpx.AsyncClient
 ) -> None:
