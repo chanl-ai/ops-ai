@@ -11,14 +11,13 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Mapping
-from typing import Literal, NamedTuple, cast
+from typing import Literal, cast
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from pydantic.alias_generators import to_camel
 
 from ops_ingest import IngestSettings, InvalidIngestError, validate_settings
-from ops_ingest.metadata import MappingError, MetadataMapping, Sensitivity, resolve_metadata, validate_mapping
+from ops_ingest.metadata import MappingError, MetadataMapping, validate_mapping
 from ops_ingest.models import AI_STEPS, IngestStrategy
 from ops_ingest.rules import Rule, RuleError, validate_rule
 from ops_ingest.split import DOCUMENTS_SPLIT, LEGACY_DOCUMENTS_SPLIT, ai_step_allowed, preset_for
@@ -149,35 +148,6 @@ def stored(
     # the one its steps match.
     ingest = out.ingest.model_copy(update={"preset": preset_of(out.ingest.strategies, table_rows=table_rows)})
     return out.model_copy(update={"ingest": ingest})
-
-
-class SourceAsSaved(NamedTuple):
-    """What of a source decides the details its documents' passages take."""
-
-    type: str
-    config: Mapping[str, JsonValue] | None
-    settings: dict[str, JsonValue] | None
-    owner: str
-    collection: str
-    sensitivity: str
-
-
-def kind_of_source(source_type: str, config: Mapping[str, JsonValue] | None) -> str:
-    """The kind a source's defaults are chosen by: a plugin source whose items are one website's pages is `web`."""
-    return "web" if source_type == "tool" and (config or {}).get("site") else source_type
-
-
-def passage_details(source: SourceAsSaved, fields: Mapping[str, JsonValue] | None) -> dict[str, str]:
-    """The details a document's passages carry: the source's mapping over the document's `fields`, with the source's
-    collection as `department` and the higher of the source's and the mapped sensitivity."""
-    saved = stored(kind_of_source(source.type, source.config), source.settings)
-    return resolve_metadata(
-        saved.metadata_mapping,
-        fields={k: str(v) for k, v in (fields or {}).items()},
-        collection=source.collection,
-        source_owner=source.owner,
-        source_sensitivity=cast(Sensitivity, source.sensitivity),
-    ).values
 
 
 def wire(s: SourceSettings) -> dict[str, JsonValue]:

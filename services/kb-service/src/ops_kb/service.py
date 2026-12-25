@@ -118,14 +118,11 @@ from .source_settings import (
     FILE_SPLIT,
     WEB_SCHEDULE,
     InvalidSettings,
-    SourceAsSaved,
     SourceSettings,
     index_key,
-    kind_of_source,
     legacy_key,
     merged,
     offered,
-    passage_details,
     rebuild_for,
     split_settings,
     stored,
@@ -173,6 +170,7 @@ from .store.knowledge import (
     next_run_id,
     run_status,
 )
+from .store.passage_details import SourceAsSaved, passage_details
 from .store.vectors import PgVectorStore
 from .tool_sources import (
     HOSTS,
@@ -2597,7 +2595,7 @@ class KnowledgeService:
     def _metadata(self, s: SourceRow, fields: Mapping[str, JsonValue] | None) -> dict[str, str]:
         """The details the passages of a split carry (`passage_details`). What they take from the source is read
         again where they are written."""
-        source = SourceAsSaved(str(s.type), s.config, s.settings, str(s.owner), str(s.collection), str(s.sensitivity))
+        source = SourceAsSaved(s.settings, str(s.owner), str(s.collection), str(s.sensitivity))
         return passage_details(source, fields)
 
     async def _is_own_file(self, who: Who, existing: ItemRow, digest: str) -> bool:
@@ -5218,8 +5216,10 @@ def own_title(doc: ParsedDocument) -> str | None:
 
 
 def kind_of(s: SourceRow) -> str:
-    """`kind_of_source` of a source's row."""
-    return kind_of_source(str(s.type), s.config)
+    """The kind a source's defaults are chosen by: a plugin source whose items are one website's pages is `web`."""
+    if s.type == "tool" and dict(s.config or {}).get("site"):
+        return "web"
+    return str(s.type)
 
 
 def repeats_of(s: SourceRow) -> list[str]:

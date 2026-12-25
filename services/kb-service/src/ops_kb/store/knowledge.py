@@ -47,7 +47,7 @@ from ops_store.search import contains
 from ops_store.store import Store
 from ops_store.team_scope import any_team, team_visible
 
-from ..source_settings import SourceAsSaved, passage_details
+from .passage_details import SourceAsSaved, passage_details
 
 __all__ = [
     "ROLE",
