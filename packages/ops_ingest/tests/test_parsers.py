@@ -247,3 +247,46 @@ def test_html_headings_lists_and_tables_inside_folding_grouping_and_custom_eleme
 
     assert "How to make a claim" in text and "Steps to send your documents" in text, text
     assert text.count("Have your policy number ready.") == 1, text
+
+
+REFUND_SENTENCE = "Zwrot pieni\u0119dzy nast\u0119puje w ci\u0105gu czternastu dni od z\u0142o\u017cenia wniosku."
+DECLARED_CHARSETS = [
+    ('<meta charset="iso-8859-2">', "iso-8859-2"),
+    ('<meta http-equiv="Content-Type" content="text/html; charset=windows-1250">', "windows-1250"),
+]
+
+
+@pytest.mark.parametrize(("declaration", "charset"), DECLARED_CHARSETS, ids=["meta-charset", "http-equiv"])
+def test_html_in_the_character_set_the_page_declares_keeps_its_words(declaration: str, charset: str) -> None:
+    """A page saved in a character set other than UTF-8 says which one in its head. It was read as Latin-1 whatever
+    it said, so every accented letter became another character and the page could not be found by its own words."""
+    page = f"<html><head>{declaration}<title>Zwroty</title></head><body><p>{REFUND_SENTENCE}</p></body></html>"
+    doc = parse(page.encode(charset), filename="zwroty.html", clean=False)
+    assert REFUND_SENTENCE in doc.plain_text(), doc.plain_text()
+
+
+def test_text_file_saved_by_a_windows_editor_keeps_its_quotes_and_currency_sign() -> None:
+    """A text file that is not UTF-8 and names no character set was read as Latin-1, where the curly quotes and the
+    euro sign a Windows editor writes are control characters, so they vanished from what was indexed."""
+    sentence = "Reply \u201cyes\u201d to confirm the \u20ac20 refund."
+    doc = parse(sentence.encode("cp1252"), filename="refund-reply.txt")
+    assert sentence in doc.plain_text(), repr(doc.plain_text())
+
+
+NOT_TEXT = b"\x89PNG\r\n\x1a\n" + bytes(range(256)) * 8
+UNDECODABLE = [
+    ("scan.txt", NOT_TEXT),
+    ("scan.html", b'<html><head><meta charset="utf-8"></head><body><p>' + NOT_TEXT + b"</p></body></html>"),
+]
+
+
+@pytest.mark.parametrize(("filename", "data"), UNDECODABLE, ids=["text", "html"])
+def test_file_whose_bytes_are_not_text_in_any_character_set_is_refused_with_the_reason(
+    filename: str, data: bytes
+) -> None:
+    """Bytes that are not text, under a text file's name, were read as Latin-1, which accepts any byte: the file was
+    indexed as noise and nobody was told. It is refused as an unreadable file, naming the file and why."""
+    with pytest.raises(ValueError, match=r"(?i)character set|decod") as err:
+        parse(data, filename=filename, clean=False)
+    assert getattr(err.value, "code", None) == "unreadable_file", err.value
+    assert filename in str(err.value), err.value
