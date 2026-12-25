@@ -238,7 +238,6 @@ export default function KnowledgeBasesPage() {
           initialColumnVisibility={{ chunks: false }}
           filters={[
             { column: 'health', title: 'Health', options: (Object.keys(HEALTH_LABEL) as KbHealth[]).map((h) => ({ label: HEALTH_LABEL[h], value: h, count: facets.health?.[h] ?? 0 })) },
-            { column: 'access', title: 'Access', options: access.map((a) => ({ label: a.label, value: a.value, count: facets.access?.[a.value] ?? 0 })) },
           ]}
           onColumnFiltersChange={list.onColumnFiltersChange}
           renderGridItem={(k) => (
