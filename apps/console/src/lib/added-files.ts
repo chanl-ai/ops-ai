@@ -13,9 +13,17 @@ export function folderNames(uploads: Upload[]): Record<string, string> {
 }
 
 /** The toast after Add files: a file that took the place of a document of the same name is not counted as added. */
-export function addedSummary(files: { name: string; replaced?: boolean }[], kbName: string): { title: string; replaced?: string } {
+export function addedSummary(
+  files: { name: string; replaced?: boolean; beside?: string | null }[],
+  kbName: string,
+): { title: string; replaced?: string; beside?: string } {
   const replaced = files.filter((f) => f.replaced).map((f) => f.name);
   const added = files.length - replaced.length;
   const title = added ? `Added ${plural(added, 'file')} to ${kbName}` : `Replaced ${plural(replaced.length, 'document')} in ${kbName}`;
-  return { title, replaced: replaced.length ? `${replaced.join(', ')} replaced the document of the same name.` : undefined };
+  const beside = files.flatMap((f) => (f.beside ? [`${f.beside} was added before without its folder and still answers beside ${f.name}. Remove it in Documents if it is the same document.`] : []));
+  return {
+    title,
+    replaced: replaced.length ? `${replaced.join(', ')} replaced the document of the same name.` : undefined,
+    ...(beside.length ? { beside: beside.join(' ') } : {}),
+  };
 }

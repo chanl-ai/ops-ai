@@ -5194,6 +5194,7 @@ class AddedFileView(TypedDict):
     fileId: str
     name: str
     replaced: bool
+    beside: NotRequired[str]
 
 
 class CreatedSourceView(SourceView):
@@ -5201,10 +5202,15 @@ class CreatedSourceView(SourceView):
 
 
 def _added(file_id: str, name: str, newest: dict[str | None, str]) -> AddedFileView:
-    """One added file, `replaced` when another file holds its name in `newest`, which then holds this one."""
+    """One added file, `replaced` when another file holds its name in `newest`, which then holds this one. A file
+    named by its folder path is `beside` a document held under its base name alone, which stays."""
     replaced = newest.get(name, file_id) != file_id
     newest[name] = file_id
-    return {"fileId": file_id, "name": name, "replaced": replaced}
+    added: AddedFileView = {"fileId": file_id, "name": name, "replaced": replaced}
+    folder, _, base = name.rpartition("/")
+    if folder and newest.get(base, file_id) != file_id:
+        added["beside"] = base
+    return added
 
 
 class AddedDocumentsView(TypedDict):

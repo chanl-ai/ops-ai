@@ -77,7 +77,7 @@ export function useAddDataSource(kb: KnowledgeBaseDetail, on?: { pageAdded?: (d:
           const failed = r.run.counts.failed ?? 0;
           const said = addedSummary(r.files, kb.name);
           const read = failed ? `${plural(failed, 'file')} could not be read; the Documents tab says why.` : 'Indexed; agents can cite them now.';
-          toast.success(said.title, { description: [said.replaced, read].filter(Boolean).join(' ') });
+          toast.success(said.title, { description: [said.replaced, said.beside, read].filter(Boolean).join(' ') });
           setOpen(null);
         }}
       />

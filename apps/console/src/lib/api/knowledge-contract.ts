@@ -62,7 +62,7 @@ export interface KnowledgeApi {
     /** A titled text written in the console, indexed in the base's pages source; the same title saves its next version. */
     addPage(id: string, input: { title: string; text: string }): Promise<DocumentRow>;
     /** Files already in Files (each the team's and scanned clean), added to the base's documents source and synced. */
-    addDocuments(id: string, fileIds: string[], names?: Record<string, string>): Promise<{ sourceId: string; files: { fileId: string; name: string; replaced?: boolean }[]; run: SyncRun }>;
+    addDocuments(id: string, fileIds: string[], names?: Record<string, string>): Promise<{ sourceId: string; files: { fileId: string; name: string; replaced?: boolean; beside?: string | null }[]; run: SyncRun }>;
     bulkRefresh(ids: string[]): Promise<BulkResult>;
     bulkRemove(ids: string[]): Promise<BulkResult>;
   };

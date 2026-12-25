@@ -1256,6 +1256,8 @@ class AddedFile(Out):
     name: str
     # Another file already had this name in the source: this one takes that document's place.
     replaced: bool
+    # A document held under this file's base name alone, from an add without its folder. It stays and still answers.
+    beside: str | None = None
 
 
 class CreatedSource(Source):

@@ -178,8 +178,9 @@ export function AddSourceWizard({
           approval = { state: 'waiting', reason: (e as Error).message };
         }
       }
-      const { replaced } = addedSummary(s.files ?? [], kb.name);
-      if (replaced) toast.info(replaced);
+      const said = addedSummary(s.files ?? [], kb.name);
+      const notes = [said.replaced, said.beside].filter(Boolean).join(' ');
+      if (notes) toast.info(notes);
       onOpenChange(false);
       onCreated(s, approval);
     } catch (e) {
