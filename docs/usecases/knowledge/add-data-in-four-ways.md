@@ -31,7 +31,7 @@ The base Fees gets three files, one of them `broken.pdf`, a PDF that asks for a 
 | S3 | A page without a title is refused, with the error under Title and the text kept | api | 3 | 3 |
 | S4 | Closing a dialog asks first only after something was typed | ui | 4 | 4 |
 | S5 | A page under a title the base has warns before saving and replaces on request | api | 5 | 5 |
-| S6 | Use an existing source leaves out what the base reads, counts the rest and finds a source by search | api | 6 | 6 |
+| S6 | Use an existing source marks what the base reads, gives the total and finds a source by search | api | 6 | 6 |
 | S7 | An app that is off is turned on and set up in the same dialog, and Pushed by API is offered to anyone who may create a source | api, ui | 7, 8 | 7, 8 |
 | S12 | A file of each kind the form takes text from (md, txt, csv, html, docx, xlsx, pptx; a PDF in S2) is read and found by search | api | 2 | 2d to 2j |
 | S8 | A website's limits and patterns are changed on its Settings, and a cleared pattern row is not saved | ui | 9 | 9 |
@@ -57,7 +57,7 @@ Run: `make usecase-test UC=uc-1306 LAYER=api`.
 | 3 | Write a page, press Add page without a title | The error is under Title; the text is kept; nothing is saved |
 | 4 | Type text, close | Asked to discard; with no text, it closes without asking |
 | 5 | Write a page under the title of a page the base has | Warned before anything is saved; Replace says "replaced", and the base has one document of that title |
-| 6 | Use an existing source | 23 sources, a total, and search finds the 25th |
+| 6 | Use an existing source | The 25 sources the service lists, the two the base reads marked Attached and not to be picked, the total, and search finds the 25th |
 | 7 | Connect an app | Two steps; the apps that offer knowledge, each with its state and one next step, Pushed by API last, no files or typed text; a word no app has says so and Clear search brings the list back; a builder is not offered Turn on; an admin turns an app on and its next step shows in the same dialog |
 | 8 | Choose Website | Website is the first row; Set it up opens with Create and sync; closing with nothing entered does not ask. Adding the small site's start address and reading the message is not scripted yet |
 | 9 | Open that source, Settings, change the page limit, save, reload | The new limit; a cleared pattern row is gone |

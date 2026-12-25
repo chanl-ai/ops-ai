@@ -6,10 +6,11 @@ import { toast } from 'sonner';
 import { SourceKindIcon } from '@/components/knowledge/knowledge-meta';
 import { DialogShell } from '@/components/shared/dialog-shell';
 import { LoadingButton } from '@/components/shared/loading-button';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
-import { attachable } from '@/components/knowledge/attachable';
+import { attachLine, attachRows } from '@/components/knowledge/attachable';
 import { useAttachSources, useSourcesList } from '@/hooks/knowledge-queries';
 import { useDebounced } from '@/hooks/use-debounced';
 import { plural } from '@/lib/format';
@@ -19,10 +20,11 @@ import { cn } from '@/lib/utils';
 const PAGE = 50;
 
 /**
- * Use an existing source: pick sources the team already has and attach them to a base. Those already feeding it are
- * left out, a line counts the rest, and the list is searched on the server.
+ * Use an existing source: pick sources the team already has and attach them to a base. The list is the page the
+ * service gives, searched there; a source the base already reads is shown marked Attached and cannot be picked, and
+ * the line above gives the service's total.
  */
-export function AttachSourcesDialog({ open, onOpenChange, kb, title = 'Use an existing source' }: { open: boolean; onOpenChange: (o: boolean) => void; kb: { id: string; name: string; sources: readonly unknown[] }; title?: string }) {
+export function AttachSourcesDialog({ open, onOpenChange, kb, title = 'Use an existing source' }: { open: boolean; onOpenChange: (o: boolean) => void; kb: { id: string; name: string }; title?: string }) {
   const attach = useAttachSources(kb.id);
   const [search, setSearch] = React.useState('');
   const [picked, setPicked] = React.useState<string[]>([]);
@@ -34,7 +36,8 @@ export function AttachSourcesDialog({ open, onOpenChange, kb, title = 'Use an ex
       setSearch('');
     }
   }, [open]);
-  const { rows, line } = attachable(candidates.data?.data ?? [], kb.id, { total: candidates.data?.pagination.total ?? 0, attached: kb.sources.length, searching: !!asked });
+  const rows = attachRows(candidates.data?.data ?? [], kb.id);
+  const line = attachLine({ total: candidates.data?.pagination.total ?? 0, pageSize: PAGE, searching: !!asked });
 
   return (
     <DialogShell
@@ -42,7 +45,7 @@ export function AttachSourcesDialog({ open, onOpenChange, kb, title = 'Use an ex
       onOpenChange={onOpenChange}
       size="md"
       title={title}
-      description={`Sources ${kb.name} does not read yet. Their items are indexed on the next refresh.`}
+      description={`The team’s sources. Those ${kb.name} already reads are marked; the items of one you attach are indexed on the next refresh.`}
       footer={
         <div className="flex w-full justify-end gap-2">
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={attach.isPending}>
@@ -79,7 +82,7 @@ export function AttachSourcesDialog({ open, onOpenChange, kb, title = 'Use an ex
           </div>
         ) : rows.length === 0 ? (
           <p className="text-sm text-muted-foreground" data-testid="attach-count">
-            {asked && !candidates.data?.data.length ? `No source called “${asked}”.` : !candidates.data?.pagination.total ? 'No sources yet.' : line}
+            {asked ? `No source called “${asked}”.` : 'No sources yet.'}
           </p>
         ) : (
           <>
@@ -88,13 +91,14 @@ export function AttachSourcesDialog({ open, onOpenChange, kb, title = 'Use an ex
           </p>
           <div className="divide-y rounded-md border">
             {rows.map((s) => (
-              <label key={s.id} htmlFor={`att-${s.id}`} className={cn('flex cursor-pointer items-center gap-3 px-3 py-2 text-sm hover:bg-accent/40', picked.includes(s.id) && 'bg-primary/5')}>
-                <Checkbox id={`att-${s.id}`} checked={picked.includes(s.id)} onCheckedChange={(v) => setPicked((p) => (v ? [...p, s.id] : p.filter((x) => x !== s.id)))} />
+              <label key={s.id} htmlFor={`att-${s.id}`} className={cn('flex items-center gap-3 px-3 py-2 text-sm', s.attached ? 'text-muted-foreground' : 'cursor-pointer hover:bg-accent/40', picked.includes(s.id) && 'bg-primary/5')} data-attached={s.attached || undefined}>
+                <Checkbox id={`att-${s.id}`} checked={s.attached || picked.includes(s.id)} disabled={s.attached} onCheckedChange={(v) => setPicked((p) => (v ? [...p, s.id] : p.filter((x) => x !== s.id)))} />
                 <SourceKindIcon kind={s.kind} />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate">{s.name}</span>
                   <span className="block truncate text-xs text-muted-foreground">{`${plural(s.itemsIndexed, 'item')} · ${s.scopeSummary}`}</span>
                 </span>
+                {s.attached && <Badge variant="secondary">Attached</Badge>}
               </label>
             ))}
           </div>

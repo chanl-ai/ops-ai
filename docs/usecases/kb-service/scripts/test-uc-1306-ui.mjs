@@ -101,18 +101,21 @@ await withUiStack(
       const same = (await get(`/v1/knowledge-bases/${base.id}/documents?pageSize=50&search=${encodeURIComponent('Cash drawer limits')}`)).data.filter((d) => d.title === 'Cash drawer limits');
       check('5 a title the base has is warned before anything is saved, and Replace leaves one document of that title', warned && before === 0 && /replaced/.test(replaced) && same.length === 1, { warned, before, replaced, same: same.length });
 
-      // 6. Use an existing source: the 23 the base does not read, a count, and search finds the 25th.
+      // 6. Use an existing source: the 25 the service lists, the two the base reads marked Attached and not to be
+      // picked, the service's total, and search finds the 25th.
       await page.getByTestId('kb-add-source').first().click();
       await page.getByTestId('kb-add-attach').click();
       const attach = page.getByRole('dialog', { name: 'Use an existing source' });
       await attach.getByLabel('Search sources').fill(`uc1306 ${TAG}`);
       await attach.getByText(names[2]).waitFor();
       const shown = await attach.getByRole('checkbox').count();
+      const marked = await attach.locator('[data-attached]').allInnerTexts();
+      const locked = await attach.locator('[data-attached]').getByRole('checkbox').evaluateAll((els) => els.every((e) => e.disabled || e.getAttribute('aria-disabled') === 'true' || e.hasAttribute('data-disabled')));
       const count = await attach.getByTestId('attach-count').innerText();
       await attach.getByLabel('Search sources').fill(names[24]);
       await attach.getByText('1 source found').waitFor();
       const found = await attach.getByRole('checkbox').count();
-      check('6 the list leaves out the two attached sources, counts the 23 others, and search finds the 25th', shown === 23 && /23 sources found/.test(count) && found === 1, { shown, count, found });
+      check('6 the list shows the 25 sources with the two attached ones marked and locked, gives the total, and search finds the 25th', shown === 25 && marked.length === 2 && marked.every((t) => /Attached/.test(t)) && locked && /25 sources found/.test(count) && found === 1, { shown, marked, locked, count, found });
       await page.keyboard.press('Escape');
 
       // 7. Connect an app: two steps, the apps that offer knowledge with one next step each, Pushed by API last.

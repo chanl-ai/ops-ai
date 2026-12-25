@@ -1,1 +1,1 @@
-{"date": "2026-12-25", "title": "Use an existing source lists only what can be added", "description": "Sources a knowledge base already reads are left out of the list, a line counts the rest, and search covers all of the team's sources.", "tag": "improved"}
+{"date": "2026-12-25", "title": "Use an existing source from Add data source", "description": "Add data source offers the team's existing sources, searched by name, with the ones a knowledge base already reads marked.", "tag": "new"}
