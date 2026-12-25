@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from ops_store.database import open_database
 from ops_store.dialect import locked
+from ops_store.team_scope import team_visible
 
 from .graphs import graph_threads
 from .leases import check_fence
@@ -53,7 +54,7 @@ class EngineTransactions(RuntimeStore):
         the row is the one a turn's own writes take (`GraphStore.merge_meta` with `lock`), and this takes no other
         thread's row, so the order is always the thread first, then the engine's rows."""
         async with self.tx() as conn:
-            held = sa.select(graph_threads.c.id).where(graph_threads.c.id == thread_id)
+            held = sa.select(graph_threads.c.id).where(graph_threads.c.id == thread_id, team_visible(graph_threads))
             await conn.execute(locked(held, graph_threads))
             yield _Within(self.engine, conn)
 

@@ -599,24 +599,33 @@ class ChildRuns:
         chat, step = await self._chat_of(parent), current_step()
         tx = EngineTransactions(self.rt.db)
         runs = RunStore(tx)
-        new: dict[str, Any] = {
-            "team_id": (parent.team_id if parent is not None else "") or "local",
-            "mode": "live",
-            "input": arguments,
-            "run_key": f"tool:{key}",
-            # A chat turn starts it as its person, through the agent; an unattended run as the agent alone.
-            "created_by": _started_by(meta),
-        }
+        run_key = f"tool:{key}"
+
+        async def start(into: RunStore, chat_id: str | None = None, chat_step: str | None = None) -> RunRow:
+            run, _ = await start_run(
+                into,
+                stored,
+                team_id=(parent.team_id if parent is not None else "") or "local",
+                mode="live",
+                input=arguments,
+                run_key=run_key,
+                # A chat turn starts it as its person, through the agent; an unattended run as the agent alone.
+                created_by=_started_by(meta),
+                chat_id=chat_id,
+                chat_step=chat_step,
+            )
+            return run
+
         try:
             if chat is None:
-                run, _ = await start_run(runs, stored, **new)
+                run = await start(runs)
             else:
                 async with tx.holding_thread(chat) as held:
                     within = RunStore(held)
-                    met = await _same_call(within, stored, arguments, chat=chat, step=step, key=new["run_key"])
+                    met = await _same_call(within, stored, arguments, chat=chat, step=step, key=run_key)
                     if isinstance(met, ToolOutcome):
                         return met
-                    run = met or (await start_run(within, stored, **new, chat_id=chat, chat_step=step))[0]
+                    run = met or await start(within, chat, step)
             # Told before the wait: a reply stopped while it waits still knows the run it started.
             started(run_outcome(run))
         except (Conflict, NotFound) as e:
