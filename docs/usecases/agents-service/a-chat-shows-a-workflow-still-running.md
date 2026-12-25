@@ -2,8 +2,9 @@
 
 Status: current. Id: `uc-workflows-3`. Service: `agents-service`. Layers: api, ui.
 
-A person asks an agent to run a workflow, and the run takes longer than the reply waits for it. The reply ends with the
-run still going, and the chat shows the run's own state from then on: running, then succeeded or failed.
+A person asks an agent to run a workflow, and the run takes longer than the 30 seconds the call waits for it. The reply
+then ends with the run still going, and the chat shows the run's own state from then on: running, then succeeded or
+failed.
 
 ## Stories
 

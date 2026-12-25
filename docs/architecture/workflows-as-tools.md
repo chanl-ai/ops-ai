@@ -17,22 +17,30 @@ page: [runtime.md](runtime.md).
 ## A workflow on the runner
 
 A v2 workflow runs on the workflow runner's queue, so a call to it answers with a run (`runId`), not a child thread. The
-call waits 30 seconds (`child_runs.ENGINE_WAIT_SECONDS`), which leaves the reply most of its 120 seconds to answer, and
-then returns the run's state. A run that has not ended is a call that worked, with no result and no error.
+call waits up to 30 seconds (`child_runs.ENGINE_WAIT_SECONDS`) for the run to end or pause, and then returns the run's
+state. A run that has not ended is a call that worked, with no result and no error. A workflow that ends inside the wait
+gives its result in the reply; a longer one gives it on the call's card. The whole reply has 120 seconds and makes its
+calls one after the other, so two calls that each wait in full leave it 60 seconds to answer.
 
 | The run | The call's `status` | What else it carries |
 |---|---|---|
-| Queued or running | `queued`, `running` | A `note` telling the agent the run is still going and has no result |
+| Queued or running | `queued`, `running` | A `note`, first in the output: do not start it again, it was still going with no result when the call returned, and it may have ended since |
 | Paused at a review | `waiting_review` | `reviewId`, `waitingFor: person` and the note |
-| Paused for anything else | `waiting` | `waitingFor` (`time`, `runs`, `event`, or `person` for an account to connect) and the note |
+| Paused for anything else | `waiting` | `waitingFor` (`time`, `runs` for runs it started, `event`, or `person` for an account to connect) and the note |
 | Stopped part-way | `stuck` | A note that someone can retry it |
 | Finished | `finished` | `outcome` |
 | Failed or cancelled | `failed`, `cancelled` | `error`; the call is a failed call |
 
 In the console the call's card reads the run (`GET /v1/runs/{id}`) with the reader's own rights and shows its state from
-then on (`lib/chat-run.ts`, `useChatRun`). It reads only while the tab is in view, less often the longer the card is
-open, and stops when the run ends or after an hour. A reader who may not open the run sees that, with the state it had
-when the reply ended.
+then on (`lib/chat-run.ts`, `useChatRun`): its status, what a paused run waits for with a link to the task when that is a
+person, a stuck run's reason, and the run's own result once it has ended. It reads only while the tab is in view, less
+often the longer the card is open, and stops when the run ends or after an hour. When a later read fails the card keeps
+the last state and says it could not check again. A reader who may not open the run sees that, with the state it had when
+the reply ended.
+
+A call whose run is queued, running or stopped part-way does not itself finish the plan step or the skill step that made
+it, and the plan stays open when the reply ends. Another call that works in the same step still finishes it, and so does
+a call whose run is paused.
 
 ## Rules
 
