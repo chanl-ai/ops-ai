@@ -319,3 +319,6 @@ gha-verify: ## The full `make verify` on GitHub for BRANCH (verify-full.yml): st
 requeue: ## Pull request PR=N: out of the merge queue, then back in at the end once its checks pass (after a fix pushed to a queued branch)
 	@test -n "$$PR" || { echo "usage: make requeue PR=<number>"; exit 2; }
 	@env -u BASH_ENV -u ENV bash $(ROOT)/scripts/requeue.sh "$$PR"
+
+test-seconds: ## Refresh scripts/test_seconds.json (the shards' weights) from the newest green develop run; needs gh
+	@uv run --quiet --project $(ROOT) python $(ROOT)/scripts/test_seconds.py
