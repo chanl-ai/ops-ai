@@ -30,6 +30,7 @@ SHIPPED = {
     "opsai.sharepoint",
     "opsai.starters",
     "opsai.web",
+    "opsai.zendesk",
 }
 
 
