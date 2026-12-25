@@ -12,6 +12,7 @@ from dataclasses import replace
 from typing import Annotated, Any, Literal, NotRequired, TypedDict, cast
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.config import get_config
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import interrupt
@@ -19,6 +20,7 @@ from langgraph.types import interrupt
 from ops_agent_kernel.types import (
     AgentSettings,
     AttachedFile,
+    EarlierRun,
     Passage,
     Resume,
     Skill,
@@ -82,15 +84,27 @@ def _carried_run(source: Sequence[Mapping[str, JsonValue]]) -> SkillRunState | N
     return None
 
 
-def _held(source: Sequence[Mapping[str, JsonValue]]) -> list[Json]:
-    """The calls the carried plan and the carried skill wait on: those of the last reply, and of the reply whose
-    running-skill record is carried (`_carried_run`) when that is an older one."""
-    replies = [m for m in source if m.get("role") == "assistant"]
-    carrying = next((m for m in reversed(replies) if m.get("skillRun")), None)
-    held = [
-        cast(Json, h) for m in (carrying, *replies[-1:]) if m is not None for h in cast(JsonList, m.get("runs") or [])
-    ]
-    return list({str(h.get("callId")): h for h in held}.values())
+async def _chat_runs(deps: GraphDeps, since: object, plan: object) -> list[EarlierRun]:
+    """The conversation's workflow runs as the turn takes them up (`WorkflowRunner.of_chat`): those not ended, those
+    that ended since `since`, and those the open `plan`'s steps name. The runs remember their conversation on their
+    own rows, so nothing a reply stored is needed to find them."""
+    if deps.workflows is None:
+        return []
+    thread_id = str((get_config().get("configurable") or {}).get("thread_id") or "")
+    steps = cast(JsonList, cast(Json, plan).get("steps") or []) if isinstance(plan, dict) else []
+    named = [str(i) for s in steps if isinstance(s, dict) for i in cast(JsonList, s.get("runs") or [])]
+    return await deps.workflows.of_chat(thread_id, since=str(since) if since else None, ids=named)
+
+
+async def _withheld(deps: GraphDeps, a: AgentDefinition) -> list[str]:
+    """What the agent holds that the turn's person may not use, a sentence each (`WorkflowRunner.withheld`)."""
+    granted = [g for g in a.tools if g.startswith("workflow:")]
+    return await deps.workflows.withheld(granted) if deps.workflows is not None and granted else []
+
+
+def _sent_before(source: Sequence[Mapping[str, JsonValue]]) -> JsonValue:
+    """When the message before this one was sent."""
+    return next((m.get("at") for m in reversed(source) if m.get("role") == "user"), None)
 
 
 def _with_turn_skills(settings: AgentSettings, turn: Json | None) -> AgentSettings:
@@ -320,7 +334,8 @@ def build(
             earlier_reads=reads,
             carried_plan=open_plan,
             carried_run=_carried_run(source),
-            earlier_runs=await deps.workflows.earlier(_held(source)) if deps.workflows is not None else [],
+            earlier_runs=await _chat_runs(deps, _sent_before(source), open_plan),
+            withheld=await _withheld(deps, a),
             user_turn=message,
             kb_ids=_granted(chosen, grants),
             all_team_knowledge=a.all_team_knowledge,
@@ -436,6 +451,10 @@ def build(
                 approval_token=(approval_token(d) or f"approval:{d.get('step_up_token') or 'policy'}")
                 if approved
                 else None,
+            ),
+            # Since the reply that paused was sent: a run that ended while it waited is read here.
+            earlier_runs=await _chat_runs(
+                deps, state.get("sent_at"), interrupt_from_state(state.get("pending") or {}).plan
             ),
             today=today(state.get("time_zone"), at),
         )

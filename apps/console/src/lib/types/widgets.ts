@@ -65,8 +65,6 @@ export interface WidgetHint {
   y?: string[];
   /** Rows only: how many rows the result had before agents-service cut it to the rows sent. */
   truncatedFrom?: number;
-  /** A plan's steps only: the call whose run the step being worked waits on. The next reply reads that run by it. */
-  heldBy?: { callId: string; tool: string; output?: unknown } | null;
 }
 
 export type WidgetPart = {

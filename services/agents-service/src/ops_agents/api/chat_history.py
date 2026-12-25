@@ -1,6 +1,5 @@
 """A stored message as the next turn reads it: the text, and for a reply the skills it loaded and a line for each read
-it made, so a follow-up keeps the skill and answers from the records already read instead of loading and reading again;
-and the calls whose run had not ended that its plan or its skill waits on, so the follow-up reads those runs again.
+it made, so a follow-up keeps the skill and answers from the records already read instead of loading and reading again.
 """
 
 from __future__ import annotations
@@ -37,7 +36,8 @@ def read_line(name: str, given: Json, output: Any) -> str:
 
 
 def history_entry(m: ChatMessage) -> Json:
-    entry: Json = {"role": m.role, "content": m.content}
+    # `at`: when it was sent, so the next turn reads the runs that ended since the message before.
+    entry: Json = {"role": m.role, "content": m.content, "at": m.at}
     if m.role != "assistant":
         return entry
     if m.skills:
@@ -65,18 +65,7 @@ def history_entry(m: ChatMessage) -> Json:
         entry["plan"] = cast(Json, left)
     if m.skill_run is not None:
         entry["skillRun"] = m.skill_run.model_dump(mode="json", by_alias=True)
-    if runs := held_calls(entry):
-        entry["runs"] = runs
     return entry
-
-
-def held_calls(entry: Json) -> JsonList:
-    """The calls a reply's open plan and its running skill wait on (each a `HeldCall` as stored), once each: the runs
-    the next turn reads again before it goes on."""
-    plan = cast(Json, entry.get("plan") or {})
-    running = cast(Json, cast(Json, entry.get("skillRun") or {}).get("running") or {})
-    held = [h for h in (plan.get("held"), running.get("held")) if isinstance(h, dict)]
-    return list({str(h.get("callId")): h for h in held}.values())
 
 
 # History compaction: past COMPACT_AFTER messages, the oldest whole tens are summarised into one first message and the

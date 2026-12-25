@@ -178,9 +178,13 @@ class WorkflowRunner(Protocol):
         `graph_input` is the child's whole state when it is more than an email; `meta` overrides the thread meta."""
         ...
 
-    async def earlier(self, held: Sequence[Json]) -> list[EarlierRun]:
-        """The runs earlier replies' calls started and a step still waits on (each a `HeldCall` as stored), as they
-        stand now; a run that cannot be read is left out."""
+    async def of_chat(self, chat_id: str, *, since: str | None, ids: Sequence[str]) -> list[EarlierRun]:
+        """The runs a chat started that its next reply reads, as they stand now: those not ended, those ended since
+        `since` and those named in `ids`."""
+        ...
+
+    async def withheld(self, granted: list[str]) -> list[str]:
+        """One sentence for each granted workflow the turn's person may not run."""
         ...
 
 

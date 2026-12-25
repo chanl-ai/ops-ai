@@ -11,7 +11,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field, JsonValue, model_validator
 
-from .skill_run import HeldCall, SkillRunState
+from .skill_run import SkillRunState
 from .wire import ReplyShape, ServiceShape, WireModel
 
 
@@ -202,8 +202,6 @@ class WidgetHint(ReplyShape):
     y: list[str] | None = None
     # Rows the tool returned when the part holds fewer (the shaper keeps MAX_ROWS), so the console can say so.
     truncated_from: int | None = None
-    # A plan's steps only: the call whose run the step being worked waits on, so the next reply reads that run again.
-    held_by: HeldCall | None = None
 
 
 class WidgetTemplateRef(ReplyShape):

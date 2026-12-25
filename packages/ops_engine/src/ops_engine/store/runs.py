@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, ClassVar, cast
 
@@ -70,6 +71,9 @@ class RunRow(Out):
     created_at: str
     updated_at: str
     finished_at: str | None = None
+    # The chat the run was started from and the skill step that made the call; None for any other run.
+    chat_id: str | None = None
+    chat_step: str | None = None
 
 
 class ListedRun(RunRow):
@@ -140,6 +144,24 @@ class RunStore:
         )
         async with self.tx.tenant_tx() as c:
             return await one(c, q, RunRow)
+
+    async def of_chat(self, chat_id: str, *, since: str | None = None, ids: Sequence[str] = ()) -> list[RunRow]:
+        """The runs a chat started that its next reply reads: those that have not ended, those that ended at or after
+        `since` (when the message before was sent), and those named in `ids` (a plan step's). A run no chat started,
+        another chat's or one the caller's team cannot read is never among them, named or not."""
+        r = engine_runs
+        wanted: list[sa.ColumnElement[bool]] = [r.c.status.not_in(TERMINAL)]
+        if since is not None:
+            wanted.append(r.c.finished_at >= since)
+        if ids:
+            wanted.append(r.c.id.in_(list(ids)))
+        q = (
+            r.select()
+            .where(r.c.tenant_id == self.tx.tenant(), team_visible(r), r.c.chat_id == chat_id, sa.or_(*wanted))
+            .order_by(r.c.created_at, r.c.id)
+        )
+        async with self.tx.tenant_tx() as c:
+            return await rows(c, q, RunRow)
 
     async def get(self, run_id: str) -> dict[str, Any] | None:
         """row() as a mapping, key for key the stored row; only tests still read it, until they read row()."""

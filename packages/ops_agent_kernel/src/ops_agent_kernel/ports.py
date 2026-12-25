@@ -36,6 +36,47 @@ class ToolOutcome:
     # The work the call started goes on, or has stopped part-way, after it answered: the words that name it (a workflow
     # and its run). The call worked, but has no result yet.
     not_ended: str | None = None
+    # The run the call started or met, when it has one: a plan step points to it, and a later reply reads it.
+    run_id: str | None = None
+
+
+@dataclass
+class Calling:
+    """One tool call as its tool's owner sees it beside the arguments: the skill step that makes it, and a place to
+    say what it started before it has answered."""
+
+    # `<skill id>@<version>:<step>` when the running skill's current step makes the call.
+    step: str | None = None
+    # What the call would answer now, told by the tool's owner once the work it starts exists (`started`): a call
+    # the reply's time limit cuts off while it waits is then stored as started, not as never run.
+    so_far: ToolOutcome | None = None
+
+
+CALLING: ContextVar[Calling | None] = ContextVar("ops_calling", default=None)
+
+
+@contextmanager
+def stepping(step: str | None) -> Generator[Calling]:
+    """Tool calls made inside know the skill step that makes them (None: no step does)."""
+    calling = Calling(step)
+    token = CALLING.set(calling)
+    try:
+        yield calling
+    finally:
+        CALLING.reset(token)
+
+
+def current_step() -> str | None:
+    """The skill step making the running tool call, as `stepping` set it."""
+    calling = CALLING.get()
+    return calling.step if calling is not None else None
+
+
+def started(so_far: ToolOutcome) -> None:
+    """Says what the running call has started, before it answers; outside a kernel call it says it to nobody."""
+    calling = CALLING.get()
+    if calling is not None:
+        calling.so_far = so_far
 
 
 @dataclass(frozen=True)

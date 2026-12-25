@@ -122,9 +122,6 @@ def masked_run(run: SkillRunState) -> SkillRunState:
     running = run.running
     if running is not None:
         running = _masked_frame(running)
-        if running.held is not None:
-            held = running.held.model_copy(update={"output": masked(running.held.output)})
-            running = running.model_copy(update={"held": held})
         if running.sub is not None:
             running = running.model_copy(update={"sub": _masked_frame(running.sub)})
     history = [h.model_copy(update={"returns": masked(h.returns)}) for h in run.history]

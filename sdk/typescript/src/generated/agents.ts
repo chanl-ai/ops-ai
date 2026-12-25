@@ -10790,19 +10790,6 @@ export interface components {
             status: string;
         };
         /**
-         * HeldCall
-         * @description A call whose run had not ended when its reply did, which a step waits on. The next reply reads the run again
-         *     by it, so the step passes or fails on that run and the call is never made a second time for it.
-         */
-        HeldCall: {
-            /** Callid */
-            callId: string;
-            /** @default null */
-            output: components["schemas"]["JsonValue"] | null;
-            /** Tool */
-            tool: string;
-        };
-        /**
          * HeldTool
          * @description A tool the tested agent holds, and whether calling it pauses for a review, at which gate, for whom.
          */
@@ -13918,8 +13905,6 @@ export interface components {
             attempts?: {
                 [key: string]: number;
             };
-            /** @default null */
-            held: components["schemas"]["HeldCall"] | null;
             /** Inputs */
             inputs?: {
                 [key: string]: string;
@@ -17513,8 +17498,6 @@ export interface components {
         };
         /** WidgetHint */
         WidgetHint: {
-            /** @default null */
-            heldBy: components["schemas"]["HeldCall"] | null;
             /**
              * Prefer
              * @default null

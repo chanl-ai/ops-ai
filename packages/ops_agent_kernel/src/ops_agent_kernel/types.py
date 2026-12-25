@@ -61,6 +61,8 @@ class PlanStep(TypedDict):
     title: str
     status: str
     note: NotRequired[str]
+    # The runs this step's calls started or met (ids the tool's owner keeps): the step is done when all have ended.
+    runs: NotRequired[list[str]]
 
 
 class Plan(TypedDict):
@@ -68,8 +70,6 @@ class Plan(TypedDict):
 
     title: str
     steps: list[PlanStep]
-    # The call the step being worked waits on, as an `ops_contracts.skill_run.HeldCall` is stored; absent when none.
-    held: NotRequired[Json]
 
 
 class LoadedSkill(TypedDict):
@@ -379,15 +379,19 @@ class RanCall:
 
 @dataclass(frozen=True)
 class EarlierRun:
-    """A call an earlier reply made whose run had not ended then (a step's `HeldCall`), as that run stands now: read
-    by the tool's owner before the turn, so a step that waits on it passes or fails on the run itself."""
+    """A run this conversation started in an earlier reply, or before a pause, as it stands now: read by the tool's
+    owner before the turn, so a step that waits on it passes or fails on the run itself."""
 
-    call_id: str
+    run_id: str
     tool: str
     ok: bool
     output: Any
     # `ToolOutcome.not_ended` of the run now: None once it has ended.
     not_ended: str | None = None
+    # The skill step whose call started it (`ports.Calling.step`), when one did.
+    step: str | None = None
+    # Set when the run was cancelled, which is told apart from a failure.
+    cancelled: bool = False
 
 
 @dataclass(frozen=True)
@@ -455,9 +459,12 @@ class TurnRequest:
     carried_plan: Json | None = None
     # The running-skill record the reply before this one returned (TurnResult.run): this turn goes on at its step.
     carried_run: SkillRunState | None = None
-    # The runs the carried plan's step and the carried skill's step wait on (their `held` call), as they stand now.
-    # One that is missing is no longer waited on.
+    # The conversation's runs as they stand now: those not ended, those that ended since the message before (or
+    # since the pause this turn resumes from), and those the carried plan's steps name.
     earlier_runs: list[EarlierRun] = field(default_factory=list[EarlierRun])
+    # One sentence for each tool the agent holds that this turn's person may not use, told to the model so its
+    # answer names the reason.
+    withheld: list[str] = field(default_factory=list[str])
     deadline_seconds: float = 120.0
     # A JSON Schema the turn's answer must match (a workflow's agent step): the model returns structured output
     # through the call, validated against it, on `TurnResult.output`; a mismatch finishes with `schema_error`.

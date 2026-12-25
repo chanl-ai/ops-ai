@@ -17,14 +17,15 @@ from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any, cast
 
 from ops_access import can
-from ops_agent_kernel.ports import ToolOutcome
+from ops_agent_kernel.ports import ToolOutcome, current_step, started
 from ops_agent_kernel.types import EarlierRun, ToolGrant
 from ops_contracts.skill_run import called_as
+from ops_engine.starts import InputRefusedError, run_input
 from ops_engine.store import TERMINAL, DefinitionRow, DefinitionStore, RunRow, RunStore
 from ops_service_kit import narrow
 from ops_service_kit.errors import ApiError, Conflict, Forbidden, NotFound, Unprocessable, ValidationFailed
 from ops_service_kit.http import Json, JsonValue
-from ops_service_kit.ids import new_id, now_iso
+from ops_service_kit.ids import input_hash, new_id, now_iso
 from ops_service_kit.logging import get_logger
 
 from ..store.engine import DatabaseError, EngineTransactions
@@ -34,7 +35,7 @@ from ..store.leases import LeaseHeldError
 from ..store.tenancy import NoTenantError, current_team
 from .auth import Principal, caller_of, person_email
 from .deps import Runtime
-from .engine_runs import start_run
+from .engine_runs import REGISTRY, start_run
 from .event_log import REVIEW_KINDS
 from .run_person import run_email
 from .runs import as_thread_team, config, execute, graph_store, pending, require_graphs, resolve
@@ -246,6 +247,38 @@ def wait_seconds() -> float:
     return ENGINE_WAIT_SECONDS if turn_email() else ENGINE_WAIT_SECONDS * ENGINE_UNATTENDED_WAITS
 
 
+# What a plan step is told of a run it names that the chat can no longer read.
+RUN_GONE = "The workflow run can no longer be read."
+# How an agent's grant names a workflow it may start.
+GRANTED_AS = "workflow:"
+# What a skill step is told when it calls its workflow with other inputs while the run it started still goes.
+STEP_RUN_OPEN = (
+    "Not run: this step already started this workflow and that run has not ended (run {run}). One step holds one "
+    "run at a time; tell the person it still goes on."
+)
+
+
+async def _same_call(
+    runs: RunStore, stored: DefinitionRow, arguments: Json, *, chat: str, step: str | None, key: str
+) -> RunRow | ToolOutcome | None:
+    """The run of `chat` this call meets instead of starting one: the run this very call made before (its key), else
+    an unfinished run of the same workflow with the same input. A refusal when a skill step asks for other inputs
+    while its own run is open. None when the call starts a run."""
+    if (made := await runs.by_key(stored.workflow_id, key)) is not None:
+        return made
+    try:
+        asked = input_hash(narrow.json_object(run_input(stored.definition, arguments, REGISTRY)))
+    except InputRefusedError:
+        return None  # the start refuses it, with the field and the reason
+    going = [r for r in await runs.of_chat(chat) if r.workflow_id == stored.workflow_id]
+    for run in going:
+        if input_hash(narrow.json_object(run.input)) == asked:
+            return run
+    if step is not None and (held := next((r for r in going if r.chat_step == step), None)) is not None:
+        return ToolOutcome(ok=False, output={"error": STEP_RUN_OPEN.format(run=held.id)})
+    return None
+
+
 def waiting_for(payload: Json) -> str:
     """What a waiting run waits for, by its pause: `person`, `time`, `runs` (ones it started) or `event`."""
     from .engine_reviews import connect_wait  # noqa: PLC0415 - engine_reviews imports this module's users
@@ -261,11 +294,11 @@ def run_outcome(run: RunRow) -> ToolOutcome:
     when it failed. A run that has not ended is a call that worked."""
     out: Json = {"runId": run.id, "workflow": run.workflow_id, "status": run.status}
     if run.status == "succeeded":
-        return ToolOutcome(ok=True, output=out | {"status": "finished", "outcome": run.output})
+        return ToolOutcome(ok=True, output=out | {"status": "finished", "outcome": run.output}, run_id=run.id)
     if run.status == "failed":
-        return ToolOutcome(ok=False, output=out | {"error": run.error or "The workflow run failed."})
+        return ToolOutcome(ok=False, output=out | {"error": run.error or "The workflow run failed."}, run_id=run.id)
     if run.status == "cancelled":
-        return ToolOutcome(ok=False, output=out | {"error": "The workflow run was cancelled."})
+        return ToolOutcome(ok=False, output=out | {"error": "The workflow run was cancelled."}, run_id=run.id)
     waits: str | None = None
     if run.status == "waiting":
         payload = narrow.an_object((run.waiting or {}).get("payload") or {}, "a waiting step's payload")
@@ -276,8 +309,10 @@ def run_outcome(run: RunRow) -> ToolOutcome:
             out |= {"status": "waiting_review", "reviewId": str(payload.get("step_id") or run.id)}
     note = STUCK if run.status == "stuck" else f"{STILL_GOING}{WAITED_FOR.get(waits or '', '')}{CARD_SHOWS}"
     out = {"note": note, **out}
-    goes_on = None if run.status == "waiting" else f"workflow {run.workflow_id}, run {run.id}"
-    return ToolOutcome(ok=True, output=out, for_model=out, not_ended=goes_on)
+    # A run that waits for a person is answered in Human Tasks, so the step that started it is done. Any other
+    # wait (a set time, runs it started, something outside) holds the step as a run that still goes does.
+    goes_on = None if waits == "person" else f"workflow {run.workflow_id}, run {run.id}"
+    return ToolOutcome(ok=True, output=out, for_model=out, not_ended=goes_on, run_id=run.id)
 
 
 async def engine_workflows(rt: Runtime) -> list[dict[str, Any]]:
@@ -395,7 +430,7 @@ class ChildRuns:
         v2 = {r["workflow_id"]: r for r in await engine_workflows(self.rt)}
         parent_thread_id = _parent_thread_id()
         for name in granted:
-            workflow = name.removeprefix("workflow:")
+            workflow = name.removeprefix(GRANTED_AS)
             row = rows.get(workflow)
             owner = (row or v2.get(workflow) or {}).get("team_id")
             if await self._refused_for_person(workflow, owner, parent_thread_id) is not None:
@@ -487,44 +522,103 @@ class ChildRuns:
             )
         return await self._outcome(workflow, thread_id)
 
-    async def earlier(self, held: Sequence[Json]) -> list[EarlierRun]:
-        """The v2 runs earlier replies' workflow calls started, read again as their calls would answer now
-        (`run_outcome`). Left out: a call that names no run, a run the caller's team cannot read, and a run of
-        another workflow than the tool that is said to have started it."""
-        runs = RunStore(EngineTransactions(self.rt.db))
-        found: list[EarlierRun] = []
-        for call in held:
-            tool, run_id = str(call.get("tool") or ""), narrow.json_object(call.get("output")).get("runId")
-            try:
-                run = await runs.row(run_id) if isinstance(run_id, str) else None
-            except (DatabaseError, NoTenantError):
-                run = None
-            if run is None or called_as("workflow", run.workflow_id) != tool:
-                continue
+    async def of_chat(self, chat_id: str, *, since: str | None, ids: Sequence[str]) -> list[EarlierRun]:
+        """The v2 runs a chat started that its next reply reads (`RunStore.of_chat`), each as its call would answer
+        now (`run_outcome`), with the skill step that made the call when one did. None on a database without the
+        runner's tables."""
+        try:
+            # The main conversation's runs, also for a helper agent's turn on its own thread.
+            chat = await self._chat_of(await graph_store(self.rt).thread_row(chat_id)) or chat_id
+            found = await RunStore(EngineTransactions(self.rt.db)).of_chat(chat, since=since, ids=ids)
+        except (DatabaseError, NoTenantError):
+            return []
+        runs: list[EarlierRun] = []
+        for run in found:
             now = run_outcome(run)
-            found.append(EarlierRun(str(call.get("callId") or ""), tool, now.ok, now.output, now.not_ended))
-        return found
+            tool = called_as("workflow", run.workflow_id)
+            cancelled = run.status == "cancelled"
+            runs.append(EarlierRun(run.id, tool, now.ok, now.output, now.not_ended, run.chat_step, cancelled))
+        # A run a plan step names that can no longer be read (deleted, or no longer this team's) has ended for the
+        # step: it would otherwise wait on it for ever.
+        read = {r.run_id for r in runs}
+        runs += [EarlierRun(i, "", False, {"error": RUN_GONE}) for i in ids if i not in read]
+        return runs
+
+    async def withheld(self, granted: list[str]) -> list[str]:
+        """One sentence for each granted, published workflow the turn's person may not run, for the model to say why
+        it is not theirs to start; none for a turn with no person, which acts as its agent."""
+        if TURN_PERSON.get() is None:
+            return []
+        rows = {str(r["id"]): r for r in await published_workflows(self.rt)}
+        v2 = {str(r["workflow_id"]): r for r in await engine_workflows(self.rt)}
+        said: list[str] = []
+        for name in granted:
+            workflow = name.removeprefix(GRANTED_AS)
+            row = v2.get(workflow) or rows.get(workflow)
+            if row is None or (workflow not in v2 and await self._published(workflow) is None):
+                continue  # unpublished, paused or unknown: nobody is offered it
+            team = str(row.get("team_id") or "") or None
+            if await self.refused_for_person(workflow, team) is None:
+                continue
+            whose = f"team {team}" if team else "this workspace"
+            said.append(
+                f"{row.get('name') or workflow} (workflow {workflow}): the person in this chat may not run workflows "
+                f"of {whose}; someone whose role runs workflows there can start it."
+            )
+        return said
+
+    async def _chat_of(self, parent: StoredThread | None) -> str | None:
+        """The main chat a call on thread `parent` belongs to: the thread itself when it is a chat, the chat at the
+        root of its chain when a helper agent makes the call, else none."""
+        if parent is None:
+            return None
+        meta = parent.meta_object()
+        if meta.get("chat"):
+            return parent.id
+        root = narrow.json_object(meta.get("chain")).get("rootThreadId")
+        if not isinstance(root, str) or root == parent.id:
+            return None
+        top = await graph_store(self.rt).thread_row(root)
+        return top.id if top is not None and top.meta_object().get("chat") else None
 
     async def _run_engine(
         self, stored: DefinitionRow, arguments: Json, *, key: str, parent_thread_id: str
     ) -> ToolOutcome:
-        """Starts a v2 workflow through the runner's queue, keyed by the tool call so a retried turn meets the same
-        run, and waits a while for a worker to end or pause it. The output carries the run id, so the chat links the
-        run and follows it from there."""
+        """Starts a v2 workflow through the runner's queue and waits a while for a worker to end or pause it. The
+        output carries the run id, so the chat links the run and follows it from there.
+
+        Two things keep one ask from starting two runs. The run's key is the tool call's, so a turn replayed after a
+        crash meets the run it made. And a run started from a chat remembers that chat on its own row, written with
+        it: the same call again (the chat, the workflow, the input the trigger's schema makes of the arguments) while
+        that run has not ended is answered with that run, however the reply that made it ended. The check and the
+        write are one short transaction that holds the chat's thread row, so two same calls at one moment give one
+        run; the wait for the run starts after it has committed. Other inputs start another run, except from a skill
+        step whose own run is still open: one step, one run at a time."""
         parent = await graph_store(self.rt).thread_row(parent_thread_id)
         meta = parent.meta_object() if parent is not None else {}
-        runs = RunStore(EngineTransactions(self.rt.db))
+        chat, step = await self._chat_of(parent), current_step()
+        tx = EngineTransactions(self.rt.db)
+        runs = RunStore(tx)
+        new: dict[str, Any] = {
+            "team_id": (parent.team_id if parent is not None else "") or "local",
+            "mode": "live",
+            "input": arguments,
+            "run_key": f"tool:{key}",
+            # A chat turn starts it as its person, through the agent; an unattended run as the agent alone.
+            "created_by": _started_by(meta),
+        }
         try:
-            run, _ = await start_run(
-                runs,
-                stored,
-                team_id=(parent.team_id if parent is not None else "") or "local",
-                mode="live",
-                input=arguments,
-                run_key=f"tool:{key}",
-                # A chat turn starts it as its person, through the agent; an unattended run as the agent alone.
-                created_by=_started_by(meta),
-            )
+            if chat is None:
+                run, _ = await start_run(runs, stored, **new)
+            else:
+                async with tx.holding_thread(chat) as held:
+                    within = RunStore(held)
+                    met = await _same_call(within, stored, arguments, chat=chat, step=step, key=new["run_key"])
+                    if isinstance(met, ToolOutcome):
+                        return met
+                    run = met or (await start_run(within, stored, **new, chat_id=chat, chat_step=step))[0]
+            # Told before the wait: a reply stopped while it waits still knows the run it started.
+            started(run_outcome(run))
         except (Conflict, NotFound) as e:
             return ToolOutcome(ok=False, output={"error": e.message, "code": "not_published"})
         except Forbidden as e:

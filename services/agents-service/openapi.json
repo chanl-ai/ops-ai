@@ -17351,37 +17351,6 @@
         "title": "HealthStatus",
         "type": "object"
       },
-      "HeldCall": {
-        "additionalProperties": false,
-        "description": "A call whose run had not ended when its reply did, which a step waits on. The next reply reads the run again\nby it, so the step passes or fails on that run and the call is never made a second time for it.",
-        "properties": {
-          "callId": {
-            "title": "Callid",
-            "type": "string"
-          },
-          "output": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/JsonValue"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "tool": {
-            "title": "Tool",
-            "type": "string"
-          }
-        },
-        "required": [
-          "callId",
-          "tool"
-        ],
-        "title": "HeldCall",
-        "type": "object"
-      },
       "HeldTool": {
         "additionalProperties": false,
         "description": "A tool the tested agent holds, and whether calling it pauses for a review, at which gate, for whom.",
@@ -26658,17 +26627,6 @@
             },
             "title": "Attempts",
             "type": "object"
-          },
-          "held": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/HeldCall"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
           },
           "inputs": {
             "additionalProperties": {
@@ -37472,17 +37430,6 @@
       "WidgetHint": {
         "additionalProperties": false,
         "properties": {
-          "heldBy": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/HeldCall"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
           "prefer": {
             "anyOf": [
               {
@@ -37552,8 +37499,7 @@
           "title",
           "x",
           "y",
-          "truncatedFrom",
-          "heldBy"
+          "truncatedFrom"
         ],
         "title": "WidgetHint",
         "type": "object"

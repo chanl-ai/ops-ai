@@ -17,7 +17,7 @@ from typing import Any, Literal, cast
 from jsonschema import Draft202012Validator
 
 from ops_contracts.knowledge_answer import cited_numbers, only_asks, refusal_only, states_no_answer
-from ops_contracts.skill_run import HeldCall, SkillRunState, grant_token
+from ops_contracts.skill_run import SkillRunState, grant_token
 from ops_service_kit.http import Json, JsonList, JsonValue
 from ops_service_kit.ids import action_id, input_hash
 from ops_service_kit.model_calls import CUT_OFF, EMPTY, FILTERED
@@ -57,7 +57,16 @@ from .events import (
     ToolOutput,
     TurnFinished,
 )
-from .ports import BudgetReachedError, KernelPorts, KnowledgeUnavailableError, SearchGrant, searching
+from .ports import (
+    BudgetReachedError,
+    Calling,
+    KernelPorts,
+    KnowledgeUnavailableError,
+    SearchGrant,
+    ToolOutcome,
+    searching,
+    stepping,
+)
 from .structured import BUDGET_CODES, refusal_code
 from .types import (
     TOOL_SEARCH_ABOVE,
@@ -173,13 +182,20 @@ class _TurnState:
     plan_call: str | None = None
     # The model steps (state.step) whose calls to a system succeeded: the plan ticks once each such step ends.
     read_steps: set[int] = field(default_factory=set[int])
-    # Runs an earlier reply started that a step still waits on, by the tool that started each: not started again.
-    going: dict[str, EarlierRun] = field(default_factory=dict[str, EarlierRun])
-    # What the model is told of the runs earlier replies left going, one line each, as they stand now.
+    # The runs this conversation started that are known to have ended (from the request, and from this reply's
+    # calls), by id, and those known to go on. A run a plan step names that is in neither has not been read: it
+    # holds its step as one that goes on.
+    ended_runs: dict[str, EarlierRun] = field(default_factory=dict[str, EarlierRun])
+    open_runs: set[str] = field(default_factory=set[str])
+    # What the model is told of the conversation's runs, one line each, as they stood when the turn began.
     earlier_runs: list[str] = field(default_factory=list[str])
-    # Set when a run the carried plan's step waited on ended before this turn: the plan stands as that run left it
+    # Set when the runs the carried plan's step waited on ended before this turn: the plan stands as they left it
     # until this turn reads something, so an answer that made no call closes nothing.
     plan_settled: bool = False
+    # Cleared when the plan changed outside a model step's start (a call named its run): drawn again at the next one.
+    plan_drawn: bool = True
+    # Each call still out, as its tool's owner sees it (`ports.Calling`): what it started is known before it answers.
+    calling: dict[str, Calling] = field(default_factory=dict[str, Calling])
     # The loop's request limit, raised by max_steps each time a plan step is done; 0 until the first raise.
     step_limit: int = 0
     # Calls to the kernel's own tools this turn, against the agent's max_builtin_calls; set once one is refused.
@@ -260,9 +276,6 @@ class _TurnState:
         is returned."""
         if (stopped := steps.held(self.run, run)) is not None:
             self.held[stopped[0]] = stopped[1]
-        if run.running is not None and run.running.held is not None and _at(run) != self.position():
-            # The step that waited on a call is no longer the current one.
-            run = run.model_copy(update={"running": run.running.model_copy(update={"held": None})})
         if run.running is not None:
             self.held.pop(run.running.skill_id, None)
         if (halted := steps.halted(run, self.stepped, self.held)) is not None:
@@ -283,8 +296,7 @@ class _TurnState:
         """Why a granted tool may not be offered, found by search or called now (steps.barred); None when it may.
         Knowledge search stays open beside a step's own tool when the turn has knowledge to search. A step held by a
         run that goes on may not start another; `asked`, a call's input hash, lets the same call of this reply through
-        to be answered from its record. A run an earlier reply left going has no record here: its tool is refused
-        whatever the input."""
+        to be answered from its record. A run an earlier reply left going is the tool owner's to meet or refuse."""
         knowledge = bool(self.req.kb_ids or self.req.all_team_knowledge)
         why = steps.barred(
             self.run,
@@ -297,17 +309,34 @@ class _TurnState:
         if why is None and steps.target(self.run) == tool:
             going = [r.input_hash for r in self.records.values() if r.tool == tool and r.not_ended]
             why = ALREADY_RUNNING if going and asked not in going else None
-        if why is None and (earlier := self.going.get(tool)) is not None:
-            why = STARTED_EARLIER.format(run=earlier.not_ended)
         return why
 
-    def waits_on(self, held: HeldCall | None) -> None:
-        """Writes the call the current step waits on into the running-skill record, or takes it out."""
+    def waits(self) -> bool:
+        """Whether a run of the plan's step being worked is not known to have ended."""
+        return self.plan is not None and any(r not in self.ended_runs for r in planner.step_runs(self.plan))
+
+    def step_name(self) -> str | None:
+        """The running skill's current step as a tool's owner is told it: `<skill id>@<version>:<step>`."""
         r = self.run.running
-        if r is None or r.held == held:
+        if r is None:
+            return None
+        frame = r.sub or r
+        return f"{frame.skill_id}@{frame.version}:{frame.step}"
+
+    def ran(self, outcome: ToolOutcome) -> None:
+        """A call of this reply started or met a run: it is known as going or ended, and the plan's step being
+        worked points to it."""
+        if outcome.run_id is None:
             return
-        self.run = self.run.model_copy(update={"running": r.model_copy(update={"held": held})})
-        self.events.append(SkillRunChanged(self.run.model_copy(deep=True)))
+        if outcome.not_ended is None:
+            self.open_runs.discard(outcome.run_id)
+            self.ended_runs[outcome.run_id] = EarlierRun(outcome.run_id, "", outcome.ok, outcome.output)
+        else:
+            self.open_runs.add(outcome.run_id)
+        if self.plan is not None and not planner.finished(self.plan) and self.plan_call in self.records:
+            self.plan = planner.pointing(self.plan, outcome.run_id)
+            self.records[self.plan_call].view = {"part": planner.part(self.plan)}
+            self.plan_drawn = False
 
     def free(self) -> bool:
         """No step names a tool to call now. While one does, the model is offered that tool and nothing to plan,
@@ -426,11 +455,6 @@ class _TurnState:
 ALREADY_RUNNING = (
     "Not run: this workflow was already started in this reply and had not ended when its call returned. Do not start "
     "it again in this reply; tell the person what that call said."
-)
-# What it is told when it calls a workflow whose run an earlier reply started and a step still waits on.
-STARTED_EARLIER = (
-    "Not run: an earlier reply started this and its run has not ended ({run}). Do not start it again; tell the person "
-    "it still goes on."
 )
 # The step number a result read before the turn's first model step is judged under: no model step has it.
 BEFORE_THE_TURN = -1
@@ -723,6 +747,8 @@ def _with_earlier(
     picked: list[Skill] | None = None,
     *,
     runs: list[str] | None = None,
+    waits: bool = False,
+    withheld: list[str] | None = None,
 ) -> str:
     """The bodies of skills picked for this reply and of skills an earlier turn loaded, the results earlier turns read
     a plan an earlier turn left open and the runs earlier replies left going as they stand now, after the skill
@@ -730,9 +756,11 @@ def _with_earlier(
     parts = [f"## {s.name} (picked by the person for this reply)\n\n{s.instructions}" for s in picked or []]
     parts += [f"## {s.name} (loaded earlier in this conversation)\n\n{s.instructions}" for s in carried]
     if plan is not None:
-        parts.append(planner.prompt(plan))
+        parts.append(planner.prompt(plan, waits))
     if runs:
         parts.append(f"## {EARLIER_RUNS}\n\n" + "\n".join(f"- {r}" for r in runs))
+    if withheld:
+        parts.append(f"## {WITHHELD}\n\n{WITHHELD_HOW}\n\n" + "\n".join(f"- {w}" for w in withheld))
     if reads:
         lines = "\n".join(f"- {r}" for r in reads)
         parts.append(f"## {EARLIER_READS}\n\n{lines}")
@@ -806,41 +834,40 @@ def _plan(state: _TurnState) -> contract.LoopTool:
 
 def _tick_plan(state: _TurnState) -> ToolOutput | None:
     """At the start of each model step: when the step that just ended read something, the plan's current step is done
-    and the next one starts, with a fresh tool-call budget and max_steps more loop steps, as one ask has."""
-    if state.plan is None or planner.finished(state.plan) or state.step not in state.read_steps:
+    and the next one starts, with a fresh tool-call budget and max_steps more loop steps, as one ask has. A step
+    that started runs is done only when all of them have ended, whatever else was read. A plan a call changed since
+    it was drawn (it named its run) is drawn again."""
+    if state.plan is None or state.plan_call not in state.records:
         return None
-    if state.plan_call not in state.records or planner.waits_on(state.plan) is not None:
-        # A step that waits on a run is done when that run ends, not when something else was read.
-        return None
+    rec = state.records[state.plan_call]
+    # A step whose run did not finish before this turn stays failed in it: another read does not make it done.
+    stays = state.waits() or (state.plan_settled and planner.run_did_not_finish(state.plan))
+    if planner.finished(state.plan) or state.step not in state.read_steps or stays:
+        if state.plan_drawn:
+            return None
+        state.plan_drawn = True
+        return ToolOutput(rec)
     state.plan = planner.ticked(state.plan)
     state.granted_calls, state.cap_told_step = 0, None
     more = state.req.settings.max_steps
     state.step_limit = state.limit() + more
-    rec = state.records[state.plan_call]
     rec.view = {"part": planner.part(state.plan)}
+    state.plan_drawn = True
     return ToolOutput(rec)
 
 
 def _plan_left(state: _TurnState, why: str, *, answered: bool = False) -> ToolOutput | None:
     """A plan the turn stops before finishing, redrawn on its part. Stopped for the person (an approval, a sign-in a
     failed call asked for): its current step is blocked with why. Answered with nothing waiting: the answer finishes
-    the step being worked, and steps never started are skipped. A failed call leaves the plan open. A call whose
-    run goes on (`ToolOutcome.not_ended`) leaves its step being worked and is kept on the plan, so the next reply
-    reads the run again; a plan that waits on such a run stays as it is whatever this reply said, and so does one
-    whose run ended before a reply that read nothing."""
+    the step being worked, and steps never started are skipped. A failed call leaves the plan open. While a run of
+    the step being worked is not known to have ended, the step stays being worked however the reply stops (with why,
+    when it stops for an approval), and so does a plan whose runs ended before a reply that read nothing."""
     if state.plan is None or planner.finished(state.plan) or state.plan_call not in state.records:
         return None
     calls = [r for r in state.records.values() if r.tool not in KERNEL_TOOLS]
-    going = next(
-        (r for r in reversed(calls) if r.not_ended and r.status == "ok" and "repeatOf" not in json_object(r.output)),
-        None,
-    )
-    if going is not None and why == planner.FOR_YOU:
-        # Kept on the part the person's client reads, so masked as every shown result is.
-        output = pii.masked(going.output) if state.req.settings.redact_pii else going.output
-        held = HeldCall(call_id=going.tool_call_id, tool=going.tool, output=output)
-        state.plan = planner.waiting(state.plan, held.model_dump(mode="json", by_alias=True))
-    elif planner.waits_on(state.plan) is not None or (state.plan_settled and not state.read_steps):
+    if state.waits():
+        state.plan = planner.held(state.plan, why if why == planner.FOR_APPROVAL else None)
+    elif state.plan_settled and (not state.read_steps or planner.run_did_not_finish(state.plan)):
         pass
     elif answered and not any(r.status == "error" or r.not_ended for r in calls):
         state.plan = planner.closed(state.plan)
@@ -848,51 +875,57 @@ def _plan_left(state: _TurnState, why: str, *, answered: bool = False) -> ToolOu
         state.plan = planner.paused(state.plan, why)
     rec = state.records[state.plan_call]
     rec.view = {"part": planner.part(state.plan)}
+    state.plan_drawn = True
     return ToolOutput(rec)
 
 
 def _run_line(run: EarlierRun, said: str | None = None) -> str:
-    """One earlier run as the model is told of it: still going, finished with its result, or failed with why."""
+    """One of the conversation's runs as the model is told of it: still going, finished with its result, or how it
+    ended otherwise."""
     if run.not_ended is not None:
-        return f"{run.tool}: its run has not ended ({run.not_ended}). Do not call {run.tool} again; it still goes on."
+        return (
+            f"{run.tool}: its run has not ended ({run.not_ended}). Calling {run.tool} with the same input answers "
+            "with this run; call it only if the person asks."
+        )
     result = json.dumps(run.output, ensure_ascii=False)
     if len(result) > EARLIER_RUN_CHARS:
         result = result[: EARLIER_RUN_CHARS - 1] + "…"
     how = f"its run finished and answered {result}" if run.ok else f"its run did not finish: {result}"
-    return f"{run.tool}: {how}." + (f" {said}" if said else "")
+    return f"{run.tool}: {how}. Call it again only if the person asks." + (f" {said}" if said else "")
 
 
 async def _read_earlier(state: _TurnState) -> None:
-    """Before the first model step: the runs a carried skill step and a carried plan step wait on (`HeldCall`), as
-    the request brings them read again. One that still goes on keeps its step and its tool is not offered; one that
-    ended passes or fails the skill's step as its call's result would have, and ticks the plan's step or blocks it;
-    one the request does not bring is no longer waited on."""
-    now = {r.call_id: r for r in state.req.earlier_runs}
+    """Before the first model step: the conversation's runs as the request brings them, read again by their owner. A
+    run the running skill's current step started (`EarlierRun.step`) that has ended passes or fails that step as its
+    call's result would have, once; one that goes on leaves the step where it is. The plan's step being worked
+    follows the runs it names: any that goes on (or was not read) holds it, all ended ticks it, and one that did
+    not finish blocks it with how the run ended."""
     told: dict[str, str] = {}
+    for run in state.req.earlier_runs:
+        if run.not_ended is None:
+            state.ended_runs[run.run_id] = run
+        else:
+            state.open_runs.add(run.run_id)
+        told[run.run_id] = _run_line(run)
+    at, step = state.position(), state.step_name()
     r = state.run.running
-    if r is not None and r.held is not None:
-        found = now.get(r.held.call_id)
-        if found is not None and found.not_ended is not None:
-            state.going[found.tool] = found
-            state.waits_on(r.held.model_copy(update={"output": found.output}))
-            told[found.call_id] = _run_line(found)
+    if r is not None and at is not None:
+        mine = [e for e in state.req.earlier_runs if e.step == step]
+        kept = (r.sub or r).results.get(str(at[1]))
+        last = mine[-1] if mine else None
+        taken = kept is not None and last is not None and kept.value in (last.output, pii.masked(last.output))
+        if last is not None and last.not_ended is None and not taken and not any(e.not_ended for e in mine):
+            said = await state.step_result(BEFORE_THE_TURN, at, last.output, last.ok)
+            told[last.run_id] = _run_line(last, said)
+    named = planner.step_runs(state.plan) if state.plan is not None else []
+    if state.plan is not None and named and not state.waits():
+        ended = [state.ended_runs[i] for i in named]
+        bad = next((e for e in ended if not e.ok), None)
+        if bad is None:
+            state.plan = planner.ticked(state.plan)
         else:
-            state.waits_on(None)
-            if found is not None:
-                said = await state.step_result(BEFORE_THE_TURN, state.position(), found.output, found.ok)
-                told[found.call_id] = _run_line(found, said)
-    held = planner.waits_on(state.plan) if state.plan is not None else None
-    if state.plan is not None and held is not None:
-        found = now.get(str(held.get("callId")))
-        if found is not None and found.not_ended is not None:
-            state.going[found.tool] = found
-        elif found is None:
-            state.plan = planner.released(state.plan)
-        else:
-            state.plan = planner.ticked(state.plan) if found.ok else planner.paused(state.plan, planner.RUN_FAILED)
-            state.plan_settled = True
-        if found is not None:
-            told.setdefault(found.call_id, _run_line(found))
+            state.plan = planner.ended(state.plan, planner.RUN_CANCELLED if bad.cancelled else planner.RUN_FAILED)
+        state.plan_settled = True
     state.earlier_runs = list(told.values())
 
 
@@ -1134,7 +1167,9 @@ def _tool(state: _TurnState, ports: KernelPorts, grant: ToolGrant, *, deferred: 
             if grant.name == SEARCH_KNOWLEDGE:
                 state.sent_searches.add(rec.tool_call_id)
             # The turn's own bases, whatever the arguments say; a code tool's nested search is held to them too.
-            with searching(SearchGrant(tuple(state.req.kb_ids), state.req.all_team_knowledge)):
+            grant_of = SearchGrant(tuple(state.req.kb_ids), state.req.all_team_knowledge)
+            with searching(grant_of), stepping(state.step_name() if at is not None else None) as calling:
+                state.calling[tool_call_id] = calling
                 outcome = await ports.tools.execute(
                     grant.name, arguments, key=rec.key, approval_token=given or (token if approved else None)
                 )
@@ -1145,9 +1180,8 @@ def _tool(state: _TurnState, ports: KernelPorts, grant: ToolGrant, *, deferred: 
             rec.duration_ms = int((time.monotonic() - started) * 1000)
             rec.status, rec.not_ended = "ok" if outcome.ok else "error", outcome.not_ended
             # A run that goes on has no result yet: the call neither ticks the plan nor passes the skill's step. The
-            # step keeps the call, so the next reply reads the run again in place of starting another.
-            if outcome.not_ended is not None and outcome.ok and at is not None and state.position() == at:
-                state.waits_on(HeldCall(call_id=tool_call_id, tool=grant.name, output=outcome.output))
+            # run remembers its conversation and its step, so a later reply reads it again.
+            state.ran(outcome)
             at = None if outcome.not_ended else at
             if outcome.ok:
                 if outcome.not_ended is None:
@@ -1368,7 +1402,14 @@ def _close_open(state: _TurnState, why: str) -> list[ToolOutput]:
     closed: list[ToolOutput] = []
     for rec in state.records.values():
         if rec.status == "running":
-            rec.status, rec.output = "error", {"error": why}
+            so_far = state.calling[rec.tool_call_id].so_far if rec.tool_call_id in state.calling else None
+            if so_far is not None and so_far.ok:
+                # The reply stopped while the call waited on what it had started: that exists, so the call is
+                # stored as it stood, never as not run.
+                rec.status, rec.output, rec.not_ended = "ok", so_far.output, so_far.not_ended
+                state.ran(so_far)
+            else:
+                rec.status, rec.output = "error", {"error": why}
             closed.append(ToolOutput(rec))
     return closed
 
@@ -1457,7 +1498,12 @@ EARLIER_READS = (
     "Read earlier in this conversation. Answer from these; read again only for what they do not hold, or when the "
     "person asks for fresh data"
 )
-EARLIER_RUNS = "Runs an earlier reply started, read again now"
+EARLIER_RUNS = "Runs this conversation started, read again now"
+WITHHELD = "Not available to this person"
+WITHHELD_HOW = (
+    "You hold these, but the person you are talking to may not use them, so they are not among your tools in this "
+    "reply. When the person asks for one, say so plainly and why; never say that it does not exist."
+)
 STEP_LIMIT_REACHED = "I reached the step limit for one reply before I could answer. Ask again, or narrow the question."
 # Appended when a limit stops a turn that had already written part of its answer, so a partial reply never reads as
 # a complete one.
@@ -1932,6 +1978,8 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
             open_plan,
             picked,
             runs=state.earlier_runs,
+            waits=waited,
+            withheld=req.withheld,
         )
         if state.unstarted and state.run.running is None:
             written = f"{written}\n\n# A skill the person picked did not start\n{state.unstarted}"
@@ -1941,6 +1989,8 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
     await _read_earlier(state)
     # The plan as the turn takes it up, for the prompt: the carried one, after a run its step waited on was read.
     open_plan = state.plan if carried_plan is not None and req.resume is None else carried_plan
+    # Whether that plan's step waited on a run when the turn began, as the prompt then says.
+    waited = state.waits()
     if state.plan is not None and state.plan_call is None:
         # A plan this turn goes on with: drawn at once, and ticked like one made here.
         rec = state.record(f"plan_{req.turn_id}", planner.NAME, {"title": state.plan["title"]})
