@@ -2,7 +2,8 @@
 policies" and "Store operations"), three folders (Fees, Travel, Opening hours), eight pages that each hold one sentence
 no other page has, one attachment (a PDF with a text page, on "Fees 2026") and one page only a group may read ("Fee
 waivers"). In Confluence an area is a space and a folder a parent page; in SharePoint an area is a site with one
-library, a folder a folder and a page a Markdown file, with the PDF beside "Fees 2026".
+library, a folder a folder and a page a Markdown file, with the PDF beside "Fees 2026"; in Zendesk an area is a
+category, a folder a section and a page an article, with "Fee waivers" limited to a user segment.
 
 `edit`, `delete`, `restrict` and `fail` name the page a command changes when it is given none."""
 
@@ -12,6 +13,7 @@ from dataclasses import dataclass
 
 from .confluence import FakeConfluence
 from .graph import FakeGraph
+from .zendesk import FakeZendesk
 
 LOAN, STORE = "Loan policies", "Store operations"
 # The page `edit` and `restrict` change, and what it says before and after an edit.
@@ -54,6 +56,12 @@ SITES = {
 }
 LIBRARY = "Documents"
 ATTACHMENT_ID = "att1101a"
+# Zendesk: each area's category id, each folder's section id, the attachment's id and the user segment that alone
+# reads a restricted article.
+CATEGORIES = {LOAN: 501, STORE: 502}
+SECTIONS = {"Fees": 601, "Travel": 602, "Opening hours": 603}
+ARTICLE_ATTACHMENT = 9001
+SEGMENT = 7001
 
 
 def pdf(text: str) -> bytes:
@@ -109,6 +117,17 @@ def load_graph(graph: FakeGraph) -> None:
         graph.add(drive, p.id, f"{p.title}.md", p.folder, markdown(p), "text/markdown")
     graph.add(SITES[LOAN][2], ATTACHMENT_ID, ATTACHMENT, "Fees", pdf(ATTACHMENT_SAYS), "application/pdf")
     graph.restrict(SITES[LOAN][2], by_title(RESTRICTED).id, READERS)
+
+
+def load_zendesk(help_centre: FakeZendesk) -> None:
+    """The sample space as a help centre: an area is a category, a folder a section and a page an article."""
+    for area, category in CATEGORIES.items():
+        help_centre.add_category(category, area)
+    for p in PAGES:
+        help_centre.add_section(SECTIONS[p.folder], CATEGORIES[p.area], p.folder)
+        help_centre.add(int(p.id), SECTIONS[p.folder], p.title, html(p))
+    help_centre.attach(int(by_title(FEES).id), ARTICLE_ATTACHMENT, ATTACHMENT, pdf(ATTACHMENT_SAYS), "application/pdf")
+    help_centre.restrict(int(by_title(RESTRICTED).id), SEGMENT)
 
 
 def load(graph: FakeGraph, wiki: FakeConfluence) -> None:

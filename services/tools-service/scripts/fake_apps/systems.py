@@ -1,8 +1,10 @@
 """The fake apps as one https server: Microsoft's sign-in, Graph and the tenant's SharePoint host, a Confluence Cloud
-site and Atlassian's media host, told apart by the name each call asks for.
+site and Atlassian's media host, and a Zendesk account with its own sign-in pages and help centre, told apart by the
+name each call asks for.
 
-Graph answers only a token the sign-in issued and Confluence only the basic credential this run made, so a call that
-gets an answer carried the team's sign-in; a refused one is kept in `refused` as host and path, never the credential.
+Graph and Zendesk answer only a token their sign-in issued and Confluence only the basic credential this run made, so
+a call that gets an answer carried the team's sign-in; a refused one is kept in `refused` as host and path, never the
+credential.
 A sites search for FAILING_QUERY answers 503, as Graph does while SharePoint is unavailable.
 
 `control` is what a person or a use case does to an app between two syncs: edit, delete or restrict a page, end the
@@ -28,6 +30,7 @@ from starlette.routing import Route
 from . import sample
 from .confluence import FakeConfluence
 from .graph import FakeGraph
+from .zendesk import FakeZendesk
 
 LOGIN_HOST = "login.microsoftonline.com"
 GRAPH_HOST = "graph.microsoft.com"
@@ -36,14 +39,19 @@ SHAREPOINT_HOST = "contoso.sharepoint.com"
 SHAREPOINT = f"https://{SHAREPOINT_HOST}"
 CONFLUENCE_HOST = "acme.atlassian.test"
 MEDIA_HOST = "api.media.atlassian.com"
-HOSTS = [LOGIN_HOST, GRAPH_HOST, SHAREPOINT_HOST, CONFLUENCE_HOST, MEDIA_HOST]
+ZENDESK_HOST = "acme.zendesk.test"
+HOSTS = [LOGIN_HOST, GRAPH_HOST, SHAREPOINT_HOST, CONFLUENCE_HOST, MEDIA_HOST, ZENDESK_HOST]
 # The names that are a real company's: mapped to the fake only while the fakes are on.
 MICROSOFT_HOSTS = [LOGIN_HOST, GRAPH_HOST]
 FAILING_QUERY = "outage"
 ADMIN = "it.admin@contoso.test"
 CLIENT_ID = "ops-ai-contoso-knowledge"
 CONFLUENCE_USER = "kb-sync@acme.test"
-APPS = ("sharepoint", "confluence")
+ZENDESK_ADMIN = "help.admin@acme.test"
+ZENDESK_CLIENT_ID = "ops_ai_acme_knowledge"
+# Zendesk's own sign-in pages, on the account's address: they take no token.
+ZENDESK_SIGN_IN = ("/oauth/authorizations/new", "/oauth/tokens")
+APPS = ("sharepoint", "confluence", "zendesk")
 ACTIONS = ("edit", "delete", "restrict", "sign-out", "slow-down", "fail", "reset")
 # The seconds a slowed-down app asks a caller to wait.
 SLOW_DOWN_S = 2
@@ -74,6 +82,8 @@ def basic(user: str, password: str) -> str:
 
 
 def app_of(host: str) -> str:
+    if host == ZENDESK_HOST:
+        return "zendesk"
     return "confluence" if host in (CONFLUENCE_HOST, MEDIA_HOST) else "sharepoint"
 
 
@@ -91,6 +101,11 @@ class Systems:
     client_secret: str
     confluence_user: str
     confluence_token: str
+    zendesk: FakeZendesk
+    # Zendesk's sign-in, apart from Microsoft's when the server is given one, so ending one leaves the other.
+    help_login: SignIn
+    zendesk_client_id: str
+    zendesk_client_secret: str
     # Fills a new pair of fakes with what they start with; `reset` calls it again.
     load: Callable[[FakeGraph, FakeConfluence], None] = sample.load
     # The ids a use case's own content goes by, when `load` is not the sample.
@@ -128,6 +143,8 @@ class Systems:
         self.graph = FakeGraph(sharepoint=self.graph.sharepoint)
         self.confluence = FakeConfluence(host=self.confluence.host)
         self.load(self.graph, self.confluence)
+        self.zendesk = FakeZendesk(host=self.zendesk.host)
+        sample.load_zendesk(self.zendesk)
         self.failing.clear()
         self.slow.clear()
         self.refused.clear()
@@ -148,11 +165,31 @@ class Systems:
         if do == "sign-out":
             if app == "confluence":
                 self.confluence_token = secrets.token_urlsafe(24)
+            elif app == "zendesk":
+                self.help_login.sign_out()
             else:
                 self.login.sign_out()
             return f"The sign-in to {app} ended; connect it again to carry on."
         named = page or (sample.KING_STREET if do == "delete" else sample.FEES)
+        if app == "zendesk":
+            return self._on_zendesk(do, named)
         return self._on_confluence(do, named) if app == "confluence" else self._on_sharepoint(do, named)
+
+    def _on_zendesk(self, do: str, named: str) -> str:
+        found = self.zendesk.find(named)
+        if found is None or found.archived:
+            raise Refused(f"Zendesk has no article {named!r}.")
+        if do == "edit":
+            self.zendesk.edit(found.id, f"<h1>{found.title}</h1><p>{sample.FEE_AFTER}</p>")
+            return f"{found.title} now says: {sample.FEE_AFTER}"
+        if do == "delete":
+            self.zendesk.remove(found.id)
+            return f"{found.title} is deleted."
+        if do == "restrict":
+            self.zendesk.restrict(found.id, sample.SEGMENT)
+            return f"{found.title} may be read by one user segment only."
+        self.failing.add(str(found.id))
+        return f"A fetch of {found.title} fails until reset."
 
     def _on_confluence(self, do: str, named: str) -> str:
         found = self.confluence.find(named)
@@ -196,6 +233,8 @@ class Systems:
         parts = path.split("/")
         if host == CONFLUENCE_HOST:
             return "/rest/api/content/" in path and parts[-1] in self.failing
+        if host == ZENDESK_HOST:
+            return len(parts) > 2 and parts[-2] == "articles" and parts[-1] in self.failing
         return host == GRAPH_HOST and parts[-1] == "content" and parts[-2] in self.failing
 
     async def _handle(self, request: Any) -> Any:
@@ -206,6 +245,8 @@ class Systems:
         auth = request.headers.get("authorization", "")
         if host == LOGIN_HOST:
             return self._login(request, body)
+        if host == ZENDESK_HOST and path in ZENDESK_SIGN_IN:
+            return self._zendesk_sign_in(request, body)
         if host not in HOSTS:
             return JSONResponse({"error": f"no system at {host}"}, 404)
         self.asked.append((app_of(host), request.method, path))
@@ -215,7 +256,10 @@ class Systems:
         if host == CONFLUENCE_HOST and auth != basic(self.confluence_user, self.confluence_token):
             self.refused.append(f"{host}{path}")
             return JSONResponse({"message": "Basic authentication with passwords is deprecated."}, 401)
-        if host in (GRAPH_HOST, CONFLUENCE_HOST) and self.slow.get(app_of(host)):
+        if host == ZENDESK_HOST and self.help_login.whose(auth) is None:
+            self.refused.append(f"{host}{path}")
+            return JSONResponse({"error": "invalid_token", "error_description": "The access token is invalid."}, 401)
+        if host in (GRAPH_HOST, CONFLUENCE_HOST, ZENDESK_HOST) and self.slow.get(app_of(host)):
             self.slow[app_of(host)] -= 1
             return JSONResponse({"message": "Too many requests."}, 429, headers={"Retry-After": str(SLOW_DOWN_S)})
         searched = str(request.query_params.get("search", "")).lower()
@@ -226,6 +270,8 @@ class Systems:
             return JSONResponse({"message": "Internal server error"}, 500)
         fake: Callable[[httpx.Request], httpx.Response]
         fake = self.confluence if host in (CONFLUENCE_HOST, MEDIA_HOST) else self.graph
+        if host == ZENDESK_HOST:
+            fake = self.zendesk
         raw = (request.scope.get("raw_path") or path.encode()).decode()
         query = request.scope.get("query_string", b"").decode()
         sent = httpx.Request(
@@ -250,6 +296,16 @@ class Systems:
             return JSONResponse(answer, status)
         return JSONResponse({"error": "invalid_request", "error_description": f"no endpoint {path}"}, 400)
 
+    def _zendesk_sign_in(self, request: Any, body: bytes) -> Any:
+        if request.method == "GET" and request.url.path == ZENDESK_SIGN_IN[0]:
+            query = dict(request.query_params)
+            return Response(status_code=302, headers={"Location": self.help_login.authorize(query, ZENDESK_ADMIN)})
+        if request.method == "POST" and request.url.path == ZENDESK_SIGN_IN[1]:
+            form = {k: v[0] for k, v in parse_qs(body.decode()).items()}
+            status, answer = self.help_login.token("zendesk", form, request.headers.get("authorization", ""))
+            return JSONResponse(answer, status)
+        return JSONResponse({"error": "invalid_request"}, 400)
+
     def info(self) -> dict[str, Any]:
         """What reaches and signs in to the fakes. Every credential in it is made up for this run."""
         return {
@@ -260,6 +316,11 @@ class Systems:
             "range": self.range,
             "sharepoint": {"clientId": self.client_id, "clientSecret": self.client_secret},
             "confluence": {"siteUrl": self.site_url, "email": self.confluence_user, "token": self.confluence_token},
+            "zendesk": {
+                "siteUrl": self.zendesk.site_url,
+                "clientId": self.zendesk_client_id,
+                "clientSecret": self.zendesk_client_secret,
+            },
         }
 
     def control_app(self) -> Any:
@@ -313,6 +374,8 @@ def systems(
     client_secret: str | None = None,
     confluence_token: str | None = None,
     graph_ids: Any = None,
+    help_login: SignIn | None = None,
+    zendesk_client_secret: str | None = None,
 ) -> Systems:
     """Both fakes filled by `load`, with a Microsoft app registered at `login` and a Confluence API token; each secret
     is made here unless one is given. The port is set once the server listens."""
@@ -320,6 +383,10 @@ def systems(
     login.secret_apps[CLIENT_ID] = secret
     graph, wiki = FakeGraph(sharepoint=SHAREPOINT), FakeConfluence(host=CONFLUENCE_HOST)
     load(graph, wiki)
+    help_centre = FakeZendesk(host=ZENDESK_HOST)
+    sample.load_zendesk(help_centre)
+    help_secret = zendesk_client_secret or secrets.token_urlsafe(24)
+    (help_login or login).secret_apps[ZENDESK_CLIENT_ID] = help_secret
     return Systems(
         address=address,
         port=0,
@@ -333,4 +400,8 @@ def systems(
         confluence_token=confluence_token or secrets.token_urlsafe(24),
         load=load,
         graph_ids=graph_ids,
+        zendesk=help_centre,
+        help_login=help_login or login,
+        zendesk_client_id=ZENDESK_CLIENT_ID,
+        zendesk_client_secret=help_secret,
     )
