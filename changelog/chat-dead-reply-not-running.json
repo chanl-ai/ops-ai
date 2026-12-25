@@ -1,0 +1,1 @@
+{"date": "2026-12-25", "title": "An interrupted chat reply no longer reads as running", "description": "A reply cut off by an outage stops reading as still being written once the next message is sent.", "tag": "fix"}
