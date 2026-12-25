@@ -84,33 +84,24 @@ await withUiStack(
         check('1 James creates a knowledge base and lands on it', res?.status() === 201 && landed && title, { status: res?.status(), url: page.url(), title });
       });
 
-      // 2. Add files from the base's Sources tab: Add data source, Add source's Files kind, two PDFs, then Create and sync on the review step.
-      await step('2 James adds two PDFs from the Sources tab and syncs them', async () => {
+      // 2. Add files from the base's Sources tab: Add data source, Upload files, two PDFs, then Add, which reads them at once.
+      await step('2 James adds two PDFs from the Sources tab and they are read', async () => {
         await page.goto(`${consoleUrl}/data/knowledge/${kbId}?tab=sources`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-        // Add data source → Connect an app opens Add source at its first step, where Files is one kind.
         await page.getByTestId('kb-add-source').click({ timeout: 120_000 });
-        await page.getByTestId('kb-add-apps').click();
-        const add = page.getByTestId('add-source-wizard');
-        await add.getByTestId('add-source-kind-file').click({ timeout: 60_000 });
-        await add.getByTestId('add-source-next').click();
-        await add.getByTestId('add-source-name').fill(`Teller PDFs ${TAG}`);
-        await add.locator('input[type="file"]').first().setInputFiles([
+        await page.getByTestId('kb-add-files').click();
+        const add = page.getByRole('dialog', { name: 'Upload files' });
+        await add.getByTestId('add-documents-upload').locator('input[type="file"]').first().setInputFiles([
           { name: 'branch-operations-manual.pdf', mimeType: 'application/pdf', buffer: readFileSync(join(PDFS, 'branch-operations-manual.pdf')) },
           { name: 'scanned-notice.pdf', mimeType: 'application/pdf', buffer: SCAN },
         ]);
-        // Next refuses while a file is still uploading or being scanned, as a person would see; wait until both are stored.
-        const ready = add.getByTestId('add-source-upload-items').locator('[data-phase="ready"]');
-        for (let i = 0; i < 120 && (await ready.count()) < 2; i++) await page.waitForTimeout(500);
-        await add.getByTestId('add-source-next').click();
-        await add.getByRole('heading', { name: 'Defaults applied' }).waitFor({ timeout: 30_000 });
-        const created = armed(page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/v1/sources'), { timeout: 120_000 }));
-        await add.getByTestId('add-source-create').click();
+        // Add stays off while a file is still uploading or being scanned, as a person would see; the click waits for it.
+        const created = armed(page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(`/v1/knowledge-bases/${kbId}/documents`), { timeout: 120_000 }));
+        await add.getByTestId('add-documents-submit').click({ timeout: 120_000 });
         const res = await created;
         const sent = res ? JSON.parse(res.request().postData() ?? '{}') : {};
-        // Create and sync attaches the source to this base and starts its first sync in the background; step 3 checks
-        // what that sync made of each file.
-        const closed = await add.waitFor({ state: 'detached', timeout: 30_000 }).then(() => true, () => false);
-        check('2 James adds two PDFs from the Sources tab and syncs them', res?.status() === 201 && sent.type === 'file' && sent.fileIds?.length === 2 && sent.sync === true && sent.kbIds?.[0] === kbId && closed, { status: res?.status(), fileIds: sent.fileIds?.length, sync: sent.sync, kbIds: sent.kbIds, closed });
+        // Adding puts the files in the base's own documents source and reads them; step 3 checks what became of each.
+        const closed = await add.waitFor({ state: 'hidden', timeout: 30_000 }).then(() => true, () => false);
+        check('2 James adds two PDFs from the Sources tab and they are read', [201, 202].includes(res?.status()) && sent.fileIds?.length === 2 && closed, { status: res?.status(), fileIds: sent.fileIds?.length, closed });
       });
 
       // 3. Watch ingestion on the base: the manual indexed, the scan with its reason (a warning where OCR looked at it, a
@@ -154,7 +145,7 @@ await withUiStack(
         await label.waitFor({ timeout: 60_000 });
         const tile = (await label.locator('xpath=..').innerText()).replace(/\s+/g, ' ').trim();
         const passages = /^Passages [1-9][\d,]*$/.test(tile);
-        await page.getByRole('link', { name: new RegExp(`Teller PDFs ${TAG}`) }).first().click({ timeout: 30_000 });
+        await page.getByRole('link', { name: new RegExp(`${NAME} documents`) }).first().click({ timeout: 30_000 });
         await page.waitForURL('**/data/sources/**', { timeout: 60_000 });
         const degraded = await page.getByRole('link', { name: new RegExp(`${NAME}.*${BASE_HEALTH}`) }).first().waitFor({ timeout: 30_000 }).then(() => true, () => false);
         check('3b the Overview and the source page tell the same story about the scan', passages && degraded, { tile, degraded, expected: BASE_HEALTH, url: page.url() });

@@ -206,8 +206,7 @@ try {
         await page.getByTestId('kb-add-source').click({ timeout: 60_000 });
         await page.getByTestId('kb-add-apps').click();
         const wizard = page.getByTestId('add-source-wizard');
-        await wizard.getByTestId('add-source-kind-files').click({ timeout: 60_000 });
-        await wizard.getByTestId('add-source-next').click();
+        await wizard.locator('[data-testid^="connect-app-choose-"][data-testid$="/files"]').click({ timeout: 60_000 });
         const kbSites = wizard.getByTestId('as-sites-picker');
         await kbSites.getByTestId('as-sites-option').filter({ hasText: 'Human Resources' }).click({ timeout: 60_000 });
         const kbLibs = wizard.getByTestId('as-libraries-picker');

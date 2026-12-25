@@ -110,6 +110,7 @@ export function useAddDataSource(kb: KnowledgeBaseDetail, on?: { pageAdded?: (d:
         open={open === 'apps'}
         onOpenChange={close}
         kb={kb}
+        onOpenSource={(s) => router.push(`/data/sources/${s.id}`)}
         onCreated={(s, approval, syncing) => {
           on?.sourceCreated?.(s);
           toastAdded({ what: 'source', name: s.name, pushed: s.kind === 'push', syncing, approval }, { label: 'View source', onClick: () => router.push(`/data/sources/${s.id}`) });

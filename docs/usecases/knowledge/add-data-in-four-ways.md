@@ -57,11 +57,11 @@ Run: `make usecase-test UC=uc-1306 LAYER=api`.
 | 4 | Type text, close | Asked to discard; with no text, it closes without asking |
 | 5 | Write a page under the title of a page the base has | Warned before anything is saved; Replace says "replaced", and the base has one document of that title |
 | 6 | Use an existing source | 23 sources, a total, and search finds the 25th |
-| 7 | Connect an app that is off, as an admin | Turn on, then sign in or choose, then set it up, in the same dialog |
-| 8 | Choose Website, the start address of the small site, add | The message says it waits for approval or that the first sync is under way, whichever is so |
+| 7 | Connect an app | Two steps; the apps that offer knowledge, each with its state and one next step, Pushed by API last, no files or typed text; a word no app has says so and Clear search brings the list back; a builder is not offered Turn on; an admin turns an app on and its next step shows in the same dialog |
+| 8 | Choose Website | Website is the first row; Set it up opens with Create and sync; closing with nothing entered does not ask. Adding the small site's start address and reading the message is not scripted yet |
 | 9 | Open that source, Settings, change the page limit, save, reload | The new limit; a cleared pattern row is gone |
 | 10 | On the files source, Add files | The file is in the base |
-| 11 | Pushed by API: add, open the source | Its id, address and a sample request; "waiting for items"; the sample request makes one document |
+| 11 | Pushed by API: name it, Create source, open the source | A name only and one line that says what is made; then "ready to receive items"; the source's page has its id, address and a sample request, and the sample request makes one document |
 | 12 | New base with `broken.pdf` and `fees.md` | The base opens with one document, names the other, and offers Try again for that file |
 
 ## Acceptance layers
@@ -69,7 +69,7 @@ Run: `make usecase-test UC=uc-1306 LAYER=api`.
 | Layer | Script | State |
 |---|---|---|
 | api | `kb-service/scripts/test-uc-1306-api.py` | written; see the run below |
-| ui | `kb-service/scripts/test-uc-1306-ui.mjs` | written, not run: steps 1 to 6 and 12 follow screens that are built; steps 7 to 11 wait for their screens |
+| ui | `kb-service/scripts/test-uc-1306-ui.mjs` | written, not run: steps 1 to 8, 11 and 12; steps 9 and 10 are proved at the api layer only |
 
 ## Non-vacuous check
 

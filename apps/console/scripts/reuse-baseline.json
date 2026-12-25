@@ -68,7 +68,6 @@
     "src/components/data-table-faceted-filter.tsx",
     "src/components/header/command-palette.tsx",
     "src/components/shared/secret-picker.tsx",
-    "src/components/sources/add-source-wizard.tsx",
     "src/components/sources/scope-picker.tsx",
     "src/components/workflows/definition-editor/step-list.tsx"
   ],

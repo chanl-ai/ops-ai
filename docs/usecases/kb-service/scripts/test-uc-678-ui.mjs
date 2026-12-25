@@ -74,8 +74,7 @@ try {
         await page.getByTestId('kb-add-source').click({ timeout: 60_000 });
         await page.getByTestId('kb-add-apps').click();
         const add = page.getByTestId('add-source-wizard');
-        await add.getByTestId('add-source-kind-files').click({ timeout: 60_000 });
-        await add.getByTestId('add-source-next').click();
+        await add.locator('[data-testid^="connect-app-choose-"][data-testid$="/files"]').click({ timeout: 60_000 });
         await add.getByTestId('add-source-name').fill(`HR libraries ${TAG}`);
         const sites = add.getByTestId('as-sites-picker');
         const libraries = add.getByTestId('as-libraries-picker');
@@ -119,7 +118,6 @@ try {
         await sites.getByTestId('as-sites-option').filter({ hasText: 'Human Resources' }).waitFor({ timeout: 60_000 });
 
         // Step 12: Create and sync indexes the libraries' files.
-        await add.getByTestId('add-source-next').click();
         const creating = armed(page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/v1/sources'), { timeout: 60_000 }));
         await add.getByTestId('add-source-create').click({ timeout: 60_000 });
         const created = await creating;
@@ -145,8 +143,7 @@ try {
         // Step 14: Confluence's spaces picker.
         await page.getByTestId('kb-add-source').click({ timeout: 60_000 });
         await page.getByTestId('kb-add-apps').click();
-        await add.getByTestId('add-source-kind-spaces').click({ timeout: 60_000 });
-        await add.getByTestId('add-source-next').click();
+        await add.locator('[data-testid^="connect-app-choose-"][data-testid$="/spaces"]').click({ timeout: 60_000 });
         const spaces = add.getByTestId('as-spaces-picker');
         await spaces.getByTestId('as-spaces-option').filter({ hasText: 'Legal' }).waitFor({ timeout: 60_000 });
         await spaces.locator('input').fill('eng');
