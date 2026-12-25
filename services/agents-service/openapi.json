@@ -1731,6 +1731,21 @@
               }
             ]
           },
+          "governance": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Read only: the agent's owner, sponsor and data class when the file was exported. A save, a check and a comparison ignore it; change them with PUT /v1/agents/{id}/governance.",
+            "title": "Governance"
+          },
           "guardrails": {
             "anyOf": [
               {
@@ -49053,7 +49068,7 @@
     },
     "/v1/agents/{agent_id}/spec": {
       "get": {
-        "description": "The agent as a spec document: the newest version, or `version`, read in one request transaction. The CLI\nwrites it as YAML.",
+        "description": "The agent as a spec document: the newest version, or `version`. Its `governance` block (owner, sponsor and data\nclass) is there to read: a save ignores it. The CLI writes the document as YAML.",
         "operationId": "agents_read_spec",
         "parameters": [
           {

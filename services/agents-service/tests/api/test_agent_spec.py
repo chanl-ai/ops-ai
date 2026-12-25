@@ -131,10 +131,16 @@ async def test_both_examples_validate_and_read_back_as_applied(database_url: str
             view = await _new_agent(client, who, spec["name"])
             _ok(await _apply(client, who, view, spec))
             back = _ok(await client.get(f"/v1/agents/{view['agentId']}/spec", headers=who))
-            assert back["spec"] == {**spec, "id": view["agentId"]}, name
+            assert {k: v for k, v in back["spec"].items() if k != "governance"} == {**spec, "id": view["agentId"]}, name
+            # The exported file, naming another owner: nothing to change, and a save takes no owner.
+            exported = {**back["spec"], "governance": {"owner": "someone.else@harborpine.example"}}
+            path = f"/v1/agents/{view['agentId']}/spec"
+            assert _ok(await client.post(f"{path}/diff", json={"spec": exported}, headers=who))["changes"] == [], name
+            again = _ok(await _apply(client, who, back, exported))
+            assert again["spec"] == back["spec"], name
             # The console's editor reads the same version.
             agent = _ok(await client.get(f"/v1/agents/{view['agentId']}", headers=who))
-            assert agent["digest"] == back["digest"]
+            assert agent["digest"] == again["digest"]
 
 
 async def test_a_bad_spec_is_refused_with_the_field_path_and_nothing_is_saved(database_url: str) -> None:
