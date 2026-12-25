@@ -117,3 +117,37 @@ test('every service that could not be reached is named in the line above the lis
   assert.equal(unreachableLine(['Documents', 'Knowledge']), 'Documents and Knowledge could not be reached. Their jobs are not listed.');
   assert.equal(unreachableLine(['Documents', 'Knowledge', 'Workflows']), 'Documents, Knowledge and Workflows could not be reached. Their jobs are not listed.');
 });
+
+// When the screens that show jobs ask again. `error` is what the last read ended with (an `ApiError` carries the
+// answer's `status`), or null after an answer; the jobs are the ones still on screen, kept through a failed read.
+type Polling = {
+  poll(jobs: Job[] | undefined, error: unknown): number | false;
+  JOBS_POLL_FAST_MS: number;
+  JOBS_POLL_SLOW_MS: number;
+};
+const loadPolling = async (): Promise<Polling> => {
+  const specifier = './jobs.ts';
+  return (await import(specifier)) as Polling;
+};
+/** A refusal as the console's clients throw it. */
+const answered = (status: number) => Object.assign(new Error('Refused'), { name: 'ApiError', status });
+
+test('a list or a job that answered 403 or 404 is not asked again, though the jobs kept on screen still run', async () => {
+  const { poll, JOBS_POLL_FAST_MS } = await loadPolling();
+  const kept = [job({ state: 'running', finishedAt: null })];
+  // The same jobs after an answer are asked again, so the refusals below stop a poll that would otherwise run.
+  assert.equal(poll(kept, null), JOBS_POLL_FAST_MS);
+  assert.equal(poll(kept, answered(403)), false);
+  assert.equal(poll(kept, answered(404)), false);
+});
+
+test('jobs that only wait for a person are asked again slowly, and any job a worker moves keeps the fast pace', async () => {
+  const { poll, JOBS_POLL_FAST_MS, JOBS_POLL_SLOW_MS } = await loadPolling();
+  const waits = (stateReason: JobStateReason) => job({ state: 'waiting', stateReason, startedAt: null, finishedAt: null });
+  assert.ok(JOBS_POLL_SLOW_MS >= 5 * JOBS_POLL_FAST_MS, 'the slow pace is several times the fast one');
+  assert.equal(poll([waits('person'), job()], null), JOBS_POLL_SLOW_MS);
+  assert.equal(poll([waits('person'), job({ state: 'running', finishedAt: null })], null), JOBS_POLL_FAST_MS);
+  assert.equal(poll([waits('person'), waits('worker')], null), JOBS_POLL_FAST_MS);
+  assert.equal(poll([waits('next_try')], null), JOBS_POLL_FAST_MS);
+  assert.equal(poll([job(), job({ state: 'failed' })], null), false);
+});
