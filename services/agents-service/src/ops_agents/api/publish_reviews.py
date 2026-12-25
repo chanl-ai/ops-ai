@@ -177,15 +177,16 @@ async def _owners(
     rt: Runtime, requests: list[PublishRequestRow], versions: dict[tuple[str, int], DefinitionRow]
 ) -> list[str | None]:
     """The team that owns what each request would ship: the team kept with a request whose record was deleted, else
-    the record's own, None when no team owns it and GONE when the record is no longer there. Agents are read in one
+    the record's own, None when no team owns it, or owned it when it was deleted, and GONE when the record is no
+    longer there and its request kept nothing of it. Agents are read in one
     query and workflows from the versions already read (`versions`, the requested versions), so a list's reads do not
     grow with its agents and workflows. Read whoever is acting: the owning team decides who may review."""
     agents = await registry(rt).tenant_owners({str(r.subject_id) for r in requests if r.kind == "agent"})
     out: list[str | None] = []
     for r in requests:
         subject = str(r.subject_id)
-        if r.team_id:
-            out.append(r.team_id)
+        if r.team_id or deleted_record(r):
+            out.append(r.team_id or None)
         elif r.kind == "agent":
             out.append(agents[subject] or None if subject in agents else GONE)
         elif r.kind == engine_lifecycle.KIND:
@@ -206,7 +207,8 @@ async def _owner(rt: Runtime, req: PublishRequestRow) -> str | None:
 
 
 async def _named_team(rt: Runtime, req: PublishRequestRow) -> str | None:
-    """The team of a request that publishes no registry record: the one it names, or the Security team."""
+    """The team of a request that publishes no registry record: the one it names, or the Security team. GONE for a
+    kind this service does not know, so one such row is hidden and the Reviews list still opens."""
     if req.kind == deployment_reviews.KIND:
         return deployment_reviews.team(req)
     if req.kind == tool_module_reviews.KIND:
@@ -215,7 +217,7 @@ async def _named_team(rt: Runtime, req: PublishRequestRow) -> str | None:
         return tool_access_reviews.team(req)
     if req.kind == egress_host_reviews.KIND:
         return await egress_host_reviews.team(rt)
-    raise ValueError(f"unknown publish request kind {req.kind}")
+    return GONE
 
 
 async def all_views(rt: Runtime) -> list[ReviewView]:
