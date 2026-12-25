@@ -91,7 +91,7 @@ MONO_DIR=$RUN_ABS/mono
 MONO_GO=$MONO_DIR/worker.go
 # What holds a service's pid, auth mode and commit: the one process for each service it runs, else the service itself.
 # RAW_UNITS=1 names a service's own process whatever the mode, to stop a stack left running the other way.
-unit_of() { if [[ "$MONO" == 1 && "${RAW_UNITS:-0}" != 1 && " ${MONO_SERVICES[*]} " == *" $1 "* ]]; then echo mono; else echo "$1"; fi; }
+unit_of() { if [[ "${MONO:-0}" == 1 && "${RAW_UNITS:-0}" != 1 && " ${MONO_SERVICES[*]} " == *" $1 "* ]]; then echo mono; else echo "$1"; fi; }
 
 port_of() { case "$1" in platform) echo "$PLATFORM_PORT" ;; agents) echo "$AGENTS_PORT" ;; tools) echo "$TOOLS_PORT" ;; kb) echo "$KB_PORT" ;; files) echo "$FILES_PORT" ;; documents) echo "$DOCUMENTS_PORT" ;; runner) echo "$RUNNER_PORT" ;; console) echo "$CONSOLE_PORT" ;; embed) echo "$EMBED_PORT" ;; models) echo "$MODELS_PORT" ;; fakeai) echo "$FAKE_OPENAI_PORT" ;; fakebank) echo "$FAKE_BANK_PORT" ;; apidocs) echo "$API_DOCS_PORT" ;; esac; }
 
@@ -477,12 +477,16 @@ start() {
 }
 
 stop() {
-  local svc pid
+  local svc pid tries
   svc=$(unit_of "$1")
   if alive "$svc"; then
     pid=$(cat "$(pidfile "$svc")")
     kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
-    for _ in $(seq 1 50); do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
+    # The one process ends when its slowest service has (tools-service takes about 11 s), and holds every port until
+    # then: a start that follows at once would find them taken and start nothing.
+    tries=50
+    if [[ "$svc" == mono ]]; then tries=300; fi
+    for _ in $(seq 1 "$tries"); do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
     echo "$svc: stopped (pid $pid)"
   fi
   # Leftovers from a start that did not kill the last process: same command, this stack's env or fake-bank dir.

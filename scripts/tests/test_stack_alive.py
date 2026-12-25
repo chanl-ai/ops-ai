@@ -29,7 +29,7 @@ def function(name: str) -> str:
 
 FUNCTIONS = [
     f
-    for f in ("pidfile", "stampfile", "module_of", "cmd_needle", "real_dir", "pid_cwd", "alive")
+    for f in ("unit_of", "pidfile", "stampfile", "module_of", "cmd_needle", "real_dir", "pid_cwd", "alive")
     if re.search(rf"^{f}\(\)", STACK, flags=re.M)
 ]
 
