@@ -2078,29 +2078,36 @@ class KnowledgeStore(Store):
         than its documents listed, since they can outnumber a statement's parameters. An item, source or base outside
         the caller's team is left out, so its name never reaches them.
 
-        The documents are counted by text before any base is joined, so a text one document holds costs one row and
-        is not returned. Named items are few, and are matched on their digests. A source's documents are not: there the
-        documents of the sources its bases read are counted and marked in windows, since a join on the digests leaves
-        the planner to guess how many match, and a low guess pairs every text with every document. The caller counts
-        the rows, because a base's scope is not judged in SQL that both databases run. A document with no live piece is
-        one with `chunk_count` 0: the same transaction writes both."""
+        Named items are few, and are matched on their digests. A source's documents are not: there the documents of the
+        bases it feeds are read once and grouped by text in windows, since a join on the digests leaves the planner to
+        guess how many match, and a low guess pairs every text with every document. The windows also drop the texts one
+        document holds, whose lowest and highest id are the same, so their rows are not sent: a join or a second pass
+        over the grouped rows is run once per row of the other side on the same low guess. The caller counts the rows,
+        because a base's scope is not judged in SQL that both databases run. A document with no live piece is one with
+        `chunk_count` 0: the same transaction writes both."""
         i, s, link, b = kb_items, kb_sources, kb_base_sources, kb_bases
         wanted = i.c.source_id == source_id if source_id else i.c.id.in_(item_ids or [])
-        holding = sa.func.count().over(partition_by=i.c.content_digest)
-        docs = (
-            sa.select(
-                i.c.id,
-                i.c.content_digest,
-                i.c.title,
-                i.c.source_id,
-                s.c.name.label("source_name"),
-                s.c.collection,
-                s.c.tags,
-                i.c.processed_at,
-                i.c.created_at,
-                holding.label("holding"),
-            )
+        same_text = i.c.content_digest
+        columns = (
+            i.c.id,
+            i.c.content_digest,
+            i.c.title,
+            i.c.source_id,
+            s.c.name.label("source_name"),
+            s.c.collection,
+            s.c.tags,
+            link.c.kb_id,
+            b.c.retrieval,
+            i.c.processed_at,
+            i.c.created_at,
+            sa.func.min(i.c.id).over(partition_by=same_text).label("first_holder"),
+            sa.func.max(i.c.id).over(partition_by=same_text).label("last_holder"),
+        )
+        q = (
+            sa.select(*columns)
+            .join(link, (link.c.tenant_id == i.c.tenant_id) & (link.c.source_id == i.c.source_id))
             .join(s, (s.c.tenant_id == i.c.tenant_id) & (s.c.id == i.c.source_id))
+            .join(b, (b.c.tenant_id == link.c.tenant_id) & (b.c.id == link.c.kb_id))
             .where(
                 i.c.tenant_id == tenant,
                 i.c.status == "indexed",
@@ -2108,6 +2115,8 @@ class KnowledgeStore(Store):
                 i.c.chunk_count > 0,
                 team_visible(i),
                 team_visible(s),
+                team_visible(link),
+                team_visible(b),
             )
         )
         # Each subquery has its own FROM: `correlate(None)` keeps it from reading the outer row's.
@@ -2116,23 +2125,18 @@ class KnowledgeStore(Store):
             shared = (link.c.tenant_id == tenant, team_visible(link))
             own = sa.select(link.c.kb_id).where(*shared, link.c.source_id == source_id).correlate(None)
             feeding = sa.select(link.c.source_id).where(*shared, link.c.kb_id.in_(own)).correlate(None)
-            asked = sa.func.max(sa.case((wanted, 1), else_=0)).over(partition_by=i.c.content_digest)
-            docs = docs.where(i.c.source_id.in_(feeding)).add_columns(asked.label("asked"))
+            asked = sa.func.max(sa.case((wanted, 1), else_=0)).over(partition_by=same_text)
+            q = q.where(i.c.source_id.in_(feeding)).add_columns(asked.label("asked"))
         else:
             digests = sa.select(i.c.content_digest).where(i.c.tenant_id == tenant, wanted, team_visible(i))
-            docs = docs.where(i.c.content_digest.in_(digests.correlate(None)))
-        held = docs.subquery("held")
-        named = [held.c[name] for name in TextCopy.model_fields if name in held.c]
-        q = (
-            sa.select(*named, link.c.kb_id, b.c.retrieval)
-            .join(link, (link.c.tenant_id == tenant) & (link.c.source_id == held.c.source_id))
-            .join(b, (b.c.tenant_id == link.c.tenant_id) & (b.c.id == link.c.kb_id))
-            .where(held.c.holding > 1, team_visible(link), team_visible(b))
-        )
+            q = q.where(i.c.content_digest.in_(digests.correlate(None)))
+        held = q.subquery("held")
+        kept = sa.select(*(held.c[name] for name in TextCopy.model_fields))
+        kept = kept.where(held.c.first_holder != held.c.last_holder)
         if source_id:
-            q = q.where(held.c.asked == 1)
+            kept = kept.where(held.c.asked == 1)
         async with self.tx() as c:
-            return await rows(c, q, TextCopy)
+            return await rows(c, kept, TextCopy)
 
     async def piece_metadata(self, tenant: str, item_ids: list[str]) -> dict[str, list[dict[str, JsonValue]]]:
         """The metadata of each live piece of the documents, by document: what a base's metadata conditions are judged
