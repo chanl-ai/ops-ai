@@ -53,6 +53,7 @@ import { useFlagState } from '@/hooks/flag-queries';
 import { useKnowledgeBaseNames } from '@/hooks/knowledge-queries';
 import { useCan } from '@/hooks/me-queries';
 import { useIsMobile } from '@/hooks/use-mobile';
+import { useNarrower } from '@/hooks/use-narrower';
 import { useSticky } from '@/hooks/use-sticky';
 import { teamOfError } from '@/hooks/use-team';
 import { SOMEONE_ELSES } from '@/lib/api';
@@ -256,8 +257,10 @@ function ThreadView({
   const picksKnowledge = useCan('knowledge', 'view') === true;
   // What I remember is the person's own memories with this agent, so only the chat's owner is offered it.
   const [memoryOpen, setMemoryOpen] = React.useState(false);
-  // A phone's bar has room for the title alone, so the agent, knowledge, settings, memory and Share move into the menu.
-  const phone = useIsMobile();
+  // A phone's bar, or a column squeezed by the sidebar and the chat list, has room for the title alone, so the agent,
+  // knowledge, settings, memory and Share move into the menu.
+  const [bar, squeezed] = useNarrower(480);
+  const compact = useIsMobile() || squeezed;
   const [settingsOpen, setSettingsOpen] = React.useState(false);
   const [knowledgeOpen, setKnowledgeOpen] = React.useState(false);
   // The menu item that opened these is gone by the time they close, so focus would fall to the page.
@@ -313,11 +316,12 @@ function ThreadView({
   return (
     <>
       <ChatBar
+        ref={bar}
         shell={shell}
         controls={
           t && (
             <div className="flex shrink-0 items-center gap-1">
-              {!phone && (
+              {!compact && (
                 <>
                   {owner && !t.archived && <ThreadSettingsButton threadId={t.id} />}
                   {owner && (
@@ -340,15 +344,15 @@ function ThreadView({
                   </Tooltip>
                 </>
               )}
-              {(owner || phone) && (
+              {(owner || compact) && (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button ref={actionsButton} variant="ghost" size="icon" className="size-8" aria-label="Chat actions">
                       <MoreHorizontal className="size-4" />
                     </Button>
                   </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className={phone ? 'w-64' : undefined}>
-                    {phone && (
+                  <DropdownMenuContent align="end" className={compact ? 'w-64' : undefined}>
+                    {compact && (
                       <>
                         <DropdownMenuItem asChild>
                           <Link href={`/build/agents/${t.agentId}`}>
@@ -442,7 +446,7 @@ function ThreadView({
         ) : (
           <Skeleton className="h-5 w-48" />
         )}
-        {t && !phone && !editingTitle && (
+        {t && !compact && !editingTitle && (
           <>
             <Tooltip>
               <TooltipTrigger asChild>
@@ -460,8 +464,8 @@ function ThreadView({
           </>
         )}
       </ChatBar>
-      {t && owner && <MemorySheet agentId={t.agentId} agentName={t.agentName} open={memoryOpen} onOpenChange={setMemoryOpen} onClosedFocus={phone ? focusActions : undefined} />}
-      {t && phone && <ThreadSettingsSheet threadId={t.id} open={settingsOpen} onOpenChange={setSettingsOpen} onClosedFocus={focusActions} />}
+      {t && owner && <MemorySheet agentId={t.agentId} agentName={t.agentName} open={memoryOpen} onOpenChange={setMemoryOpen} onClosedFocus={compact ? focusActions : undefined} />}
+      {t && compact && <ThreadSettingsSheet threadId={t.id} open={settingsOpen} onOpenChange={setSettingsOpen} onClosedFocus={focusActions} />}
       {t && (
         <DialogShell
           open={knowledgeOpen}

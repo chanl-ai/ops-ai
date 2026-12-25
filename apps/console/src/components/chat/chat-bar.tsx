@@ -8,9 +8,9 @@ import { SidebarTrigger } from '@/components/ui/sidebar';
  * search, What's new and notifications; passing it means the page has no site header, so the sidebar's trigger is drawn
  * here too. The bar is a container, so a control can drop its words by the column's width rather than the window's.
  */
-export function ChatBar({ shell, controls, children }: { shell?: React.ReactNode; controls?: React.ReactNode; children: React.ReactNode }) {
+export function ChatBar({ ref, shell, controls, children }: { ref?: React.Ref<HTMLElement>; shell?: React.ReactNode; controls?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <header className="@container/chat-bar flex h-12 shrink-0 items-center gap-1 border-b px-1 sm:gap-2 sm:px-3" data-testid="chat-bar">
+    <header ref={ref} className="@container/chat-bar flex h-12 shrink-0 items-center gap-1 border-b px-1 sm:gap-2 sm:px-3" data-testid="chat-bar">
       {shell && <SidebarTrigger />}
       <div className="flex min-w-0 flex-1 items-center gap-2">{children}</div>
       {shell && (

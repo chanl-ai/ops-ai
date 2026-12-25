@@ -49,7 +49,7 @@ export interface KbOption {
  */
 export function KbChips({ kbs, within, value, onChange, disabled, agentName, oneLine = false, picker = true }: { kbs: KbOption[]; within?: string[]; value: string[]; onChange: (ids: string[]) => void; disabled?: boolean; agentName?: string; oneLine?: boolean; /** False where the search list is already open beside the chips. */ picker?: boolean }) {
   const selected = value.map((id) => kbs.find((k) => k.id === id) ?? { id, name: id, color: 'slate' });
-  // Four or more chips, or a header too narrow for fewer, fold into the Knowledge list, which then holds them.
+  // Three or more chips, or a header too narrow for fewer, fold into the Knowledge list, which then holds them.
   const folds = oneLine && !disabled && picker && selected.length > 0;
   const strip = React.useRef<HTMLDivElement>(null);
   const [open, setOpen] = React.useState(false);
@@ -70,7 +70,7 @@ export function KbChips({ kbs, within, value, onChange, disabled, agentName, one
   // A squeezed chip may show no name, so its remove button says which base it drops; a reader's chip has no button and is the stop itself.
   const chips = selected.map((k) => {
     const chip = (
-      <Badge key={k.id} variant="outline" tabIndex={disabled ? 0 : undefined} role={disabled ? 'group' : undefined} aria-label={disabled ? k.name : undefined} className={cn('h-7 gap-1.5 rounded-full bg-background pr-0 pl-2 font-normal', oneLine && 'min-w-14 shrink', disabled && 'pr-2 focus-visible:ring-inset')}>
+      <Badge key={k.id} variant="outline" tabIndex={disabled ? 0 : undefined} role={disabled ? 'group' : undefined} aria-label={disabled ? k.name : undefined} onFocus={disabled ? (e) => e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' }) : undefined} className={cn('h-7 gap-1.5 rounded-full bg-background pr-0 pl-2 font-normal', oneLine && !disabled && 'min-w-14 shrink', disabled && 'pr-2 focus-visible:ring-inset')}>
         <KbDot color={k.color} className="size-2 shrink-0" />
         <span className="max-w-40 min-w-0 truncate">{k.name}</span>
         {!disabled && (
@@ -95,12 +95,12 @@ export function KbChips({ kbs, within, value, onChange, disabled, agentName, one
     );
   });
   // A reader has no Knowledge button to fold into, so their chips stay in the strip, which scrolls.
-  const always = folds && selected.length > 3;
-  // Three chips need a wider bar than one or two before every remove button fits.
+  const always = folds && selected.length > 2;
+  // Two chips need a wider bar than one before both remove buttons fit.
   const [whenFolded, whenShown, chipRoom] = always
     ? ['', 'hidden', '']
-    : selected.length > 2
-      ? ['@3xl/chat-bar:hidden', '@max-3xl/chat-bar:hidden', '@3xl/chat-bar:min-w-24 @min-[1000px]/chat-bar:min-w-41']
+    : selected.length === 2
+      ? ['@3xl/chat-bar:hidden', '@max-3xl/chat-bar:hidden', '@3xl/chat-bar:min-w-41']
       : ['@xl/chat-bar:hidden', '@max-xl/chat-bar:hidden', '@xl/chat-bar:min-w-24 @min-[1000px]/chat-bar:min-w-41'];
   // The least room the bar leaves this control: the Knowledge button, and one chip down to its dot and remove button.
   const room = disabled ? 'min-w-0' : folds ? cn('min-w-12', always ? '@min-[1000px]/chat-bar:min-w-30' : chipRoom) : 'min-w-8 @min-[1000px]/chat-bar:min-w-30';
@@ -320,6 +320,8 @@ export function Composer({
   }, [found]);
   // The menus open above the composer, unless it sits near the top (Chat's home), where they would run under the header.
   const box = React.useRef<HTMLDivElement>(null);
+  // A chip's remove button leaves with the chip, so focus goes to the message box first.
+  const focusText = () => box.current?.querySelector('textarea')?.focus();
   const [below, setBelow] = React.useState(false);
   const menuOpen = !!slash || !!typed;
   React.useLayoutEffect(() => {
@@ -407,14 +409,14 @@ export function Composer({
       header={
         (skill || files.length > 0) && (
           <>
-            {skill && <SkillChip label={skill.label} onRemove={() => setSkill(null)} />}
+            {skill && <SkillChip label={skill.label} onRemove={() => (focusText(), setSkill(null))} />}
             {files.map((f) => (
               <span key={f.fileId} className="inline-flex h-6 max-w-60 items-center gap-1 rounded-md border bg-muted/40 pr-1 pl-1.5 text-xs" data-testid="chat-attached-file">
                 <Paperclip className="size-3 shrink-0 text-muted-foreground" />
                 <button type="button" className="min-w-0 truncate rounded-sm hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" onClick={() => setPreviewing(f)} aria-label={`Open ${f.name}`} data-testid="chat-attached-file-open">
                   {f.name}
                 </button>
-                <Button type="button" variant="ghost" size="icon" className="size-4 rounded-full" onClick={() => setFiles(files.filter((x) => x.fileId !== f.fileId))} aria-label={`Remove ${f.name}`}>
+                <Button type="button" variant="ghost" size="icon" className="size-4 rounded-full" onClick={() => (focusText(), setFiles(files.filter((x) => x.fileId !== f.fileId)))} aria-label={`Remove ${f.name}`}>
                   <X className="size-3" />
                 </Button>
               </span>
