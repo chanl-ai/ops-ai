@@ -3087,9 +3087,12 @@ class KnowledgeStore(Store):
         stale = sa.or_(i.last_used_at.is_(None), i.last_used_at < now - timedelta(days=1))
         mine = (i.tenant_id == tenant, i.id.in_(item_ids), team_visible(kb_items))
         async with self.tx() as c:
-            done = await c.execute(sa.update(kb_items).where(*mine, stale).values(last_used_at=now))
-            if not done.rowcount:
+            if not (due := sorted((await c.execute(sa.select(i.id).where(*mine, stale))).scalars().all())):
                 return
+            # The rows first, one key at a time in id order, as every writer of several documents takes them.
+            hold = sa.update(kb_items).where(i.tenant_id == tenant, i.id == sa.bindparam("held_id"))
+            await c.execute(in_one_trip(hold.values(title=i.title)), [{"held_id": x} for x in due])
+            await c.execute(sa.update(kb_items).where(*mine, stale).values(last_used_at=now))
             for team in (await c.execute(sa.select(i.team_id).where(*mine).distinct())).scalars().all():
                 row = {"tenant_id": tenant, "team_id": team, "started_at": now}
                 await c.execute(insert_ignore(c, kb_usage_since, row, keys=("tenant_id", "team_id")))

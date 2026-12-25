@@ -3,14 +3,19 @@ retired document brings back."""
 
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import sqlalchemy as sa
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from ops_identity.fastapi import DEV_TEAM
 from ops_kb import usage
 from ops_kb.files import KnowledgeFiles
+from ops_kb.store import KnowledgeStore
 from ops_kb.store.knowledge import kb_items, kb_usage_since
 from ops_store import isolation
+from ops_store.team_scope import acting_as
 
 from .conftest import kb_client
 from .test_bases_and_sources import data
@@ -68,3 +73,25 @@ async def test_restore_brings_back_only_the_attachments_retired_with_the_documen
         assert await retired_after_the_parent_round_trip() == set(), "an attachment retired with it comes back"
         data(await client.put(f"/v1/items/{child}/retired", json={}))
         assert await retired_after_the_parent_round_trip() == {child}, "one retired on its own stays retired"
+
+
+async def test_documents_are_marked_used_in_key_order(engine: AsyncEngine, tenant: str, tmp_path: Path) -> None:
+    """A search returns documents by rank. Marked in that order, two marks or a mark and a delete wait for each
+    other."""
+    async with kb_client(engine, tenant, files=KnowledgeFiles(tmp_path)) as client:
+        kb_id = await base_with_pages(client)
+        ids = [d["id"] for d in data(await client.get(f"/v1/knowledge-bases/{kb_id}/documents"))["data"]]
+    held: list[str] = []
+
+    def seen(_c: object, _cursor: object, statement: str, parameters: Any, _x: object, many: bool) -> None:
+        if many and statement.startswith("UPDATE kb_items SET title="):
+            # Positional on both drivers: one sequence of values for each set.
+            held.extend(next(str(v) for v in each if str(v) in ids) for each in parameters)
+
+    event.listen(engine.sync_engine, "before_cursor_execute", seen)
+    try:
+        with acting_as(DEV_TEAM):
+            await KnowledgeStore(engine).stamp_used(tenant, sorted(ids, reverse=True))
+    finally:
+        event.remove(engine.sync_engine, "before_cursor_execute", seen)
+    assert len(ids) > 1 and held == sorted(ids), (held, ids)
