@@ -87,6 +87,8 @@
         "status": "indexed",
         "tags": [],
         "title": "Fees",
+        "typedBy": "james@harborpine.example",
+        "typedByName": "james@harborpine.example",
         "verified": false,
         "version": "v1",
         "versionStatus": "current"
