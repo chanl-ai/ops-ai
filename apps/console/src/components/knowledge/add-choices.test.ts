@@ -28,3 +28,10 @@ test('the empty Sources and Documents tabs name a website or an app only when Co
   assert.match(emptyDocumentsHint(true), /a website, an app or typed text/);
   assert.doesNotMatch(emptyDocumentsHint(false), /website|app\b/);
 });
+
+test('Website is offered with the switch off, after Write a page, and only the apps follow the switch', { todo: 'red until Website has its own menu item' }, () => {
+  assert.deepEqual(values(false), ['files', 'text', 'website', 'attach']);
+  assert.deepEqual(values(true), ['files', 'text', 'website', 'apps', 'attach']);
+  assert.equal(offers('website' as Parameters<typeof offers>[0], false), true);
+  assert.equal(addChoices(false).find((c) => c.value === ('website' as string))?.label, 'Website or sitemap');
+});
