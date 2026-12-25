@@ -117,7 +117,7 @@ def _dispatch(ns: argparse.Namespace, ops: OpsAI) -> int:
         return emit(ns, kb.sources_get(ns.source))
     if ns.verb == "items":
         rows = every_page(lambda **q: kb.sources_list_items(ns.source, **q), search=ns.search)
-        return table(ns, rows, "id", "title", "status", "mime")
+        return table(ns, rows, "id", "title", "status", "mimeType")
     if ns.verb == "text":
         found = dict(ops.knowledge.text(ns.item, page=ns.page))
         if ns.page is None and found.get("paged"):
