@@ -85,6 +85,17 @@ class StartFailed(RuntimeError):
     """A server could not start (its port is taken, or its app's start-up failed)."""
 
 
+class EndedByItself(StartRefused, RuntimeError):
+    """A part of a service ended though no stop was asked, so the process exits non-zero instead of as stopped. Its
+    words are the product's own and are printed (`_said`)."""
+
+
+def _cancelled_by_us() -> bool:
+    """Whether the running task itself was asked to cancel; a CancelledError otherwise came from inside the work."""
+    task = asyncio.current_task()
+    return task is not None and task.cancelling() > 0
+
+
 @dataclass(frozen=True)
 class Listener:
     """One app served on one port, on settings.bind_host."""
@@ -191,7 +202,17 @@ def _own_task[T](work: Coroutine[Any, Any, T]) -> asyncio.Task[T]:
 
 
 async def serve(service: Service, settings: Settings, stop: asyncio.Event) -> None:
-    """Seeds, builds and serves `service` until `stop` is set; raises StartFailed when a server cannot start."""
+    """Seeds, builds and serves `service` until `stop` is set; raises StartFailed when a server cannot start and
+    EndedByItself when a server or the service's work ends without that stop."""
+    try:
+        await _serve(service, settings, stop)
+    except asyncio.CancelledError:
+        if stop.is_set() or _cancelled_by_us():
+            raise
+        raise EndedByItself(f"{service.name}: a cancel nobody asked for ended it") from None
+
+
+async def _serve(service: Service, settings: Settings, stop: asyncio.Event) -> None:
     if service.seed is not None and not await _unless_stopped(service.seed(settings), stop):
         return
     async with service.build(settings) as parts:
@@ -231,6 +252,8 @@ async def _unless_stopped(work: Awaitable[None], stop: asyncio.Event) -> bool:
         stopped.add_done_callback(lambda waited: None if waited.cancelled() else running.cancel())
     if failed:
         raise failed[0]
+    if running.cancelled() and not stop.is_set():
+        raise asyncio.CancelledError  # the work cancelled itself: serve names the service
     return not running.cancelled()
 
 
@@ -348,12 +371,12 @@ def _end_streams(ending: bool = True) -> None:
 
 async def _listen(
     name: str, listeners: Sequence[Listener], host: str, stop: asyncio.Event, deadline: _Deadline
-) -> bool:
+) -> tuple[bool, Exception | None]:
     """One server per listener until `stop` is set, then the stop's deadline: event streams are told to end, requests
     still in flight after `deadline.drain_s` are dropped, and a server whose app is still shutting down at the
     deadline is cancelled
     (uvicorn itself waits for an app's shutdown without a limit). A server that ends by itself takes the others with
-    it. Answers whether every server started."""
+    it. Answers whether every server started, and the error of one that ended by itself after it had."""
     if not stop.is_set():
         _end_streams(False)  # a flag left by an earlier stop in this process (one test after another)
     servers = [
@@ -380,12 +403,26 @@ async def _listen(
         for server in servers:
             server.should_exit = True
 
+    broke: list[Exception] = []
+
+    def ended(server: _Server, how: str) -> None:
+        if server.started and not stopping.is_set():
+            broke.append(EndedByItself(f"{name}: the server on port {server.config.port} {how}"))
+
     async def run(server: _Server) -> None:
         try:
             await server.serve()
+            ended(server, "ended by itself")
         except SystemExit:
             # uvicorn's answer to a port it cannot bind or an app whose start-up failed; it has logged why.
             pass
+        except asyncio.CancelledError:
+            if _cancelled_by_us():
+                raise
+            ended(server, "was cancelled by itself")
+        except Exception as e:
+            _log_failed(e)
+            ended(server, f"broke ({type(e).__name__})")
         finally:
             stop_all()
 
@@ -402,7 +439,7 @@ async def _listen(
         watching.cancel()
         for task in serving:
             task.cancel()
-    return all(server.started for server in servers)
+    return all(server.started for server in servers), broke[0] if broke else None
 
 
 async def _work(
@@ -413,13 +450,17 @@ async def _work(
     error the work ended with."""
     work = parts.run
     if work is None:
-        return await _listen(name, parts.listeners, host, stop, deadline), None
+        return await _listen(name, parts.listeners, host, stop, deadline)
     ending = asyncio.Event()
     failed: list[Exception] = []
 
     async def run() -> None:
         try:
             await work(ending)
+        except asyncio.CancelledError:
+            if _cancelled_by_us():
+                raise
+            failed.append(EndedByItself(f"{name}: its work was cancelled by itself"))
         except Exception as e:
             failed.append(e)
         finally:
@@ -433,7 +474,8 @@ async def _work(
     running = _own_task(run())
     try:
         if parts.listeners:
-            started = await _listen(name, parts.listeners, host, ending, deadline)
+            started, broke = await _listen(name, parts.listeners, host, ending, deadline)
+            failed += [broke] if broke is not None else []
         else:
             await ending.wait()
             started = True

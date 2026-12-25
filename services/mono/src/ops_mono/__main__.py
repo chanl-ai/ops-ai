@@ -71,6 +71,8 @@ def read_environment(path: Path) -> dict[str, str]:
 
 def _when_exists(path: Path) -> Callable[[], Awaitable[None]]:
     async def hold() -> None:
+        if not path.exists():  # noqa: ASYNC240 - a file has no event to wait on
+            log.info("worker_held", waiting_for=str(path))
         while not path.exists():  # noqa: ASYNC110, ASYNC240 - a file has no event to wait on; one stat per poll
             await asyncio.sleep(GO_AHEAD_POLL_S)
 

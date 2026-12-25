@@ -769,7 +769,11 @@ health() {
       failed=1
     fi
   done
-  if alive worker; then
+  if alive worker && [[ "$(unit_of worker)" == mono && ! -f "$MONO_GO" ]]; then
+    # The process is up and the worker inside it still waits for its go-ahead (`start worker`).
+    row worker - - "held" "$(owner_of worker "")"
+    failed=1
+  elif alive worker; then
     row worker - - "running" "$(owner_of worker "")"
     if [[ -z "$only" ]]; then
       local extras
