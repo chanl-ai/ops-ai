@@ -195,7 +195,8 @@ class PgVectorStore(Store):
             return str(await conn.scalar(q) or "")
 
     async def coverage(self, tenant: str, kb_ids: list[str], *, model: str, width: int) -> tuple[int, int]:
-        """(units with a current vector, units of live pieces) in the bases."""
+        """(units with a current vector, units of live pieces) in the bases. It measures embedding, so it does not apply
+        the answering rule: a retired document keeps its pieces and vectors for a restore and is counted."""
         q = sa.text(
             """
             SELECT count(DISTINCT u.id) AS total,
