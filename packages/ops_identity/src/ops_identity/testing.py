@@ -7,4 +7,5 @@ tokens minted for tests live this long instead. A test about expiry passes its o
 
 from __future__ import annotations
 
-TEST_TOKEN_TTL_S = 3600
+# GitHub ends every job after 6 hours, so no suite run can outlive a token minted at import.
+TEST_TOKEN_TTL_S = 6 * 3600
