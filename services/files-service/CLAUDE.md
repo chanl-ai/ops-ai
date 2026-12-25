@@ -76,6 +76,7 @@ console's `FileUpload` component rather than `make api`. Reference: [make/CLAUDE
 - Upload dedupe joins a knowledge file and an attachment => the base's file answers a non-reader's upload, or an attachment closes to its sender once a base reuses it; `complete` keeps them apart (`make_available(claim=False)`)
 - A new `GET` route => add its row to `budgets.toml`, and open no second transaction in its session check; `tests/test_statement_budget.py` fails any route without a row
 - A store change (tables, repositories, migrations, queries) pushed after `make ci-local` alone => ci-local lists `store-mssql` as skipped, so run `deploy/database/mssql_remote.sh test services/files-service -q <tests>` before the push
+- Text cut as `text[start : start + length]` outside `store/` => `check_portable_store.py` reads it as a page cut in Python; keep the end offset and cut `text[start:end]`
 
 ## Reference docs
 

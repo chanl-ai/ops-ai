@@ -475,6 +475,28 @@ export class Usage {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
+ * Documents written section by section (a client letter), stored in Files. Only a signed-in person writes one. The
+ * Python SDK has the same noun (`ops.files.written`).
+ */
+export class Written {
+  constructor(private readonly raw: Raw) {}
+
+  /** A new document with empty sections. */
+  start(title: string, sections: { key: string; title: string }[], fields: Obj = {}): Promise<Obj> {
+    return call(this.raw, 'files', 'files_start_written', { body: { title, sections, ...fields } });
+  }
+
+  get(documentId: string, { revision }: { revision?: number } = {}): Promise<Obj> {
+    return call(this.raw, 'files', 'files_get_written', { path: { document_id: documentId }, query: revision === undefined ? {} : { revision } });
+  }
+
+  /** Writes one section over the revision last read; `stale_revision` when someone wrote since. */
+  writeSection(documentId: string, key: string, text: string, { baseRevision, ...fields }: { baseRevision: number } & Obj): Promise<Obj> {
+    return call(this.raw, 'files', 'files_write_section', { path: { document_id: documentId, key }, body: { baseRevision, text, ...fields } });
+  }
+}
+
+/**
  * The team's watched folders (Files > Watched folders): an app's folders a team copies into Files, one entry per
  * source file with a version per change. Adding, changing, checking and deleting one needs watches.manage (Admin and
  * Builder); every member reads them. The Python SDK has the same noun (`ops.files.watches`).
