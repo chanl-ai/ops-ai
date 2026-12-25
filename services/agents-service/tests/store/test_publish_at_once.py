@@ -1,0 +1,222 @@
+"""A publish at the same moment as another write to the same workflow, by failure mode.
+
+Two first publishes of one workflow id: the second request's version committed between two of the first request's
+reads, so the first misses the match it looked for, sees a version already stored, and stores the same content again
+as the next version. The other publish is committed after each statement of the first in turn, on its own connection,
+so the test names no step of the publish: wherever the other commit lands, the same content is one version both callers
+get, and different content is the next version.
+
+A publish of a new version beside an approval, an archive or a delete of the same workflow: each side holding one
+version's row and waiting for the other's, so the database ends one of them as a deadlock. Both are queued behind one
+held row in the order that makes them cross, by asking the database who waits, and both must finish."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import AsyncIterator
+from contextlib import suppress
+from typing import Any, Literal
+from uuid import uuid4
+
+import pytest
+import sqlalchemy as sa
+from sqlalchemy import event
+from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from sqlalchemy.util import await_only
+
+from ops_agents.store.agent_registry import digest_of
+from ops_agents.store.engine import EngineTransactions
+from ops_engine.store import DefinitionStore
+from ops_engine.store.tables import engine_definitions
+from ops_store import isolation
+from ops_store.dialect import locked
+
+from .test_stale_saves import url  # noqa: F401  # pyright: ignore[reportUnusedImport]  (a fixture, used by name)
+
+TEAM = "team_cards"
+# More statements than a publish runs: the gaps are tried until one is past its last statement.
+MOST_GAPS = 20
+# How long the other publish may wait on the first one's lock before it is taken to be shut out of that gap.
+LOCKED_OUT_S = 3
+# How long a writer is given to start waiting on a held row, and both writers to finish once it is let go. A writer
+# that never waits (a publish that takes no row lock) is carried on with, so the test ends either way.
+QUEUED_S = 5
+DONE_S = 30
+# A row rewritten this many times has left every freed slot of its page behind it.
+MOST_REWRITES = 500
+# The sessions of this database now waiting on a lock another session holds.
+WAITING = {
+    "postgresql": "select count(*) from pg_stat_activity "
+    "where datname = current_database() and wait_event_type = 'Lock'",
+    "mssql": "select count(*) from sys.dm_exec_requests where blocking_session_id <> 0 and database_id = db_id()",
+}
+
+
+@pytest.fixture
+async def engine(url: str) -> AsyncIterator[AsyncEngine]:  # noqa: F811
+    e = create_async_engine(url)
+    yield e
+    await e.dispose()
+
+
+@pytest.fixture
+async def table_order(url: str) -> AsyncIterator[AsyncEngine]:  # noqa: F811
+    """An engine whose PostgreSQL sessions read rows in the order the table holds them, the plan PostgreSQL picks for
+    itself when it expects that to be cheaper than the index. SQL Server is left to its own plan."""
+    e = create_async_engine(url)
+
+    def no_index(dbapi_connection: Any, _record: Any) -> None:
+        cursor = dbapi_connection.cursor()
+        for setting in ("enable_indexscan", "enable_indexonlyscan", "enable_bitmapscan"):
+            cursor.execute(f"set {setting} = off")
+        cursor.close()
+        # Committed, or the settings go when the connection's first transaction is rolled back.
+        dbapi_connection.commit()
+
+    if e.dialect.name == "postgresql":
+        event.listen(e.sync_engine, "connect", no_index)
+    yield e
+    await e.dispose()
+
+
+def _definition(workflow_id: str, name: str) -> dict[str, Any]:
+    return {"schemaVersion": 2, "id": workflow_id, "name": name, "nodes": [], "connections": {}}
+
+
+async def _raced(engine: AsyncEngine, gap: int, *, same: bool) -> tuple[bool, list[int], list[int]]:
+    """One first publish of a new workflow id, with another request's publish (the same content, or different)
+    committed right after the first one's `gap`th statement on the versions table. Returns whether the first publish
+    ran that many statements, the version each caller got, and the versions stored. When the first publish holds a
+    lock the other waits on, the other cannot commit in that gap, so it runs once the first is done."""
+    store = DefinitionStore(EngineTransactions(engine))
+    wid = f"card_disputes_{uuid4().hex[:8]}"
+    mine = _definition(wid, "Card disputes")
+    theirs = mine if same else _definition(wid, "Card disputes, reworded")
+    seen = {"statements": 0, "watching": True, "reached": False}
+    got: list[int] = []
+
+    async def other() -> None:
+        version, _ = await store.publish(
+            wid, name=theirs["name"], definition=theirs, digest=digest_of(theirs), now="n", by="omar", team=TEAM
+        )
+        got.append(version)
+
+    def between(_conn: Any, _cursor: Any, statement: str, *_rest: Any) -> None:
+        if not seen["watching"] or engine_definitions.name not in statement:
+            return
+        seen["statements"] += 1
+        if seen["statements"] == gap:
+            seen["watching"], seen["reached"] = False, True
+            with suppress(TimeoutError):
+                await_only(asyncio.wait_for(other(), LOCKED_OUT_S))
+
+    event.listen(engine.sync_engine, "after_cursor_execute", between)
+    try:
+        with isolation.scope(f"t_{uuid4().hex[:10]}", TEAM):
+            first, _ = await store.publish(
+                wid, name=mine["name"], definition=mine, digest=digest_of(mine), now="n", by="maya", team=TEAM
+            )
+            seen["watching"] = False
+            if not got:
+                await other()
+            stored = sorted(v.version for v in await store.versions(wid))
+    finally:
+        event.remove(engine.sync_engine, "after_cursor_execute", between)
+    return bool(seen["reached"]), [first, *got], stored
+
+
+async def test_a_first_publish_another_request_commits_into_stores_the_same_content_once(engine: AsyncEngine) -> None:
+    same: dict[int, tuple[list[int], list[int]]] = {}
+    different: dict[int, tuple[list[int], list[int]]] = {}
+    for gap in range(1, MOST_GAPS):
+        reached, got, stored = await _raced(engine, gap, same=True)
+        if not reached:
+            break
+        same[gap] = (got, stored)
+        _, got, stored = await _raced(engine, gap, same=False)
+        different[gap] = (sorted(got), stored)
+    assert same, "the publish ran no statement on the versions table, so no gap was tried"
+    # By gap: the version each caller got, then the versions stored.
+    assert different == dict.fromkeys(different, ([1, 2], [1, 2]))
+    assert same == dict.fromkeys(same, ([1, 1], [1]))
+
+
+async def _waiting(engine: AsyncEngine, at_least: int) -> None:
+    """Returns once the database reports that many sessions waiting on a lock, or after QUEUED_S."""
+    query = sa.text(WAITING[engine.dialect.name])
+    async with engine.connect() as c:
+        for _ in range(QUEUED_S * 50):
+            if int((await c.execute(query)).scalar() or 0) >= at_least:
+                return
+            await asyncio.sleep(0.02)
+
+
+Writer = Literal["approve", "archive", "delete"]
+
+
+@pytest.mark.parametrize("writer", ["approve", "archive", "delete"])
+async def test_a_publish_beside_another_write_to_the_same_versions_ends_neither_as_a_deadlock(
+    table_order: AsyncEngine, writer: Writer
+) -> None:
+    engine = table_order
+    store = DefinitionStore(EngineTransactions(engine))
+    t = engine_definitions
+    wid = f"loan_intake_{uuid4().hex[:8]}"
+
+    async def publish(name: str) -> int:
+        d = _definition(wid, name)
+        version, _ = await store.publish(
+            wid, name=name, definition=d, digest=digest_of(d), now="n", by="maya", team=TEAM
+        )
+        return version
+
+    async def other() -> Any:
+        if writer == "approve":
+            return await store.go_live(wid, 2)
+        if writer == "archive":
+            return await store.set_archived(wid, True, by="omar", now="n", team=TEAM)
+        return await store.delete_draft(wid, team=TEAM)
+
+    with isolation.scope(f"t_{uuid4().hex[:10]}", TEAM):
+        assert [await publish("Loan intake"), await publish("Loan intake, reworded")] == [1, 2]
+        await store.go_live(wid, 1)
+        if engine.dialect.name == "postgresql":
+            # Version 1 is rewritten until the table holds its row after version 2's: a write that takes the rows as
+            # the table holds them then takes version 2 first, and a publish takes version 1 first.
+            mine = t.c.workflow_id == wid
+            for _ in range(MOST_REWRITES):
+                async with store.tx.tenant_tx() as c:
+                    held = (await c.execute(sa.select(t.c.version).where(mine).order_by(sa.text("ctid")))).scalars()
+                    if list(held) == [2, 1]:
+                        break
+                    await c.execute(t.update().where(mine, t.c.version == 1).values(name=t.c.name))
+            else:
+                pytest.fail("version 1's row was never stored after version 2's, so the two writers could not cross")
+        # The pool's connections are opened first, so neither writer is still connecting when it should be waiting.
+        opened = [await engine.connect() for _ in range(4)]
+        for connection in opened:
+            await connection.close()
+        async with store.tx.tenant_tx() as c:
+            await c.execute(locked(sa.select(t.c.version).where(t.c.workflow_id == wid, t.c.version == 1), t))
+            # The publish queues on version 1 first, then the other write behind it, holding what it took on the way.
+            publishing = asyncio.create_task(publish("Loan intake, third wording"))
+            await _waiting(engine, 1)
+            writing = asyncio.create_task(other())
+            await _waiting(engine, 2)
+        done = await asyncio.wait_for(asyncio.gather(publishing, writing, return_exceptions=True), DONE_S)
+        failed = [f"{type(r).__name__}: {str(r).splitlines()[0][:160]}" for r in done if isinstance(r, BaseException)]
+        assert failed == [], failed
+        published, wrote = done
+        stored = sorted(v.version for v in await store.versions(wid))
+        if writer == "delete":
+            # Whichever went first, the delete leaves nothing of the two versions it was asked to remove: every
+            # version gone, or only what the publish stored afterwards as a new workflow's first.
+            assert (wrote, published, stored) in (("deleted", 3, []), ("deleted", 1, [1])), (wrote, published, stored)
+            return
+        assert (published, stored) == (3, [1, 2, 3])
+        first, second = await store.row(wid, 1), await store.row(wid, 2)
+        assert first is not None and second is not None
+        if writer == "approve":
+            assert (wrote, first.stage, second.stage) == ("live", "superseded", "live")
+        else:
+            assert (first.archived_at, second.archived_at) == ("n", "n")
