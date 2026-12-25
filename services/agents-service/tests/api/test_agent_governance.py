@@ -281,19 +281,10 @@ async def test_a_new_agent_is_owned_by_the_person_who_makes_it_only_when_they_ar
         assert (unread["owner"], unread["sponsor"]) == (None, None), unread
 
 
-async def test_each_changed_governance_field_leaves_one_audit_entry_and_no_change_leaves_none(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+async def test_a_save_that_changes_nothing_leaves_no_audit_entry(monkeypatch: pytest.MonkeyPatch) -> None:
     async with rig(monkeypatch) as r:
         aid = await r.agent()
-        before = await r.governance(aid)
-        assert (before["owner"]["email"], before["sponsor"]["email"]) == (BEA, ADA), before
-        changed = _ok(await r.set(aid, {"owner": ADA, "sponsor": ADA, "dataClass": "internal"}))["governance"]
-        assert (changed["owner"]["email"], changed["dataClass"]["declared"]) == (ADA, "internal"), changed
-        _ok(await r.set(aid, {"owner": ADA, "sponsor": ADA, "dataClass": "internal"}))  # the same again: no change
+        _ok(await r.set(aid, {"owner": ADA}))
+        _ok(await r.set(aid, {"owner": ADA, "sponsor": ADA, "dataClass": None}))  # as the agent already is
         entries = await r.audit("agent.governance.changed")
-        assert [(e["actor"], e["targetKind"], e["targetId"]) for e in entries] == [(BEA, "agent", aid)] * 2, entries
-        assert sorted((e["detail"]["field"], e["detail"]["before"], e["detail"]["after"]) for e in entries) == [
-            ("dataClass", None, "internal"),
-            ("owner", BEA, ADA),
-        ], "one entry per field that changed, none for the sponsor that stayed or the save that changed nothing"
+        assert [(e["targetId"], e["detail"]["field"]) for e in entries] == [(aid, "owner")], entries

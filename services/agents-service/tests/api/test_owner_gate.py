@@ -15,6 +15,7 @@ from ops_service_kit.http import Json
 
 from .test_agent_governance import (
     ADMIN,
+    BEA,
     OTHER_TEAM,
     TEAM,
     TENANT,
@@ -54,7 +55,7 @@ def refusal(reply: httpx.Response) -> tuple[int, str, list[str]]:
     return reply.status_code, error["code"], [p["kind"] for p in error.get("details", {}).get("problems", [])]
 
 
-async def test_an_agent_with_no_owner_is_refused_at_check_request_and_approval_while_the_policy_is_on(
+async def test_an_agent_with_no_owner_in_its_team_is_refused_at_check_request_and_approval_while_the_policy_is_on(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     async with rig(monkeypatch) as r:
@@ -74,6 +75,14 @@ async def test_an_agent_with_no_owner_is_refused_at_check_request_and_approval_w
         checked = await check(r, unowned)
         assert (checked["canRequest"], [p["kind"] for p in checked["problems"]]) == (False, ["owner_missing"]), checked
         assert refusal(await ask(r, unowned)) == (422, "cannot_publish", ["owner_missing"])
+
+        # An owner the live people read no longer returns, though the agent still names them.
+        _ok(await r.set(unowned, {"owner": BEA}))
+        assert (await check(r, unowned))["canRequest"] is True
+        del r.platform.members[TEAM][BEA]
+        checked = await check(r, unowned)
+        assert (checked["canRequest"], [p["kind"] for p in checked["problems"]]) == (False, ["owner_left"]), checked
+        assert refusal(await ask(r, unowned)) == (422, "cannot_publish", ["owner_left"])
 
         # On for another team only is off for this agent, whichever team the reviewer acts in.
         r.platform.policies["ownerRequired"] = {OTHER_TEAM: True}
