@@ -850,3 +850,17 @@ async def test_a_base_that_holds_rows_only_as_the_default_follows_the_switch_whe
         assert (shown, "table_rows" in src["ingest"]["strategies"]) == (LEGACY, False), (shown, src["ingest"])
         data(await client.patch(f"/v1/knowledge-bases/{kb_id}", json={"sourceDefaults": {"strategies": WITH_ROWS}}))
         assert data(await client.get(f"/v1/knowledge-bases/{kb_id}"))["sourceDefaults"]["strategies"] == WITH_ROWS
+
+
+async def test_table_rows_a_person_turned_on_stay_on_when_another_setting_of_the_base_is_saved(
+    engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A save that names no steps keeps what the base had: with the switch off, a save of the passage size alone
+    must not drop the record that a person turned Table rows on, or the base reads back off."""
+    monkeypatch.setenv(SWITCH, "false")
+    async with kb_client(engine, tenant) as client:
+        kb_id = await base(client, "Fee schedules")
+        data(await client.patch(f"/v1/knowledge-bases/{kb_id}", json={"sourceDefaults": {"strategies": WITH_ROWS}}))
+        data(await client.patch(f"/v1/knowledge-bases/{kb_id}", json={"sourceDefaults": {"size": 500}}))
+        shown = data(await client.get(f"/v1/knowledge-bases/{kb_id}"))["sourceDefaults"]
+    assert (shown["strategies"], shown["size"]) == (WITH_ROWS, 500), shown
