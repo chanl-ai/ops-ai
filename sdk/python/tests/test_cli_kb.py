@@ -576,3 +576,23 @@ def test_a_link_out_of_the_folder_is_not_sent(
     for link in ("handbook/outside.md", "handbook/shared"):
         assert any(link in line for line in skipped), f"{link} was left out without a line saying so: {err!r}"
     assert json.loads(out) == service.reply, "with --json, stdout is the service's reply and nothing else"
+
+
+def test_two_folders_of_one_name_keep_their_files_apart(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    # Each folder's files are kept under the folder's name, so two folders called `docs` keep `docs/fees.md` twice and
+    # the second replaces the first. They take as many parent folders as it takes to tell the folders apart, as two
+    # single files of one name do; one folder alone keeps the short name.
+    fees = {"p": b"The Hull depot charges 42.00 a pallet.", "q": b"The Leeds clinic waives fees for a first visit."}
+    for parent, text in fees.items():
+        (tmp_path / parent / "docs").mkdir(parents=True)
+        (tmp_path / parent / "docs" / "fees.md").write_bytes(text)
+
+    alone = _serve(monkeypatch)
+    assert _run("add-file", "kb_1", str(tmp_path / "p" / "docs"), "--json") == 0
+    assert alone.kept() == {"docs/fees.md": fees["p"]}, "one folder keeps its files under its own name"
+
+    both = _serve(monkeypatch)
+    assert _run("add-file", "kb_1", str(tmp_path / "p" / "docs"), str(tmp_path / "q" / "docs"), "--json") == 0
+    assert both.kept() == {"p/docs/fees.md": fees["p"], "q/docs/fees.md": fees["q"]}, (
+        "two folders of one name, each file's name with the bytes stored under it"
+    )
