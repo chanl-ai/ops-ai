@@ -86,6 +86,11 @@ def test_a_script_edit_that_lifts_a_skip_plans_the_use_case_job_and_a_change_to_
     assert (page["code"], _runs("usecases", page)) == ("false", True), page
     neither = plan(tmp_path, "services/kb-service/src/ops_kb/app.py", "docs/guide/plugins.md", event=event)
     assert (_runs("usecases", neither), neither.get("usecases_own")) == (False, "false"), neither
+    # A few cases take one runner, so a pull request holds few of the jobs the queue is waiting for.
+    assert edited.get("usecase_shards") == "[1]", edited
+    many = sorted(Path(ci_usecases.ROOT).glob("docs/usecases/*/scripts/test-uc-*-api.py"))[:80]
+    wide = plan(tmp_path, *(p.relative_to(ci_usecases.ROOT).as_posix() for p in many), event=event)
+    assert wide.get("usecase_shards") == "[1,2,3,4]", wide
 
 
 def test_a_page_edit_picks_the_layers_the_page_runs(monkeypatch, tmp_path: Path, capsys) -> None:
