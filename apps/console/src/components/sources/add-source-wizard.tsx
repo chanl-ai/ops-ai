@@ -22,7 +22,7 @@ import { Switch } from '@/components/ui/switch';
 import { useApproveAiSteps, useCreateSource } from '@/hooks/knowledge-queries';
 import { type AiSwitches, aiDefaults, createInput, firstSyncCalls, PIECES_HIGH, PIECES_LOW } from '@/lib/add-source';
 import { connectSummary } from '@/lib/connect-app';
-import { count } from '@/lib/format';
+import { count, plural } from '@/lib/format';
 import type { Schedule, Source, SourceKindOption } from '@/lib/types/knowledge';
 
 const STEPS = ['Choose an app', 'Set it up'] as const;
@@ -31,6 +31,16 @@ const SPLITS = ['structure', 'fixed'] as const;
 
 const kindKey = (k: SourceKindOption) => (k.type === 'tool' ? `${k.plugin}/${k.source}` : k.type);
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+const listed = (words: string[]) => (words.length < 3 ? words.join(' and ') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`);
+
+/** What the first sync asks of the model for the steps turned on: a range per passage, and one call per page for cards. */
+function costLine(calls: ReturnType<typeof firstSyncCalls>, model: string, ai: AiSwitches): string {
+  const perPassage = ai.questions || ai.drafts;
+  if (!calls) return `${perPassage ? 'One model call per passage for each step turned on' : 'One model call per page for its card'}${perPassage && ai.cards ? ', and one per page for its card' : ''}, on ${model}. How many there are is known after the first sync.`;
+  const range = perPassage ? `about ${count(calls.low)} to ${count(calls.high)} model calls on ${model}, one per passage for each step turned on, at ${PIECES_LOW} to ${PIECES_HIGH} passages a page` : '';
+  const cards = calls.cards ? `${plural(calls.cards, 'call')} ${perPassage ? '' : `on ${model} `}for the cards, one per page` : '';
+  return `First sync: ${[range, cards].filter(Boolean).join(', and ')}.`;
+}
 
 /** How a new source's AI steps were approved once it exists: by its creator as owner, refused, or not asked for. */
 export type AiApproval = { state: 'approved' } | { state: 'waiting'; reason: string } | { state: 'none' };
@@ -66,7 +76,7 @@ export function AddSourceWizard({
   const [values, setValues] = React.useState<Record<string, unknown>>({});
   const [name, setName] = React.useState('');
   const [schedule, setSchedule] = React.useState<Schedule>({ kind: 'manual' });
-  const [ai, setAi] = React.useState<AiSwitches>({ questions: false, drafts: false });
+  const [ai, setAi] = React.useState<AiSwitches>({ questions: false, drafts: false, cards: false });
   const [aiOpen, setAiOpen] = React.useState(false);
   const [attempted, setAttempted] = React.useState(false);
   const [error, setError] = React.useState<string>();
@@ -81,7 +91,7 @@ export function AddSourceWizard({
     setValues({});
     setName('');
     setSchedule({ kind: 'manual' });
-    setAi({ questions: false, drafts: false });
+    setAi({ questions: false, drafts: false, cards: false });
     setAiOpen(false);
     setAttempted(false);
     setError(undefined);
@@ -137,7 +147,7 @@ export function AddSourceWizard({
     try {
       const s = await create.mutateAsync({ input: createInput({ kind, name, values, schedule, ai, fileIds: [] }), sync: !pushed, kbIds: [kb.id] });
       let approval: AiApproval = { state: 'none' };
-      if (ai.questions || ai.drafts) {
+      if (ai.questions || ai.drafts || ai.cards) {
         try {
           await approve.mutateAsync(s.id);
           approval = { state: 'approved' };
@@ -156,7 +166,7 @@ export function AddSourceWizard({
   const units = pushed ? null : (preview.data?.willFetch ?? null);
   const calls = units === null ? null : firstSyncCalls(units, ai);
   const split = kind ? SPLITS.find((s) => kind.defaults.ingest.strategies.includes(s)) : undefined;
-  const aiOn = [ai.questions && 'Likely questions', ai.drafts && 'FAQ drafts'].filter(Boolean) as string[];
+  const aiOn = [ai.questions && 'Likely questions', ai.drafts && 'FAQ drafts', ai.cards && 'Document cards'].filter(Boolean) as string[];
   const summary = kind && !nameError && valid ? connectSummary({ name: name.trim(), pushed: !!pushed, pages: kind.previews && preview.data ? { willFetch: preview.data.willFetch, found: preview.data.found } : null, schedule: scheduleLabel(schedule) }) : null;
 
   if (ready)
@@ -249,22 +259,21 @@ export function AddSourceWizard({
                 <CollapsibleTrigger className="flex w-full items-start gap-2 p-3 text-left text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
                   {aiOpen ? <ChevronDown className="mt-0.5 size-4 shrink-0" /> : <ChevronRight className="mt-0.5 size-4 shrink-0" />}
                   <span className="min-w-0">
-                    <span className="block font-medium">Questions and FAQs</span>
+                    <span className="block font-medium">Questions, FAQs and cards</span>
                     <span className="block text-xs text-muted-foreground">
-                      {aiOn.length ? `${aiOn.join(' and ')} ${aiOn.length === 1 ? 'is' : 'are'} on, and ${aiOn.length === 1 ? 'waits' : 'wait'} for the knowledge owner’s approval.` : 'Both are off. Nothing calls a model at a sync.'}
+                      {aiOn.length ? `${listed(aiOn)} ${aiOn.length === 1 ? 'is' : 'are'} on, and ${aiOn.length === 1 ? 'waits' : 'wait'} for the knowledge owner’s approval.` : 'All three are off. Nothing calls a model at a sync.'}
                     </span>
                   </span>
                 </CollapsibleTrigger>
                 <CollapsibleContent className="flex flex-col gap-4 border-t p-3">
                   <AiSwitch id="as-faq" label="Likely questions" hint="A model writes questions each passage answers. They are searched; the passage is returned and cited." checked={ai.questions} onChange={(v) => setAi({ ...ai, questions: v })} />
                   <AiSwitch id="as-faq-pairs" label="FAQ drafts" hint="A model drafts question-and-answer pairs. Each waits in Changes for a person to approve." checked={ai.drafts} onChange={(v) => setAi({ ...ai, drafts: v })} />
+                  <AiSwitch id="as-cards" label="Document cards" hint="A model writes a short card for each document: what it covers and who it is for." checked={ai.cards} onChange={(v) => setAi({ ...ai, cards: v })} />
                   {aiOn.length > 0 && (
                     <div className="rounded-md border bg-muted/30 p-3 text-sm" data-testid="add-source-cost">
                       <p className="font-medium">Cost and approval</p>
                       <p className="mt-1 text-muted-foreground">
-                        {calls
-                          ? `First sync: about ${count(calls.low)} to ${count(calls.high)} model calls on ${kind.defaults.ingest.model}, one per passage for each step turned on, at ${PIECES_LOW} to ${PIECES_HIGH} passages a page.`
-                          : `One model call per passage for each step turned on, on ${kind.defaults.ingest.model}. How many passages there are is known after the first sync.`}{' '}
+                        {costLine(calls, kind.defaults.ingest.model, ai)}{' '}
                         Later syncs ask only for what changed. Until the knowledge owner approves, syncs run without these steps.
                       </p>
                     </div>
