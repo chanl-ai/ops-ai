@@ -163,7 +163,7 @@ jobs:
     # read Markdown, and skipping them on the pull request met their first failure in the merge queue.
     # A full plan runs the list in the `repo` job's checks part, which waits for heavy (the queue, a develop push, ci:full):
     # a pull request whose plan is full and not heavy (a change of make/python.mk or uv.lock) would run it nowhere, so
-    # this job runs it there. Any plan therefore runs the list in one job, except a push to rc/* or hotfix/*: its release
+    # this job runs it there. Any plan therefore runs the list once, except a push to rc/* or hotfix/*: its release
     # term runs this job and the repo job's checks part both. No other job runs one entry of the list. A change of
     # documents only runs it too (checklist, not code): entries read Markdown, as the queue's run of the list does.
     if: (needs.plan.outputs.checklist == 'true' &&(needs.plan.outputs.full != 'true' || needs.plan.outputs.heavy != 'true')) || needs.plan.outputs.release == 'true'
