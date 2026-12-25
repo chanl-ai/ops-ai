@@ -53,11 +53,13 @@ await withUiStack(
       // browser reads is answered with each state; what is checked is the words Runs puts on it.
       const runsRead = (url) => url.pathname.endsWith(`/sources/${sourceId}/runs`);
       const ago = (seconds) => new Date(Date.now() - seconds * 1000).toISOString();
-      const queued = { status: 'queued', startedAt: ago(300), finishedAt: null, log: [], errors: [], attempt: null, nextTryAt: null };
+      const queued = { status: 'queued', startedAt: ago(300), finishedAt: null, log: [], errors: [], attempt: null, nextTryAt: null, waiting: null, retryReason: null };
+      const retrying = { ...queued, attempt: 1, attempts: 3, nextTryAt: ago(-120), retryReason: 'the file store did not answer' };
       const states = [
-        ['5 a run no worker has taken for a minute reads as waiting for one', [queued], /Waiting for a worker/],
-        ['5 a run behind another says it starts when that one ends', [queued, { status: 'running', startedAt: ago(400), id: 'run_ahead' }], /Queued: starts when the current run ends/],
-        ['6 a run between tries names the next try, its time and why', [{ ...queued, attempt: 1, attempts: 3, nextTryAt: ago(-120), log: ['Try 1 of 3: the file store did not answer'] }], /Try 2 of 3 at \d{1,2}:\d{2}.*the file store did not answer/],
+        ['5 a run no worker has taken for a minute reads as waiting for one', [{ ...queued, waiting: 'worker' }], /Waiting for a worker/],
+        ['5 a run behind another says it starts when that one ends', [{ ...queued, waiting: 'run' }, { status: 'running', startedAt: ago(400), id: 'run_ahead', waiting: null }], /Queued: starts when the current run ends/],
+        // The time is written in the browser's locale, so 24-hour and AM/PM both pass.
+        ['6 a run between tries names the next try, its time and why', [retrying], /Try 2 of 3 at \d{1,2}[:.]\d{2}(\s?[AP]\.?M\.?)?: the file store did not answer/i],
       ];
       for (const [name, rows, words] of states) {
         await builder.route(runsRead, async (route) => {
@@ -71,7 +73,8 @@ await withUiStack(
         await builder.getByText(words).first().waitFor({ timeout: 30_000 }).catch(() => {});
         const shown = await builder.locator('main').innerText();
         check(name, words.test(shown), shown.slice(0, 400));
-        await builder.unroute(runsRead);
+        // The page reads a queued run again and again, so one answer may still be in flight.
+        await builder.unrouteAll({ behavior: 'ignoreErrors' });
       }
       check('no page errors', errors.length === 0, errors);
     } finally {
