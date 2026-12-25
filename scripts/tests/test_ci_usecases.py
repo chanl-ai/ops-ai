@@ -377,3 +377,44 @@ def test_a_flaky_story_can_be_parked_and_a_change_to_it_gates_again(
     # A change to a shared step is not a change to this story.
     monkeypatch.setattr(ci_usecases, "git_changed", lambda base, head: ["packages/usecase-bdd/steps/x.ts"])
     assert ci_usecases.main(["run", "--base", "b", "story-uc-224"]) == 0
+
+
+REOPENED = ci_usecases.reopened_between
+
+MIXED = """@model
+Feature: mixed
+  @uc-7001
+  Scenario: tagged
+  @sanity
+  Scenario: quick
+  Scenario Outline: rows
+    @uc-7002
+    Examples: tagged rows
+    Examples: untagged rows
+"""
+
+
+def test_each_scenario_and_examples_block_needs_its_own_way_to_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Playwright picks per scenario, so a file's tags say nothing about the scenario beside the tagged one."""
+    _story_tree(tmp_path, monkeypatch, [f"{FEATURES}/mixed.feature"])
+    (tmp_path / FEATURES / "mixed.feature").write_text(MIXED)
+    assert ci_usecases.story_files(tmp_path)[f"{FEATURES}/mixed.feature"] == [
+        "story-sanity",
+        "story-uc-7001",
+        "story-uc-7002",
+    ]
+    assert ci_usecases.main(["stories"]) == 1
+    assert "mixed.feature:10 " in capsys.readouterr().err
+
+
+def test_a_story_taken_off_the_skip_list_is_run_to_show_it_passes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entry = {**_entry("story-uc-224", str(dt.date.today())), "issue": 1}
+    _story_tree(tmp_path, monkeypatch, [], one="@uc-224 @model")
+    monkeypatch.setattr(ci_usecases, "quarantine_data", lambda ref: {"entries": [entry] if ref == "b" else []})
+    monkeypatch.setattr(ci_usecases.affected_usecases, "registry_text", lambda ref: "")
+    monkeypatch.setattr(ci_usecases, "reopened_between", REOPENED)
+    assert ci_usecases.reopened_between("b", "HEAD", [])[0] == {"story-uc-224": {"api", "sdk", "ui"}}
