@@ -43,7 +43,8 @@ export function AddDocumentsDialog({
   pick?: boolean;
   noun?: string;
   isPending: boolean;
-  onSubmit: (fileIds: string[]) => Promise<unknown>;
+  /** `names` holds the name of each uploaded file by its id, so the caller can name one that was not taken. */
+  onSubmit: (fileIds: string[], names: Record<string, string>) => Promise<unknown>;
   /** Offers "Choose a folder"; see FileUpload. */
   folder?: boolean;
   /** Files dropped on the page before the dialog opened. */
@@ -75,7 +76,7 @@ export function AddDocumentsDialog({
   const submit = async () => {
     setError(undefined);
     try {
-      await onSubmit(ids);
+      await onSubmit(ids, Object.fromEntries(uploads.flatMap((u) => (u.fileId ? [[u.fileId, u.name]] : []))));
     } catch (e) {
       setError((e as Error).message);
     }

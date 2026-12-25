@@ -1,0 +1,51 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { addMessage } from './sync-toast.ts';
+
+const run = (status: string, counts: Record<string, number>) => ({ status, counts });
+
+test('files: counts in a fixed order, and a file that was sent but not added is named', () => {
+  const said = addMessage({ what: 'files', into: 'Fees', added: 3, notAdded: ['broken.pdf'], run: run('running', { upserted: 2, reading: 1 }) });
+  assert.deepEqual(said, { tone: 'warning', title: 'Added 3 files to Fees', description: '2 ready, 1 being read. Not added: broken.pdf.' });
+});
+
+test('files: a file the sync could not read is counted as failed, after skipped, and named', () => {
+  const failed = { ...run('partial', { upserted: 1, skipped: 1, failed: 1 }), errors: [{ itemTitle: 'broken.pdf' }] };
+  assert.deepEqual(addMessage({ what: 'files', into: 'Fees', added: 3, notAdded: [], run: failed }), { tone: 'warning', title: 'Added 3 files to Fees', description: '1 ready, 1 skipped, 1 failed: broken.pdf.' });
+  const unnamed = run('partial', { upserted: 2, failed: 1 });
+  assert.equal(addMessage({ what: 'files', into: 'Fees', added: 3, notAdded: [], run: unnamed }).description, '2 ready, 1 failed. The Documents tab says which.');
+});
+
+test('files: a queued run says every file is being read, never that any is ready', () => {
+  assert.deepEqual(addMessage({ what: 'files', into: 'Fees', added: 2, notAdded: [], run: run('queued', {}) }), { tone: 'success', title: 'Added 2 files to Fees', description: '2 being read.' });
+});
+
+test('files: none added is an error that names them', () => {
+  assert.deepEqual(addMessage({ what: 'files', into: 'Fees', added: 0, notAdded: ['broken.pdf'], run: run('failed', {}) }), { tone: 'error', title: 'No file was added to Fees', description: 'Not added: broken.pdf.' });
+});
+
+test('a page: ready, replaced, being read and unchanged each have their own words', () => {
+  assert.deepEqual(addMessage({ what: 'page', title: 'Wire fees', outcome: 'created', status: 'indexed' }), { tone: 'success', title: 'Added Wire fees', description: 'Ready: agents can cite it now.' });
+  assert.deepEqual(addMessage({ what: 'page', title: 'Wire fees', outcome: 'updated', status: 'indexed' }), { tone: 'success', title: 'Wire fees replaced', description: 'Ready: agents can cite it now.' });
+  assert.deepEqual(addMessage({ what: 'page', title: 'Wire fees', outcome: 'queued' }), { tone: 'success', title: 'Added Wire fees', description: 'Being read: it is searchable when the rebuild of this knowledge base ends.' });
+  assert.deepEqual(addMessage({ what: 'page', title: 'Wire fees', outcome: 'unchanged', status: 'indexed' }), { tone: 'info', title: 'Wire fees is unchanged', description: 'The text is the same as the saved page.' });
+  assert.deepEqual(addMessage({ what: 'page', title: 'Wire fees', outcome: 'created', status: 'failed', error: 'No text.' }), { tone: 'error', title: 'Wire fees was saved but not indexed', description: 'No text.' });
+});
+
+test('a push source waits for items and is never said to sync', () => {
+  const said = addMessage({ what: 'source', name: 'Rates feed', pushed: true, syncing: false, approval: { state: 'none' } });
+  assert.deepEqual(said, { tone: 'success', title: 'Rates feed created', description: 'Waiting for items: it has no sync of its own.' });
+  assert.doesNotMatch(`${said.title} ${said.description}`, /sync (started|is under way)/);
+});
+
+test('a site: the first sync is under way, and steps that wait for approval are said to wait', () => {
+  assert.deepEqual(addMessage({ what: 'source', name: 'Help site', pushed: false, syncing: true, approval: { state: 'none' } }), { tone: 'success', title: 'Help site created', description: 'The first sync is under way.' });
+  assert.deepEqual(addMessage({ what: 'source', name: 'Help site', pushed: false, syncing: true, approval: { state: 'waiting', reason: 'Over the monthly limit.' } }), {
+    tone: 'warning',
+    title: 'Help site created',
+    description: 'The first sync is under way. Its AI steps are waiting for approval: Over the monthly limit.',
+  });
+  assert.deepEqual(addMessage({ what: 'source', name: 'Help site', pushed: false, syncing: true, approval: { state: 'approved' } }), { tone: 'success', title: 'Help site created', description: 'The first sync is under way, with its AI steps approved.' });
+  assert.deepEqual(addMessage({ what: 'source', name: 'Help site', pushed: false, syncing: false, approval: { state: 'none' } }), { tone: 'info', title: 'Help site created', description: 'No sync has started: press Sync now on the source.' });
+});

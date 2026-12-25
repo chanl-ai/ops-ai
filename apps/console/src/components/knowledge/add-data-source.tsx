@@ -3,15 +3,14 @@
 import * as React from 'react';
 import { useRouter } from 'next/navigation';
 import { FolderUp, Globe, Link2, PenLine, Plug, Send, Upload } from 'lucide-react';
-import { toast } from 'sonner';
 
 import { AddPageDialog } from '@/components/knowledge/add-page-dialog';
 import { AttachSourcesDialog } from '@/components/knowledge/attach-sources-dialog';
+import { toastAdded } from '@/components/knowledge/sync-toast';
 import { AddMenu } from '@/components/shared/add-menu';
 import { AddDocumentsDialog } from '@/components/shared/add-documents-dialog';
 import { AddSourceWizard } from '@/components/sources/add-source-wizard';
 import { useAddDocuments, useAddPage } from '@/hooks/knowledge-queries';
-import { plural } from '@/lib/format';
 import type { DocumentRow, KnowledgeBaseDetail, Source } from '@/lib/types/knowledge';
 
 type Choice = 'files' | 'folder' | 'website' | 'apps' | 'push' | 'text' | 'attach';
@@ -71,10 +70,10 @@ export function useAddDataSource(kb: KnowledgeBaseDetail, on?: { pageAdded?: (d:
         initialFiles={dropped}
         startWith={open === 'folder' ? 'folder' : undefined}
         isPending={addDocuments.isPending}
-        onSubmit={async (fileIds) => {
+        onSubmit={async (fileIds, names) => {
           const r = await addDocuments.mutateAsync(fileIds);
-          const failed = r.run.counts.failed ?? 0;
-          toast.success(`Added ${plural(r.files.length, 'file')} to ${kb.name}`, { description: failed ? `${plural(failed, 'file')} could not be read; the Documents tab says why.` : r.run.status === 'failed' || r.run.status === 'cancelled' ? 'The sync did not finish; the Sources tab says why.' : r.run.status === 'queued' || r.run.status === 'running' ?'Indexing now; the Documents tab shows each file.' : 'Indexed; agents can cite them now.' });
+          const taken = new Set(r.files.map((f) => f.fileId));
+          toastAdded({ what: 'files', into: kb.name, added: r.files.length, notAdded: fileIds.filter((id) => !taken.has(id)).map((id) => names[id] ?? 'a file picked from Files'), run: r.run });
           setOpen(null);
         }}
       />
@@ -84,9 +83,9 @@ export function useAddDataSource(kb: KnowledgeBaseDetail, on?: { pageAdded?: (d:
         saving={addPage.isPending}
         onSubmit={(input) =>
           addPage.mutateAsync(input).then((d) => {
-            if ('outcome' in d) return void toast.success(`Added ${input.title}`, { description: 'It is indexed once the rebuild of this knowledge base ends.' });
+            if ('outcome' in d) return toastAdded({ what: 'page', title: input.title, outcome: d.outcome });
             on?.pageAdded?.(d);
-            toast.success(`Added ${d.title}`, { description: d.status === 'indexed' ? 'Indexed; agents can cite it now.' : d.error });
+            toastAdded({ what: 'page', title: d.title, outcome: 'created', status: d.status, error: d.error });
           })
         }
       />
@@ -95,17 +94,9 @@ export function useAddDataSource(kb: KnowledgeBaseDetail, on?: { pageAdded?: (d:
         onOpenChange={close}
         kb={kb}
         initialKind={open === 'website' ? 'site' : open === 'push' ? 'push' : undefined}
-        onCreated={(s, approval) => {
+        onCreated={(s, approval, syncing) => {
           on?.sourceCreated?.(s);
-          toast.success(`${s.name} created`, {
-            description:
-              approval.state === 'waiting'
-                ? `First sync started. Its questions and FAQ steps wait for the knowledge owner’s approval: ${approval.reason}`
-                : approval.state === 'approved'
-                  ? 'First sync started, with its questions and FAQ steps approved.'
-                  : 'First sync started.',
-            action: { label: 'View source', onClick: () => router.push(`/data/sources/${s.id}`) },
-          });
+          toastAdded({ what: 'source', name: s.name, pushed: s.kind === 'push', syncing, approval }, { label: 'View source', onClick: () => router.push(`/data/sources/${s.id}`) });
         }}
       />
       <AttachSourcesDialog open={open === 'attach'} onOpenChange={close} kb={kb} />

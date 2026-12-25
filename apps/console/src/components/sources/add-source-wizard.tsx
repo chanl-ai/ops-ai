@@ -64,7 +64,8 @@ export function AddSourceWizard({
   open: boolean;
   onOpenChange: (o: boolean) => void;
   kb: { id: string; name: string };
-  onCreated: (source: Source, approval: AiApproval) => void;
+  /** `syncing` is true when the create queued the source's first sync. */
+  onCreated: (source: Source, approval: AiApproval, syncing: boolean) => void;
   /** Opens on step 2 with this kind chosen: `site` is the first website kind the team may add, `push` pushed by API. */
   initialKind?: 'site' | 'push';
 }) {
@@ -177,7 +178,7 @@ export function AddSourceWizard({
         }
       }
       onOpenChange(false);
-      onCreated(s, approval);
+      onCreated(s, approval, !written);
     } catch (e) {
       setError((e as Error).message);
     }
