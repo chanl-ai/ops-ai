@@ -6,12 +6,12 @@ console's camelCase JSON unchanged."""
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ops_service_kit.http import In, ListResult, Out
-from ops_service_kit.names import FileName
+from ops_service_kit.names import FileName, Name
 
 FilePurpose = Literal[
     "knowledge_source",
@@ -34,6 +34,8 @@ FilePurpose = Literal[
     "export",
     "tool_spec",
     "avatar",
+    # A document written section by section (a client letter), stored as Markdown. Made only by /v1/files/written.
+    "written_document",
 ]
 ScanStatus = Literal["pending", "clean", "infected", "failed"]
 FileSensitivity = Literal["public", "internal", "confidential", "restricted"]
@@ -319,3 +321,107 @@ class BulkResult(Out):
 class UploadLimits(Out):
     per_purpose: list[PurposeLimit]
     scanning: bool
+
+
+SectionKey = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,63}$")]
+RecordId = Annotated[str, Field(min_length=1, max_length=128)]
+
+
+class _Source(BaseModel):
+    """Where one fact of a section came from: an app's record, a knowledge item or a file."""
+
+    id: str = Field(min_length=1, max_length=64)
+    kind: Literal["app", "knowledge", "file"]
+    label: str | None = Field(default=None, max_length=300)
+    quote: str | None = Field(default=None, max_length=2000)
+    page: int | None = Field(default=None, ge=1)
+    section: str | None = Field(default=None, max_length=300)
+    file_id: str | None = Field(default=None, max_length=64)
+    item_id: str | None = Field(default=None, max_length=128)
+    version: int | None = Field(default=None, ge=1)
+    app: str | None = Field(default=None, max_length=120)
+    tool: str | None = Field(default=None, max_length=120)
+    record_id: str | None = Field(default=None, max_length=200)
+    call_key: str | None = Field(default=None, max_length=200)
+    signed_in_as: str | None = Field(default=None, max_length=320)
+    read_at: datetime | None = None
+
+
+class WrittenSourceIn(_Source, In):
+    @model_validator(mode="after")
+    def _names_its_record(self) -> WrittenSourceIn:
+        if self.kind == "file" and not self.file_id:
+            raise ValueError("a file source names its fileId")
+        return self
+
+
+class WrittenSource(_Source, Out):
+    pass
+
+
+class WrittenSectionIn(In):
+    key: SectionKey
+    title: Name
+
+
+class WrittenIn(In):
+    """A new written document: its title and its sections, all empty."""
+
+    title: Name
+    sections: list[WrittenSectionIn] = Field(min_length=1, max_length=20)
+    thread_id: RecordId | None = None
+    # The turn that writes: every write naming it shows people one version. Left out, a person is typing.
+    turn_id: RecordId | None = None
+    run_id: RecordId | None = None
+    type_id: str | None = Field(default=None, min_length=1, max_length=64)
+    type_version: int | None = Field(default=None, ge=1)
+
+    @model_validator(mode="after")
+    def _one_each(self) -> WrittenIn:
+        if len({s.key for s in self.sections}) != len(self.sections):
+            raise ValueError("each section has its own key")
+        return self
+
+
+class WrittenSectionWrite(In):
+    # The revision the writer last read; a write after it by anyone but this turn refuses this one.
+    base_revision: int = Field(ge=1)
+    text: str = Field(max_length=100_000)
+    sources: list[WrittenSourceIn] = Field(default_factory=list[WrittenSourceIn], max_length=100)
+    turn_id: RecordId | None = None
+    run_id: RecordId | None = None
+
+
+class WrittenSection(Reply):
+    key: str
+    title: str
+    text: str
+    sources: list[WrittenSource]
+    changed_revision: int
+
+
+class WrittenDocument(Reply):
+    """A written document at one revision. `revision` moves on every stored write; `version` is the number people
+    see, one for all the writes of a turn."""
+
+    id: str
+    title: str
+    revision: int
+    version: int
+    thread_id: str | None = None
+    sections: list[WrittenSection]
+
+
+class WrittenSectionOutline(Out):
+    key: str
+    title: str
+    changed_revision: int
+
+
+class WrittenConflict(Reply):
+    """The details of a 409 `stale_revision`: the outline now, and the section the write was for."""
+
+    revision: int
+    version: int
+    sections: list[WrittenSectionOutline]
+    section: WrittenSection

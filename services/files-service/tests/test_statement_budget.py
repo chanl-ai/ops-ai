@@ -114,6 +114,10 @@ def seed_team(client: httpx.AsyncClient) -> SeedTeam:
             asked = await client.post(f"/v1/files/{first['file_id']}/read-requests", json=ask, headers=OPS)
             assert asked.status_code == 202, asked.text
             first["key"] = asked.json()["data"]["key"]
+            letter = {"title": "Annual review letter", "sections": [{"key": "cash", "title": "Cash"}]}
+            made = await client.post("/v1/files/written", json=letter, headers=OPS)
+            assert made.status_code == 201, made.text
+            first["document_id"] = made.json()["data"]["id"]
         return Seeded(headers=OPS, ids=dict(first))
 
     return seed

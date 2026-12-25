@@ -26,6 +26,7 @@ from ops_files.store.files import (
 from ops_files.store.read_requests import NewReadRequest, ReadRequestedPayload, ReadRequestRow, ReadRequestsStore
 from ops_files.store.settings import CredentialRow, SavedSettings, SettingsStore, StaleVersionError
 from ops_files.store.watches import EventRow, NewWatch, WatchesStore, WatchEvent, WatchRow
+from ops_files.store.written import RevisionRow, WrittenStore
 
 __all__ = [
     "AsyncEngine",
@@ -47,6 +48,7 @@ __all__ = [
     "ReadRequestRow",
     "ReadRequestedPayload",
     "ReadRequestsStore",
+    "RevisionRow",
     "SavedSettings",
     "SettingsStore",
     "SourceFile",
@@ -57,6 +59,7 @@ __all__ = [
     "WatchEvent",
     "WatchRow",
     "WatchesStore",
+    "WrittenStore",
     "engine_for",
     "metadata",
     "reachable",

@@ -389,6 +389,31 @@ file_legal_holds = sa.Table(
 )
 
 
+# One row per revision of a written document, beside its file_versions row (`version` is that row's): the number
+# people see, who wrote it, and where each section sits in the stored text. The JSON is stored, never queried.
+written_revisions = sa.Table(
+    "written_revisions",
+    metadata,
+    sa.Column("file_id", sa.String(64), primary_key=True),
+    sa.Column("version", sa.Integer, primary_key=True, autoincrement=False),
+    sa.Column("tenant_id", sa.String(64), nullable=False),
+    sa.Column("team", sa.String(64), nullable=False),
+    sa.Column("number", sa.Integer, nullable=False),
+    sa.Column("turn_id", sa.String(128)),
+    sa.Column("run_id", sa.String(128)),
+    sa.Column("thread_id", sa.String(128)),
+    sa.Column("author", sa.String(320), nullable=False),
+    sa.Column("section_key", sa.String(64)),
+    sa.Column("type_id", sa.String(64)),
+    sa.Column("type_version", sa.Integer),
+    sa.Column("sections", sa.JSON, nullable=False),
+    sa.Column("sources", sa.JSON, nullable=False),
+    sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+    sa.Index("ix_written_revisions_thread", "tenant_id", "thread_id"),
+    info={**TENANT_SCOPED, **team_owned("team")},
+)
+
+
 class HoldRow(Out):
     id: str
     placed_by: str
@@ -1014,6 +1039,9 @@ class FilesStore(Store):
         together and a relay delivers it however long agents-service is down."""
         tenant = isolation.tenant()
         async with self.tx() as c:
+            # Held first, so a section write committing meanwhile cannot leave its rows behind this delete.
+            held = sa.select(files.c.id).where(files.c.tenant_id == tenant, files.c.id == file_id)
+            await c.execute(locked(held, files))
             if event is not None:
                 await add_event(
                     c,
@@ -1035,6 +1063,8 @@ class FilesStore(Store):
                     file_references.c.tenant_id == tenant, file_references.c.file_id == file_id
                 )
             )
+            w = written_revisions
+            await c.execute(sa.delete(w).where(w.c.tenant_id == tenant, w.c.file_id == file_id))
             await c.execute(sa.delete(files).where(files.c.tenant_id == tenant, files.c.id == file_id))
 
     async def place_hold(self, file_id: str, hold_id: str, *, by: str, at: datetime, reason: str) -> None:

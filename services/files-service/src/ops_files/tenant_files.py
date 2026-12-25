@@ -40,6 +40,7 @@ from ops_files.models import (
     LegalHold,
     ReadRequest,
     ReadRequestIn,
+    RetentionClass,
     ScanStatus,
     Skipped,
     StorageBackendName,
@@ -120,9 +121,12 @@ ScanningMode = Literal["off", "inline", "hook"]
 # The purpose of a file a document type is tested against; it gives way to any other on dedupe.
 SAMPLE_PURPOSE = "document_type_sample"
 
+# A document written section by section (written.py): the team's work, so every by-id read of one asks files.view.
+WRITTEN_PURPOSE = "written_document"
+
 # Suggested from purpose until a person confirms it (files 5.5.1).
 # Least to most protected; bytes stored again at a stricter level raise the kept file to it on dedupe.
-_LEVELS = ("public", "internal", "confidential", "restricted")
+LEVELS = ("public", "internal", "confidential", "restricted")
 _SENSITIVITY: dict[str, str] = {
     "evidence_bundle": "restricted",
     "export": "restricted",
@@ -282,7 +286,38 @@ class TenantFiles:
             raise FileMissingError(file_id)
         if who.person is not None and _knowledge_file(row):
             can(who.person, "knowledge", "view", team=who.team, what="knowledge")
+        if who.person is not None and row.file.purpose == WRITTEN_PURPOSE:
+            can(who.person, "files", "view", team=who.team, what="files")
         return row
+
+    # What written.py shares with the other use cases.
+    owned = _owned
+    placement = _placement
+    upload_placement = _upload_placement
+    config_for = _config_for
+
+    async def owned_row(self, file_id: str) -> FileRow:
+        """The rows read again, for a caller `owned` already answered."""
+        row = await self._files.get(file_id)
+        if row is None:
+            raise FileMissingError(file_id)
+        return row
+
+    def now(self) -> datetime:
+        return self._clock()
+
+    def new_id(self) -> str:
+        return self._new_id()
+
+    async def retention_chosen(self, tenant: str, purpose: str) -> str | None:
+        """The retention class an admin chose for the purpose, if any."""
+        return await self._settings.retention_for(tenant, purpose) if self._settings else None
+
+    def delete_after(self, retention: RetentionClass) -> date | None:
+        """A class counted from release starts counting when the last reference goes (remove_reference)."""
+        if retention.days is None or retention.after_release:
+            return None
+        return self._clock().date() + timedelta(days=retention.days)
 
     async def request_read(self, who: Who, file_id: str, body: ReadRequestIn, *, key: str | None) -> ReadRequest:
         """Asks for a clean file of the caller's team to be read with a document type: the request and its
@@ -468,6 +503,9 @@ class TenantFiles:
             raise InvalidUploadError(f"invalid team {who.team!r}")
         if request.team is not None and request.team != who.team:
             raise InvalidUploadError("the owning team comes from the caller's context")
+        if request.purpose == WRITTEN_PURPOSE:
+            # Uploaded bytes would skip the escaping and have no revision rows.
+            raise InvalidUploadError("A written document is made through /v1/files/written.")
         # The gate reads in one transaction, closed before the URL is signed; the row is written after it.
         held: tuple[str, str] | None = None
         async with isolation.request_transaction():
@@ -512,9 +550,7 @@ class TenantFiles:
             "sensitivity_suggested": "sensitivity" not in request.model_fields_set,
             "retention_class_id": retention.id,
             # A class counted from release starts counting when the last reference goes (remove_reference).
-            "delete_after": now.date() + timedelta(days=retention.days)
-            if retention.days is not None and not retention.after_release
-            else None,
+            "delete_after": self.delete_after(retention),
             "immutable": False,
             "storage_backend": store.backend,
             "storage_container": store.container,
@@ -644,7 +680,7 @@ class TenantFiles:
                 await self._files.update(existing, {"purpose": row.file.purpose})
                 first = await self._files.get(existing)
                 assert first is not None
-            if _LEVELS.index(row.file.sensitivity) > _LEVELS.index(first.file.sensitivity):
+            if LEVELS.index(row.file.sensitivity) > LEVELS.index(first.file.sensitivity):
                 # The same bytes are never less protected than their strictest upload says.
                 await self._files.update(
                     existing, {"sensitivity": row.file.sensitivity, "sensitivity_suggested": False}

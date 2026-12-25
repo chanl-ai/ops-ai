@@ -79,7 +79,7 @@ Every repository module, generated from the code; `make python-verify` fails whe
 | documents-service | `ops_documents.store.readings` | none: no repository class | | `documents_reading_files`, `documents_reading_pages`, `documents_readings` |
 | documents-service | `ops_documents.store.splits` | none: no repository class | | `file_splits`, `split_corrections`, `split_segments` |
 | documents-service | `ops_documents.store.template_copies` | none: no repository class | | `documents_template_copies` |
-| files-service | `ops_files.store.files` | `FilesStore` | TRANSACTION | `file_blobs`, `file_idempotency`, `file_legal_holds`, `file_references`, `file_versions`, `files`, `files_outbox` |
+| files-service | `ops_files.store.files` | `FilesStore` | TRANSACTION | `file_blobs`, `file_idempotency`, `file_legal_holds`, `file_references`, `file_versions`, `files`, `files_outbox`, `written_revisions` |
 | files-service | `ops_files.store.read_requests` | none: no repository class | | `file_read_requests` |
 | files-service | `ops_files.store.settings` | none: no repository class | | `storage_credentials`, `storage_settings`, `storage_settings_audit` |
 | files-service | `ops_files.store.watches` | none: no repository class | | `file_watch_events`, `file_watches` |

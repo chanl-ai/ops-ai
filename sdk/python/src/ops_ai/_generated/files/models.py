@@ -253,6 +253,7 @@ class PurposeLimit(TypedDict, closed=True):
         "export",
         "tool_spec",
         "avatar",
+        "written_document",
     ]
 
 
@@ -273,6 +274,7 @@ class PurposeLimitIn(TypedDict, closed=True):
         "export",
         "tool_spec",
         "avatar",
+        "written_document",
     ]
 
 
@@ -291,6 +293,7 @@ class PurposeRetention(TypedDict, closed=True):
         "export",
         "tool_spec",
         "avatar",
+        "written_document",
     ]
     retentionClass: str
 
@@ -310,6 +313,7 @@ class PurposeRetentionIn(TypedDict, closed=True):
         "export",
         "tool_spec",
         "avatar",
+        "written_document",
     ]
     retentionClass: str
 
@@ -401,6 +405,7 @@ class StorageTarget(TypedDict, closed=True):
             "export",
             "tool_spec",
             "avatar",
+            "written_document",
         ]
         | Literal["default"]
     )
@@ -429,6 +434,7 @@ class StorageTargetIn(TypedDict, closed=True):
             "export",
             "tool_spec",
             "avatar",
+            "written_document",
         ]
         | Literal["default"]
     )
@@ -459,6 +465,7 @@ class UploadRequest(TypedDict, closed=True):
         "export",
         "tool_spec",
         "avatar",
+        "written_document",
     ]
     retentionClass: NotRequired[str | None]
     sensitivity: NotRequired[Literal["public", "internal", "confidential", "restricted"]]
@@ -534,6 +541,47 @@ class WatchView(TypedDict, closed=True):
     values: dict[str, JsonValue]
 
 
+class WrittenSectionIn(TypedDict, closed=True):
+    key: str
+    title: str
+
+
+class WrittenSource(TypedDict, closed=True):
+    app: NotRequired[str | None]
+    callKey: NotRequired[str | None]
+    fileId: NotRequired[str | None]
+    id: str
+    itemId: NotRequired[str | None]
+    kind: Literal["app", "knowledge", "file"]
+    label: NotRequired[str | None]
+    page: NotRequired[int | None]
+    quote: NotRequired[str | None]
+    readAt: NotRequired[str | None]
+    recordId: NotRequired[str | None]
+    section: NotRequired[str | None]
+    signedInAs: NotRequired[str | None]
+    tool: NotRequired[str | None]
+    version: NotRequired[int | None]
+
+
+class WrittenSourceIn(TypedDict, closed=True):
+    app: NotRequired[str | None]
+    callKey: NotRequired[str | None]
+    fileId: NotRequired[str | None]
+    id: str
+    itemId: NotRequired[str | None]
+    kind: Literal["app", "knowledge", "file"]
+    label: NotRequired[str | None]
+    page: NotRequired[int | None]
+    quote: NotRequired[str | None]
+    readAt: NotRequired[str | None]
+    recordId: NotRequired[str | None]
+    section: NotRequired[str | None]
+    signedInAs: NotRequired[str | None]
+    tool: NotRequired[str | None]
+    version: NotRequired[int | None]
+
+
 class BackgroundHealthOut(TypedDict, closed=True):
     processes: list[BackgroundProcessOut]
 
@@ -604,6 +652,7 @@ class FileDetail(TypedDict, closed=True):
         "export",
         "tool_spec",
         "avatar",
+        "written_document",
     ]
     referenceCount: int
     references: list[FileReference]
@@ -643,6 +692,7 @@ class FileRow(TypedDict, closed=True):
         "export",
         "tool_spec",
         "avatar",
+        "written_document",
     ]
     referenceCount: int
     retention: FileRetention
@@ -696,6 +746,32 @@ class StorageSettingsView(TypedDict, closed=True):
     version: int
 
 
+class WrittenIn(TypedDict, closed=True):
+    runId: NotRequired[str | None]
+    sections: list[WrittenSectionIn]
+    threadId: NotRequired[str | None]
+    title: str
+    turnId: NotRequired[str | None]
+    typeId: NotRequired[str | None]
+    typeVersion: NotRequired[int | None]
+
+
+class WrittenSection(TypedDict, closed=True):
+    changedRevision: int
+    key: str
+    sources: list[WrittenSource]
+    text: str
+    title: str
+
+
+class WrittenSectionWrite(TypedDict, closed=True):
+    baseRevision: int
+    runId: NotRequired[str | None]
+    sources: NotRequired[list[WrittenSourceIn]]
+    text: str
+    turnId: NotRequired[str | None]
+
+
 class CompletedUpload(TypedDict, closed=True):
     deduplicated: bool
     file: FileDetail
@@ -733,6 +809,20 @@ class FileList(TypedDict, closed=True):
     viewCounts: dict[str, int]
 
 
+class WrittenDocument(TypedDict, closed=True):
+    id: str
+    revision: int
+    sections: list[WrittenSection]
+    threadId: str | None
+    title: str
+    version: int
+
+
 class EnvelopeFileList(TypedDict, closed=True):
     data: FileList
+    success: Literal[True]
+
+
+class EnvelopeWrittenDocument(TypedDict, closed=True):
+    data: WrittenDocument
     success: Literal[True]

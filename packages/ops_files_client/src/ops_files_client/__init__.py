@@ -50,6 +50,7 @@ Purpose = Literal[
     "export",
     "tool_spec",
     "avatar",
+    "written_document",
 ]
 
 
@@ -97,10 +98,12 @@ class FileInfo(_In):
 def readable_by(person: Principal, file: FileInfo, *, team: str) -> FileInfo:
     """The file, when `person` may read it: a service reads Files with its own token, so files-service's person checks
     are skipped and this is where they are asked. A knowledge base's file needs `knowledge.view` in `team`, the cell
-    knowledge search asks; Forbidden (403 `role_required`) otherwise. Every by-id read for a person goes through
-    here."""
+    knowledge search asks, and a written document `files.view`; Forbidden (403 `role_required`) otherwise. Every
+    by-id read for a person goes through here."""
     if file.knowledge:
         can(person, "knowledge", "view", team=team, what="knowledge")
+    if file.purpose == "written_document":
+        can(person, "files", "view", team=team, what="files")
     return file
 
 

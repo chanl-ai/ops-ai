@@ -606,9 +606,12 @@ def create_files_app(
         return ok(detail.model_dump(mode="json", by_alias=True))
 
     app.include_router(public)
-    # Imported here: the watches routes read this module's `who`, so they load once it has.
+    # Imported here: the watches and written routes read this module's `who`, so they load once it has.
     from ops_files.store import WatchesStore  # noqa: PLC0415
     from ops_files.watch_routes import watches_router  # noqa: PLC0415
+    from ops_files.written_routes import written_router  # noqa: PLC0415
+
+    app.include_router(written_router(files), responses=errors)
 
     app.include_router(watches_router(WatchesStore(engine), reader=reader, uses=watch_uses), responses=errors)
     if settings is not None:

@@ -113,6 +113,19 @@ export const filesOperations = {
     "query": [],
     "stream": false
   },
+  "files_get_written": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/files/written/{document_id}",
+    "pathParams": [
+      "document_id"
+    ],
+    "query": [
+      "revision"
+    ],
+    "stream": false
+  },
   "files_list": {
     "body": null,
     "headers": [],
@@ -200,6 +213,15 @@ export const filesOperations = {
     "query": [],
     "stream": false
   },
+  "files_start_written": {
+    "body": "json",
+    "headers": [],
+    "method": "POST",
+    "path": "/v1/files/written",
+    "pathParams": [],
+    "query": [],
+    "stream": false
+  },
   "files_upload_limits": {
     "body": null,
     "headers": [],
@@ -225,6 +247,18 @@ export const filesOperations = {
       "uploadedBy",
       "sensitivity"
     ],
+    "stream": false
+  },
+  "files_write_section": {
+    "body": "json",
+    "headers": [],
+    "method": "PUT",
+    "path": "/v1/files/written/{document_id}/sections/{key}",
+    "pathParams": [
+      "document_id",
+      "key"
+    ],
+    "query": [],
     "stream": false
   },
   "health_background": {

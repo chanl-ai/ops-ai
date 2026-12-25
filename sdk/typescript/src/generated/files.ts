@@ -215,6 +215,67 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/files/written": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Written
+         * @description A new document with its sections empty: version 1, revision 1.
+         */
+        post: operations["files_start_written"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/files/written/{document_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Written
+         * @description The document as stored, the newest revision when none is named.
+         */
+        get: operations["files_get_written"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/files/written/{document_id}/sections/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Write Section
+         * @description Writes one section's text over `baseRevision`. 409 `stale_revision` with the outline now when anyone but
+         *     this turn wrote after it; the same text and sources again store nothing.
+         */
+        put: operations["files_write_section"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/files/{file_id}": {
         parameters: {
             query?: never;
@@ -835,6 +896,15 @@ export interface components {
              */
             success: true;
         };
+        /** Envelope[WrittenDocument] */
+        Envelope_WrittenDocument_: {
+            data: components["schemas"]["WrittenDocument"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
         /** Envelope[list[CredentialView]] */
         Envelope_list_CredentialView__: {
             /** Data */
@@ -976,7 +1046,7 @@ export interface components {
              * Purpose
              * @enum {string}
              */
-            purpose: "knowledge_source" | "chat_attachment" | "case_attachment" | "document_type_sample" | "email_body" | "knowledge_snapshot" | "knowledge_rendition" | "source_file" | "test_import" | "evidence_bundle" | "export" | "tool_spec" | "avatar";
+            purpose: "knowledge_source" | "chat_attachment" | "case_attachment" | "document_type_sample" | "email_body" | "knowledge_snapshot" | "knowledge_rendition" | "source_file" | "test_import" | "evidence_bundle" | "export" | "tool_spec" | "avatar" | "written_document";
             /**
              * Referencecount
              * @default 0
@@ -1088,7 +1158,7 @@ export interface components {
              * Purpose
              * @enum {string}
              */
-            purpose: "knowledge_source" | "chat_attachment" | "case_attachment" | "document_type_sample" | "email_body" | "knowledge_snapshot" | "knowledge_rendition" | "source_file" | "test_import" | "evidence_bundle" | "export" | "tool_spec" | "avatar";
+            purpose: "knowledge_source" | "chat_attachment" | "case_attachment" | "document_type_sample" | "email_body" | "knowledge_snapshot" | "knowledge_rendition" | "source_file" | "test_import" | "evidence_bundle" | "export" | "tool_spec" | "avatar" | "written_document";
             /** Referencecount */
             referenceCount: number;
             retention: components["schemas"]["FileRetention"];
@@ -1324,7 +1394,7 @@ export interface components {
              * Purpose
              * @enum {string}
              */
-            purpose: "knowledge_source" | "chat_attachment" | "case_attachment" | "document_type_sample" | "email_body" | "knowledge_snapshot" | "knowledge_rendition" | "source_file" | "test_import" | "evidence_bundle" | "export" | "tool_spec" | "avatar";
+            purpose: "knowledge_source" | "chat_attachment" | "case_attachment" | "document_type_sample" | "email_body" | "knowledge_snapshot" | "knowledge_rendition" | "source_file" | "test_import" | "evidence_bundle" | "export" | "tool_spec" | "avatar" | "written_document";
         };
         /** PurposeLimitIn */
         PurposeLimitIn: {
@@ -1336,7 +1406,7 @@ export interface components {
              * Purpose
              * @enum {string}
              */
-            purpose: "knowledge_source" | "chat_attachment" | "case_attachment" | "document_type_sample" | "email_body" | "knowledge_snapshot" | "knowledge_rendition" | "source_file" | "test_import" | "evidence_bundle" | "export" | "tool_spec" | "avatar";
+            purpose: "knowledge_source" | "chat_attachment" | "case_attachment" | "document_type_sample" | "email_body" | "knowledge_snapshot" | "knowledge_rendition" | "source_file" | "test_import" | "evidence_bundle" | "export" | "tool_spec" | "avatar" | "written_document";
         };
         /** PurposeRetention */
         PurposeRetention: {
@@ -1344,7 +1414,7 @@ export interface components {
              * Purpose
              * @enum {string}
              */
-            purpose: "knowledge_source" | "chat_attachment" | "case_attachment" | "document_type_sample" | "email_body" | "knowledge_snapshot" | "knowledge_rendition" | "source_file" | "test_import" | "evidence_bundle" | "export" | "tool_spec" | "avatar";
+            purpose: "knowledge_source" | "chat_attachment" | "case_attachment" | "document_type_sample" | "email_body" | "knowledge_snapshot" | "knowledge_rendition" | "source_file" | "test_import" | "evidence_bundle" | "export" | "tool_spec" | "avatar" | "written_document";
             /** Retentionclass */
             retentionClass: string;
         };
@@ -1354,7 +1424,7 @@ export interface components {
              * Purpose
              * @enum {string}
              */
-            purpose: "knowledge_source" | "chat_attachment" | "case_attachment" | "document_type_sample" | "email_body" | "knowledge_snapshot" | "knowledge_rendition" | "source_file" | "test_import" | "evidence_bundle" | "export" | "tool_spec" | "avatar";
+            purpose: "knowledge_source" | "chat_attachment" | "case_attachment" | "document_type_sample" | "email_body" | "knowledge_snapshot" | "knowledge_rendition" | "source_file" | "test_import" | "evidence_bundle" | "export" | "tool_spec" | "avatar" | "written_document";
             /** Retentionclass */
             retentionClass: string;
         };
@@ -1564,7 +1634,7 @@ export interface components {
              */
             endpoint: string;
             /** Purpose */
-            purpose: ("knowledge_source" | "chat_attachment" | "case_attachment" | "document_type_sample" | "email_body" | "knowledge_snapshot" | "knowledge_rendition" | "source_file" | "test_import" | "evidence_bundle" | "export" | "tool_spec" | "avatar") | "default";
+            purpose: ("knowledge_source" | "chat_attachment" | "case_attachment" | "document_type_sample" | "email_body" | "knowledge_snapshot" | "knowledge_rendition" | "source_file" | "test_import" | "evidence_bundle" | "export" | "tool_spec" | "avatar" | "written_document") | "default";
             /**
              * Region
              * @default
@@ -1605,7 +1675,7 @@ export interface components {
              */
             endpoint: string;
             /** Purpose */
-            purpose: ("knowledge_source" | "chat_attachment" | "case_attachment" | "document_type_sample" | "email_body" | "knowledge_snapshot" | "knowledge_rendition" | "source_file" | "test_import" | "evidence_bundle" | "export" | "tool_spec" | "avatar") | "default";
+            purpose: ("knowledge_source" | "chat_attachment" | "case_attachment" | "document_type_sample" | "email_body" | "knowledge_snapshot" | "knowledge_rendition" | "source_file" | "test_import" | "evidence_bundle" | "export" | "tool_spec" | "avatar" | "written_document") | "default";
             /**
              * Region
              * @default
@@ -1637,7 +1707,7 @@ export interface components {
              * Purpose
              * @enum {string}
              */
-            purpose: "knowledge_source" | "chat_attachment" | "case_attachment" | "document_type_sample" | "email_body" | "knowledge_snapshot" | "knowledge_rendition" | "source_file" | "test_import" | "evidence_bundle" | "export" | "tool_spec" | "avatar";
+            purpose: "knowledge_source" | "chat_attachment" | "case_attachment" | "document_type_sample" | "email_body" | "knowledge_snapshot" | "knowledge_rendition" | "source_file" | "test_import" | "evidence_bundle" | "export" | "tool_spec" | "avatar" | "written_document";
             /** Retentionclass */
             retentionClass?: string | null;
             /**
@@ -1799,6 +1869,150 @@ export interface components {
                 [key: string]: components["schemas"]["JsonValue"];
             };
         };
+        /**
+         * WrittenDocument
+         * @description A written document at one revision. `revision` moves on every stored write; `version` is the number people
+         *     see, one for all the writes of a turn.
+         */
+        WrittenDocument: {
+            /** Id */
+            id: string;
+            /** Revision */
+            revision: number;
+            /** Sections */
+            sections: components["schemas"]["WrittenSection"][];
+            /** Threadid */
+            threadId: string | null;
+            /** Title */
+            title: string;
+            /** Version */
+            version: number;
+        };
+        /**
+         * WrittenIn
+         * @description A new written document: its title and its sections, all empty.
+         */
+        WrittenIn: {
+            /** Runid */
+            runId?: string | null;
+            /** Sections */
+            sections: components["schemas"]["WrittenSectionIn"][];
+            /** Threadid */
+            threadId?: string | null;
+            /** Title */
+            title: string;
+            /** Turnid */
+            turnId?: string | null;
+            /** Typeid */
+            typeId?: string | null;
+            /** Typeversion */
+            typeVersion?: number | null;
+        };
+        /** WrittenSection */
+        WrittenSection: {
+            /** Changedrevision */
+            changedRevision: number;
+            /** Key */
+            key: string;
+            /** Sources */
+            sources: components["schemas"]["WrittenSource"][];
+            /** Text */
+            text: string;
+            /** Title */
+            title: string;
+        };
+        /** WrittenSectionIn */
+        WrittenSectionIn: {
+            /** Key */
+            key: string;
+            /** Title */
+            title: string;
+        };
+        /** WrittenSectionWrite */
+        WrittenSectionWrite: {
+            /** Baserevision */
+            baseRevision: number;
+            /** Runid */
+            runId?: string | null;
+            /** Sources */
+            sources?: components["schemas"]["WrittenSourceIn"][];
+            /** Text */
+            text: string;
+            /** Turnid */
+            turnId?: string | null;
+        };
+        /** WrittenSource */
+        WrittenSource: {
+            /** App */
+            app?: string | null;
+            /** Callkey */
+            callKey?: string | null;
+            /** Fileid */
+            fileId?: string | null;
+            /** Id */
+            id: string;
+            /** Itemid */
+            itemId?: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "app" | "knowledge" | "file";
+            /** Label */
+            label?: string | null;
+            /** Page */
+            page?: number | null;
+            /** Quote */
+            quote?: string | null;
+            /** Readat */
+            readAt?: string | null;
+            /** Recordid */
+            recordId?: string | null;
+            /** Section */
+            section?: string | null;
+            /** Signedinas */
+            signedInAs?: string | null;
+            /** Tool */
+            tool?: string | null;
+            /** Version */
+            version?: number | null;
+        };
+        /** WrittenSourceIn */
+        WrittenSourceIn: {
+            /** App */
+            app?: string | null;
+            /** Callkey */
+            callKey?: string | null;
+            /** Fileid */
+            fileId?: string | null;
+            /** Id */
+            id: string;
+            /** Itemid */
+            itemId?: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "app" | "knowledge" | "file";
+            /** Label */
+            label?: string | null;
+            /** Page */
+            page?: number | null;
+            /** Quote */
+            quote?: string | null;
+            /** Readat */
+            readAt?: string | null;
+            /** Recordid */
+            recordId?: string | null;
+            /** Section */
+            section?: string | null;
+            /** Signedinas */
+            signedInAs?: string | null;
+            /** Tool */
+            tool?: string | null;
+            /** Version */
+            version?: number | null;
+        };
     };
     responses: never;
     parameters: never;
@@ -1861,7 +2075,7 @@ export interface operations {
         parameters: {
             query?: {
                 uploadedBy?: "me" | null;
-                purpose?: ("knowledge_source" | "chat_attachment" | "case_attachment" | "document_type_sample" | "email_body" | "knowledge_snapshot" | "knowledge_rendition" | "source_file" | "test_import" | "evidence_bundle" | "export" | "tool_spec" | "avatar")[] | null;
+                purpose?: ("knowledge_source" | "chat_attachment" | "case_attachment" | "document_type_sample" | "email_body" | "knowledge_snapshot" | "knowledge_rendition" | "source_file" | "test_import" | "evidence_bundle" | "export" | "tool_spec" | "avatar" | "written_document")[] | null;
                 scan?: string[] | null;
                 sensitivity?: string[] | null;
                 readAs?: string[] | null;
@@ -2007,7 +2221,7 @@ export interface operations {
         parameters: {
             query: {
                 name: string;
-                purpose: "knowledge_source" | "chat_attachment" | "case_attachment" | "document_type_sample" | "email_body" | "knowledge_snapshot" | "knowledge_rendition" | "source_file" | "test_import" | "evidence_bundle" | "export" | "tool_spec" | "avatar";
+                purpose: "knowledge_source" | "chat_attachment" | "case_attachment" | "document_type_sample" | "email_body" | "knowledge_snapshot" | "knowledge_rendition" | "source_file" | "test_import" | "evidence_bundle" | "export" | "tool_spec" | "avatar" | "written_document";
                 uploadedBy?: string | null;
                 sensitivity?: ("public" | "internal" | "confidential" | "restricted") | null;
             };
@@ -2950,6 +3164,405 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Above the purpose's size limit */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Type not allowed */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not scanned clean */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    files_start_written: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WrittenIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_WrittenDocument_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Above the purpose's size limit */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Type not allowed */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not scanned clean */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    files_get_written: {
+        parameters: {
+            query?: {
+                revision?: number | null;
+            };
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_WrittenDocument_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Above the purpose's size limit */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Type not allowed */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not scanned clean */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    files_write_section: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WrittenSectionWrite"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_WrittenDocument_"];
+                };
             };
             /** @description Invalid request */
             400: {
