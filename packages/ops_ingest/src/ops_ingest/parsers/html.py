@@ -54,6 +54,7 @@ _FURNITURE_TOKENS = {
 _TOKEN_SPLIT = re.compile(r"[\s\-_]+")
 _HEADINGS = {"h1": 1, "h2": 2, "h3": 3, "h4": 4, "h5": 5, "h6": 6}
 _BLOCK_TEXT = {"p", "li", "pre", "blockquote", "dt", "dd", "figcaption", "address"}
+_SECTION_TEXT = ["p", "li", "dd", "td", "pre", "blockquote"]
 # Set on a form that holds the page instead of a few fields, so it is walked as layout.
 _PAGE_FORM = "data-ops-page-form"
 # Set on each element that holds the page's main content: its main elements, or its articles when they are the page.
@@ -96,7 +97,12 @@ def _is_furniture(tag: Tag) -> bool:
     if not _tokens(tag) & _FURNITURE_TOKENS:
         return False
     # An element holding the page's main content or article is its layout, whatever its class names say.
-    return tag.find(["main", "article"]) is None
+    if tag.find(["main", "article"]) is not None:
+        return False
+    # Inside the main content, a section with its own heading and text is content (a restaurant's "menu-item", an
+    # insurer's "cookie-policy"): one word of its name does not make it furniture.
+    own_section = tag.find(list(_HEADINGS)) is not None and tag.find(_SECTION_TEXT) is not None
+    return not (own_section and any(_MAIN in p.attrs for p in tag.parents))
 
 
 def _text(tag: Tag) -> str:
