@@ -54,6 +54,10 @@ _FURNITURE_TOKENS = {
 _TOKEN_SPLIT = re.compile(r"[\s\-_]+")
 _HEADINGS = {"h1": 1, "h2": 2, "h3": 3, "h4": 4, "h5": 5, "h6": 6}
 _BLOCK_TEXT = {"p", "li", "pre", "blockquote", "dt", "dd", "figcaption", "address"}
+# Set on a form that holds the page instead of a few fields, so it is walked as layout.
+_PAGE_FORM = "data-ops-page-form"
+# The share of the page's text above which the element holding it is the page, not a part of it.
+_MOST = 0.5
 
 
 # A utility class with an arbitrary value or a variant (Tailwind's `[--fd-sidebar-width:0px]`, `md:px-6`) names a style,
@@ -75,6 +79,8 @@ def _tokens(tag: Tag) -> set[str]:
 
 
 def _is_furniture(tag: Tag) -> bool:
+    if tag.name == "form" and _PAGE_FORM in tag.attrs:
+        return False
     if tag.name in _FURNITURE_TAGS:
         return True
     # A page-level <header> is furniture; an <header> inside an article holds the article's title.
@@ -91,6 +97,15 @@ def _is_furniture(tag: Tag) -> bool:
 
 def _text(tag: Tag) -> str:
     return " ".join(tag.get_text(" ", strip=True).split())
+
+
+def _mark_page_forms(root: Tag) -> None:
+    """Sites built on one page-wide form put every heading and paragraph inside it. A form that holds the main
+    element, an article or most of the page's text is the page's layout; a search or sign-up form stays furniture."""
+    whole = len(_text(root))
+    for form in root.find_all("form"):
+        if form.find(["main", "article"]) is not None or len(_text(form)) > whole * _MOST:
+            form.attrs[_PAGE_FORM] = "1"
 
 
 def _remove(tags: list[Tag]) -> int:
@@ -188,6 +203,7 @@ def parse_html(
         tag.decompose()
 
     root: Tag = soup.body or soup
+    _mark_page_forms(root)
     if clean:
         removed = _remove([t for t in root.find_all(True) if _is_furniture(t)])
         main = root.find("main") or root.find("article")
