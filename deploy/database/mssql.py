@@ -208,7 +208,7 @@ RUNTIME_GRANTS: dict[str, Grants] = {
         "engine_waits": (_SID, ()),
         "engine_work": (_SIU, ()),
         "eval_cases": (_SID, ()),
-        "eval_runs": (_SI, ()),
+        "eval_runs": (_SID, ()),
         "form_links": (_SIU, ()),
         "message_memory_use": (_SI, ()),
         "ops_checkpoint_fences": (_SIU, ()),
