@@ -3,7 +3,9 @@ test beside a console file is missed; a build-file change is guessed at; a nothi
 service Makefile ignores T, which is what made `make test PKG= T=` run everything; a service's many picked files run
 on one worker; a merge of develop into the branch, or a pull request's merge checkout, counts what develop brought as
 the change and picks nearly every suite; a base the repository does not have is replaced by a guess, so the run picks
-what develop brought and skips the branch's own files; a file the pick cannot place runs nothing."""
+what develop brought and skips the branch's own files; a file the pick cannot place runs nothing; one edit on a
+branch just cut from the base's merge commit counts everything that merge brought in; a moved file counts only where
+it went, so the tests of where it came from never run; a base with no history in common ends in a traceback."""
 
 from __future__ import annotations
 
@@ -12,6 +14,8 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from impacted_tests import changed_files, commands, pick, python_tests  # pyright: ignore[reportMissingImports]
@@ -195,6 +199,42 @@ def test_a_branchs_commit_its_uncommitted_edit_and_its_untracked_file_are_all_ch
     (repo / "base.py").write_text("edited, not committed\n")
     (repo / "untracked.py").write_text("new\n")
     assert changed_files("develop", root=repo) == ["base.py", "own.py", "untracked.py"]
+
+
+@pytest.mark.parametrize(
+    ("path", "text"),
+    [("base.py", "edited, not committed\n"), ("untracked.py", "new\n")],
+    ids=["an edit to a tracked file", "an untracked new file"],
+)
+def test_one_uncommitted_file_on_a_branch_just_cut_from_the_bases_merge_commit_is_the_only_changed_file(
+    tmp_path: Path, path: str, text: str
+) -> None:
+    repo = branched_repo(tmp_path)
+    git(repo, "checkout", "-q", "develop")
+    git(repo, "merge", "-q", "--no-ff", "-m", "merge feature", "feature")
+    git(repo, "checkout", "-q", "-b", "just-cut")
+    (repo / path).write_text(text)
+    assert changed_files("develop", root=repo) == [path], "what the base's merge brought in is not this branch's change"
+
+
+def test_a_file_moved_on_the_branch_is_a_changed_file_where_it_was_and_where_it_went(tmp_path: Path) -> None:
+    repo = branched_repo(tmp_path)
+    was, now = "services/a-service/src/x.py", "services/b-service/src/x.py"
+    for path in (was, now):
+        (repo / path).parent.mkdir(parents=True)
+    commit(repo, was)
+    git(repo, "branch", "before-the-move")
+    git(repo, "mv", was, now)
+    git(repo, "commit", "-q", "-m", "move x.py to b-service")
+    assert changed_files("before-the-move", root=repo) == [was, now]
+
+
+def test_a_base_with_no_history_in_common_stops_the_run_with_a_message_not_a_traceback(tmp_path: Path) -> None:
+    repo = branched_repo(tmp_path)
+    git(repo, "checkout", "-q", "--orphan", "unrelated")
+    commit(repo, "elsewhere.py")
+    git(repo, "checkout", "-q", "feature")
+    assert_stopped_naming_the_base(list_picks(repo, "unrelated"), "unrelated")
 
 
 def test_a_file_the_pick_cannot_place_picks_every_python_test_and_says_it_is_unsure() -> None:
