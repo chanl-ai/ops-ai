@@ -106,7 +106,7 @@ export const kbs: KnowledgeBase[] = [
     metadataProfile: { required: ["owner", "effective_date", "jurisdiction"] },
     retrieval: { ...defaultRetrieval, model: "claude-opus-5-5", chunkLimit: 10, citationStyle: "footnotes" },
     access: {
-      members: { mode: "named", principals: [{ id: "usr_priya", level: "editor" }, { id: "usr_nadia", level: "viewer" }] },
+      members: { mode: "all", principals: [] },
       anyApiKey: true,
       mcp: { enabled: true, toolName: "search_compliance" },
       publicLink: { enabled: false, slug: "compliance", answerStyle: "chat", rateLimit: 300, showSourceLinks: true },
@@ -163,7 +163,7 @@ export const kbs: KnowledgeBase[] = [
     id: "kb_lending",
     name: "Lending policy",
     slug: "lending",
-    description: "Lending policy v6, eligibility bands, fee schedules and the hardship program. Confidential; Lending and Legal only.",
+    description: "Lending policy v6, eligibility bands, fee schedules and the hardship program.",
     color: "amber",
     sources: [{ sourceId: "src_lending_policies", itemsContributed: 9, rules: [] }],
     collections: ["Lending"],
@@ -175,7 +175,7 @@ export const kbs: KnowledgeBase[] = [
     metadataProfile: { required: ["owner", "effective_date", "product", "jurisdiction"] },
     retrieval: { ...retrievalPresets.precise, ...defaultRetrieval, chunkLimit: 5, threshold: 0.6, temperature: 0, instructions: "Answer in one paragraph and always name the policy document, section and version. Return fee and limit tables as values.", structuredTables: true },
     access: {
-      members: { mode: "named", principals: [{ id: "usr_priya", level: "editor" }, { id: "usr_nadia", level: "viewer" }] },
+      members: { mode: "all", principals: [] },
       anyApiKey: false,
       mcp: { enabled: true, toolName: "search_lending_policy" },
       publicLink: { enabled: false, slug: "lending", answerStyle: "single", rateLimit: 60, showSourceLinks: false },
@@ -212,7 +212,7 @@ export const kbs: KnowledgeBase[] = [
     metadataProfile: { required: ["owner", "effective_date", "product"] },
     retrieval: { ...defaultRetrieval, chunkLimit: 6, threshold: 0.55, citationStyle: "inline" },
     access: {
-      members: { mode: "named", principals: [{ id: "usr_priya", level: "editor" }, { id: "usr_nadia", level: "viewer" }] },
+      members: { mode: "all", principals: [] },
       anyApiKey: false,
       mcp: { enabled: false, toolName: "search_cards_disputes" },
       publicLink: { enabled: false, slug: "cards-disputes", answerStyle: "single", rateLimit: 60, showSourceLinks: false },

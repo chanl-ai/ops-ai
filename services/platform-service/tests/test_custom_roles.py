@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 import sqlalchemy as sa
 
-from ops_access import BUILTIN_ROLES, can
+from ops_access import BUILTIN_ROLES, Access, can
 from ops_platform.store.groups import GroupStore
 from ops_platform.store.roles import RoleStore
 from ops_platform.store.tables import role_permissions
@@ -338,16 +338,70 @@ async def test_the_roles_list_the_holders_and_the_live_check_read_a_built_in_rol
     assert ben.user_id in held and live, held
 
 
-async def test_a_stored_cell_with_a_scope_this_build_does_not_know_reads_as_shared_never_all(
-    platform: Platform,
-) -> None:
+async def test_a_stored_cell_scoped_shared_or_unknown_grants_nothing_to_any_reader(platform: Platform) -> None:
     owner, ah = await _admin(platform)
-    made = await platform.public.post("/v1/roles", headers=ah, json={"name": "Case desk", "permissions": CASE_DESK})
-    role_id = made.json()["data"]["id"]
-    async with seed_tx(platform.engine, owner.tenant_id) as c:
-        await c.execute(sa.update(role_permissions).where(role_permissions.c.role_id == role_id).values(scope="future"))
-    grids = await RoleStore(platform.store).grids(owner.tenant_id, [role_id])
-    assert sorted(grids[role_id]) == [("knowledge", "create", "shared"), ("knowledge", "edit", "shared")], grids
+    tenant = owner.tenant_id
+    ids: dict[str, str] = {}
+    decides = [{"area": "reviews", "action": "decide", "scope": "own"}]
+    for name, cells in (("Case desk", CASE_DESK), ("Review desk", decides)):
+        made = await platform.public.post("/v1/roles", headers=ah, json={"name": name, "permissions": cells})
+        ids[name] = made.json()["data"]["id"]
+    ben = await platform.person(roles=("builder",), tenant_id=tenant)
+    team = next(iter(ben.teams))
+    vera = await platform.person(roles=("viewer",), tenant_id=tenant)
+    desk_team = next(iter(vera.teams))
+    await grant(platform, vera, desk_team, ids["Review desk"])
+    store = RoleStore(platform.store)
+
+    async def readers() -> tuple[set[str], list[str], dict[str, int]]:
+        q = {"pageSize": 100, "canDecideReviews": "true"}
+        deciding = await platform.public.get("/v1/roles", headers=ah, params=q)
+        listed = await platform.public.get("/v1/roles", headers=ah, params={"pageSize": 100})
+        status, body = await ask(platform, owner, desk_team, "reviews", "decide")
+        assert status == 200, body
+        counts = {x["id"]: x["permissionCount"] for x in listed.json()["data"]["data"]}
+        return {x["id"] for x in deciding.json()["data"]["data"]}, [h["id"] for h in body["data"]["holders"]], counts
+
+    async def rescope(role_id: str, scope: str, action: str | None = None) -> None:
+        mine = [role_permissions.c.tenant_id == tenant, role_permissions.c.role_id == role_id]
+        if action is not None:
+            mine.append(role_permissions.c.action == action)
+        async with seed_tx(platform.engine, tenant) as c:
+            changed = await c.execute(sa.update(role_permissions).where(*mine).values(scope=scope))
+            assert changed.rowcount > 0, (role_id, action)
+
+    deciding, held, _ = await readers()
+    assert ids["Review desk"] in deciding and vera.user_id in held, (deciding, held)
+    await rescope(ids["Case desk"], "shared", "create")
+    await rescope(ids["Case desk"], "future", "edit")
+    await rescope(ids["Review desk"], "shared")
+    # A built-in role whose rows are all `shared` holds nothing; it does not read as its seed.
+    await rescope("builder", "shared")
+
+    grids = await store.grids(tenant, [ids["Case desk"], "builder"])
+    deciding, held, counts = await readers()
+    who, access = await store.live(tenant, ben.user_id, team=team)
+    token = await _principal(platform, await bearer(platform, ben), team)
+    got = {
+        "custom grid": grids.get(ids["Case desk"], []),
+        "shared decider listed": ids["Review desk"] in deciding,
+        "shared decider held": vera.user_id in held,
+        "builder grid": grids.get("builder", [])[:3],
+        "builder cells counted": counts["builder"],
+        "builder decides": "builder" in deciding,
+        "builder live": access.may(who, "agents", "edit", team=team),
+        "builder token": Access().may(token, "agents", "edit", team=team),
+    }
+    assert got == {
+        "custom grid": [],
+        "shared decider listed": False,
+        "shared decider held": False,
+        "builder grid": [],
+        "builder cells counted": 0,
+        "builder decides": False,
+        "builder live": False,
+        "builder token": False,
+    }, got
 
 
 async def test_a_copy_of_admin_leaves_approve_own_requests_out(platform: Platform) -> None:

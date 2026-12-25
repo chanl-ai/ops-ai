@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_kb.store import KnowledgeStore
 from ops_kb.store.document_list import document_page
-from ops_kb.store.knowledge import NewBase, NewSource, kb_chunks, kb_items, kb_runs
+from ops_kb.store.knowledge import NewBase, NewSource, kb_changes, kb_chunks, kb_items, kb_runs
 from ops_service_kit.listing import ListParams
 from ops_store import isolation
 from ops_store.team_scope import acting_as
@@ -322,6 +322,41 @@ async def test_run_page_keeps_another_teams_rows_out_by_its_own_predicate(engine
         page, _ = await KnowledgeStore(engine).run_page(tenant, sid, ListParams())
     assert [r["id"] for r in page["data"]] == sorted(mine, reverse=True)
     assert (page["pagination"]["total"], page["facets"]) == (2, {"status": {"success": 2}})
+
+
+async def test_change_reads_keep_another_teams_rows_out_by_their_own_predicate(
+    engine: AsyncEngine, tenant: str
+) -> None:
+    [sid] = await _seed_sources(engine, tenant, "team_ops", "Rates")
+
+    def change_row(status: str) -> dict[str, Any]:
+        return {
+            "id": f"chg_{uuid4().hex[:12]}",
+            "item_id": "item_rates",
+            "source_id": sid,
+            "title": "Rate sheet",
+            "section": "Fixed rates",
+            "from_version": 1,
+            "to_version": 2,
+            "before": "4.89",
+            "after": "5.19",
+            "changed_by": "james@harborpine.example",
+            "changed_at": AT,
+            "origin": "sync",
+            "status": status,
+        }
+
+    mine = await insert_rows(engine, tenant, "team_ops", kb_changes, change_row("applied"), change_row("pending"))
+    theirs = await insert_rows(engine, tenant, "team_lending", kb_changes, change_row("pending"))
+    store = KnowledgeStore(engine)
+    with isolation.tenant_wide(WIDE, tenant_id=tenant), acting_as("team_ops"):
+        page = await store.change_page(
+            tenant, view="all", owner="Card operations", kb_id=None, search=None, origins=None, page=1, page_size=25
+        )
+        by_id = await store.changes(tenant, ids=[*mine, *theirs])
+    assert [r.id for r in page.rows] == sorted(mine)
+    assert (page.total, page.views, page.origins) == (2, {"mine": 1, "open": 1, "resolved": 1}, {"sync": 2})
+    assert sorted(r.id for r in by_id) == sorted(mine)
 
 
 async def test_item_page_keeps_another_teams_rows_out_by_its_own_predicate(engine: AsyncEngine, tenant: str) -> None:

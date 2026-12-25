@@ -168,15 +168,11 @@ async def knowledge_reader(p: CurrentTenantCaller) -> Who:
     """Knowledge-base refs and search: a person with knowledge.view in their team reads their team's
     bases and those no team owns; a service holding `knowledge:view` reads the tenant's, by the ids it already checked
     against its agent's grants, so no team is needed (a workflow worker acts with none)."""
-    scope = None
-    if p.kind == "service":
-        can(p, "knowledge", "view", what="knowledge")
-    else:
-        # A role reaching only shared knowledge passes here; each base then lets it in only where it is named.
-        scope = can(p, "knowledge", "view", team=p.team_id, what="knowledge", shared=True)
+    # A role holding knowledge only at `shared` scope is refused: no base names people, and a list that spans bases
+    # would show it all of them.
+    can(p, "knowledge", "view", team=None if p.kind == "service" else p.team_id, what="knowledge")
     set_acting_team(acting_team_of(p, services=False))
-    shared = scope == "shared"
-    return Who(tenant_id=p.tenant_id, email=p.email or p.sub, team_id=p.team_id, caller=p, shared_only=shared)
+    return Who(tenant_id=p.tenant_id, email=p.email or p.sub, team_id=p.team_id, caller=p)
 
 
 KnowledgeReader = Annotated[Who, Depends(knowledge_reader)]

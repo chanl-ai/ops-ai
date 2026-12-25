@@ -202,11 +202,14 @@ class Access:
             return _service(p, area, action, team)
         deciding_in = team or p.team_id
         # Approve own requests is the Approvals · decide cell in the team that decides (Admin only by default); the
-        # role-less dev caller holds it as it holds every cell, and an API key never does. `not_by` (an earlier
-        # approver of a two-person decision, a step's notDecidedBy) binds every holder.
+        # role-less dev caller holds it as it holds every cell, and an API key never does. A `shared` cell is not
+        # enough: no request names who may approve their own. `not_by` (an earlier approver of a two-person decision, a
+        # step's notDecidedBy) binds every holder.
         dev = p.auth_method == "dev" and not p.roles and not p.access
         may_decide = dev or (
-            p.kind != "api_key" and deciding_in is not None and self.scope(p, *SELF_APPROVAL, deciding_in) is not None
+            p.kind != "api_key"
+            and deciding_in is not None
+            and self.scope(p, *SELF_APPROVAL, deciding_in) in ("all", "own")
         )
         refused = [*not_by, *(requested_by if not may_decide else ())]
         # The names a person is recorded under: the email, the subject, and the services' `actor` (email, else subject,

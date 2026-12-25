@@ -23,15 +23,15 @@
   },
   {
     "commit": "8e3f7d120",
-    "reason": "Limiting a knowledge base to named people, and the Project contributor role made for it, were switched off in the same pull request before release, so nobody gets what this commit added."
+    "reason": "The Project contributor role it added was removed in the same pull request before release. The shared scope it added stays in the code, grants nothing and cannot be saved on a role."
   },
   {
     "commit": "8708a570c",
-    "reason": "Limiting a knowledge base to named people, and the Project contributor role made for it, were switched off in the same pull request before release, so nobody gets what this commit added."
+    "reason": "The app and reachedAs fields it added to knowledge base replies stay, and no screen shows them. The limiting they were made for was switched off in the same pull request before release."
   },
   {
     "commit": "a6a319d8f",
-    "reason": "Limiting a knowledge base to named people, and the Project contributor role made for it, were switched off in the same pull request before release, so nobody gets what this commit added."
+    "reason": "Its entry described AI Risk managers reading bases limited to named people, and limiting was switched off in the same pull request before release. The app mark on a base stays, and nobody sees a change from it while every base is open to its team."
   },
   {
     "commit": "f8c571e28",

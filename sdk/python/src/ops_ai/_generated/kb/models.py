@@ -817,7 +817,7 @@ class WrittenItemIn(TypedDict, closed=True):
 
 
 class AccessMembers(TypedDict, closed=True):
-    mode: Literal["all", "named"]
+    mode: Literal["all"]
     principals: NotRequired[list[AccessPrincipal]]
 
 

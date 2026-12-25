@@ -1,6 +1,6 @@
 -- Ops AI schema for SQL Server, compiled from the store models by deploy/database/mssql.py; do not edit.
 -- For review; apply bundle.sql, not these.
--- kb-service, stamped at 20261223_1500_base_app
+-- kb-service, stamped at 20261224_2100_base_access_all
 -- not on SQL Server yet: table kb_unit_vectors (PostgreSQL only)
 -- not on SQL Server yet: kb_units.tsv (TSVECTOR)
 CREATE TABLE kb_bases (
@@ -26,7 +26,8 @@ CREATE TABLE kb_bases (
 	access_mode VARCHAR(8) NOT NULL DEFAULT 'all', 
 	app VARCHAR(32) NULL, 
 	CONSTRAINT kb_bases_pkey PRIMARY KEY (tenant_id, id), 
-	CONSTRAINT uq_kb_bases_name UNIQUE (tenant_id, team_id, name)
+	CONSTRAINT uq_kb_bases_name UNIQUE (tenant_id, team_id, name), 
+	CONSTRAINT ck_kb_bases_access_mode CHECK (access_mode = 'all')
 );
 GO
 CREATE INDEX ix_kb_bases_template ON kb_bases (tenant_id, template_id);
@@ -396,5 +397,5 @@ CREATE TABLE alembic_version_kb (
     CONSTRAINT alembic_version_kb_pkc PRIMARY KEY (version_num)
 );
 GO
-INSERT INTO alembic_version_kb (version_num) VALUES ('20261223_1500_base_app');
+INSERT INTO alembic_version_kb (version_num) VALUES ('20261224_2100_base_access_all');
 GO

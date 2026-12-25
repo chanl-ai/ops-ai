@@ -22,13 +22,11 @@ from ops_access import (
     BUILTIN_ROLES,
     INSTALL_CELL,
     OWNER,
-    SCOPES,
     SELF_APPROVAL,
     Access,
     Assignment,
     Grant,
     Grids,
-    Scope,
     access_role,
     active,
     builtin_roles_for,
@@ -747,12 +745,15 @@ async def named_grids(c: AsyncConnection) -> tuple[list[tuple[str, str]], dict[s
 
 
 def _effective(cells: Sequence[Any], role_ids: list[str]) -> dict[str, list[Grant]]:
-    """(role id, area, action, scope) rows read through `effective_grids`."""
+    """(role id, area, action, scope) rows read through `effective_grids`. Only `all` and `own` grant: `shared` waits
+    for knowledge bases that name people, and a scope this build does not know must not widen a role."""
     out: dict[str, list[Grant]] = {}
     for role_id, area, action, scope in cells:
-        # An unknown scope reads as `shared`, the narrowest, so a row this build does not know never widens a role.
-        held: Scope = scope if scope in SCOPES else "shared"
-        out.setdefault(str(role_id), []).append((str(area), str(action), held))
+        # The role is entered before its cell is read, so a built-in role whose every row is dropped grants nothing
+        # rather than answering its seed.
+        held = out.setdefault(str(role_id), [])
+        if scope in ("all", "own"):
+            held.append((str(area), str(action), scope))
     return {r: list(g) for r, g in effective_grids(out, [r for r in role_ids if r in out or r in BUILTIN_IDS]).items()}
 
 

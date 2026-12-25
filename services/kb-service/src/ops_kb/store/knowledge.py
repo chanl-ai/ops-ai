@@ -94,8 +94,9 @@ kb_bases = sa.Table(
     sa.Column("pages_source_id", sa.String(64)),
     # Rises with each rename or recolour and once more on delete; `kb.changed` carries it (kb_0025).
     sa.Column("revision", sa.Integer, nullable=False, server_default=sa.text("0")),
-    # Who of the team reaches the base: `all` is every member, `named` only the people kb_base_grants lists (and those
-    # `service.Who.sees_named` lets in). Any other value reads as named, so an unknown mode never opens a base.
+    # Who of the team reaches the base: `all` is every member, and the only value the check below takes. The code reads
+    # any other as `named`, only the people kb_base_grants lists, which stays off until files, agents and documents
+    # check that list too.
     sa.Column("access_mode", sa.String(8), nullable=False, server_default="all"),
     # The app the base holds documents for, set at create only: `risk` for an AI Risk project's base, which an AI Risk
     # manager reads without being listed (they review its evidence). Null for every other base (kb_20261223_1500).
@@ -103,6 +104,7 @@ kb_bases = sa.Table(
     # Name uniqueness per team: two of a team's knowledge bases with one name make a grant ambiguous to the person
     # granting it. Another team's names are not seen.
     sa.UniqueConstraint("tenant_id", "team_id", "name", name="uq_kb_bases_name"),
+    sa.CheckConstraint("access_mode = 'all'", name="ck_kb_bases_access_mode"),
     # The list's `templateId` filter (kb_0028).
     sa.Index("ix_kb_bases_template", "tenant_id", "template_id"),
     info={**TENANT_SCOPED, **TEAM_OWNED},

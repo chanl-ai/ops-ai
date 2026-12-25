@@ -861,22 +861,21 @@ export interface components {
     schemas: {
         /**
          * AccessMembers
-         * @description Who of the team reaches the base: `all` of it. A `named` list is refused with 400 `named_members_off`, on a
-         *     create and on a change.
+         * @description Who of the team reaches the base: always `all` of it, and `principals` is always empty. Any other list is refused
+         *     with 400 `named_members_off`, on a create and on a change.
          */
         AccessMembers: {
             /**
              * Mode
              * @enum {string}
              */
-            mode: "all" | "named";
+            mode: "all";
             /** Principals */
             principals?: components["schemas"]["AccessPrincipal"][];
         };
         /**
          * AccessPrincipal
-         * @description One person a named base lists: their user id and whether they also change who it lists (`owner`), change the
-         *     base (`editor`) or only read it (`viewer`). A base can have several owners.
+         * @description A person a base would list if it could be limited to named people. It cannot, so no base lists anyone.
          */
         AccessPrincipal: {
             /** Id */

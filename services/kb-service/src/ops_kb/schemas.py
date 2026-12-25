@@ -113,18 +113,18 @@ class MetadataProfile(Out):
 
 
 class AccessPrincipal(_Section):
-    """One person a named base lists: their user id and whether they also change who it lists (`owner`), change the
-    base (`editor`) or only read it (`viewer`). A base can have several owners."""
+    """A person a base would list if it could be limited to named people. It cannot, so no base lists anyone."""
 
     id: str = Field(min_length=1, max_length=200)
     level: Literal["owner", "editor", "viewer"]
 
 
 class AccessMembers(_Section):
-    """Who of the team reaches the base: `all` of it. A `named` list is refused with 400 `named_members_off`, on a
-    create and on a change."""
+    """Who of the team reaches the base: always `all` of it, and `principals` is always empty. Any other list is refused
+    with 400 `named_members_off`, on a create and on a change."""
 
-    mode: Literal["all", "named"]
+    # `named` is parsed so its refusal can say why, and left out of the published values because no caller may send it.
+    mode: Literal["all", "named"] = Field(json_schema_extra={"enum": ["all"]})
     principals: list[AccessPrincipal] = Field(default_factory=list[AccessPrincipal], max_length=500)
 
 

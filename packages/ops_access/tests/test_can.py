@@ -144,6 +144,17 @@ async def test_only_a_holder_of_approvals_decide_decides_their_own_request() -> 
     refused("own_request", ACCESS.can, dev, "reviews", "decide", not_by=["dana@bank.test"])
 
 
+async def test_approvals_decide_held_only_at_shared_scope_never_lets_the_requester_decide() -> None:
+    async def officer(scope: Any) -> Principal:
+        cells: list[Grant] = [("reviews", "decide", "all"), ("approvals", "decide", scope)]
+        return await person(access={"team_a": ["loan_officer"]}, grids={"loan_officer": encode_grid(cells)})
+
+    asked = ["a@bank.test"]
+    assert ACCESS.can(await officer("all"), "reviews", "decide", team="team_a", requested_by=asked) == "all"
+    shared = await officer("shared")
+    refused("own_request", ACCESS.can, shared, "reviews", "decide", team="team_a", requested_by=asked)
+
+
 async def test_an_admin_decides_her_own_request_but_not_one_she_already_approved() -> None:
     admin = await person(access={"team_a": ["admin"]}, policies={"approvalsFloor": {"requesterMayDecide": False}})
     assert ACCESS.can(admin, "agents", "decide", team="team_a", requested_by=["a@bank.test"]) == "all"
