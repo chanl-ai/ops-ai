@@ -31,7 +31,7 @@ def test_no_artifact_upload_searches_from_a_hidden_folder() -> None:
     hidden = []
     for file in sorted((ROOT / ".github").rglob("*.yml")):
         doc = yaml.safe_load(file.read_text(encoding="utf-8")) or {}
-        jobs = list((doc.get("jobs") or {}).values()) + [doc.get("runs") or {}]
+        jobs = [*(doc.get("jobs") or {}).values(), doc.get("runs") or {}]
         for step in (s for job in jobs for s in job.get("steps") or []):
             with_ = step.get("with") or {}
             if "actions/upload-artifact@" not in step.get("uses", "") or with_.get("include-hidden-files"):
