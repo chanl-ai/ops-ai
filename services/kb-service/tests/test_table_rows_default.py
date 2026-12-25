@@ -945,3 +945,29 @@ async def test_a_document_rebuilt_and_deleted_at_once_ends_deleted(engine: Async
     assert done[1] == 1
     with acting_as(DEV_TEAM):
         assert await store.chunks(tenant, item_id) == []
+
+
+async def test_a_rebuild_sends_its_withdrawals_to_sql_server_together(engine: AsyncEngine, tenant: str) -> None:
+    """One statement per piece sent one at a time is one round trip per piece, and the document stays locked for all of
+    them."""
+    store = KnowledgeStore(engine)
+    async with kb_client(engine, tenant) as client:
+        src = await fee_source(client, await base(client, "Wire fees"))
+        item_id = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"][0]["id"]
+    with acting_as(DEV_TEAM):
+        first = [f"drops piece {k}" for k in range(DROPPED)]
+        await store.reindex(tenant, item_id, {"chunk_count": len(first)}, _split(tenant, item_id, first))
+
+    sent: list[tuple[bool, bool]] = []
+
+    def seen(_c: object, cursor: object, statement: str, _p: object, _x: object, many: bool) -> None:
+        if re.match(r"UPDATE kb_chunks\b.*SET withdrawn_at", statement, re.DOTALL):
+            sent.append((many, bool(getattr(cursor, "fast_executemany", False))))
+
+    event.listen(engine.sync_engine, "after_cursor_execute", seen)
+    try:
+        with acting_as(DEV_TEAM):
+            await store.reindex(tenant, item_id, {"chunk_count": 1}, _split(tenant, item_id, ["gains this"]))
+    finally:
+        event.remove(engine.sync_engine, "after_cursor_execute", seen)
+    assert sent == [(True, engine.dialect.name == "mssql")]
