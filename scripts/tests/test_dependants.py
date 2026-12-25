@@ -34,7 +34,11 @@ def test_direct_stops_at_the_members_that_list_the_package_themselves() -> None:
 
 def test_a_directory_that_is_no_member_is_named_unknown() -> None:
     reached, unknown = dependants(["packages/usecase-runner", "packages/ops_signin"])
-    assert unknown == ["packages/usecase-runner"] and reached == ["packages/ops_signin", "services/platform-service"]
+    assert unknown == ["packages/usecase-runner"] and reached == [
+        "packages/ops_signin",
+        "services/mono",
+        "services/platform-service",
+    ]
 
 
 def plan(tmp_path: Path, *changed: str, depth: str = "", show: str = "1") -> str:
@@ -58,7 +62,7 @@ SIGNIN, STORE = "packages/ops_signin/src/ops_signin/__init__.py", "packages/ops_
     ("changed", "depth", "show", "expected"),
     [
         # A package change plans its dependants, not the full suite.
-        (SIGNIN, "", "1", "plan: packages [packages/ops_signin] services [platform-service]"),
+        (SIGNIN, "", "1", "plan: packages [packages/ops_signin] services [mono platform-service]"),
         (
             "services/tools-service/scripts/reimport_bank_module.py",
             "direct",
