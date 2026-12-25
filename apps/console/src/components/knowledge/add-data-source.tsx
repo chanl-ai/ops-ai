@@ -93,7 +93,7 @@ export function useAddDataSource(kb: KnowledgeBaseDetail, on?: { pageAdded?: (d:
         open={open === 'website' || open === 'apps' || open === 'push'}
         onOpenChange={close}
         kb={kb}
-        initialKind={open === 'website' ? 'site' : open === 'push' ? 'push' : undefined}
+        initialKind={open === 'website' ? 'site' : open === 'push' || open === 'apps' ? open : undefined}
         onCreated={(s, approval) => {
           on?.sourceCreated?.(s);
           toast.success(`${s.name} created`, {

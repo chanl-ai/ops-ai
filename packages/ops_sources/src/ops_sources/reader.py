@@ -25,6 +25,26 @@ class ToolReader:
     async def declared(self, tenant_id: str, team_id: str) -> list[dict[str, JsonValue]]:
         return list(await self.tools.get("/v1/knowledge-sources", tenant=tenant_id, team=team_id) or [])
 
+    async def declared_off(
+        self, tenant_id: str, team_id: str, credentials: dict[str, str]
+    ) -> list[dict[str, JsonValue]]:
+        """The sources of the team's apps that are off, each with its appState: listed to be offered, never read.
+        Asked as the person (`credentials`), since this service may not read app states; a person who may not
+        either is shown none."""
+        try:
+            found = await self.tools.get(
+                "/v1/knowledge-sources/off",
+                tenant=tenant_id,
+                team=team_id,
+                headers=credentials,
+                token_header="X-Service-Authorization",
+            )
+        except ServiceCallError as e:
+            if e.status != 403:
+                raise
+            return []
+        return list(found or [])
+
     async def source_hosts(
         self,
         tenant_id: str,

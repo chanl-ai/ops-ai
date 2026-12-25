@@ -573,7 +573,7 @@ export type SourceKindOption = Narrow<
   {
     type: 'file' | 'text' | 'push' | 'tool';
     kind: SourceKind;
-    cannotCreateCode?: 'connection_missing' | 'sign_in_not_team' | null;
+    cannotCreateCode?: 'connection_missing' | 'sign_in_not_team' | 'app_off' | null;
     inputs?: Record<string, SourceInputField>;
     defaults: SourceDefaults;
   }

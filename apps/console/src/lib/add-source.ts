@@ -50,8 +50,33 @@ export function createInput(p: { kind: SourceKindOption; name: string; values: R
 export const kindUnavailable = (k: Pick<SourceKindOption, 'needsConnection' | 'connected' | 'canCreate'>): boolean =>
   (!!k.needsConnection && !k.connected) || k.canCreate === false;
 
-/** The kinds that get a "Connect it on its app page" link: an app that is on but has no working connection. A kind
- *  refused because its connection signs in each person is not fixed by connecting, so it gets no link. */
-export function kindsToConnect<T extends Pick<SourceKindOption, 'needsConnection' | 'connected' | 'cannotCreateCode' | 'plugin'>>(options: T[]): T[] {
-  return options.filter((k) => k.needsConnection && !k.connected && k.cannotCreateCode !== 'sign_in_not_team' && !!k.plugin);
+/** What keeps an app's kind from being added, said beside it; null for one that is ready. */
+export function appNotReady(k: Pick<SourceKindOption, 'state' | 'needsConnection' | 'connected'>): string | null {
+  if (k.state === 'off') return 'Off for this team';
+  if (k.state === 'needs_sign_in_setup') return 'Needs a sign-in setup';
+  return k.needsConnection && !k.connected ? 'Not connected' : null;
+}
+
+/** The kinds that get a link to their app's page: the app is off, needs setting up, or has no working connection. A kind
+ *  refused because its connection signs in each person is not fixed there, so it gets no link. */
+export function kindsToConnect<T extends Pick<SourceKindOption, 'state' | 'needsConnection' | 'connected' | 'cannotCreateCode' | 'plugin'>>(options: T[]): T[] {
+  return options.filter((k) => !!appNotReady(k) && k.cannotCreateCode !== 'sign_in_not_team' && !!k.plugin);
+}
+
+const switchedOff = (k: SourceKindOption) => k.state === 'off' || k.state === 'needs_sign_in_setup';
+
+/** Where "Website or sitemap" leads: the website's kind, or what to say when its app is off and what the caller can do. */
+export function sitePreset(kinds: SourceKindOption[], who: { mayManageApps: boolean }): { kind?: SourceKindOption; off?: { message: string; action: 'turn_on' | 'ask_admin'; plugin?: string } } {
+  const site = kinds.find((k) => k.type === 'tool' && !!k.site);
+  if (site && !switchedOff(site)) return site.canCreate === false ? {} : { kind: site };
+  const plugin = site?.plugin ?? undefined;
+  return who.mayManageApps
+    ? { off: { message: 'Website is off for this team. Turn it on to add the pages of a site.', action: 'turn_on', plugin } }
+    : { off: { message: 'Website is off for this team. Ask a team admin to turn it on.', action: 'ask_admin', plugin } };
+}
+
+/** What "From your apps" lists: the apps' kinds, ready or not, or where to go when the team has none. */
+export function appKinds(kinds: SourceKindOption[]): { kinds: SourceKindOption[]; empty?: { href: string } } {
+  const apps = kinds.filter((k) => k.group === 'apps');
+  return apps.length ? { kinds: apps } : { kinds: apps, empty: { href: '/data/connectors' } };
 }

@@ -285,6 +285,15 @@ OPERATIONS: dict[str, Operation] = {
         "query": ["app"],
         "stream": False,
     },
+    "apps_off_knowledge_sources": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/knowledge-sources/off",
+        "pathParams": [],
+        "query": [],
+        "stream": False,
+    },
     "apps_open_connect_link": {
         "body": "json",
         "headers": [],
@@ -1282,6 +1291,10 @@ class Operations:
         "Knowledge Source Hosts"
         return self._t.call(SERVICE, OPERATIONS["apps_knowledge_source_hosts"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
+    def apps_off_knowledge_sources(self) -> list[KnowledgeSourceView]:
+        "Off Knowledge Sources"
+        return self._t.call(SERVICE, OPERATIONS["apps_off_knowledge_sources"], {}, {}, {}, None)  # type: ignore[no-any-return]
+
     def mcp_links_list(
         self,
         *,
@@ -2085,6 +2098,10 @@ class AsyncOperations:
     async def apps_knowledge_source_hosts(self, body: SourceHostsIn) -> list[SourceHost]:
         "Knowledge Source Hosts"
         return await self._t.call(SERVICE, OPERATIONS["apps_knowledge_source_hosts"], {}, {}, {}, body)  # type: ignore[no-any-return]
+
+    async def apps_off_knowledge_sources(self) -> list[KnowledgeSourceView]:
+        "Off Knowledge Sources"
+        return await self._t.call(SERVICE, OPERATIONS["apps_off_knowledge_sources"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
     async def mcp_links_list(
         self,

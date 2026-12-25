@@ -2,11 +2,13 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { ExternalLink } from 'lucide-react';
+import { ExternalLink, Plug } from 'lucide-react';
+import { toast } from 'sonner';
 
 import { SourceKindIcon } from '@/components/knowledge/knowledge-meta';
 import { PageFields } from '@/components/knowledge/page-fields';
 import { DialogShell } from '@/components/shared/dialog-shell';
+import { EmptyState } from '@/components/shared/empty-state';
 import { FilePicker } from '@/components/shared/file-picker';
 import { FileUpload, type UploadItem, uploadsBlocker } from '@/components/shared/file-upload';
 import { FormField } from '@/components/shared/form-field';
@@ -17,6 +19,7 @@ import { PRESET_LABEL } from '@/components/sources/ingest-meta';
 import { SchedulePicker } from '@/components/sources/schedule-picker';
 import { SourceScopeStep, useSourceScopePreview } from '@/components/sources/source-scope-step';
 import { initialValues, valueErrors } from '@/components/sources/source-values-form';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
@@ -24,7 +27,8 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { useApproveAiSteps, useCreateSource, usePutSourceItem, useSourceKinds } from '@/hooks/knowledge-queries';
-import { type AiSwitches, aiDefaults, createInput, firstSyncCalls, kindsToConnect, kindUnavailable, PIECES_HIGH, PIECES_LOW } from '@/lib/add-source';
+import { useSetTeamApp } from '@/hooks/systems-queries';
+import { type AiSwitches, aiDefaults, appKinds, appNotReady, createInput, firstSyncCalls, kindsToConnect, kindUnavailable, PIECES_HIGH, PIECES_LOW, sitePreset } from '@/lib/add-source';
 import { appPageHref } from '@/lib/app-links';
 import { count, plural } from '@/lib/format';
 import type { Schedule, Source, SourceKindOption } from '@/lib/types/knowledge';
@@ -65,13 +69,14 @@ export function AddSourceWizard({
   onOpenChange: (o: boolean) => void;
   kb: { id: string; name: string };
   onCreated: (source: Source, approval: AiApproval) => void;
-  /** Opens on step 2 with this kind chosen: `site` is the first website kind the team may add, `push` pushed by API. */
-  initialKind?: 'site' | 'push';
+  /** `site` (the website kind) and `push` open on step 2 with the kind chosen; `apps` lists only the apps' kinds. */
+  initialKind?: 'site' | 'push' | 'apps';
 }) {
   const kinds = useSourceKinds(open);
   const create = useCreateSource();
   const putItem = usePutSourceItem();
   const approve = useApproveAiSteps();
+  const turnOn = useSetTeamApp();
   const [step, setStep] = React.useState(1);
   const [key, setKey] = React.useState<string | null>(null);
   const [values, setValues] = React.useState<Record<string, unknown>>({});
@@ -124,10 +129,12 @@ export function AddSourceWizard({
     if (!open) preset.current = false;
   }, [open]);
   React.useEffect(() => {
-    if (!open || !initialKind || preset.current || !kinds.data) return;
+    if (!open || !initialKind || initialKind === 'apps' || preset.current || key || !kinds.data) return;
+    // A website app that is off is chosen later, once it is turned on and the kinds are read again.
+    const k = initialKind === 'site' ? sitePreset(kinds.data, { mayManageApps: false }).kind : kinds.data.find((o) => o.type === 'push');
+    if (!k) return;
     preset.current = true;
-    const k = kinds.data.find((o) => (initialKind === 'site' ? o.type === 'tool' && !!o.site && o.canCreate !== false : o.type === 'push'));
-    if (k) choose(k);
+    choose(k);
     // choose is recreated each render; this runs once per opening.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, initialKind, kinds.data]);
@@ -183,10 +190,14 @@ export function AddSourceWizard({
     }
   };
 
+  const fromApps = appKinds(options);
   const groups = [
-    { id: 'built_in', label: 'Built in', kinds: options.filter((k) => k.group === 'built_in') },
-    { id: 'apps', label: 'From your apps', kinds: options.filter((k) => k.group === 'apps') },
+    { id: 'built_in', label: 'Built in', kinds: initialKind === 'apps' ? [] : options.filter((k) => k.group === 'built_in') },
+    { id: 'apps', label: 'From your apps', kinds: fromApps.kinds },
   ].filter((g) => g.kinds.length);
+  const siteOff = initialKind === 'site' && kinds.data ? sitePreset(options, { mayManageApps: !!options.find((k) => k.site)?.mayManage }).off : undefined;
+  const turnSiteOn = (plugin: string) =>
+    turnOn.mutate({ appId: `plugin:${plugin}`, body: { enabled: true, sandbox: false } }, { onSuccess: () => void kinds.refetch(), onError: (e) => toast.error('Couldn’t turn Website on', { description: e.message }) });
 
   const footer = (
     <div className="flex w-full items-center justify-end gap-2">
@@ -232,8 +243,24 @@ export function AddSourceWizard({
         panelClassName="sm:h-[min(44rem,90vh)]"
         data-testid="add-source-wizard"
       >
-        {step === 1 && (
+        {step === 1 && initialKind === 'apps' && kinds.data && fromApps.empty && (
+          <EmptyState icon={Plug} title="No apps yet" description="An app your team turns on adds the knowledge it offers here." action={{ label: 'Go to Connected apps', href: fromApps.empty.href }} testId="add-source-no-apps" />
+        )}
+        {step === 1 && !(initialKind === 'apps' && kinds.data && fromApps.empty) && (
           <div className="flex flex-col gap-2">
+            {siteOff && (
+              <Alert data-testid="add-source-site-off">
+                <Plug />
+                <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+                  <span>{siteOff.message}</span>
+                  {siteOff.action === 'turn_on' && siteOff.plugin && (
+                    <LoadingButton size="sm" isLoading={turnOn.isPending} onClick={() => turnSiteOn(siteOff.plugin as string)} data-testid="add-source-turn-on">
+                      Turn on
+                    </LoadingButton>
+                  )}
+                </AlertDescription>
+              </Alert>
+            )}
             <Command className="rounded-md border" value={key ?? ''}>
               <CommandInput placeholder="Search kinds of source…" aria-label="Search kinds of source" />
               <CommandList className="max-h-none">
@@ -268,7 +295,7 @@ export function AddSourceWizard({
                               <span className="min-w-0 flex-1">
                                 <span className="block truncate font-medium">{k.title}</span>
                                 <span className="block truncate text-xs text-muted-foreground">
-                                  {k.type !== 'tool' ? BUILT_IN_HINT[k.type] : k.site ? 'Pages of one website' : k.canCreate === false ? (k.cannotCreateBecause ?? 'Cannot be added') : k.needsConnection ? (k.connected ? 'Connected' : 'Not connected') : 'From the app'}
+                                  {k.type !== 'tool' ? BUILT_IN_HINT[k.type] : (appNotReady(k) ?? (k.canCreate === false ? (k.cannotCreateBecause ?? 'Cannot be added') : k.site ? 'Pages of one website' : k.needsConnection ? 'Connected' : 'From the app'))}
                                 </span>
                               </span>
                               {key === kindKey(k) && <Badge variant="secondary">Chosen</Badge>}
@@ -282,14 +309,14 @@ export function AddSourceWizard({
               </CommandList>
             </Command>
             {kindsToConnect(options).map((k) => (
-                <p key={kindKey(k)} className="text-xs text-muted-foreground">
-                  {k.title} needs a connection first.{' '}
-                  <Link href={appPageHref(`plugin:${k.plugin}`)} className="inline-flex items-center gap-1 text-foreground underline underline-offset-4">
-                    Connect it on its app page <ExternalLink className="size-3" />
-                  </Link>
-                </p>
-              ))}
-            <p className="text-xs text-muted-foreground">Listed from your team’s apps that are on: files are built in, and each app adds the knowledge sources it offers.</p>
+              <p key={kindKey(k)} className="text-xs text-muted-foreground">
+                {k.title}: {appNotReady(k)?.toLowerCase()}.{' '}
+                <Link href={appPageHref(`plugin:${k.plugin}`)} className="inline-flex items-center gap-1 text-foreground underline underline-offset-4">
+                  Open its app page <ExternalLink className="size-3" />
+                </Link>
+              </p>
+            ))}
+            <p className="text-xs text-muted-foreground">Files and written text are built in; each of your team’s apps adds the knowledge it offers.</p>
           </div>
         )}
 

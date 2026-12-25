@@ -3433,6 +3433,8 @@ export interface components {
             };
             /** Kind */
             kind: string;
+            /** Maymanage */
+            mayManage?: boolean | null;
             /**
              * Needsconnection
              * @default false
@@ -3457,6 +3459,8 @@ export interface components {
             site: boolean;
             /** Source */
             source?: string | null;
+            /** State */
+            state?: ("off" | "needs_sign_in_setup" | "not_connected" | "ready") | null;
             /** Title */
             title: string;
             /** Type */

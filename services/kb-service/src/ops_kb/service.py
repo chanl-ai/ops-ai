@@ -20,7 +20,7 @@ from collections.abc import Coroutine, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import PurePosixPath
-from typing import Any, NotRequired, TypedDict, cast
+from typing import Any, Literal, NotRequired, TypedDict, cast
 
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
@@ -146,6 +146,7 @@ from .store.knowledge import (
 from .store.vectors import PgVectorStore
 from .tool_sources import (
     HOSTS,
+    Declared,
     ToolReader,
     declared_source,
     declared_sources,
@@ -361,6 +362,16 @@ class Who:
             return True
         try:
             can(self.caller, "knowledge", "view", team=team_id or self.team_id, what="knowledge")
+        except Forbidden:
+            return False
+        return True
+
+    def may_manage_apps(self) -> bool:
+        """Whether the caller may turn the team's apps on and set them up (connections.manage)."""
+        if self.caller is None:
+            return True
+        try:
+            can(self.caller, "connections", "manage", team=self.team_id, what="the team's apps")
         except Forbidden:
             return False
         return True
@@ -1367,9 +1378,22 @@ class KnowledgeService:
         ]
         if self.tools is None or not who.team_id:
             return out
-        for d in await declared_sources(self.tools, who.tenant_id, str(who.team_id)):
+        found = await declared_sources(self.tools, who.tenant_id, str(who.team_id))
+        if who.credentials:
+            off = await self.tools.declared_off(who.tenant_id, str(who.team_id), who.credentials)
+            found += [Declared.model_validate(d) for d in off]
+        may_manage = who.may_manage_apps()
+        for d in found:
             needs = d.needsConnection
+            connected = not needs or (bool(d.connectionId) and d.connectionStatus == "healthy")
             refusal = refusal_of(d)
+            state: SourceAppState = "ready" if connected else "not_connected"
+            if d.appState == "needs_auth_config":
+                state, connected = "needs_sign_in_setup", False
+                refusal = ("app_off", f"{d.title} needs a sign-in setup before its app can be turned on.")
+            elif d.appState is not None:
+                state, connected = "off", False
+                refusal = ("app_off", f"{d.title} is off for this team.")
             out.append(
                 {
                     "type": "tool",
@@ -1381,8 +1405,10 @@ class KnowledgeService:
                     "files": d.files,
                     "connectionId": d.connectionId,
                     "needsConnection": needs,
-                    "connected": not needs or (bool(d.connectionId) and d.connectionStatus == "healthy"),
+                    "connected": connected,
                     "canCreate": refusal is None,
+                    "state": state,
+                    "mayManage": may_manage,
                     **cast(
                         AppKindParts,
                         {"cannotCreateCode": refusal[0], "cannotCreateBecause": refusal[1]} if refusal else {},
@@ -5115,6 +5141,10 @@ class SourceRebuilt(SourceView):
     rebuild: RunView | None
 
 
+# An app kind's app as the team has it (SourceKind.state in schemas.py).
+type SourceAppState = Literal["off", "needs_sign_in_setup", "not_connected", "ready"]
+
+
 class AppKindParts(TypedDict, total=False):
     """The keys a kind read from a team's app carries; a built-in kind has none of them."""
 
@@ -5126,6 +5156,8 @@ class AppKindParts(TypedDict, total=False):
     needsConnection: bool
     connected: bool
     canCreate: bool
+    state: SourceAppState
+    mayManage: bool
     cannotCreateCode: str
     cannotCreateBecause: str
     previews: bool

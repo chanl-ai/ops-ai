@@ -7610,6 +7610,17 @@
             "title": "Kind",
             "type": "string"
           },
+          "mayManage": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maymanage"
+          },
           "needsConnection": {
             "default": false,
             "title": "Needsconnection",
@@ -7651,6 +7662,23 @@
               }
             ],
             "title": "Source"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "off",
+                  "needs_sign_in_setup",
+                  "not_connected",
+                  "ready"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State"
           },
           "title": {
             "title": "Title",

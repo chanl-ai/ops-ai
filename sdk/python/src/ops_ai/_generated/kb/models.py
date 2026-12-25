@@ -1545,12 +1545,14 @@ class SourceKind(TypedDict, closed=True):
     group: Literal["built_in", "apps"]
     inputs: NotRequired[dict[str, JsonValue]]
     kind: str
+    mayManage: NotRequired[bool | None]
     needsConnection: NotRequired[bool]
     pickers: NotRequired[bool]
     plugin: NotRequired[str | None]
     previews: NotRequired[bool]
     site: NotRequired[bool]
     source: NotRequired[str | None]
+    state: NotRequired[Literal["off", "needs_sign_in_setup", "not_connected", "ready"] | None]
     title: str
     type: str
 

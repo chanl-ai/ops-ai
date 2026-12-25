@@ -120,7 +120,13 @@ from .plugins.host import (
     sign_in_values,
     tools_added,
 )
-from .plugins.routes import PluginAccounts, TeamPluginIn, not_offered
+from .plugins.routes import (
+    KnowledgeSourceView,
+    PluginAccounts,
+    TeamPluginIn,
+    knowledge_source_view,
+    not_offered,
+)
 from .plugins.templates import view_of
 from .store.app_cards import VIEWS, AppCards, CardRow
 from .store.connections import (
@@ -2438,9 +2444,40 @@ async def _permissions(apps: Apps, who: Caller, card: AppCard) -> list[ConfigPer
     ]
 
 
+async def off_knowledge_sources(apps: Apps, who: Caller) -> list[Json]:
+    """The knowledge sources of the team's apps that are off, each with its app card's appState, so Add source can
+    name an app that has to be turned on or set up first. None of them can be read until then."""
+    host = apps.plugins
+    if host is None:
+        return []
+    off = [
+        p
+        for p in host.plugins.values()
+        if p.manifest.knowledge_sources and await host.off_reason(who.tenant_id, who.team.id, p) is not None
+    ]
+    if not off:
+        return []
+    states = {c["id"]: c.get("appState") for c in await apps.cards(who)}
+    return [
+        knowledge_source_view(
+            p.manifest, s, None, None, app_state=states.get(plugin_app(p.manifest.id)) or "off"
+        ).model_dump(by_alias=True)
+        for p in off
+        for s in p.manifest.knowledge_sources
+    ]
+
+
 def apps_router(apps: Apps, directory: Directory) -> APIRouter:
     caller = caller_in(directory)
     r = APIRouter(tags=["apps"], responses=ERRORS)
+
+    @r.get(
+        "/v1/knowledge-sources/off", name="off_knowledge_sources", response_model=Envelope[list[KnowledgeSourceView]]
+    )
+    async def list_off_knowledge_sources(who: Annotated[Caller, Depends(caller)], _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        """The knowledge sources of the team's apps that are off, as `GET /v1/knowledge-sources` shapes them, each
+        with its app's appState."""
+        return ok(await off_knowledge_sources(apps, who))
 
     @r.get("/v1/apps", name="list", response_model=Envelope[SystemCardList])
     async def list_apps(  # pyright: ignore[reportUnusedFunction]
