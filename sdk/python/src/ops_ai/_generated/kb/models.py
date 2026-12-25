@@ -991,6 +991,8 @@ class DocumentRow(TypedDict, closed=True):
     status: str
     tags: list[str]
     title: str
+    typedBy: NotRequired[str | None]
+    typedByName: NotRequired[str | None]
     url: NotRequired[str | None]
     verified: bool
     verifiedAt: NotRequired[str | None]
@@ -1138,6 +1140,8 @@ class Item(TypedDict, closed=True):
     status: str
     tags: list[str]
     title: str
+    typedBy: NotRequired[str | None]
+    typedByName: NotRequired[str | None]
     url: NotRequired[str | None]
     verified: bool
     verifiedAt: NotRequired[str | None]
@@ -1684,6 +1688,8 @@ class ItemWithDetail(TypedDict, closed=True):
     status: str
     tags: list[str]
     title: str
+    typedBy: NotRequired[str | None]
+    typedByName: NotRequired[str | None]
     url: NotRequired[str | None]
     verified: bool
     verifiedAt: NotRequired[str | None]

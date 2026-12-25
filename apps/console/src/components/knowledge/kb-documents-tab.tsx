@@ -42,7 +42,8 @@ type Row = DocumentRow & { onRowClick: (d: DocumentRow) => void };
 /** Where a document came from, under its title: a web page's address, who typed a page, else its source. */
 function origin(d: DocumentRow) {
   if (d.docType === 'web' && d.url) return d.url.replace(/^https?:\/\//, '');
-  if (d.docType === 'typed') return `Typed by ${d.ownerName || d.owner}`;
+  // The typist, never the owner: a page with no typist recorded shows its source.
+  if (d.docType === 'typed' && d.typedBy) return `Typed by ${d.typedByName || d.typedBy}`;
   return d.sourceName;
 }
 

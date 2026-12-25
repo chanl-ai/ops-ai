@@ -129,6 +129,8 @@ kb_sources = sa.Table(
     # The name each file was uploaded under here, by file id: a deduplicated blob keeps its first uploader's name.
     # Set by the application: MySQL 8 refuses a literal default on a JSON column (kb_0005).
     sa.Column("file_names", sa.JSON, nullable=True, default=dict),
+    # Who wrote each file written through the API (a typed page, a pushed item), by file id.
+    sa.Column("file_writers", sa.JSON, nullable=True, default=dict),
     sa.Column("created_by", sa.String(200), nullable=False),
     sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
     sa.Column("last_sync_at", sa.DateTime(timezone=True)),
@@ -888,6 +890,7 @@ class SourceRow(Out):
     tags: list[str]
     file_ids: list[str]
     file_names: dict[str, str] | None
+    file_writers: dict[str, str] | None = None
     created_by: str
     created_at: datetime
     last_sync_at: datetime | None
@@ -2162,29 +2165,36 @@ class KnowledgeStore(Store):
             return await rows(c, q.order_by(i.c.id), ItemRow)
 
     @staticmethod
-    async def _files_of(c: AsyncConnection, key: tuple[sa.ColumnElement[bool], ...]) -> sa.Row[Any, Any]:
-        """A source's files and their names, its row locked until the transaction ends so two changes to its files
+    async def _files_of(c: AsyncConnection, key: tuple[sa.ColumnElement[bool], ...]) -> sa.Row[Any, Any, Any]:
+        """A source's files, names and writers, its row locked until the transaction ends so two changes to its files
         never both read the old list."""
         await c.execute(locked(sa.select(kb_sources.c.id).where(*key, team_visible(kb_sources)), kb_sources))
-        q = sa.select(kb_sources.c.file_ids, kb_sources.c.file_names).where(*key, team_visible(kb_sources))
+        held = (kb_sources.c.file_ids, kb_sources.c.file_names, kb_sources.c.file_writers)
+        q = sa.select(*held).where(*key, team_visible(kb_sources))
         return (await c.execute(q)).one()
 
-    async def add_file(self, tenant: str, source_id: str, file_id: str, name: str) -> str:
+    async def add_file(self, tenant: str, source_id: str, file_id: str, name: str, *, writer: str | None = None) -> str:
         """Adds the file under `name` as that document's newest version and returns the name the source holds it
         under. An earlier file of the same name stays until the sync that indexes this one lets go of it, so Files
         keeps the version that still answers through this one's scan. The same content under another name is the
-        same file: it keeps the name that holds it, and the caller learns that name."""
+        same file: it keeps the name that holds it, and the caller learns that name. `writer` is recorded for a file
+        the source does not hold yet: the same content sent again was written by whoever sent it first."""
         async with self.tx() as c:
             key = (kb_sources.c.tenant_id == tenant, kb_sources.c.id == source_id)
             row = await self._files_of(c, key)
             names: dict[str, str] = dict(row.file_names or {})
             held = names.setdefault(file_id, name)
+            writers: dict[str, str] = dict(row.file_writers or {})
+            if writer and file_id not in row.file_ids:
+                writers[file_id] = writer
             ids = [f for f in row.file_ids if f != file_id]
             # A file sent again under its own name is that name's newest version again; under another name it keeps
             # its place, so the other name's newest version stays its newest.
             ids = [*ids, file_id] if held == name or file_id not in row.file_ids else list(row.file_ids)
             await c.execute(
-                sa.update(kb_sources).where(*key, team_visible(kb_sources)).values(file_ids=ids, file_names=names)
+                sa.update(kb_sources)
+                .where(*key, team_visible(kb_sources))
+                .values(file_ids=ids, file_names=names, file_writers=writers)
             )
             return held
 
@@ -2217,8 +2227,12 @@ class KnowledgeStore(Store):
             given: dict[str, str] = dict(row.file_names or {})
             ids = [moved.get(f, f) for f in held]
             names = {moved.get(f, f): n for f, n in given.items()}
+            wrote: dict[str, str] = row.file_writers or {}
+            writers = {moved.get(f, f): w for f, w in wrote.items()}
             await c.execute(
-                sa.update(kb_sources).where(*key, team_visible(kb_sources)).values(file_ids=ids, file_names=names)
+                sa.update(kb_sources)
+                .where(*key, team_visible(kb_sources))
+                .values(file_ids=ids, file_names=names, file_writers=writers)
             )
 
     async def drop_files(
@@ -2252,10 +2266,15 @@ class KnowledgeStore(Store):
                 if newest is None or ((n := names.get(f)) in newest and now.get(n) == newest[n] and f != newest[n])
             }
             kept: list[str] = [f for f in row.file_ids if f not in gone]
+            wrote: dict[str, str] = row.file_writers or {}
             await c.execute(
                 sa.update(kb_sources)
                 .where(*key, team_visible(kb_sources))
-                .values(file_ids=kept, file_names={f: n for f, n in names.items() if f in kept})
+                .values(
+                    file_ids=kept,
+                    file_names={f: n for f, n in names.items() if f in kept},
+                    file_writers={f: w for f, w in wrote.items() if f in kept},
+                )
             )
             return gone & set(row.file_ids) if newest is not None else gone
 

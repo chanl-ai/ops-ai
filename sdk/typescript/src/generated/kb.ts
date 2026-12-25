@@ -1564,6 +1564,10 @@ export interface components {
             tags: string[];
             /** Title */
             title: string;
+            /** Typedby */
+            typedBy?: string | null;
+            /** Typedbyname */
+            typedByName?: string | null;
             /** Url */
             url?: string | null;
             /** Verified */
@@ -2287,6 +2291,10 @@ export interface components {
             tags: string[];
             /** Title */
             title: string;
+            /** Typedby */
+            typedBy?: string | null;
+            /** Typedbyname */
+            typedByName?: string | null;
             /** Url */
             url?: string | null;
             /** Verified */
@@ -2569,6 +2577,10 @@ export interface components {
             tags: string[];
             /** Title */
             title: string;
+            /** Typedby */
+            typedBy?: string | null;
+            /** Typedbyname */
+            typedByName?: string | null;
             /** Url */
             url?: string | null;
             /** Verified */

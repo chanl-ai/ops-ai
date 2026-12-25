@@ -351,6 +351,7 @@ export function DocumentSheet({
               <TabsContent value="metadata" className="flex flex-col pt-1">
                 <FieldSectionLabel>Governance</FieldSectionLabel>
                 <FieldRow label="Owner" value={item.ownerName || item.owner} />
+                {item.typedBy && <FieldRow label="Typed by" value={item.typedByName || item.typedBy} />}
                 <FieldRow label="Version" value={item.version} mono />
                 <FieldRow label="Effective" value={dateOnly(item.effectiveDate)} />
                 <FieldRow label="Supersedes" value={item.supersedes} />

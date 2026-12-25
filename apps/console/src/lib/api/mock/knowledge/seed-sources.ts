@@ -712,7 +712,7 @@ export function buildItems(): Item[] {
   {
     const src = bySrc.src_branch_faq
     // Typed by a person: the stored owner is the user id kb-service keeps, the name is what the service reads for it.
-    const it = mk(rnd, src, 0, "Branch FAQ", "Branch FAQ.md", "text/markdown", { metadata: { audience: "branch-staff" }, chunkCount: 58, owner: "usr_branch_lead", ownerName: "Priya Nair" })
+    const it = mk(rnd, src, 0, "Branch FAQ", "Branch FAQ.md", "text/markdown", { metadata: { audience: "branch-staff" }, chunkCount: 58, owner: "usr_branch_lead", ownerName: "Priya Nair", typedBy: "usr_branch_lead", typedByName: "Priya Nair" })
     it.modifiedAt = daysAgo(6)
     out.push(it)
   }

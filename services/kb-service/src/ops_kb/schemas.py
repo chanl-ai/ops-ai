@@ -653,6 +653,10 @@ class Item(Out):
     # The owner's display name, read from platform-service: "Former member" when the workspace no longer knows them,
     # text typed as an owner (a team's name) as written, and the stored value while the directory cannot answer.
     owner_name: str
+    # Who typed a typed page's newest file, and their name as `owner_name` is worked out. Absent for anything else,
+    # and for a page typed before this was kept.
+    typed_by: str | None = None
+    typed_by_name: str | None = None
     version: str
     # The earlier version search still answers from while the newest file is being read or has failed, else absent.
     answering_version: str | None = None

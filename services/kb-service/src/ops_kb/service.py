@@ -1638,7 +1638,7 @@ class KnowledgeService:
             stored = await self.files.put(who.tenant_id, source_team(s), data, name=name, mime=mime, actor=who.email)
         except ValueError as e:
             raise ValidationFailed(str(e), code="file_not_ready") from e
-        held = await self.store.add_file(who.tenant_id, source_id, stored.file_id, name)
+        held = await self.store.add_file(who.tenant_id, source_id, stored.file_id, name, writer=who.email)
         return {
             "fileId": stored.file_id,
             # The name the source indexes it by; the stored blob may carry an earlier one.
@@ -1900,7 +1900,7 @@ class KnowledgeService:
         run["status"] = "queued"
         item = None
         if before is not None:
-            named = await self._owner_names(who, [before.owner])
+            named = await self._item_people(who, [before], {}, {before.source_id: s})
             item = self._item(before, s, {}, named, {})
         return {"outcome": "queued", "item": item, "run": run}
 
@@ -4163,7 +4163,7 @@ class KnowledgeService:
     async def _changed_item(self, who: Who, i: ItemRow, s: SourceRow, values: ItemChanges) -> ItemView:
         await self.store.update_item(who.tenant_id, str(i.id), values)
         flags = await self._open_flags(who, [i])
-        named = await self._item_people(who, [i], flags)
+        named = await self._item_people(who, [i], flags, {i.source_id: s})
         return self._item(i.model_copy(update=values), s, await self._copies(who, [i]), named, flags)
 
     async def flag_item(self, who: Who, item_id: str, *, kind: str, note: str) -> FlagView:
@@ -4230,12 +4230,14 @@ class KnowledgeService:
         who: Who,
         items: list[ItemRow],
         flags: Mapping[str, list[FlagRow]],
+        sources: Mapping[str, SourceRow],
         *,
         also: tuple[str, ...] | list[str] = (),
     ) -> dict[str, str]:
-        """The names a page of items shows: their owners and the people who flagged them, asked in one call."""
+        """The names a page of items shows: their owners, who typed them and who flagged them, asked in one call."""
         raisers = [f.raised_by for held in flags.values() for f in held]
-        return await self._owner_names(who, [*(i.owner for i in items), *raisers, *also])
+        typists = [w for i in items if (w := _typist(i, sources[i.source_id]))]
+        return await self._owner_names(who, [*(i.owner for i in items), *typists, *raisers, *also])
 
     async def set_item_owner(self, who: Who, item_id: str, owner: str) -> ItemView:
         if not owner.strip():
@@ -4243,7 +4245,7 @@ class KnowledgeService:
         i, s = await self._changeable_item(who, item_id)
         await self.store.update_item(who.tenant_id, item_id, {"owner": owner.strip()})
         copies, flags = await self._copies(who, [i]), await self._open_flags(who, [i])
-        named = await self._item_people(who, [i.model_copy(update={"owner": owner.strip()})], flags)
+        named = await self._item_people(who, [i.model_copy(update={"owner": owner.strip()})], flags, {i.source_id: s})
         return self._item(i.model_copy(update={"owner": owner.strip()}), s, copies, named, flags)
 
     async def lookups(self, who: Who) -> dict[str, list[str]]:
@@ -4433,6 +4435,7 @@ class KnowledgeService:
             "acl": [],
             "owner": i.owner,
             "ownerName": (named or {}).get(i.owner, i.owner),
+            **(ItemParts(typedBy=w, typedByName=(named or {}).get(w, w)) if (w := _typist(i, s)) else ItemParts()),
             "version": f"v{i.version}",
             # A duplicate left out of search (a skipped copy too) has live pieces that answer nothing, as a retired
             # document has.
@@ -4472,7 +4475,7 @@ class KnowledgeService:
             page, items = await self.store.item_page(who.tenant_id, source_id, q)
             copies = await self._copies(who, items)
             flags = await self._open_flags(who, items)
-        named = await self._item_people(who, items, flags)
+        named = await self._item_people(who, items, flags, {s.id: s})
         page["data"] = [{**self._item(i, s, copies, named, flags)} for i in items]
         # Counted as stored; shown under the console's names, so an item being read counts as processing.
         shown: dict[str, int] = {}
@@ -4547,7 +4550,7 @@ class KnowledgeService:
             by_id = {s.id: s for s in await self.store.sources(who.tenant_id, sorted({i.source_id for i in items}))}
             copies = await self._copies(who, items)
             flags = await self._open_flags(who, items)
-        named = await self._item_people(who, items, flags)
+        named = await self._item_people(who, items, flags, by_id)
         replaces: ItemView | None = None
         same: list[JsonValue] = []
         for i in items:
@@ -4631,7 +4634,7 @@ class KnowledgeService:
             item = item.model_copy(update={"url": url})
         outcome = "unchanged" if same else "created" if before is None else "updated"
         copies, flags = await self._copies(who, [item]), await self._open_flags(who, [item])
-        named = await self._item_people(who, [item], flags)
+        named = await self._item_people(who, [item], flags, {found.id: found})
         return {"outcome": outcome, "item": self._item(item, found, copies, named, flags)}
 
     async def add_documents(
@@ -4702,7 +4705,7 @@ class KnowledgeService:
             copies = await self._copies(who, items)
             flags = await self._open_flags(who, items)
         owned = page["facets"].get("owner", {})
-        named = await self._item_people(who, items, flags, also=() if narrowed_by_owner else list(owned))
+        named = await self._item_people(who, items, flags, sources, also=() if narrowed_by_owner else list(owned))
         if not narrowed_by_owner:
             left = sum(n for owner, n in owned.items() if named.get(owner) == FORMER_MEMBER)
             counts = {"true": left, "false": sum(owned.values()) - left}
@@ -4899,7 +4902,7 @@ class KnowledgeService:
             searched.setdefault(u.chunk_id, []).append({"kind": u.kind, "text": u.text})
         reading = await self._reading_summary(who, s, i)
         flags = await self._open_flags(who, [i])
-        named = await self._item_people(who, [i], flags)
+        named = await self._item_people(who, [i], flags, {i.source_id: s})
         settings = self.settings_of(s)
         return {
             **self._item(i, s, copies, named, flags),
@@ -4933,6 +4936,11 @@ class KnowledgeService:
                 ],
             },
         }
+
+
+def _typist(i: ItemRow, s: SourceRow) -> str | None:
+    """Who typed the page's newest file; None for anything that is not typed text, or typed before this was kept."""
+    return (s.file_writers or {}).get(i.file_id) if s.type == "text" else None
 
 
 def _change(  # noqa: PLR0917 - one call site, every argument a different part of the change
@@ -5601,6 +5609,8 @@ class ItemParts(TypedDict, total=False):
     retiredByName: str
     retiredBy: str
     outdatedStillUsed: bool
+    typedBy: str
+    typedByName: str
 
 
 class ItemView(ItemParts):

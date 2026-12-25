@@ -1497,6 +1497,28 @@
             "title": "Title",
             "type": "string"
           },
+          "typedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Typedby"
+          },
+          "typedByName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Typedbyname"
+          },
           "url": {
             "anyOf": [
               {
@@ -3326,6 +3348,28 @@
             "title": "Title",
             "type": "string"
           },
+          "typedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Typedby"
+          },
+          "typedByName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Typedbyname"
+          },
           "url": {
             "anyOf": [
               {
@@ -4225,6 +4269,28 @@
           "title": {
             "title": "Title",
             "type": "string"
+          },
+          "typedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Typedby"
+          },
+          "typedByName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Typedbyname"
           },
           "url": {
             "anyOf": [
