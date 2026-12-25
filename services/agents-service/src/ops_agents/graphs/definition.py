@@ -36,6 +36,7 @@ from ops_agents.activities.catalog import AgentDefinition
 from ops_agents.activities.gateway import step_grant
 from ops_agents.activities.tool_directory import CatalogTools
 from ops_agents.activities.tools import fill
+from ops_engine.journal import error_of
 from ops_service_kit.http import Json, JsonList, JsonValue
 from ops_service_kit.ids import canonical_json, new_id
 
@@ -419,7 +420,7 @@ def _failure(outcome: ToolOutcome, tool: str) -> Json:
     A file tool answers its sentence as `error` itself, with the code beside it, and the files to choose from when
     a name matched several."""
     out = outcome.output
-    said: Any = cast(Json, out).get("error") if isinstance(out, dict) else None
+    said: Any = error_of(out)
     if isinstance(said, str):
         said = {"message": said, "code": cast(Json, out).get("code")}
     err: Json = cast(Json, said) if isinstance(said, dict) else {}
