@@ -16,6 +16,7 @@ Not released yet. Upgrade from 1.0.0 or later.
 
 - Both SDKs use only the credential and address you pass, so a script acts as the key or person you chose and never as one the environment or a saved login happened to hold.
 - `OpsAI.from_login()` in Python and `OpsAI.fromLogin()` in TypeScript read the sign-in `opsai login` saved, by profile name or the current one.
+- `opsai kb set` sets every search setting of a base: `--mode`, `--meaning-weight`, `--keyword-floor`, `--meaning-floor` and `--passages`, beside rerank, the query model and rewrite.
 - `opsai kb search` narrows one question: `--collection`, `--filter key=value` (repeat it, with `--match any` for either), `--keyword-floor` and `--meaning-floor`. With none of them it sends the question alone, as before.
 
 **Breaking changes and required actions**
@@ -24,6 +25,8 @@ Not released yet. Upgrade from 1.0.0 or later.
 - SDK callers: no SDK reads `OPS_BASE_URL`, `OPS_API_KEY`, `OPS_TOKEN`, `OPS_TEAM` or `OPS_PROFILE`. Read them in your script and pass them. The `opsai` command line still reads them.
 - SDK callers: the `profile` argument is removed from `OpsAI(...)` and `new OpsAI({...})`. Use `OpsAI.from_login("name")` or `OpsAI.fromLogin('name')`.
 - TypeScript callers: a client that holds a person's token and an API key sends the token and not the key, as the Python client does.
+- Command line: `opsai kb set --rewrite` takes `off` or `rewrite`. `none` is no longer accepted: the service never kept it, so pass `off`.
+- Command line: `opsai kb set` with no setting named exits 1 and saves nothing. It used to send an empty change and exit 0.
 - Command line: `opsai kb changes` lists the open changes when no `--view` is given. It used to list the resolved ones, so a script that reads decided changes passes `--view resolved`. `--view` takes `open`, `mine`, `resolved` or `all` and refuses any other value.
 
 **Upgrade steps**: [Upgrade to 2.0.0](upgrading.md#upgrade-to-200).

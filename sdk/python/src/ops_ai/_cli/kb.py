@@ -19,6 +19,9 @@ CHANGE_VIEWS = ("open", "mine", "resolved", "all")
 # How a search's filters combine, and the operator of a filter given as KEY=VALUE.
 FILTER_MATCHES = ("all", "any")
 FILTER_IS = "is"
+# What a base's search and its rewrite step can be set to, as the service keeps them.
+SEARCH_MODES = ("keyword", "meaning", "hybrid")
+REWRITE_MODES = ("off", "rewrite")
 
 
 def main(argv: list[str]) -> int:
@@ -64,12 +67,21 @@ def main(argv: list[str]) -> int:
         "delete-document", parents=common, help="delete one document from its source; no base it feeds cites it again"
     )
     delete_doc.add_argument("item", help="the document's id, as `opsai kb documents` lists it")
-    set_ = sub.add_parser("set", parents=common, help="a base's retrieval settings, as its Retrieval tab sets them")
+    set_ = sub.add_parser("set", parents=common, help="a base's search settings, as its Settings tab sets them")
     set_.add_argument("kb")
+    set_.add_argument("--mode", choices=SEARCH_MODES, help="search by keywords, by meaning, or both (hybrid)")
+    set_.add_argument(
+        "--meaning-weight", type=float, help="the mix of the two in a hybrid search: 0 is all keywords, 1 all meaning"
+    )
+    set_.add_argument(
+        "--keyword-floor", type=float, help="the least share of the question's words a passage holds, 0 to 1"
+    )
+    set_.add_argument("--meaning-floor", type=float, help="the least a passage is like the question in meaning, 0 to 1")
+    set_.add_argument("--passages", type=int, help="how many passages a search returns, 1 to 50")
     set_.add_argument("--rerank", choices=["on", "off"])
     set_.add_argument("--query-model", help="the model alias rerank and rewrite call")
-    set_.add_argument("--rewrite", help="the query rewrite mode, e.g. rewrite; none turns it off")
-    set_.add_argument("--rewrite-instructions")
+    set_.add_argument("--rewrite", choices=REWRITE_MODES, help="rewrite the question before it is searched, or off")
+    set_.add_argument("--rewrite-instructions", help="what the rewrite is told, up to 1,000 characters")
     push = sub.add_parser("push", parents=common, help="put one item into a push source; the same item is unchanged")
     push.add_argument("source")
     push.add_argument("--name", required=True, help="the item's name in the source, e.g. fees/overdraft")
@@ -244,17 +256,29 @@ def _narrowed(ns: argparse.Namespace) -> dict[str, Any]:
     return out
 
 
+# Each `opsai kb set` option with the retrieval setting it saves.
+RETRIEVAL_OPTIONS = {
+    "mode": "searchMode",
+    "meaning_weight": "hybridWeight",
+    "keyword_floor": "threshold",
+    "meaning_floor": "meaningThreshold",
+    "passages": "chunkLimit",
+    "query_model": "queryModel",
+    "rewrite": "rewrite",
+    "rewrite_instructions": "rewriteInstructions",
+}
+
+
 def _retrieval(ns: argparse.Namespace) -> dict[str, Any]:
-    """Only what was named, so the base's other retrieval settings stay as they are."""
-    out: dict[str, Any] = {}
+    """Only what was named, so the base's other retrieval settings stay as they are. A value out of range is the
+    service's to refuse. Nothing named is refused here: an empty save changes nothing and reads as if it had."""
+    out: dict[str, Any] = {
+        key: getattr(ns, name) for name, key in RETRIEVAL_OPTIONS.items() if getattr(ns, name) is not None
+    }
     if ns.rerank:
         out["rerank"] = ns.rerank == "on"
-    if ns.query_model:
-        out["queryModel"] = ns.query_model
-    if ns.rewrite:
-        out["rewrite"] = ns.rewrite
-    if ns.rewrite_instructions is not None:
-        out["rewriteInstructions"] = ns.rewrite_instructions
+    if not out:
+        raise ValueError("name at least one setting to change, such as --rerank off; `opsai kb set -h` lists them")
     return out
 
 

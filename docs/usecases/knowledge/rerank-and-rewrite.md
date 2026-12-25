@@ -204,11 +204,13 @@ await assert.rejects(
 ```
 
 ```bash tab="CLI"
-if opsai kb set "$PAYMENTS" --rewrite expand --json 2> refused.txt; then exit 1; fi
+# opsai takes only off and rewrite for --rewrite, so the service's refusal is shown with an instruction that is too long.
+if opsai kb set "$PAYMENTS" --rewrite-instructions "$(printf 'x%.0s' $(seq 1001))" --json 2> refused.txt; then exit 1; fi
 grep -q invalid_retrieval refused.txt
 ```
 
-Expected: refused with `invalid_retrieval`.
+Expected: refused with `invalid_retrieval`. `opsai kb set --rewrite` takes only `off` and `rewrite`, so the command line
+shows the same refusal with a rewrite instruction over 1,000 characters.
 
 ## What proves it
 

@@ -345,6 +345,30 @@ The starting point you pick when you create the base fills in how many passages 
 gives back. The base does not remember which one it started from, and every value stays editable on **Settings**. Every
 base also starts with **Rerank** and **Decline a question about a subject no passage names** on.
 
+`opsai kb set <kb-id>` changes the **Search** settings from the command line. It saves only the options you name and
+leaves the rest as they are:
+
+```bash
+opsai kb set <kb-id> --keyword-floor 0.6 --passages 5
+opsai kb set <kb-id> --rerank on --query-model default
+opsai kb set <kb-id> --rewrite rewrite --rewrite-instructions "Use the terms of the tenancy handbook."
+```
+
+| Option | Search setting | Takes |
+|---|---|---|
+| `--mode` | Keywords, meaning or both | `keyword`, `meaning` or `hybrid` |
+| `--meaning-weight` | The mix of keywords and meaning in a hybrid search | 0 (all keywords) to 1 (all meaning) |
+| `--keyword-floor` | **Keyword floor** | 0 to 1 |
+| `--meaning-floor` | **Meaning floor** | 0 to 1 |
+| `--passages` | How many passages come back | 1 to 50 |
+| `--rerank` | **Rerank** | `on` or `off` |
+| `--query-model` | The model alias rerank and rewrite call | An alias name |
+| `--rewrite` | Rewriting the question before it is searched | `rewrite` or `off` |
+| `--rewrite-instructions` | What the rewrite is told | Up to 1,000 characters |
+
+The command with no option is refused, because it would save nothing. A value out of range is refused by the service,
+and the command prints its reason. Filters, and the **Answer**, **Sync** and **Access** sections, are set in the console.
+
 | Starting point | What it does |
 |---|---|
 | Answers with sources (default) | Up to 8 passages, an answer with citations, an uncited answer withheld |
