@@ -45,7 +45,7 @@ Settings models mirror `apps/console/src/lib/types/knowledge-ingest.ts` and `kno
 
 ## Presets
 
-`ops_ingest.split.PRESETS` names the steps of each preset. A source's preset is the first one whose steps match
+`ops_ingest.split.PRESETS` names the steps of each preset. A source's preset is the one whose steps match
 its own, so the label is read from the steps and never stored on its own.
 
 | Preset | Steps | A table in the document |
@@ -54,7 +54,7 @@ its own, so the label is read from the steps and never stored on its own.
 | `policy_manual` | `structure`, `context_headers`, `parent_child` | In its section's text |
 | `help_centre` | `clean`, `structure`, `context_headers` | In its section's text |
 | `rate_table` | `table_rows` | Every table is one piece per row, however small or long, because there is no text splitter to take it; a document with no table is split at its headings, with a note |
-| `email_templates` (`LEGACY_DOCUMENTS_SPLIT`) | `structure`, `context_headers` | In its section's text. These are the steps `documents` had before rows became pieces, so a source saved then reads as Email templates until it is upgraded |
+| none (`LEGACY_DOCUMENTS_SPLIT`) | `structure`, `context_headers` | In its section's text. These are the steps `documents` had before rows became pieces. No preset holds them, so a source split this way reads as `custom` (as `documents` while table rows are off for the install), never as a preset guessed from its steps |
 
 Under `table_rows` a header that is blank becomes `Column N`, a repeated one takes its count (`Fee`, `Fee (2)`), and a
 cell past the last header is named `Column N`, so no cell is merged or dropped. A table's caption is searched on each

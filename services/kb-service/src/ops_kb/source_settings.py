@@ -73,9 +73,9 @@ FILE_SPLIT: list[IngestStrategy] = list(DOCUMENTS_SPLIT)
 
 
 def preset_of(strategies: list[IngestStrategy], *, table_rows: bool = True) -> str:
-    """The preset label for a source's steps. `ops_ingest` names the headings-only steps Email templates, because with
-    rows on they are the steps before rows and mark a source not yet upgraded. With rows off they are the default
-    every file source starts on, so they read as Documents."""
+    """The preset label for a source's steps: the one preset whose steps they are, else `custom`. The headings-only
+    steps belong to no preset. With rows off they are the default every file source starts on, so they read as
+    Documents; with rows on they are a source's own split and read as `custom`, never as a preset guessed from them."""
     if not table_rows and set(strategies) - {"card"} == set(LEGACY_DOCUMENTS_SPLIT):
         return "documents"
     return preset_for(strategies)
