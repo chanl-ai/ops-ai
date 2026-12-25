@@ -75,12 +75,30 @@ class Listing:
             place.cursor = None
             if self.changes_cursor:
                 place.changes_cursor = self.changes_cursor
-            if self.full:
+            if self.full and self.whole:
+                # Only a listing that named every item counts as the complete one.
                 place.last_full_at = self.started.isoformat()
             if self.full and self.whole:
                 # A full listing names every item, so a failure kept for one it no longer names is dropped.
                 for gone in set(place.failed_fetches) - self.seen:
                     place.failed_fetches.pop(gone)
+
+    def retry_kept(self, place: Place) -> None:
+        """Adds the items whose fetch an earlier run left unsettled and this listing did not name, so each is fetched
+        again whether or not a listing reaches it: one resumed past its page, or one of changes since a watermark that
+        has moved on, never names it again."""
+        named = {str(r["id"]) for r in self.changed} | set(self.removed_at_source)
+        for item_id, kept in [(k, json_object(v)) for k, v in place.failed_fetches.items()]:
+            row, tries = kept.get("row"), kept.get("tries")
+            if item_id in named or item_id in place.tombstones or not isinstance(row, dict):
+                continue
+            if self.full and self.whole and not self.resumes and item_id not in self.seen:
+                # A complete listing did not name it: it is gone at the source.
+                continue
+            if isinstance(tries, int) and tries >= FETCH_TRIES:
+                continue
+            self.seen.add(item_id)
+            self.changed.append({**row, "marker": kept.get("marker")})
 
 
 def _less_overlap(stamp: str) -> str:
@@ -129,15 +147,14 @@ async def read_changes(
         place.paused = None
     started = clock()
     last_full = place.last_full_at
-    full = (
-        full
-        or tools.lists_whole
-        or not place.watermark
-        or not last_full
-        or started - datetime.fromisoformat(last_full) > full_every
-    )
-    since = None if full else place.watermark
     cursor = place.cursor if trigger != "full" else None
+    due = bool(place.watermark and last_full and started - datetime.fromisoformat(last_full) > full_every)
+    if due and cursor and place.seen_so_far is None and not (full or tools.lists_whole):
+        # The saved page is of a listing of changes, or of one cut with no record of what it had named: the complete
+        # listing now due starts at its first page, never from there, where it would name a part and remove the rest.
+        cursor = place.cursor = None
+    full = full or tools.lists_whole or not place.watermark or not last_full or due
+    since = None if full else place.watermark
     # The source's own settings go to every call; an incremental run lists only what changed when the plugin has a
     # changes tool and a cursor from the last run, else lists from the watermark.
     given: Json = {"source": values} if values else {}
@@ -173,7 +190,7 @@ async def read_changes(
             found.status = "partial"
             found.stopped = f"Listed {max_pages} pages; the next run continues the listing from here."
             found.resumes = True
-            if whole:
+            if whole and full:
                 place.seen_so_far = sorted(carried | seen)
             break
         asked = {k: v for k, v in (("since", None if by_changes else since), ("cursor", cursor)) if v}
@@ -194,7 +211,7 @@ async def read_changes(
                 found.stopped = "Stopped at the system's rate limit; the next run continues from here."
                 found.resumes = found.rate_limited = True
                 found.retry_after_s = page.retry_after_s
-                if whole:
+                if whole and full:
                     place.seen_so_far = sorted(carried | seen)
             elif page.code in RECONNECT:
                 found.status, found.stopped = "failed", "The connection refused its sign-in; reconnect it."
@@ -258,8 +275,10 @@ async def read_changes(
             await state.save(place)
             break
         cursor = out.get("next_cursor")
-        # Saved after every page, so a run stopped by a limit or a restart resumes from here.
+        # Saved after every page, so a run stopped by a limit or a restart resumes from here. What earlier runs named
+        # is saved only with the page they stopped at: a run that dies past it must not leave them beside a later page.
         place.cursor = cursor
+        place.seen_so_far = None
         await state.save(place)
         if not cursor:
             found.watermark = str(out.get("watermark") or (_less_overlap(newest) if newest else since or ""))

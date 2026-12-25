@@ -405,6 +405,8 @@ async def sync_tool_source(
         async def cancelled() -> bool:
             return bool(await service.cancelled_by(tenant, run_id))
 
+        # What an earlier run fetched and did not settle is fetched again, wherever this listing started.
+        listing.retry_kept(place)
         fetcher = Fetcher(reader, state, tools, listing, tenant=tenant, team=team, act=act, stop=cancelled)
         taken = 0
 
@@ -462,7 +464,7 @@ async def sync_tool_source(
                 if await attached(kid_id, marker, str(child.get("title") or kid_id), str(item["id"])):
                     break
 
-        # Attachments this run fetched, and whether one that failed is tried again by the next sync.
+        # Attachments this run fetched, and whether the fetch of one failed.
         tried: set[str] = set()
         again = False
         # Items fetched whole by this run: each named its attachments, so one it no longer names is let go.
@@ -512,7 +514,7 @@ async def sync_tool_source(
                 "parent": parent,
                 "title": title,
             }
-            again = again or count < FETCH_TRIES
+            again = True
             return False
 
         done = await fetcher.fetch_changed(place, counts, listing.errors, log, on_listed=listed, on_fetched=fetched)
@@ -536,8 +538,9 @@ async def sync_tool_source(
                 wait = max(wait or 0.0, done.retry_after_s)
         if slowed:
             status = "partial"
-        elif (done.retrying or again) and status == "success":
-            # The watermark stays, so the next sync lists the items whose fetch failed and tries them again.
+        elif (done.unsettled or again) and status == "success":
+            # Nothing a run did not settle lets it end as a success: the watermark stays, and each such item is kept in
+            # the place and fetched again by the next sync.
             status = "partial"
             stopped = stopped or "Some items could not be fetched; the next sync tries them again."
         stopped_by = await service.cancelled_by(tenant, run_id)

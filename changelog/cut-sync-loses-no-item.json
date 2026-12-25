@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-25",
+  "title": "An interrupted sync loses no item",
+  "description": "A sync cut short no longer removes unchanged items when it resumes, and the next sync fetches again what it could not fetch.",
+  "tag": "fix"
+}
