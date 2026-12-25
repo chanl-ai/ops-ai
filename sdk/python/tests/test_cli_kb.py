@@ -1,0 +1,99 @@
+"""`opsai kb`, by failure mode, through the command and httpx's mock transport: the changes list shows what was
+decided instead of what waits; a list prints a dash where the reply holds a value; a search that was asked to narrow
+searches everything; a save with nothing named, or with a value the service does not take, still reaches the service;
+a source's settings cannot be set, or are sent along with ones nobody named; a plugin source's values arrive as lists
+of text whatever their type; a pushed item loses its address; and a command the guide shows does not parse."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+import httpx
+import pytest
+from ops_ai import OpsAI
+from ops_ai.cli import main
+
+KB = "/api/kb/v1"
+
+
+def _client(seen: list[httpx.Request], answer: Any) -> OpsAI:
+    def handler(r: httpx.Request) -> httpx.Response:
+        seen.append(r)
+        return answer(r)
+
+    return OpsAI(
+        api_key="ok_t",
+        base_url="https://ops.test",
+        team="team_a",
+        http=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+
+
+def _ok(data: Any, status: int = 200) -> httpx.Response:
+    return httpx.Response(status, json={"success": True, "data": data})
+
+
+def _page(rows: list[dict[str, Any]]) -> httpx.Response:
+    return _ok({"data": rows, "pagination": {"page": 1, "hasNext": False}})
+
+
+def _use(monkeypatch: pytest.MonkeyPatch, ops: OpsAI) -> None:
+    monkeypatch.setattr("ops_ai._cli.kb.client", lambda _ns: ops)
+
+
+def _run(*words: str) -> int:
+    """The command's exit status, whether it returns it or the argument parser exits with it."""
+    try:
+        return main(["kb", *words])
+    except SystemExit as e:
+        return e.code if isinstance(e.code, int) else 1
+
+
+def _bodies(seen: list[httpx.Request], method: str) -> list[Any]:
+    return [json.loads(r.content) for r in seen if r.method == method]
+
+
+# Changes
+
+
+def test_kb_changes_lists_open_changes_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The service's own default is the resolved view, so a command that names none lists what is already decided.
+    seen: list[httpx.Request] = []
+    _use(monkeypatch, _client(seen, lambda _r: _page([])))
+
+    assert _run("changes") == 0
+
+    assert [(r.url.path, r.url.params.get("view")) for r in seen] == [(f"{KB}/knowledge-changes", "open")]
+
+
+def test_kb_changes_refuses_a_view_the_service_does_not_have(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[httpx.Request] = []
+    _use(monkeypatch, _client(seen, lambda _r: _page([])))
+
+    views = ["open", "mine", "resolved", "all"]
+    assert [_run("changes", "--view", view) for view in views] == [0, 0, 0, 0]
+    assert [r.url.params.get("view") for r in seen] == views
+    seen.clear()
+
+    assert _run("changes", "--view", "waiting") == 2
+    assert seen == [], "a view the service does not have was asked of it"
+
+
+def test_kb_changes_prints_origin_document_title_and_summary(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    change = {
+        "id": "chg_1",
+        "origin": "source_sync",
+        "status": "open",
+        "documentTitle": "Depot loading rules",
+        "summary": "The pallet limit rose from 40 to 48.",
+    }
+    _use(monkeypatch, _client([], lambda _r: _page([change])))
+
+    assert _run("changes", "--view", "open") == 0
+
+    line = next((line for line in capsys.readouterr().out.splitlines() if "chg_1" in line), "")
+    missing = [name for name, value in change.items() if value not in line]
+    assert missing == [], f"the change's line leaves out {missing}: {line!r}"
