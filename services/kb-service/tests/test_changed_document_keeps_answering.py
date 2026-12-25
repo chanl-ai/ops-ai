@@ -47,6 +47,7 @@ from .test_files_service_intake import (
 from .test_meaning_search import HELP, PARAPHRASE, SECTIONS, Stack
 from .test_meaning_search import stack as stack  # noqa: PLC0414 - the fixture
 from .test_readings import documents
+from .test_retrieval import ask
 from .test_sync import upload
 
 OWNER = "james@harborpine.example"
@@ -122,26 +123,41 @@ async def test_a_new_version_waiting_for_its_reading_leaves_the_indexed_one_answ
     assert await answering(stack, kb["id"]) == before
 
 
-async def test_a_new_version_that_cannot_be_read_leaves_the_indexed_one_answering_both_lanes(stack: Stack) -> None:
+async def test_a_new_version_that_cannot_be_read_leaves_the_indexed_one_answering_both_lanes(
+    stack: Stack, engine: AsyncEngine
+) -> None:
     """A new version the reader cannot open fails the document's reading, and keyword and meaning search go on
     answering from the indexed version, whose file the citation opens. The document view shows that version's file and
-    text too, while the document's status and error describe the new one."""
+    text too, how its pages were read, and search goes on saying how a cited page was read, while the document's
+    status and error describe the new one."""
     src, kb, first = await indexed_help(stack)
 
-    async def viewed() -> tuple[str | None, str | None, list[Any]]:
-        """The document view: the file the document names, and the file and text read from it."""
+    async def viewed() -> tuple[str | None, str | None, list[Any], Any]:
+        """The document view: the file the document names, the file and text read from it, and how its pages
+        were read."""
         item = await only_item(stack.client, src["id"])
         text = data(await stack.client.get(f"/v1/items/{item['id']}/text"))
-        return item.get("fileId"), text["fileId"], text["sections"]
+        detail = data(await stack.client.get(f"/v1/items/{item['id']}"))
+        return item.get("fileId"), text["fileId"], text["sections"], detail.get("reading")
+
+    async def cited_as_read() -> list[str | None]:
+        """How each cited page was read, for an item indexed before it kept that: asked of its file."""
+        item = await only_item(stack.client, src["id"])
+        async with engine.begin() as conn:
+            await conn.execute(sa.update(kb_items).where(kb_items.c.id == item["id"]).values(page_readers=None))
+        return [c.get("readBy") for c in (await ask(stack.client, kb["id"], IN_ITS_WORDS))["citations"]]
 
     before, view = await answering(stack, kb["id"]), await viewed()
+    read = await cited_as_read()
     assert before == {"keyword": ("Early repayment", first), "meaning": ("Early repayment", first)}, before
-    assert view[:2] == (first, first) and "claim" in str(view[2]), view
+    assert view[:2] == (first, first) and "claim" in str(view[2]) and view[3], view
+    assert read and set(read) == {"text"}, read
     await upload(stack.client, src["id"], "help.pdf", DAMAGED_PDF)
     run = data(await stack.client.post(f"/v1/sources/{src['id']}/sync"))
     item = await only_item(stack.client, src["id"])
     assert (run["counts"]["failed"], item["status"], bool(item.get("error"))) == (1, "failed", True), (run, item)
     assert (await answering(stack, kb["id"]), await viewed()) == (before, view)
+    assert await cited_as_read() == read
 
 
 async def test_a_new_version_with_no_text_leaves_the_indexed_one_answering_both_lanes(stack: Stack) -> None:

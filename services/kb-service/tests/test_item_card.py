@@ -19,14 +19,14 @@ from ops_identity.fastapi import DEV_TEAM
 from ops_kb.ai import AiClient, ModelsIngest, models_clients
 from ops_kb.cards import shown_claims, write_card
 from ops_kb.files import KnowledgeFiles
-from ops_kb.store.knowledge import KnowledgeStore, PieceWrite, kb_items
+from ops_kb.store.knowledge import KnowledgeStore, PieceWrite, kb_item_cards, kb_items
 from ops_service_kit.http import JsonValue
 from ops_service_kit.narrow import json_object
 from ops_service_kit.settings import CardLimits, Endpoint
 from ops_store.team_scope import acting_as
 
 from .conftest import kb_client
-from .pdfs import policy_pdf
+from .pdfs import DAMAGED_PDF, policy_pdf
 from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
 from .test_likely_questions import SECTIONS, FakeAi, finished, questions_on
@@ -93,7 +93,7 @@ async def cards_on(client: httpx.AsyncClient, src: dict[str, Any]) -> None:
     data(await client.patch(f"/v1/sources/{src['id']}", json={"ingest": {"strategies": strategies}}))
 
 
-async def test_a_claim_with_no_passage_is_never_shown(client: httpx.AsyncClient, ai: Ai) -> None:
+async def test_a_claim_with_no_passage_is_never_shown(client: httpx.AsyncClient, ai: Ai, engine: AsyncEngine) -> None:
     src = await file_source(client)
     await cards_on(client, src)
     approved = data(await client.post(f"/v1/sources/{src['id']}/ai-approval", json={"decision": "approve"}))
@@ -104,6 +104,18 @@ async def test_a_claim_with_no_passage_is_never_shown(client: httpx.AsyncClient,
     shown = [(c["text"], c["page"]) for c in card["claims"]]
     assert shown == [("Wires after four leave next day.", 1), ("Wires abroad need a SWIFT code.", 3)], shown
     assert all(c["pieceId"] for c in card["claims"]), card["claims"]
+    # A stored claim the document view does not show stays hidden while a newer version cannot be read: the card
+    # is checked against the file that answers.
+    item = card["itemId"]
+    stray = {**card["claims"][0], "text": "Recalls take ten days.", "quote": "a recall takes ten days"}
+    async with engine.begin() as conn:
+        cards = kb_item_cards
+        stored = await conn.scalar(sa.select(cards.c.claims).where(cards.c.item_id == item))
+        await conn.execute(sa.update(cards).where(cards.c.item_id == item).values(claims=[*(stored or []), stray]))
+    await upload(client, src["id"], "wires.pdf", DAMAGED_PDF)
+    await finished(client, data(await client.post(f"/v1/sources/{src['id']}/sync"))["id"])
+    after = data(await client.get(f"/v1/items/{item}/card"))
+    assert [(c["text"], c["page"]) for c in after["claims"]] == shown, after
 
 
 async def test_a_failed_document_has_no_card_and_says_why(client: httpx.AsyncClient, ai: Ai) -> None:
