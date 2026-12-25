@@ -30,7 +30,7 @@ from ops_store import Guarantee, isolation
 from ops_store.audit import AUDIT_EVENT, AUDIT_ROUTE
 from ops_store.audit import record as record_audit
 from ops_store.database import open_database, reachable
-from ops_store.dialect import Vector, db_after, db_now, insert_ignore, locked
+from ops_store.dialect import Vector, db_after, db_now, in_one_trip, insert_ignore, locked
 from ops_store.listing import LISTED, ListPage, list_page
 from ops_store.outbox import Event, KbChanged, Poster, Relay, outbox_table, relay
 from ops_store.outbox import add as add_event
@@ -631,7 +631,8 @@ async def _keep_unchanged(
             insert.append(row)
     if gone := sorted(str(r[0]) for r in live if str(r[0]) not in kept):
         withdraw = sa.update(ch).where(ch.c.tenant_id == tenant, ch.c.id == sa.bindparam("gone_id"))
-        await c.execute(withdraw.values(withdrawn_at=db_now()), [{"gone_id": x} for x in gone])
+        withdraw = in_one_trip(withdraw.values(withdrawn_at=db_now()))
+        await c.execute(withdraw, [{"gone_id": x} for x in gone])
     ids = {str(r["id"]) for r in insert}
     return insert, [x for x in units if str(x["chunk_id"]) in ids]
 
