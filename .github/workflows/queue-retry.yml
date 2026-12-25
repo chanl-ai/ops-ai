@@ -8,7 +8,7 @@
 # leaves it out; a new push gets one more try. A job that failed in this queue run and in the one before it opens an
 # issue labelled queue-paused (hence issues: write below), and while one is open nothing is put back. Without a queue
 # token (below), or when GitHub refuses it, the first failure is handed to a person the same way. A failed push run on
-# develop, which runs every job, is
+# develop (the full run, when one was due) is
 # rerun once and never commented on: it has no pull request. Decisions: scripts/pr_flow.py queue-failure.
 # A workflow_run workflow starts only from the default branch, so this does nothing until it is on main.
 name: queue-retry

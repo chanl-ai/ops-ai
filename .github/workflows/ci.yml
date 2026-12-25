@@ -1,6 +1,7 @@
-# Checks on GitHub-hosted runners only, since a fork's pull request runs its own code. A push to develop or a hotfix/*
-# branch that passes ci-ok is then deployed to staging (job `staging`, which calls deploy-staging.yml); a release
-# candidate is deployed by `make release-rc`, which starts deploy-staging.yml for its tag.
+# Checks on GitHub-hosted runners only, since a fork's pull request runs its own code. A full run of develop (by the
+# clock, job `full-run`) or a push to a hotfix/* branch that passes ci-ok is then deployed to staging (job `staging`,
+# which calls deploy-staging.yml); a release candidate is deployed by `make release-rc`, which starts deploy-staging.yml
+# for its tag.
 name: ci
 
 on:
@@ -17,8 +18,9 @@ on:
   # as a pull request, planned from the queue's base, so ci-ok reports on it and the queue merges only on green.
   merge_group:
     types: [checks_requested]
-  # A push to develop runs every job whatever changed; a push to main runs the jobs its paths pick, from the last green
-  # commit. The staging job at the end deploys develop and a hotfix branch.
+  # A push to develop runs every job or none, by the clock (scripts/ci_clock.py): the queue already tested the commit. A
+  # push to main runs the jobs its paths pick, from the last green commit. The staging job at the end deploys develop and
+  # a hotfix branch.
   # A push of rc/X.Y.Z (make release-rc moves it to the candidate's tag) runs every job and release-proof on that
   # develop commit (docs/deploy/release.md).
   push:
@@ -86,6 +88,8 @@ jobs:
       heavy: ${{ steps.plan.outputs.heavy }}
       repo_jobs: ${{ steps.plan.outputs.repo_jobs }}
       trivial: ${{ steps.plan.outputs.trivial }}
+      # On a push to develop: true is the full run, false plans nothing. Empty on every other event.
+      clock: ${{ steps.plan.outputs.clock }}
       usecases: ${{ steps.plan.outputs.usecases }}
       cache_keys: ${{ steps.plan.outputs.cache_keys }}
       reused: ${{ steps.plan.outputs.reused }}
@@ -116,7 +120,7 @@ jobs:
           # request read nothing.
           CI_CACHE_LOOKUP: gh
         run: |
-          # A push to develop is a full plan whatever changed (scripts/ci-plan.sh), so it needs no base. A push to main is
+          # A push to develop is a full plan or none (scripts/ci_clock.py), so it needs no base. A push to main is
           # planned from the last commit whose run passed ci-ok, so a merge whose run was lost or failed is checked with
           # the next one. With no such commit the plan is a full run.
           if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/main ]; then
@@ -130,8 +134,22 @@ jobs:
             if [ "$(python3 scripts/ci_trivial.py "$BASE_SHA" HEAD)" = true ]; then export CI_TRIVIAL=true; fi
           fi
           echo "trivial=${CI_TRIVIAL:-false}" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/develop ]; then
+            clock=$(python3 scripts/ci_clock.py due)
+            echo "clock=$clock" >> "$GITHUB_OUTPUT"
+            if [ "$clock" = false ]; then export CI_NOT_DUE=true; fi
+          fi
           base=$(scripts/ci-own-base.sh "$BASE_SHA")
           scripts/ci-plan.sh "$base" | tee -a "$GITHUB_OUTPUT"
+
+  full-run:
+    # The mark of a full run of develop, which scripts/ci_clock.py looks for: a run that planned nothing also ends green.
+    needs: plan
+    if: needs.plan.outputs.clock == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: echo "the full run of develop"
 
   checks:
     # The one list of checks (make/checks.mk), the same one `make verify`, verify-changed.sh and pre-commit run.
@@ -145,9 +163,8 @@ jobs:
     # documents only runs it too (checklist, not code): entries read Markdown, as the queue's run of the list does.
     if: (needs.plan.outputs.checklist == 'true' &&(needs.plan.outputs.full != 'true' || needs.plan.outputs.heavy != 'true')) || needs.plan.outputs.release == 'true'
     runs-on: ubuntu-24.04
-    # make checks takes about 6 minutes and, when scripts/ changed, the script tests about 8 more (2026-11-22: 6m + 7m41s
-    # was cancelled at 15).
-    timeout-minutes: 25
+    # make checks takes about 8 minutes (2026-12-25).
+    timeout-minutes: 20
     services:
       postgres:
         # PostgreSQL 17 with pgvector, which knowledge search by meaning needs (kb_0021).
@@ -161,15 +178,11 @@ jobs:
           fetch-depth: 0
       - uses: ./.github/actions/setup
         with:
-          # The SDK drift check, the changelog check and the console's standards run on node; the script tests drive
-          # the commit hooks, which run pnpm.
+          # The SDK drift check, the changelog check and the console's standards run on node.
           node: "true"
           # The use case runner's own tests (packages/usecase-runner sample-data.test.ts) drive its chromium; the action
           # caches the browser by the lockfile, so only a lockfile change downloads it again.
           browser: "true"
-          # The script tests start tools-service (scripts/tests/test_page_stack.py), which loads its review key into
-          # OPA at start and exits when none answers; with OPS_INFRA=external that is the side container infra starts.
-          infra: ${{ needs.plan.outputs.scripts }}
       - name: Lint and format the changed Python
         run: |
           base=$(scripts/ci-own-base.sh "$BASE_SHA")
@@ -190,10 +203,45 @@ jobs:
           docker rm "$id" >/dev/null
           caddy version
       - run: make -s checks
-      - name: Script tests
-        # The slowest check here; it runs whenever scripts/ or a workflow changed, so a pull request sees what the queue will.
-        if: needs.plan.outputs.scripts == 'true'
-        run: uv run pytest -q -n auto --dist loadfile scripts/tests
+
+  script-tests:
+    # The slowest check, so it runs beside `checks`, not after it. Planned as `checks` is (a full heavy plan runs it in
+    # the `repo` job's scripts part instead), and only when scripts/ or a workflow changed.
+    name: script tests
+    needs: plan
+    if: needs.plan.outputs.scripts == 'true' && ((needs.plan.outputs.checklist == 'true' && (needs.plan.outputs.full != 'true' || needs.plan.outputs.heavy != 'true')) || needs.plan.outputs.release == 'true')
+    runs-on: ubuntu-24.04
+    # About 6 minutes of tests (2026-12-25).
+    timeout-minutes: 20
+    services:
+      postgres:
+        # PostgreSQL 17 with pgvector, which knowledge search by meaning needs (kb_0021).
+        image: pgvector/pgvector:pg17
+        env: { POSTGRES_USER: ops, POSTGRES_PASSWORD: ops, POSTGRES_DB: ops_runtime }
+        ports: ["5477:5432"]
+        options: --health-cmd "pg_isready -U ops -d ops_runtime" --health-interval 2s --health-timeout 3s --health-retries 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+        with:
+          # The tests drive the commit hooks, which run pnpm, and the use case harness, which drives chromium.
+          node: "true"
+          browser: "true"
+          # scripts/tests/test_page_stack.py starts tools-service, which loads its review key into OPA at start and exits
+          # when none answers; with OPS_INFRA=external that is the side container infra starts.
+          infra: "true"
+      # The same Caddy `checks` installs, so no test that runs it is left without one.
+      - name: Install the image's Caddy for the gateway route check
+        run: |
+          pin=$(sed -n 's/^FROM \${IMAGE_REGISTRY}\(caddy:[^ ]*\) AS caddy-image$/\1/p' deploy/fly/Dockerfile)
+          scripts/retry-network.sh -t 120 -l "caddy pull" -- docker pull "$pin"
+          id=$(docker create "$pin")
+          sudo docker cp "$id":/usr/bin/caddy /usr/local/bin/caddy
+          docker rm "$id" >/dev/null
+          caddy version
+      - run: uv run pytest -q -n auto --dist loadfile scripts/tests
 
   golden-ddl:
     # The SQL Server DDL the store models compile to equals the reviewed golden files under deploy/database/golden/mssql.
@@ -799,8 +847,8 @@ jobs:
     # a push are built on develop, and CodeQL reports on pull requests, so there only the jobs are judged.
     # scripts/pr_flow.py ready; its --self-test is in make checks.
     name: ready
-    if: always() && github.event.pull_request.draft != true && !(github.base_ref == 'main' && (startsWith(github.head_ref, 'rc/') || startsWith(github.head_ref, 'hotfix/')))
-    needs: [plan, checks, service, package, console, docs, repo, store-mssql, release-proof, usecases, maintainer-review]
+    if: always() && github.event.pull_request.draft != true && needs.plan.outputs.clock != 'false' && !(github.base_ref == 'main' && (startsWith(github.head_ref, 'rc/') || startsWith(github.head_ref, 'hotfix/')))
+    needs: [plan, checks, script-tests, service, package, console, docs, repo, store-mssql, release-proof, usecases, maintainer-review]
     runs-on: ubuntu-24.04
     # CodeQL may still be running when the last job ends; this waits for it (codeql.yml allows it 45 minutes).
     timeout-minutes: 50
@@ -850,8 +898,9 @@ jobs:
     # only here, as a draft. Marking the pull request ready starts the run.
     # `ready` is one of them, so the queue requires it without a second required check.
     name: ci-ok
-    if: always() && github.event.pull_request.draft != true
-    needs: [plan, checks, golden-ddl, service, package, console, docs, repo, store-mssql, release-proof, usecases, maintainer-review, generated, generated-commit, ready]
+    # Skipped on a push to develop that planned nothing, so no green here reads as a test of that commit.
+    if: always() && github.event.pull_request.draft != true && needs.plan.outputs.clock != 'false'
+    needs: [plan, full-run, checks, script-tests, golden-ddl, service, package, console, docs, repo, store-mssql, release-proof, usecases, maintainer-review, generated, generated-commit, ready]
     runs-on: ubuntu-24.04
     # The CodeQL step waits up to 5 minutes for an analysis `ready` did not already wait for.
     timeout-minutes: 15
@@ -985,19 +1034,42 @@ jobs:
           echo "::error title=Candidate not tested::no finished push run of $SHA on $BRANCH after 150 minutes; push the branch or re-run this job"; exit 1
 
   staging:
-    # Every merge to develop, and every push to a hotfix branch, goes to staging once ci-ok passed for that commit, so
+    # A full run of develop, and every push to a hotfix branch, goes to staging once ci-ok passed for that commit, so
     # the owner tests the real combination. Pull requests, pushes to main and rc branches never reach this job: a
     # candidate is deployed by `make release-rc`, which starts deploy-staging.yml for its tag.
     # deploy-staging.yml holds the deploy, the one hold (STAGING_HOLD skips
     # a develop deploy with a notice; no branch on origin does), the checks, the rollback and the summary.
-    needs: ci-ok
-    if: ${{ !cancelled() && github.event_name == 'push' && (github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/heads/hotfix/')) && needs.ci-ok.result == 'success' }}
+    needs: [plan, ci-ok]
+    if: ${{ !cancelled() && github.event_name == 'push' && ((github.ref == 'refs/heads/develop' && needs.plan.outputs.clock == 'true') || startsWith(github.ref, 'refs/heads/hotfix/')) && needs.ci-ok.result == 'success' }}
     permissions:
       contents: read
     uses: ./.github/workflows/deploy-staging.yml
     with:
       ref: ${{ github.sha }}
     secrets: inherit
+
+  develop-report:
+    # What a full run of develop says: the merges since the last green one and, when red, the failed jobs, in the run
+    # summary and, since a red here blocks no pull request, in one issue (scripts/ci_clock.py).
+    needs: [plan, ci-ok]
+    if: ${{ always() && needs.plan.outputs.clock == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Report the full run
+        shell: bash  # pipefail, so a failed report fails the step
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ needs.ci-ok.result }}
+        run: |
+          python3 scripts/ci_clock.py report --result "$RESULT" | tee -a "$GITHUB_STEP_SUMMARY"
 
   staging-batch:
     # Advisory: the staging use cases run once per batch of merges (scripts/staging_batch.py decides), not once per pull
