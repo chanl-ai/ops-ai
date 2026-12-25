@@ -17,6 +17,7 @@ from typing import Any
 
 import httpx
 import pytest
+import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_identity import Auth
@@ -448,3 +449,71 @@ async def test_a_retry_of_an_unchanged_document_that_failed_a_rebuild_keeps_its_
         data(await client.post(f"/v1/sources/{src['id']}/sync", json={"retry": True}))
         after = await shown()
     assert after == before, f"status, version, changes recorded, answering documents: {after}, before: {before}"
+
+
+async def test_a_document_first_read_on_a_retry_is_version_one_and_answers_while_its_next_file_is_unread(
+    engine: AsyncEngine, tenant: str
+) -> None:
+    """A document whose first read fails and whose retry reads it is indexed as version 1. When its file then changes
+    and the new one cannot be read, search answers with the first file's text and the citation opens the first file."""
+    fake = FakeFilesService()
+    files = fake.client()
+    intake = FilesServiceIntake(files)
+    readings = _ReaderThatCanBreak(intake)
+    async with kb_client(engine, tenant, files=intake, readings=readings) as client:
+        kb = data(await client.post("/v1/knowledge-bases", json={"name": "Rates", "owner": OWNER}), 201)
+        src = await source_in(client, [kb["id"]], "Rate sheets")
+        first = await stored(fake, files, tenant, "rates.pdf", RATES)
+        data(await add(client, src["id"], first))
+        readings.broken = True
+        data(await client.post(f"/v1/sources/{src['id']}/sync"))
+        assert (await only_item(client, src["id"]))["status"] == "failed"
+        readings.broken = False
+        data(await client.post(f"/v1/sources/{src['id']}/sync", json={"retry": True}))
+        read = await only_item(client, src["id"])
+        data(await add(client, src["id"], await stored(fake, files, tenant, "rates.pdf", CHANGED_RATES)))
+        readings.broken = True
+        data(await client.post(f"/v1/sources/{src['id']}/sync"))
+        found = await _rate_answers(client, kb["id"])
+    seen = (read["status"], read["version"], _rates(found), [p.get("fileId") for p in found])
+    assert seen == ("indexed", "v1", ["4.89"], [first]), (
+        f"after the retry: status, version; with the next file unread: what answers, the file cited: {seen}"
+    )
+
+
+@pytest.mark.parametrize("then", ["its next file cannot be read", "its next file waits for review"])
+async def test_a_document_indexed_with_no_version_recorded_keeps_answering_until_its_change_is_live(
+    engine: AsyncEngine, tenant: str, then: str
+) -> None:
+    """A document indexed with no version recorded keeps answering from the file it was read from: while a changed
+    file cannot be read, and, in a base that reviews changes, while the changed text waits for approval."""
+    fake = FakeFilesService()
+    files = fake.client()
+    intake = FilesServiceIntake(files)
+    readings = _ReaderThatCanBreak(intake)
+    review = {"sync": {"changes": "review"}} if then.endswith("review") else {}
+    async with kb_client(engine, tenant, files=intake, readings=readings) as client:
+        kb = data(await client.post("/v1/knowledge-bases", json={"name": "Rates", "owner": OWNER, **review}), 201)
+        src = await source_in(client, [kb["id"]], "Rate sheets")
+        first = await stored(fake, files, tenant, "rates.pdf", RATES)
+        data(await add(client, src["id"], first))
+        data(await client.post(f"/v1/sources/{src['id']}/sync"))
+        item = await only_item(client, src["id"])
+        # Set in the database: an earlier release stored a document first read on a retry this way, and none does now.
+        async with engine.begin() as c:
+            for sql in (
+                "UPDATE kb_items SET version = 0 WHERE id = :i",
+                "UPDATE kb_chunks SET version = 0 WHERE item_id = :i",
+                "DELETE FROM kb_item_versions WHERE item_id = :i",
+            ):
+                await c.execute(sa.text(sql), {"i": item["id"]})
+        stored_so = await only_item(client, src["id"])
+        before = await _rate_answers(client, kb["id"])
+        assert (stored_so["status"], stored_so["version"], _rates(before)) == ("indexed", "v0", ["4.89"]), stored_so
+        data(await add(client, src["id"], await stored(fake, files, tenant, "rates.pdf", CHANGED_RATES)))
+        readings.broken = not review
+        data(await client.post(f"/v1/sources/{src['id']}/sync"))
+        found = await _rate_answers(client, kb["id"])
+        waiting = data(await client.get("/v1/knowledge-changes", params={"view": "open"}))["data"]
+    seen = (_rates(found), [p.get("fileId") for p in found], len(waiting))
+    assert seen == (["4.89"], [first], 1 if review else 0), f"what answers, the file cited, changes waiting: {seen}"
