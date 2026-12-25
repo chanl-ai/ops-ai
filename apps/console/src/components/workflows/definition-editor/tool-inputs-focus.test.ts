@@ -493,8 +493,9 @@ test('inputs that arrive while the "Use a field" menu of a hand-named row is ope
 
 test('Try again lists the inputs when they arrive and has the focus on the group meanwhile, for a builder and for a viewer', async (t) => {
   const onGroup: Record<string, { reading: boolean; listed: boolean }> = {};
-  for (const who of ['builder', 'viewer']) {
-    const { step, shows, serve, hold, close } = await openStep(t, { customerId: 'C-1042' }, who === 'viewer');
+  for (const locked of [false, true]) {
+    const who = locked ? 'viewer' : 'builder';
+    const { step, shows, serve, hold, close } = await openStep(t, { customerId: 'C-1042' }, locked);
     const again = step.querySelectorAll('button, [role="button"]').find((n) => /Try again/.test(n.textContent))!;
     const group = step.querySelector('[role="group"]')!;
     const answer = hold();
