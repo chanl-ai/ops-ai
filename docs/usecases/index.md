@@ -251,7 +251,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-672 | documents-service | A scan, a half scan and a filled form are each read once by documents-service and cited from a knowledge base by the OCR'd page | api, sdk | `documents-service/files-read-once.md` |
 | uc-673 | agents-service | A scanned file attached in chat is read with OCR and reaches the agent whole | api, ui | `agents-service/scanned-chat-attachment.md` |
 | uc-674 | tools-service | An app's page shows one state and its next action | ui | `tools-service/app-page-one-state.md` |
-| uc-675 | kb-service | A website source keeps a knowledge base current, and answers cite it | api, sdk | `kb-service/a-website-source-keeps-a-knowledge.md` |
+| uc-675 | kb-service | A website source keeps a knowledge base current, and answers cite it | api, sdk, cli | `kb-service/a-website-source-keeps-a-knowledge.md` |
 | uc-676 | kb-service | Push knowledge from another system | api, ui | `kb-service/typed-text-and-pushed-items.md` |
 | uc-677 | kb-service | Turn on rerank and query rewrite | api, ui | `knowledge/rerank-and-rewrite.md` |
 | uc-678 | kb-service | Take in SharePoint libraries and Confluence spaces | api, ui | `knowledge/sharepoint-and-confluence.md` |
