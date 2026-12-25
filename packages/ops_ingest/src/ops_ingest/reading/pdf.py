@@ -7,7 +7,10 @@ Text-layer words are grouped into lines (tops within 2 points, split where a gap
 size, so two columns stay apart), lines into paragraphs where the gap to the next line is no more than 0.8 of a line's
 height, and a line set larger than the body text is a heading. Heading levels and the body size are measured over the
 whole file before any page is read, so a page read on its own (after a restart) gets the same levels as in one pass.
-Table regions are cut out of the text so a table's cells are not read twice.
+Table regions are cut out of the text so a table's cells are not read twice. A table that opens a page with the columns
+of the table that closed the page before is that table continued: its rows are read under the first part's headings.
+Prose set in columns is read down each column in turn, and a line printed in the top or bottom margin of most pages, at
+the same height (a running head, a page number), is its own block marked as page furniture, so cleaning can drop it.
 """
 
 from __future__ import annotations
@@ -69,6 +72,27 @@ HEADING_MAX_CHARS = 150
 #: The most space between two lines of one heading, as a share of its line height: set lines sit about 0.2 apart, and a
 #: heading under another sits half a line or more below it.
 WRAP_GAP = 0.4
+#: A line that sits wholly in this share of the page at its top or bottom is in the margin (a running head, a page
+#: number): it does not stand between the two parts of a table that runs over a page break.
+MARGIN_SHARE = 0.08
+#: The most two parts of one table differ in where a column starts or ends, in points.
+COLUMN_DRIFT = 2.0
+#: How far down its page a table must reach to go on over the page break, as a share of the page height: a table that
+#: stops with room left under it has ended.
+TABLE_FOOT_SHARE = 0.75
+#: A column of prose holds at least this many lines, is at least this share of the text's width, and its typical line
+#: fills this share of it with at least this many characters. Labels beside their values and the cells of a table
+#: drawn without rules are short, so they stay in rows.
+COLUMN_MIN_LINES = 3
+COLUMN_MIN_SHARE = 0.25
+COLUMN_FILL = 0.6
+COLUMN_LINE_CHARS = 25
+#: Columns inside a column are looked for this deep.
+COLUMN_DEPTH = 3
+#: On how many pages a line in the margin must be printed, at the same height (and on more than half of the pages with
+#: text), to be page furniture. A heading or a sentence repeated inside the body of every page is content.
+FURNITURE_MIN_PAGES = 3
+_DIGITS = re.compile(r"\d+")
 _CAPTION = re.compile(r"^table\b", re.IGNORECASE)
 _NUMBERED = re.compile(r"^(\d+(\.\d+)*|[IVXLC]+|[A-Z])[.)]?\s")
 
@@ -91,6 +115,15 @@ class _Table:
     x0: float
     box: Rect
     cells: list[Cell]
+    #: Where its columns start and end across the page, in points, left to right.
+    edges: list[float] = field(default_factory=list[float])
+    #: Whether its first row looks like a heading row of its own: set in bold over rows that are not, or words over
+    #: rows with numbers. The rows a table goes on with after a page break do not.
+    titled: bool = False
+
+    @property
+    def headings(self) -> list[Cell]:
+        return [c for c in self.cells if c.header]
 
 
 class _Word(TypedDict):
@@ -126,6 +159,10 @@ class _Info(TypedDict, total=False):
 class _Sizes:
     body: float
     levels: dict[float, int] = field(default_factory=dict[float, int])
+    #: By page number, the headings its first table is read under: those of the table it continues.
+    continued: dict[int, list[Cell]] = field(default_factory=dict[int, list[Cell]])
+    #: The lines printed in the top or bottom margin of most pages, as `_margin_lines` keys them.
+    furniture: set[tuple[str, str, int]] = field(default_factory=set[tuple[str, str, int]])
 
 
 def _frac(box: Rect, width: float, height: float) -> Box:
@@ -222,8 +259,170 @@ def _tables(page: Any, number: int) -> list[_Table]:
         for cell in cells:
             cell.header = cell.row == header_row
         x0, top, x1, bottom = (float(v) for v in found.bbox)
-        out.append(_Table(top=top, x0=x0, box=(x0, top, x1, bottom), cells=cells))
+        sides = {
+            float(v) for row in found.rows for cell in cast(list[Any], row.cells) if cell for v in (cell[0], cell[2])
+        }
+        titled = _titled(page, found, header_row, cells)
+        out.append(_Table(top=top, x0=x0, box=(x0, top, x1, bottom), cells=cells, edges=sorted(sides), titled=titled))
     return out
+
+
+def _bold(page: Any, row: Any) -> bool | None:
+    """Whether the row's letters are all set in a bold font; None for a row with no letters."""
+    x0, top, x1, bottom = (float(v) for v in row.bbox)
+    fonts = [
+        str(c.get("fontname", ""))
+        for c in cast(list[dict[str, Any]], page.chars)
+        if str(c.get("text", "")).strip()
+        and x0 <= (float(c["x0"]) + float(c["x1"])) / 2 <= x1
+        and top <= (float(c["top"]) + float(c["bottom"])) / 2 <= bottom
+    ]
+    return all("bold" in f.lower() for f in fonts) if fonts else None
+
+
+def _titled(page: Any, found: Any, header_row: int, cells: list[Cell]) -> bool:
+    rows = cast(list[Any], found.rows)
+    below = [c for c in cells if c.row > header_row and c.text]
+    if not below:
+        return False
+    if _bold(page, rows[header_row]) and any(_bold(page, r) is False for r in rows[header_row + 1 :]):
+        return True
+    first = [c.text for c in cells if c.row == header_row and c.text]
+    return not any(ch.isdigit() for text in first for ch in text) and any(ch.isdigit() for c in below for ch in c.text)
+
+
+def _in_margin(segment: _Segment, height: float) -> bool:
+    return segment.bottom <= MARGIN_SHARE * height or segment.top >= (1 - MARGIN_SHARE) * height
+
+
+_Printed = tuple[str, str, int]
+
+
+def _margin_lines(segments: list[_Segment], height: float) -> list[tuple[_Printed, _Segment]]:
+    """The page's lines in its top and bottom margins, each keyed by its end of the page, its text with every number
+    levelled (so "Page 3 of 9" and "Page 4 of 9" are one line) and the height it is printed at."""
+    out: list[tuple[_Printed, _Segment]] = []
+    for segment in segments:
+        if _in_margin(segment, height):
+            end = "top" if segment.bottom <= MARGIN_SHARE * height else "bottom"
+            out.append(((end, _DIGITS.sub("#", segment.text), round(segment.top)), segment))
+    return out
+
+
+def _furniture(layer: _Layer, height: float, known: set[_Printed]) -> dict[int, str]:
+    """The page's furniture lines by `id`, each with the end of the page it is printed at."""
+    return {id(segment): key[0] for key, segment in _margin_lines(layer.segments, height) if key in known}
+
+
+def _opens(layer: _Layer, height: float, furniture: dict[int, str]) -> _Table | None:
+    """The table the page's content starts with: nothing but margin lines and furniture above it."""
+    if not layer.tables:
+        return None
+    table = min(layer.tables, key=lambda t: t.top)
+    above = [s for s in layer.segments if s.top < table.top and not _in_margin(s, height) and id(s) not in furniture]
+    return None if above else table
+
+
+def _closes(layer: _Layer, height: float, furniture: dict[int, str]) -> _Table | None:
+    """The table the page's content ends with: nothing but margin lines and furniture below it."""
+    if not layer.tables:
+        return None
+    table = max(layer.tables, key=lambda t: t.box[3])
+    below = [s for s in layer.segments if s.top > table.box[3] and not _in_margin(s, height) and id(s) not in furniture]
+    return None if below else table
+
+
+def _span(item: _Segment | _Table) -> Rect:
+    return item.box if isinstance(item, _Table) else (item.x0, item.top, item.x1, item.bottom)
+
+
+def _prose(lines: list[_Segment], extent: float) -> bool:
+    """Whether the lines are a column of prose: enough of them, wide enough, and most filling the column."""
+    if len(lines) < COLUMN_MIN_LINES:
+        return False
+    width = max(s.x1 for s in lines) - min(s.x0 for s in lines)
+    widths = sorted(s.x1 - s.x0 for s in lines)
+    chars = sorted(len(s.text) for s in lines)
+    middle = len(lines) // 2
+    return (
+        width >= COLUMN_MIN_SHARE * extent
+        and widths[middle] >= COLUMN_FILL * width
+        and chars[middle] >= COLUMN_LINE_CHARS
+    )
+
+
+def _gutter(items: list[_Segment | _Table]) -> float | None:
+    """Where the right-hand column of prose starts, when the lines stand in two columns side by side: a column of
+    prose on each side of it, the two sharing at least half of the shorter one's height. Of several places, the one
+    the fewest lines cross."""
+    lines = [i for i in items if isinstance(i, _Segment)]
+    if len(lines) < 2 * COLUMN_MIN_LINES:
+        return None
+    extent = max(s.x1 for s in lines) - min(s.x0 for s in lines)
+    best: tuple[int, float] | None = None
+    for start in sorted({s.x0 for s in lines}):
+        left = [s for s in lines if s.x1 <= start]
+        right = [s for s in lines if s.x0 >= start]
+        if not (_prose(left, extent) and _prose(right, extent)):
+            continue
+        tops = min(s.top for s in left), min(s.top for s in right)
+        bottoms = max(s.bottom for s in left), max(s.bottom for s in right)
+        shorter = min(bottoms[0] - tops[0], bottoms[1] - tops[1])
+        if min(bottoms) - max(tops) < 0.5 * shorter:
+            continue
+        crossing = len(lines) - len(left) - len(right)
+        if best is None or crossing < best[0]:
+            best = (crossing, start)
+    return best[1] if best else None
+
+
+def _reading_order(items: list[_Segment | _Table], depth: int = 0) -> list[_Segment | _Table]:
+    """The lines and tables in the order a person reads them: top to bottom, and where prose stands in two columns,
+    down the left one and then the right one. A line or table that crosses both columns (a title, a wide table) ends
+    the columns above it, which are read before it."""
+    ordered = sorted(items, key=lambda i: (_span(i)[1], _span(i)[0]))
+    gutter = _gutter(ordered) if depth < COLUMN_DEPTH else None
+    if gutter is None:
+        return ordered
+    out: list[_Segment | _Table] = []
+    left: list[_Segment | _Table] = []
+    right: list[_Segment | _Table] = []
+
+    def close() -> None:
+        out.extend([*_reading_order(left, depth + 1), *_reading_order(right, depth + 1)])
+        left.clear()
+        right.clear()
+
+    for item in ordered:
+        x0, _, x1, _ = _span(item)
+        if x1 <= gutter:
+            left.append(item)
+        elif x0 >= gutter:
+            right.append(item)
+        else:
+            close()
+            out.append(item)
+    close()
+    return out
+
+
+def _same_columns(first: _Table, second: _Table) -> bool:
+    return len(first.edges) == len(second.edges) and all(
+        abs(a - b) <= COLUMN_DRIFT for a, b in zip(first.edges, second.edges, strict=True)
+    )
+
+
+def _under(table: _Table, headings: list[Cell]) -> None:
+    """Puts the headings of the table's first part above its rows, which all become rows of values."""
+    stem = table.cells[0].id.rsplit(".r", 1)[0]
+    for cell in table.cells:
+        cell.row += 1
+        cell.header = False
+        cell.id = f"{stem}.r{cell.row}.c{cell.col}"
+    # The headings are drawn on the first part's page only, so here they have no box.
+    table.cells[:0] = [
+        h.model_copy(update={"id": f"{stem}.r0.c{h.col}", "row": 0, "box": None, "header": True}) for h in headings
+    ]
 
 
 @dataclass
@@ -356,20 +555,50 @@ class PdfFile:
         if self._sizes is None:
             counts: Counter[float] = Counter()
             segments: list[_Segment] = []
+            layers: dict[int, _Layer] = {}
+            printed: Counter[tuple[str, str, int]] = Counter()
             for number, page in enumerate(self._pdf.pages, start=1):
-                if page.chars:
-                    found = _layer(page, number).segments
-                    segments.extend(found)
-                    # Summed line by line: a mapping keyed by size keeps one line per size, so a page's last short
-                    # body line weighs less than its footnote, the footnote's size reads as the body and every body
-                    # line becomes a heading with no text under it.
-                    for s in found:
-                        counts[round(s.size, 1)] += len(s.text)
+                if not page.chars:
+                    continue
+                read = _layer(page, number)
+                layers[number] = _Layer(read.segments, read.tables, [])
+                printed.update({key for key, _ in _margin_lines(read.segments, float(page.height))})
+                segments.extend(read.segments)
+                # Summed line by line: a mapping keyed by size keeps one line per size, so a page's last short body
+                # line weighs less than its footnote, the footnote's size reads as the body and every body line
+                # becomes a heading with no text under it.
+                for s in read.segments:
+                    counts[round(s.size, 1)] += len(s.text)
+            furniture = {k for k, n in printed.items() if n >= FURNITURE_MIN_PAGES and n > len(layers) / 2}
+            continued: dict[int, list[Cell]] = {}
+            # The table that closed the page before, with the headings it was read under.
+            open_table: tuple[_Table, list[Cell]] | None = None
+            for number, page in enumerate(self._pdf.pages, start=1):
+                layer = layers.get(number)
+                if layer is None:
+                    open_table = None
+                    continue
+                height = float(page.height)
+                marked = _furniture(layer, height, furniture)
+                first, last = _opens(layer, height, marked), _closes(layer, height, marked)
+                if open_table and first and not first.titled and _same_columns(open_table[0], first):
+                    before = [h.text for h in open_table[1]]
+                    # A part that draws the headings again already reads under them.
+                    continued.update({} if [h.text for h in first.headings] == before else {number: open_table[1]})
+                if last is None or last.box[3] < TABLE_FOOT_SHARE * height:
+                    open_table = None
+                else:
+                    open_table = (last, continued[number] if last is first and number in continued else last.headings)
             body = counts.most_common(1)[0][0] if counts else 0.0
             sizes = sorted(
                 {round(s.size, 1) for s in segments if body and s.size >= body * HEADING_RATIO}, reverse=True
             )
-            self._sizes = _Sizes(body=body, levels={size: i + 1 for i, size in enumerate(sizes)})
+            self._sizes = _Sizes(
+                body=body,
+                levels={size: i + 1 for i, size in enumerate(sizes)},
+                continued=continued,
+                furniture=furniture,
+            )
         return self._sizes
 
     def needs_ocr(self, number: int) -> bool:
@@ -422,6 +651,8 @@ class PdfFile:
     ) -> Page:
         sizes = self._measure()
         layer = _layer(page, number)
+        if number in sizes.continued:
+            _under(min(layer.tables, key=lambda t: t.top), sizes.continued[number])
         blocks = self._blocks(layer, number, sizes, width, height)
         words = [
             Word(text=str(w["text"]), box=_frac(_word_rect(w), width, height), confidence=1.0) for w in layer.words
@@ -433,8 +664,13 @@ class PdfFile:
             ocr = quality(found)
             if found:
                 extra = ocr_blocks(number, found, first_id=len(blocks))
-                # Stable: text blocks keep their order, each OCR'd paragraph lands by where it starts on the page.
-                blocks = sorted([*blocks, *extra], key=lambda b: b.box[1] if b.box else 0.0)
+                tops = [b.box[1] if b.box else 0.0 for b in blocks if not b.furniture]
+                if tops == sorted(tops):
+                    # Stable: text blocks keep their order, each OCR'd paragraph lands by where it starts on the page.
+                    blocks = sorted([*blocks, *extra], key=lambda b: b.box[1] if b.box else 0.0)
+                else:
+                    # Text read in columns is not in order of height, so the pictures' words follow it.
+                    blocks = [*blocks, *extra]
                 words.extend(as_words(found))
         for i, block in enumerate(blocks):
             block.order = i
@@ -469,9 +705,11 @@ class PdfFile:
         return out
 
     def _blocks(self, layer: _Layer, number: int, sizes: _Sizes, width: float, height: float) -> list[Block]:
-        events: list[tuple[float, float, _Segment | _Table]] = [(s.top, s.x0, s) for s in layer.segments]
-        events.extend((t.top, t.x0, t) for t in layer.tables)
-        events.sort(key=lambda e: (e[0], e[1]))
+        marked = _furniture(layer, height, sizes.furniture)
+        body: list[_Segment | _Table] = [s for s in layer.segments if id(s) not in marked]
+        ends = {end: sorted((s for s in layer.segments if marked.get(id(s)) == end), key=lambda s: (s.top, s.x0))
+                for end in ("top", "bottom")}  # fmt: skip
+        events = [*ends["top"], *_reading_order([*body, *layer.tables]), *ends["bottom"]]
         blocks: list[Block] = []
         paragraph: list[_Segment] = []
         previous: _Segment | None = None
@@ -500,7 +738,15 @@ class PdfFile:
                 )
                 paragraph.clear()
 
-        for _, _, item in events:
+        for item in events:
+            if not isinstance(item, _Table) and id(item) in marked:
+                # A running head or page number is no part of the paragraph beside it.
+                flush()
+                rect = (item.x0, item.top, item.x1, item.bottom)
+                line = Line(text=item.text, box=_frac(rect, width, height))
+                add(kind="paragraph", text=item.text, box=line.box, lines=[line], furniture=True)
+                previous = heading = None
+                continue
             if isinstance(item, _Table):
                 caption = paragraph.pop().text if paragraph and _CAPTION.match(paragraph[-1].text) else None
                 flush()

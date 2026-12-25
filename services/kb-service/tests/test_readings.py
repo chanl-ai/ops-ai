@@ -22,9 +22,10 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from ops_identity import dev_service_signer, mint_service_token
 from ops_identity.fastapi import DEV_TEAM
 from ops_identity.testing import TEST_TOKEN_TTL_S
+from ops_ingest.reading import read
 from ops_kb.agents import StaticAgents
 from ops_kb.files import KnowledgeFiles
-from ops_kb.readings import DocumentsReadings
+from ops_kb.readings import DocumentsReadings, ReadingAnswer, parsed_of
 from ops_kb.schedule import finish_readings
 from ops_kb.search import HybridRetriever
 from ops_kb.service import KnowledgeService, Who
@@ -321,3 +322,57 @@ async def test_the_model_spend_of_a_reading_no_run_counted_is_still_on_a_run_the
     assert done.json()["data"]["items"] == 1 and ai.asked, (done.text, ai.asked)
     spent = [r["counts"].get("modelCalls", 0) for r in runs]
     assert sum(spent) == len(ai.asked), f"{len(ai.asked)} model calls were made; the runs record {spent}"
+
+
+# A form's fields: the values typed into a fillable form are source fields, so a metadata mapping can read them.
+
+
+def claim_form() -> bytes:
+    out = io.BytesIO()
+    canvas = Canvas(out, pagesize=LETTER)
+    canvas.drawString(50, 700, "Motor claim form")
+    canvas.drawString(50, 660, "Policy number:")
+    canvas.acroForm.textfield(name="PolicyNumber", value="MC-55820713", x=160, y=656, width=200, height=16)  # pyright: ignore[reportUnknownMemberType]
+    canvas.drawString(50, 630, "Vehicle:")
+    canvas.acroForm.textfield(name="Vehicle", value="Delivery van", x=160, y=626, width=200, height=16)  # pyright: ignore[reportUnknownMemberType]
+    canvas.showPage()
+    canvas.save()
+    return out.getvalue()
+
+
+async def test_a_forms_values_are_offered_as_source_fields(client: httpx.AsyncClient) -> None:
+    body = {
+        "type": "file",
+        "name": "Claim forms",
+        "collection": "Claims",
+        "owner": "james@harborpine.example",
+        "metadataMapping": [{"key": "policy", "from": "field:PolicyNumber"}],
+    }
+    src = data(await client.post("/v1/sources", json=body), 201)
+    kb = data(
+        await client.post(
+            "/v1/knowledge-bases",
+            json={"name": "Claims", "owner": "james@harborpine.example", "sourceIds": [src["id"]]},
+        ),
+        201,
+    )
+    await upload(client, src["id"], "motor-claim.pdf", claim_form())
+    data(await client.post(f"/v1/sources/{src['id']}/sync"))
+
+    async def found(**extra: Any) -> list[str]:
+        asked = {"kbIds": [kb["id"]], "question": "PolicyNumber MC-55820713", **extra}
+        return [p["snippet"] for p in data(await client.post("/v1/knowledge-bases/search", json=asked))["passages"]]
+
+    def policy_is(value: str) -> dict[str, Any]:
+        return {"match": "all", "conditions": [{"key": "policy", "op": "is", "value": value}]}
+
+    assert await found(), "the form's passage is searchable before any condition"
+    mine = await found(filters=policy_is("MC-55820713"))
+    assert mine and "MC-55820713" in mine[0], "the form's policy number is its passage's `policy`"
+    assert await found(filters=policy_is("MC-00000000")) == [], "another policy's condition finds nothing"
+
+    made = read(claim_form(), filename="motor-claim.pdf")
+    answer = ReadingAnswer(status="done", readerVersion=made.reader_version, facts=made.facts, pages=made.pages)
+    assert parsed_of(answer).source.fields["PolicyNumber"] == "MC-55820713"
+    sent = parsed_of(answer, fields={"PolicyNumber": "CALLER"}).source.fields
+    assert (sent["PolicyNumber"], sent["Vehicle"]) == ("CALLER", "Delivery van"), "a field the caller sends wins"

@@ -806,3 +806,7 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/knowledge/a-bad-source-rule-is-refused.md` | uc-1220: A bad source rule is refused and the source still syncs |
 | `usecases/knowledge/a-source-moved-to-another-collection.md` | uc-1223: A source moved to another collection is found by a condition on it |
 | `usecases/knowledge/a-condition-on-a-mapped-detail.md` | uc-1224: A condition on a mapped detail field narrows a search |
+| `usecases/knowledge/pdf-table-continued-on-page-two.md` | uc-1260: A row on page two of a long PDF table answers under its column heading |
+| `usecases/knowledge/workbook-percent-and-hidden-sheet.md` | uc-1261: A percent in a workbook answers as a percent |
+| `usecases/knowledge/form-field-as-a-search-condition.md` | uc-1262: A filled PDF form is found by a condition on one of its fields |
+| `usecases/knowledge/email-with-an-attached-price-list.md` | uc-1263: An email with an attached price list answers from the attachment and cites the email |

@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-25",
+  "title": "Word tables with merged cells keep their columns",
+  "description": "Values after a merged cell stay under their heading, and a table inside a cell is read. Applies to Word files read from now on.",
+  "tag": "fix"
+}

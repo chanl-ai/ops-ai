@@ -498,3 +498,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-1222 | kb-service | A fixed-size source answers a question worded like a heading | api | draft |
 | uc-1223 | kb-service | A source moved to another collection is found by a condition on it | api | draft |
 | uc-1224 | kb-service | A condition on a mapped detail field narrows a search | api | draft |
+| uc-1260 | kb-service | A row on page two of a long PDF table answers under its column heading | api | passing |
+| uc-1261 | kb-service | A percent in a workbook answers as a percent | api | passing |
+| uc-1262 | kb-service | A filled PDF form is found by a condition on one of its fields | api | passing |
+| uc-1263 | kb-service | An email with an attached price list answers from the attachment and cites the email | api | passing |

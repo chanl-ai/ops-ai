@@ -14,6 +14,7 @@ from typing import Literal
 from ops_ingest.models import ParsedDocument, ParsingSettings
 from ops_ingest.parsers.builder import LockedFileError, UnreadableFileError
 from ops_ingest.parsers.docx import DOCX_MIME, parse_docx
+from ops_ingest.parsers.email import EMAIL_MIME, parse_email
 from ops_ingest.parsers.html import parse_html
 from ops_ingest.parsers.ocr import OcrUnavailableError, WordOcr
 from ops_ingest.parsers.pptx import PPTX_MIME, parse_pptx
@@ -34,6 +35,7 @@ _BY_EXTENSION = {
     ".xlsx": XLSX_MIME,
     ".pptx": PPTX_MIME,
     ".csv": "text/csv",
+    ".eml": EMAIL_MIME,
     ".html": "text/html",
     ".htm": "text/html",
     ".txt": "text/plain",
@@ -83,13 +85,22 @@ class LegacyFormatError(UnsupportedFormatError):
 
 
 # Old formats by extension and by type, each with the format to re-save it as.
-_LEGACY_EXTENSIONS = {".ppt": ".pptx", ".pps": ".pptx", ".key": ".pptx", ".xls": ".xlsx", ".doc": ".docx"}
+_LEGACY_EXTENSIONS = {
+    ".ppt": ".pptx",
+    ".pps": ".pptx",
+    ".key": ".pptx",
+    ".xls": ".xlsx",
+    ".doc": ".docx",
+    # An Outlook message file: Outlook saves the same message as .eml.
+    ".msg": ".eml",
+}
 _LEGACY_MIMES = {
     "application/vnd.ms-powerpoint": ".pptx",
     "application/vnd.apple.keynote": ".pptx",
     "application/x-iwork-keynote-sffkey": ".pptx",
     "application/vnd.ms-excel": ".xlsx",
     "application/msword": ".docx",
+    "application/vnd.ms-outlook": ".eml",
 }
 
 
@@ -167,6 +178,8 @@ def parse(
             return parse_pptx(data, filename=filename, parsing=parsing, fields=fields)
         case "text/csv":
             return parse_csv(data, filename=filename, parsing=parsing, fields=fields)
+        case "message/rfc822":
+            return parse_email(data, filename=filename, parsing=parsing, fields=fields, clean=clean, mark=mark)
         case "text/html" | "application/xhtml+xml":
             return parse_html(data, filename=filename, clean=clean, parsing=parsing, fields=fields, mark=mark)
         case "text/plain" | "text/markdown":
@@ -211,6 +224,7 @@ __all__ = [
     "parse",
     "parse_csv",
     "parse_docx",
+    "parse_email",
     "parse_html",
     "parse_pptx",
     "parse_text",

@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-25",
+  "title": "Two-column PDFs read in column order",
+  "description": "A two-column PDF reads down each column in turn, and running page headers are marked for cleaning. Applies to PDFs read from now on.",
+  "tag": "fix"
+}

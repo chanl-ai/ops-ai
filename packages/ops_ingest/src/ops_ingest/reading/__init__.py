@@ -78,6 +78,18 @@ def _mime(filename: str, mime_type: str | None) -> str:
         raise ReadingError(exc.code, str(exc)) from exc
 
 
+# Word, Excel and PowerPoint files saved with a password are not zips: they are OLE compound files whose
+# `EncryptedPackage` stream holds the encrypted zip. A renamed old binary file has the signature but no such stream.
+_OLE_SIGNATURE = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+_ENCRYPTED_PACKAGE = "EncryptedPackage".encode("utf-16-le")
+_OFFICE_ZIPS = ("application/vnd.openxmlformats-officedocument.",)
+
+
+def locked_office_file(data: bytes, mime: str) -> bool:
+    """Whether the bytes are a Word, Excel or PowerPoint file saved with a password."""
+    return mime.startswith(_OFFICE_ZIPS) and data.startswith(_OLE_SIGNATURE) and _ENCRYPTED_PACKAGE in data
+
+
 @contextmanager
 def open_file(
     data: bytes,
@@ -100,6 +112,8 @@ def open_file(
         reader = PdfFile(data, filename=filename, settings=settings, engines=engines)
     elif mime.startswith("image/"):
         reader = ImageFile(data, filename=filename, mime_type=mime, settings=settings, engines=engines)
+    elif locked_office_file(data, mime):
+        raise ReadingError("locked_file", f"{filename} was saved with a password")
     else:
         try:
             reader = ParsedFile(data, filename=filename, mime_type=mime)

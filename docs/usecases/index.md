@@ -398,3 +398,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-1223 | kb-service | A source moved to another collection is found by a condition on it | api | `knowledge/a-source-moved-to-another-collection.md` |
 | uc-1224 | kb-service | A condition on a mapped detail field narrows a search | api | `knowledge/a-condition-on-a-mapped-detail.md` |
 | uc-1307 | kb-service | Try a search with other options before saving them | api | `knowledge/try-a-search-with-other-options.md` |
+| uc-1260 | kb-service | A row on page two of a long PDF table answers under its column heading | api | `knowledge/pdf-table-continued-on-page-two.md` |
+| uc-1261 | kb-service | A percent in a workbook answers as a percent | api | `knowledge/workbook-percent-and-hidden-sheet.md` |
+| uc-1262 | kb-service | A filled PDF form is found by a condition on one of its fields | api | `knowledge/form-field-as-a-search-condition.md` |
+| uc-1263 | kb-service | An email with an attached price list answers from the attachment and cites the email | api | `knowledge/email-with-an-attached-price-list.md` |

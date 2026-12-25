@@ -105,9 +105,13 @@ def parsed_of(
     furniture: bool = False,
     main_content: bool = False,
 ) -> ParsedDocument:
-    """A finished reading as the document `split` takes, with the blocks the source's cleaning drops left out."""
+    """A finished reading as the document `split` takes, with the blocks the source's cleaning drops left out. The
+    values typed into a form are source fields by their field names, so "From a source field" can map them to a
+    document detail; a field the caller sends wins over a form value of the same name."""
     if answer.facts is None:
         raise ValueError("a finished reading names the file's facts")
+    typed = {f.name: f.value for page in answer.pages for f in page.form_fields if f.name and f.value}
+    fields = {**typed, **(fields or {})} or None
     reading = Reading(
         reader_version=str(answer.readerVersion),
         settings=answer.settings or ReadingSettings(),
