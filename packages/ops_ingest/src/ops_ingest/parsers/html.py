@@ -60,6 +60,8 @@ _PAGE_FORM = "data-ops-page-form"
 _MAIN = "data-ops-main"
 # The share of the page's text above which the element holding it is the page, not a part of it.
 _MOST = 0.5
+# A span no real table reaches, so a page that declares a huge one cannot make a huge row.
+_MAX_SPAN = 1000
 
 
 # A utility class with an arbitrary value or a variant (Tailwind's `[--fd-sidebar-width:0px]`, `md:px-6`) names a style,
@@ -139,20 +141,62 @@ def _remove(tags: list[Tag]) -> int:
     return removed
 
 
+def _span(cell: Tag, name: str) -> int:
+    try:
+        return max(1, min(int(str(cell.get(name))), _MAX_SPAN))
+    except ValueError:
+        return 1
+
+
+def _own(table: Tag, names: str | list[str]) -> list[Tag]:
+    """The table's own elements of these names, without those of a table nested in one of its cells."""
+    return [t for t in table.find_all(names) if t.find_parent("table") is table]
+
+
+def _grid(table: Tag) -> list[tuple[list[str], bool]]:
+    """The table's rows with every value in its own column, and whether the row is all header cells. A cell merged
+    down is one cell in the markup, so the rows it covers have fewer: its value is repeated in each of them, since
+    each row is searched by itself. The columns a cell merged across covers are left empty."""
+    grid: list[tuple[list[str], bool]] = []
+    carried: dict[int, tuple[str, int]] = {}
+    for tr in _own(table, "tr"):
+        cells = tr.find_all(["th", "td"], recursive=False)
+        row: list[str] = []
+
+        def fill(row: list[str] = row) -> None:
+            while (held := carried.get(len(row))) is not None:
+                text, left = held
+                if left > 1:
+                    carried[len(row)] = (text, left - 1)
+                else:
+                    del carried[len(row)]
+                row.append(text)
+
+        for cell in cells:
+            fill()
+            down = _span(cell, "rowspan")
+            for i in range(_span(cell, "colspan")):
+                value = _text(cell) if i == 0 else ""
+                if down > 1:
+                    carried[len(row)] = (value, down - 1)
+                row.append(value)
+        fill()
+        grid.append((row, bool(cells) and all(c.name == "th" for c in cells)))
+    return grid
+
+
 def _table(tag: Tag, builder: DocumentBuilder, keep: bool, *, furniture: bool = False, main: bool = False) -> None:
     rows: list[list[str]] = []
     headers: list[str] = []
-    for tr in tag.find_all("tr"):
-        cells = tr.find_all(["th", "td"])
-        values = [_text(c) for c in cells]
-        if not headers and cells and all(c.name == "th" for c in cells):
+    for values, all_headers in _grid(tag):
+        if not headers and all_headers:
             headers = values
         else:
             rows.append(values)
     if not headers and rows:
         headers, rows = rows[0], rows[1:]
-    caption_tag = tag.find("caption")
-    caption = _text(caption_tag) if caption_tag else None
+    captions = _own(tag, "caption")
+    caption = _text(captions[0]) if captions else None
     builder.table(headers, rows, caption=caption, keep_as_table=keep, furniture=furniture, main=main)
 
 
@@ -185,7 +229,13 @@ def _walk(node: Tag, builder: DocumentBuilder, keep_tables: bool, *, mark: bool 
             builder.heading(_text(child), _HEADINGS[child.name], **flags)
         elif child.name == "table":
             flush()
-            _table(child, builder, keep_tables, **flags)
+            if child.find("table") is None:
+                _table(child, builder, keep_tables, **flags)
+                continue
+            # A table that holds a table lays the page out: its cells are walked, so the inner table is read once,
+            # as its own rows, and the text beside it stays text.
+            for cell in _own(child, ["th", "td", "caption"]):
+                _walk(cell, builder, keep_tables, mark=mark)
         elif child.name in _BLOCK_TEXT:
             flush()
             builder.paragraph(_text(child), **flags)

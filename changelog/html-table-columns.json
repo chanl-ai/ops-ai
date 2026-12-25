@@ -1,0 +1,1 @@
+{"date":"2026-12-25","title":"Web page tables keep every value under its column","description":"Tables with merged cells, and tables inside a layout table, are now read correctly. Sync HTML documents with tables once to read them again.","tag":"fix"}
