@@ -76,16 +76,16 @@ else
     fi
   done
 fi
-# The long suites run as test shards (scripts/test_shard.py) beside one job for their lint, types and gates. A shard
-# stays under about 12 minutes of tests; fewer, longer shards pay the checkout, setup and database container once each
-# (measured 2026-11: 45 to 60 seconds of every job against 300 for a shard's tests).
-declare -A SHARDS=([agents-service]=5 [kb-service]=2 [platform-service]=2 [tools-service]=4)
+# The long suites run as test shards (scripts/test_shard.py) beside one job for their lint, types and gates. How many
+# follows the seconds table (PART_SECONDS and MAX_PARTS there), so nobody edits a count.
+SHARDED=(agents-service kb-service platform-service tools-service)
 # These share one job (one checkout, setup and database), run one after the other with a result line each, about 7
 # minutes together (measured 2026-12: models 5, files 1.5, runner under 1). documents-service takes 6 to 9 alone.
 SHORT=(files-service models-service runner-service)
 jobs_json=(); short=()
 for svc in ${services[@]+"${services[@]}"}; do
-  n=${SHARDS[$svc]:-0}
+  n=0
+  if [[ " ${SHARDED[*]} " == *" $svc "* ]]; then n=$(python3 scripts/test_shard.py --parts "services/$svc/tests"); fi
   if [ "$n" -eq 0 ]; then
     if [[ " ${SHORT[*]} " == *" $svc "* ]]; then short+=("$svc"); else jobs_json+=("{\"service\":\"$svc\",\"part\":\"verify\"}"); fi
     continue
@@ -100,7 +100,9 @@ if [ "${GITHUB_EVENT_NAME:-}" = pull_request ] && [ "${CI_FULL:-}" != true ]; th
 echo "heavy=$heavy"
 repo_json=()
 if [ "$full" = true ]; then
-  for p in ${rest[@]+"${rest[@]}"} checks scripts sdk; do repo_json+=("{\"part\":\"$p\"}"); done
+  for p in ${rest[@]+"${rest[@]}"} "checks 1/2" "checks 2/2" "scripts 1/2" "scripts 2/2" sdk; do
+    repo_json+=("{\"part\":\"$p\"}")
+  done
 fi
 if [ "${#repo_json[@]}" -eq 0 ]; then echo "repo_jobs=[]"; else echo "repo_jobs=[$(IFS=,; echo "${repo_json[*]}")]"; fi
 echo "release=$release"

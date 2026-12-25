@@ -157,8 +157,15 @@ jobs:
       - run: echo "the full run of develop"
 
   checks:
-    # The one list of checks (make/checks.mk), the same one `make verify`, verify-changed.sh and pre-commit run.
+    # The one list of checks (make/checks.mk), the same one `make verify`, verify-changed.sh and pre-commit run, in two
+    # halves of about equal measured seconds side by side. No entry reads what another wrote: each half is a fresh
+    # checkout. A red, cancelled or missing half is a red `checks` to the jobs that need it.
+    name: checks ${{ matrix.half }}/2
     needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        half: [1, 2]
     # A change of documents only runs them too (the plan's checklist flag): entries such as known-traps and md-images
     # read Markdown, and skipping them on the pull request met their first failure in the merge queue.
     # A full plan runs the list in the `repo` job's checks part, which waits for heavy (the queue, a develop push, ci:full):
@@ -168,7 +175,7 @@ jobs:
     # documents only runs it too (checklist, not code): entries read Markdown, as the queue's run of the list does.
     if: (needs.plan.outputs.checklist == 'true' &&(needs.plan.outputs.full != 'true' || needs.plan.outputs.heavy != 'true')) || needs.plan.outputs.release == 'true'
     runs-on: ubuntu-24.04
-    # make checks takes about 6.5 minutes (2026-12-25).
+    # make checks takes about 8 minutes whole (2026-12-25), so about 4 a half.
     timeout-minutes: 20
     services:
       postgres:
@@ -189,11 +196,13 @@ jobs:
           # caches the browser by the lockfile, so only a lockfile change downloads it again.
           browser: "true"
       - name: Lint and format the changed Python
+        if: matrix.half == 1
         run: |
           base=$(scripts/ci-own-base.sh "$BASE_SHA")
           mapfile -t files < <(git diff --name-only --diff-filter=ACMR "$base" HEAD -- '*.py')
           if [ "${#files[@]}" -gt 0 ]; then uv run ruff format --check "${files[@]}" && uv run ruff check "${files[@]}"; fi
       - name: Types of the packages
+        if: matrix.half == 1
         run: |
           base=$(scripts/ci-own-base.sh "$BASE_SHA")
           if git diff --name-only "$base" HEAD | grep -q '^packages/'; then uv run python scripts/check_tests_typecheck.py packages; fi
@@ -207,16 +216,20 @@ jobs:
           sudo docker cp "$id":/usr/bin/caddy /usr/local/bin/caddy
           docker rm "$id" >/dev/null
           caddy version
-      - run: make -s checks
+      - run: make -s checks CHECKS_PART=${{ matrix.half }}/2
 
   script-tests:
     # Beside `checks`, not after it. It runs when a file a script test reads changed (scripts/ci-plan.sh, `scripts`); a
     # full heavy plan, a release push among them, runs the tests in the `repo` job's scripts part instead.
-    name: script tests
+    name: script tests ${{ matrix.half }}/2
     needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        half: [1, 2]
     if: needs.plan.outputs.scripts == 'true' && needs.plan.outputs.checklist == 'true' && (needs.plan.outputs.full != 'true' || needs.plan.outputs.heavy != 'true')
     runs-on: ubuntu-24.04
-    # Under 5 minutes of tests (2026-12-25).
+    # About 6 minutes of tests whole (2026-12-25).
     timeout-minutes: 20
     services:
       postgres:
@@ -237,7 +250,7 @@ jobs:
           # scripts/tests/test_page_stack.py starts tools-service, which loads its review key into OPA at start and exits
           # when none answers; with OPS_INFRA=external that is the side container infra starts.
           infra: "true"
-      - run: uv run pytest -q -n auto --dist loadfile scripts/tests
+      - run: make -s python-scripts SCRIPTS_PART=${{ matrix.half }}/2
 
   golden-ddl:
     # The SQL Server DDL the store models compile to equals the reviewed golden files under deploy/database/golden/mssql.
@@ -438,14 +451,14 @@ jobs:
           fetch-depth: 0
       - uses: ./.github/actions/setup
         with:
-          node: ${{ matrix.part == 'checks' || matrix.part == 'sdk' || matrix.part == 'scripts' }}
+          node: ${{ startsWith(matrix.part, 'checks') || matrix.part == 'sdk' || startsWith(matrix.part, 'scripts') }}
           # The check list's usecase-runner check and the script tests' walk self-test (test_agents_scripts.py) drive
           # Chromium, as in the checks job; the setup action caches the browser by the lockfile.
-          browser: ${{ matrix.part == 'checks' || matrix.part == 'scripts' }}
+          browser: ${{ startsWith(matrix.part, 'checks') || startsWith(matrix.part, 'scripts') }}
           infra: "true"
       # The check list's gateway-route check needs the image's Caddy (the checks job installs it the same way).
       - name: Install the image's Caddy for the gateway route check
-        if: matrix.part == 'checks'
+        if: startsWith(matrix.part, 'checks')
         run: |
           pin=$(sed -n 's/^FROM \${IMAGE_REGISTRY}\(caddy:[^ ]*\) AS caddy-image$/\1/p' deploy/fly/Dockerfile)
           scripts/retry-network.sh -t 120 -l "caddy pull" -- docker pull "$pin"
@@ -466,8 +479,8 @@ jobs:
         run: |
           case "$PART" in
             pool-*) make python-pool VERIFY_POOL="$PART" ;;
-            checks) make -k python-lint python-checks ;;
-            scripts) make python-scripts ;;
+            checks\ *) make -k python-lint python-checks CHECKS_PART="${PART#checks }" ;;
+            scripts\ *) make python-scripts SCRIPTS_PART="${PART#scripts }" ;;
             sdk) make sdk-verify changelog-verify ;;
             *) echo "unknown part $PART"; exit 1 ;;
           esac
