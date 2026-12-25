@@ -10,6 +10,7 @@ team of the base, source or document they belong to.
 from __future__ import annotations
 
 import hashlib
+import json
 from collections.abc import Mapping
 from datetime import datetime
 from typing import Annotated, Any, ClassVar, Literal, NamedTuple, NotRequired, TypedDict, cast
@@ -2026,6 +2027,35 @@ class KnowledgeStore(Store):
             if audit is not None:
                 team = await self._team_of(c, kb_sources, tenant, source_id)
                 await record_audit(c, kb_outbox, tenant_id=tenant, team_id=team, **audit)
+
+    async def set_passage_details(self, tenant: str, source_id: str, details: Mapping[str, Mapping[str, str]]) -> int:
+        """Rewrites the `department` and `sensitivity` details held on the passages of the source's items, from
+        `details` by item id, and leaves every other detail of a passage as it is. Returns the passages changed."""
+        moved = ("department", "sensitivity")
+        q = (
+            sa.select(kb_chunks.c.id, kb_chunks.c.item_id, kb_chunks.c.metadata)
+            .join(
+                kb_items, sa.and_(kb_items.c.tenant_id == kb_chunks.c.tenant_id, kb_items.c.id == kb_chunks.c.item_id)
+            )
+            .where(kb_chunks.c.tenant_id == tenant, kb_items.c.source_id == source_id)
+        )
+        # Passages of one document mostly hold the same details, so they are written together: one statement for each
+        # distinct set of details, 500 passages at a time.
+        writes: dict[str, list[str]] = {}
+        async with self.tx() as c:
+            for chunk_id, item_id, held in (await c.execute(q)).all():
+                now = dict(held or {})
+                new = {**now, **{k: v for k, v in details.get(item_id, {}).items() if k in moved}}
+                if new != now:
+                    writes.setdefault(json.dumps(new, sort_keys=True), []).append(chunk_id)
+            for new_json, ids in writes.items():
+                for at in range(0, len(ids), 500):
+                    await c.execute(
+                        sa.update(kb_chunks)
+                        .where(kb_chunks.c.tenant_id == tenant, kb_chunks.c.id.in_(ids[at : at + 500]))
+                        .values(metadata=json.loads(new_json))
+                    )
+        return sum(len(ids) for ids in writes.values())
 
     async def detach(self, tenant: str, kb_id: str, source_id: str) -> None:
         async with self.tx() as c:

@@ -2092,7 +2092,7 @@ class KnowledgeService:
                         known_sections=drafted,
                     )
                     run.notes.update(n for n in result.notes if "stopped" in n)
-        return pieces(who.tenant_id, item_id, version, title, result, self._metadata(s, doc)), result
+        return pieces(who.tenant_id, item_id, version, title, result, self._metadata(s, doc.source.fields)), result
 
     async def _drafts(self, who: Who, item_id: str) -> list[ChangeRow]:
         """The item's FAQ drafts that still stand (a superseded one was replaced by a newer draft of its section)."""
@@ -2234,10 +2234,12 @@ class KnowledgeService:
                 known.setdefault(piece_digest(texts[u.chunk_id]), []).append(u.text)
         return known
 
-    def _metadata(self, s: SourceRow, doc: ParsedDocument) -> dict[str, str]:
+    def _metadata(self, s: SourceRow, fields: Mapping[str, object] | None) -> dict[str, str]:
+        """The details an item's passages carry: the source's mapping over the item's `fields`, with the source's
+        collection as `department` and the higher of the source's and the mapped sensitivity."""
         mapped = resolve_metadata(
             self.settings_of(s).metadata_mapping,
-            fields=doc.source.fields,
+            fields={k: str(v) for k, v in (fields or {}).items()},
             collection=str(s.collection),
             source_owner=str(s.owner),
             source_sensitivity=cast(Sensitivity, s.sensitivity),
@@ -3345,6 +3347,12 @@ class KnowledgeService:
             await self.store.update_source(who.tenant_id, source_id, values, audit=entry)
         _, by_source = await self._joined(who.tenant_id)
         after = s.model_copy(update=values)
+        if (after.collection, after.sensitivity) != (s.collection, s.sensitivity):
+            # A passage holds its own copy of both, which a condition on document details reads: they follow the
+            # source now, with no new split.
+            items = await self.store.items(who.tenant_id, source_ids=[source_id])
+            details = {i.id: self._metadata(after, i.fields) for i in items}
+            await self.store.set_passage_details(who.tenant_id, source_id, details)
         rebuild = None
         if given and rebuild_for(before, self.settings_of(after)) != "none":
             rebuild = await self.start_rebuild(who, after)
