@@ -408,6 +408,12 @@ The starting point you pick when you create the base fills in how many passages 
 gives back. The base does not remember which one it started from, and every value stays editable on **Settings**. Every
 base also starts with **Rerank** and **Decline a question about a subject no passage names** on.
 
+| Starting point | What it does |
+|---|---|
+| Answers with sources (default) | Up to 8 passages, an answer with citations, an uncited answer withheld |
+| Fewer, safer answers | Up to 5 passages with higher floors, an answer with citations, an uncited answer withheld |
+| Passages only | Up to 10 passages with lower floors, returned as passages; nothing withheld |
+
 `opsai kb set <kb-id>` changes the **Search** settings from the command line. It saves only the options you name and
 leaves the rest as they are:
 
@@ -431,12 +437,6 @@ opsai kb set <kb-id> --rewrite rewrite --rewrite-instructions "Use the terms of 
 
 The command with no option is refused, because it would save nothing. A value out of range is refused by the service,
 and the command prints its reason. Filters, and the **Answer**, **Sync** and **Access** sections, are set in the console.
-
-| Starting point | What it does |
-|---|---|
-| Answers with sources (default) | Up to 8 passages, an answer with citations, an uncited answer withheld |
-| Fewer, safer answers | Up to 5 passages with higher floors, an answer with citations, an uncited answer withheld |
-| Passages only | Up to 10 passages with lower floors, returned as passages; nothing withheld |
 
 The **Answer** section holds four settings:
 
