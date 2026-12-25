@@ -56,6 +56,15 @@ REWRITE_MODES = ("off", "rewrite")
 
 
 def main(argv: list[str]) -> int:
+    ns = build_parser().parse_args(argv)
+    try:
+        return _dispatch(ns, client(ns))
+    except Exception as exc:
+        return refuse(exc)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """Every `opsai kb` verb with its options; parsing with it sends nothing."""
     ap = parser("opsai kb", "Knowledge bases, sources, items, search and changes.")
     sub = ap.add_subparsers(dest="verb", required=True)
     common = [verb_options()]
@@ -168,11 +177,7 @@ def main(argv: list[str]) -> int:
         "--view", choices=CHANGE_VIEWS, default=CHANGE_VIEWS[0], help="open (the default), mine, resolved or all"
     )
     sub.add_parser("change", parents=common, help="one knowledge change").add_argument("change")
-    ns = ap.parse_args(argv)
-    try:
-        return _dispatch(ns, client(ns))
-    except Exception as exc:
-        return refuse(exc)
+    return ap
 
 
 def _dispatch(ns: argparse.Namespace, ops: OpsAI) -> int:
