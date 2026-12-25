@@ -34,7 +34,7 @@ from ops_engine.worker import Worker, WorkerHost
 from ops_identity import ActingForTokens, ServiceClient, dev_service_signer, mint_service_token
 from ops_service_kit.settings import Settings
 from ops_store.testing import DATABASES, NO_SQL_SERVER, sql_server_schema
-from tests.conftest import SEED, FakeGraphModels, fixture_knowledge, scripted_model, with_sign_in
+from tests.conftest import SEED, FakeGraphModels, emptied, fixture_knowledge, scripted_model, with_sign_in
 
 DECIDER = {"X-Dev-User": "m.okafor@harborpine.example", "X-Team-Id": "team_ops"}
 REFUSAL = "This request was revoked, so there is nothing left to decide. No access was granted."
@@ -121,6 +121,9 @@ def asked(key: str) -> dict[str, Any]:
 @pytest.fixture
 async def stack(url: str) -> AsyncIterator[Stack]:
     engine = create_async_engine(url)
+    if engine.dialect.name == "postgresql":
+        # `work` stops after 50 rows and the oldest go first, so runs other tests left queued would use them up.
+        await emptied(engine)
     settings = Settings(database_url=url, seed_dir=SEED, review_key=SecretStr("test-review-key"))
     calls: list[str] = []
 
