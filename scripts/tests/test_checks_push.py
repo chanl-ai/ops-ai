@@ -116,11 +116,14 @@ def test_a_conflict_with_the_base_and_uncommitted_files_are_named_in_a_line_each
     git("switch", "-qc", "work")
     change("mine\n")
     git("switch", "-q", "develop")
+    # A merge that brings in a picture or a PDF: the bytes are not UTF-8, and the merge output prints them raw.
+    (repo / "scan.pdf").write_bytes(b"%PDF \xff\xd8\x81\n")
+    git("add", "scan.pdf")
     change("theirs\n")
     git("switch", "-q", "work")
     out = run(repo, "old")
     lines = out.stdout.splitlines()
-    assert any("conflicts with develop" in line and "shared.txt" in line for line in lines), out.stdout + out.stderr
+    assert any("may conflict with develop" in line and "shared.txt" in line for line in lines), out.stdout + out.stderr
     assert any("uncommitted" in line and "new.py" in line for line in lines), out.stdout + out.stderr
     # The push hook hands the changed paths in a file: it must not spend time asking version control for either.
     (tmp_path / "changed").write_text("new.py\n")
