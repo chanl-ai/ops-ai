@@ -7,6 +7,7 @@ import { ChevronDown, CircleDashed, Layers, Pause, PenLine, Play, RefreshCw, Shi
 import { toast } from 'sonner';
 
 import { AddPageDialog } from '@/components/knowledge/add-page-dialog';
+import { titleClash } from '@/components/knowledge/page-title';
 import { toastAdded, toastSync } from '@/components/knowledge/sync-toast';
 import { SensitivityBadge, SourceKindIcon, SourceStatusBadge } from '@/components/knowledge/knowledge-meta';
 import { SourceHostsWaiting } from '@/components/knowledge/source-hosts-waiting';
@@ -27,7 +28,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { STRATEGY_LABEL } from '@/components/sources/ingest-meta';
 import { useKnowledgeApiUrl } from '@/hooks/knowledge-address';
-import { useAddSourceFiles, useDeleteSource, usePauseSource, usePutSourceItem, useSource, useSyncSource } from '@/hooks/knowledge-queries';
+import { useAddSourceFiles, useDeleteSource, useFindItemsTitled, usePauseSource, usePutSourceItem, useSource, useSyncSource } from '@/hooks/knowledge-queries';
 import { useTabParam } from '@/hooks/use-tab-param';
 import { count, plural } from '@/lib/format';
 import type { SyncOptions } from '@/lib/types/knowledge';
@@ -59,6 +60,7 @@ export default function SourcePage() {
   const [adding, setAdding] = React.useState<'files' | 'page' | null>(null);
   const addFiles = useAddSourceFiles();
   const putItem = usePutSourceItem();
+  const findTitle = useFindItemsTitled(id);
   const apiBase = useKnowledgeApiUrl();
 
   if (query.isPending)
@@ -298,6 +300,8 @@ export default function SourcePage() {
             onOpenChange={(o) => !o && setAdding(null)}
             title="Add page"
             saving={putItem.isPending}
+            // Every item of a typed text source is a page, so a title found here is the page a save would replace.
+            findTitle={(title) => findTitle.mutateAsync(title).then((found) => titleClash(found.data.map((i) => ({ title: i.title, docType: 'typed' })), title))}
             onSubmit={(input) =>
               putItem
                 .mutateAsync({ id: s.id, input: { name: `${slugify(input.title, { width: 200, fallback: 'page' })}.md`, title: input.title, text: input.text } })
