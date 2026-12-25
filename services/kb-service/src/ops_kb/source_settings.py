@@ -19,7 +19,7 @@ from pydantic.alias_generators import to_camel
 from ops_ingest import IngestSettings, InvalidIngestError, validate_settings
 from ops_ingest.metadata import MappingError, MetadataMapping, validate_mapping
 from ops_ingest.models import AI_STEPS, IngestStrategy
-from ops_ingest.rules import Rule
+from ops_ingest.rules import Rule, RuleError, validate_rule
 from ops_ingest.split import DOCUMENTS_SPLIT, LEGACY_DOCUMENTS_SPLIT, ai_step_allowed, preset_for
 from ops_service_kit.http import JsonValue
 from ops_store.schedule import InvalidSchedule, checked
@@ -73,9 +73,9 @@ FILE_SPLIT: list[IngestStrategy] = list(DOCUMENTS_SPLIT)
 
 
 def preset_of(strategies: list[IngestStrategy], *, table_rows: bool = True) -> str:
-    """The preset label for a source's steps. `ops_ingest` names the headings-only steps Email templates, because with
-    rows on they are the steps before rows and mark a source not yet upgraded. With rows off they are the default
-    every file source starts on, so they read as Documents."""
+    """The preset label for a source's steps: the one preset whose steps they are, else `custom`. The headings-only
+    steps belong to no preset. With rows off they are the default every file source starts on, so they read as
+    Documents; with rows on they are a source's own split and read as `custom`, never as a preset guessed from them."""
     if not table_rows and set(strategies) - {"card"} == set(LEGACY_DOCUMENTS_SPLIT):
         return "documents"
     return preset_for(strategies)
@@ -183,6 +183,12 @@ def merged(current: SourceSettings, patch: dict[str, JsonValue], *, table_rows: 
         first = e.errors()[0]
         where = ".".join(str(p) for p in first["loc"])
         raise InvalidSettings(f"{where}: {first['msg']}") from e
+    # Checked when a save sends rules: one saved earlier is not read again, so its source's other settings still save.
+    for n, rule in enumerate(out.rules if "rules" in patch else []):
+        try:
+            validate_rule(rule)
+        except RuleError as e:
+            raise InvalidSettings(f"rules.{n}.{to_camel(rule.field)}: {e}") from e
     try:
         validate_settings(out.ingest)
         for m in out.metadata_mapping:

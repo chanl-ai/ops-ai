@@ -491,3 +491,8 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-1204 | kb-service | A cleaned page keeps a sentence that starts like boilerplate | api | passing |
 | uc-1205 | kb-service | A document emptied by cleaning says why | api | passing |
 | uc-1206 | kb-service | A numbered procedure answers with its step numbers | api | passing |
+| uc-1220 | kb-service | A bad source rule is refused and the source still syncs | api | draft |
+| uc-1221 | kb-service | A base with Table rows on answers a fee question from one row | api | draft |
+| uc-1222 | kb-service | A fixed-size source answers a question worded like a heading | api | draft |
+| uc-1223 | kb-service | A source moved to another collection is found by a condition on it | api | draft |
+| uc-1224 | kb-service | A condition on a mapped detail field narrows a search | api | draft |

@@ -842,3 +842,33 @@ async def test_table_rows_a_person_turns_on_for_a_base_read_back_on_while_the_sw
         src = data(await client.post("/v1/sources", json=body), 201)
     seen = (shown, "table_rows" in src["ingest"]["strategies"])
     assert seen == (WITH_ROWS, True), f"the base's steps read back, and whether its new source splits by row: {seen}"
+
+
+async def test_a_base_that_holds_rows_only_as_the_default_follows_the_switch_when_it_goes_off(
+    engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A base made while rows are the default saves them with the rest of its settings. Nobody chose them, so with the
+    switch off it reads the old steps and its new source gets them, while a base a person then turns on keeps rows."""
+    async with kb_client(engine, tenant) as client:
+        kb_id = await base(client, "Fee schedules")
+    monkeypatch.setenv(SWITCH, "false")
+    async with kb_client(engine, tenant) as client:
+        shown = data(await client.get(f"/v1/knowledge-bases/{kb_id}"))["sourceDefaults"]["strategies"]
+        src = data(await client.post("/v1/sources", json={"type": "push", "name": "Fee sheets", "kbIds": [kb_id]}), 201)
+        assert (shown, "table_rows" in src["ingest"]["strategies"]) == (LEGACY, False), (shown, src["ingest"])
+        data(await client.patch(f"/v1/knowledge-bases/{kb_id}", json={"sourceDefaults": {"strategies": WITH_ROWS}}))
+        assert data(await client.get(f"/v1/knowledge-bases/{kb_id}"))["sourceDefaults"]["strategies"] == WITH_ROWS
+
+
+async def test_table_rows_a_person_turned_on_stay_on_when_another_setting_of_the_base_is_saved(
+    engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A save that names no steps keeps what the base had: with the switch off, a save of the passage size alone
+    must not drop the record that a person turned Table rows on, or the base reads back off."""
+    monkeypatch.setenv(SWITCH, "false")
+    async with kb_client(engine, tenant) as client:
+        kb_id = await base(client, "Fee schedules")
+        data(await client.patch(f"/v1/knowledge-bases/{kb_id}", json={"sourceDefaults": {"strategies": WITH_ROWS}}))
+        data(await client.patch(f"/v1/knowledge-bases/{kb_id}", json={"sourceDefaults": {"size": 500}}))
+        shown = data(await client.get(f"/v1/knowledge-bases/{kb_id}"))["sourceDefaults"]
+    assert (shown["strategies"], shown["size"]) == (WITH_ROWS, 500), shown

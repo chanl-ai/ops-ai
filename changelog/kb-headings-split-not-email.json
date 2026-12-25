@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-25",
+  "title": "A headings split is no longer named Email templates",
+  "description": "A source split at its headings is now described by its own split on Settings, not shown as the Email templates preset.",
+  "tag": "fix"
+}

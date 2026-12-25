@@ -99,6 +99,7 @@ PNG scan and a two-page TIFF scan, all of a made-up enrolment form.
 | S21 | `clean` drops a sentence that opens like a boilerplate line | `test_clean.py::test_a_sentence_that_opens_like_boilerplate_is_kept_and_a_bare_boilerplate_line_is_dropped` |
 | S22 | `clean` removes the text between a less-than and a greater-than sign as a tag | `test_clean.py::test_text_between_comparison_signs_is_kept_and_a_leftover_tag_is_removed` |
 | S23 | `clean` keeps a share or subscribe line that is one item of a list | `test_clean.py::test_a_boilerplate_line_inside_a_list_is_dropped_and_the_other_items_stay` |
+| S24 | A `fixed` window that runs over a heading indexes neither heading's words, so a question worded like a heading finds no passage | `test_split.py::test_a_fixed_window_across_two_headings_holds_each_headings_words` |
 
 ## Metadata, dedupe, versions, rules
 
@@ -119,6 +120,8 @@ PNG scan and a two-page TIFF scan, all of a made-up enrolment form.
 | R3 | An include rule overrides an exclude rule | `test_rules.py::test_exclude_wins_over_include` |
 | R4 | `*` in a path glob crosses folders | `test_rules.py::test_single_star_stays_in_folder` |
 | R5 | Title, MIME, modified-after or size-under rules are ignored or mis-parsed | `test_rules.py::test_rule_fields` |
+| R6 | An exclude rule with an empty value matches every item, so a sync removes every document | `test_rules.py::test_an_exclude_rule_with_no_title_words_matches_no_document` |
+| R7 | An include rule with an empty value matches no item, so every item matches no include rule and a sync removes every document | `test_rules.py::test_an_include_rule_with_no_title_words_leaves_every_document_in` |
 
 ## Seen failing
 

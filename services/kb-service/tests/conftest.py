@@ -53,6 +53,7 @@ BOTH_DATABASES = frozenset(
         "test_list_routes.py",
         "test_statement_budget.py",
         "test_table_rows_default.py",
+        "test_source_settings.py",
         "test_failed_document_shown_everywhere.py",
         "test_durable_jobs.py",
         "test_doc_trust.py",

@@ -392,3 +392,8 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-1204 | kb-service | A cleaned page keeps a sentence that starts like boilerplate | api | `knowledge/a-cleaned-page-keeps-a-sentence.md` |
 | uc-1205 | kb-service | A document emptied by cleaning says why | api | `knowledge/a-document-emptied-by-cleaning-says.md` |
 | uc-1206 | kb-service | A numbered procedure answers with its step numbers | api | `knowledge/a-numbered-procedure-answers-with-its.md` |
+| uc-1220 | kb-service | A bad source rule is refused and the source still syncs | api | `knowledge/a-bad-source-rule-is-refused.md` |
+| uc-1221 | kb-service | A base with Table rows on answers a fee question from one row | api | `knowledge/a-base-with-table-rows-on.md` |
+| uc-1222 | kb-service | A fixed-size source answers a question worded like a heading | api | `knowledge/a-fixed-size-source-answers-a.md` |
+| uc-1223 | kb-service | A source moved to another collection is found by a condition on it | api | `knowledge/a-source-moved-to-another-collection.md` |
+| uc-1224 | kb-service | A condition on a mapped detail field narrows a search | api | `knowledge/a-condition-on-a-mapped-detail.md` |

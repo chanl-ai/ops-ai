@@ -466,6 +466,10 @@ TABLE_ROWS_REVERTED = "tableRowsReverted"
 # are also what every base saved before rows existed, so the list alone cannot tell the two apart; a save that names
 # exactly them sets this, and a base without it reads that list as the default. The API never shows it.
 TABLE_ROWS_OFF = "tableRowsOff"
+# Its mirror for an install whose default is off: a person turned Table rows on for the base. The steps with rows are
+# also what every base made while rows were the default saved, so the list alone cannot tell the two apart; a save
+# that names exactly them while the default is off sets this. The API never shows it.
+TABLE_ROWS_ON = "tableRowsOn"
 # The service event a source raises when it keeps failing, so a workflow can tell its owner.
 FAILING_EVENT = "knowledge.source.failing"
 FLAGGED_EVENT = "knowledge.document.flagged"
@@ -1057,7 +1061,9 @@ class KnowledgeService:
                 }
                 for s in attached
             ],
-            "metadataKeys": [],
+            # The details its sources map onto their passages, each once: what a condition on document details may
+            # name. Read from the sources' settings, so nothing stored is counted.
+            "metadataKeys": sorted({m.key for s in attached for m in self.settings_of(s).metadata_mapping}),
             "suggestedQuestions": [],
             "heldCount": 0,
             **(DetailParts(embedding=cov) if cov else DetailParts()),
@@ -1099,6 +1105,8 @@ class KnowledgeService:
         kept: dict[str, JsonValue] = {k: v for k, v in narrow.an_object(chosen, "settings").items() if k != "retrieval"}
         if rows_turned_off(None, i.get("sourceDefaults"), table_rows=self.table_rows):
             kept[TABLE_ROWS_OFF] = True
+        if rows_turned_on(None, i.get("sourceDefaults"), table_rows=self.table_rows):
+            kept[TABLE_ROWS_ON] = True
         row: NewBase = {
             "tenant_id": who.tenant_id,
             "id": i.get("id") or new_id("kb"),
@@ -1196,6 +1204,8 @@ class KnowledgeService:
             rest = {k: v for k, v in narrow.an_object(after, "settings").items() if k != "retrieval"}
             if rows_turned_off(b.settings, sections["sourceDefaults"], table_rows=self.table_rows):
                 rest[TABLE_ROWS_OFF] = True
+            if rows_turned_on(b.settings, sections["sourceDefaults"], table_rows=self.table_rows):
+                rest[TABLE_ROWS_ON] = True
             if rest != dict(b.settings or {}):
                 values["settings"] = rest
         if values:
@@ -1930,20 +1940,25 @@ class KnowledgeService:
         await self.settle_repeats(who, str(s.id))
         return run
 
-    async def settle_repeats(self, who: Who, source_id: str) -> None:
-        """Counts the lines repeated across a website source's pages after a sync; when the set changed, the pages
-        built under the old set are rebuilt in the background from their snapshots, with nothing fetched."""
+    async def settle_repeats(self, who: Who, source_id: str, *, rebuild: bool = True) -> SourceRow:
+        """Counts the lines repeated across a website source's pages, after a sync or a save that turns the setting
+        on (a sync made while it was off counted none); when the set changed, the pages built under the old set are
+        rebuilt in the background from their snapshots, with nothing fetched. With `rebuild` False the caller starts
+        that rebuild from the source this returns, which holds the lines as now counted."""
         s = await self._source_row(who, source_id)
         if not self.settings_of(s).cleaning.site_repeats:
-            return
+            return s
         items = [i for i in await self.store.items(who.tenant_id, source_ids=[source_id]) if i.status == "indexed"]
         found = repeated([str(x) for x in i.lines] if i.lines is not None else None for i in items)
         cfg: Json = dict(s.config or {})
         if found == list(json_list(cfg.get("repeats"))):
-            return
+            return s
         cfg["repeats"] = [*found]
         await self.store.update_source(who.tenant_id, source_id, {"config": cfg})
-        await self.start_rebuild(who, s.model_copy(update={"config": cfg}))
+        s = s.model_copy(update={"config": cfg})
+        if rebuild:
+            await self.start_rebuild(who, s)
+        return s
 
     async def settle_run(self, who: Who, s: SourceRow, status: str, *, activate: bool) -> None:
         """Records a run's outcome on the source; the second failure in a row, or a failure a day into a failing
@@ -2380,7 +2395,7 @@ class KnowledgeService:
                         known_sections=drafted,
                     )
                     run.notes.update(n for n in result.notes if "stopped" in n)
-        return pieces(who.tenant_id, item_id, version, title, result, self._metadata(s, doc)), result
+        return pieces(who.tenant_id, item_id, version, title, result, self._metadata(s, doc.source.fields)), result
 
     async def _drafts(self, who: Who, item_id: str) -> list[ChangeRow]:
         """The item's FAQ drafts that still stand (a superseded one was replaced by a newer draft of its section)."""
@@ -2522,10 +2537,12 @@ class KnowledgeService:
                 known.setdefault(piece_digest(texts[u.chunk_id]), []).append(u.text)
         return known
 
-    def _metadata(self, s: SourceRow, doc: ParsedDocument) -> dict[str, str]:
+    def _metadata(self, s: SourceRow, fields: Mapping[str, object] | None) -> dict[str, str]:
+        """The details an item's passages carry: the source's mapping over the item's `fields`, with the source's
+        collection as `department` and the higher of the source's and the mapped sensitivity."""
         mapped = resolve_metadata(
             self.settings_of(s).metadata_mapping,
-            fields=doc.source.fields,
+            fields={k: str(v) for k, v in (fields or {}).items()},
             collection=str(s.collection),
             source_owner=str(s.owner),
             source_sensitivity=cast(Sensitivity, s.sensitivity),
@@ -3720,8 +3737,17 @@ class KnowledgeService:
             await self.store.update_source(who.tenant_id, source_id, values, audit=entry)
         _, by_source = await self._joined(who.tenant_id)
         after = s.model_copy(update=values)
+        if (after.collection, after.sensitivity) != (s.collection, s.sensitivity):
+            # A passage holds its own copy of both, which a condition on document details reads: they follow the
+            # source now, with no new split.
+            items = await self.store.items(who.tenant_id, source_ids=[source_id])
+            details = {i.id: self._metadata(after, i.fields) for i in items}
+            await self.store.set_passage_details(who.tenant_id, source_id, details)
         rebuild = None
         if given and rebuild_for(before, self.settings_of(after)) != "none":
+            if self.settings_of(after).cleaning.site_repeats and not before.cleaning.site_repeats:
+                # Just turned on: the lines are counted now, from the pages as last read, so this rebuild drops them.
+                after = await self.settle_repeats(who, source_id, rebuild=False)
             rebuild = await self.start_rebuild(who, after)
         return {**self._source(after, by_source.get(source_id, [])), "rebuild": rebuild}
 
@@ -6143,11 +6169,25 @@ def rows_turned_off(saved: Json | None, sent: JsonValue, *, table_rows: bool) ->
     return old if table_rows else held and old
 
 
+def rows_turned_on(saved: Json | None, sent: JsonValue, *, table_rows: bool) -> bool:
+    """The mirror of `rows_turned_off`, for an install whose default is off: whether a base keeps Table rows on after
+    a save that sends `sent` over the `saved` settings. A save naming exactly the steps with rows while the default is
+    off is a person turning them on, one naming other steps turns that off, and one naming no steps keeps what the base
+    had. While rows are the default those steps are what every base reads, so a save of them then is no one's choice."""
+    held = bool((saved or {}).get(TABLE_ROWS_ON))
+    steps = sent.get("strategies") if isinstance(sent, dict) else None
+    if steps is None:
+        return held
+    chosen = steps == FILE_SPLIT
+    return held and chosen if table_rows else chosen
+
+
 def sections_of(slug: str, retrieval: Json, saved: Json | None, *, table_rows: bool = True) -> Sections:
     """Every settings section of a base as it applies: the defaults under what the base stored, with keys it no longer
     keeps left out. A base saved before the answer section existed keeps the answer shape and no-answer message it held
     in its retrieval settings. `table_rows` is the kill switch (settings.kb_table_rows_default): while it is off the
-    default source steps are the old ones, and a base holding either default list reads them."""
+    default source steps are the old ones, and a base holding either default list reads them, unless a person turned
+    Table rows on for it (`tableRowsOn`, set by `rows_turned_on`)."""
     held = dict(retrieval)
     out: Json = {
         "retrieval": {
@@ -6167,8 +6207,11 @@ def sections_of(slug: str, retrieval: Json, saved: Json | None, *, table_rows: b
         if name == "sourceDefaults":
             steps = given.get("strategies")
             if not table_rows:
+                # The old steps are the default here. A base made while rows were the default saved the steps with
+                # rows as its default, so they are read as unset too, unless a person's turning them on is on record.
                 floor["strategies"] = [*LEGACY_DOCUMENTS_SPLIT]
-                if steps in (LEGACY_DOCUMENTS_SPLIT, FILE_SPLIT):
+                chose_rows = steps == FILE_SPLIT and bool((saved or {}).get(TABLE_ROWS_ON))
+                if steps in (LEGACY_DOCUMENTS_SPLIT, FILE_SPLIT) and not chose_rows:
                     del given["strategies"]
             elif steps == LEGACY_DOCUMENTS_SPLIT and not (saved or {}).get(TABLE_ROWS_OFF):
                 # Every base saved its default steps with the rest of its settings, so one holding the steps from
