@@ -19,7 +19,14 @@ from typing import Annotated, Any, Literal, cast
 from urllib.parse import urlsplit, urlunsplit
 
 from pydantic import AliasChoices, BaseModel, Field, HttpUrl, SecretStr, field_validator, model_validator
-from pydantic_settings import BaseSettings, EnvSettingsSource, NoDecode, PydanticBaseSettingsSource, SettingsConfigDict
+from pydantic_settings import (
+    BaseSettings,
+    EnvSettingsSource,
+    NoDecode,
+    PydanticBaseSettingsSource,
+    SecretsSettingsSource,
+    SettingsConfigDict,
+)
 from pydantic_settings.sources.utils import parse_env_vars
 
 from .flags import Flags
@@ -56,8 +63,9 @@ def _installed_plugins() -> bool:
 def _secrets_dir() -> Path | None:
     """Secrets as files (Docker and Kubernetes secrets): a file per setting, named after its env name in any case
     (ops_review_key for OPS_REVIEW_KEY), read when no env value is set. /run/secrets unless OPS_SECRETS_DIR names
-    another folder; none when the folder does not exist."""
-    folder = Path(os.environ.get("OPS_SECRETS_DIR") or "/run/secrets")
+    another folder; none when the folder does not exist. Read from the environment the settings are being read from,
+    each time they are: a service that shares its process reads its own folder, never another's files."""
+    folder = Path(environment().get("OPS_SECRETS_DIR") or "/run/secrets")
     return folder if folder.is_dir() else None
 
 
@@ -194,9 +202,26 @@ class Settings(ScopedSettings):
         env_prefix="OPS_",
         env_nested_delimiter="__",
         extra="ignore",
-        secrets_dir=_secrets_dir(),
         env_ignore_empty=True,
     )
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        # The secrets folder is the reading service's own, found now and not when this module was imported.
+        files = SecretsSettingsSource(settings_cls, secrets_dir=_secrets_dir())
+        return (
+            *super().settings_customise_sources(
+                settings_cls, init_settings, env_settings, dotenv_settings, file_secret_settings
+            )[:-1],
+            files,
+        )
 
     environment: Literal["dev", "test", "production"] = "dev"
     # dev: a fixed user, no sign-in, and only when a development stack or a test names it. platform: every caller is

@@ -13,6 +13,7 @@ import json
 import logging
 from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -78,6 +79,34 @@ async def test_two_services_at_once_each_read_their_own_key_and_database_and_the
     )
     assert seen == [("ledger-service", "mk_ledger", LEDGER_URL), ("billing-service", None, BILLING_URL)]
     assert (kit_settings.scope(), key(), Settings().database_url) == (None, "mk_process", PROCESS_URL)
+
+
+async def test_each_service_reads_key_files_from_its_own_folder_and_never_from_anothers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folders = {name: tmp_path / name for name in ("process", "ledger", "billing")}
+    for folder in folders.values():
+        folder.mkdir()
+    (folders["process"] / "ops_review_key").write_text("rk_process")
+    (folders["ledger"] / "ops_review_key").write_text("rk_ledger")
+    # The process's folder is set after the settings module was imported: a folder is read when settings are.
+    monkeypatch.setenv("OPS_SECRETS_DIR", str(folders["process"]))
+
+    async def as_service(name: str, environment: Mapping[str, str]) -> str:
+        kit_settings.enter_scope(name, environment)
+        return Settings().review_key.get_secret_value()
+
+    seen = await asyncio.wait_for(
+        asyncio.gather(
+            as_service("ledger-service", {"OPS_SECRETS_DIR": str(folders["ledger"])}),
+            # Its own folder holds no review key: it keeps the default, never the ledger's or the process's file.
+            as_service("billing-service", {"OPS_SECRETS_DIR": str(folders["billing"])}),
+        ),
+        WAIT_S,
+    )
+    default = Settings.model_fields["review_key"].default.get_secret_value()
+    assert seen == ["rk_ledger", default]
+    assert Settings().review_key.get_secret_value() == "rk_process"
 
 
 async def test_a_task_and_a_thread_started_inside_a_service_read_that_services_settings(
