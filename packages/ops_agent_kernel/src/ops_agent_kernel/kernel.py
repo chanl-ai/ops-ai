@@ -397,8 +397,8 @@ class _TurnState:
 
 # What the model is told when it calls a skill step's workflow again while the run it started goes on.
 ALREADY_RUNNING = (
-    "This workflow is already running and its result comes later. Do not start it again in this reply; tell the person "
-    "it is still running."
+    "This workflow was already started in this reply and had not ended when its call returned. Do not start it again "
+    "in this reply; tell the person what that call said."
 )
 # What the model is told with a tool result the person already sees drawn, so it does not present it again.
 SHOWN = (

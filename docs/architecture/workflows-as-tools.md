@@ -43,8 +43,9 @@ it, and the plan stays open when the reply ends. Another call that works in the 
 a call whose run is paused.
 
 While a run holds a skill step, its workflow is not offered again for the rest of that reply, and a further call of it
-with other inputs is refused. The same call with the same inputs is answered from the first one. A later message can
-still start the workflow again.
+with other inputs is refused. The same call with the same inputs is answered from the first one. After an approval, or
+when a step runs again after a review, a call with other inputs can start another run. A later message can still start
+the workflow again.
 
 ## Rules
 
