@@ -16,6 +16,7 @@ from openpyxl import Workbook
 from ops_ingest.models import Paragraph, ParsedDocument, Table
 from ops_ingest.parsers import parse
 from ops_ingest.parsers.html import parse_html
+from tests.conftest import fixture_bytes
 
 SLOTS_CSV = b"Dock,Window,Carrier\nD4,06:00-08:00,Harbour Line\nD7,09:30-11:00,Ridgeway Haulage\n"
 
@@ -246,6 +247,37 @@ def test_an_attached_office_file_saved_with_a_password_says_it_needs_the_passwor
     assert BODY in _paragraph_texts(doc)
     [warning] = _not_read(doc, "terms.docx")
     assert "password" in warning, warning
+
+
+# ---------------------------------------------------------------------------------------------------------
+# An attachment whose name does not say what it is: its content type does
+# ---------------------------------------------------------------------------------------------------------
+
+
+def test_a_pdf_attached_under_a_name_without_an_extension_is_read_as_a_pdf() -> None:
+    message = _message()
+    message.add_attachment(fixture_bytes("policy.pdf"), maintype="application", subtype="pdf", filename="Invoice")
+
+    doc = parse(message.as_bytes(), filename="terms.eml")
+
+    assert not _not_read(doc, "Invoice"), doc.warnings
+    under_its_name = [s for s in doc.sections if s.heading_path[:2] == [doc.title, "Invoice"]]
+    words = " ".join(b.text for s in under_its_name for b in s.blocks if isinstance(b, Paragraph))
+    assert "A late payment fee of $25 applies" in words, [s.heading_path for s in doc.sections]
+    assert [t.headers for t in doc.tables] == [["Card", "Annual fee", "Foreign transaction fee"]], doc.tables
+
+
+def test_a_text_attachment_without_a_file_name_is_read() -> None:
+    note = "Bay 3 is kept for chilled goods."
+    message = _message()
+    message.add_attachment(note + "\n")
+    [part] = message.iter_attachments()
+    assert part.get_filename() is None and part.get_content_type() == "text/plain"
+
+    doc = parse(message.as_bytes(), filename="terms.eml")
+
+    assert not _not_read(doc, "attachment"), doc.warnings
+    assert note in _paragraph_texts(doc) and BODY in _paragraph_texts(doc)
 
 
 @pytest.mark.parametrize("data", [b"", b" \r\n\n  \r\n"], ids=["no bytes", "only blank lines"])
