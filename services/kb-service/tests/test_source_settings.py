@@ -637,3 +637,9 @@ async def test_new_details_with_the_same_text_after_cleaning_reach_the_passages(
 ) -> None:
     # Markup the cleaning drops: the bytes differ and the text does not.
     await served_again(tool_client, tools, engine, tenant, "<!-- served again -->")
+
+
+async def test_a_saved_owner_reaches_the_passages(client: httpx.AsyncClient, engine: AsyncEngine, tenant: str) -> None:
+    url, _, item = await push_source(client)
+    data(await client.patch(url, json={"owner": "ana@harborpine.example"}))
+    assert await details_of(engine, tenant, item, "owner") == {("ana@harborpine.example",)}

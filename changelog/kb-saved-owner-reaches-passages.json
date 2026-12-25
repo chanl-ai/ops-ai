@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-25",
+  "title": "A saved source owner reaches indexed passages",
+  "description": "Changing a source's owner now updates the passages already indexed, with no new sync.",
+  "tag": "fix"
+}

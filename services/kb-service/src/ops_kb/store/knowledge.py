@@ -773,8 +773,8 @@ async def _keep_unchanged(
     return insert, [x for x in units if str(x["chunk_id"]) in ids]
 
 
-# The details a passage takes from its source, which a save of the source changes.
-_SOURCE_DETAILS = ("department", "sensitivity")
+# The details a passage takes from its source, each by the source column a save changes it with.
+_SOURCE_DETAILS = {"department": "collection", "sensitivity": "sensitivity", "owner": "owner"}
 
 
 def _source_details(source: SourceAsSaved, fields: Mapping[str, JsonValue] | None) -> dict[str, str]:
@@ -2528,7 +2528,7 @@ class KnowledgeStore(Store):
         audit: AuditEntry | None = None,
     ) -> None:
         """`audit` is the change's entry for the account's audit log, written in the same transaction. So are the
-        passages' copies of the collection and sensitivity, which a condition on document details reads, with no new
+        passages' copies of what they take from the source (`_SOURCE_DETAILS`), with no new
         split: a source never says one thing and its passages another, and given again unchanged they are compared
         again. A new `config` keeps the addresses waiting on the source, which only `change_addresses` writes."""
         async with self.tx() as c:
@@ -2545,7 +2545,7 @@ class KnowledgeStore(Store):
                 .where(kb_sources.c.tenant_id == tenant, kb_sources.c.id == source_id)
                 .values(**values)
             )
-            if "collection" in values or "sensitivity" in values:
+            if values.keys() & set(_SOURCE_DETAILS.values()):
                 # Read back under the UPDATE's row lock: another save may have changed the other one meanwhile.
                 source = await _hold_source(c, tenant, source_id)
                 await _write_passage_details(c, tenant, source_id, source)
