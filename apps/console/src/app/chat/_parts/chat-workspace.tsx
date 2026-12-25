@@ -266,7 +266,7 @@ function ThreadView({
   const share = () => onCopy(`${window.location.origin}/chat/${threadId}`, 'Link copied. People with access to this workspace can open it read-only.');
   const changeKnowledge = (ids: string[]) => onPatch(threadId, { kbIds: ids }, 'Knowledge updated for the next answer');
   const newerVersion = t && agent && agent.version !== t.agentVersion ? `v${agent.version} is live; new chats use it` : null;
-  const kbNamesShown = t?.kbIds.map((id) => kbs.find((k) => k.id === id)?.name ?? id).join(', ');
+  const kbNamesShown = t?.kbNames.join(', ');
 
   if (someoneElses)
     return (
@@ -410,7 +410,7 @@ function ThreadView({
             type="button"
             disabled={!owner}
             title={owner ? 'Rename' : undefined}
-            className="min-h-7 min-w-12 truncate rounded px-1 text-left text-sm font-semibold enabled:hover:bg-accent"
+            className="min-h-7 max-w-xs min-w-12 truncate rounded px-1 text-left text-sm font-semibold enabled:hover:bg-accent"
             onClick={() => {
               setTitleDraft(t.title);
               setEditingTitle(true);
