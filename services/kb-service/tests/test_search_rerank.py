@@ -1,6 +1,6 @@
 """Rerank on the search route, the one agents search through, by failure mode: a base with Rerank on answers agents in
-the fused order; a slow reranker outlasts the search's wait, or the wait its caller says it has left; and an agent's
-search scores more pieces than the wait allows."""
+the fused order; a slow reranker outlasts the search's wait, or the wait its caller says it has left; an agent's
+search scores more pieces than the wait allows; and a query asked for an agent scores the larger pool all the same."""
 
 from __future__ import annotations
 
@@ -70,3 +70,27 @@ async def test_an_agents_search_scores_at_most_twice_the_bases_piece_limit(
             data(await client.post(f"/v1/knowledge-bases/{kb_id}/pages", json=body), 201)
         await search(client, kb_id, "domestic wire")
     assert [n for _, n, _ in reranked(fake)] == [2], fake.asked
+
+
+async def test_a_query_asked_with_the_agents_limits_scores_at_most_twice_the_bases_piece_limit(
+    engine: AsyncEngine, tenant: str, tmp_path: Path
+) -> None:
+    """Ten matches and a limit of 3: a query scores them all, and the same query under the agent's limits scores 6.
+    The two questions differ so neither reads the other's cached scores."""
+    fake = FakeQuery({"25 dollars": 9})
+    async with kb_client(engine, tenant, files=KnowledgeFiles(tmp_path), query_model=fake) as client:
+        kb_id = await base_with_pages(client, {"rerank": True, "chunkLimit": 3})
+        for n in range(8):
+            body = {"title": f"Wire rule {n}", "text": f"## Rule {n}\n\nA domestic wire follows rule number {n}."}
+            data(await client.post(f"/v1/knowledge-bases/{kb_id}/pages", json=body), 201)
+        asks = {"a domestic wire": {}, "domestic wire": {"agentLimits": True}}
+        replies = {
+            q: await client.post(f"/v1/knowledge-bases/{kb_id}/query", json={"question": q, **sent})
+            for q, sent in asks.items()
+        }
+    assert [r.status_code for r in replies.values()] == [200, 200], [r.text for r in replies.values()]
+    shown = {q: n for q, n, _ in reranked(fake)}
+    assert shown["a domestic wire"] > 6 >= shown["domestic wire"] > 0, fake.asked
+    traces = {q: r.json()["data"]["rerank"] for q, r in replies.items()}
+    assert {q: t["scored"] for q, t in traces.items()} == shown, traces
+    assert {q: t.get("limits") for q, t in traces.items()} == {"a domestic wire": "query", "domestic wire": "agent"}
