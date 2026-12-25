@@ -55,7 +55,10 @@ def main() -> None:
             ranked.get("rerank", {}).get("ran") is True
             and ranked["passages"][0]["title"] == "Wire fees"
             and ranked["passages"][0]["reranked"] == 9
-            and ranked["passages"][-1]["reranked"] == 0,
+            # The scripted model scores one page and leaves the other out of its reply: a page with no score follows
+            # the scored one and is not counted as dropped, which only a page scored under 1 is.
+            and "reranked" not in ranked["passages"][-1]
+            and ranked["rerank"].get("dropped") == 0,
             {
                 "fused": fused,
                 "rerank": ranked.get("rerank"),
