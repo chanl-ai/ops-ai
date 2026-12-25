@@ -6,7 +6,7 @@ in each person, which a sync with nobody behind it cannot use; and two syncs of 
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from tempfile import mkdtemp
 from typing import Any
@@ -19,9 +19,11 @@ from ops_identity import Auth
 from ops_kb.agents import StaticAgents
 from ops_kb.app import _tools_service, create_kb_app  # pyright: ignore[reportPrivateUsage]
 from ops_kb.files import KnowledgeFiles
+from ops_kb.store import KnowledgeStore
 from ops_kb.tool_sources import Answer
 from ops_service_kit.http import JsonValue
 from ops_service_kit.settings import Settings
+from ops_store import isolation
 
 from .conftest import Serving, first_try_failed, run_end, sync_run
 from .readings_fake import LocalReadings
@@ -52,25 +54,28 @@ class FakeTools:
         # "same": every page names itself as the next; "endless": every page names a new one.
         self.pages = ""
         self.get_tool: str | None = GET
+        # The days between two complete listings the plugin declares for the source; None declares none.
+        self.complete_list_days: int | None = None
 
     async def source_hosts(self, tenant_id: str, team_id: str, cfg: dict[str, Any], **_: Any) -> list[dict[str, Any]]:
         return []
 
     async def declared(self, tenant_id: str, team_id: str) -> list[dict[str, Any]]:
-        return [
-            {
-                "plugin": "opsai.salesforce",
-                "source": "articles",
-                "title": "Salesforce Knowledge articles",
-                "listTool": LIST,
-                "getTool": self.get_tool,
-                "deletedTool": None,
-                "schedule": {"kind": "daily", "time": "02:00"},
-                "connectionId": "con_sf",
-                "signIn": self.sign_in,
-                "connectionStatus": self.status,
-            }
-        ]
+        row: dict[str, Any] = {
+            "plugin": "opsai.salesforce",
+            "source": "articles",
+            "title": "Salesforce Knowledge articles",
+            "listTool": LIST,
+            "getTool": self.get_tool,
+            "deletedTool": None,
+            "schedule": {"kind": "daily", "time": "02:00"},
+            "connectionId": "con_sf",
+            "signIn": self.sign_in,
+            "connectionStatus": self.status,
+        }
+        if self.complete_list_days is not None:
+            row["completeListDays"] = self.complete_list_days
+        return [row]
 
     async def call(self, tenant_id: str, team_id: str, tool: str, args: dict[str, Any], *, act: str) -> Answer:
         self.calls.append((tool, dict(args)))
@@ -141,10 +146,10 @@ async def kb(engine: AsyncEngine, tenant: str, tools: FakeTools) -> AsyncIterato
         yield c
 
 
-async def source(kb: httpx.AsyncClient) -> dict[str, Any]:
+async def source(kb: httpx.AsyncClient, name: str = "Salesforce articles") -> dict[str, Any]:
     body = {
         "type": "tool",
-        "name": "Salesforce articles",
+        "name": name,
         "config": {"plugin": "opsai.salesforce", "source": "articles"},
     }
     return data(await kb.post("/v1/sources", json=body), 201)
@@ -157,6 +162,17 @@ async def items(kb: httpx.AsyncClient, source_id: str) -> dict[str, dict[str, An
 
 async def sync(kb: httpx.AsyncClient, source_id: str, *, full: bool = False) -> dict[str, Any]:
     return await sync_run(kb, source_id, json={"full": full})
+
+
+async def last_complete_listing_was(engine: AsyncEngine, tenant: str, source_id: str, ago: timedelta) -> None:
+    """Moves the source's stored time of its last complete listing back, as the time passing would."""
+    store = KnowledgeStore(engine)
+    with isolation.tenant_wide("test: the source as stored", tenant_id=tenant):
+        [s] = await store.sources(tenant, [source_id])
+    assert s.config is not None and s.config.get("lastFullAt"), s.config
+    config = {**s.config, "lastFullAt": (datetime.now(UTC) - ago).isoformat()}
+    with isolation.scope(tenant, str(s.team_id)):
+        await store.update_source(tenant, source_id, {"config": config})
 
 
 async def test_a_second_sync_fetches_nothing_unchanged(kb: httpx.AsyncClient, tools: FakeTools) -> None:
@@ -371,3 +387,30 @@ async def test_an_article_whose_fetch_failed_once_is_fetched_again_on_the_next_s
     assert (again["status"], again["counts"]["upserted"], tools.got()) == ("success", 1, ["ka2"]), again
     found = {i["title"]: i for i in data(await kb.get(f"/v1/sources/{src['id']}/items"))["data"]}
     assert found["Report a lost card"]["version"] == "v2"
+
+
+async def test_a_page_gone_from_a_daily_complete_list_leaves_search(
+    kb: httpx.AsyncClient, tools: FakeTools, engine: AsyncEngine, tenant: str
+) -> None:
+    """An app that reports no deletes is listed whole to find them; listed whole once a week, a page deleted there
+    stayed in search for up to seven days, whatever its plugin said about how often to look."""
+    tools.articles["ka2"]["body"] = "<p>Freeze a lost card from the mobile banking app at once.</p>"
+    weekly = await source(kb, "Articles listed whole weekly")
+    tools.complete_list_days = 1
+    daily = await source(kb, "Articles listed whole daily")
+    made = await kb.post(
+        "/v1/knowledge-bases",
+        json={"name": "Cards", "owner": "james@harborpine.example", "sourceIds": [daily["id"]]},
+    )
+    base = data(made, 201)
+    question = {"kbIds": [base["id"]], "question": "freeze a lost card mobile banking app"}
+    for src in (weekly, daily):
+        await sync(kb, src["id"])
+    assert data(await kb.post("/v1/knowledge-bases/search", json=question))["passages"]
+    del tools.articles["ka2"]
+    for src in (weekly, daily):
+        await last_complete_listing_was(engine, tenant, src["id"], timedelta(hours=25))
+        await sync(kb, src["id"])
+    assert "Report a lost card" in await items(kb, weekly["id"]), "a source that declares no days is listed weekly"
+    assert "Report a lost card" not in await items(kb, daily["id"]), "a day passed, so the listing was complete"
+    assert data(await kb.post("/v1/knowledge-bases/search", json=question))["passages"] == []
