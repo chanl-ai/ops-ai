@@ -96,6 +96,74 @@ def test_a_word_numbered_list_keeps_its_numbers_and_bullets() -> None:
     ], doc.sections
 
 
+# One list definition (a `w:abstractNum`) and the lists made from it (each a `w:num`). A list that starts again, or
+# starts at a number of its own, says so with a `w:startOverride`; one without it carries on the count.
+_STEPS_DEFINITION = f"""
+<w:abstractNum xmlns:w="{_W}" w:abstractNumId="90">
+  <w:multiLevelType w:val="singleLevel"/>
+  <w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/></w:lvl>
+</w:abstractNum>
+"""
+_LIST = f'<w:num xmlns:w="{_W}" w:numId="{{list_id}}"><w:abstractNumId w:val="90"/>{{start}}</w:num>'
+_STARTS_AT = '<w:lvlOverride w:ilvl="0"><w:startOverride w:val="{number}"/></w:lvlOverride>'
+_IN_LIST = f'<w:numPr xmlns:w="{_W}"><w:ilvl w:val="0"/><w:numId w:val="{{list_id}}"/></w:numPr>'
+
+
+def _with_lists(lists: dict[int, int | None]) -> DocxDocument:
+    """A document holding the steps definition and one list per id, each with the number it starts at or None for a
+    list that does not say."""
+    d = Document()
+    numbering = d.part.numbering_part.element
+    first_list = numbering.find(f"{{{_W}}}num")
+    assert first_list is not None
+    first_list.addprevious(parse_xml(_STEPS_DEFINITION))
+    for list_id, start in lists.items():
+        numbering.append(
+            parse_xml(_LIST.format(list_id=list_id, start=_STARTS_AT.format(number=start) if start else ""))
+        )
+    return d
+
+
+def _step(d: DocxDocument, text: str, list_id: int) -> None:
+    properties = d.add_paragraph(text)._p.get_or_add_pPr()  # pyright: ignore[reportPrivateUsage]
+    # The stubs type a paragraph's properties as holding only more of themselves.
+    properties.append(parse_xml(_IN_LIST.format(list_id=list_id)))  # pyright: ignore[reportArgumentType]
+
+
+def test_a_second_word_list_that_starts_again_is_numbered_from_one() -> None:
+    """Two procedures share one list definition and the second restarts its numbering: counted per definition, its
+    first step reads "3." and an instruction to "repeat step 1" points at the wrong procedure."""
+    d = _with_lists({91: None, 92: 1})
+    d.add_paragraph("Before loading:")
+    _step(d, "Check the trailer seals", 91)
+    _step(d, "Weigh each pallet", 91)
+    d.add_paragraph("After loading:")
+    _step(d, "Close and seal the doors", 92)
+    _step(d, "Sign the manifest", 92)
+
+    doc = parse(_saved(d), filename="loading-steps.docx")
+
+    assert [p.text for p in _paragraphs(doc)] == [
+        "Before loading:",
+        "1. Check the trailer seals",
+        "2. Weigh each pallet",
+        "After loading:",
+        "1. Close and seal the doors",
+        "2. Sign the manifest",
+    ], doc.sections
+
+
+def test_a_word_list_that_starts_at_a_number_of_its_own_is_numbered_from_it() -> None:
+    """A page of a longer procedure starts at step 5: read from the definition's own start, it says step 1."""
+    d = _with_lists({93: 5})
+    _step(d, "Release the handbrake", 93)
+    _step(d, "Report the departure time", 93)
+
+    doc = parse(_saved(d), filename="departure-steps.docx")
+
+    assert [p.text for p in _paragraphs(doc)] == ["5. Release the handbrake", "6. Report the departure time"]
+
+
 def test_word_header_footer_and_text_box_text_is_read_and_marked_furniture() -> None:
     """A policy's reference sits in the page header and its scope in a text box: unread, a search for either finds
     nothing; read as body text, they repeat inside passages, so each is read once and marked as furniture."""
