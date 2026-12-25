@@ -438,3 +438,62 @@ async def test_a_start_address_changed_to_an_unapproved_host_shows_the_wait(
     assert [h["host"] for h in saved["waitingHosts"]] == ["docs.otherbank.test"], saved["waitingHosts"]
     refused = await kb.post(f"/v1/sources/{src['id']}/sync")
     assert refused.status_code == 409 and refused.json()["error"]["code"] == "host_waiting", refused.text
+
+
+def during_a_fetch(web: WebPlugin, save: Any) -> list[Any]:
+    """Runs `save` once, while the sync is fetching its first page, and holds what it answered."""
+    fetch, answers = web.call, list[Any]()
+
+    async def call(tenant_id: str, team_id: str, tool: str, args: dict[str, Any], *, act: str) -> Answer:
+        if tool == GET and not answers:
+            answers.append(await save())
+        return await fetch(tenant_id, team_id, tool, args, act=act)
+
+    web.call = call  # type: ignore[method-assign]
+    return answers
+
+
+async def test_settings_saved_beside_a_sync_and_the_place_that_sync_saves_are_both_kept(
+    kb: httpx.AsyncClient, web: WebPlugin, engine: AsyncEngine, tenant: str, tmp_path: Any
+) -> None:
+    """A person saves a site's exclude rule while a sync is fetching. The sync saves its place when it ends: written
+    whole from the row it read at its start, that save put the old rules back."""
+    src, _ = await site_source(kb)
+    service = tool_service(engine, tmp_path, web)
+    before = await stored(service, tenant, src["id"])
+    rule = {"values": {"exclude": ["/lending/old/*"]}}
+    signed_in = {"X-Dev-User": "james@harborpine.example"}
+    saved = during_a_fetch(web, lambda: kb.patch(f"/v1/sources/{src['id']}", json=rule, headers=signed_in))
+    with isolation.scope(tenant, str(before.team_id)):
+        who = Who(tenant, "knowledge schedule", str(before.team_id))
+        await service.sync_tool(who, before, full=False, trigger="schedule")
+    after = await stored(service, tenant, src["id"])
+    assert [r.status_code for r in saved] == [200], [r.text for r in saved]
+    config = cast(dict[str, Any], after.config)
+    assert config["values"].get("exclude") == rule["values"]["exclude"], config
+    assert "tombstones" in config, "the sync's own save reached the config"
+
+
+async def test_an_address_let_back_in_beside_a_sync_stays_let_in_when_that_sync_saves_its_place(
+    kb: httpx.AsyncClient, web: WebPlugin, engine: AsyncEngine, tenant: str, tmp_path: Any
+) -> None:
+    """A removed address is let back in while a sync is fetching. The sync read the removed addresses at its start and
+    saves them with its place when it ends, which put the address back among the removed."""
+    src, _ = await site_source(kb)
+    service = tool_service(engine, tmp_path, web)
+    gone = f"{SITE}/lending/old-rates"
+    mark = {"tombstones": {gone: {"at": "2026-12-01T00:00:00+00:00", "reason": "Gone twice."}}}
+    first = await stored(service, tenant, src["id"])
+    with isolation.scope(tenant, str(first.team_id)):
+        marked = cast(Any, {**(first.config or {}), **mark})
+        await service.store.update_source(tenant, src["id"], {"config": marked})
+    before = await stored(service, tenant, src["id"])
+    lifted = during_a_fetch(web, lambda: kb.post(f"/v1/sources/{src['id']}/tombstones/lift", json={"ids": [gone]}))
+    with isolation.scope(tenant, str(before.team_id)):
+        who = Who(tenant, "knowledge schedule", str(before.team_id))
+        await service.sync_tool(who, before, full=False, trigger="schedule")
+    after = await stored(service, tenant, src["id"])
+    assert [r.status_code for r in lifted] == [200], [r.text for r in lifted]
+    removed = cast(dict[str, Any], after.config)["tombstones"]
+    assert gone not in removed, removed
+    assert web.got(), "the sync ran and saved its place"
