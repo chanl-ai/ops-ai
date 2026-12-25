@@ -123,7 +123,7 @@ class FileTools:
         try:
             matches = await self.files.find(tenant, team, ref, limit=MATCHES)
             if person is not None:
-                details = await asyncio.gather(*(self._detail(tenant, team, f.id) for f in matches))
+                details = await self._details(tenant, team, matches)
                 matches = [f for f in details if f is not None and _may_read(person, f, team)]
         except FilesRefused as e:
             return ToolOutcome(False, {"error": f"Files cannot be searched: {e.message}"})
@@ -147,6 +147,15 @@ class FileTools:
         return ToolOutcome(
             False, {"error": f"Several of the team's files match {ref}; name one by its id.", "files": listed}
         )
+
+    async def _details(self, tenant: str, team: str, files: list[FileInfo]) -> list[FileInfo | None]:
+        """Each file with what uses it, read together; the first failure is raised as itself, not as a group."""
+        try:
+            async with asyncio.TaskGroup() as group:
+                reads = [group.create_task(self._detail(tenant, team, f.id)) for f in files]
+        except ExceptionGroup as failed:
+            raise failed.exceptions[0] from None
+        return [r.result() for r in reads]
 
     async def _detail(self, tenant: str, team: str, file_id: str) -> FileInfo | None:
         """One file with what uses it; None when it was deleted since it was listed."""
