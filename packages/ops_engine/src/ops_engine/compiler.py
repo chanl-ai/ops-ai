@@ -1948,8 +1948,9 @@ class Wrapper:
 
         while True:
             r = row(attempt, effects)
-            r = await self.journal.begin(r)
-            step_began = step_began or r.started_at
+            # `r` keeps no start: `reconcile` reads one as a write left by an earlier pass, past its deadline.
+            begun = await self.journal.begin(r)
+            step_began = step_began or begun.started_at
             left = max(1.0, policy.total_seconds - (monotonic() - began))
             try:
                 outcome = await asyncio.wait_for(executor(call(r)), min(timeout, left))

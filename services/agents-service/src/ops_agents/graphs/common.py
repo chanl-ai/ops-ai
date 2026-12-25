@@ -59,11 +59,11 @@ def now_utc() -> datetime:
     return datetime.now(UTC)
 
 
-def known_zone(name: str | None) -> str | None:
+def known_zone(name: object) -> str | None:
     """`name` when it is a time zone, else None: a client's text reaches the agent's instructions only as the name of
     a zone this install knows."""
     try:
-        return zone(name).key if name else None
+        return zone(name).key if isinstance(name, str) and name else None
     except InvalidSchedule:
         return None
 
@@ -91,17 +91,22 @@ def moment(value: object) -> datetime | None:
     return at if at is not None and at.tzinfo is not None and 1 < at.year < 9999 else None
 
 
-# The time zone of the person whose turn is running, for the helper agents that turn asks.
-TURN_ZONE: ContextVar[str | None] = ContextVar("ops_turn_zone", default=None)
+def turn_time(sent_at: object = None) -> datetime:
+    """The time a turn runs on: when its message was sent, or now when that is not known."""
+    return moment(sent_at) or now_utc()
+
+
+# The `time_zone` and `sent_at` of the turn that is running, for the helper agents it asks.
+TURN_TIME: ContextVar[Json | None] = ContextVar("ops_turn_time", default=None)
 
 
 @contextmanager
-def in_zone(time_zone: str | None) -> Generator[None]:
-    token = TURN_ZONE.set(time_zone)
+def in_turn_time(time_zone: object, at: datetime) -> Generator[None]:
+    token = TURN_TIME.set({"time_zone": known_zone(time_zone), "sent_at": at.isoformat()})
     try:
         yield
     finally:
-        TURN_ZONE.reset(token)
+        TURN_TIME.reset(token)
 
 
 class HeldAgents(Protocol):
