@@ -695,13 +695,19 @@ jobs:
           if [ "${{ github.event_name }}" = pull_request ]; then ref="origin/${{ github.base_ref }}"; fi
           # shellcheck disable=SC2086
           python3 scripts/ci_usecases.py run --base "$(scripts/ci-own-base.sh "$BASE_SHA")" ${ref:+--quarantine-ref "$ref"} --out "$RUNNER_TEMP/usecases.json" $IDS
+      - name: Gather the stack's logs
+        if: always() && steps.pick.outputs.ids != ''
+        # upload-artifact skips a hidden folder it has to search, so the logs leave .logs/ first. Only *.log files.
+        run: |
+          mkdir -p "$RUNNER_TEMP/stack-logs"
+          cp .logs/*.log "$RUNNER_TEMP/stack-logs/" 2>/dev/null || true
       - if: always() && steps.pick.outputs.ids != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: usecase-logs-${{ matrix.shard }}
           path: |
             ${{ runner.temp }}/uc-logs
-            .logs/*.log
+            ${{ runner.temp }}/stack-logs
             ${{ runner.temp }}/usecases.json
           if-no-files-found: ignore
           retention-days: 7
