@@ -347,3 +347,19 @@ def test_kb_add_source_refuses_a_value_that_does_not_fit_its_type(
 
     assert code != 0 and _created(seen) == [], f"exit {code}; made {_created(seen)}"
     assert "max_pages" in capsys.readouterr().err
+
+
+# Push
+
+
+def test_kb_push_sends_the_items_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[httpx.Request] = []
+    _use(monkeypatch, _client(seen, lambda _r: _ok({"outcome": "created", "item": {"id": "itm_1"}})))
+    item = ["push", "src_1", "--name", "fees/overdraft", "--title", "Overdraft fee", "--text", "The fee is 12.00."]
+    address = "https://bank.example/fees/overdraft"
+
+    codes = [_run(*item, "--url", address), _run(*item)]
+
+    assert (codes, [r.url.path for r in seen]) == ([0, 0], [f"{KB}/sources/src_1/items"] * 2)
+    body = {"name": "fees/overdraft", "title": "Overdraft fee", "text": "The fee is 12.00."}
+    assert _bodies(seen, "POST") == [{**body, "url": address}, body]
