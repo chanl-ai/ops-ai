@@ -630,3 +630,10 @@ async def test_new_details_with_the_same_file_reach_the_passages(
     tool_client: httpx.AsyncClient, tools: FakeTools, engine: AsyncEngine, tenant: str
 ) -> None:
     await served_again(tool_client, tools, engine, tenant, "")
+
+
+async def test_new_details_with_the_same_text_after_cleaning_reach_the_passages(
+    tool_client: httpx.AsyncClient, tools: FakeTools, engine: AsyncEngine, tenant: str
+) -> None:
+    # Markup the cleaning drops: the bytes differ and the text does not.
+    await served_again(tool_client, tools, engine, tenant, "<!-- served again -->")

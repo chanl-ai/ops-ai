@@ -2992,6 +2992,8 @@ class KnowledgeService:
             # version. It keeps the snapshot just read and its markers, so the next run compares against them.
             kept: ItemChanges = {"file_id": file_id, "digest": digest, "size": size, "page_readers": readers}
             fetched = extra or {}
+            if "fields" in fetched and fetched["fields"] != existing.fields:
+                kept["fields"] = fetched["fields"]
             if "marker" in fetched:
                 kept["marker"] = fetched["marker"]
             if "tag" in fetched:
