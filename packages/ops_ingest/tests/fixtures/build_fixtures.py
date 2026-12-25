@@ -174,6 +174,46 @@ def fees_xlsx() -> None:
     wb.save(HERE / "fees.xlsx")
 
 
+# A made-up freight tariff list: one ruled table that runs over two pages, its heading row drawn on page one only.
+TARIFF_HEADINGS = ["Lane", "Weight band", "Fee"]
+TARIFF_PAGE_ONE = [
+    ["Leeds to Rotterdam", "Up to 100 kg", "EUR 84"],
+    ["Leeds to Rotterdam", "101 to 500 kg", "EUR 212"],
+    ["Leeds to Antwerp", "Up to 100 kg", "EUR 91"],
+    ["Leeds to Antwerp", "101 to 500 kg", "EUR 230"],
+]
+TARIFF_PAGE_TWO = [
+    ["Hull to Hamburg", "Up to 100 kg", "EUR 118"],
+    ["Hull to Hamburg", "101 to 500 kg", "EUR 305"],
+    ["Hull to Gdansk", "Up to 100 kg", "EUR 142"],
+]
+TARIFF_COLUMNS = [72, 252, 402, 522]
+TARIFF_ROW_HEIGHT = 22
+
+
+def _ruled_rows(canvas: Canvas, rows: list[list[str]], top: float) -> None:
+    """Rows drawn as a ruled grid at the tariff's column positions, the first row's top edge at `top`."""
+    edges = [top - i * TARIFF_ROW_HEIGHT for i in range(len(rows) + 1)]
+    canvas.grid(TARIFF_COLUMNS, edges)  # pyright: ignore[reportUnknownMemberType]
+    canvas.setFont("Helvetica", 10)
+    for row, edge in zip(rows, edges, strict=False):
+        for text, x in zip(row, TARIFF_COLUMNS, strict=False):
+            canvas.drawString(x + 6, edge - 15, text)
+
+
+def tariff_continued_pdf() -> None:
+    """A table continued on page two without its heading row: the same columns, and nothing else on that page."""
+    canvas = Canvas(str(HERE / "tariff_continued.pdf"), pagesize=LETTER)
+    _, height = LETTER
+    canvas.setFont("Helvetica", 10)
+    canvas.drawString(72, height - 80, "Fees per consignment from 1 January 2026, by lane and weight band.")
+    _ruled_rows(canvas, [TARIFF_HEADINGS, *TARIFF_PAGE_ONE], height - 110)
+    canvas.showPage()
+    _ruled_rows(canvas, TARIFF_PAGE_TWO, height - 72)
+    canvas.showPage()
+    canvas.save()
+
+
 HTML = """<!doctype html>
 <html><head><title>Replace a lost card | Help centre</title>
 <script>window.analytics = {track: function(){}};</script>
@@ -217,3 +257,4 @@ if __name__ == "__main__":
     procedures_docx()
     fees_xlsx()
     help_html()
+    tariff_continued_pdf()
