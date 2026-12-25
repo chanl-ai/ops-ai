@@ -1506,19 +1506,22 @@ async def decide(
         resume["call"] = call
         resume["approval"] = approval
     row, created = await enqueue_resume(rt.db, run_id, dict(waiting), dict(resume))
+    if created:
+        await runs.update(run_id, status="queued", waiting=None)
+    # A revoke that landed since the run was read, whoever queued the decision: a cancelled run is never written
+    # again, so nothing follows, and a row already taken back holds no decision to answer with.
+    after = await _visible(rt, run_id)
+    if after.get("outcome") == REQUEST_REVOKED:
+        if created:
+            await withdraw_resume(rt.db, str(row["dedupe_key"]))
+        if call is not None:
+            await ReviewStore(rt.db).withdraw(run_id, str(call["step"]), approver.email)
+    _refuse_revoked(after)
     if not created:
         was = DECISION(RESUME_ROW(row["payload"]).get("resume") or {})
         if was.get("decision") != resume.get("decision") or was.get("option") != resume.get("option"):
             raise Conflict("This review was already decided.", code="already_decided")
         return await view(rt, run, row["payload"])
-    await runs.update(run_id, status="queued", waiting=None)
-    # A revoke that landed since the run was read: a cancelled run is never written again, so nothing follows.
-    after = await _visible(rt, run_id)
-    if after.get("outcome") == REQUEST_REVOKED:
-        await withdraw_resume(rt.db, str(row["dedupe_key"]))
-        if call is not None:
-            await ReviewStore(rt.db).withdraw(run_id, str(call["step"]), approver.email)
-    _refuse_revoked(after)
     await EventLog(rt.db).append(
         thread_id=run_id,
         team_id=cast(str, run["team_id"]),

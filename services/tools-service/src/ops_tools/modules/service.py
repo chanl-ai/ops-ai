@@ -2271,8 +2271,14 @@ class ModuleService:
 
     async def _delete(self, tenant_id: str, m: Aggregate) -> None:
         """Deletes the module, reporting its open requests as revoked so their tasks close."""
-        closed = [access_revoked_event(m, a) for a in m["approvals"] if _waits_on_a_task(a)]
-        await self.store.delete(tenant_id, m["id"], events=closed)
+        try:
+            await self.store.delete(
+                tenant_id,
+                m["id"],
+                closing=lambda held: [access_revoked_event(held, a) for a in held["approvals"] if _waits_on_a_task(a)],
+            )
+        except StaleModuleError as e:
+            raise Conflict("Someone else changed this module while you were removing it. Reload and try again.") from e
 
     async def bulk_remove(self, who: Caller, ids: list[str]) -> BulkOutcome:
         _can(who, "tools", "delete", what="tools")
@@ -2300,7 +2306,11 @@ class ModuleService:
                 reason = f"Approved for {holders[0] if len(holders) == 1 else f'{len(holders)} workflows'}"
                 out["skipped"].append({"id": module_id, "reason": reason})
                 continue
-            await self._delete(who.tenant_id, m)
+            try:
+                await self._delete(who.tenant_id, m)
+            except Conflict as e:
+                out["skipped"].append({"id": module_id, "reason": e.message})
+                continue
             out["updated"].append(module_id)
         return out
 
