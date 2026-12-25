@@ -91,13 +91,14 @@ class GrantableTool(TypedDict):
 
 class GrantableRow(GrantableTool, total=False):
     """A grantable tool with what `/v1/grantable-operations` adds to it: whether the team added it, the approval answer
-    its setting, app and team give, and whether its app has a test account."""
+    its setting, app and team give, whether its app has a test account, and its module's data class."""
 
     added: bool
     answer: str
     reviewer_role: str | None
     source: str
     test_account: bool
+    data_classification: str
 
 
 def input_schema(fields: list[InputField]) -> Json:

@@ -48,6 +48,7 @@ document's fields, how it is stored as versions, and how it is checked.
 | `sandbox` | The workspace: image, size, hosts, secrets, approvals, files | New | none |
 | `hooks` | Hook policy ids per moment. A policy is defined once, in the [runtime contract](runtime-contract-and-strands-loop.md#hook-policies) | New | none |
 | `output` | A schema the answer must match, and a quality bar | New for chat; a workflow agent step has `outputSchema` today | `AgentRequest.output_schema` (`packages/ops_engine/src/ops_engine/ports.py:153`) |
+| `governance` | The owner, the sponsor and the data class when the file was exported. Read only: every save, check and comparison ignores it | Export only | The agent's row, never a version |
 | `evals` | Test cases and the pass rate the publish gate needs | Changed: in the file; the cases and gate exist | eval cases (`api/routers/assurance.py:172`) |
 
 Fields removed from the old `guardrails` object, and where each goes:

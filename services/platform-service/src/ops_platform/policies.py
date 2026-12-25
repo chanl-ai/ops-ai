@@ -41,6 +41,7 @@ class PolicyView(TypedDict):
     shownOn: str
     choices: NotRequired[list[PolicyChoiceView]]
     note: NotRequired[str]
+    onNote: NotRequired[str]
 
 
 @dataclass
@@ -149,5 +150,7 @@ class Policies:
                 row["choices"] = [{"value": v, "title": t, "description": d} for v, t, d in p.choices]
             if p.note:
                 row["note"] = p.note
+            if p.on_note:
+                row["onNote"] = p.on_note
             rows.append(row)
         return rows

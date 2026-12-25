@@ -422,6 +422,19 @@ reads. A thread that named one keeps its name, and a later turn tells the agent 
 | Who may decide | Every review step pauses for a click, also in a run started by someone who may decide it. A review step's `requestedBy` names who asked for a decision when the run's starter did not (an event a service reported); they decide unless the team's two-person rule is on and they are not an Admin of the team, as the starter does. |
 | Task assist | A typed task's assist is recorded pending at the pause and written beside it by its own prompt port, gated by `taskAssist` alone; a stopping worker waits for it. |
 
+## Who answers for an agent
+
+An agent's reply carries `governance`: its `owner`, its `sponsor` and its `dataClass`
+(`api/agent_governance.py`). They are kept on the agent's row, so changing them saves no draft.
+
+| Part | Detail |
+|---|---|
+| `PUT /v1/agents/{id}/governance` | Sets `owner`, `sponsor` (an email) or `dataClass`; a field left out stays, null clears it. Needs `agents.edit`. 422 `not_in_team` when the person is not an active member of the agent's team, 422 `class_below_tools` with the lowest class allowed in `details.minimum`, 503 `dependency_unavailable` when the team's people or the tools' classes cannot be read |
+| A new agent | The person who creates it, also through the assistant or an MCP link, is its owner when they are an active member of its team; the team's admin is its sponsor when the team has exactly one. An agent no person creates has neither, and neither is set while the team's people cannot be read |
+| Data class | The higher of the declared class and the highest its granted tools declare. Grants that declare none are listed in `notCounted`; a class nobody can tell has the status `unknown` and is never public |
+| People | Names, roles and membership come from platform-service (`GET /v1/team-people`), kept a minute for reads and asked live for a write or a publish. A caller without `access.view` gets the role without the name and email. The agents list does not look people up: `name`, `role` and `inTeam` are null there |
+| Publish | With the team's `ownerRequired` policy on, the check, the request and the approval refuse with `owner_missing` or `owner_left` (`api/owner_gate.py`). A policy (`owner_setting_unread`) or an owner's membership (`owner_unread`) that cannot be read is a warning in the check, holds the request for a reviewer and refuses the approval |
+
 ## An agent as a spec file
 
 The spec routes read and save an agent as one document ([agent spec file](../../design/agents-v2/agent-spec-file.md)),
@@ -429,7 +442,7 @@ mapped onto the stored agent version, so the console's editor and a spec save re
 
 | Route | Answers |
 |---|---|
-| `GET /v1/agents/{id}/spec` | The newest version (or `?version=`) as a document, with `version` and the stored version's `digest` |
+| `GET /v1/agents/{id}/spec` | The newest version (or `?version=`) as a document, with `version` and the stored version's `digest`. The document's `governance` block (`owner`, `sponsor`, `dataClass`) is read only; its class is that of the tools in the version read |
 | `PUT /v1/agents/{id}/spec` | Saves a draft from `spec`, `baseVersion` and `baseDigest`; 422 `spec_invalid` with a JSON pointer per problem, 409 `stale_base`, 503 `dependency_unavailable` when a lookup cannot answer |
 | `POST /v1/agents/spec/validate` | `ok`, the problems and a summary, nothing saved |
 | `POST /v1/agents/{id}/spec/diff` | The changes against the newest draft or, with `against: live`, the published version |

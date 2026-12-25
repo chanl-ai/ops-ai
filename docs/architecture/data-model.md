@@ -214,7 +214,7 @@ erDiagram
 
 | Table | Holds | Status |
 |---|---|---|
-| `registry_agents, registry_agent_versions` | An agent and its immutable versions. A version carries the limits a caller may override within, the on or off switch of each pinned guardrail and optional call caps per turn and per conversation. An empty per-turn model-call cap means 50, and an empty per-conversation cap means 200 model calls and a cost of 5.00 | built |
+| `registry_agents, registry_agent_versions` | An agent and its immutable versions. A version carries the limits a caller may override within, the on or off switch of each pinned guardrail and optional call caps per turn and per conversation. An empty per-turn model-call cap means 50, and an empty per-conversation cap means 200 model calls and a cost of 5.00. The agent row, not a version, names its owner, its sponsor and the class of data a builder declared; each is empty until set | built |
 | `registry_publish_requests` | A request to publish a version, decided by a second person. Moves to the reviews package | partial (moving) |
 | `registry_skills, registry_skill_versions` | Versioned procedures an agent loads when a request matches. A skill records who created it, once, so the right to delete it does not pass to whoever saved a draft last | built |
 | `agent_skill_pins` | The skills each agent's newest version pins, one row per agent and skill with the pinned version and the agent's team, written in the transaction that saves the version (0113). The skills list counts pins from it and a skill's delete guard reads it; a published version older than the newest is read from its spec | built |
