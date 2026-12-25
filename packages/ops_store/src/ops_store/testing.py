@@ -45,9 +45,9 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from ops_service_kit.settings import migrating
 from ops_service_kit.testdb import migration_refusal
 
-from . import background
+from . import background, isolation
 from .conformance import sql_server_database
-from .outbox import Relay
+from .outbox import RELAY, Relay
 from .schema import MSSQL_PRECONDITIONS, differences, isolated_tables
 
 # The databases a store test runs on; the SQL Server case skips unless OPS_MSSQL_SERVER and MSSQL_SA_PASSWORD are set.
@@ -85,19 +85,48 @@ async def _row(client: HealthClient, key: str) -> dict[str, Any]:
     return row
 
 
-# More rows than a test database's outbox holds, and a row limit both databases take.
-EVERY_EVENT = 2**31 - 1
+# Events per pass: one pass marks the rows it took with one IN list, and a statement takes about 2,100 values on SQL
+# Server and 32,767 on PostgreSQL.
+SEND_BATCH = 1000
 
 
-async def send_all(relay: Relay, *, batch: int = EVERY_EVENT) -> int:
+async def _due(relay: Relay) -> int:
+    """How many events the relay would take now: unsent, and due by its clock."""
+    t = relay.table
+    count = sa.select(sa.func.count()).select_from(t).where(t.c.sent_at.is_(None), t.c.next_at <= relay.clock())
+    async with isolation.system_tx(relay.engine, RELAY, role=relay.role) as conn:
+        return int((await conn.execute(count)).scalar_one())
+
+
+async def send_all(relay: Relay, *, batch: int = SEND_BATCH) -> int:
     """Tries every due event of the outbox once, however many there are; returns how many were delivered. A test hands
     its events off with this, never with one `once()`: that takes the oldest batch of the whole outbox, and the tests
-    that ran earlier in the same database leave theirs in it, so the test would pass alone and fail behind them."""
-    batch, relay.batch = relay.batch, batch
+    that ran earlier in the same database leave theirs in it, so the test would pass alone and fail behind them.
+
+    It works in passes of `batch` events until none is due, counting the events still due and not the delivered
+    ones, so a pass whose events all fail does not end it. A failed event waits its backoff and is not due again; a
+    pass that delivers nothing and leaves as many due as before would never end, and raises instead.
+
+    It takes every event of the outbox, whoever wrote it, so it needs a database no other test process uses at the
+    same time: each worker of a parallel run has its own, and a test on a database another process shares would send
+    that process's events too."""
+    kept, relay.batch = relay.batch, batch
+    delivered = 0
     try:
-        return await relay.once()
+        due = await _due(relay)
+        while due:
+            sent = await relay.once()
+            delivered += sent
+            left = await _due(relay)
+            if not sent and left >= due:
+                raise RuntimeError(
+                    f"send_all: {left} event(s) are still due after a pass that delivered none; a failed event "
+                    "waits its backoff, so the relay's clock or its send keeps them due"
+                )
+            due = left
+        return delivered
     finally:
-        relay.batch = batch
+        relay.batch = kept
 
 
 async def loop_reports_failure(
