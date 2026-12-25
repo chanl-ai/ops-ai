@@ -782,9 +782,9 @@ async def publish_preview(rt: Rt, me: Me, agent_id: str, version: Annotated[int,
         row = await changeable(rt, me, agent_id, "publish")
         require_newest_draft(row, version)
         decision = await _publish_decision(rt, agent_id, row, version, document)
-        # An eval or owner rule nobody could read holds the request (request_publish); the dialog says so first.
-        decision = _held(decision, any(p["kind"] in HELD for p in await _rule_problems(rt, row, version)))
-    return ok(decision.record())
+    # An eval or owner rule nobody could read holds the request (request_publish); the dialog says so first. Asked
+    # with the transaction closed: both rules are read from platform-service and add no statement here.
+    return ok(_held(decision, await _rules_unread(rt, row)).record())
 
 
 # The problems that hold a publish request for a reviewer instead of refusing it: a rule that could not be read.
@@ -794,6 +794,14 @@ HELD: Final = frozenset({eval_gate.SETTING_UNREAD, *owner_gate.UNREAD_KINDS})
 def _held(decision: Decision, unread: bool) -> Decision:
     """`decision`, waiting for a reviewer whatever the policy when a rule could not be read (`policy_unread`)."""
     return replace(decision, review_required=True, reason="policy_unread") if unread else decision
+
+
+async def _rules_unread(rt: Runtime, row: AgentRow) -> bool:
+    """Whether the team's eval rule or owner rule cannot be read now. Neither read touches the database: the eval
+    cases and runs, which the preview does not show, are left to the check and the publish."""
+    if await eval_gate.evals_required(rt, row.team_id) is None:
+        return True
+    return any(p["kind"] in owner_gate.UNREAD_KINDS for p in await owner_gate.problems(rt, row))
 
 
 async def _rule_problems(rt: Runtime, row: AgentRow, version: int) -> list[Json]:
