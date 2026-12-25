@@ -1,13 +1,17 @@
 """What a knowledge base answers from, by failure mode: a retired document keeping a live copy of its text out of
-search."""
+search, when the copy arrives after it, when the retired document is rebuilt, and when the document that was kept
+is retired while its copy is left out or was never indexed."""
 
 from __future__ import annotations
+
+import asyncio
 
 import httpx
 
 from .conftest import sync_run
 from .test_bases_and_sources import data
 from .test_cleaning import html_file, source_in
+from .test_rebuild import finished
 
 OWNER = "james@harborpine.example"
 SENTENCE = "The Rotterdam depot takes pallets from six in the morning until ten at night."
@@ -44,3 +48,71 @@ async def test_a_retired_copy_does_not_hide_the_live_copy(client: httpx.AsyncCli
         f"documents the base answers the sentence from: {found}; the live copy is {live['id']}, "
         f"status {live['status']}, duplicate of {live.get('duplicateOf')}"
     )
+
+
+async def _answering(client: httpx.AsyncClient, kb_id: str) -> list[str]:
+    """The documents the base answers the depot sentence from."""
+    body = {"kbIds": [kb_id], "question": "when does the Rotterdam depot take pallets"}
+    passages = data(await client.post("/v1/knowledge-bases/search", json=body))["passages"]
+    return [p["itemId"] for p in passages if SENTENCE in p["text"]]
+
+
+async def _two_sources(client: httpx.AsyncClient, **second: object) -> tuple[str, str, str]:
+    """A base reading two sources with the depot page in the first, indexed. The base, then the two sources."""
+    kb = data(await client.post("/v1/knowledge-bases", json={"name": "Logistics", "owner": OWNER}), 201)
+    old = await source_in(client, [kb["id"]], "Depot pages")
+    new = await source_in(client, [kb["id"]], "Carrier handbook", **second)
+    await html_file(client, old["id"], "depot.html", DEPOT)
+    await sync_run(client, old["id"])
+    return kb["id"], old["id"], new["id"]
+
+
+async def test_a_retired_document_built_again_does_not_push_the_live_copy_out(client: httpx.AsyncClient) -> None:
+    """The first source's page is retired and the same page is indexed in the second. A settings change then builds
+    the retired document again: it is not the copy kept, so the base still answers from the second source."""
+    kb_id, old, new = await _two_sources(client)
+    retired = await _only_item(client, old)
+    data(await client.put(f"/v1/items/{retired['id']}/retired"))
+    await html_file(client, new, "depot.html", DEPOT)
+    await sync_run(client, new)
+    live = await _only_item(client, new)
+    assert await _answering(client, kb_id) == [live["id"]]
+
+    saved = data(await client.patch(f"/v1/sources/{old}", json={"cleaning": {"furniture": False}}))
+    await finished(client, saved["rebuild"]["id"])
+    live = await _only_item(client, new)
+    assert await _answering(client, kb_id) == [live["id"]], f"the live copy is a duplicate of {live.get('duplicateOf')}"
+
+
+async def test_retiring_the_copy_that_was_kept_lets_the_one_left_out_answer(client: httpx.AsyncClient) -> None:
+    """The same page in both sources: the newer is kept and the older left out of search. Retiring the newer one
+    frees the older, which has its own pieces and answers at once."""
+    kb_id, old, new = await _two_sources(client)
+    await html_file(client, new, "depot.html", DEPOT)
+    await sync_run(client, new)
+    kept, left_out = await _only_item(client, new), await _only_item(client, old)
+    assert left_out.get("duplicateOf") == kept["id"] and await _answering(client, kb_id) == [kept["id"]], left_out
+
+    data(await client.put(f"/v1/items/{kept['id']}/retired"))
+    freed = await _only_item(client, old)
+    assert freed.get("duplicateOf") is None and "Left out" not in (freed.get("warning") or ""), freed
+    assert await _answering(client, kb_id) == [freed["id"]]
+
+
+async def test_retiring_the_copy_that_was_kept_reads_a_skipped_copy_again(client: httpx.AsyncClient) -> None:
+    """The second source leaves out a page whose text the base already holds, so its copy has no pieces. Retiring
+    the first source's page has the skipped copy read again, and the base answers from it."""
+    kb_id, old, new = await _two_sources(client, cleaning={"duplicates": "skip"})
+    await html_file(client, new, "depot.html", DEPOT)
+    await sync_run(client, new)
+    kept, skipped = await _only_item(client, old), await _only_item(client, new)
+    assert skipped["status"] == "skipped" and await _answering(client, kb_id) == [kept["id"]], skipped
+
+    data(await client.put(f"/v1/items/{kept['id']}/retired"))
+    found: list[str] = []
+    for _ in range(300):
+        if found := await _answering(client, kb_id):
+            break
+        await asyncio.sleep(0.02)
+    again = await _only_item(client, new)
+    assert found == [skipped["id"]], f"the skipped copy is {again['status']}: {again.get('warning')}"
