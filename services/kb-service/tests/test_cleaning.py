@@ -165,3 +165,29 @@ async def test_turning_page_furniture_off_keeps_the_boilerplate_lines_of_a_sourc
     await finished(client, saved["rebuild"]["id"])
     whole = await texts(client, src["id"])
     assert "Subscribe to our newsletter" in whole and "Copyright 2026 Harbour Insurance" in whole, whole
+
+
+BOOKING_PAGE = b"""<html><head><title>Booking a visit</title></head><body>
+<nav class="site-nav"><a href="/">Home</a> <a href="/clinics">Clinics</a> <a href="/careers">Careers</a></nav>
+<div class="cookie-banner"><p>We use cookies to remember your clinic.</p></div>
+<main><h1>Booking a visit</h1><p>A first appointment lasts forty minutes and is booked two days ahead.</p></main>
+<aside class="advert"><p>Flu vaccines are half price this month.</p></aside>
+<footer><p>Northgate Clinics, registered in Leeds.</p></footer></body></html>"""
+BOOKING_FURNITURE = ("Careers", "cookies", "Flu vaccines", "registered in Leeds")
+
+
+async def test_the_cleaning_the_add_form_offers_for_files_keeps_page_furniture_out_of_the_index(
+    client: httpx.AsyncClient,
+) -> None:
+    """The add form starts a new source with what each kind offers. Files, pushed items and typed text were offered
+    no cleaning, so an uploaded web page was indexed with its menu, cookie banner, advert and footer."""
+    offered = {k["type"]: k["defaults"]["cleaning"] for k in data(await client.get("/v1/knowledge/source-kinds"))}
+    src = await source_in(client, [], "Clinic pages", cleaning=offered["file"])
+    await html_file(client, src["id"], "booking.html", BOOKING_PAGE)
+    data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    indexed = await texts(client, src["id"])
+    assert "forty minutes" in indexed, indexed
+    assert [words for words in BOOKING_FURNITURE if words in indexed] == [], indexed
+    for kind in ("push", "text"):
+        assert (offered[kind]["furniture"], offered[kind]["mainContent"]) == (True, True), (kind, offered[kind])
+    assert offered["file"]["siteRepeats"] is False, "one uploaded file is no site to compare pages across"
