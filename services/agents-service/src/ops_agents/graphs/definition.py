@@ -39,6 +39,7 @@ from ops_agents.activities.tools import fill
 from ops_engine.journal import error_of
 from ops_service_kit.http import Json, JsonList, JsonValue
 from ops_service_kit.ids import canonical_json, new_id
+from ops_service_kit.logging import get_logger
 
 from .common import (
     GraphDeps,
@@ -70,6 +71,8 @@ NodeKind = Literal[
     "match",
     "open_cases",
 ]
+
+log = get_logger("ops_agents.graphs.definition")
 
 
 class _Model(BaseModel):
@@ -417,24 +420,35 @@ def _account_ids(c: Mapping[str, JsonValue]) -> list[str]:
 
 def _failure(outcome: ToolOutcome, tool: str) -> Json:
     """What a failed call tells the case: the gateway's error (code, status, side, message) or a refusal's text.
-    A file tool answers its sentence as `error` itself, with the code beside it, and the files to choose from when
-    a name matched several."""
+    A file tool answers its sentence as `error` itself, with the code beside it; when a name matched several files
+    the case is told how many, never which."""
     out = outcome.output
     said: Any = error_of(out)
     if isinstance(said, str):
         said = {"message": said, "code": cast(Json, out).get("code")}
     err: Json = cast(Json, said) if isinstance(said, dict) else {}
     message = str(err.get("message") or (out if isinstance(out, str) else "The call failed."))
-    return {"tool": tool, "status": err.get("status"), "code": err.get("code"), "message": message + _choices(out)}
+    return {
+        "tool": tool,
+        "status": err.get("status"),
+        "code": err.get("code"),
+        "message": message + _withheld(out, tool),
+    }
 
 
-def _choices(out: Any) -> str:
-    """The files a name matched, each as `name (id)`, for a failure that asks to name one by its id; else nothing."""
-    files: Any = cast(Json, out).get("files") if isinstance(out, dict) else None
-    if not isinstance(files, list):
+def _withheld(out: Any, tool: str) -> str:
+    """How many files a name matched, for a failure that asks to name one by its id; else nothing. The case is read
+    by people who may not open the team's files, so it names no file and no id: those go to the service's log. Only
+    a file listed with both a name and an id counts."""
+    listed: Any = cast(Json, out).get("files") if isinstance(out, dict) else None
+    entries: list[Any] = cast(list[Any], listed) if isinstance(listed, list) else []
+    whole = [cast(Json, f) for f in entries if isinstance(f, dict)]
+    files = [{"fileId": str(f["fileId"]), "name": str(f["name"])} for f in whole if f.get("fileId") and f.get("name")]
+    if not files:
         return ""
-    named = [f"{f.get('name')} ({f.get('fileId')})" for f in cast(list[Any], files) if isinstance(f, dict)]
-    return f" {', '.join(named)}." if named else ""
+    log.info("tool_failure_files_withheld", tool=tool, files=files)
+    matched = "1 file matches and is" if len(files) == 1 else f"{len(files)} files match and are"
+    return f" {matched} not named here, since people who may not open them can read this."
 
 
 async def attachment_text(deps: GraphDeps, attachment: Mapping[str, JsonValue]) -> str:
