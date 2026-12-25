@@ -2194,7 +2194,8 @@ class KnowledgeStore(Store):
             held = documents.subquery("held")
             sent = [column for column in held.c if column.name in TextCopy.model_fields]
             kept = sa.select(*sent).where(held.c.first_holder != held.c.last_holder, held.c.asked == 1)
-            found = [r for r in (await c.execute(kept)).mappings() if r["source_id"] in set(feeding)]
+            fed = set(feeding)
+            found = [r for r in (await c.execute(kept)).mappings() if r["source_id"] in fed]
         holders = Counter(r["content_digest"] for r in found)
         return [
             TextCopy.model_validate({**document, **reader})
