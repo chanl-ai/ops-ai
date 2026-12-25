@@ -1,7 +1,8 @@
 """Questions over indexed knowledge, by failure mode: the answering passage not ranked first or missing
 its page and section, a question nothing answers returning a weak passage that shares a few of its words, a
 never-indexed knowledge base answering as if empty, a long question scoring a passage above 1 in the keyword lane,
-and agents-service's search reaching another tenant's knowledge or a knowledge base that does not exist."""
+several bases searched in one call all held to the loosest base's floor, and agents-service's search reaching another
+tenant's knowledge or a knowledge base that does not exist."""
 
 from __future__ import annotations
 
@@ -186,3 +187,26 @@ async def test_an_agent_citing_a_retired_base_still_answers_from_its_others(
     assert (await client.post("/v1/knowledge-bases/search", json=never, headers=agents(tenant))).status_code == 404
     other = await client.post("/v1/knowledge-bases/search", json=only_gone, headers=agents("t_other"))
     assert other.status_code == 404, other.text
+
+
+async def test_bases_searched_together_each_keep_their_own_floor(client: httpx.AsyncClient) -> None:
+    """One call over a strict base and a loose one used the lowest floor for both, so the strict base returned a
+    passage its own settings leave out."""
+
+    async def base(name: str, floor: float, title: str, text: str) -> str:
+        body = {"name": name, "owner": "maya@harborpine.example"}
+        kb = data(await client.post("/v1/knowledge-bases", json=body), 201)
+        settings = {"retrieval": {"searchMode": "keyword", "rerank": False, "threshold": floor}}
+        data(await client.patch(f"/v1/knowledge-bases/{kb['id']}", json=settings))
+        data(await client.post(f"/v1/knowledge-bases/{kb['id']}/pages", json={"title": title, "text": text}), 201)
+        return str(kb["id"])
+
+    # Each page holds two or three of the question's six terms: a keyword score of 0.33 to 0.5, under 0.8, over 0.1.
+    strict = await base("Compliance", 0.8, "Returns", "## Returns\n\nA refund covers the courier fee of a parcel.")
+    notes = "## Depot\n\nThe warehouse keeps a damaged pallet until its invoice."
+    loose = await base("Field notes", 0.1, "Depot", notes)
+    search = {"kbIds": [strict, loose], "question": "refund courier parcel damaged invoice warehouse"}
+    found = data(await client.post("/v1/knowledge-bases/search", json=search))
+    seen = [(p["kbId"], p["lanes"]) for p in found["passages"]]
+    assert loose in [kb for kb, _ in seen], f"the base with a floor of 0.1 lost its passage: {seen}"
+    assert strict not in [kb for kb, _ in seen], f"the base with a floor of 0.8 returned a passage under it: {seen}"
