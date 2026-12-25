@@ -20,6 +20,7 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import ci_cache  # pyright: ignore[reportMissingImports]
 import ci_local
+import test_shard
 
 ROOT = Path(__file__).resolve().parents[2]
 # Run under `make python-verify VERIFY_POOL=...` (ci.yml's repo job), the inner make would inherit that override
@@ -92,14 +93,10 @@ def test_a_full_plan_runs_every_suite_make_verify_runs(tmp_path: Path) -> None:
 
 def test_the_long_suites_run_as_shards_beside_their_checks(tmp_path: Path) -> None:
     jobs = json.loads(plan(tmp_path, "make/env.mk")["service_jobs"])
-    agents = sorted(j["part"] for j in jobs if j["service"] == "agents-service")
-    assert agents == ["checks"] + [f"test {i}/5" for i in range(1, 6)], agents
-    tools = sorted(j["part"] for j in jobs if j["service"] == "tools-service")
-    assert tools == ["checks"] + [f"test {i}/4" for i in range(1, 5)], tools
-    kb = sorted(j["part"] for j in jobs if j["service"] == "kb-service")
-    assert kb == ["checks", "test 1/2", "test 2/2"], kb
-    platform = sorted(j["part"] for j in jobs if j["service"] == "platform-service")
-    assert platform == ["checks", "test 1/2", "test 2/2"], platform
+    for service in ("agents-service", "tools-service", "kb-service", "platform-service"):
+        n = test_shard.parts(ROOT / "services" / service / "tests")
+        parts = sorted(j["part"] for j in jobs if j["service"] == service)
+        assert n > 1 and parts == sorted(["checks", *(f"test {i}/{n}" for i in range(1, n + 1))]), (service, parts)
     # The checks part runs `make checks`, which verify must include so neither runs less than the other.
     for service in {j["service"] for j in jobs if j["part"] == "checks"}:
         makefile = (ROOT / "services" / service / "Makefile").read_text()
@@ -367,7 +364,10 @@ def _check_list_runs(p: dict[str, str]) -> list[str]:
     part (python-checks calls the list)."""
     runs = ["checks"] if _runs("checks", p) else []
     if _runs("repo", p):
-        runs += [f"repo {e['part']}" for e in json.loads(p["repo_jobs"]) if e["part"] == "checks"]
+        halves = [e["part"] for e in json.loads(p["repo_jobs"]) if e["part"].startswith("checks")]
+        # The full run's list is its two halves, both or neither.
+        assert halves in ([], ["checks 1/2", "checks 2/2"]), halves
+        runs += ["repo checks"] if halves else []
     return runs
 
 
@@ -411,7 +411,9 @@ def test_a_pull_request_that_changes_the_gateway_route_files_runs_them_in_the_ch
             ran = _check_list_runs(plan(tmp_path, *changed, event=event))
             assert len(ran) == 1, f"{event} {changed}: {ran}"
     steps = [s.get("name") or s["run"] for s in _ci_job("checks")["steps"] if "run" in s]
-    assert steps.index("Install the image's Caddy for the gateway route check") < steps.index("make -s checks"), steps
+    assert steps.index("Install the image's Caddy for the gateway route check") < steps.index(
+        "make -s checks CHECKS_PART=${{ matrix.half }}/2"
+    ), steps
 
 
 def test_no_job_runs_one_entry_of_the_check_list_and_the_plan_has_no_key_for_one(tmp_path: Path) -> None:
@@ -444,7 +446,7 @@ def test_a_develop_push_plans_every_suite_whatever_changed(tmp_path: Path) -> No
     # A full plan's checks and script tests are repo parts (the `checks` job is for a partial plan), and the pools hold
     # the rest of make verify, the golden SQL Server DDL (pool-deploy) among them.
     parts = [e["part"] for e in json.loads(p["repo_jobs"])]
-    assert parts == [*p["repo_pool"].split(), "checks", "scripts", "sdk"], parts
+    assert parts == [*p["repo_pool"].split(), "checks 1/2", "checks 2/2", "scripts 1/2", "scripts 2/2", "sdk"], parts
     services = {
         f"pool-{svc.removesuffix('-service')}" for j in json.loads(p["service_jobs"]) for svc in j["service"].split()
     }
@@ -550,7 +552,7 @@ def test_a_pull_request_that_changes_what_a_script_test_reads_runs_the_script_te
 
 def test_a_release_branch_push_runs_the_script_tests_once(tmp_path: Path) -> None:
     p = plan(tmp_path, "scripts/pr_flow.py", ref="refs/heads/rc/1.2.3", event="push")
-    assert _runs("repo", p) and "scripts" in [e["part"] for e in json.loads(p["repo_jobs"])], p
+    assert _runs("repo", p) and {"scripts 1/2", "scripts 2/2"} <= {e["part"] for e in json.loads(p["repo_jobs"])}, p
     assert not _runs("script-tests", p), p
 
 
@@ -573,8 +575,8 @@ def test_a_change_under_deploy_fly_or_deploy_images_alone_runs_the_script_tests(
 
 def test_the_script_tests_are_their_own_job_with_the_environment_they_had_in_checks() -> None:
     checks, scripts = _ci_job("checks"), _ci_job("script-tests")
-    assert scripts["name"] == "script tests"
-    run = "uv run pytest -q -n auto --dist loadfile scripts/tests"
+    assert scripts["name"] == "script tests ${{ matrix.half }}/2"
+    run = "make -s python-scripts SCRIPTS_PART=${{ matrix.half }}/2"
     assert [s.get("run") for s in scripts["steps"]].count(run) == 1
     assert run not in [s.get("run") for s in checks["steps"]]
     # Nothing the tests had beside them is left behind: a test that skips without a tool would pass unrun.
@@ -590,7 +592,7 @@ def test_the_script_tests_are_their_own_job_with_the_environment_they_had_in_che
 def test_the_repo_job_is_one_matrix_entry_per_suite_and_check(tmp_path: Path) -> None:
     p = plan(tmp_path, "make/env.mk")
     parts = [e["part"] for e in json.loads(p["repo_jobs"])]
-    assert parts == [*p["repo_pool"].split(), "checks", "scripts", "sdk"], parts
+    assert parts == [*p["repo_pool"].split(), "checks 1/2", "checks 2/2", "scripts 1/2", "scripts 2/2", "sdk"], parts
     assert len(parts) >= 8 and plan(tmp_path, "docs/guide/plugins.md")["repo_jobs"] == "[]"
 
 
