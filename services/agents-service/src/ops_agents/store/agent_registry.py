@@ -4,7 +4,8 @@ workflows. `api/agent_registry.py` decides what is live and builds the console's
 from __future__ import annotations
 
 import hashlib
-from typing import ClassVar
+from collections.abc import Mapping
+from typing import ClassVar, Final, Literal
 
 import sqlalchemy as sa
 from pydantic import BaseModel, Field, JsonValue, TypeAdapter
@@ -185,6 +186,16 @@ PAIRS_PER_QUERY = 500
 OWNER_IDS_PER_QUERY = 1000
 # A JSON boolean as text: 'true' on PostgreSQL and SQL Server, '1' on SQLite.
 _TRUE = ("true", "1")
+
+
+# What `set_governance` changes: each field as the API and the audit log name it, with its column and its words.
+type GovernanceField = Literal["owner", "sponsor", "dataClass"]
+GOVERNANCE_COLUMNS: Final[dict[GovernanceField, tuple[str, str]]] = {
+    "owner": ("owner_email", "owner"),
+    "sponsor": ("sponsor_email", "sponsor"),
+    "dataClass": ("declared_data_class", "data class"),
+}
+GOVERNANCE_CHANGED = "agent.governance.changed"
 
 
 def _word(word: str) -> sa.ColumnClause[str]:
@@ -870,6 +881,43 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
                 .where(registry_agents.c.id == agent_id)
                 .values(paused=paused, updated_at=now_iso())
             )
+
+    async def set_governance(
+        self, agent_id: str, changes: Mapping[GovernanceField, str | None], *, by: str
+    ) -> AgentRow:
+        """Sets who answers for the agent and its declared data class: a field left out of `changes` stays, None clears
+        it. Each field whose value differs leaves one audit entry in the same transaction; when none differs nothing
+        is written. No version is saved and `updated_at` stays, as the agent's content did not change.
+
+        Raises:
+            NotFound: when the acting team has no such agent.
+        """
+        async with self.tx() as c:
+            # Locked so two changes at once take turns, and each entry's `before` is what the change replaced.
+            row = await self.row(agent_id, c, lock=True)
+            held = row.model_dump()
+            changed: dict[GovernanceField, str | None] = {
+                f: new for f, new in changes.items() if held[GOVERNANCE_COLUMNS[f][0]] != new
+            }
+            if not changed:
+                return row
+            values = {GOVERNANCE_COLUMNS[f][0]: new for f, new in changed.items()}
+            await c.execute(registry_agents.update().where(registry_agents.c.id == agent_id).values(**values))
+            for field, new in changed.items():
+                column, words = GOVERNANCE_COLUMNS[field]
+                await record_audit(
+                    c,
+                    agents_outbox,
+                    tenant_id=current_tenant(),
+                    team_id=row.team_id,
+                    actor=by,
+                    action=GOVERNANCE_CHANGED,
+                    target_kind="agent",
+                    target_id=agent_id,
+                    summary=f"Changed the {words} of agent {row.slug}",
+                    detail={"field": field, "before": held[column], "after": new},
+                )
+            return row.model_copy(update=values)
 
     async def delete(self, agent_id: str) -> None:
         async with self.tx() as c:
