@@ -78,8 +78,7 @@ async def test_furniture_is_left_out_and_turning_it_back_on_reads_nothing_again(
         assert len(readings.reads) == reads, "a cleaning change splits the stored reading again"
 
 
-@pytest.mark.postgresql_only("asks the keyword lane, which SQL Server does not have")
-async def test_the_same_text_in_two_sources_of_a_base_answers_once(client: httpx.AsyncClient) -> None:
+async def test_the_same_text_in_two_sources_of_a_base_answers_once(client: httpx.AsyncClient, searches: bool) -> None:
     kb = data(
         await client.post("/v1/knowledge-bases", json={"name": "Claims", "owner": "james@harborpine.example"}), 201
     )
@@ -89,14 +88,12 @@ async def test_the_same_text_in_two_sources_of_a_base_answers_once(client: httpx
     await sync_run(client, old["id"])
     await html_file(client, new["id"], "late-notice.html", PAGE)
     await sync_run(client, new["id"])
-    found = data(
-        await client.post(
-            "/v1/knowledge-bases/search", json={"kbIds": [kb["id"]], "question": "claim after the 30 day window delay"}
-        )
-    )
-    assert {p["itemId"] for p in found["passages"]} == {
-        data(await client.get(f"/v1/sources/{new['id']}/items"))["data"][0]["id"]
-    }, found
+    if searches:
+        question = "claim after the 30 day window delay"
+        found = data(await client.post("/v1/knowledge-bases/search", json={"kbIds": [kb["id"]], "question": question}))
+        assert {p["itemId"] for p in found["passages"]} == {
+            data(await client.get(f"/v1/sources/{new['id']}/items"))["data"][0]["id"]
+        }, found
     [older] = data(await client.get(f"/v1/sources/{old['id']}/items"))["data"]
     assert older["duplicateOf"] and "same text" in older["warning"], older
     copy = {"title": "Telling us late", "sourceName": "Policy pages"}

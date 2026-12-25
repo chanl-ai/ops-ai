@@ -306,9 +306,8 @@ async def test_a_change_held_after_a_late_reading_then_rejected_leaves_the_curre
     )
 
 
-@pytest.mark.postgresql_only("asks the keyword lane, which SQL Server does not have")
 async def test_a_skipped_copy_that_changes_stays_out_of_search_while_its_new_version_is_read(
-    engine: AsyncEngine, tenant: str, tmp_path: Path
+    engine: AsyncEngine, tenant: str, tmp_path: Path, searches: bool
 ) -> None:
     """A document left out of search as a copy of another keeps the text it was skipped for; when it changes and its
     new version waits for a reading, that text still answers once, from the document that was kept. Neither the copy
@@ -336,8 +335,9 @@ async def test_a_skipped_copy_that_changes_stays_out_of_search_while_its_new_ver
         changed, never = rows[copy["path"]], rows["fees.html"]
         waiting = (changed["id"], changed["status"], changed["chunkCount"] > 0, never["status"], never["version"])
         assert waiting == (copy["id"], "processing", True, "processing", "v0"), rows
-        found = data(await client.post("/v1/knowledge-bases/search", json={"kbIds": [kb["id"]], **question}))
-    assert [p["itemId"] for p in found["passages"]] == [kept["id"]], found["passages"]
+        if searches:
+            found = data(await client.post("/v1/knowledge-bases/search", json={"kbIds": [kb["id"]], **question}))
+            assert [p["itemId"] for p in found["passages"]] == [kept["id"]], found["passages"]
     named = (changed.get("answeringVersion"), never.get("answeringVersion"))
     assert named == (None, None), "version named as still answering: the changed copy, the first version"
 
