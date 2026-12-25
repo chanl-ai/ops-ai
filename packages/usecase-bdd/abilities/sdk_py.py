@@ -129,7 +129,9 @@ def send_notice(a: dict[str, Any]) -> dict[str, Any]:
 
 def correct_and_approve(a: dict[str, Any]) -> dict[str, Any]:
     maya = person(a, "Maya")
-    read = maya.raw.documents.documents_get_extraction(a["extractionId"])
+    # The review shows the person deciding it the real values, as its screen does; the extraction's own read masks
+    # personal data, and a mask cannot be typed back.
+    read = maya.raw.agents.tasks_get_review(a["runId"])["read"]
     edited = [
         {"values": {**r["values"], **({a["field"]: a["value"]} if i == 0 else {})}}
         for i, r in enumerate(read["records"])

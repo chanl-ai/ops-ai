@@ -80,8 +80,10 @@ export class Api implements Layer {
     return fileId;
   }
 
+  /** The records come from the review, which shows the person deciding it the real values, as its screen does; the
+   *  extraction's own read masks personal data, and a mask cannot be typed back. */
   async correctAndApprove(run: Run, field: string, value: string) {
-    const read = await this.http.as('Maya', 'GET', 'documents', `/v1/documents/extractions/${run.extractionId}`);
+    const { read } = await this.http.as('Maya', 'GET', 'agents', `/reviews/${run.runId}`);
     const edited = read.records.map((r: any, i: number) => ({ values: { ...r.values, ...(i === 0 ? { [field]: value } : {}) } }));
     const decided = await this.http.as('Maya', 'POST', 'agents', `/reviews/${run.runId}/decision`,
       { decision: 'approve', inputs: { edited } });
