@@ -220,3 +220,42 @@ class TestRemovalOnBothDatabases:
                 assert [s["id"] for s in r.json()["data"]["skipped"]] == ["mod_core_banking"], r.text
             assert asked[0]["id"] not in revoked, revoked
             assert (await c.get(url, headers=people["james"])).is_success
+
+    @pytest.mark.parametrize("how", ["one", "several"])
+    async def test_access_granted_while_its_module_is_removed_stops_the_removal(
+        self,
+        signed_in: tuple[httpx.AsyncClient, dict[str, dict[str, str]]],  # noqa: F811
+        engine: AsyncEngine,
+        tenant: str,
+        monkeypatch: pytest.MonkeyPatch,
+        how: str,
+    ) -> None:
+        c, people = signed_in
+        url = f"{MODULES}/mod_core_banking"
+        seeded = (await c.get(url, headers=people["maya"])).json()["data"]["approvals"]
+        body = {"ids": [a["id"] for a in seeded if a["status"] == "approved"], "reason": "Module is being removed"}
+        assert (await c.post(f"{url}/approvals/revoke", json=body, headers=people["maya"])).is_success
+        asked = (await c.post(f"{url}/approvals", json=ACCESS, headers=people["james"])).json()["data"]
+        delete = ModuleStore.delete
+        granted: list[str] = []
+
+        async def granted_first(store: ModuleStore, tenant_id: str, module_id: str, **kwargs: Any) -> bool:
+            m = await store.get(tenant_id, module_id)
+            assert m is not None
+            a = next(a for a in m["approvals"] if a["id"] == asked["id"])
+            a["status"] = "approved"
+            await store.put(m, expected_revision=m["revision"])
+            granted.append(a["workflow_name"])
+            return await delete(store, tenant_id, module_id, **kwargs)
+
+        monkeypatch.setattr(ModuleStore, "delete", granted_first)
+        if how == "one":
+            r = await c.delete(url, headers=people["james"])
+            assert r.status_code == 409, f"the removal answered {r.status_code}: {r.text}"
+            said = r.json()["error"]["message"]
+            assert said == f"{granted[0]} holds an approval for this module. Revoke it first.", said
+        else:
+            r = await c.post(f"{MODULES}/bulk-delete", json={"ids": ["mod_core_banking"]}, headers=people["james"])
+            skipped = r.json()["data"]["skipped"]
+            assert skipped == [{"id": "mod_core_banking", "reason": f"Approved for {granted[0]}"}], r.text
+        assert (await c.get(url, headers=people["james"])).is_success
