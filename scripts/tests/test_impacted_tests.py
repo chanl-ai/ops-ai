@@ -12,7 +12,10 @@ deleted is handed to the runner at the place it left; two changed modules of one
 files twice; a note says test files were not run when another changed file of the service picked them all; a page
 that was deleted or moved away runs none of the tests that read it; a seed file of a service runs none of that
 service's tests; a test that names `mylib/x.py` is taken for a reader of `lib/x.py`; a run that did run tests ends on
-green and not on what it left out."""
+green and not on what it left out; a script's tests that reach it through another script, or run it by its path, are
+left out without a word; a shared build file's note is not an unsure one, so the run does not end by saying it is not
+proof; a folder guide that a test reads runs no test; a console file with a test beside it runs that test alone and
+not the tests that import it; the tests under deploy/ and sdk/python/tests are never run and nothing says so."""
 
 from __future__ import annotations
 
@@ -538,3 +541,124 @@ def test_a_run_that_picks_nothing_but_is_unsure_ends_by_saying_it_is_not_proof(
     returned, lines = printed(picker, capsys, "--files", "docs/usecases/lib/x.py")
     assert returned == 0 and "test-impacted: nothing to run" in lines, lines
     assert "not proof" in lines[-1] and "1 unsure note" in lines[-1], lines[-1]
+
+
+SCRIPTS_TREE = {
+    "scripts/gate.py": "def card_for() -> None: ...\n",
+    "scripts/box.py": "from gate import card_for\n",
+    "scripts/outer.py": "import box\n",
+    "scripts/other.py": "X = 1\n",
+    "scripts/tests/test_gate.py": "import gate\n",
+    "scripts/tests/test_box.py": "import box\n",
+    "scripts/tests/test_outer.py": "import outer\n",
+    "scripts/tests/test_runs_gate.py": 'RAN = ["python3", "scripts/gate.py"]\n',
+    "scripts/tests/test_other.py": "import other\n",
+}
+
+
+def test_a_changed_script_picks_the_tests_that_reach_it_through_other_scripts_or_run_it_by_path(
+    tmp_path: Path,
+) -> None:
+    py, _, notes = pick(["scripts/gate.py"], tree(tmp_path, SCRIPTS_TREE))
+    assert sorted(py) == [
+        "scripts/tests/test_box.py",
+        "scripts/tests/test_gate.py",
+        "scripts/tests/test_outer.py",
+        "scripts/tests/test_runs_gate.py",
+    ], "its own test, the tests of the scripts that import it one and two imports away, and the test that runs it"
+    assert any("box" in why for why in py["scripts/tests/test_box.py"]), py["scripts/tests/test_box.py"]
+    assert not unsure_notes(notes), f"every test that reaches the script is found: {notes}"
+
+
+OUTSIDE_THE_SERVICE = [
+    "packages/b/tests/test_b.py",
+    "services/t-service/tests/test_t.py",
+    "scripts/tests/test_tool.py",
+]
+
+
+@pytest.mark.parametrize(
+    ("changed", "picked", "not_picked"),
+    [(["make/python.mk"], 0, 8), ([MODULE, "uv.lock"], 5, 3)],
+    ids=["a make fragment alone", "the lock file with a module of a small service"],
+)
+def test_a_shared_build_file_is_an_unsure_note_that_counts_the_test_files_not_picked_and_ends_as_not_proof(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], changed: list[str], picked: int, not_picked: int
+) -> None:
+    build_file = changed[-1]
+    root = tree(service_tree(tmp_path, test_files=5), dict.fromkeys(OUTSIDE_THE_SERVICE, "def test_x(): pass\n"))
+    picker = picker_in(root)
+    py, _, notes = picker.pick(changed)
+    assert sorted(py) == [t for t in python_tests(root) if t.startswith(SERVICE + "/")][:picked]
+    about_the_file = [n for n in unsure_notes(notes) if build_file in n]
+    assert len(about_the_file) == 1, f"one note starting `unsure:` that names {build_file}: {notes}"
+    assert re.search(rf"\b{not_picked}\b", about_the_file[0]), f"{not_picked} test files were not picked: {notes}"
+    _, lines = printed(picker, capsys, "--list", "--files", *changed)
+    assert ("test-impacted: nothing to run" in lines) == (picked == 0), lines
+    assert "not proof" in lines[-1] and re.search(rf"\b{not_picked}\b", lines[-1]), lines[-1]
+
+
+def test_a_changed_folder_guide_picks_the_test_that_names_its_path_and_a_guide_no_test_names_picks_nothing(
+    tmp_path: Path,
+) -> None:
+    guide, reader = "docs/usecases/README.md", "scripts/tests/test_guard.py"
+    root = tree(
+        tmp_path,
+        {
+            guide: "# Use cases\n",
+            reader: f'REGISTRY = ROOT / "{guide}"\n',
+            "README.md": "# Readme\n",
+            "services/kb-service/README.md": "# Knowledge\n",
+        },
+    )
+    assert pick(["README.md", "services/kb-service/README.md"], root) == ({}, [], []), "no test names these guides"
+    py, _, _ = pick([guide], root)
+    assert sorted(py) == [reader], "the test that reads the guide"
+    assert any(guide in why for why in py[reader]), py[reader]
+
+
+CONSOLE_FILE = "apps/console/src/lib/money.ts"
+CONSOLE_TREE = {
+    CONSOLE_FILE: "export const fmt = (n: number) => String(n);\n",
+    "apps/console/src/lib/money.test.ts": "import { fmt } from './money';\n",
+    "apps/console/src/pages/pay.test.ts": "import { fmt } from '../lib/money';\n",
+    "apps/console/src/pages/alias.test.ts": "import { fmt } from '@/lib/money';\n",
+    "apps/console/src/pages/other.test.ts": "import { dates } from '@/lib/dates';\n",
+}
+
+
+def test_a_console_file_picks_the_test_beside_it_and_the_tests_that_import_it_and_counts_the_rest_as_unsure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    picker = picker_in(tree(tmp_path, CONSOLE_TREE))
+    _, node, notes = picker.pick([CONSOLE_FILE])
+    assert sorted(node) == [
+        ("apps/console", "src/lib/money.test.ts"),
+        ("apps/console", "src/pages/alias.test.ts"),
+        ("apps/console", "src/pages/pay.test.ts"),
+    ], "the test beside the file and the tests that import it by a relative path or the `@/` alias, and no other"
+    about_the_file = [n for n in unsure_notes(notes) if CONSOLE_FILE in n]
+    assert len(about_the_file) == 1, f"a test can still reach the file through another module: {notes}"
+    assert re.search(r"\b1\b", about_the_file[0]), f"1 console test file was not picked: {about_the_file[0]}"
+    _, lines = printed(picker, capsys, "--list", "--files", CONSOLE_FILE)
+    assert "not proof" in lines[-1], lines[-1]
+
+
+@pytest.mark.parametrize(
+    ("changed", "never_run", "named"),
+    [
+        ("deploy/fly/thing.sh", "deploy/fly/tests/test_thing.py", "deploy/fly/thing.sh"),
+        ("sdk/python/src/x.py", "sdk/python/tests/test_x.py", "sdk/python/tests"),
+    ],
+    ids=["a deploy file with a test under deploy", "an SDK file with a test under sdk/python/tests"],
+)
+def test_a_change_whose_tests_live_where_the_picker_never_runs_them_is_an_unsure_note_that_counts_them(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], changed: str, never_run: str, named: str
+) -> None:
+    files = {changed: "x\n", never_run: "def test_x(): pass\n", "scripts/tests/test_tool.py": "def test_x(): pass\n"}
+    picker = picker_in(tree(tmp_path, files))
+    _, _, notes = picker.pick([changed])
+    about_them = [n for n in unsure_notes(notes) if named in n and re.search(r"\b1\b", n)]
+    assert len(about_them) == 1, f"one note starting `unsure:` that names {named} and counts 1 test file: {notes}"
+    _, lines = printed(picker, capsys, "--list", "--files", changed)
+    assert "not proof" in lines[-1], lines[-1]

@@ -1,14 +1,17 @@
 """A package change selects the tests of what imports it, directly or through another package; a shared file selects
 every test; a path selection cannot place selects every test rather than none; a gate, changelog or deploy file picks
-the script tests that drive it and no service's."""
+the script tests that drive it and no service's; a service that uses a package only in its tests is not counted as
+depending on it."""
 
 from __future__ import annotations
 
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from impacted_tests import pick, python_tests  # pyright: ignore[reportMissingImports]
+from impacted_tests import dependants, pick, python_tests  # pyright: ignore[reportMissingImports]
 
 
 def tree(tmp_path: Path) -> Path:
@@ -132,3 +135,29 @@ def test_a_deploy_file_picks_the_script_tests_that_drive_deploy_not_every_servic
     )
     py, _, _ = pick(["deploy/fly/stg_deploy.sh"], root)
     assert sorted(py) == ["scripts/tests/test_stg_deploy.py"]
+
+
+@pytest.mark.parametrize(
+    ("changed", "import_line"),
+    [
+        ("packages/ops_plug/src/ops_plug/__init__.py", "from ops_plug import X\n"),
+        ("packages/ops_plug/src/ops_plug/testing.py", "from ops_plug.testing import fake\n"),
+    ],
+    ids=["the package itself", "the package's testing helpers"],
+)
+def test_a_service_that_imports_a_package_only_in_its_tests_depends_on_it(
+    tmp_path: Path, changed: str, import_line: str
+) -> None:
+    files = {
+        "packages/ops_plug/src/ops_plug/__init__.py": "X = 1\n",
+        "packages/ops_plug/src/ops_plug/testing.py": "def fake() -> None: ...\n",
+        "services/k-service/src/k/x.py": "K = 1\n",
+        "services/k-service/tests/test_plugins.py": import_line,
+    }
+    for name, text in files.items():
+        f = tmp_path / name
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(text)
+    assert "services/k-service" in dependants("packages/ops_plug", tmp_path), "its tests import the package"
+    py, _, _ = pick([changed], tmp_path)
+    assert "services/k-service/tests/test_plugins.py" in py
