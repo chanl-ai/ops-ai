@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-25",
+  "title": "Tests and reviewed steps use your own app login",
+  "description": "In a test, or after a review, an app each person signs in to uses that person's own login.",
+  "tag": "fix"
+}

@@ -19,7 +19,7 @@ Status: current. Facts come from the code and docs cited on each line. Working r
 | Out to runner-service | Code tools run at `OPS_RUNNER_URL`, `POST /v1/runs` with a service token; tools-service is its only caller | `services/runner-service/CLAUDE.md:12` |
 | Out to models-service | The check before sending, with its own model key, never a provider credential | `services/tools-service/CLAUDE.md:11-12`; `docs/architecture/service-map.md:60` |
 | Out to platform-service | Reads `checkBeforeSend` and `toolWritesNeedApproval` live, and asks the access check whether an asker holds Approvals · decide; an unreadable `checkBeforeSend` counts as on | `docs/architecture/service-map.md:61` |
-| Event emitter | `tool_access.requested` from `modules/review_events.py:12` | `docs/architecture/service-map.md` (event table) |
+| Event emitter | `tool_access.requested` and `tool_access.revoked` from `modules/review_events.py` | `docs/architecture/service-map.md` (event table) |
 
 ## Invariants that must hold
 

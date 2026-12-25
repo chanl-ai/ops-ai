@@ -5653,6 +5653,7 @@
      "canDelete": true,
      "canEdit": true,
      "canPublish": true,
+     "canRevoke": true,
      "connection": null,
      "dataClassification": "confidential",
      "description": "Fetches signed loan documents for the lending inbox.",
