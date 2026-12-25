@@ -10,6 +10,7 @@ team of the base, source or document they belong to.
 from __future__ import annotations
 
 import hashlib
+from collections import Counter
 from collections.abc import Mapping
 from datetime import datetime
 from itertools import batched
@@ -17,6 +18,7 @@ from typing import Annotated, Any, ClassVar, Literal, NamedTuple, NotRequired, T
 
 import sqlalchemy as sa
 from pydantic import BeforeValidator, JsonValue
+from sqlalchemy import RowMapping
 from sqlalchemy.dialects.postgresql import TSVECTOR
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
@@ -2086,19 +2088,15 @@ class KnowledgeStore(Store):
         self, tenant: str, *, item_ids: list[str] | None = None, source_id: str | None = None
     ) -> list[TextCopy]:
         """For each text that more than one document holds, among them one of `item_ids` or a document of `source_id`:
-        every document that can answer with it, once per base that reads it, in one statement. A source is named rather
-        than its documents listed, since they can outnumber a statement's parameters. An item, source or base outside
-        the caller's team is left out, so its name never reaches them.
-
-        Named items are few, and are matched on their digests. A source's documents are not: there the documents of the
-        bases it feeds are read once and grouped by text in windows, since a join on the digests leaves the planner to
-        guess how many match, and a low guess pairs every text with every document. The windows also drop the texts one
-        document holds, whose lowest and highest id are the same, so their rows are not sent: a join or a second pass
-        over the grouped rows is run once per row of the other side on the same low guess. The caller counts the rows,
-        because a base's scope is not judged in SQL that both databases run. A document with no live piece is one with
-        `chunk_count` 0: the same transaction writes both."""
+        every document that can answer with it, once per base that reads it. A source is named rather than its
+        documents listed, since they can outnumber a statement's parameters. An item, source or base outside the
+        caller's team is left out, so its name never reaches them. The windows drop the texts one document holds, whose
+        lowest and highest id are the same, so their rows are not sent. The caller counts the rows, because a base's
+        scope is not judged in SQL that both databases run. A document with no live piece is one with `chunk_count` 0:
+        the same transaction writes both."""
+        if source_id:
+            return await self._source_copies(tenant, source_id)
         i, s, link, b = kb_items, kb_sources, kb_base_sources, kb_bases
-        wanted = i.c.source_id == source_id if source_id else i.c.id.in_(item_ids or [])
         same_text = i.c.content_digest
         columns = (
             i.c.id,
@@ -2115,6 +2113,10 @@ class KnowledgeStore(Store):
             sa.func.min(i.c.id).over(partition_by=same_text).label("first_holder"),
             sa.func.max(i.c.id).over(partition_by=same_text).label("last_holder"),
         )
+        # Its own FROM: `correlate(None)` keeps the subquery from reading the outer row's.
+        digests = sa.select(i.c.content_digest).where(
+            i.c.tenant_id == tenant, i.c.id.in_(item_ids or []), team_visible(i)
+        )
         q = (
             sa.select(*columns)
             .join(link, (link.c.tenant_id == i.c.tenant_id) & (link.c.source_id == i.c.source_id))
@@ -2124,6 +2126,7 @@ class KnowledgeStore(Store):
                 i.c.tenant_id == tenant,
                 i.c.status == "indexed",
                 i.c.content_digest.is_not(None),
+                i.c.content_digest.in_(digests.correlate(None)),
                 i.c.chunk_count > 0,
                 team_visible(i),
                 team_visible(s),
@@ -2131,24 +2134,74 @@ class KnowledgeStore(Store):
                 team_visible(b),
             )
         )
-        # Each subquery has its own FROM: `correlate(None)` keeps it from reading the outer row's.
-        if source_id:
-            # Only the sources of the bases this one feeds can hold a copy that hides one of its documents.
-            shared = (link.c.tenant_id == tenant, team_visible(link))
-            own = sa.select(link.c.kb_id).where(*shared, link.c.source_id == source_id).correlate(None)
-            feeding = sa.select(link.c.source_id).where(*shared, link.c.kb_id.in_(own)).correlate(None)
-            asked = sa.func.max(sa.case((wanted, 1), else_=0)).over(partition_by=same_text)
-            q = q.where(i.c.source_id.in_(feeding)).add_columns(asked.label("asked"))
-        else:
-            digests = sa.select(i.c.content_digest).where(i.c.tenant_id == tenant, wanted, team_visible(i))
-            q = q.where(i.c.content_digest.in_(digests.correlate(None)))
         held = q.subquery("held")
         kept = sa.select(*(held.c[name] for name in TextCopy.model_fields))
-        kept = kept.where(held.c.first_holder != held.c.last_holder)
-        if source_id:
-            kept = kept.where(held.c.asked == 1)
         async with self.tx() as c:
-            return await rows(c, kept, TextCopy)
+            return await rows(c, kept.where(held.c.first_holder != held.c.last_holder), TextCopy)
+
+    async def _source_copies(self, tenant: str, source_id: str) -> list[TextCopy]:
+        """`text_copies` of a source's documents, in two statements joined here: who reads what, then the documents,
+        from their own table alone. The planner expects about one row for an account its statistics do not know yet,
+        and then rescans a joined table once per document. The first statement's joins can still be rescanned once per
+        link, which are far fewer than documents.
+
+        Only the documents of the sources of the bases this one feeds are read. With more of those than a statement
+        should bind (`IDS_PER_STATEMENT`) every document of the account is read instead, which gives the same answer.
+        Either way a source nobody reads can be among them, so the holders are counted again."""
+        i, s, link, b = kb_items, kb_sources, kb_base_sources, kb_bases
+        reading = (
+            sa.select(
+                link.c.source_id,
+                link.c.kb_id,
+                s.c.name.label("source_name"),
+                s.c.collection,
+                s.c.tags,
+                b.c.retrieval,
+            )
+            .join(s, (s.c.tenant_id == link.c.tenant_id) & (s.c.id == link.c.source_id))
+            .join(b, (b.c.tenant_id == link.c.tenant_id) & (b.c.id == link.c.kb_id))
+            .where(link.c.tenant_id == tenant, team_visible(link), team_visible(s), team_visible(b))
+        )
+        same_text = i.c.content_digest
+        own_text = sa.case((i.c.source_id == source_id, 1), else_=0)
+        documents = sa.select(
+            i.c.id,
+            i.c.content_digest,
+            i.c.title,
+            i.c.source_id,
+            i.c.processed_at,
+            i.c.created_at,
+            sa.func.min(i.c.id).over(partition_by=same_text).label("first_holder"),
+            sa.func.max(i.c.id).over(partition_by=same_text).label("last_holder"),
+            sa.func.max(own_text).over(partition_by=same_text).label("asked"),
+        ).where(
+            i.c.tenant_id == tenant,
+            i.c.status == "indexed",
+            i.c.content_digest.is_not(None),
+            i.c.chunk_count > 0,
+            team_visible(i),
+        )
+        async with self.tx() as c:
+            readers: dict[str, list[RowMapping]] = {}
+            for reader in (await c.execute(reading)).mappings():
+                readers.setdefault(reader["source_id"], []).append(reader)
+            own = {r["kb_id"] for r in readers.get(source_id, [])}
+            feeding = sorted(src for src, read in readers.items() if any(r["kb_id"] in own for r in read))
+            if not feeding:
+                return []
+            if len(feeding) <= IDS_PER_STATEMENT:
+                documents = documents.where(i.c.source_id.in_(feeding))
+            held = documents.subquery("held")
+            sent = [column for column in held.c if column.name in TextCopy.model_fields]
+            kept = sa.select(*sent).where(held.c.first_holder != held.c.last_holder, held.c.asked == 1)
+            found = [r for r in (await c.execute(kept)).mappings() if r["source_id"] in set(feeding)]
+        holders = Counter(r["content_digest"] for r in found)
+        return [
+            TextCopy.model_validate({**document, **reader})
+            for document in found
+            if holders[document["content_digest"]] > 1
+            for reader in readers[document["source_id"]]
+        ]
 
     async def piece_metadata(self, tenant: str, item_ids: list[str]) -> dict[str, list[dict[str, JsonValue]]]:
         """The metadata of each live piece of the documents, by document: what a base's metadata conditions are judged

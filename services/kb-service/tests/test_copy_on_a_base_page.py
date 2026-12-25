@@ -199,12 +199,14 @@ async def test_a_sources_copies_are_read_in_step_with_the_answer_for_an_account_
     ]
     await insert_rows(engine, tenant, "team_ops", kb_items, *items)
 
-    with isolation.scope(tenant, "team_ops"), ran_with(engine, "kb_base_sources") as ran:
+    with isolation.scope(tenant, "team_ops"), ran_with(engine, "kb_") as ran:
         found = await store.text_copies(tenant, source_id=sources[0]["id"])
 
     assert len(found) == 2 * SHARED * BASES
-    read = sum([await visited(engine, tenant, *one) for one in ran])
-    assert read < 5 * (len(items) + SOURCES * BASES + len(found))
+    read = {"kb_items" in statement: await visited(engine, tenant, statement, p) for statement, p in ran}
+    assert read[True] < 5 * (len(items) + len(found)), read
+    # Who reads what can still be rescanned once per link, never once per document.
+    assert sum(read.values()) - read[True] < 2 * SOURCES * BASES * (SOURCES + BASES), read
 
 
 async def test_a_base_with_a_condition_reads_only_the_pieces_of_the_documents_it_compares(
