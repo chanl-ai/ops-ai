@@ -11,7 +11,9 @@ and the held change), and kb-service's local file store elsewhere, as the meanin
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+import asyncio
+import contextlib
+from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +27,7 @@ from ops_identity.fastapi import DEV_TEAM
 from ops_kb.agents import StaticAgents
 from ops_kb.app import create_kb_app
 from ops_kb.files import FilesServiceIntake, KnowledgeFiles
+from ops_kb.store.knowledge import KnowledgeStore
 from ops_service_kit.settings import Settings
 
 from . import test_tool_sources as tool_source
@@ -546,3 +549,208 @@ async def test_a_document_whose_own_file_fails_a_settings_rebuild_names_no_other
         item = await only_item(client, src["id"])
     seen = (item["status"], item["version"], item.get("answeringVersion"))
     assert seen == ("failed", "v1", None), f"status, version, the version named as still answering: {seen}"
+
+
+THIRD_RATES = policy_pdf(
+    "Rate Sheet", [("1 Fixed rates", "The five-year fixed mortgage rate is now 6.42 percent for insured borrowers.")]
+)
+
+
+async def _approve(client: httpx.AsyncClient, change_id: str) -> list[str]:
+    body = {"ids": [change_id], "decision": "approve"}
+    return [c["status"] for c in data(await client.post("/v1/knowledge-changes/decide", json=body))]
+
+
+async def _cited(client: httpx.AsyncClient, kb_id: str) -> list[tuple[str, str | None]]:
+    """Each answer to the rate question: the rate its text gives and the file its citation opens."""
+    found = await _rate_answers(client, kb_id)
+    return list(zip(_rates(found), [p.get("fileId") for p in found], strict=True))
+
+
+async def test_a_change_approved_while_a_sync_reads_the_same_text_saved_again_is_cited_by_its_own_file(
+    engine: AsyncEngine, tenant: str
+) -> None:
+    """A held change approved while a sync is reading the current version's text saved again as another file: the
+    approved text answers and its citation opens the approved version's file, not the file the sync was reading."""
+    fake = FakeFilesService()
+    files = fake.client()
+    intake = _MidSync(files)
+    async with kb_client(engine, tenant, files=intake, readings=LocalReadings(intake)) as client:
+        kb, src, held, approved_file = await _held_rate_change(client, fake, files, tenant)
+        data(await add(client, src["id"], await stored(fake, files, tenant, "rates.pdf", RATES + b"\n% saved again\n")))
+        decided: list[list[str]] = []
+
+        async def approve() -> None:
+            decided.append(await _approve(client, held["id"]))
+
+        intake.during = approve
+        data(await client.post(f"/v1/sources/{src['id']}/sync"))
+        assert decided == [["approved"]], decided
+        cited = await _cited(client, kb["id"])
+    assert cited == [("5.19", approved_file)], cited
+
+
+@pytest.mark.parametrize("then", ["its newest file is unread", "its newest file is held for review"])
+async def test_a_document_with_no_version_recorded_and_an_unread_newest_file_never_cites_that_file(
+    stack: Stack, engine: AsyncEngine, then: str
+) -> None:
+    """A document stored with live pieces, no version recorded and a newest file not yet read: its text still answers
+    keyword and meaning search, and neither a citation nor the document view names the unread file as its source. In
+    a base that reviews changes, holding the newest file's text for review leaves that so."""
+    review = then.endswith("review")
+    src, kb, _ = await indexed_help(stack)
+    if review:
+        data(await stack.client.patch(f"/v1/knowledge-bases/{kb['id']}", json={"sync": {"changes": "review"}}))
+    second = (await upload(stack.client, src["id"], "help.pdf", CHANGED_HELP))["fileId"]
+    stack.readings.pending[second] = 1
+    data(await stack.client.post(f"/v1/sources/{src['id']}/sync"))
+    item = await only_item(stack.client, src["id"])
+    assert item["status"] == "processing", item
+    # Set in the database: an earlier release stored a document first read on a retry this way, and none does now.
+    async with engine.begin() as c:
+        for sql in (
+            "UPDATE kb_items SET version = 0 WHERE id = :i",
+            "UPDATE kb_chunks SET version = 0 WHERE item_id = :i",
+            "DELETE FROM kb_item_versions WHERE item_id = :i",
+        ):
+            await c.execute(sa.text(sql), {"i": item["id"]})
+    viewed = None
+    if review:
+        data(await stack.client.post(f"/v1/sources/{src['id']}/sync"))
+        waiting = data(await stack.client.get("/v1/knowledge-changes", params={"view": "open"}))["data"]
+        assert len(waiting) == 1, waiting
+    else:
+        viewed = data(await stack.client.get(f"/v1/items/{item['id']}/text"))["fileId"]
+    seen = (await answering(stack, kb["id"]), viewed)
+    assert seen == ({"keyword": ("Early repayment", None), "meaning": ("Early repayment", None)}, None), (
+        f"the unread file is {second}; each lane's section and cited file, then the document view's file: {seen}"
+    )
+
+
+async def test_text_approved_earlier_and_since_replaced_is_offered_for_review_when_it_returns(
+    engine: AsyncEngine, tenant: str
+) -> None:
+    """Text that was approved, then replaced by a later approved version, and is found again at the source is held for
+    review once more. While that change waits, and after it is rejected, later syncs do not offer that text twice."""
+    fake = FakeFilesService()
+    files = fake.client()
+    intake = FilesServiceIntake(files)
+    async with kb_client(engine, tenant, files=intake, readings=LocalReadings(intake)) as client:
+        kb, src, held, second = await _held_rate_change(client, fake, files, tenant)
+        assert await _approve(client, held["id"]) == ["approved"]
+        data(await add(client, src["id"], await stored(fake, files, tenant, "rates.pdf", THIRD_RATES)))
+        data(await client.post(f"/v1/sources/{src['id']}/sync"))
+        [third] = data(await client.get("/v1/knowledge-changes", params={"view": "open"}))["data"]
+        assert await _approve(client, third["id"]) == ["approved"]
+        assert _rates(await _rate_answers(client, kb["id"])) == ["other"]
+        data(await add(client, src["id"], second))
+
+        async def offered() -> list[str]:
+            """After a sync: the ids of the changes waiting that offer the returned text."""
+            data(await client.post(f"/v1/sources/{src['id']}/sync"))
+            waiting = data(await client.get("/v1/knowledge-changes", params={"view": "open"}))["data"]
+            return [c["id"] for c in waiting if "5.19" in c["after"]]
+
+        first, again = await offered(), await offered()
+        for change_id in again:
+            body = {"ids": [change_id], "decision": "reject"}
+            data(await client.post("/v1/knowledge-changes/decide", json=body))
+        seen = (len(first), again == first, await offered())
+    assert seen == (1, True, []), (
+        f"offered when it returned, the same one a sync later, offered after a rejection: {seen}"
+    )
+
+
+@pytest.mark.parametrize("other", ["approve", "reject"])
+async def test_two_decisions_on_one_change_at_once_record_one_and_refuse_the_other(
+    engine: AsyncEngine, tenant: str, other: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two decisions on one held change that overlap: one succeeds and the other is refused as already decided. Two
+    approvals make one new version; an approval and a rejection leave the change's status matching what answers.
+
+    The overlap is made in the store: the first approval is held inside its transaction, its writes not yet committed,
+    until the second decision reaches its own write (or, should the second wait on the first, for a few seconds)."""
+    fake = FakeFilesService()
+    files = fake.client()
+    intake = FilesServiceIntake(files)
+    written, reached = asyncio.Event(), asyncio.Event()
+    plain_index, plain_change = KnowledgeStore.index_version, KnowledgeStore.update_change
+
+    async def index_version(self: KnowledgeStore, *a: Any, **k: Any) -> Any:
+        if written.is_set():
+            reached.set()
+        return await plain_index(self, *a, **k)
+
+    async def update_change(self: KnowledgeStore, tenant_id: str, change_id: str, values: Any) -> Any:
+        deciding = values.get("status") in ("approved", "rejected")
+        if deciding and written.is_set():
+            reached.set()
+            return await plain_change(self, tenant_id, change_id, values)
+        out = await plain_change(self, tenant_id, change_id, values)
+        if deciding:
+            written.set()
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(reached.wait(), 5)
+        return out
+
+    async with kb_client(engine, tenant, files=intake, readings=LocalReadings(intake)) as client:
+        kb, src, held, _ = await _held_rate_change(client, fake, files, tenant)
+
+        async def decide(decision: str) -> int:
+            body = {"ids": [held["id"]], "decision": decision}
+            try:
+                return (await client.post("/v1/knowledge-changes/decide", json=body)).status_code
+            except Exception:  # an error the service did not answer is its 500
+                return 500
+
+        monkeypatch.setattr(KnowledgeStore, "index_version", index_version)
+        monkeypatch.setattr(KnowledgeStore, "update_change", update_change)
+        approval = asyncio.create_task(decide("approve"))
+        await asyncio.wait_for(written.wait(), 20)
+        answered = sorted([await decide(other), await approval])
+        monkeypatch.undo()
+        listed = data(await client.get("/v1/knowledge-changes", params={"view": "all"}))["data"]
+        [status] = [c["status"] for c in listed if c["id"] == held["id"]]
+        version = (await only_item(client, src["id"]))["version"]
+        seen = (answered, status, version, _rates(await _rate_answers(client, kb["id"])))
+    approved, rejected = ([200, 409], "approved", "v2", ["5.19"]), ([200, 409], "rejected", "v1", ["4.89"])
+    allowed = (approved,) if other == "approve" else (approved, rejected)
+    assert seen in allowed, f"the two answers, the change's status, the document's version, what answers: {seen}"
+
+
+class _MidRead(LocalReadings):
+    """documents-service that runs `during` once, as it is asked for a reading."""
+
+    during: Callable[[], Awaitable[object]] | None = None
+
+    async def reading(self, tenant: str, team: str, file_id: str, *, ocr: str, pictures: str | None = None) -> Any:
+        if (during := self.during) is not None:
+            self.during = None
+            await during()
+        return await super().reading(tenant, team, file_id, ocr=ocr, pictures=pictures)
+
+
+async def test_a_rebuild_that_listed_a_document_before_its_change_was_approved_leaves_the_approved_version(
+    engine: AsyncEngine, tenant: str
+) -> None:
+    """A full sync that listed a document at its earlier version and reads that version's file while a held change is
+    approved: the approved version stays as approved, answering with its own text under its own file."""
+    fake = FakeFilesService()
+    files = fake.client()
+    intake = FilesServiceIntake(files)
+    readings = _MidRead(intake)
+    async with kb_client(engine, tenant, files=intake, readings=readings) as client:
+        kb, src, held, approved_file = await _held_rate_change(client, fake, files, tenant)
+        # The source's newest file is the first one again, so a full sync splits the first version from its own file.
+        data(await add(client, src["id"], await stored(fake, files, tenant, "rates.pdf", RATES)))
+        data(await client.post(f"/v1/sources/{src['id']}/sync"))
+        decided: list[list[str]] = []
+
+        async def approve() -> None:
+            decided.append(await _approve(client, held["id"]))
+
+        readings.during = approve
+        data(await client.post(f"/v1/sources/{src['id']}/sync", json={"full": True}))
+        assert decided == [["approved"]], decided
+        seen = ((await only_item(client, src["id"]))["version"], await _cited(client, kb["id"]))
+    assert seen == ("v2", [("5.19", approved_file)]), f"the document's version, then each answer and its file: {seen}"
