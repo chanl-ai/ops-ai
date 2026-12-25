@@ -12,8 +12,9 @@ the team's publish policy (api/publish_policy.py).
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Literal, NotRequired, Required, TypedDict, cast
+from typing import Any, Literal, NotRequired, Required, TypedDict, cast
 
 from ops_access import can
 from ops_agent_kernel.layout import required_tools
@@ -38,6 +39,7 @@ from ops_store import isolation
 from ..app import agent_brief
 from ..domain.agent_spec import pins_following_grants
 from ..store.agent_registry import (
+    DELETED_RECORD,
     AgentRegistry,
     AgentRow,
     AgentVersionRow,
@@ -427,11 +429,31 @@ def registry(rt: Runtime) -> AgentRegistry:
     return AgentRegistry(rt.db)
 
 
+@dataclass(frozen=True)
+class ServedAgent:
+    """A version built and ready to serve: its catalogue definition and the agent's own graph, None without a graph
+    builder."""
+
+    definition: AgentDefinition
+    graph: Any
+
+
+def build_agent(rt: Runtime, agent_id: str, version: int, spec: Json) -> ServedAgent:
+    """The part of going live that can fail, apart from `serve`, so an approval runs it before it writes."""
+    graph = rt.agent_graph(agent_id) if rt.agent_graph is not None else None
+    return ServedAgent(definition_of(agent_id, version, spec), graph)
+
+
+def serve(rt: Runtime, built: ServedAgent) -> None:
+    """Serves the built version: its definition in the catalogue and its graph under `agent:<id>`."""
+    rt.catalog.put_agent(built.definition)
+    if built.graph is not None:
+        rt.graphs[f"agent:{built.definition.id}"] = built.graph
+
+
 def go_live(rt: Runtime, agent_id: str, version: int, spec: Json) -> None:
-    """Serves `version`: its definition in the catalogue and the agent's own graph under `agent:<id>`."""
-    rt.catalog.put_agent(definition_of(agent_id, version, spec))
-    if rt.agent_graph is not None:
-        rt.graphs[f"agent:{agent_id}"] = rt.agent_graph(agent_id)
+    """Builds and serves `version`."""
+    serve(rt, build_agent(rt, agent_id, version, spec))
 
 
 def take_down(rt: Runtime, agent_id: str) -> None:
@@ -763,7 +785,13 @@ def agent_view(row: Mapping[str, JsonValue], spec: Json, tasks: int) -> AgentVie
 
 
 # Kept on a workflow request for its decision to publish, and left out of the Review the console reads.
-STORED_ONLY = frozenset({"definition", "graph", "follows"})
+STORED_ONLY = frozenset({"definition", "graph", "follows", DELETED_RECORD})
+
+
+def deleted_record(req: PublishRequestRow) -> Json | None:
+    """The name, slug and owner team a request keeps of its deleted record; None while the record exists. Read before
+    the record, since another may be saved under the same id."""
+    return json_object(req.body.get(DELETED_RECORD)) or None
 
 
 def _sla_minutes(req: PublishRequestRow, now: datetime, hours: float) -> int | None:

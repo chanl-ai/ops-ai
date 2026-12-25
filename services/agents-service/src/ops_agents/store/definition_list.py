@@ -12,6 +12,7 @@ import sqlalchemy as sa
 
 from ops_engine.store.tables import engine_definitions, engine_runs
 from ops_service_kit.listing import ListParams
+from ops_store.dialect import json_text
 from ops_store.listing import ListPage, list_page
 from ops_store.team_scope import acting_team
 
@@ -30,6 +31,24 @@ def _word(word: str) -> sa.ColumnClause[str]:
     """A fixed word written into the statement, not bound, so the status CASE is one expression wherever it is named
     (a GROUP BY and its select must match, and two bound copies are two parameters to SQL Server)."""
     return sa.literal_column(f"'{word}'", sa.String())
+
+
+def is_asked() -> sa.ColumnElement[bool]:
+    """Whether the version a v2 workflow's publish request names is still the one it asked to publish, by the digest
+    kept with it (`api.engine_lifecycle.is_asked` is the same rule on a row): a request left open by a delete is not
+    a request of the workflow saved later under its id."""
+    p, asked = publish_requests, engine_definitions.alias("asked")
+    digest = json_text(p.c.body, "digest")
+    return (
+        sa.exists()
+        .where(
+            asked.c.tenant_id == p.c.tenant_id,
+            asked.c.workflow_id == p.c.subject_id,
+            asked.c.version == p.c.version,
+            sa.or_(digest.is_(None), digest == asked.c.digest),
+        )
+        .correlate(p)
+    )
 
 
 def definition_columns(*, since: str | None = None) -> tuple[sa.Select[Any], dict[str, sa.ColumnElement[Any]]]:
@@ -80,6 +99,7 @@ def definition_columns(*, since: str | None = None) -> tuple[sa.Select[Any], dic
         p.c.subject_id == t.c.workflow_id,
         p.c.kind == ENGINE_KIND,
         p.c.status == "pending",
+        is_asked(),
     )
     status = sa.case(
         (t.c.archived_at.is_not(None), _word("archived")),
@@ -148,4 +168,4 @@ async def definitions_page(engine: Any, params: ListParams) -> ListPage:
         )
 
 
-__all__ = ["ENGINE_KIND", "SHOWN", "definition_columns", "definitions_page", "shown_unless_asked"]
+__all__ = ["ENGINE_KIND", "SHOWN", "definition_columns", "definitions_page", "is_asked", "shown_unless_asked"]
