@@ -34,7 +34,7 @@ The base Fees gets three files, one of them `broken.pdf`, a PDF that asks for a 
 | S6 | Use an existing source marks what the base reads, gives the total and finds a source by search | api | 6 | 6 |
 | S7 | An app that is off is turned on and set up in the same dialog, and Pushed by API is offered to anyone who may create a source | api, ui | 7, 8 | 7, 8 |
 | S12 | A file of each kind the form takes text from (md, txt, csv, html, docx, xlsx, pptx; a PDF in S2) is read and found by search | api | 2 | 2d to 2j |
-| S8 | A website's limits and patterns are changed on its Settings, and a cleared pattern row is not saved | ui | 9 | 9 |
+| S8 | A website's limits and patterns are changed on its Settings, and a cleared pattern row is not saved | ui | 9 | not scripted yet |
 | S9 | Files are added on the source page | api | 10 | 10 |
 | S10 | A push source shows its id, address and a sample request, waits for items, and the sample request makes one document | api | 11 | 11 |
 | S11 | A new base opens when one of its files fails or its files are refused, says so and offers to try a failed file again | api | 12, 12b | 12, 12c |
@@ -71,7 +71,7 @@ Run: `make usecase-test UC=uc-1306 LAYER=api`.
 | Layer | Script | State |
 |---|---|---|
 | api | `kb-service/scripts/test-uc-1306-api.py` | written; see the run below |
-| ui | `kb-service/scripts/test-uc-1306-ui.mjs` | written, not run: steps 1 to 8, 11 and 12; steps 9 and 10 are proved at the api layer only |
+| ui | `kb-service/scripts/test-uc-1306-ui.mjs` | written, not run: steps 1 to 8, 11, 12 and 12b. Step 9 has no script at either layer; step 10 is proved at the api layer only |
 
 ## Non-vacuous check
 
