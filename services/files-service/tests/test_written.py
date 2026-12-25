@@ -70,7 +70,9 @@ async def write(
     return await c.put(f"{WRITTEN}/{doc}/sections/{key}", json=body, headers=headers)
 
 
-async def written(c: httpx.AsyncClient, doc: str, key: str, text: str, *, base: int, turn: str | None = "turn_1") -> Any:
+async def written(
+    c: httpx.AsyncClient, doc: str, key: str, text: str, *, base: int, turn: str | None = "turn_1"
+) -> Any:
     r = await write(c, doc, key, text, base=base, turn=turn)
     assert r.status_code == 200, f"PUT section {key} answered {r.status_code}: {r.text[:200]}"
     return _data(r)
@@ -221,18 +223,22 @@ async def test_the_same_section_write_sent_twice_stores_one_revision(client: Cli
 
 
 async def test_two_written_documents_with_the_same_text_are_two_files(client: Client) -> None:
-    """W8. Uploads with the same bytes complete as one file; two letters never do, or deleting one client's letter
-    deletes another's."""
+    """W8. Uploads with the same bytes complete as one file; two letters never do, or an edit to one client's letter
+    changes another's."""
     async with client() as c:
-        one, _ = await letter(c)
+        one, first = await letter(c)
         two, _ = await letter(c)
         assert one != two
         assert await stored_bytes(c, one) == await stored_bytes(c, two)
         assert await version_count(c, one) == await version_count(c, two)
 
-        assert (await c.delete(f"/v1/files/{one}", headers=OPS)).status_code == 204
-        assert (await c.get(f"{WRITTEN}/{one}", headers=OPS)).status_code == 404
+        count = await version_count(c, two)
+
+        await written(c, one, "education", "Two children.", base=first, turn="turn_2")
+
+        assert texts(await read(c, one))["education"] == "Two children."
         assert texts(await read(c, two)) == {"cash": CASH, "education": EDUCATION, "next": NEXT}
+        assert await version_count(c, two) == count
 
 
 async def test_every_write_of_one_turn_shows_one_version_and_the_next_turn_the_next(client: Client) -> None:
