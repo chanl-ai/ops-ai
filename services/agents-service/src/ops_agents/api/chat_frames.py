@@ -110,8 +110,7 @@ async def seen(rt: Runtime, me: Principal, row: StoredThread, frame: ChatStreamE
     if isinstance(frame, DoneEvent):
         read = next((m for m in await read_messages(rt, me, row) if m.id == frame.message.id), None)
         message = read or seen_by(me, hitl_facade.message_as_seen_by(me, frame.message, row.team_id))
-        # The frame that ends a reply names a finished one, whatever the run's row says while it is written.
-        return frame.model_copy(update={"message": message.model_copy(update={"running": None})})
+        return frame.model_copy(update={"message": message})
     if isinstance(frame, ErrorEvent):
         partial = seen_by(me, hitl_facade.message_as_seen_by(me, frame.partial, row.team_id))
         if partial.citations:

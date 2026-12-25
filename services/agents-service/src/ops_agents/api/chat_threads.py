@@ -580,21 +580,29 @@ async def messages_of(
     out: dict[str, list[MessageDraft]] = {}
     if not thread_ids:
         return out
+    # The runs before the events: a reply logs its ending frame before its run closes, so a run read as ended here
+    # has its ending in the events read after it. The other order can drop a reply that ends between the two reads.
+    runs = {tid: [r for r in await store.runs(tid) if r.kind in REPLY_KINDS] for tid in thread_ids}
     rows = await EventLog(store.engine).for_threads(thread_ids)
     by_thread: dict[str, list[EventOut]] = {t: [] for t in thread_ids}
     for r in rows:
         by_thread[r.thread_id].append(r)
     for tid in thread_ids:
-        out[tid] = await _thread_messages(rt, tid, by_thread[tid], audit=audit, me=me)
+        out[tid] = await _thread_messages(rt, tid, runs[tid], by_thread[tid], audit=audit, me=me)
     # A reply's memory event holds ids only; what was remembered is read from the memories as they are now.
     await fill_remembered(rt, [m for messages in out.values() for m in messages], reader)
     return out
 
 
 async def _thread_messages(
-    rt: Runtime, thread_id: str, events: list[EventOut], *, audit: bool = False, me: Principal | None = None
+    rt: Runtime,
+    thread_id: str,
+    runs: list[RunRow],
+    events: list[EventOut],
+    *,
+    audit: bool = False,
+    me: Principal | None = None,
 ) -> list[MessageDraft]:
-    runs = [r for r in await graph_store(rt).runs(thread_id) if r.kind in REPLY_KINDS]
     decisions = await decisions_of(rt, thread_id) if runs else {}
     approvals = await approvals_of(rt, thread_id) if runs else {}
     titles = await tool_titles(rt) if runs else {}
@@ -651,10 +659,17 @@ async def _thread_messages(
         )
         for e in per_run.get(run.id, []):
             builder.apply(e.type, e.data, e.at)
+        if builder.ended and run.status == "running":
+            # Its ending was logged after the runs were read: the row as it is now, so the reply's seconds are those
+            # the next read shows.
+            closed = await graph_store(rt).run(run.id)
+            runs = [closed if closed is not None and r.id == run.id else r for r in runs]
         if not builder.ended and run.status != "running":
             reply.stopped = True  # the client left mid-reply, or the process died before the run ended
         elif not builder.ended:
-            reply.running = True  # still being written: a reloaded page follows this run's frames
+            # Still being written. A reader follows the run's frames; a run continued after its process died writes
+            # none under this id, so a stream that closes with no ending frame means read the thread again.
+            reply.running = True
         # A reply a person stopped is kept though it said nothing, so the thread shows where it stopped.
         stopped_by_person = bool(reply.stopped and builder.ended)
         shown = reply.content or reply.tool_calls or reply.widgets or reply.error or reply.budget or stopped_by_person
