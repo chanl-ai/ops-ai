@@ -21,7 +21,6 @@ import { documentCore } from '@/components/knowledge/document-core';
 import { drawnAsPages, noPreviewReason, previewKind } from '@/components/shared/document-preview';
 import { DocumentBadges, DocumentNotices } from '@/components/knowledge/document-notices';
 import { DocumentTrustActions } from '@/components/knowledge/document-trust';
-import { DocumentPanel } from '@/components/knowledge/document-panel';
 import { FileDownloadButton } from '@/components/files/file-actions';
 import { FileViewer } from '@/components/files/file-viewer';
 import { READ_BY } from '@/components/knowledge/document-sheet';
@@ -29,7 +28,7 @@ import { blockById, DocumentText, textBoxes } from '@/components/knowledge/docum
 import { MimeIcon } from '@/components/knowledge/knowledge-meta';
 import { PageStepper } from '@/components/knowledge/page-stepper';
 import { useFile } from '@/hooks/file-queries';
-import { useItem, useItemText } from '@/hooks/knowledge-queries';
+import { useItem, useItemPieces, useItemText } from '@/hooks/knowledge-queries';
 import { mimeLabel, plural, shortDate } from '@/lib/format';
 import type { ItemText, ItemTextBlock } from '@/lib/types/knowledge';
 
@@ -52,15 +51,15 @@ function Original({ fileId, text, page, onPage, selected, onSelect, stepper }: {
 /**
  * One knowledge document: the original on the left, what was read from it on the right, section by section.
  * Choosing a paragraph turns to its page and highlights its lines; choosing a highlight selects its paragraph.
- * `?page=` opens at a cited page, and `?piece=` opens the document sheet at that passage of the current version.
+ * `?page=` opens at a cited page, and `?piece=` selects the paragraph that passage of the current version is in.
  */
 export default function KnowledgeDocumentPage() {
   const { itemId } = useParams<{ itemId: string }>();
   const address = useSearchParams();
   const asked = Math.max(1, Math.floor(Number(address.get('page'))) || 1);
-  // A found passage's link names it (`?piece=`): the document sheet opens over the page at that passage, marked.
+  // A found passage's link names it (`?piece=`): its paragraph is selected in the page's own text, as a card's claim is.
   const askedPiece = Math.floor(Number(address.get('piece'))) || 0;
-  const [pieceClosed, setPieceClosed] = React.useState<number | null>(null);
+  const askedPage = address.get('page') !== null;
   const item = useItem(itemId);
   const [page, setPage] = React.useState(asked);
   const router = useRouter();
@@ -75,13 +74,15 @@ export default function KnowledgeDocumentPage() {
   );
   // The text is asked for only once the item answers, so a document the person cannot see makes one request, not two.
   const text = useItemText(itemId, page, !!item.data);
-  const [wanted, setWanted] = React.useState<string | null>(null);
+  // The words to find on the page: a claim's quote, held by one paragraph, or a passage, which shares a run of words with it.
+  const [wanted, setWanted] = React.useState<{ words: string; passage?: boolean } | null>(null);
   const [selected, setSelected] = React.useState<string | null>(null);
   React.useEffect(() => {
-    // Select the paragraph a card's claim quotes once the page it is on has been read (not the page before it).
+    // Select the paragraph once the page it is on has been read (not the page before it).
     const data = text.data;
     if (!wanted || !data) return;
-    const target = documentCore.claimTarget(data.sections.flatMap((sec) => sec.blocks), wanted, text.isPlaceholderData);
+    const blocks = data.sections.flatMap((sec) => sec.blocks);
+    const target = wanted.passage ? documentCore.passageTarget(blocks, wanted.words, text.isPlaceholderData) : documentCore.claimTarget(blocks, wanted.words, text.isPlaceholderData);
     if (target.state === 'wait') return;
     if (target.id) setSelected(target.id);
     setWanted(null);
@@ -89,6 +90,19 @@ export default function KnowledgeDocumentPage() {
   const wide = useWide();
   // Set once the person picks a tab; until then a drawn original opens first (see `view` below).
   const [picked, setView] = React.useState<string | null>(null);
+  // The passage itself comes from the document's passages, on the page of that list holding it.
+  const pieces = useItemPieces(itemId, '', askedPiece > 0 && !!item.data, askedPiece || undefined);
+  const passage = askedPiece > 0 ? pieces.rows.find((c) => c.pieceNumber === askedPiece) : undefined;
+  const opened = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    // Once for each link: turning the pages afterwards does not select the passage again.
+    const link = `${itemId}:${askedPiece}`;
+    if (!passage || opened.current === link) return;
+    opened.current = link;
+    if (!askedPage && passage.page) setPage(passage.page);
+    setWanted({ words: passage.text, passage: true });
+    setView('text');
+  }, [passage, itemId, askedPiece, askedPage]);
   React.useEffect(() => {
     setPage(asked);
   }, [asked, itemId]);
@@ -151,7 +165,7 @@ export default function KnowledgeDocumentPage() {
   // A card's claim opens the paragraph holding its words: the page first, then the paragraph on that page's text.
   const openClaim = (claim: { page: number | null; quote: string }) => {
     if (claim.page) goTo(claim.page);
-    setWanted(claim.quote);
+    setWanted({ words: claim.quote });
     setView('text');
   };
   const fromBox = (key: string) => {
@@ -206,9 +220,6 @@ export default function KnowledgeDocumentPage() {
         </div>
       }
     >
-      {askedPiece > 0 && pieceClosed !== askedPiece && (
-        <DocumentPanel itemId={itemId} page={address.get('page') ? asked : undefined} piece={{ number: askedPiece, version: it.version }} onClose={() => setPieceClosed(askedPiece)} />
-      )}
       <DocumentNotices item={it} />
       <DocumentCard itemId={itemId} onOpen={openClaim} />
       {!wide && it.fileId && kind === 'none' && view === 'text' && (
