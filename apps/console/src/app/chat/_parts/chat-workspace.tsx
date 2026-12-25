@@ -263,8 +263,11 @@ function ThreadView({
   const compact = useIsMobile() || squeezed;
   const [settingsOpen, setSettingsOpen] = React.useState(false);
   const [knowledgeOpen, setKnowledgeOpen] = React.useState(false);
-  // The menu item that opened these is gone by the time they close, so focus would fall to the page.
+  // These panels have no trigger of their own, so focus would fall to the page: it goes to the bar's button, or to the
+  // more menu where the layout has none.
   const actionsButton = React.useRef<HTMLButtonElement>(null);
+  const settingsButton = React.useRef<HTMLButtonElement>(null);
+  const memoryButton = React.useRef<HTMLButtonElement>(null);
   const focusActions = () => actionsButton.current?.focus();
   const lastAssistant = [...messages].reverse().find((m) => m.role === 'assistant');
   const pausedOnBudget = lastAssistant?.budget?.state === 'waiting';
@@ -323,11 +326,11 @@ function ThreadView({
             <div className="flex shrink-0 items-center gap-1">
               {!compact && (
                 <>
-                  {owner && !t.archived && <ThreadSettingsButton threadId={t.id} />}
+                  {owner && !t.archived && <ThreadSettingsButton ref={settingsButton} onClick={() => setSettingsOpen(true)} />}
                   {owner && (
                     <Tooltip>
                       <TooltipTrigger asChild>
-                        <Button variant="ghost" size="sm" onClick={() => setMemoryOpen(true)} data-testid="memory-button">
+                        <Button ref={memoryButton} variant="ghost" size="sm" onClick={() => setMemoryOpen(true)} data-testid="memory-button">
                           <Brain className="size-4" /> <span className="sr-only @min-[1000px]/chat-bar:not-sr-only">Memory</span>
                         </Button>
                       </TooltipTrigger>
@@ -464,8 +467,10 @@ function ThreadView({
           </>
         )}
       </ChatBar>
-      {t && owner && <MemorySheet agentId={t.agentId} agentName={t.agentName} open={memoryOpen} onOpenChange={setMemoryOpen} onClosedFocus={compact ? focusActions : undefined} />}
-      {t && compact && <ThreadSettingsSheet threadId={t.id} open={settingsOpen} onOpenChange={setSettingsOpen} onClosedFocus={focusActions} />}
+      {t && owner && <MemorySheet agentId={t.agentId} agentName={t.agentName} open={memoryOpen} onOpenChange={setMemoryOpen} onClosedFocus={() => (memoryButton.current ?? actionsButton.current)?.focus()} />}
+      {t && owner && !t.archived && (
+        <ThreadSettingsSheet threadId={t.id} open={settingsOpen} onOpenChange={setSettingsOpen} onClosedFocus={() => (settingsButton.current ?? actionsButton.current)?.focus()} />
+      )}
       {t && (
         <DialogShell
           open={knowledgeOpen}

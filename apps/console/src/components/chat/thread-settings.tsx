@@ -43,23 +43,20 @@ function toPatch(d: Draft, limits: ThreadLimits): ChatOverridesPatch {
  * A thread's settings within its agent's limits: each control offers only what the agent allows, so a banker
  * never builds a request the server refuses. The model picker is hidden when there is one model, the temperature when
  * the agent sets no range, tools can only be switched off, and added instructions show only when the agent allows them.
- * Knowledge is chosen with the chips beside the thread title (in the chat actions menu on a phone), so the thread has
- * one place for it.
+ * Knowledge is chosen with the chips beside the thread title (in the chat actions menu on a phone or a narrow bar), so
+ * the thread has one place for it.
  */
-export function ThreadSettingsButton({ threadId, disabled }: { threadId: string; disabled?: boolean }) {
-  const [open, setOpen] = React.useState(false);
+/** The bar's button for the panel. The page holds the panel and whether it is open, so a change of layout keeps both. */
+export function ThreadSettingsButton({ ref, onClick }: { ref?: React.Ref<HTMLButtonElement>; onClick: () => void }) {
   return (
-    <>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <Button variant="ghost" size="sm" onClick={() => setOpen(true)} disabled={disabled} aria-label="Thread settings">
-            <SlidersHorizontal className="size-4" /> <span className="sr-only @min-[640px]/chat-bar:not-sr-only">Settings</span>
-          </Button>
-        </TooltipTrigger>
-        <TooltipContent>Thread settings</TooltipContent>
-      </Tooltip>
-      {open && <ThreadSettingsSheet threadId={threadId} open={open} onOpenChange={setOpen} />}
-    </>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button ref={ref} variant="ghost" size="sm" onClick={onClick} aria-label="Thread settings">
+          <SlidersHorizontal className="size-4" /> <span className="sr-only @min-[640px]/chat-bar:not-sr-only">Settings</span>
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>Thread settings</TooltipContent>
+    </Tooltip>
   );
 }
 

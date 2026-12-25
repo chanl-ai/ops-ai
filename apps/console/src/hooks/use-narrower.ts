@@ -8,7 +8,10 @@ export function useNarrower(below: number): [React.RefCallback<HTMLElement>, boo
   const ref = React.useCallback(
     (el: HTMLElement | null) => {
       if (!el) return;
-      const seen = new ResizeObserver(() => setNarrower(el.offsetWidth < below));
+      const measure = () => setNarrower(el.offsetWidth < below);
+      // Once now, before the first paint: the observer's first report comes a frame later.
+      measure();
+      const seen = new ResizeObserver(measure);
       seen.observe(el);
       return () => seen.disconnect();
     },
