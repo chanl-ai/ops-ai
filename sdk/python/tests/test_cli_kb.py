@@ -97,3 +97,22 @@ def test_kb_changes_prints_origin_document_title_and_summary(
     line = next((line for line in capsys.readouterr().out.splitlines() if "chg_1" in line), "")
     missing = [name for name, value in change.items() if value not in line]
     assert missing == [], f"the change's line leaves out {missing}: {line!r}"
+
+
+# Items
+
+
+def test_kb_items_prints_each_items_mime_type(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    items = [
+        {"id": "itm_1", "title": "Unit 4 lease", "status": "indexed", "mimeType": "application/pdf"},
+        {"id": "itm_2", "title": "Ward shift rota", "status": "indexed", "mimeType": "text/markdown"},
+    ]
+    _use(monkeypatch, _client([], lambda _r: _page(items)))
+
+    assert _run("items", "src_1") == 0
+
+    lines = capsys.readouterr().out.splitlines()
+    printed = {i["id"]: next((line for line in lines if i["id"] in line), "") for i in items}
+    assert all(i["mimeType"] in printed[i["id"]] for i in items), printed
