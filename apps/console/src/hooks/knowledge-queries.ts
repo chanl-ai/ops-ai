@@ -154,7 +154,7 @@ export const useCreateSource = () =>
 export const useUpdateSource = (id: string) => useWrite((p: SourcePatch) => api.knowledge.sources.update(id, p));
 export const useDeleteSource = () => useWrite((id: string) => api.knowledge.sources.remove(id));
 export const usePutSourceItem = () => useWrite(({ id, input }: { id: string; input: WrittenItemInput }) => api.knowledge.sources.putItem(id, input));
-export const useAddSourceFiles = () => useWrite(({ id, fileIds }: { id: string; fileIds: string[] }) => api.knowledge.sources.addFiles(id, fileIds), ['files']);
+export const useAddSourceFiles = () => useWrite(({ id, fileIds, names }: { id: string; fileIds: string[]; names?: Record<string, string> }) => api.knowledge.sources.addFiles(id, fileIds, names), ['files']);
 export const useSyncSource = () => useWrite(({ id, opts }: { id: string; opts?: SyncOptions }) => api.knowledge.sources.sync(id, opts));
 export const useAiEstimate = (id: string, enabled = true) => useTeamQuery({ queryKey: kk.aiEstimate(id), queryFn: () => api.knowledge.sources.aiEstimate(id), enabled });
 /** Approves a new source's AI steps right after Add source creates it; refused unless the caller owns the knowledge. */

@@ -70,6 +70,7 @@ from .schemas import (
     AttachIn,
     BasesAnswer,
     ChangeList,
+    CreatedSource,
     DecideIn,
     DocumentRow,
     DraftEdit,
@@ -582,7 +583,7 @@ def create_kb_app(
     async def get_source(source_id: str, who: Person, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         return ok(await service.get_source(who, source_id))
 
-    @sources.post("", name="create", status_code=201, response_model=Envelope[Source])
+    @sources.post("", name="create", status_code=201, response_model=Envelope[CreatedSource])
     async def create_source(body: SourceIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         return ok(await service.create_source(who, cast(SourceInput, body.model_dump(by_alias=True))), 201)
 
@@ -623,7 +624,7 @@ def create_kb_app(
     async def add_files(source_id: str, body: FileIdsIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """Files already in Files, by id: each must be the team's and scanned clean, and is referenced there so it is
         kept while the source reads it. The next sync indexes them."""
-        return ok(await service.add_files(who, source_id, body.file_ids))
+        return ok(await service.add_files(who, source_id, body.file_ids, body.names))
 
     @sources.post("/{source_id}/sync", name="sync", response_model=Envelope[SyncRun])
     async def sync_source(

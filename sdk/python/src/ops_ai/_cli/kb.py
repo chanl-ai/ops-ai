@@ -72,7 +72,9 @@ def main(argv: list[str]) -> int:
     push.add_argument("--text", required=True, help="the item's text, or @file to read it from a file")
     add_file = sub.add_parser("add-file", parents=common, help="upload files into a knowledge base and sync them")
     add_file.add_argument("kb")
-    add_file.add_argument("paths", nargs="*", help="files on disk, each uploaded first")
+    add_file.add_argument(
+        "paths", nargs="*", help="files or folders on disk, each file uploaded first; a folder's files keep their paths"
+    )
     add_file.add_argument("--file-id", action="append", default=[], help="a file already in Files; repeat")
     add_text = sub.add_parser("add-text", parents=common, help="a written page; the same title saves a new version")
     add_text.add_argument("kb")
@@ -218,14 +220,51 @@ def add_files(
     ops: OpsAI, kb: str, paths: list[Path], ns: argparse.Namespace | None = None, file_ids: list[str] | None = None
 ) -> Any:
     """The knowledge base's Add files: each file uploaded to Files for knowledge, or named by its id when it is already
-    there, then added to the base's documents source, which syncs them."""
+    there, then added to the base's documents source, which syncs them. A folder stands for every file in it, each
+    kept under its path from the folder; hidden files are left out."""
     ids = list(file_ids or [])
-    for path in paths:
+    names: dict[str, str] = {}
+    for path, kept in _named(paths):
         mime = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
         name = marked(ns, path.name) if ns is not None else path.name
         made = ops.upload(name, path.read_bytes(), mime=mime, purpose=PURPOSE)
         ids.append(str(made.get("id") or made.get("fileId")))
-    return ops.raw.kb.knowledge_bases_add_documents(kb, {"fileIds": ids})
+        if kept != path.name:
+            names[ids[-1]] = marked(ns, kept) if ns is not None else kept
+    # The route takes 50 files at a time.
+    answers: list[Any] = []
+    for start in range(0, max(len(ids), 1), 50):
+        batch = ids[start : start + 50]
+        held = {i: names[i] for i in batch if i in names}
+        body: dict[str, Any] = {"fileIds": batch, **({"names": held} if held else {})}
+        answers.append(ops.raw.kb.knowledge_bases_add_documents(kb, body))
+    if len(answers) == 1:
+        return answers[0]
+    return {**answers[-1], "files": [f for a in answers for f in a["files"]]}
+
+
+def _named(paths: list[Path]) -> list[tuple[Path, str]]:
+    """Each file on disk with the name to keep its document under: the path from an added folder, the folder's name
+    first as the console sends it; a file named by itself keeps its base name, with as many parent folders as it takes
+    to tell it from another of that name."""
+    found: list[tuple[Path, str]] = []
+    alone: list[Path] = []
+    for path in paths:
+        if not path.is_dir():
+            alone.append(path)
+            continue
+        root = path.resolve()
+        for file in sorted(root.rglob("*")):
+            inside = file.relative_to(root)
+            if file.is_file() and not any(part.startswith(".") for part in inside.parts):
+                found.append((file, (Path(root.name) / inside).as_posix()))
+    full = [p.resolve() for p in alone]
+    for path, at in zip(alone, full, strict=True):
+        depth = 1
+        while depth < len(at.parts) - 1 and any(o != at and o.parts[-depth:] == at.parts[-depth:] for o in full):
+            depth += 1
+        found.append((path, "/".join(at.parts[-depth:])))
+    return found
 
 
 def _answer(answer: Any) -> str:

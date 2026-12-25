@@ -28,6 +28,7 @@ import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { useApproveAiSteps, useCreateSource, usePutSourceItem, useSourceKinds } from '@/hooks/knowledge-queries';
 import { useSetTeamApp } from '@/hooks/systems-queries';
+import { addedSummary, folderNames } from '@/lib/added-files';
 import { type AiSwitches, aiDefaults, appKinds, appNotReady, createInput, firstSyncCalls, kindsToConnect, kindUnavailable, PIECES_HIGH, PIECES_LOW, sitePreset, splitFor } from '@/lib/add-source';
 import { appPageHref } from '@/lib/app-links';
 import { count, plural } from '@/lib/format';
@@ -173,7 +174,7 @@ export function AddSourceWizard({
     if (!kind) return;
     setError(undefined);
     try {
-      const s = await create.mutateAsync({ input: createInput({ kind, name, values, schedule, ai, fileIds, base: kb.sourceDefaults }), sync: !written, kbIds: [kb.id] });
+      const s = await create.mutateAsync({ input: createInput({ kind, name, values, schedule, ai, fileIds, names: folderNames(uploads), base: kb.sourceDefaults }), sync: !written, kbIds: [kb.id] });
       if (kind.type === 'text') await putItem.mutateAsync({ id: s.id, input: { name: `${slug(page.title)}.md`, title: page.title.trim(), text: page.text } });
       let approval: AiApproval = { state: 'none' };
       if (ai.questions || ai.drafts) {
@@ -184,6 +185,8 @@ export function AddSourceWizard({
           approval = { state: 'waiting', reason: (e as Error).message };
         }
       }
+      const { replaced } = addedSummary(s.files ?? [], kb.name);
+      if (replaced) toast.info(replaced);
       onOpenChange(false);
       onCreated(s, approval);
     } catch (e) {
@@ -329,7 +332,7 @@ export function AddSourceWizard({
             {kind.type === 'file' ? (
               <div className="flex flex-col gap-4">
                 <FormField id="as-files" label="Files" error={attempted ? filesError : undefined} hint="Each upload goes to Files first; picked files are read from there.">
-                  <FileUpload id="as-files" purpose="knowledge_source" multiple onChange={setUploads} title="Upload new files" testId="add-source-upload" />
+                  <FileUpload id="as-files" purpose="knowledge_source" multiple onChange={setUploads} title="Upload new files" testId="add-source-upload" folder />
                 </FormField>
                 <div className="flex flex-col gap-1.5">
                   <p className="text-sm font-medium">Or pick from Files</p>

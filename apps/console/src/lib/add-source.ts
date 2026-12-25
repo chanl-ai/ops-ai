@@ -46,15 +46,17 @@ export function splitFor(kind: SourceKindOption, base?: BaseSourceDefaults) {
 }
 
 /** What Add source sends to `POST /v1/sources` (the caller adds `kbIds` and `sync`): the kind, its values, schedule and steps. */
-export function createInput(p: { kind: SourceKindOption; name: string; values: Record<string, unknown>; schedule: Schedule; ai: AiSwitches; fileIds: string[]; base?: BaseSourceDefaults }): SourceInput {
+export function createInput(p: { kind: SourceKindOption; name: string; values: Record<string, unknown>; schedule: Schedule; ai: AiSwitches; fileIds: string[]; names?: Record<string, string>; base?: BaseSourceDefaults }): SourceInput {
   const tool = p.kind.type === 'tool';
+  // A name is sent only for a file that is added: a failed upload has a folder path too.
+  const names = Object.fromEntries(Object.entries(p.names ?? {}).filter(([id]) => p.fileIds.includes(id)));
   return {
     type: p.kind.type,
     name: p.name.trim(),
     config: tool ? { plugin: p.kind.plugin, source: p.kind.source, values: p.values } : {},
     schedule: p.schedule,
     ingest: { strategies: strategiesWith(splitFor(p.kind, p.base).strategies, p.ai) },
-    ...(tool ? {} : { fileIds: p.fileIds }),
+    ...(tool ? {} : { fileIds: p.fileIds, ...(Object.keys(names).length ? { names } : {}) }),
   };
 }
 

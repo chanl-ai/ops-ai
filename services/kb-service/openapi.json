@@ -25,6 +25,7 @@
       },
       "AddDocumentsIn": {
         "additionalProperties": false,
+        "description": "The files to add to a knowledge base's documents.",
         "properties": {
           "fileIds": {
             "items": {
@@ -671,6 +672,273 @@
         "title": "ChangeViewCounts",
         "type": "object"
       },
+      "CreatedSource": {
+        "additionalProperties": false,
+        "properties": {
+          "access": {
+            "title": "Access",
+            "type": "string"
+          },
+          "aiCeiling": {
+            "default": 5.0,
+            "title": "Aiceiling",
+            "type": "number"
+          },
+          "aiStepsWaiting": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Aistepswaiting",
+            "type": "array"
+          },
+          "cleaning": {
+            "$ref": "#/components/schemas/SourceCleaning"
+          },
+          "collection": {
+            "title": "Collection",
+            "type": "string"
+          },
+          "config": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ToolSourceConfig"
+              },
+              {
+                "$ref": "#/components/schemas/FileSourceConfig"
+              }
+            ],
+            "title": "Config"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "deletedAtSource": {
+            "title": "Deletedatsource",
+            "type": "string"
+          },
+          "files": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/AddedFile"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "health": {
+            "$ref": "#/components/schemas/SourceHealth"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "ingest": {
+            "$ref": "#/components/schemas/SourceIngest"
+          },
+          "itemsFailed": {
+            "title": "Itemsfailed",
+            "type": "integer"
+          },
+          "itemsIndexed": {
+            "title": "Itemsindexed",
+            "type": "integer"
+          },
+          "itemsPending": {
+            "title": "Itemspending",
+            "type": "integer"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "kindLabel": {
+            "title": "Kindlabel",
+            "type": "string"
+          },
+          "lastRunStatus": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastrunstatus"
+          },
+          "lastSyncAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastsyncat"
+          },
+          "metadataMapping": {
+            "items": {
+              "$ref": "#/components/schemas/SourceMetadataMapping"
+            },
+            "title": "Metadatamapping",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "nextSyncAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nextsyncat"
+          },
+          "notifyOnFailure": {
+            "title": "Notifyonfailure",
+            "type": "boolean"
+          },
+          "owner": {
+            "title": "Owner",
+            "type": "string"
+          },
+          "parsing": {
+            "$ref": "#/components/schemas/SourceParsing"
+          },
+          "permissions": {
+            "$ref": "#/components/schemas/SourcePermissions"
+          },
+          "rebuild": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SyncRun"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/SourceRule"
+            },
+            "title": "Rules",
+            "type": "array"
+          },
+          "schedule": {
+            "discriminator": {
+              "mapping": {
+                "daily": "#/components/schemas/ScheduleDaily",
+                "hourly": "#/components/schemas/ScheduleHourly",
+                "manual": "#/components/schemas/ScheduleManual",
+                "weekly": "#/components/schemas/ScheduleWeekly"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScheduleManual"
+              },
+              {
+                "$ref": "#/components/schemas/ScheduleHourly"
+              },
+              {
+                "$ref": "#/components/schemas/ScheduleDaily"
+              },
+              {
+                "$ref": "#/components/schemas/ScheduleWeekly"
+              }
+            ],
+            "title": "Schedule"
+          },
+          "scopeSummary": {
+            "title": "Scopesummary",
+            "type": "string"
+          },
+          "sensitivity": {
+            "title": "Sensitivity",
+            "type": "string"
+          },
+          "staleAfterDays": {
+            "title": "Staleafterdays",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "titleFrom": {
+            "title": "Titlefrom",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          },
+          "usedByKbIds": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Usedbykbids",
+            "type": "array"
+          },
+          "waitingHosts": {
+            "items": {
+              "$ref": "#/components/schemas/WaitingHost"
+            },
+            "title": "Waitinghosts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "kind",
+          "kindLabel",
+          "name",
+          "scopeSummary",
+          "config",
+          "parsing",
+          "cleaning",
+          "ingest",
+          "aiStepsWaiting",
+          "waitingHosts",
+          "rules",
+          "metadataMapping",
+          "tags",
+          "titleFrom",
+          "permissions",
+          "access",
+          "schedule",
+          "deletedAtSource",
+          "staleAfterDays",
+          "notifyOnFailure",
+          "sensitivity",
+          "collection",
+          "owner",
+          "status",
+          "itemsIndexed",
+          "itemsFailed",
+          "itemsPending",
+          "usedByKbIds",
+          "createdAt",
+          "health"
+        ],
+        "title": "CreatedSource",
+        "type": "object"
+      },
       "DecideIn": {
         "additionalProperties": false,
         "properties": {
@@ -1157,6 +1425,25 @@
           "data"
         ],
         "title": "Envelope[ChangeList]",
+        "type": "object"
+      },
+      "Envelope_CreatedSource_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/CreatedSource"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ],
+        "title": "Envelope[CreatedSource]",
         "type": "object"
       },
       "Envelope_EventOut_": {
@@ -1972,6 +2259,22 @@
             "minItems": 1,
             "title": "Fileids",
             "type": "array"
+          },
+          "names": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "maxLength": 400,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Names"
           }
         },
         "required": [
@@ -7420,6 +7723,22 @@
             "minLength": 1,
             "title": "Name",
             "type": "string"
+          },
+          "names": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "maxLength": 400,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Names"
           },
           "owner": {
             "anyOf": [
@@ -15734,7 +16053,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_Source_"
+                  "$ref": "#/components/schemas/Envelope_CreatedSource_"
                 }
               }
             },
