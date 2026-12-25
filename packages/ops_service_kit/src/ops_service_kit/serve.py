@@ -31,7 +31,7 @@ from pydantic import ValidationError
 from uvicorn.config import STARTUP_FAILURE
 
 from .logging import configure_logging, get_logger, name_service
-from .settings import Settings, enter_scope, require_keys
+from .settings import Settings, StartRefused, enter_scope, require_keys
 
 log = get_logger(__name__)
 
@@ -153,11 +153,14 @@ def _refused(error: ValidationError, *, prefix: str = "OPS_") -> str:
 
 
 def _said(error: BaseException) -> str:
-    """What an exit message or a log line says of a failed start: a value a model refused by its variable alone, and
-    any other error by its type alone. An error's text is whatever a library put there (an address with its
+    """What an exit message or a log line says of a failed start or an escaped job: a value a model refused by its
+    variable alone, a refusal in the product's own words (`StartRefused`: a key not set, a schema behind) as written,
+    and any other error by its type alone. An error's text is whatever a library put there (an address with its
     password, a row), so it is never printed."""
     if isinstance(error, ValidationError):
         return _refused(error, prefix="")
+    if isinstance(error, StartRefused):
+        return str(error)
     return type(error).__name__
 
 
@@ -443,7 +446,7 @@ async def _kept(name: str, job: Job, stop: asyncio.Event) -> None:
     try:
         await job(stop)
     except Exception as e:
-        log.warning("service_job_stopped", process=name, error=f"{type(e).__name__}: {e}"[:500])
+        log.warning("service_job_stopped", process=name, error=_said(e), raised_at=_raised_at(e))
 
 
 async def _until_signalled(work: Callable[[asyncio.Event], Awaitable[None]]) -> None:
@@ -495,7 +498,13 @@ async def _close(loop: asyncio.AbstractEventLoop, wait_s: float) -> None:
 def main(service: Service) -> None:
     """The whole start of one service's process: logging, `prepare`, then `serve` until SIGINT or SIGTERM."""
     configure_logging(service=service.name)
-    settings = prepare(service)
+    try:
+        settings = prepare(service)
+    except Exception as e:
+        # A check failed (a schema check that cannot reach its database): logged and named as `prepare_all` does, so
+        # no traceback prints the error's text. An exit `prepare` raised already says what to set.
+        _log_not_prepared(e)
+        raise SystemExit(_named(service.name, _said(e))) from None
     try:
         _run(lambda stop: serve(service, settings, stop), settings.stop_exit_wait_s)
     except StartFailed as e:

@@ -1123,6 +1123,16 @@ _PUBLIC_DEFAULTS = {
 }
 
 
+class StartRefused(Exception):
+    """A start refused in the product's own words: a sentence that names a setting or a revision and says what to do,
+    with no value in it. An exit message and a log line print its text; any other error that stops a start is named by
+    its type alone (`serve._said`), since its text is whatever a library put there."""
+
+
+class KeyNotSet(StartRefused, ValueError):
+    """A key still at its public default, or too short, outside dev."""
+
+
 def require_keys(settings: Settings, *names: str) -> None:
     """Refuses to start a service outside dev while a key it uses still holds its public default. Called by each
     service that uses the key, so a service that does not use one is never handed it (`review_key`: tools-service;
@@ -1133,10 +1143,10 @@ def require_keys(settings: Settings, *names: str) -> None:
     for name in names:
         value = getattr(settings, name).get_secret_value()
         if value == _PUBLIC_DEFAULTS[name]:
-            raise ValueError(f"{name} must be set outside dev; the default is public")
+            raise KeyNotSet(f"{name} must be set outside dev; the default is public")
         # Widget sessions, step-ups and resume links are HMACs under this key; a short one can be guessed.
         if name == "session_token_key" and len(value) < SESSION_TOKEN_KEY_MIN:
-            raise ValueError(f"{name} must be at least {SESSION_TOKEN_KEY_MIN} characters outside dev")
+            raise KeyNotSet(f"{name} must be at least {SESSION_TOKEN_KEY_MIN} characters outside dev")
 
 
 # Addresses of running services that make exports for the stack it starts (make/env.mk). A test whose Settings picked

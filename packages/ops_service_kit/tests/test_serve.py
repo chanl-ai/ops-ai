@@ -25,8 +25,8 @@ from fastapi import FastAPI, Request
 from pydantic import BaseModel, Field, HttpUrl, ValidationError
 
 from ops_service_kit.logging import captured_logging
-from ops_service_kit.serve import Listener, Member, Parts, Service, StartFailed, prepare, prepare_all, serve
-from ops_service_kit.settings import ENDPOINTS, Settings, require_keys
+from ops_service_kit.serve import Listener, Member, Parts, Service, StartFailed, main, prepare, prepare_all, serve
+from ops_service_kit.settings import ENDPOINTS, Settings, StartRefused, require_keys
 
 HOST = "127.0.0.1"
 # The longest any step may take, so a start or a stop that never ends fails its test instead of hanging the run.
@@ -173,7 +173,7 @@ def test_a_public_default_key_outside_dev_is_refused_as_it_is_today(monkeypatch:
     )
     with pytest.raises(ValueError) as stopped:
         prepare(keyed)
-    assert (type(stopped.value), str(stopped.value)) == (ValueError, str(today.value))
+    assert (type(stopped.value), str(stopped.value)) == (type(today.value), str(today.value))
     assert events == []
 
 
@@ -1066,3 +1066,49 @@ def test_a_schema_check_that_fails_in_a_shared_process_is_logged_without_its_tra
     assert not {"exc_info", "exception", "stack"} & set(logged[0]), f"the line carries the error itself: {logged[0]}"
     assert logged[0]["error"] == "ConnectionError", logged[0]
     assert re.fullmatch(r".+:\d+", str(logged[0].get("raised_at", ""))), f"the line does not say where: {logged[0]}"
+
+
+def test_a_key_left_at_its_public_default_stops_a_start_in_its_own_words_alone_or_shared(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The refusal is the start's own sentence and holds no value, so the operator reads what to set.
+    monkeypatch.setenv("OPS_ENVIRONMENT", "production")
+    events: list[str] = []
+    base = unprepared(events)
+    keyed = Service(name=base.name, build=base.build, keys=("secrets_key",))
+    with pytest.raises(SystemExit) as shared:
+        prepare_all([Member(keyed, {"OPS_ENVIRONMENT": "production"})])
+    assert str(shared.value) == "ledger-service: secrets_key must be set outside dev; the default is public"
+
+    # The process's own log set-up is left out: it would replace the test run's.
+    def quiet(**_: object) -> None:
+        return None
+
+    monkeypatch.setattr("ops_service_kit.serve.configure_logging", quiet)
+    with pytest.raises(SystemExit) as alone:
+        main(keyed)
+    assert str(alone.value) == str(shared.value)
+    assert events == []
+
+
+def test_a_schema_check_that_refuses_in_its_own_words_keeps_them_and_a_librarys_error_does_not() -> None:
+    class Behind(StartRefused, RuntimeError):
+        pass
+
+    def behind(_: Settings) -> None:
+        raise Behind("ledger-service: the database's schema is behind. Apply the upgrade first.")
+
+    def unreachable(_: Settings) -> None:
+        raise RuntimeError("cannot reach postgresql://user:pw-7c1e@postgres:5432/ops")
+
+    events: list[str] = []
+    build = unprepared(events).build
+    said: dict[str, str] = {}
+    for name, schema in (("ours", behind), ("theirs", unreachable)):
+        with pytest.raises(SystemExit) as stopped:
+            prepare_all(
+                [Member(Service(name="ledger-service", build=build, schema=schema), {"OPS_ENVIRONMENT": "dev"})]
+            )
+        said[name] = str(stopped.value)
+    assert said["ours"] == "ledger-service: the database's schema is behind. Apply the upgrade first."
+    assert said["theirs"] == "ledger-service: RuntimeError"
