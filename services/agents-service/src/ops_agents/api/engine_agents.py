@@ -10,6 +10,7 @@ recorded response on a re-run instead of calling the model again.
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from datetime import datetime
 from decimal import Decimal
 from typing import Any, Protocol, cast
 
@@ -46,6 +47,7 @@ from ops_service_kit.model_calls import CUT_OFF, EMPTY, FILTERED
 from ops_service_kit.settings import Settings
 from ops_store import isolation
 
+from ..graphs.common import today
 from ..graphs.metering import step_calls
 from ..store.agent_registry import AgentRegistry
 from ..store.engine import AsyncEngine
@@ -293,6 +295,7 @@ class KernelAgents:
             ran_calls=[
                 RanCall(str(r["key"]), str(r["tool"]), str(r["inputHash"]), r.get("output")) for r in request.ran_calls
             ],
+            today=today(at=datetime.fromisoformat(request.started_at) if request.started_at else None),
         )
         result: TurnResult | None = None
         # The agent's own account per app, under the choice of the chat or agent that started the run.

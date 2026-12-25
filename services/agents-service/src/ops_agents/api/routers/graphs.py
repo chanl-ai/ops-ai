@@ -12,7 +12,7 @@ import json
 from collections.abc import AsyncIterator
 from contextlib import nullcontext
 from decimal import Decimal
-from typing import Annotated, Any, Literal, TypeAlias
+from typing import Annotated, Any, Literal, TypeAlias, cast
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.encoders import jsonable_encoder
@@ -21,6 +21,7 @@ from langgraph.types import Command
 from pydantic import Field
 from sse_starlette import EventSourceResponse
 
+from ops_agents.graphs.common import sent_now
 from ops_agents.graphs.definition import InvalidDefinitionError, WorkflowDefinition, validate
 from ops_agents.graphs.metering import budget_from
 from ops_contracts.chat import BudgetAnswer, ChatThread, ChatThreadInput, SendInput, ThreadList
@@ -510,7 +511,10 @@ async def stream_run(rt: Rt, me: Me, thread_id: str, body: RunInput) -> EventSou
             if (agent := await live_agent(rt, agent_id)) is not None:
                 await cap_at_agent(rt, thread_id, agent)
         graph_input = body.input
-        journal_input = {"input": body.input}
+        if isinstance(body.input, dict) and (row["graph"] == "agent_wrapper" or row["graph"].startswith("agent:")):
+            # The server's clock, never the caller's or the time an earlier message left on the thread.
+            graph_input = {**json_object(cast(object, body.input)), "sent_at": sent_now()}
+        journal_input = {"input": graph_input}
     require_graphs(rt)
     assert rt.leases is not None
     try:

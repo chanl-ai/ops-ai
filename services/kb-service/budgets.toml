@@ -40,9 +40,9 @@ queries = 1
 queries = 8
 
 ["GET /v1/knowledge-bases/{kb_id}/documents"]
-# The base, its links and sources, then the page in SQL: a count, the page, and one per facet (seven); rows are no
-# longer all read, so the number holds at any size.
-queries = 13
+# The base, its links and sources, then the page in SQL: a count, the page, and one per facet (seven); then which
+# copy of each text on the page answers, in one statement. Rows are not all read, so the number holds at any size.
+queries = 14
 
 ["GET /v1/knowledge-changes"]
 queries = 8
@@ -64,7 +64,8 @@ queries = 7
 not_budgeted = "requires the plugin query parameter, which the budget's call by path cannot send"
 
 ["GET /v1/sources/{source_id}"]
-queries = 8
+# One of these asks which copy of each of the source's texts answers, for the count of copies left out.
+queries = 9
 
 # Two transactions, one per store read (the source, its items); the sampled files are read from storage with none open.
 ["GET /v1/sources/{source_id}/ai-estimate"]
@@ -73,7 +74,8 @@ transactions = 2
 connections = 2
 
 ["GET /v1/sources/{source_id}/items"]
-queries = 5
+# One of these asks which copy of each text on the page answers.
+queries = 6
 
 ["GET /v1/sources/{source_id}/runs"]
 queries = 5
