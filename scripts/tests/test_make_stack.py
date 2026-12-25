@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple
@@ -242,6 +243,8 @@ def stack_health(stack_repo: Path, tmp_path: Path) -> Health:
     late = '{"processes":[{"key":"memory_cleanup","state":"late","lastRunAt":1}]}'
     shims = {
         "curl": "for url; do :; done\n"
+        'case "$url" in */health/background) [ -z "$FAKE_LOOPS" ] || { printf \'{"processes":[%s]}\' "$FAKE_LOOPS"; '
+        "exit 0; } ;; esac\n"
         f"case \"$url\" in */health/background) printf '%s' '{late}'; exit 0 ;; esac\n"
         'code=200\n[ -z "$FAKE_DOWN" ] || case "$url" in *"$FAKE_DOWN"*) code=000 ;; esac\n'
         'case "$*" in *http_code*) printf %s "$code" ;; esac\n',
@@ -673,3 +676,13 @@ def test_the_gateway_targets_hand_the_hub_a_make_function_in_their_input_as_text
             make(gateway.repo, target, env={**gateway.env, name: value})
         assert not marker.exists(), f"make {target} {name} from the {how}: the make function ran"
         assert gateway.calls() == f"got=<{value}>\n", f"make {target} from the {how}: {gateway.calls()!r}"
+
+
+def test_a_stopped_loop_beside_a_running_one_says_a_killed_server_shows_for_an_hour(stack_health: Health) -> None:
+    """After a box restart health read "stopped 3 s ago" for up to an hour and nothing said why."""
+    note = "a server that was killed shows for up to an hour, the new one is running"
+    now = int(time.time())
+    fresh_beat = f'{{"key":"document_jobs","state":"stopped","lastRunAt":{now}}}'
+    silent = '{"key":"document_jobs","state":"stopped","lastRunAt":1}'
+    assert note in stack_health(FAKE_LOOPS=fresh_beat).stdout
+    assert note not in stack_health(FAKE_LOOPS=silent).stdout
