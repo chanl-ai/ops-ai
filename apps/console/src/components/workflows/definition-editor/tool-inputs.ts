@@ -19,6 +19,8 @@ export interface ToolRead {
   loading?: boolean;
   data?: { id: string; inputSchema?: Record<string, unknown> | null };
   error?: unknown;
+  /** How many reads have failed. Asking again clears `error`, not this. */
+  errorUpdateCount?: number;
 }
 
 export type ToolInputs =
@@ -32,15 +34,19 @@ export function toolInputs(action: string | undefined, read: ToolRead, saved: Sa
   if (!action) return { mode: 'free', reason: 'Pick an operation to see its inputs.' };
   // The read may still hold the action picked before.
   if (read.data?.id !== action) {
-    if (!read.error) return { mode: 'loading' };
-    const status = (read.error as { status?: number }).status;
+    // Loading bars only until the first failure: a later read would replace the rows a builder is typing in.
+    if (!read.error && !read.errorUpdateCount) return { mode: 'loading' };
+    const status = (read.error as { status?: number } | undefined)?.status;
     if (status === 403) return { mode: 'free', reason: 'You do not have access to see the inputs of this action.' };
     if (status === 404) return { mode: 'free', reason: 'Your team does not have this action.' };
     return { mode: 'free', reason: 'The inputs could not be loaded just now.', retry: true };
   }
   const schema = read.data.inputSchema ?? {};
   const fields = inputFields(schema, { mapped: true });
-  if (!fields.length) return { mode: 'free', reason: 'This action lists no inputs.', noAdd: true };
+  if (!fields.length) {
+    const remove = Object.keys(saved).length ? ' Remove what is saved here, or the step is refused.' : '';
+    return { mode: 'free', reason: `This action lists no inputs.${remove}`, noAdd: true };
+  }
   const known = new Set(fields.map((f) => f.name));
   const listed = fields.map((f): InputRow => ({ name: f.name, label: f.label, required: f.required, kind: f.kind ?? 'text', value: saved[f.name] }));
   const others = Object.keys(saved)

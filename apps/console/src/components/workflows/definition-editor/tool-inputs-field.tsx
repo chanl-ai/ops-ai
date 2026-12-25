@@ -20,7 +20,7 @@ import { toolInputs, typeErrors, withHints, withInput } from './tool-inputs';
 export function ToolInputsField({ id, label, action, value, error, onChange }: { id: string; label: string; action: string | undefined; value: Record<string, unknown>; error?: string; onChange: (next: Record<string, unknown>) => void }) {
   const { readOnly } = React.useContext(FieldSourceContext);
   const tool = useToolRow(action ?? null);
-  const view = toolInputs(action, { loading: tool.isLoading, data: tool.data, error: tool.error ?? undefined }, value);
+  const view = toolInputs(action, { loading: tool.isLoading, data: tool.data, error: tool.error ?? undefined, errorUpdateCount: tool.errorUpdateCount }, value);
   const retry = () => void tool.refetch();
   let body: React.ReactNode;
   if (view.mode === 'loading')
@@ -61,7 +61,9 @@ export function ToolInputsField({ id, label, action, value, error, onChange }: {
   else {
     // A row under its real name is asked for by that name, as written.
     const asNamed = Object.fromEntries(view.rows.filter((row) => row.label === row.name).map((row) => [row.name, row.name]));
-    const errors = withHints(view.schema, { ...missingRequired(view.schema, value, asNamed), ...typeErrors(view.schema, value) });
+    // The gateway takes `[]` for a required list, so a step does not ask for one; the run forms still do.
+    const missing = Object.fromEntries(Object.entries(missingRequired(view.schema, value, asNamed)).filter(([name]) => !Array.isArray(value[name])));
+    const errors = withHints(view.schema, { ...missing, ...typeErrors(view.schema, value) });
     body = (
       <div className="flex min-w-0 flex-col gap-4 break-words" data-testid={`${id}-rows`}>
         {/* Keyed by action, so a half-typed value never carries over to another action's input of the same name. */}
