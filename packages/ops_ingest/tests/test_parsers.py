@@ -75,3 +75,21 @@ def test_oversized_file_is_refused() -> None:
     with pytest.raises(TooLargeError) as err:
         parse(b"x" * (MAX_FILE_BYTES + 1), filename="big.txt")
     assert err.value.code == "too_large"
+
+
+MERGED_CELLS = b"""<html><body><main><h1>Membership fees</h1><table>
+<tr><th>Region</th><th>Plan</th><th>Monthly fee</th></tr>
+<tr><td rowspan="2">North</td><td>Basic</td><td>12 dollars</td></tr>
+<tr><td>Plus</td><td>19 dollars</td></tr>
+<tr><td colspan="2">Students, any region</td><td>5 dollars</td></tr>
+</table></main></body></html>"""
+
+
+def test_html_merged_cells_leave_every_value_under_its_own_column() -> None:
+    """A cell merged down or across is one cell in the page's markup, so the row after it has fewer: read as they
+    come, its values moved left and a fee was indexed as a plan."""
+    [table] = parse(MERGED_CELLS, filename="fees.html", clean=False).tables
+    assert table.headers == ["Region", "Plan", "Monthly fee"]
+    assert [len(r) for r in table.rows] == [3, 3, 3], table.rows
+    assert [r[2] for r in table.rows] == ["12 dollars", "19 dollars", "5 dollars"], table.rows
+    assert table.rows[1][1] == "Plus" and table.rows[1][0] in ("North", ""), table.rows
