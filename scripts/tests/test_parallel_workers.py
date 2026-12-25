@@ -1,7 +1,9 @@
 """How many pytest workers a suite gets (make/env.mk: PAR, PAR_MAX, PAR_AUTO, PAR_SUITES), by failure mode: a large
 PAR starts more workers and database copies than the machine carries; the lowering is silent, so a slower run has no
 stated cause; a suite that shares state between files is run in parallel and fails at random; a caller of many suites
-that asks for workers is refused by the suites not proven safe, or its number beats the one a person typed.
+that asks for workers is refused by the suites not proven safe, or its number beats the one a person typed; a suite
+off the list runs on one worker without a word, so its slow run has no stated cause; a PAR_MAX that is not a number
+caps nothing.
 `make -n` prints the test recipe without running it; PAR_SUITES on the command line decides whether the suite is on
 the list, so no case depends on which suites the list holds."""
 
@@ -11,6 +13,8 @@ import os
 import re
 import subprocess
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 SUITE = "files-service"
@@ -67,3 +71,23 @@ def test_par_auto_gives_a_proven_suite_that_many_workers_up_to_the_cap_and_par_w
 
 def test_par_auto_on_a_suite_not_proven_safe_runs_one_worker_without_refusing() -> None:
     assert workers(dry_run("PAR_AUTO=3", listed=False)) == (None, None)
+
+
+def one_worker_lines(run: subprocess.CompletedProcess[str]) -> list[str]:
+    return [line for line in (run.stdout + run.stderr).splitlines() if "one worker" in line and "uv run" not in line]
+
+
+def test_par_auto_on_a_suite_not_proven_safe_says_in_one_line_that_it_runs_on_one_worker() -> None:
+    run = dry_run("PAR_AUTO=3", listed=False)
+    assert workers(run) == (None, None), "it still runs, on one worker"
+    said = one_worker_lines(run)
+    assert len(said) == 1 and SUITE in said[0] and re.search(r"PAR_SUITES|parallel", said[0]), run.stdout + run.stderr
+    assert one_worker_lines(dry_run("PAR_AUTO=3")) == [], "a suite on the list gets its workers and says nothing"
+
+
+@pytest.mark.parametrize("par_max", ["", "many"])
+def test_a_par_max_that_is_not_a_number_stops_the_run_instead_of_letting_any_par_through(par_max: str) -> None:
+    run = dry_run("PAR=16", f"PAR_MAX={par_max}")
+    shown = run.stdout + run.stderr
+    assert run.returncode != 0 and "PAR_MAX" in run.stderr, shown
+    assert "-n 16" not in run.stdout and "--workers 16" not in run.stdout, shown
