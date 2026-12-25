@@ -49,10 +49,19 @@ def _declared(data: bytes) -> str | None:
         return None
 
 
-def decode(data: bytes, *, filename: str = "The file") -> str:
-    """The file's text: UTF-8, else the character set the file declares, else Windows-1252, which is what an editor
-    that names none writes. Bytes that are not text (too many control bytes) raise `UndecodableError`: Latin-1
-    accepts any byte, so reading them with it indexed noise and told nobody."""
+def decode(data: bytes) -> str:
+    """Any bytes as text, never refused: UTF-8, else Latin-1. For readers whose callers expect no decoding error (a
+    CSV's); a text or HTML file is read with `decode_text`."""
+    try:
+        return data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return data.decode("latin-1")
+
+
+def decode_text(data: bytes, *, filename: str) -> str:
+    """A text or HTML file's text: UTF-8, else the character set the file declares, else Windows-1252, which is what
+    an editor that names none writes. Bytes that are not text (too many control bytes) raise `UndecodableError`:
+    Latin-1 accepts any byte, so reading them with it indexed noise and told nobody."""
     for bom, codec in _BOMS:
         if data.startswith(bom):
             return _strict(data, codec, filename)
@@ -94,7 +103,7 @@ def parse_text(
     fields: dict[str, str] | None = None,
 ) -> ParsedDocument:
     parsing = parsing or ParsingSettings()
-    text = decode(data, filename=filename).replace("\r\n", "\n")
+    text = decode_text(data, filename=filename).replace("\r\n", "\n")
     markdown = mime_type == "text/markdown" or filename.lower().endswith((".md", ".markdown"))
     builder = DocumentBuilder()
     lines = text.split("\n")

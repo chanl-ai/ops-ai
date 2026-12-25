@@ -17,7 +17,7 @@ from bs4.element import NavigableString, PreformattedString, Tag
 
 from ops_ingest.models import ParsedDocument, ParsingSettings, SourceMetadata
 from ops_ingest.parsers.builder import DocumentBuilder
-from ops_ingest.parsers.text import decode
+from ops_ingest.parsers.text import decode_text
 
 # Never content, removed whether or not `clean` is on.
 _NON_CONTENT_TAGS = ("script", "style", "noscript", "template", "svg", "iframe", "object", "embed")
@@ -367,7 +367,7 @@ def parse_html(
     """With `clean`, furniture and everything outside the main element are dropped here. With `mark` (and no
     `clean`), they are kept and marked on each block, which is how the shared reading reads HTML."""
     parsing = parsing or ParsingSettings()
-    soup = BeautifulSoup(decode(data, filename=filename), "html.parser")
+    soup = BeautifulSoup(decode_text(data, filename=filename), "html.parser")
     builder = DocumentBuilder()
 
     title_tag = soup.find("title")

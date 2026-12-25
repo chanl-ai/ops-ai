@@ -290,3 +290,11 @@ def test_file_whose_bytes_are_not_text_in_any_character_set_is_refused_with_the_
         parse(data, filename=filename, clean=False)
     assert getattr(err.value, "code", None) == "unreadable_file", err.value
     assert filename in str(err.value), err.value
+
+
+def test_a_csv_that_is_not_text_is_still_read_as_it_was() -> None:
+    """The stricter decoding is for text and HTML files only: a CSV's reader has its own callers, one of which
+    answers a bad upload itself and would fail on an error it does not expect."""
+    noise = bytes([1, 2, 3, 4, 5, 6, 7, 8, 0xFF]) * 20
+    doc = parse(b"name,fee\n" + noise + b",5\n", filename="fees.csv")
+    assert doc.tables and doc.tables[0].headers == ["name", "fee"], doc.plain_text()[:80]
