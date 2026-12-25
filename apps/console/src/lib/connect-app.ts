@@ -56,6 +56,9 @@ const WHY: Partial<Record<AppStateId, string>> = {
   removed: 'No longer installed',
 };
 
+/** Said on a row that has no step and no reason of its own. */
+const NO_STEP = 'A source cannot be added from it right now; an admin of your team’s apps can say why';
+
 /**
  * The rows of Connect an app: one for each knowledge source an app offers, for the apps the search found (`cards`),
  * with the app's state and its one next step. An app whose source can be made now is chosen; otherwise the step comes
@@ -70,11 +73,13 @@ export function appRows<C extends Card, K extends Kind>(offered: readonly Offere
     const manages = Boolean(card.mayManage);
     const base = { key: `${o.plugin.id}/${o.id}`, title: card.name || o.plugin.title, offers: o.title, site: Boolean(o.body?.site ?? kind?.site), card, kind };
     if (kind && kind.canCreate !== false && (!kind.needsConnection || kind.connected)) return [{ ...base, action: 'choose', why: '' }];
-    if (kind && kind.canCreate === false && kind.cannotCreateBecause && (!kind.needsConnection || kind.connected)) return [{ ...base, action: 'none', why: kind.cannotCreateBecause }];
+    if (kind && kind.canCreate === false && (!kind.needsConnection || kind.connected)) return [{ ...base, action: 'none', why: kind.cannotCreateBecause || NO_STEP }];
     const next = appStateFor(card.appState as AppStateId, card.appGroup as AppGroupId, manages).action;
     const action: AppRowAction =
       next === 'turn_on' || next === 'add_auth_config' || next === 'fix_auth_config' || next === 'ask_admin' ? next : next === 'sign_in' || next === 'reconnect' ? (manages ? 'sign_in' : 'ask_admin') : 'none';
-    return [{ ...base, action, why: WHY[card.appState as AppStateId] ?? kind?.cannotCreateBecause ?? '' }];
+    // A row that offers no step always says why: the state's own words, the service's reason, or that an admin can tell.
+    const why = WHY[card.appState as AppStateId] ?? kind?.cannotCreateBecause ?? '';
+    return [{ ...base, action, why: why || (action === 'none' ? NO_STEP : '') }];
   });
   return rows.sort((a, b) => Number(b.site) - Number(a.site) || a.title.localeCompare(b.title) || a.key.localeCompare(b.key));
 }
@@ -87,4 +92,24 @@ export function connectSummary(s: { name: string; pushed: boolean; pages: { will
   if (s.pushed) return `${s.name} · receives items your systems send · no schedule.`;
   const pages = s.pages ? [`${s.pages.willFetch.toLocaleString('en-CA')} of ${s.pages.found.toLocaleString('en-CA')} pages found`] : [];
   return `${[s.name, ...pages, s.schedule].join(' · ')} · read by everyone on the team that uses this base.`;
+}
+
+/**
+ * The source to move on with after a step taken on `appId` in the list: the app's one source, once it can be chosen.
+ * An app that offers several is never chosen for the person; they pick the one they meant.
+ */
+export function advanceTo<C extends Card, K extends Kind>(rows: readonly AppRow<C, K>[], appId: string): K | null {
+  const own = rows.filter((r) => r.card.id === appId);
+  return own.length === 1 && own[0].action === 'choose' ? (own[0].kind ?? null) : null;
+}
+
+/**
+ * What the list shows. With no app that offers knowledge it says so (Pushed by API is still offered beside it); a
+ * search that finds neither an app nor Pushed by API says nothing matches.
+ */
+export function listState(s: { pending: boolean; failed: boolean; offering: number; rows: number; pushShown: boolean; search: string }): 'loading' | 'error' | 'empty' | 'no_match' | 'rows' {
+  if (s.pending) return 'loading';
+  if (s.failed) return 'error';
+  if (!s.offering) return 'empty';
+  return !s.rows && !s.pushShown ? 'no_match' : 'rows';
 }

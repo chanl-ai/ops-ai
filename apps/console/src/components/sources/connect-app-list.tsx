@@ -7,7 +7,7 @@ import { Globe, Plug, SearchX, Send } from 'lucide-react';
 import { AddAuthConfigButton, TurnOnButton } from '@/components/connections/app-actions';
 import { AppStateBadge } from '@/components/connections/app-state-badge';
 import { AskAnAdmin } from '@/components/connections/ask-an-admin';
-import { ConnectSystemDialog } from '@/components/connections/connect-system-dialog';
+import { ConnectSystemDialog, targetOf } from '@/components/connections/connect-system-dialog';
 import { ConnectWindow, connectsInWindow } from '@/components/connections/connect-window';
 import { EmptyState } from '@/components/shared/empty-state';
 import { QueryError } from '@/components/shared/query-states';
@@ -20,7 +20,7 @@ import { useSourceKinds } from '@/hooks/knowledge-queries';
 import { type SystemCard, useConnectionKinds, useSystems } from '@/hooks/systems-queries';
 import { useDebounced } from '@/hooks/use-debounced';
 import { appPageHref } from '@/lib/app-links';
-import { type AppRow, appRows } from '@/lib/connect-app';
+import { advanceTo, type AppRow, appRows, listState } from '@/lib/connect-app';
 import type { Kinds } from '@/lib/connect-plan';
 import { plural } from '@/lib/format';
 import { CONNECTED_APPS } from '@/lib/nav';
@@ -74,14 +74,16 @@ export function ConnectAppList({ open, onChoose }: { open: boolean; onChoose: (k
     if (doing) void refetchKinds();
   }, [doing, cards.dataUpdatedAt, refetchKinds]);
   React.useEffect(() => {
-    const done = doing ? rows.find((r) => r.card.id === doing && r.action === 'choose') : undefined;
-    if (!done?.kind) return;
+    const next = doing ? advanceTo(rows, doing) : null;
+    if (!next) return;
     setDoing(null);
-    onChoose(done.kind);
+    onChoose(next);
   }, [doing, rows, onChoose]);
 
   const pending = offers.isPending || kinds.isPending || (ids.length > 0 && cards.isPending);
   const failed = offers.isError ? offers : kinds.isError ? kinds : cards.isError ? cards : null;
+  const state = listState({ pending, failed: !!failed, offering: ids.length, rows: rows.length, pushShown, search: asked });
+  const target = connecting ? targetOf(connecting) : null;
   const retry = () => void Promise.all([offers.refetch(), kinds.refetch(), ids.length ? cards.refetch() : null]);
 
   const action = (r: Row) => {
@@ -133,20 +135,21 @@ export function ConnectAppList({ open, onChoose }: { open: boolean; onChoose: (k
   return (
     <div className="flex flex-col gap-3" data-testid="connect-app-list">
       <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search apps…" aria-label="Search apps" data-testid="connect-app-search" />
-      {pending ? (
+      {state === 'loading' ? (
         <div className="flex flex-col gap-2" aria-busy="true" aria-label="Loading the apps" data-testid="connect-app-loading">
           {[0, 1, 2, 3, 4].map((n) => (
             <Skeleton key={n} className="h-14 w-full" />
           ))}
         </div>
-      ) : failed ? (
+      ) : state === 'error' && failed ? (
         <QueryError what="the apps" onRetry={retry} retrying={failed.isFetching} error={failed.error} testId="connect-app-error" />
-      ) : !ids.length && !push ? (
-        <EmptyState icon={Plug} title="No apps offer knowledge yet" description={`An app your team turns on in ${CONNECTED_APPS} shows here with the knowledge it offers.`} action={{ label: `Go to ${CONNECTED_APPS}`, href: APPS_HREF }} testId="connect-app-empty" />
-      ) : !rows.length && !pushShown ? (
+      ) : state === 'no_match' ? (
         <EmptyState icon={SearchX} title={`No app matches “${asked}”`} description="Try another word, or clear the search to see every app." action={{ label: 'Clear search', onClick: () => setSearch('') }} testId="connect-app-no-match" />
       ) : (
         <>
+          {state === 'empty' && (
+            <EmptyState icon={Plug} title="No apps offer knowledge yet" description={`An app your team turns on in ${CONNECTED_APPS} shows here with the knowledge it offers.`} action={{ label: `Go to ${CONNECTED_APPS}`, href: APPS_HREF }} testId="connect-app-empty" />
+          )}
           <ItemGroup role="list" className="rounded-md border">
             {rows.map((r) => (
               <Item key={r.key} role="listitem" size="sm" className="flex-wrap" data-testid={`connect-app-row-${r.key}`}>
@@ -180,24 +183,21 @@ export function ConnectAppList({ open, onChoose }: { open: boolean; onChoose: (k
               </Item>
             )}
           </ItemGroup>
-          <p className="text-xs text-muted-foreground" data-testid="connect-app-count">
-            {asked ? `${plural(apps, 'app')} found.` : `${plural(apps, 'app')} ${apps === 1 ? 'offers' : 'offer'} knowledge.`}{' '}
-            <Link href={APPS_HREF} className="underline underline-offset-2">
-              Open {CONNECTED_APPS}
-            </Link>
-          </p>
+          {state !== 'empty' && (
+            <p className="text-xs text-muted-foreground" data-testid="connect-app-count">
+              {asked ? `${plural(apps, 'app')} found.` : `${plural(apps, 'app')} ${apps === 1 ? 'offers' : 'offer'} knowledge.`}{' '}
+              <Link href={APPS_HREF} className="underline underline-offset-2">
+                Open {CONNECTED_APPS}
+              </Link>
+            </p>
+          )}
         </>
       )}
       {connecting &&
         (connectsInWindow(connecting, all) && all ? (
           <ConnectWindow card={connecting} kinds={all} open onOpenChange={closeConnect} />
         ) : (
-          <ConnectSystemDialog
-            target={connecting.connectionId ? { kind: 'account', account: { appId: connecting.id, accountId: connecting.connectionId } } : { kind: 'plugin', card: connecting }}
-            mode="connect"
-            open
-            onOpenChange={closeConnect}
-          />
+          target && <ConnectSystemDialog target={target} mode="connect" open onOpenChange={closeConnect} />
         ))}
     </div>
   );
