@@ -497,3 +497,5 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-1222 | kb-service | A fixed-size source answers a question worded like a heading | api | draft |
 | uc-1223 | kb-service | A source moved to another collection is found by a condition on it | api | draft |
 | uc-1224 | kb-service | A condition on a mapped detail field narrows a search | api | draft |
+| uc-1014 | agents-service | Chat gives the conversation the screen, on a laptop and on a phone | ui | draft |
+| uc-agents-8 | agents-service | An agent names its owner, sponsor and data class, and a team can require an owner to publish | api, ui | draft |

@@ -805,3 +805,5 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/knowledge/a-bad-source-rule-is-refused.md` | uc-1220: A bad source rule is refused and the source still syncs |
 | `usecases/knowledge/a-source-moved-to-another-collection.md` | uc-1223: A source moved to another collection is found by a condition on it |
 | `usecases/knowledge/a-condition-on-a-mapped-detail.md` | uc-1224: A condition on a mapped detail field narrows a search |
+| `usecases/agents-service/chat-gives-the-conversation-the-screen.md` | uc-1014: Chat gives the conversation the screen, on a laptop and on a phone |
+| `usecases/agents-service/an-agent-names-its-owner.md` | uc-agents-8: An agent names its owner, sponsor and data class, and a team can require an owner to publish |

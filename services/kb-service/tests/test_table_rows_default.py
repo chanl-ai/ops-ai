@@ -1110,3 +1110,38 @@ async def test_a_sensitivity_change_whose_passages_could_not_be_written_is_not_h
         finally:
             event.remove(engine.sync_engine, "before_cursor_execute", fail)
     assert (failed, again) == (before, ("confidential", {"confidential"})), before
+
+
+async def test_withdrawals_and_deletes_take_their_row_locks_in_key_order(engine: AsyncEngine, tenant: str) -> None:
+    """Two writers that take the same rows in one order wait in turn. A rebuild reads the pieces it withdraws in
+    whatever order the database gives, and a delete is handed its documents in any order."""
+    store = KnowledgeStore(engine)
+    async with kb_client(engine, tenant) as client:
+        src = await fee_source(client, await base(client, "Wire fees"))
+        item_id = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"][0]["id"]
+    with acting_as(DEV_TEAM):
+        first = [f"drops piece {k}" for k in range(DROPPED)]
+        await _rebuild(store, tenant, src["id"], item_id, first)
+
+    ran: dict[str, list[str]] = {}
+    together: dict[str, bool] = {}
+
+    def seen(_c: object, cursor: object, statement: str, parameters: Any, _x: object, many: bool) -> None:
+        found = re.match(r"UPDATE (kb_chunks|kb_items)\b.*SET (withdrawn_at|title)", statement, re.DOTALL)
+        if found and many:
+            # Positional on both drivers: one sequence of values for each set.
+            ran[found[1]] = [next(str(v) for v in each if str(v).startswith(("chk_", "item_"))) for each in parameters]
+            together[found[1]] = bool(getattr(cursor, "fast_executemany", False))
+
+    handed = ["item_c", "item_a", "item_d", "item_b"]
+    # After the run, when the cursor shows how the driver sent it.
+    event.listen(engine.sync_engine, "after_cursor_execute", seen)
+    try:
+        with acting_as(DEV_TEAM):
+            await _rebuild(store, tenant, src["id"], item_id, ["gains this"])
+            await store.remove_items(tenant, handed)
+    finally:
+        event.remove(engine.sync_engine, "after_cursor_execute", seen)
+    assert together == dict.fromkeys(("kb_chunks", "kb_items"), engine.dialect.name == "mssql")
+    assert len(ran["kb_chunks"]) == DROPPED
+    assert ran == {"kb_chunks": sorted(ran["kb_chunks"]), "kb_items": sorted(handed)}

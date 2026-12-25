@@ -228,6 +228,11 @@ queries = 9
 query = { ids = "team_x" }
 queries = 8   # the access.view decision a Chat user fails reads the caller's roles
 
+["GET /v1/team-people"]
+query = { teamId = "team_x" }
+queries = 0
+status = 403   # listed: service tokens only, and this seed signs in a person; the person's token is refused
+
 ["GET /v1/teams"]
 queries = 9
 

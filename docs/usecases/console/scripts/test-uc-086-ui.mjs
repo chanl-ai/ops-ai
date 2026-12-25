@@ -256,7 +256,12 @@ await withUiStack(
       // Tools are granted on the agent's Tools tab; the page saves each edit into its draft by itself; the save after the last grant holds every tool.
       const patched = armed(james.waitForResponse((r) => r.request().method() === 'PUT' && r.url() === `${agents}/v1/agents/${AGENT}/spec` && ['get_account', 'get_statement', 'place_hold'].every((op) => (r.request().postData() ?? '').includes(`"${op}"`)), { timeout: 60_000 }));
       // The demo agent holds two tools this stack's directory does not offer; a publish is refused while it does.
+      // The page reads the agent again after each save. That read is held back here, so a removal that does not wait
+      // for its row to go presses the same Remove twice, and the second press saves nothing.
+      const agentRead = (url) => url.pathname === `/v1/agents/${AGENT}`;
+      await james.route(agentRead, (route) => (route.request().method() === 'GET' ? setTimeout(() => route.continue().catch(() => undefined), 2_000) : route.continue()));
       await removeStaleTools(james);
+      await james.unroute(agentRead);
       await grantTools(james, ['get_account', 'get_statement', 'place_hold'], JAMES);
       const patchRes = await patched;
       const saved = patchRes ? (await patchRes.json()).data : undefined;

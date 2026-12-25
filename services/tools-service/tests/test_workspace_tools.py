@@ -70,10 +70,12 @@ async def test_a_viewers_draft_carries_no_create_cell_and_a_builders_does() -> N
     up = Upstream()
     args = {"name": "Policy helper", "role": "Answers from the lending policy"}
     await runner(up).run("draft_agent", args, key="k1", caller=caller(person("viewer", [("agents", "view", "all")])))
-    await runner(up).run("draft_agent", args, key="k2", caller=caller(person("builder", [("agents", "create", "all")])))
+    builder_cells: list[Grant] = [("agents", "view", "all"), ("agents", "create", "all")]
+    await runner(up).run("draft_agent", args, key="k2", caller=caller(person("builder", builder_cells)))
     viewer, builder = up.sent
-    assert str(viewer.url) == "http://agents/v1/agents" and scopes(viewer) == [], viewer.headers
-    assert scopes(builder) == ["agents:create"]
+    # agents-service asks a service for the view cell on every agents route, so the draft carries it with create.
+    assert str(viewer.url) == "http://agents/v1/agents" and scopes(viewer) == ["agents:view"], viewer.headers
+    assert sorted(scopes(builder)) == ["agents:create", "agents:view"]
     assert claims_of(builder.headers["X-Acting-For"], "agents")["email"] == "ana@bank.test"
 
 

@@ -4390,8 +4390,8 @@ class KnowledgeService:
         stored = {c.kb_id: c.retrieval for c in found}
         scopes = {base: base_scope(retrieval) for base, retrieval in stored.items()}
         pieces: dict[str, list[dict[str, JsonValue]]] = {}
-        if any(scope.conditions for scope in scopes.values()):
-            pieces = await self.store.piece_metadata(who.tenant_id, sorted({c.source_id for c in found}))
+        if judged := sorted({c.id for c in found if scopes[c.kb_id].conditions}):
+            pieces = await self.store.piece_metadata(who.tenant_id, judged)
         outdated = {c.kb_id: cleanup.leaves_out_outdated(c.base_settings) for c in found}
         for base, leaves_out in outdated.items():
             scopes[base] = dataclasses.replace(scopes[base], use_outdated=not leaves_out)

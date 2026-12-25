@@ -1,0 +1,465 @@
+"""Whom a tool call acts for, as tools-service receives it (the X-Acting-For token on each call and each approval), by
+failure mode: a turn on an agent's own thread that goes on after a review acts for somebody other than the person who
+sent its message; a helper asked after the review does, or a workflow started then; the approvals of a workflow an
+agent started name nobody as the person who asked; an agent's test, an eval run or a workflow's test acts
+for nobody; a thread an API key started acts for a person, or the workflow its turn starts does; and a turn acts for
+whoever answered its pause. tools-service is the one thing faked, at its HTTP edge, and keeps what it was sent."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import AsyncIterator
+from contextlib import suppress
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+from fastapi import FastAPI
+from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.pool import StaticPool
+
+from ops_agent_kernel.testing import Answer, Reply, ToolCall, tool_names, trailing_tool_results
+from ops_agents.activities.gateway import RunContext
+from ops_agents.api import child_runs
+from ops_agents.api.acting_for import CallPeople
+from ops_agents.domain.evals import CHECK_REPLY_CONTAINS
+from ops_agents.store.base import metadata
+from ops_agents.store.leases import Leases, db_now, thread_leases
+from ops_agents.store.tenancy import tenant_scope
+from ops_checkpointer import LeaseSupersededError
+from ops_engine.store import metadata as engine_metadata
+from ops_engine.store.tables import engine_runs
+from ops_identity import (
+    ACTING_FOR_HEADER,
+    ACTING_FOR_NO_PERSON,
+    ActingForTokens,
+    Auth,
+    Identity,
+    ServiceAuth,
+    dev_service_signer,
+    mint_service_token,
+    service_verifiers,
+)
+from ops_policy import verify
+from ops_service_kit.http import Json
+from ops_service_kit.settings import Settings
+from tests import conftest
+from tests.api.test_action_roles import KEY, REVIEWER, SECOND_BUILDER, introspect
+from tests.conftest import SEED, FakeGraphModels, empty_engine, scripted, sse_events, started
+from tests.engine.test_lifecycle_rights import ADMIN, BUILDER, TENANT, VIEWER, jwks, person
+from tests.model_gateway import through_gateway
+
+AGENT = "ag_dispute"
+VERA, JANE, JAMES, MAYA = (f"{n}@harborpine.example" for n in ("vera", "jane", "james", "maya"))
+# A second person who decides reviews, so a message of theirs can ask for a write they may not decide themselves.
+SECOND_REVIEWER, ANA = person("ana", "team_ops", "approver"), "ana@harborpine.example"
+# What a caller might send to name the person itself; no call may ever act for it.
+NAMED_BY_THE_CALLER = "mallory@harborpine.example"
+READ = 'call lookup_customer {"query": "C-1042"}'
+WRITE = 'call request_document {"customerId": "C-1042", "document": "proof of address", "reason": "Moved"}'
+WRITES = ("request_document",)
+CALLS, APPROVALS, DECIDE = "/v1/calls", "/v1/approvals", "/v1/calls/decide"
+REFUND_CHECK = Path(__file__).parents[1] / "fixtures" / "engine" / "basic.yaml"
+TEAM = "team_ops"
+
+
+def _operation(name: str) -> dict[str, Any]:
+    write = name in WRITES
+    return {
+        "name": name,
+        "description": f"{name} for the dispute desk",
+        "access": "write" if write else "read",
+        "inputSchema": {"type": "object", "properties": {}},
+        "requiresApproval": write,
+        # The team chose a reviewer over asking the person in the chat, so a write that waits is a review.
+        "answer": "reviewer",
+        "moduleId": "mod_bank",
+        "moduleName": "Harbor & Pine Core Banking",
+    }
+
+
+def _data(data: Any) -> httpx.Response:
+    return httpx.Response(200, json={"success": True, "data": data})
+
+
+def _person(request: httpx.Request) -> str | None:
+    """The person the request acts for, read as tools-service verifies it; None for no header or the nobody marker."""
+    header = request.headers.get(ACTING_FOR_HEADER)
+    if header is None or header == ACTING_FOR_NO_PERSON:
+        return None
+    return str(verify(header, dev_service_signer().verifier("tools"))["email"])
+
+
+@dataclass
+class Tools:
+    """tools-service as agents-service reaches it: each call and approval it was sent, as (what, person)."""
+
+    seen: list[tuple[str, str | None]] = field(default_factory=list[tuple[str, str | None]])
+    # When set, every call is answered as failed with this output.
+    refusal: dict[str, str] | None = None
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        method, path = request.method, request.url.path
+        if (method, path) == ("GET", "/v1/grantable-operations"):
+            return _data([_operation("lookup_customer"), _operation("request_document")])
+        if method == "GET" and path.startswith("/v1/tools/"):
+            write = path.rsplit("/", 1)[-1] in WRITES
+            approval = {"approvers": 1, "stepUp": False} if write else None
+            return _data({"access": "write" if write else "read", "approval": approval})
+        if method == "POST" and path in (CALLS, APPROVALS, DECIDE):
+            body: dict[str, Any] = json.loads(request.content)
+            if path == APPROVALS:
+                self.seen.append((f"approval of {body['binding']['tool']}", _person(request)))
+                return _data({"token": "approved"})
+            if path == DECIDE:
+                self.seen.append((f"decision on {body['tool']}", _person(request)))
+                return _data({"verdict": "needs_review", "inputHash": "h"})
+            self.seen.append((str(body["tool"]), _person(request)))
+            if self.refusal:
+                return _data({"ok": False, "output": self.refusal})
+            output = {"reference": "DOC-1"} if body["tool"] in WRITES else {"customer": "Maria Lopez"}
+            return _data({"ok": True, "output": output})
+        return httpx.Response(404, json={"success": False, "error": {"code": "not_found", "message": "No route."}})
+
+    def people(self) -> set[str | None]:
+        return {who for _, who in self.seen}
+
+    def what(self) -> list[str]:
+        return [what for what, _ in self.seen]
+
+
+Desk = tuple[AsyncClient, Tools, FastAPI]
+
+
+def _auth(settings: Settings) -> Auth:
+    services = ServiceAuth(
+        audience="agents", verifiers=service_verifiers(settings, "agents"), scopes=settings.service_scopes
+    )
+    # A service's token is taken on the routes people call too, as a platform stack wires it.
+    return Auth(
+        Identity(audience="agents", jwks=jwks, introspect=introspect, key_cache_s=0, services=services), services
+    )
+
+
+@pytest.fixture
+async def desk() -> AsyncIterator[Desk]:
+    """agents-service in process with people signed in as platform-service signs them and a team's API key."""
+    settings = Settings(database_url="sqlite+aiosqlite://", seed_dir=SEED)
+    engine = create_async_engine("sqlite+aiosqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
+    async with engine.begin() as c:
+        await c.run_sync(metadata.create_all)
+        await c.run_sync(engine_metadata.create_all)
+    tools = Tools()
+    gateway = httpx.AsyncClient(transport=httpx.MockTransport(tools.handler), base_url="http://tools")
+    async with started(engine, settings, FakeGraphModels(), gateway=gateway, auth=_auth(settings)) as (app, client):
+        yield client, tools, app
+
+
+@pytest.fixture
+async def budget_desk(database_url: str) -> AsyncIterator[tuple[AsyncClient, Tools]]:
+    """The desk with its model calls through models-service, which holds each thread's budget."""
+    tools = Tools()
+    gateway = httpx.AsyncClient(transport=httpx.MockTransport(tools.handler), base_url="http://tools")
+    auth = _auth(Settings(database_url=database_url, seed_dir=SEED))
+    async with (
+        empty_engine(database_url) as engine,
+        through_gateway(engine, FakeGraphModels(), auth=auth, gateway=gateway) as g,
+    ):
+        yield g.client, tools
+
+
+async def _thread(c: AsyncClient, who: dict[str, str], meta: dict[str, Any] | None = None) -> str:
+    made = await c.post("/v1/threads", json={"graph": f"agent:{AGENT}", "metadata": meta or {}}, headers=who)
+    assert made.status_code == 201, made.text
+    return str(made.json()["data"]["threadId"])
+
+
+async def _send(c: AsyncClient, thread: str, message: str, who: dict[str, str]) -> str:
+    """One message on the thread; how its run ended."""
+    res = await c.post(f"/v1/threads/{thread}/runs/stream", json={"input": {"message": message}}, headers=who)
+    assert res.status_code == 200, res.text
+    return str(sse_events(res.text)[-1]["data"]["status"])
+
+
+async def _held_write(c: AsyncClient, tools: Tools, starter: dict[str, str], sender: dict[str, str]) -> str:
+    """A thread `starter` made on which `sender` asked for a write that now waits for its review."""
+    thread = await _thread(c, starter, {"askedBy": NAMED_BY_THE_CALLER})
+    assert await _send(c, thread, WRITE, sender) == "interrupted", tools.seen
+    return thread
+
+
+async def _approve(c: AsyncClient, thread: str) -> httpx.Response:
+    return await c.post(f"/reviews/{thread}/decision", json={"decision": "approved"}, headers=REVIEWER)
+
+
+async def _refund_check(c: AsyncClient, app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The agent holds the live workflow refund_check as a tool. No worker picks its runs up here, so a call that
+    starts one does not wait for it."""
+    definition = REFUND_CHECK.read_text().replace("get_customer", "lookup_customer")
+    saved = await c.post("/v1/workflows/definitions", json={"yaml": definition}, headers=ADMIN)
+    assert saved.status_code == 201, saved.text
+    published = await c.post("/v1/workflows/definitions/refund_check/publish-requests", json={}, headers=ADMIN)
+    assert published.status_code == 201 and published.json()["data"]["status"] == "approved", published.text
+    _grant(app, "workflow:refund_check")
+    monkeypatch.setattr(child_runs, "ENGINE_WAIT_SECONDS", 0.0)
+
+
+async def _started_run_acts_for(app: FastAPI) -> str | None:
+    """Whom the calls of the one workflow run that was started act for."""
+    db = app.state.runtime.db
+    async with db.connect() as conn:
+        started_runs = (await conn.execute(engine_runs.select())).all()
+    assert len(started_runs) == 1, f"one workflow run was to start: {started_runs}"
+    people = CallPeople.on(ActingForTokens.for_dev(dev_service_signer(), service="agents"), db)
+    with tenant_scope(TENANT):
+        return await people.email(RunContext(thread=None, run_id=started_runs[0].id))
+
+
+def _grant(app: FastAPI, tool: str) -> None:
+    """The agent holds `tool` too: a helper agent (`agent:<id>`) or a workflow (`workflow:<id>`)."""
+    catalog = app.state.runtime.catalog
+    at = next(i for i, a in enumerate(catalog.agents) if a.id == AGENT)
+    catalog.agents[at] = catalog.agents[at].model_copy(update={"tools": [*catalog.agents[at].tools, tool]})
+
+
+async def test_a_turn_and_its_resume_after_a_review_act_for_the_person_who_sent_the_message(desk: Desk) -> None:
+    c, tools, _ = desk
+    thread = await _thread(c, VIEWER, {"askedBy": NAMED_BY_THE_CALLER})
+    assert await _send(c, thread, READ, VIEWER) == "done"
+    assert tools.seen == [("lookup_customer", VERA)], "the starter's own turn acts for the starter"
+    tools.seen.clear()
+    # Somebody else of the team sends the next message, and a third person decides its review.
+    assert await _send(c, thread, WRITE, SECOND_BUILDER) == "interrupted", tools.seen
+    decided = await _approve(c, thread)
+    assert decided.status_code == 200, decided.text
+    assert {"approval of request_document", "request_document"} <= set(tools.what()), tools.seen
+    assert tools.people() == {JANE}, tools.seen
+
+
+ASKS: dict[str, tuple[str, dict[str, Any]]] = {
+    "a test of the agent": (f"/v1/agents/{AGENT}/test", {"message": READ}),
+    "an eval run": (
+        f"/v1/agents/{AGENT}/eval-runs",
+        {"cases": [{"name": "reads", "input": READ, "checks": [{"type": CHECK_REPLY_CONTAINS, "text": "found"}]}]},
+    ),
+}
+
+
+@pytest.mark.parametrize("ask", list(ASKS))
+async def test_a_call_made_while_trying_an_agent_acts_for_the_person_who_asked(desk: Desk, ask: str) -> None:
+    c, tools, _ = desk
+    url, body = ASKS[ask]
+    res = await c.post(url, json=body, headers=BUILDER)
+    assert res.status_code in (200, 201), res.text
+    assert tools.seen == [("lookup_customer", JAMES)], f"{ask}: {tools.seen}"
+
+
+def _lookup_step(step: str) -> dict[str, Any]:
+    call = {"kind": "tool", "config": {"tool": "lookup_customer", "input": {"query": "C-1042"}, "result": step}}
+    return {"id": step, "type": "tool", "data": {"label": step, "definition": call}}
+
+
+async def test_a_workflow_test_acts_for_the_person_who_ran_it_before_and_after_its_review(desk: Desk) -> None:
+    c, tools, _ = desk
+    made = await c.post("/v1/workflows", json={"name": "Customer check", "trigger": "Email"}, headers=BUILDER)
+    assert made.status_code == 201, made.text
+    plain = [("t", "trigger"), ("review", "review"), ("done", "end"), ("stopped", "end")]
+    graph = {
+        "nodes": [
+            *({"id": step, "type": kind, "data": {"label": step}} for step, kind in plain),
+            _lookup_step("before"),
+            _lookup_step("after"),
+        ],
+        "edges": [
+            {"id": "1", "source": "t", "target": "before"},
+            {"id": "2", "source": "before", "target": "review"},
+            {"id": "3", "source": "review", "target": "after", "sourceHandle": "approved"},
+            {"id": "4", "source": "review", "target": "stopped", "sourceHandle": "rejected"},
+            {"id": "5", "source": "after", "target": "done"},
+        ],
+    }
+    email: Json = {"sender": "ana@example.com", "subject": "Payee", "body": "Is the new payee fine?", "attachments": []}
+    url = f"/v1/workflows/{made.json()['data']['id']}/test"
+    res = await c.post(url, json={"graph": graph, "email": email}, headers=BUILDER)
+    assert res.status_code == 200, res.text
+    ran = res.json()["data"]
+    assert (ran["pausesApproved"], ran["visited"]) == (
+        1,
+        ["t", "before", "review", "review__decide", "after", "done"],
+    ), ran
+    assert tools.seen == [("lookup_customer", JAMES), ("lookup_customer", JAMES)], tools.seen
+
+
+# What a file tool answers when it gives no result: the sentence itself under "error", a code beside it or none.
+FILE_TOOL_ANSWERS: dict[str, dict[str, str]] = {
+    "a refusal": {
+        "error": "This file belongs to a knowledge base, and the person asking may not read knowledge.",
+        "code": "role_required",
+    },
+    "a missing file": {
+        "error": "No file named payee.pdf that the person asking may read is among the newest matches. Give its id."
+    },
+}
+
+
+@pytest.mark.parametrize("answer", list(FILE_TOOL_ANSWERS))
+async def test_a_workflow_test_shows_why_a_step_gave_no_result(desk: Desk, answer: str) -> None:
+    c, tools, _ = desk
+    tools.refusal = FILE_TOOL_ANSWERS[answer]
+    made = await c.post("/v1/workflows", json={"name": "Customer check", "trigger": "Email"}, headers=BUILDER)
+    assert made.status_code == 201, made.text
+    graph = {
+        "nodes": [
+            {"id": "t", "type": "trigger", "data": {"label": "t"}},
+            _lookup_step("before"),
+            {"id": "done", "type": "end", "data": {"label": "done"}},
+        ],
+        "edges": [{"id": "1", "source": "t", "target": "before"}, {"id": "2", "source": "before", "target": "done"}],
+    }
+    email: Json = {"sender": "ana@example.com", "subject": "Payee", "body": "Is the new payee fine?", "attachments": []}
+    url = f"/v1/workflows/{made.json()['data']['id']}/test"
+    res = await c.post(url, json={"graph": graph, "email": email}, headers=BUILDER)
+    assert res.status_code == 200, res.text
+    ran = res.json()["data"]
+    assert "before" in ran["visited"], ran
+    assert ran["toolError"] == {
+        "tool": "lookup_customer",
+        "status": None,
+        "code": tools.refusal.get("code"),
+        "message": tools.refusal["error"],
+    }, ran
+
+
+async def test_a_thread_an_api_key_started_acts_for_nobody_before_and_after_its_review(desk: Desk) -> None:
+    c, tools, _ = desk
+    thread = await _held_write(c, tools, KEY, KEY)
+    decided = await _approve(c, thread)
+    assert decided.status_code == 200, decided.text
+    assert "request_document" in tools.what(), tools.seen
+    # Never the email the key is registered under, nor the reviewer.
+    assert tools.people() == {None}, tools.seen
+
+
+async def test_a_helper_asked_after_a_review_acts_for_the_person_who_sent_the_message(
+    desk: Desk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    c, tools, app = desk
+    _grant(app, "agent:ag_branch")
+    asked: list[str] = []
+
+    def asks_a_helper_once_the_write_ran(messages: list[Json], offered: list[Json]) -> Answer:
+        ran = any("reference" in r for r in trailing_tool_results(messages))
+        if ran and not asked and "agent__ag_branch" in tool_names(offered):
+            asked.append("ag_branch")
+            return Reply(tool_calls=[ToolCall("agent__ag_branch", {"question": WRITE})])
+        return scripted(messages, offered)
+
+    monkeypatch.setattr(conftest, "scripted", asks_a_helper_once_the_write_ran)
+    thread = await _held_write(c, tools, SECOND_REVIEWER, SECOND_REVIEWER)
+    tools.seen.clear()
+    decided = await _approve(c, thread)
+    assert decided.status_code == 200, decided.text
+    assert asked and tools.seen, f"the helper never asked for its write: {tools.seen}"
+    assert tools.people() == {ANA}, tools.seen
+    # The helper's write waits for a review, and the sender asked for it: somebody else has to decide it.
+    own = await c.post(f"/reviews/{thread}/decision", json={"decision": "approved"}, headers=SECOND_REVIEWER)
+    assert own.status_code == 403 and own.json()["error"]["code"] == "own_request", own.text
+
+
+async def test_a_workflow_started_after_a_review_acts_for_the_person_who_sent_the_message(
+    desk: Desk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    c, tools, app = desk
+    await _refund_check(c, app, monkeypatch)
+
+    def starts_the_workflow_once_the_write_ran(messages: list[Json], offered: list[Json]) -> Answer:
+        ran = any("reference" in r for r in trailing_tool_results(messages))
+        if ran and "workflow__refund_check" in tool_names(offered):
+            return Reply(tool_calls=[ToolCall("workflow__refund_check", {"customerId": "C-1042", "amount": 250})])
+        return scripted(messages, offered)
+
+    monkeypatch.setattr(conftest, "scripted", starts_the_workflow_once_the_write_ran)
+    thread = await _held_write(c, tools, VIEWER, SECOND_BUILDER)
+    decided = await _approve(c, thread)
+    assert decided.status_code == 200, decided.text
+    assert await _started_run_acts_for(app) == JANE
+
+
+async def test_a_workflow_started_on_a_turn_an_api_key_sent_acts_for_nobody(
+    desk: Desk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    c, tools, app = desk
+    await _refund_check(c, app, monkeypatch)
+    thread = await _thread(c, KEY)
+    assert await _send(c, thread, "Start workflow refund_check: a refund of 250 for C-1042", KEY) == "done", tools.seen
+    # Not the email the key is registered under.
+    assert await _started_run_acts_for(app) is None
+
+
+async def test_a_turn_goes_on_after_its_pause_for_who_sent_it_whoever_answers(
+    budget_desk: tuple[AsyncClient, Tools],
+) -> None:
+    c, tools = budget_desk
+    raised = {"resume": {"decision": "approved", "budget": {"maxCalls": 100000}}}
+    # An admin answers a pause on a turn an API key sent, then one on a turn a person sent.
+    for sender, acts_for in ((KEY, None), (SECOND_BUILDER, JANE)):
+        made = await c.post("/v1/threads", json={"graph": f"agent:{AGENT}", "budget": {"maxCalls": 1}}, headers=sender)
+        assert made.status_code == 201, made.text
+        thread = str(made.json()["data"]["threadId"])
+        assert await _send(c, thread, READ, sender) == "done", tools.seen
+        assert await _send(c, thread, READ, sender) == "interrupted", "the second turn waits on its spent budget"
+        tools.seen.clear()
+        answered = await c.post(f"/v1/threads/{thread}/runs/stream", json=raised, headers=ADMIN)
+        assert answered.status_code == 200, answered.text
+        assert tools.seen == [("lookup_customer", acts_for)], tools.seen
+
+
+async def test_the_approvals_of_a_workflow_an_agent_started_name_the_person_its_turn_acted_for(desk: Desk) -> None:
+    c, tools, app = desk
+    thread = await _thread(c, BUILDER)
+    ask = "Start workflow dispute_email: I was charged twice for order 4411 and want the second charge reversed."
+    assert await _send(c, thread, ask, BUILDER) == "done", tools.seen
+    started = [
+        t for t in await app.state.runtime.graph_store.thread_rows("dispute_email") if t.parent_thread_id == thread
+    ]
+    assert len(started) == 1, f"the workflow never started: {started}"
+    token = mint_service_token(
+        dev_service_signer(), service="tools", audience="agents", tenant_id=TENANT, scopes=["agents:view"], team_id=TEAM
+    )
+    asked = await c.get(
+        "/v1/review-approvals",
+        params={"thread": started[0].id, "step": "s1", "inputHash": "h"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert asked.status_code == 200, asked.text
+    assert asked.json()["data"]["askedBy"] == JAMES, asked.text
+
+
+async def test_a_request_that_lost_its_lease_leaves_whom_the_threads_turn_acts_for(
+    desk: Desk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    c, tools, app = desk
+    thread = await _thread(c, VIEWER)
+    assert await _send(c, thread, READ, VIEWER) == "done", tools.seen
+    rt = app.state.runtime
+    take = rt.leases.acquire
+
+    async def stalls_past_its_lease(thread_id: str, run_id: str) -> int:
+        generation = await take(thread_id, run_id)
+        # The request stalls here until its lease runs out, and another run takes the thread.
+        async with rt.db.begin() as conn:
+            lease = thread_leases.c.thread_id == thread_id
+            await conn.execute(thread_leases.update().where(lease).values(expires_at=db_now(rt.db) - 1))
+        assert await Leases(rt.db, "another-process", ttl=30).acquire(thread_id, "run_that_took_over") == generation + 1
+        return int(generation)
+
+    monkeypatch.setattr(rt.leases, "acquire", stalls_past_its_lease)
+    with suppress(LeaseSupersededError):
+        late = {"input": {"message": READ}}
+        await c.post(f"/v1/threads/{thread}/runs/stream", json=late, headers=SECOND_BUILDER)
+    with tenant_scope(TENANT):
+        row = await rt.graph_store.thread_row(thread)
+    assert row is not None and row.meta_object()["askedBy"] == VERA, row

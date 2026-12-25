@@ -19,6 +19,7 @@ narrower shape; "proposed" has no code.
 |---|---|---|---|
 | Agents | `GET /v1/agents`, `POST /v1/agents` | List; create a draft | In code: registry rows (`api/agent_registry.py`); the seed agents are rows, published at their seed version. An agent may name a model alias: a publish request naming one models-service does not serve (or, without models-service, anything but the runtime's alias) answers 422 `unknown_model_alias`; an agent with none runs on the runtime's alias, and the test turn reports which it used |
 | Agents | `GET /v1/agents/{id}`, `PATCH /v1/agents/{id}`, `DELETE /v1/agents/{id}` | Read; save a new draft version; delete | In code. A save never changes what is live |
+| Agents | `PUT /v1/agents/{id}/governance` | Set the owner, sponsor or data class | In code (`api/agent_governance.py`). Saves no draft; 422 `not_in_team` or `class_below_tools`, 503 `dependency_unavailable` |
 | Agents | `POST /v1/agents/{id}/test` | One turn of the draft, no thread kept | In code; a write tool stops at its gate and the reply carries `wouldPause` |
 | Agents | `POST /v1/agents/{id}/publish-requests` | Open an `agent_publish` review for the newest draft | In code. Dev `registry_auto_approve` approves it at once: the version goes live and `agent:<id>` joins `GET /v1/graphs`. Outside dev it stays pending until `POST /v1/publish-requests/{id}/decision` |
 | Agents | `GET …/versions`, `POST …/versions/{n}/restore` | History; restore into a new draft | In code |

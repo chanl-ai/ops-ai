@@ -66,6 +66,8 @@ DEFAULTS: dict[str, Any] = {
     "aiStepsMaskPersonalData": {},
     # Per team and off until a team turns them on: strict skill publishing, and evals required to publish an agent.
     "evalsRequired": {},
+    # Per team, no team set: an agent with no owner publishes until a team turns this on.
+    "ownerRequired": {},
     # No plugin is on until the platform admin turns it on for the install.
 }
 # What GET /v1/policies lists while the install's AI Risk area is off: the AI Risk settings are left out.

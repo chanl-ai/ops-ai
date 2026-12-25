@@ -491,17 +491,19 @@ async def emptied(engine: AsyncEngine) -> None:
 
 
 @pytest.fixture
-def emptied_database(database_url: str) -> str:
+def emptied_database(database_url: str) -> Iterator[str]:
     """The test database at head with the app's tables emptied, for a test that steps the migration chain down. A down
     step refuses rows it cannot carry back (0108 refuses an id two tenants hold, which head allows), so rows the tests
-    before it left would decide whether it runs, and that changes with the file order of each CI shard."""
+    before it left would decide whether it runs, and that changes with the file order of each CI shard. It is back at
+    head after the test, whichever revision the test stopped at: the tests after it read the newest columns."""
 
     async def empty() -> None:
         async with empty_engine(database_url):
             pass
 
     asyncio.run(empty())
-    return database_url
+    yield database_url
+    command.upgrade(Config(str(ROOT / "alembic.ini")), "head")
 
 
 @asynccontextmanager

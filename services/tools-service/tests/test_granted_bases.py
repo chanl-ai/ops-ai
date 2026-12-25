@@ -14,6 +14,10 @@ import httpx
 import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from ops_access.catalogue import encode_grid
+from ops_identity import dev_service_signer
+from ops_identity.acting_for import ACTING_FOR_KIND, HeldAccess
+from ops_policy import mint
 from ops_tools.code_runs import CodeExecutor, code_signer
 from ops_tools.knowledge_tools import NO_GRANT, KnowledgeGrant
 from ops_tools.modules.seed import load
@@ -60,7 +64,9 @@ async def gateway(
             httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://tools") as client,
         ):
 
-            async def call(key: str, arguments: dict[str, Any], granted: list[str] | None) -> httpx.Response:
+            async def call(
+                key: str, arguments: dict[str, Any], granted: list[str] | None, acting_for: str | None = None
+            ) -> httpx.Response:
                 body: dict[str, Any] = {
                     "tool": "search_knowledge",
                     "input": {"query": "salary bands", **arguments},
@@ -69,7 +75,8 @@ async def gateway(
                 }
                 if granted is not None:
                     body["context"] = {"knowledgeBases": granted}
-                return await client.post("/v1/calls", json=body, headers=service_headers(tenant, team=OPS))
+                headers = service_headers(tenant, team=OPS) | ({"X-Acting-For": acting_for} if acting_for else {})
+                return await client.post("/v1/calls", json=body, headers=headers)
 
             yield call
 
@@ -88,6 +95,36 @@ async def test_a_base_outside_the_grant_is_refused_by_name_whatever_the_argument
     assert OTHER not in searched(kb), (everything.text, kb.asked)
     assert own.status_code == 200 and own.json()["data"]["ok"] is True, own.text
     assert GIVEN in searched(kb), kb.asked
+
+
+async def test_a_person_who_may_only_chat_is_answered_from_the_bases_the_agent_was_given(
+    gateway: Any, kb: FakeKb, tenant: str
+) -> None:
+    """The agent's search reads what the team gave the agent, whoever chats with it: the person the call acts for holds
+    no knowledge cell, and the passages still come back."""
+    chat_only: HeldAccess = {
+        "roles": {OPS: "chatter"},
+        "access": {OPS: ["chatter"]},
+        "grids": {"chatter": encode_grid([("chat", "run", "all"), ("chat", "view", "own")])},
+    }
+    claims = {
+        "sub": "usr_lena",
+        "email": "lena@bank.test",
+        "name": "Lena",
+        "tenant_id": tenant,
+        "team_id": OPS,
+        "kind": ACTING_FOR_KIND,
+        "act": {"sub": "service:agents"},
+        "aud": "tools",
+        **chat_only,
+    }
+    lena = mint(claims, dev_service_signer(), ttl_s=300)
+    own = await gateway("p1", {"collections": [GIVEN]}, [GIVEN], lena)
+    other = await gateway("p2", {"collections": [OTHER]}, [GIVEN], lena)
+    assert own.status_code == 200, own.text
+    assert [p["text"] for p in own.json()["data"]["output"]["passages"]] == ["File within 120 days."], own.text
+    assert NOT_GIVEN in other.text and "passages" not in other.text, other.text
+    assert searched(kb) == {GIVEN}, kb.asked
 
 
 @pytest.fixture

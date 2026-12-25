@@ -80,6 +80,7 @@ Some changes are reviewed whatever the team chose: changes to approval rules, ac
 | Publish reviews | Per team and area: every publish, major changes only, or never | Major changes only | A builder or admin of the team, in Settings › Govern › Policies › Publish reviews |
 | Review deadline | Hours a review may wait before it shows as overdue | 8 hours | A builder or admin of the team, in Governance › Policies |
 | Require passing evals to publish | An agent publishes only after its saved cases ran on that version and every blocking step passed | Off | A builder or admin of the team, in Governance › Policies |
+| Require an owner to publish | An agent publishes only when it has an owner who is an active member of its team | Off | A builder or admin of the team, in Governance › Policies |
 
 ## What Ops AI records
 
