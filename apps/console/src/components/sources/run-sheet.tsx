@@ -2,7 +2,7 @@
 
 import { RefreshCw, RotateCcw, Square } from 'lucide-react';
 
-import { ERROR_CLASS_LABEL, RunStatusBadge, stepLabel, triggerLabel } from '@/components/knowledge/knowledge-meta';
+import { ERROR_CLASS_LABEL, RunStatusBadge, stepLabel, triggerLabel, waitingWords } from '@/components/knowledge/knowledge-meta';
 import { DetailSheet, type DetailSheetNavigation } from '@/components/shared/detail-sheet';
 import { FieldRow, FieldSectionLabel } from '@/components/shared/field-row';
 import { LoadingButton } from '@/components/shared/loading-button';
@@ -84,7 +84,7 @@ export function RunSheet({
       onOpenChange={onOpenChange}
       title={run ? `Run ${dateTime(run.startedAt)}` : 'Run'}
       description={run && <span className="font-mono text-xs">{run.id}</span>}
-      tags={run && <RunStatusBadge status={run.status} />}
+      tags={run && <RunStatusBadge status={run.status} label={waitingWords(run)} />}
       navigation={navigation}
       scrollKey={run?.id}
       testId="run-sheet"

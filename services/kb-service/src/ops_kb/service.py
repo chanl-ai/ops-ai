@@ -2041,7 +2041,9 @@ class KnowledgeService:
         )
 
     async def cancelled_by(self, tenant: str, run_id: str) -> str | None:
-        """Who asked the running run to stop, read between two items."""
+        """Who asked the running run to stop, read between two items. Only a job's run can be asked."""
+        if HELD.get() is None:
+            return None
         return next((r.cancelled_by for r in await self.store.runs(tenant, run_id=run_id)), None)
 
     async def cancel_run(self, who: Who, run_id: str) -> RunView:

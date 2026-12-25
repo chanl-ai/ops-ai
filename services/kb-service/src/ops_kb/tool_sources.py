@@ -443,8 +443,9 @@ async def sync_tool_source(
             status = "partial"
             stopped = stopped or "Some items could not be fetched; the next sync tries them again."
         stopped_by = await service.cancelled_by(tenant, run_id)
-        # A run asked to stop saw only part of the source, so it removes nothing.
-        gone_now = [] if stopped_by else done.gone_now
+        # A run asked to stop saw only part of the source, so it removes nothing it merely did not see. What answered
+        # gone twice is tombstoned already and leaves search as in any run.
+        gone_now = done.gone_now
         # A base this source feeds may keep what its source removed: then it stays searchable and says so.
         keep = (await service.sync_rules(tenant, str(s.id)))["removedAtSource"] == "keep"
         if gone_now:
