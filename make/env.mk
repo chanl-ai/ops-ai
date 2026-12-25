@@ -193,11 +193,19 @@ endif
 # PAR=<n> runs the suite on n pytest-xdist workers, each on its own copy of the test database (scripts/test_db.py
 # --workers), a whole test file to one worker. Only for the suites below, each of which passed three runs in a row in
 # parallel; any other refuses, since a suite that shares state between files fails at random instead.
+# PAR_AUTO=<n> is for a caller of many suites (make test-impacted): n workers for a suite on the list, one worker and
+# no refusal for any other; a PAR typed beside it wins.
+# PAR_MAX is the most workers one suite gets: every worker is a test process and a database copy, and 8 on an 8-core
+# machine with 8 GB stopped it. A larger PAR is lowered to it, and one line says so.
 PAR_SUITES := agents-service tools-service platform-service documents-service files-service models-service
-PAR_RUN = $(if $(PAR),$(if $(filter $(notdir $(CURDIR)),$(PAR_SUITES)),--workers $(PAR),$(error PAR=: $(notdir $(CURDIR)) has not been proven safe in parallel; run it without PAR)))
+PAR_MAX ?= 4
+PAR_ASKED = $(or $(PAR),$(if $(filter $(notdir $(CURDIR)),$(PAR_SUITES)),$(PAR_AUTO)))
+PAR_WORKERS = $(if $(PAR_ASKED),$(shell [ "$(PAR_ASKED)" -gt "$(PAR_MAX)" ] 2>/dev/null && echo $(PAR_MAX) || echo $(PAR_ASKED)))
+PAR_LOWERED = $(if $(filter-out $(PAR_ASKED),$(PAR_WORKERS)),$(info $(if $(PAR),PAR,PAR_AUTO)=$(PAR_ASKED) lowered to $(PAR_WORKERS) workers: PAR_MAX=$(PAR_MAX) is the most one suite gets))
+PAR_RUN = $(if $(PAR),$(if $(filter $(notdir $(CURDIR)),$(PAR_SUITES)),,$(error PAR=: $(notdir $(CURDIR)) has not been proven safe in parallel; run it without PAR)))$(if $(PAR_WORKERS),$(PAR_LOWERED)--workers $(PAR_WORKERS))
 # The pytest arguments, which a suite's test recipe puts after `pytest` (not PYTEST_ADDOPTS: a test that starts pytest
 # itself would inherit them). CI's PYTEST_ADDOPTS sets only the report (ci.yml), which a nested pytest may inherit.
-PYTEST_PAR = $(if $(PAR),-n $(PAR) --dist loadfile)
+PYTEST_PAR = $(if $(PAR_WORKERS),-n $(PAR_WORKERS) --dist loadfile)
 TEST_DB = uv run --project $(ROOT) python $(ROOT)/scripts/test_db.py $(OPS_TEST_DATABASE_URL) --service $(notdir $(CURDIR)) $(PAR_RUN) && OPS_DATABASE_URL=$(OPS_TEST_DATABASE_URL)
 export OPS_INFRA
 # AUTH=platform (the default): agents and tools verify platform-service tokens and the console signs people in through
