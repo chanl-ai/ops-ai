@@ -132,6 +132,8 @@ class FileTools:
             )
         try:
             matches = await self.files.find(tenant, team, ref, limit=MATCHES)
+            # The search read as many files as it may: more of that name may lie past them.
+            stopped = len(matches) >= MATCHES
             if person is not None:
                 details = await self._details(tenant, team, matches)
                 matches = [f for f in details if f is not None and _may_read(person, f, team)]
@@ -150,9 +152,14 @@ class FileTools:
             # that may apply, and only the name as it was typed.
             return ToolOutcome(False, {"error": NO_FILE_TO_OPEN.format(name=ref)})
         listed = [{"fileId": f.id, "name": f.name, "type": f.mime} for f in picks]
-        return ToolOutcome(
-            False, {"error": f"Several of the team's files match {ref}; name one by its id.", "files": listed}
-        )
+        several: dict[str, object] = {
+            "error": f"Several of the team's files match {ref}; name one by its id.",
+            "files": listed,
+        }
+        if stopped:
+            # So whoever counts the files listed says "at least": the list is the newest of that name, not all.
+            several["more"] = True
+        return ToolOutcome(False, several)
 
     async def _details(self, tenant: str, team: str, files: list[FileInfo]) -> list[FileInfo | None]:
         """Each file with what uses it, read together; the first failure is raised as itself, not as a group."""

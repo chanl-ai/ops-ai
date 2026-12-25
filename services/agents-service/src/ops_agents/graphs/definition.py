@@ -448,6 +448,9 @@ def _withheld(out: Any, tool: str) -> str:
         return ""
     log.info("tool_failure_files_withheld", tool=tool, files=files)
     matched = "1 file matches and is" if len(files) == 1 else f"{len(files)} files match and are"
+    # The tool's search stopped at its limit (`more`), so the count is the least there can be.
+    if cast(Json, out).get("more") is True:
+        matched = f"At least {matched}"
     return f" {matched} not named here, since people who may not open them can read this."
 
 
