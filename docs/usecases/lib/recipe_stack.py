@@ -30,7 +30,9 @@ def recipe_env(ready: dict[str, object]) -> dict[str, str]:
     if not isinstance(ports, dict) or not isinstance(password, str) or not password:
         raise SystemExit("FAIL recipe stack: READY names no ports or no password")
     env = {f"OPS_{name.upper()}_PORT": str(port) for name, port in ports.items()}
-    return env | {"OPS_BASE_URL": "http://127.0.0.1", "OPS_DEMO_PASSWORD": password}
+    # The admin file names nothing: a step that needs a workspace admin stops with "no workspace admin" and never signs
+    # in to the run's stack with the admin of the developer's own (.run/dev-admin.env).
+    return env | {"OPS_BASE_URL": "http://127.0.0.1", "OPS_DEMO_PASSWORD": password, "OPS_ADMIN_ENV": os.devnull}
 
 
 def example_tests(folder: Path) -> subprocess.CompletedProcess[str]:

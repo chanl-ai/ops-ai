@@ -3,6 +3,7 @@ signs in with, and a run of the folder's own tests that a skipped test cannot pa
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -22,6 +23,7 @@ def test_a_recipe_gets_the_runs_ports_and_the_peoples_password() -> None:
         "OPS_KB_PORT": "20003",
         "OPS_BASE_URL": "http://127.0.0.1",
         "OPS_DEMO_PASSWORD": "the people's password",
+        "OPS_ADMIN_ENV": os.devnull,
     }
 
 
