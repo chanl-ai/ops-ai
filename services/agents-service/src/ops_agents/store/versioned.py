@@ -21,6 +21,13 @@ from ops_store.team_scope import team_visible
 from .tenancy import RuntimeStore, current_tenant
 
 
+def change_list(changes: list[str] | None) -> list[str]:
+    """What a version lists: `changes` since the version it is compared with, or None when there is none."""
+    if changes is None:
+        return ["Created"]
+    return changes or ["No changes"]
+
+
 class VersionedRegistry[H: Out, V: Out](RuntimeStore):
     head: ClassVar[sa.Table]
     history: ClassVar[sa.Table]
@@ -94,16 +101,14 @@ class VersionedRegistry[H: Out, V: Out](RuntimeStore):
             self._versions_of(record_id).where(self.history.c.version == version), self.version_row, c
         )
 
-    async def change_list(
+    async def changed_in(
         self, c: AsyncConnection, record_id: str, version: int, changed_since: Callable[[V], list[str]]
     ) -> list[str]:
         """What a save lists as changed in `version`: `changed_since` the version before it, never the save before,
         so a draft saved many times lists every change it still holds and none that was undone."""
         q = self._versions_of(record_id).where(self.history.c.version == version - 1)
         before = await self._one(q, self.version_row, c)
-        if before is None:
-            return ["Created"]
-        return changed_since(before) or ["No changes"]
+        return change_list(None if before is None else changed_since(before))
 
     async def newest(self, c: AsyncConnection, record_id: str, version: int) -> V:
         """The version a save edits or builds on, inside the saver's transaction; it exists, as the row names it."""

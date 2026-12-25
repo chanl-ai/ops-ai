@@ -28,7 +28,7 @@ from .agent_registry import digest_of, publish_requests
 from .base import metadata
 from .graphs import mine
 from .tenancy import OWNER, UNIQUE_KEY, current_tenant
-from .versioned import VersionedRegistry
+from .versioned import VersionedRegistry, change_list
 
 registry_widgets = sa.Table(
     "registry_widgets",
@@ -247,7 +247,7 @@ class WidgetRegistry(VersionedRegistry[WidgetRow, WidgetVersion]):
                     version=1,
                     content=content,
                     digest=digest_of(cast(Json, content)),
-                    changes=["Created"],
+                    changes=change_list(None),
                     saved_at=at,
                     saved_by=by,
                 )
@@ -263,7 +263,7 @@ class WidgetRegistry(VersionedRegistry[WidgetRow, WidgetVersion]):
             values = {"content": content, "digest": digest_of(cast(Json, content)), "saved_at": at, "saved_by": by}
             if newest.published_at is not None:
                 n += 1
-            changes = await self.change_list(c, widget_id, n, lambda v: changes_between(v.content, cast(Json, content)))
+            changes = await self.changed_in(c, widget_id, n, lambda v: changes_between(v.content, cast(Json, content)))
             if newest.published_at is None:
                 await c.execute(
                     registry_widget_versions.update()
