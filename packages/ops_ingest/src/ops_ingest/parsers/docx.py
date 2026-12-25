@@ -76,12 +76,16 @@ def _counted(n: int, fmt: str) -> str:
 
 class _Lists:
     """The marker of each list item, counted as the items are read in body order. A paragraph is in a list through
-    its own numbering or through its style's (List Number, List Bullet)."""
+    its own numbering or through its style's (List Number, List Bullet). Lists made from one definition share its
+    count, as in Word, until one says where it starts: from its first item on, that list counts from there."""
 
     def __init__(self, document: DocxDocument) -> None:
         self._levels: dict[str, dict[int, tuple[str, str, int]]] = {}
         self._lists: dict[str, str] = {}
         self._counts: dict[str, dict[int, int]] = {}
+        #: Per list, the number each level starts at when the list says so itself.
+        self._starts: dict[str, dict[int, int]] = {}
+        self._started: set[tuple[str, int]] = set()
         try:
             root: Any = document.part.numbering_part.element
         except (KeyError, NotImplementedError):
@@ -95,8 +99,14 @@ class _Lists:
             self._levels[str(abstract.get(f"{_W}abstractNumId"))] = levels
         for num in root.iter(f"{_W}num"):
             abstract_id = _val(num, "abstractNumId")
-            if abstract_id is not None:
-                self._lists[str(num.get(f"{_W}numId"))] = abstract_id
+            if abstract_id is None:
+                continue
+            list_id = str(num.get(f"{_W}numId"))
+            self._lists[list_id] = abstract_id
+            for override in num.iter(f"{_W}lvlOverride"):
+                start = _val(override, "startOverride")
+                if start is not None and start.lstrip("-").isdigit():
+                    self._starts.setdefault(list_id, {})[int(override.get(f"{_W}ilvl") or 0)] = int(start)
 
     @staticmethod
     def _numbering(paragraph: DocxParagraph) -> tuple[str, int] | None:
@@ -123,6 +133,10 @@ class _Lists:
         level = numbering[1]
         levels = self._levels[abstract]
         counts = self._counts.setdefault(abstract, {})
+        own_start = self._starts.get(numbering[0], {}).get(level)
+        if own_start is not None and (numbering[0], level) not in self._started:
+            self._started.add((numbering[0], level))
+            counts[level] = own_start - 1
         counts[level] = counts.get(level, levels[level][2] - 1) + 1
         # A new item starts the levels under it again.
         for deeper in [k for k in counts if k > level]:
