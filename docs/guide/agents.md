@@ -276,8 +276,9 @@ ops.agents.chat(draft["id"], "What documents open a business account?")
 Python and TypeScript both call `ops.agents.eval(id, cases)`, which scores the cases you pass against the agent's newest
 version. Without cases it runs the saved ones, as `opsai agents eval` does.
 
-To stop a reply while it is still working, run `opsai chat stop <thread> <run>`, or call `stop` on the SDK's `chat`. The
-reply makes no further tool call and shows as stopped.
+To stop a reply while it is still working, press **Stop** in the console chat, run
+`opsai chat stop <thread> <run>`, or call `stop` on the SDK's `chat`. The reply makes no further tool call and shows as
+stopped.
 
 A background run lives in the program that started it and is lost if that program exits before the reply is on the
 thread. `opsai agents run --mode background` exits as soon as it prints the ids, so its run is lost. Use background mode from a
