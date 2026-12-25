@@ -24,6 +24,9 @@ from typing import Any
 
 import httpx
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
+from own_upload import own_upload_url
+
 FIXTURES = Path(__file__).resolve().parents[2] / "agents-service" / "tests" / "fixtures" / "mailbox"
 RESTRAINING = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "restraining"
 TAX_LEVIES = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "tax_levy"
@@ -384,7 +387,7 @@ def put(files: httpx.Client, name: str, body: bytes) -> str:
             json={"name": name, "size": len(body), "mime": "application/pdf", "purpose": "document_type_sample"},
         )
     )
-    files.put(ticket["uploadUrl"], content=body, headers=ticket["headers"]).raise_for_status()
+    files.put(own_upload_url(ticket["uploadUrl"]), content=body, headers=ticket["headers"]).raise_for_status()
     return str(data(files.post(f"/v1/files/uploads/{ticket['fileId']}/complete"))["file"]["id"])
 
 

@@ -41,6 +41,9 @@ from urllib.parse import urlparse
 
 import httpx
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
+from own_upload import own_upload_url
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 STATUSES = ("correct", "wrong", "missing", "unread")
@@ -298,7 +301,7 @@ def _wait(get: Callable[[], dict[str, Any]], done: tuple[str, ...], timeout: flo
 def upload(files: httpx.Client, name: str, body: bytes) -> str:
     meta = {"name": name, "size": len(body), "mime": "application/pdf", "purpose": "case_attachment"}
     ticket = _data(files.post("/v1/files/uploads", json=meta))
-    files.put(ticket["uploadUrl"], headers=ticket.get("headers") or {}, content=body).raise_for_status()
+    files.put(own_upload_url(ticket["uploadUrl"]), headers=ticket.get("headers") or {}, content=body).raise_for_status()
     return str(_data(files.post(f"/v1/files/uploads/{ticket['fileId']}/complete"))["file"]["id"])
 
 

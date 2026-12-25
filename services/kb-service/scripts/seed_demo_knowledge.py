@@ -45,6 +45,9 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.platypus import Flowable, PageBreak, Paragraph, SimpleDocTemplate
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
+from own_upload import own_upload_url
+
 SEED = Path(__file__).resolve().parents[1] / "seed"
 PDFS = SEED / "pdfs"
 JAMES, PRIYA = "j.richardson@harborpine.example", "p.shah@harborpine.example"
@@ -102,7 +105,9 @@ def files_store(files_url: str) -> Store:
                 ),
                 201,
             )
-            put = await files.put(ticket["uploadUrl"], headers=ticket.get("headers") or {}, content=body)
+            put = await files.put(
+                own_upload_url(ticket["uploadUrl"]), headers=ticket.get("headers") or {}, content=body
+            )
             if put.status_code >= 300:
                 raise SystemExit(f"PUT {name} -> {put.status_code} {put.text[:300]}")
             done = data(await files.post(f"/v1/files/uploads/{ticket['fileId']}/complete"))
