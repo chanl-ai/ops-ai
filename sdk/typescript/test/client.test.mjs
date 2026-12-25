@@ -87,3 +87,15 @@ test('a signed-in client renews once when its roles changed, and a client for an
   assert.equal(seen.filter((s) => s.path.endsWith('/v1/auth/refresh')).length, 1);
   assert.equal(seen.at(-1).auth, 'Bearer t2');
 });
+
+test('an owner change sends only the named fields, and null only when asked', async () => {
+  const sent = [];
+  const agents = client((url, init) => { sent.push([init.method, url.pathname, JSON.parse(init.body)]); return ok({ id: 'ag_2' }); }).agents;
+  await agents.setGovernance('ag_2', { dataClass: 'restricted' });
+  await agents.setGovernance('ag_2', { owner: null, sponsor: 'a@example.com' });
+  // Changing the class must not clear the owner and sponsor: a field left out stays, null clears.
+  assert.deepEqual(sent, [
+    ['PUT', '/api/agents/v1/agents/ag_2/governance', { dataClass: 'restricted' }],
+    ['PUT', '/api/agents/v1/agents/ag_2/governance', { owner: null, sponsor: 'a@example.com' }],
+  ]);
+});

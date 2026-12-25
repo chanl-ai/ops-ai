@@ -56,13 +56,11 @@ def test_each_workspace_keeps_the_security_team_it_had(database_url: str) -> Non
     finally:
         if not found:
             # The id is unique in the database and the dev seed's own tenant holds it; a run of the seed's tests
-            # after this one finds it free again.
+            # after this one finds it free again. The workspace stays: the upgrade wrote it audit entries, which
+            # are never deleted.
             asyncio.run(
                 _run(
                     database_url,
-                    [
-                        ("DELETE FROM teams WHERE id = 'team_security' AND tenant_id = :t", {"t": relied}),
-                        ("DELETE FROM tenants WHERE id = :t", {"t": relied}),
-                    ],
+                    [("DELETE FROM teams WHERE id = 'team_security' AND tenant_id = :t", {"t": relied})],
                 )
             )
