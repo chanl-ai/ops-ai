@@ -65,3 +65,40 @@ export function failedFiles(run: RunSeen | null): FailedFile[] {
   }
   return files;
 }
+
+/** Why no file is named under the count of failed files: the newest run ended without reading them, or is still going. */
+export const NOT_READ_AGAIN = 'The last run did not read them again, so it does not name them.';
+export const NAMED_WHEN_ENDED = 'This run is reading them again. They are named here when it ends.';
+
+/** What the Sync panel shows, from the read of the newest run and the source the service returned. */
+export interface PanelSeen {
+  /** The read of the newest run has not answered yet. */
+  pending: boolean;
+  /** The read failed and nothing earlier is held. */
+  failed: boolean;
+  run: RunSeen | null;
+  source: { itemsFailed: number; canEdit?: boolean | null; revoked: boolean };
+}
+
+export interface PanelView {
+  state: 'loading' | 'error' | SyncProgress['kind'];
+  progress: SyncProgress;
+  button: 'offer' | 'blocked' | 'hidden';
+  files: FailedFile[];
+  /** Said under the count of failed files when the newest run names none of them. */
+  note: string | null;
+}
+
+export function panelView({ pending, failed, run, source }: PanelSeen): PanelView {
+  const progress = syncProgress(run, source.itemsFailed);
+  const files = failedFiles(run);
+  const settled = !pending && !failed;
+  const going = progress.kind === 'waiting' || progress.kind === 'running';
+  return {
+    state: pending ? 'loading' : failed ? 'error' : progress.kind,
+    progress,
+    button: tryAgain(progress, source),
+    files,
+    note: !settled || source.itemsFailed === 0 || files.length > 0 ? null : going ? NAMED_WHEN_ENDED : NOT_READ_AGAIN,
+  };
+}

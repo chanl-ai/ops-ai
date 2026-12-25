@@ -50,12 +50,25 @@ await withUiStack(
       const offered = await panel.getByTestId('sync-try-again').count();
       check('7 the Sync panel names broken.pdf with a reason and offers Try again to the builder', /broken\.pdf/.test(listed) && listed.replace('broken.pdf', '').trim().length > 0 && /1 file could not be read/.test(await panel.innerText()) && offered === 1, { listed, offered });
 
-      // 8. Try again: one retry is asked of the service, and the panel ends on the failure again.
+      // 8. Try again: one retry is asked of the service, a new run takes the panel, and when that run has ended the
+      // panel names the file again. The run the panel shows is read from its Open run link, so the wait cannot pass on
+      // the list the first run left.
+      const shown = async () => new URL((await panel.getByRole('link', { name: 'Open run' }).getAttribute('href')) ?? '', consoleUrl).searchParams.get('run');
+      const before = await shown();
       const asked = james.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(`/v1/sources/${source.id}/sync`));
       await panel.getByTestId('sync-try-again').click();
       const sent = JSON.parse((await asked).request().postData() ?? '{}');
-      await panel.getByTestId('sync-failed-list').waitFor({ timeout: 120_000 });
-      check('8 Try again asks the service for a retry and the panel names the file again when it ends', sent.retry === true && /broken\.pdf/.test(await panel.getByTestId('sync-failed-list').innerText()), { sent });
+      await james.waitForFunction(
+        (first) => {
+          const el = document.querySelector('[data-testid="sync-progress"]');
+          const run = new URL(el?.querySelector('a[href*="run="]')?.getAttribute('href') ?? '', location.origin).searchParams.get('run');
+          return Boolean(run) && run !== first && el?.getAttribute('data-state') === 'failures' && Boolean(el.querySelector('[data-testid="sync-failed-list"]'));
+        },
+        before,
+        { timeout: 120_000 },
+      );
+      const after = await shown();
+      check('8 Try again asks the service for a retry, and the panel names the file again once the new run has ended', sent.retry === true && Boolean(before) && after !== before && /broken\.pdf/.test(await panel.getByTestId('sync-failed-list').innerText()), { sent, before, after });
 
       // 9. The viewer sees the same panel without Try again, at both widths.
       for (const width of [1440, 390]) {

@@ -14,7 +14,7 @@ import { Progress } from '@/components/ui/progress';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useSourceRuns } from '@/hooks/knowledge-queries';
 import { plural, relativeTime } from '@/lib/format';
-import { failedFiles, syncProgress, tryAgain } from '@/lib/sync-progress';
+import { panelView } from '@/lib/sync-progress';
 import type { SourceDetail } from '@/lib/types/knowledge';
 
 /** The newest run alone: the list is served newest first. */
@@ -25,23 +25,23 @@ const NEWEST = { page: 1, pageSize: 1 };
  * and the files that failed, each by name with its reason. Try again reads only the failed files again; it is shown
  * to a person who may change the source (the service's own answer, `canEdit`) and the service refuses anyone else.
  * Everything comes from records the service keeps: the newest of the source's runs, the files that run names in its
- * errors, the run's own count of failures and the source's count of failed items. Nothing is filtered or counted here.
+ * errors, the run's own count of failures and the source's count of failed items. Nothing is filtered or counted here;
+ * what to draw in each state is decided by `panelView` (lib/sync-progress.ts), which its tests cover.
  */
 export function SourceSyncProgress({ source: s, busy, onTryAgain, tabHref }: { source: SourceDetail; busy: boolean; onTryAgain: () => void; tabHref: (tab: string, query?: string) => string }) {
   const runs = useSourceRuns(s.id, NEWEST);
   const run = runs.data?.data[0] ?? null;
-  const progress = syncProgress(run, s.itemsFailed);
-  const again = tryAgain(progress, { canEdit: s.canEdit, revoked: s.status === 'revoked' });
-  const files = failedFiles(run);
+  const view = panelView({ pending: runs.isPending, failed: runs.isError && !runs.data, run, source: { itemsFailed: s.itemsFailed, canEdit: s.canEdit, revoked: s.status === 'revoked' } });
+  const { progress, files } = view;
 
   const button =
-    again === 'hidden' ? undefined : (
-      <LoadingButton size="sm" variant="outline" isLoading={busy} disabled={again === 'blocked'} onClick={onTryAgain} data-testid="sync-try-again">
+    view.button === 'hidden' ? undefined : (
+      <LoadingButton size="sm" variant="outline" isLoading={busy} disabled={view.button === 'blocked'} onClick={onTryAgain} data-testid="sync-try-again">
         <RotateCcw className="size-3.5" /> Try again
       </LoadingButton>
     );
 
-  if (runs.isPending)
+  if (view.state === 'loading')
     return (
       <Section title="Sync">
         <div className="flex flex-col gap-2" aria-busy="true" aria-label="Loading the sync" data-testid="sync-progress-loading">
@@ -50,7 +50,7 @@ export function SourceSyncProgress({ source: s, busy, onTryAgain, tabHref }: { s
         </div>
       </Section>
     );
-  if (runs.isError && !runs.data)
+  if (view.state === 'error')
     return (
       <Section title="Sync">
         <QueryError what="the sync" onRetry={() => void runs.refetch()} retrying={runs.isFetching} error={runs.error} testId="sync-progress-error" />
@@ -58,7 +58,7 @@ export function SourceSyncProgress({ source: s, busy, onTryAgain, tabHref }: { s
     );
 
   return (
-    <div data-testid="sync-progress" data-state={progress.kind}>
+    <div data-testid="sync-progress" data-state={view.state}>
       <Section
         title="Sync"
         description={run ? `${triggerLabel(run.trigger)} · started ${relativeTime(run.startedAt)}` : undefined}
@@ -102,7 +102,7 @@ export function SourceSyncProgress({ source: s, busy, onTryAgain, tabHref }: { s
               <AlertTitle>The last sync failed</AlertTitle>
               <AlertDescription>
                 <p>{progress.reason ?? 'It ended without saying why. Open the run for its log.'}</p>
-                {again === 'blocked' && <p>Reconnect the source’s app before trying again.</p>}
+                {view.button === 'blocked' && <p>Reconnect the source’s app before trying again.</p>}
               </AlertDescription>
             </Alert>
           )}
@@ -123,7 +123,11 @@ export function SourceSyncProgress({ source: s, busy, onTryAgain, tabHref }: { s
                   ))}
                 </Rows>
               ) : (
-                <p className="text-sm text-muted-foreground">The last run did not read them again, so it does not name them.</p>
+                view.note && (
+                  <p className="text-sm text-muted-foreground" data-testid="sync-failed-note">
+                    {view.note}
+                  </p>
+                )
               )}
               <Button asChild size="sm" variant="ghost" className="self-start">
                 <Link href={tabHref('items', 'status=failed')}>View items</Link>

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { failedFiles, syncProgress, tryAgain } from './sync-progress.ts';
+import { failedFiles, NAMED_WHEN_ENDED, NOT_READ_AGAIN, panelView, syncProgress, tryAgain } from './sync-progress.ts';
 
 const run = (status: string, counts: Record<string, number> = {}, more: Record<string, unknown> = {}) => ({ status, counts, errors: [], ...more });
 
@@ -67,4 +67,44 @@ test('the files a run failed on are named once each with the reason, and an erro
   ]);
   assert.deepEqual(failedFiles(null), []);
   assert.deepEqual(failedFiles(run('failed', {}, { errors: [errors[1]] })), []);
+});
+
+const broken = { itemId: 'itm_1', itemTitle: 'broken.pdf', message: 'The file asks for a password.' };
+const builder = { itemsFailed: 1, canEdit: true, revoked: false };
+const seen = (r: ReturnType<typeof run> | null, source = builder, read: { pending?: boolean; failed?: boolean } = {}) => panelView({ pending: false, failed: false, run: r, source, ...read });
+
+test('a run queued or running after Try again says the files are named when it ends, never that it did not read them', () => {
+  for (const status of ['queued', 'running']) {
+    const view = seen(run(status, { total: 1, checked: 0 }));
+    assert.equal(view.note, NAMED_WHEN_ENDED, status);
+    assert.deepEqual(view.files, []);
+  }
+});
+
+test('a run that ended without naming the failed files says it did not read them again, and one that names them says nothing', () => {
+  assert.equal(seen(run('success', { listed: 2, unchanged: 2 })).note, NOT_READ_AGAIN);
+  assert.equal(seen(run('partial', { failed: 1 }, { errors: [broken] })).note, null);
+  assert.equal(seen(run('success'), { ...builder, itemsFailed: 0 }).note, null);
+});
+
+test('a person who may not change the source sees the failed file and no Try again', () => {
+  const ended = run('partial', { failed: 1 }, { errors: [broken] });
+  const viewer = seen(ended, { ...builder, canEdit: false });
+  assert.equal(viewer.button, 'hidden');
+  assert.equal(viewer.state, 'failures');
+  assert.deepEqual(viewer.files.map((f) => f.name), ['broken.pdf']);
+  assert.equal(seen(ended).button, 'offer');
+  assert.equal(seen(run('failed', {}, { errors: [{ message: 'The site refused the sign-in.' }] }), { ...builder, canEdit: false }).button, 'hidden');
+});
+
+test('while the newest run is being read the panel is loading: no state, no note and no Try again from an empty read', () => {
+  const view = seen(null, builder, { pending: true });
+  assert.deepEqual([view.state, view.button, view.note], ['loading', 'hidden', null]);
+});
+
+test('a read that failed with nothing held is an error, never the words of a source that has not synced', () => {
+  const view = seen(null, builder, { failed: true });
+  assert.deepEqual([view.state, view.button, view.note], ['error', 'hidden', null]);
+  // A later read that fails keeps showing the run already held.
+  assert.equal(seen(run('partial', { failed: 1 }, { errors: [broken] })).state, 'failures');
 });
