@@ -237,13 +237,16 @@ def main() -> None:
 
         change(control, "sign-out")
         ended = sync_now(k, articles["id"])
-        why = " ".join(str(e.get("message") or "") for e in ended.get("errors") or [])
+        why = [(e.get("phase"), e.get("errorClass")) for e in ended.get("errors") or []]
+        said = " ".join(str(e.get("message") or "") for e in ended.get("errors") or [])
         paused = data(k.get(f"/v1/sources/{articles['id']}")) or {}
         fee = search(k, policies["id"], "late fee")
         check(
-            "6 a sync after the sign-in ended pauses the source and says to reconnect, and the answers it had stay",
+            "6 a sync after the sign-in ended fails as an expired sign-in at the help centre, the source waits for a "
+            "reconnect, and the answers it had stay",
             ended["status"] == "failed"
-            and "reconnect" in why.lower()
+            and why == [("list", "AUTH_EXPIRED")]
+            and str(site.hostname) in said
             and (paused.get("health") or {}).get("state") == "needs_reconnect"
             and set(items(k, articles["id"])) == set(left)
             and any("30 dollars" in p["text"] for p in fee),

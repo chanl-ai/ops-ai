@@ -42,7 +42,7 @@ attached to "Fees 2026". "Fee waivers" is limited to a user segment, so only sta
 | 3 | Sync, then search the base for "late fee" | Its four articles and the attachment are indexed, none of "Store operations"; a passage says 25 dollars and links to the article in the help centre |
 | 4 | `make fake-apps APP=zendesk DO=edit`, sync, search again | 30 dollars, not 25. Only "Fees 2026" was fetched |
 | 5 | `make fake-apps APP=zendesk DO=delete PAGE="Travel expenses"`; sync a day later | "Travel expenses" is gone from the source's list and from search |
-| 6 | `make fake-apps APP=zendesk DO=sign-out`, then sync | The run fails and says to reconnect, the source waits for a reconnect, and the answers it had stay |
+| 6 | `make fake-apps APP=zendesk DO=sign-out`, then sync | The run fails and says the help centre refused the connection's sign-in, the source waits for a reconnect, and the answers it had stay |
 | 6b | Sign in again, run Test connection, sync | The run ends as success and the source is healthy |
 | 7 | `make fake-apps APP=zendesk DO=slow-down`, then sync | The run says it waits, then ends as success with no second request |
 | 7b | `make fake-apps APP=zendesk DO=fail PAGE="Holiday closures"`, add a source on "Store operations" and sync | The other two articles are indexed and the run names "Holiday closures" as the one that failed |
