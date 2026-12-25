@@ -482,6 +482,7 @@ an approval is refused for them too:
 - `owner_left`: the owner is no longer in the agent's team.
 - `owner_setting_unread`: the setting cannot be read, whether it is on or off. It is a warning, as
   `eval_setting_unread` is.
+- `owner_unread`: the setting is on, and whether the owner is still in the team cannot be read. It is a warning too.
 
 `opsai agents eval` runs the saved cases on the newest version and keeps the run. It prints one line per case, with
 the judge's reason when a judge check failed, followed by the pass rate, the regressions, the cost and each step of the
