@@ -1,7 +1,9 @@
 """A workflow called from chat whose run has not ended when the call answers, by failure mode: the plan's step that
 made the call is ticked as done and the plan closed; the skill's step that made the call passes and the next step
 runs; the next message reads the run as still going when it may have ended, or loses the line that says not to start
-it again; a run that waits on a run it started is told as waiting for something outside."""
+it again; a run that waits on a run it started is told as waiting for something outside; the model calls the
+workflow again in the same reply and starts another run; a repeated call, or a rerun after a review, passes the
+skill's step with no result."""
 
 from __future__ import annotations
 
@@ -9,7 +11,7 @@ import copy
 import json
 import re
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import pytest
 from httpx import AsyncClient
@@ -19,7 +21,7 @@ from ops_agent_kernel.events import ToolOutput, TurnFinished
 from ops_agent_kernel.kernel import run_turn
 from ops_agent_kernel.ports import KernelPorts, ToolOutcome
 from ops_agent_kernel.testing import ToolCall as Asked
-from ops_agent_kernel.types import ToolGrant, TurnRequest
+from ops_agent_kernel.types import RanCall, ToolGrant, TurnRequest, TurnResult
 from ops_agents.api import child_runs
 from ops_agents.api.chat_history import history_entry
 from ops_agents.api.child_runs import ChildRuns
@@ -88,6 +90,31 @@ async def not_ended(run: str, stack: Stack, monkeypatch: pytest.MonkeyPatch) -> 
     return Started(review.id, lambda key: call_with_a_worker(rt, monkeypatch, review, key=key))
 
 
+def send_the_report(called: Started) -> TurnRequest:
+    """A turn whose agent has a two-step skill: the workflow makes the report, then a tool sends it."""
+    steps = program(
+        {"do": "Make the report.", "use": {"kind": "workflow", "id": called.workflow}},
+        {"do": "Send the report.", "use": {"kind": "tool", "id": SEND.name}},
+    )
+    skill = stepped("sk_report", 1, "Send a report", "send-a-report", steps)
+    settings = agent([skill], max_tool_calls=None, max_steps=12)
+    return TurnRequest("t1", "r1", settings, [called.grant, SEND], user_turn="Send the report.")
+
+
+async def answered(req: TurnRequest, model: Script, called: Started) -> TurnResult:
+    ports = KernelPorts(model=model.build(), tools=called, knowledge=NoKnowledge())
+    last = [e async for e in run_turn(req, ports)][-1]
+    assert isinstance(last, TurnFinished), last
+    return last.result
+
+
+def assert_still_on_step_1(result: TurnResult, called: Started) -> None:
+    record = run_of(result)
+    assert ended(record) == [], "the skill neither finished nor failed while the run goes on"
+    assert record.running is not None and record.running.step == 1, record.running
+    assert called.others == [], "step 2 ran before step 1's run ended"
+
+
 async def test_a_plan_step_whose_run_is_still_going_is_not_ticked_and_the_plan_stays_open(
     stack: Stack,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
@@ -119,26 +146,75 @@ async def test_a_skill_step_whose_run_is_still_going_stays_the_current_step(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     called = await not_ended("still going", stack, monkeypatch)
-    steps = program(
-        {"do": "Make the report.", "use": {"kind": "workflow", "id": called.workflow}},
-        {"do": "Send the report.", "use": {"kind": "tool", "id": SEND.name}},
-    )
-    skill = stepped("sk_report", 1, "Send a report", "send-a-report", steps)
     model = Script(("switch_skill", {"slug": "send-a-report"}), (called.tool, {}), (SEND.name, {}), "Not ready yet.")
-    settings = agent([skill], max_tool_calls=None, max_steps=12)
-    req = TurnRequest("t1", "r1", settings, [called.grant, SEND], user_turn="Send the report.")
-    ports = KernelPorts(model=model.build(), tools=called, knowledge=NoKnowledge())
-    last = [e async for e in run_turn(req, ports)][-1]
-    assert isinstance(last, TurnFinished), last
+    result = await answered(send_the_report(called), model, called)
     # The call worked and its run goes on: a call that failed holds the step too, and is another case.
     assert called.statuses == ["queued"], called.statuses
-    assert [r.status for r in last.result.tool_calls if r.tool == called.tool] == ["ok"], last.result.tool_calls
-    record = run_of(last.result)
-    assert ended(record) == [], "the skill neither finished nor failed while the run goes on"
-    assert record.running is not None and record.running.step == 1, record.running
-    assert called.others == [], "step 2 ran before step 1's run ended"
+    assert [r.status for r in result.tool_calls if r.tool == called.tool] == ["ok"], result.tool_calls
+    assert_still_on_step_1(result, called)
     after = model.offered[2:]
     assert after and not any(SEND.name in tools for tools in after), f"step 2's tool was offered: {model.offered}"
+
+
+async def test_a_second_call_with_other_inputs_starts_no_second_run(
+    stack: Stack,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    called = await not_ended("still going", stack, monkeypatch)
+    model = Script(
+        ("switch_skill", {"slug": "send-a-report"}),
+        (called.tool, {"customer": "Priya Natarajan"}),
+        (called.tool, {"customer": "Tomas Okafor"}),
+        "Not ready yet.",
+    )
+    result = await answered(send_the_report(called), model, called)
+    assert called.statuses == ["queued"], f"runs started in one reply: {called.statuses}"
+    assert called.tool in model.offered[1], model.offered
+    after = model.offered[2:]
+    assert after and not any(called.tool in tools for tools in after), f"offered again: {model.offered}"
+    assert_still_on_step_1(result, called)
+
+
+async def test_three_calls_in_one_model_step_start_one_run(
+    stack: Stack,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    called = await not_ended("still going", stack, monkeypatch)
+    calls = [(called.tool, {"customer": name}) for name in ("Priya Natarajan", "Tomas Okafor", "Mei Lin")]
+    model = Script(("switch_skill", {"slug": "send-a-report"}), calls, "Not ready yet.")
+    await answered(send_the_report(called), model, called)
+    assert called.statuses == ["queued"], f"runs started in one model step: {called.statuses}"
+
+
+async def test_the_same_call_twice_at_once_does_not_pass_the_step_with_no_result(
+    stack: Stack,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    called = await not_ended("still going", stack, monkeypatch)
+    # Both in one model step: the second waits for the first and is answered from its record.
+    twice = [(called.tool, {"customer": "Priya Natarajan"})] * 2
+    model = Script(("switch_skill", {"slug": "send-a-report"}), twice, (SEND.name, {}), "Not ready yet.")
+    result = await answered(send_the_report(called), model, called)
+    assert called.statuses == ["queued"], called.statuses
+    assert_still_on_step_1(result, called)
+
+
+async def test_a_rerun_after_a_review_does_not_pass_the_step_with_no_result(
+    stack: Stack,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    called = await not_ended("still going", stack, monkeypatch)
+    req = send_the_report(called)
+    switch = ("switch_skill", {"slug": "send-a-report"})
+    first = await answered(req, Script(switch, (called.tool, {}), "Not ready yet."), called)
+    ran = [
+        RanCall(r.key, r.tool, r.input_hash, r.output, r.not_ended) for r in first.tool_calls if r.tool == called.tool
+    ]
+    assert [bool(r.not_ended) for r in ran] == [True], ran
+    model = Script(switch, (called.tool, {}), (SEND.name, {}), "Not ready yet.")
+    again = await answered(replace(req, ran_calls=ran), model, called)
+    assert called.statuses == ["queued"], f"the rerun started the run again: {called.statuses}"
+    assert_still_on_step_1(again, called)
 
 
 @pytest.mark.parametrize("run", ["still going", "waits for a review"])
