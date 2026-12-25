@@ -27,8 +27,9 @@ def weigh(path: Path) -> int:
 def seconds(table: Path = TABLE) -> dict[str, dict[str, float]]:
     """{service: {test file, from the service's folder: seconds}}; empty when the table cannot be read."""
     try:
-        return json.loads(table.read_text(encoding="utf-8"))["suites"]
-    except (OSError, ValueError, KeyError, TypeError) as error:
+        suites = json.loads(table.read_text(encoding="utf-8"))["suites"]
+        return {service: {f: float(s) for f, s in files.items()} for service, files in suites.items()}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         # stderr: CI takes this script's output as the list of files.
         print(f"test_shard: files weighed by their tests, {table.name} was not read: {error!r}", file=sys.stderr)
         return {}
@@ -39,6 +40,9 @@ def shards(tests: Path, n: int, table: Path = TABLE) -> list[list[Path]]:
     known = seconds(table).get(tests.parent.name, {})
     timed = {f: known[k] for f in files if (k := f.relative_to(tests.parent).as_posix()) in known}
     counted = sum(weigh(f) for f in timed)
+    if known and len(timed) < len(files):
+        # The one sign that the table is old: `make test-seconds` refreshes it.
+        print(f"test_shard: {len(files) - len(timed)} of {len(files)} files are not in {table.name}", file=sys.stderr)
     each = sum(timed.values()) / counted if counted else 1.0
     return split(files, n, lambda f: timed.get(f, weigh(f) * each))
 
