@@ -520,7 +520,8 @@ export function DataTableWithViews<TData, TValue>({
             </Button>
           </div>
         )}
-        <div className="min-w-0 flex-1">
+        {/* A full line on a phone, so the buttons after it wrap below the search and filters. */}
+        <div className="min-w-0 flex-1 basis-full sm:basis-0">
           <DataTableToolbar
             table={table}
             searchColumn={searchColumn}
