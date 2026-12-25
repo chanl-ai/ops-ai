@@ -53,7 +53,7 @@ for sign-in (James builds, Ravi views, Lena only chats) and the console. No mode
 | 21 | Open Human review's Approves, Call a tool's Approved by and an If condition's operator list | Approves lists only the tool step by its name, Approved by only the review, and the operators read in words (Equal to, At least) |
 | 22 | Open Human review and Classify | The review says it waits for a person, not that it gives up after seconds; Classify categories have no Authorises choice |
 | 16b | Ravi double-clicks a step | The canvas keeps its zoom |
-| 23 | James opens a Call a tool step that has no action and one saved input, then picks an action in Operation, at 1440 and 390 | Before: the rows he names by hand, with the saved one. After: each input of the action by name, the optional ones marked "(optional)"; the saved input the action does not have stays, marked "Not an input of this action"; no sideways scroll |
+| 23 | James opens a Call a tool step that has no action and one saved input, then picks an action in Operation by its exact name, at 1440 and 390 | Before: the rows he names by hand, with the saved one. After: under Input, each input of the action by name, the optional ones marked "(optional)"; the saved input the action does not have stays, marked "Not an input of this action"; no sideways scroll |
 | 24 | In the first required input, Use a field…, pick Fields → Amount; reload and open the step | The working copy holds the action, the field of the earlier step for that input and the input the action lacks; the input reopens as the chip "Fields → Amount" |
 | 25 | James publishes; Ravi opens the step | The same inputs and marks and the chip; no Use a field…, nothing to clear or remove, no input to type in |
 

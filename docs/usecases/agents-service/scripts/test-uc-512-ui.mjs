@@ -469,13 +469,14 @@ await withUiStack(
         const tool = await get(`/v1/tools/${encodeURIComponent(o.value)}`);
         const props = tool?.inputSchema?.properties ?? {};
         const need = (tool?.inputSchema?.required ?? []).filter((n) => props[n]?.type === 'string' || props[n]?.type === 'number' || props[n]?.type === 'integer');
-        if (need.length) known.push({ id: o.value, label: o.label, props, need, reads: tool.access === 'read', optional: Object.keys(props).filter((n) => !(tool.inputSchema.required ?? []).includes(n)) });
+        // Picked in the list by its label, so no other offered action may carry the same one.
+        if (need.length && offered.filter((x) => x.label === o.label).length === 1) known.push({ id: o.value, label: o.label, props, need, reads: tool.access === 'read', optional: Object.keys(props).filter((n) => !(tool.inputSchema.required ?? []).includes(n)) });
       }
       // An action that only reads, so publishing it asks for no approval, with both a required and an optional input
       // when the stack offers one.
       const fit = (t) => (t.reads ? 2 : 0) + Math.min(t.optional.length, 1);
       const action = known.sort((x, y) => fit(y) - fit(x))[0];
-      if (!action) throw new Error(`setup: no offered tool declares a required input (${offered.length} offered)`);
+      if (!action) throw new Error(`setup: no offered tool with a label of its own declares a required input (${offered.length} offered)`);
       // An input's label as the form words it: its title, or its name in words.
       const labelOf = (name) => action.props[name].title ?? name.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').toLowerCase().replace(/\bid\b/g, 'ID').replace(/^\w/, (ch) => ch.toUpperCase());
       const D = `uc512_inputs_${TAG}`;
@@ -489,8 +490,8 @@ await withUiStack(
       const dRun = await settled(H, await start(H, D, { amount: 42, customer: 'kim@harborpine.example' }));
       if (!d.live || !putCall.ok || dRun?.status !== 'succeeded') throw new Error(`setup: D ${d.live} ${putCall.status} ${dRun?.status}`);
       const exact = (text) => new RegExp(`^\\s*${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*(\\(optional\\)|\\*|\\(required\\))*\\s*$`);
-      // An input's row: its label and the control under it.
-      const rowOf = (on, name) => on.getByTestId('step-settings').locator('label').filter({ hasText: exact(labelOf(name)) }).first().locator('xpath=..');
+      // An input's row: its label and the control under it, within Input so the step's own Name field never matches.
+      const rowOf = (on, name) => on.getByTestId('node-call-input-rows').locator('label').filter({ hasText: exact(labelOf(name)) }).first().locator('xpath=..');
       const labelsOn = async (on) => Object.fromEntries(await Promise.all(Object.keys(action.props).map(async (n) => [n, (await rowOf(on, n).locator('label').first().innerText({ timeout: 3000 }).catch(() => '')).replace(/\s+/g, ' ').trim()])));
       const marked = (labels) => Object.keys(action.props).every((n) => labels[n] && /\(optional\)/.test(labels[n]) === action.optional.includes(n));
 
@@ -500,7 +501,7 @@ await withUiStack(
       // No action picked yet: the rows a builder names by hand, with the saved one in them.
       const freeFirst = (await callSettings.getByRole('button', { name: 'Add field' }).isVisible().catch(() => false)) && (await callSettings.getByLabel('Name', { exact: true }).first().inputValue().catch(() => '')) === 'legacy_note';
       await callSettings.getByLabel('Operation', { exact: true }).click();
-      await page.getByRole('option').filter({ hasText: action.label }).first().click();
+      await page.getByRole('option').filter({ has: page.getByText(action.label, { exact: true }) }).click();
       await rowOf(page, action.need[0]).waitFor({ timeout: 30_000 }).catch(() => undefined);
       const listed = await labelsOn(page);
       const stale = await callSettings.getByText('Not an input of this action').first().isVisible().catch(() => false);
