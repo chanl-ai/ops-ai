@@ -26,7 +26,7 @@ from ops_store import background
 from ..store.background import BackgroundJobs, heartbeats
 from ..store.engine import AsyncEngine, EngineTransactions
 from ..store.events import EventLog
-from ..store.service_events import ServiceEvents, attempts_of, listeners
+from ..store.service_events import ServiceEvents, Status, attempts_of, listeners
 from ..store.tenancy import current_tenant
 from .deps import Runtime
 from .engine_lifecycle import definitions, open_publish, policy_reads
@@ -409,9 +409,17 @@ async def _deliver(
                 "done",
                 team_id=str(event.team_id),
             )
+    # A revoke can land between the look above and the start: the task just opened closes again.
+    if name == ACCESS_REQUESTED and str(event.source) == "tools" and await events.get(ACCESS_REVOKED, key):
+        await _close_request(db, key)
     status = "started" if run_ids else "resumed" if woken else "unhandled"
     if not run_ids and not woken:
-        log.warning("service_event_unhandled", event_name=name, key=key, source=source)
+        # A revoke delivered again, or a request delivered again after its revoke, has nothing left to do: what the
+        # earlier delivery recorded stands.
+        if str(event.source) == "tools" and (name == ACCESS_REVOKED or gone):
+            status, run_ids, attempts = cast(Status, event.status), cast(list[str], event.run_ids), event.attempts
+        else:
+            log.warning("service_event_unhandled", event_name=name, key=key, source=source)
     await events.started(str(event.id), status=status, run_ids=run_ids, attempts=attempts)
     return DeliveredEvent(
         id=event.id,

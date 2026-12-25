@@ -80,7 +80,7 @@ event nobody handles is recorded `unhandled`.
 | Event | Emitter | Handler | Status |
 |---|---|---|---|
 | `tool_access.requested` | tools-service (`services/tools-service/src/ops_tools/modules/review_events.py:12`) | `tool_access_request`: the workflow's tool access review | built |
-| `tool_access.revoked` | tools-service, when a request still open is revoked, keyed like the request | No workflow: agents-service cancels the run waiting on that request, so its task leaves Reviews, a later decision is refused `request_revoked`, and a request event arriving after it opens no task | built |
+| `tool_access.revoked` | tools-service, when a request still open is revoked or its module is removed, keyed like the request | No workflow: agents-service cancels the run waiting on that request, so its task leaves Reviews, a later decision is refused `request_revoked`, and a request event arriving after it opens no task | built |
 | `module_review.requested` | tools-service | The tool module's publish review | planned |
 | `file.deleted` | files-service | `file_deleted_purge`: purge what documents-service derived from the file | built |
 | `file.read_requested` | files-service | `system_extract`: read the file and save what was read on it | built |

@@ -318,6 +318,17 @@ class WorkQueue:
             )
         return dict(row), created
 
+    async def withdraw(self, dedupe_key: str) -> None:
+        """Takes back a row whose decision was refused after it was written: it turns `refused`, so no reader of
+        decisions counts it and no worker claims it. The tenant's role may not delete from this table."""
+        w = engine_work
+        async with self.tx.tenant_tx() as c:
+            await c.execute(
+                w.update()
+                .where(w.c.tenant_id == self.tx.tenant(), w.c.dedupe_key == dedupe_key)
+                .values(kind="refused", status="done", payload=None)
+            )
+
 
 _RETURNED = (
     engine_work.c.id,

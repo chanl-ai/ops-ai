@@ -2267,7 +2267,18 @@ class ModuleService:
         if holders:
             verb, them = ("holds an approval", "it") if len(holders) == 1 else ("hold approvals", "them")
             raise Conflict(f"{', '.join(holders)} {verb} for this module. Revoke {them} first.")
-        await self.store.delete(who.tenant_id, module_id)
+        await self._delete(who.tenant_id, m)
+
+    async def _delete(self, tenant_id: str, m: Aggregate) -> None:
+        """Deletes the module, reporting its open requests as revoked so their tasks close."""
+        try:
+            await self.store.delete(
+                tenant_id,
+                m["id"],
+                closing=lambda held: [access_revoked_event(held, a) for a in held["approvals"] if _waits_on_a_task(a)],
+            )
+        except StaleModuleError as e:
+            raise Conflict("Someone else changed this module while you were removing it. Reload and try again.") from e
 
     async def bulk_remove(self, who: Caller, ids: list[str]) -> BulkOutcome:
         _can(who, "tools", "delete", what="tools")
@@ -2295,7 +2306,11 @@ class ModuleService:
                 reason = f"Approved for {holders[0] if len(holders) == 1 else f'{len(holders)} workflows'}"
                 out["skipped"].append({"id": module_id, "reason": reason})
                 continue
-            await self.store.delete(who.tenant_id, module_id)
+            try:
+                await self._delete(who.tenant_id, m)
+            except Conflict as e:
+                out["skipped"].append({"id": module_id, "reason": e.message})
+                continue
             out["updated"].append(module_id)
         return out
 
@@ -3364,8 +3379,7 @@ class ModuleService:
                     {"id": approval_id, "reason": "Already expired" if s == "expired" else f"Already {s}"}
                 )
                 continue
-            # Only an open request run as a workflow has a task waiting; an older one names its review (TAR-).
-            if s == "requested" and str(a["review_id"]).startswith(f"{ACCESS_REQUESTED}:"):
+            if s == "requested" and _waits_on_a_task(a):
                 closed.append(access_revoked_event(m, a))
             a.update(status="revoked", reason=reason.strip(), decided_by=who.name, decided_at=self.clock())
             out["updated"].append(approval_id)
@@ -3828,6 +3842,11 @@ class ModuleService:
             m["egress_hosts"] = [*m["egress_hosts"], host]
         await self._append(who, m, fresh)
         return await self._detail(await self._save(m), who.team, who)
+
+
+def _waits_on_a_task(a: Approval) -> bool:
+    """An open request run as a workflow has a task waiting; an older one names its review (TAR-)."""
+    return a["status"] == "requested" and str(a["review_id"]).startswith(f"{ACCESS_REQUESTED}:")
 
 
 def _review_open(m: Aggregate) -> bool:
