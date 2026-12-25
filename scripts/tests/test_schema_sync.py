@@ -292,3 +292,30 @@ def test_create_makes_a_missing_database_once_and_leaves_an_existing_one(databas
         assert asyncio.run(exists())
     finally:
         asyncio.run(exists(drop_it=True))
+
+
+def test_an_offset_stack_stops_at_a_database_this_checkout_never_used(database: str, tmp_path: Path) -> None:
+    """An offset another checkout used before still has its database; migrating it would move that stack's schema."""
+    name = f"ops_scratch_{os.getpid()}_adopt"
+    url = database.rsplit("/", 1)[0] + f"/{name}"
+
+    def create(run: str, *flags: str) -> subprocess.CompletedProcess[str]:
+        cmd = [sys.executable, str(SCRIPT), url, "--create", "--run-dir", str(tmp_path / run), *flags]
+        return subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT, check=False)
+
+    async def forget() -> None:
+        admin = await asyncpg.connect(ADMIN)
+        try:
+            await admin.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+        finally:
+            await admin.close()
+
+    try:
+        assert create("mine").returncode == 0
+        assert create("mine").returncode == 0, "the checkout that made it goes on, migrated or not"
+        stopped = create("other")
+        assert stopped.returncode != 0 and name in stopped.stderr and "ADOPT_DB=1" in stopped.stderr, stopped
+        assert create("other", "--adopt").returncode == 0
+        assert create("other").returncode == 0
+    finally:
+        asyncio.run(forget())
