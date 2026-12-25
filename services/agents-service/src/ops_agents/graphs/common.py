@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import base64
-from collections.abc import Mapping
+from collections.abc import Generator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from typing import Any, NotRequired, Protocol, TypedDict, cast
 
 from langgraph.config import get_config, get_stream_writer
@@ -44,10 +47,46 @@ from ops_agents.activities.tools import ReplySender
 from ops_contracts.skill_run import AGENT_TOOL_PREFIX, WORKFLOW_TOOL_PREFIX, SkillRunState
 from ops_metering import Usage
 from ops_service_kit.http import Json, JsonValue
+from ops_store.schedule import InvalidSchedule
+from ops_store.schedule.wall_time import zone
 
 from .metering import Meter, metered
 from .models import GraphModels
 from .usage import report_usage
+
+
+def now_utc() -> datetime:
+    return datetime.now(UTC)
+
+
+def known_zone(name: str | None) -> str | None:
+    """`name` when it is a time zone, else None: a client's text reaches the agent's instructions only as the name of
+    a zone this install knows."""
+    try:
+        return zone(name).key if name else None
+    except InvalidSchedule:
+        return None
+
+
+def today(time_zone: str | None = None, at: datetime | None = None) -> str:
+    """The line that tells an agent the date: the day it is in `time_zone`, or in UTC when none is known, now or at
+    `at`."""
+    name = known_zone(time_zone) or "UTC"
+    day = (at or now_utc()).astimezone(zone(name))
+    return f"Today is {day:%A}, {day.day} {day:%B} {day.year} ({name})."
+
+
+# The time zone of the person whose turn is running, for the helper agents that turn asks.
+TURN_ZONE: ContextVar[str | None] = ContextVar("ops_turn_zone", default=None)
+
+
+@contextmanager
+def in_zone(time_zone: str | None) -> Generator[None]:
+    token = TURN_ZONE.set(time_zone)
+    try:
+        yield
+    finally:
+        TURN_ZONE.reset(token)
 
 
 class HeldAgents(Protocol):
@@ -341,7 +380,10 @@ def emit(event: str, node: str, data: Any = None) -> None:
 async def kernel_turn(
     node: str, req: TurnRequest, ports: KernelPorts, meter: Meter | None = None, alias: str = "-"
 ) -> TurnResult:
-    """Runs one kernel turn, streaming its text and tool events from this node, once its budget is not spent (E12)."""
+    """Runs one kernel turn, streaming its text and tool events from this node, once its budget is not spent (E12).
+    A turn that was not told the date is told it in UTC."""
+    if req.today is None:
+        req = replace(req, today=today())
     return await metered(meter, lambda: _kernel_turn(node, req, ports))
 
 

@@ -201,6 +201,8 @@ class NodeCall:
     # The run so far as mappings read it ({input, nodes}), and the definition, for a step that names another node.
     scope: Mapping[str, JsonValue]
     definition: WorkflowDefinition | None = None
+    # When the attempt began, on a pass that continues it after a wait; None on its first pass.
+    started_at: str | None = None
 
 
 Executor = Callable[[NodeCall], Awaitable[Outcome]]
@@ -775,6 +777,7 @@ async def kernel_turn(call: NodeCall) -> Outcome:
         output_schema=cast(Json | None, call.params.get("outputSchema")),
         model_alias=cast(str | None, call.params.get("model")) or None,
         max_tool_calls=cast(int | None, call.params.get("maxToolCalls")),
+        started_at=call.started_at,
     )
     carried: Json | None = None
     approved: list[Json] = []
@@ -1841,6 +1844,7 @@ class Wrapper:
                 state.get(INPUT),
                 scope_of(state),
                 self.definition,
+                r.started_at,
             )
 
         executor = EXECUTORS[self.type.executor]

@@ -1756,7 +1756,8 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
     user_prompt: str | None = None
     try:
         if req.resume:
-            system_prompt = "\n\n".join(f.text for f in req.settings.instructions if f.stable)
+            stable = [f.text for f in req.settings.instructions if f.stable]
+            system_prompt = "\n\n".join([*stable, *([req.today] if req.today else [])])
         else:
             # Attached files' pages come first: they are what the person asked about, numbered before knowledge.
             passages = list(req.attached)
@@ -1782,6 +1783,7 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
                 passages=passages,
                 variables=req.variables,
                 attachments=req.attachments,
+                today=req.today,
             )
             digest = ctx.digest
             history, system_prompt, user_prompt = ctx.history, ctx.system_prompt, ctx.user_prompt
