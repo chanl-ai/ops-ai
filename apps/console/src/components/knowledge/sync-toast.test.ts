@@ -49,3 +49,10 @@ test('a site: the first sync is under way, and steps that wait for approval are 
   assert.deepEqual(addMessage({ what: 'source', name: 'Help site', pushed: false, syncing: true, approval: { state: 'approved' } }), { tone: 'success', title: 'Help site created', description: 'The first sync is under way, with its AI steps approved.' });
   assert.deepEqual(addMessage({ what: 'source', name: 'Help site', pushed: false, syncing: false, approval: { state: 'none' } }), { tone: 'info', title: 'Help site created', description: 'No sync has started: press Sync now on the source.' });
 });
+
+test('a new base: created is said first, then what became of its files; files that were not added do not undo it', () => {
+  const read = { ...run('partial', { upserted: 1, failed: 1 }), errors: [{ itemTitle: 'broken.pdf' }] };
+  assert.deepEqual(addMessage({ what: 'base', name: 'Fees', files: { added: 2, notAdded: [], run: read } }), { tone: 'warning', title: 'Created Fees', description: '1 ready, 1 failed: broken.pdf.' });
+  assert.deepEqual(addMessage({ what: 'base', name: 'Fees', addError: 'broken.pdf is not a PDF.' }), { tone: 'warning', title: 'Created Fees', description: 'Its files were not added: broken.pdf is not a PDF. Add them again on the Documents tab.' });
+  assert.deepEqual(addMessage({ what: 'base', name: 'Fees' }), { tone: 'success', title: 'Created Fees', description: 'Add documents or a source; the first index build starts then.' });
+});

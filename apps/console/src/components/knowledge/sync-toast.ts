@@ -24,9 +24,12 @@ export function toastSync(asked: Promise<SyncRun | SyncRun[]>, doing: string, fa
   );
 }
 
-/** What an add did, as the route answered it: files into a base or a source, one page, or a new source. */
+type FilesRun = { status: string; counts: SyncRun['counts']; errors?: { itemTitle?: string }[] };
+
+/** What an add did, as the route answered it: a new base with its files, files into a base or a source, one page, or a new source. */
 export type Added =
-  | { what: 'files'; into: string; added: number; notAdded: string[]; run: { status: string; counts: SyncRun['counts']; errors?: { itemTitle?: string }[] } }
+  | { what: 'files'; into: string; added: number; notAdded: string[]; run: FilesRun }
+  | { what: 'base'; name: string; files?: { added: number; notAdded: string[]; run: FilesRun }; addError?: string }
   | { what: 'page'; title: string; outcome: 'created' | 'updated' | 'unchanged' | 'queued'; status?: ItemStatus; error?: string | null }
   | { what: 'source'; name: string; pushed: boolean; syncing: boolean; approval: { state: 'approved' } | { state: 'waiting'; reason: string } | { state: 'none' } };
 
@@ -49,6 +52,13 @@ export function addMessage(a: Added): AddMessage {
     if (a.outcome === 'unchanged') return { tone: 'info', title: `${a.title} is unchanged`, description: 'The text is the same as the saved page.' };
     if (a.status !== 'indexed') return { tone: 'error', title: `${a.title} was saved but not indexed`, description: a.error || 'The Documents tab says why.' };
     return { tone: 'success', title: a.outcome === 'updated' ? `${a.title} replaced` : `Added ${a.title}`, description: READY };
+  }
+  if (a.what === 'base') {
+    const title = `Created ${a.name}`;
+    if (a.addError) return { tone: 'warning', title, description: `Its files were not added: ${a.addError} Add them again on the Documents tab.` };
+    if (!a.files) return { tone: 'success', title, description: 'Add documents or a source; the first index build starts then.' };
+    const files = addMessage({ what: 'files', into: a.name, ...a.files });
+    return { tone: files.tone === 'error' ? 'warning' : files.tone, title, description: files.description };
   }
   if (a.what === 'source') {
     const title = `${a.name} created`;

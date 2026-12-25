@@ -25,6 +25,7 @@ import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { useApproveAiSteps, useCreateSource, usePutSourceItem, useSourceKinds } from '@/hooks/knowledge-queries';
 import { type AiSwitches, aiDefaults, createInput, firstSyncCalls, kindsToConnect, kindUnavailable, PIECES_HIGH, PIECES_LOW } from '@/lib/add-source';
+import { madeOnce } from '@/lib/new-base';
 import { appPageHref } from '@/lib/app-links';
 import { count, plural } from '@/lib/format';
 import type { Schedule, Source, SourceKindOption } from '@/lib/types/knowledge';
@@ -85,6 +86,7 @@ export function AddSourceWizard({
   const [attempted, setAttempted] = React.useState(false);
   const [error, setError] = React.useState<string>();
   const [confirmClose, setConfirmClose] = React.useState(false);
+  const made = React.useRef<Source | null>(null);
   const bodyRef = React.useRef<HTMLDivElement>(null);
 
   React.useEffect(() => {
@@ -100,6 +102,7 @@ export function AddSourceWizard({
     setAi({ questions: false, drafts: false });
     setAttempted(false);
     setError(undefined);
+    made.current = null;
   }, [open]);
   React.useEffect(() => {
     bodyRef.current?.scrollTo({ top: 0 });
@@ -166,8 +169,13 @@ export function AddSourceWizard({
     if (!kind) return;
     setError(undefined);
     try {
-      const s = await create.mutateAsync({ input: createInput({ kind, name, values, schedule, ai, fileIds }), sync: !written, kbIds: [kb.id] });
-      if (kind.type === 'text') await putItem.mutateAsync({ id: s.id, input: { name: `${slug(page.title)}.md`, title: page.title.trim(), text: page.text } });
+      // A page that fails to save keeps its source: the next press writes only the page into it.
+      const s = await madeOnce(made, () => create.mutateAsync({ input: createInput({ kind, name, values, schedule, ai, fileIds }), sync: !written, kbIds: [kb.id] }));
+      if (kind.type === 'text') {
+        await putItem.mutateAsync({ id: s.id, input: { name: `${slug(page.title)}.md`, title: page.title.trim(), text: page.text } }).catch((e: Error) => {
+          throw new Error(`${s.name} was created, but its page was not saved: ${e.message} Press Create again to retry the page only.`);
+        });
+      }
       let approval: AiApproval = { state: 'none' };
       if (ai.questions || ai.drafts) {
         try {
