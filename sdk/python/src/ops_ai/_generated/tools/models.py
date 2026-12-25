@@ -2151,6 +2151,7 @@ class ToolModuleDetail(TypedDict, closed=True):
     canDelete: NotRequired[bool | None]
     canEdit: NotRequired[bool | None]
     canPublish: NotRequired[bool | None]
+    canRevoke: NotRequired[bool | None]
     connection: ConnectionRef | None
     connectionId: NotRequired[str | None]
     dataClassification: Literal["public", "internal", "confidential", "restricted"]

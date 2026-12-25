@@ -16364,6 +16364,17 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** TestToolError */
+        TestToolError: {
+            /** Code */
+            code: string | null;
+            /** Message */
+            message: string;
+            /** Status */
+            status: number | null;
+            /** Tool */
+            tool: string;
+        };
         /** TestView */
         TestView: {
             /** Error */
@@ -17205,6 +17216,8 @@ export interface components {
             /** Regenerate */
             regenerate?: string | null;
             skill?: components["schemas"]["SkillPick"] | null;
+            /** Timezone */
+            timeZone?: string | null;
         };
         /** TurnPlan */
         TurnPlan: {
@@ -17885,6 +17898,8 @@ export interface components {
              * @enum {string}
              */
             status: "completed" | "stopped";
+            /** @description Why the last tool step gave no result; null when it succeeded or none ran. */
+            toolError?: components["schemas"]["TestToolError"] | null;
             /** Visited */
             visited: string[];
         };

@@ -1094,12 +1094,22 @@ class ValidationRun(Out):
     summary: ValidationSummary
 
 
+class TestToolError(Out):
+    tool: str
+    status: int | None
+    code: str | None
+    message: str
+
+
 class WorkflowTestRun(Out):
     status: Literal["completed", "stopped"]
     pauses_approved: int
     visited: list[str]
     output: str | None
     end_status: str | None
+    tool_error: TestToolError | None = Field(
+        default=None, description="Why the last tool step gave no result; null when it succeeded or none ran."
+    )
 
 
 class Version(Out):

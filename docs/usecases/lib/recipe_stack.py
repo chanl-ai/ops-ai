@@ -1,9 +1,9 @@
 """The stack an Example folder (examples/<track>/<slug>) runs against in a use case, and its login.
 
-A folder's setup.py and tests sign in as the sample team's lead with the people's password, read from the file
-OPS_ADMIN_ENV names, and reach each service on OPS_<SERVICE>_PORT (examples/_lib/folder.py). On a developer's machine
-`make up` and `make sample-team` provide both. A use case run owns its ports and database, so `recipe_stack()` starts
-the sample-team stack there (sample_team_stack.mjs) and sets those variables for as long as the block runs."""
+A folder's setup.py and tests sign in as the sample team's lead with the people's password (OPS_DEMO_PASSWORD, or on a
+developer's machine the file `make sample-team` keeps) and reach each service on OPS_<SERVICE>_PORT
+(examples/_lib/folder.py). A use case run owns its ports and database, so `recipe_stack()` starts the sample-team stack
+there (sample_team_stack.mjs) and sets those variables for as long as the block runs."""
 
 from __future__ import annotations
 
@@ -12,7 +12,6 @@ import json
 import os
 import subprocess
 import sys
-import tempfile
 import threading
 from collections.abc import Generator
 from contextlib import contextmanager, suppress
@@ -24,16 +23,16 @@ from usecase_harness import ROOT, _start, _stop  # pyright: ignore[reportPrivate
 BRIDGE = Path(__file__).resolve().parent / "sample_team_stack.mjs"
 
 
-def recipe_env(ready: dict[str, object], admin_env: Path) -> dict[str, str]:
-    """What an Example folder reads to sign in to the run's stack: the address, each service's port and the file
-    holding the people's password. Written to `admin_env` with owner-only access, as `.run/dev-admin.env` is."""
-    ports = ready["ports"]
-    if not isinstance(ports, dict) or not ready.get("password"):
-        raise SystemExit(f"FAIL recipe stack: READY names no ports or no password: {ready}")
-    admin_env.touch(mode=0o600)
-    admin_env.write_text(f"OPS_DEMO_PASSWORD={ready['password']}\n")
+def recipe_env(ready: dict[str, object]) -> dict[str, str]:
+    """What an Example folder reads to sign in to the run's stack: the address, each service's port and the people's
+    password."""
+    ports, password = ready.get("ports"), ready.get("password")
+    if not isinstance(ports, dict) or not isinstance(password, str) or not password:
+        raise SystemExit("FAIL recipe stack: READY names no ports or no password")
     env = {f"OPS_{name.upper()}_PORT": str(port) for name, port in ports.items()}
-    return env | {"OPS_BASE_URL": "http://127.0.0.1", "OPS_ADMIN_ENV": str(admin_env)}
+    # The admin file names nothing: a step that needs a workspace admin stops with "no workspace admin" and never signs
+    # in to the run's stack with the admin of the developer's own (.run/dev-admin.env).
+    return env | {"OPS_BASE_URL": "http://127.0.0.1", "OPS_DEMO_PASSWORD": password, "OPS_ADMIN_ENV": os.devnull}
 
 
 def example_tests(folder: Path) -> subprocess.CompletedProcess[str]:
@@ -75,19 +74,18 @@ def recipe_stack() -> Generator[dict[str, str]]:
         ready = _ready(out)
         if ready is None:
             raise SystemExit(f"FAIL recipe stack: the sample-team stack ended before READY (exit {proc.wait()})")
-        with tempfile.TemporaryDirectory(prefix="recipe-login-") as tmp:
-            env = recipe_env(ready, Path(tmp) / "admin.env")
-            os.environ.update(env)
-            relay = threading.Thread(target=_relay, args=(out,), daemon=True)
-            relay.start()
-            try:
-                yield env
-            finally:
-                proc.stdin.close()
-                # The stack stops its services and removes its console copy; whatever outlives that, _stop ends.
-                with suppress(subprocess.TimeoutExpired):
-                    proc.wait(timeout=120)
-                relay.join(timeout=10)
+        env = recipe_env(ready)
+        os.environ.update(env)
+        relay = threading.Thread(target=_relay, args=(out,), daemon=True)
+        relay.start()
+        try:
+            yield env
+        finally:
+            proc.stdin.close()
+            # The stack stops its services and removes its console copy; whatever outlives that, _stop ends.
+            with suppress(subprocess.TimeoutExpired):
+                proc.wait(timeout=120)
+            relay.join(timeout=10)
     finally:
         os.environ.clear()
         os.environ.update(before)

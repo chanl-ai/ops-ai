@@ -23,6 +23,11 @@ def _typed(value: JsonValue, declared: str) -> bool:
     return isinstance(value, _TYPES.get(declared, (object,)))
 
 
+def is_blank(value: JsonValue) -> bool:
+    """Whether an input holds nothing a person would call an answer: no value, or text of spaces only."""
+    return value is None or (isinstance(value, str) and not value.strip())
+
+
 def apply_inputs(option: Json, inputs: Json | None) -> Json:
     """The option's call with the reviewer's `inputs` applied. Unknown, ill-typed or out-of-bounds values are
     refused; a required input with no default and no value is missing."""
@@ -50,7 +55,7 @@ def apply_inputs(option: Json, inputs: Json | None) -> Json:
             raise ValidationFailed(f"{key} must be one of {', '.join(str(x) for x in cast(JsonList, d['enum']))}.")
         given[key] = value
     for key, d in declared.items():
-        if d.get("required") and given.get(key) in (None, ""):
+        if d.get("required") and is_blank(given.get(key)):
             raise ValidationFailed(f"{key} is needed to {option.get('name')}.")
     return call
 

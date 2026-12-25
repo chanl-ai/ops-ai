@@ -56,7 +56,7 @@ from .approvals import (
     require_approve_scope,
 )
 from .auth import Authenticator
-from .code_runs import CodeExecutor, resolve_handles, run_acting_for, run_caller, run_claims, run_grant
+from .code_runs import CodeExecutor, resolve_handles, run_acting_for, run_caller, run_claims, run_grant, run_reader
 from .connections.account_events import connected_key_parts
 from .egress import EgressPolicy, egress_client
 from .environments import RunKind
@@ -754,6 +754,7 @@ def create_gateway_app(
             run_context={"act": f"code:{claims['operation']}", "environment": claims.get("environment")},
             acting_for=run_acting_for(claims),
             grant=run_grant(claims),
+            reader=run_reader(claims),
         )
 
         async def prepare(resolved: Resolved | None, args: Json) -> tuple[Json, list[str]]:

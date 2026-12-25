@@ -21,9 +21,9 @@ from ops_service_kit.settings import Settings
 from ..store.engine import AsyncEngine, EngineTransactions
 from ..store.graphs import StoredThread
 from .actors import parse
-from .child_runs import TURN_PERSON
+from .child_runs import turn_email
 from .engine_runs import first_run
-from .run_person import RUN_PERSON
+from .run_person import CHAT_GRAPH, RUN_PERSON, asker_of_thread
 
 PERSON_UNKNOWN = "this chat's person is not known, so the call was not made; ask again in a new message"
 
@@ -51,13 +51,9 @@ class CallPeople:
     async def email(self, ctx: RunContext) -> str | None:
         # A chat thread's run acts for the thread's person, whoever's request runs it: a turn, a recovery after a
         # restart, or a resume after someone else approved its write.
-        chat = RUN_PERSON.get()
-        if chat is not None and chat.email:
-            return chat.email
-        turn = TURN_PERSON.get()
-        if turn is not None and not turn.is_key and turn.email:
-            return turn.email
-        if chat is not None:
+        if email := turn_email():
+            return email
+        if RUN_PERSON.get() is not None:
             return None
         # Only an engine run has a starter to act for; a v1 graph thread's config names its journal run (`run_…`).
         if ctx.run_id is None or not ctx.run_id.startswith(RUN_PREFIX) or self.runs is None:
@@ -91,15 +87,21 @@ class ThreadOwners(Protocol):
 
 async def thread_person(db: AsyncEngine, threads: ThreadOwners | None, thread: str) -> str | None:
     """The person a thread or engine run acts for when its interrupt names no one: an engine run's starter, or a v1
-    graph thread's owner (the person who started it). None for one no person started; the gateway then takes the
+    graph thread's last sender, else its owner. None for one no person started; the gateway then takes the
     no-person marker on an approval mint, and only then."""
     if thread.startswith(RUN_PREFIX):
         runs = RunStore(EngineTransactions(db))
         run = await runs.row(thread)
         return person_of((await first_run(runs, run)).created_by) if run is not None else None
     row = await threads.thread_row(thread) if threads is not None else None
-    owner = row.owner if row is not None else None
-    return owner if owner and "@" in owner else None
+    if row is None:
+        return None
+    if row.graph != CHAT_GRAPH:
+        # The person the waiting turn acts for, so its approval names the same one.
+        asker = asker_of_thread({"meta": row.meta_object()})
+        return asker.email if asker is not None else None
+    owner = row.owner or ""
+    return owner if "@" in owner else None
 
 
 def acting_for_tokens(settings: Settings, http: httpx.AsyncClient) -> ActingForTokens:

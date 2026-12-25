@@ -43,7 +43,7 @@ from .auth import (
     workspace_step_up,
 )
 from .deps import Runtime
-from .engine_resume import enqueue_resume, resumed
+from .engine_resume import REQUEST_REVOKED, enqueue_resume, resumed
 from .engine_runs import starters_of
 from .legacy_tasks import NOT_READ, legacy_task
 from .option_inputs import held_calls
@@ -1402,6 +1402,14 @@ def correction(paused: ReviewPayload, inputs: Json | None) -> tuple[JsonValue | 
     return edited, rest or None
 
 
+def _refuse_revoked(run: Json) -> None:
+    if run.get("status") == "cancelled" and run.get("outcome") == REQUEST_REVOKED:
+        raise Conflict(
+            "This request was revoked, so there is nothing left to decide. No access was granted.",
+            code=REQUEST_REVOKED,
+        )
+
+
 async def decide(
     rt: Runtime,
     approver: Principal,
@@ -1425,6 +1433,7 @@ async def decide(
     runs = _runs(rt)
     review_id, run_id = run_id, run_of(run_id)
     run = await _visible(rt, run_id)
+    _refuse_revoked(run)
     waiting: Waiting = WAITING(run.get("waiting") or {})
     if waiting and review_id not in (run_id, step_id(run, PAYLOAD(waiting.get("payload") or {}))):
         waiting = {}  # an earlier review step of this run: answered from its decision below
@@ -1460,7 +1469,7 @@ async def decide(
         if chosen is not None and chosen.get("call"):
             from .hitl_facade import option_call  # noqa: PLC0415 - hitl_facade imports this module
 
-            call = option_call(json_object(chosen), inputs, amount)
+            call = option_call(json_object(chosen), inputs, amount, reason)
     else:
         if decision not in DEFAULT_DECISIONS:
             raise ValidationFailed("This review is approved or rejected.")
@@ -1503,6 +1512,8 @@ async def decide(
             raise Conflict("This review was already decided.", code="already_decided")
         return await view(rt, run, row["payload"])
     await runs.update(run_id, status="queued", waiting=None)
+    # A revoke that landed since the run was read: a cancelled run is never written again, so nothing follows.
+    _refuse_revoked(await _visible(rt, run_id))
     await EventLog(rt.db).append(
         thread_id=run_id,
         team_id=cast(str, run["team_id"]),

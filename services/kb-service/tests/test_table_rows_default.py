@@ -2,24 +2,28 @@
 that are never rebuilt once the default gains `table_rows`, a base that saved the old default pinning new sources to it,
 the switch back to the old split, and the knowledge schedule that moves existing sources over: one that never upgrades
 a source saved with the old steps, starts a run on every pass for an item that cannot be rebuilt, starts every rebuild
-at once, or leaves a document card naming the pieces the rows replaced; and one that cannot tell a person's choice of
-steps from the old default, so a rollback or a choice is undone on the next pass. The schedule is driven as its
-background process runs it (`keep_syncing`), one pass at a time, over a real store."""
+at once, or leaves a document card naming the pieces the rows replaced; two rebuilds whose writes deadlock; and one
+that cannot tell a person's choice of steps from the old default, so a rollback or a choice is undone on the next pass.
+The schedule is driven as its background process runs it (`keep_syncing`), one pass at a time, over a real store."""
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import os
 import re
 from datetime import datetime
 from pathlib import Path
 from tempfile import mkdtemp
 from typing import Any
+from uuid import uuid4
 
 import httpx
 import pytest
 import sqlalchemy as sa
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.util import await_only
 
 from ops_identity.fastapi import DEV_TEAM
 from ops_kb import schedule
@@ -28,7 +32,15 @@ from ops_kb.files import KnowledgeFiles
 from ops_kb.search import HybridRetriever
 from ops_kb.service import KnowledgeService, Who
 from ops_kb.store import KnowledgeStore
-from ops_kb.store.knowledge import CardWrite, ChunkRow, kb_bases, kb_items, kb_sources, outbox_relay
+from ops_kb.store.knowledge import (
+    CardWrite,
+    ChunkRow,
+    PieceWrite,
+    kb_bases,
+    kb_items,
+    kb_sources,
+    outbox_relay,
+)
 from ops_kb.store.vectors import PgVectorStore
 from ops_service_kit.http import JsonValue
 from ops_service_kit.narrow import json_object
@@ -817,3 +829,145 @@ async def test_a_question_asked_while_a_moved_source_waits_for_its_vectors_is_an
     assert not any("fee 21 dollars" in t and "fee 51 dollars" in t for t in shown), "the withdrawn table piece answered"
     assert waiting["embedded"] < waiting["units"], waiting
     assert done["embedded"] == done["units"] > 0, done
+
+
+def _split(tenant: str, item_id: str, texts: list[str]) -> list[PieceWrite]:
+    """A new split of an item: one piece per text, each searched as its own text."""
+    pieces: list[PieceWrite] = []
+    for position, text in enumerate(texts):
+        piece_id = f"chk_{uuid4().hex[:16]}"
+        pieces.append(
+            {
+                "tenant_id": tenant, "id": piece_id, "item_id": item_id, "version": 1, "position": position,
+                "title": "Wire fees", "section": "Fees", "page": None, "tokens": 4, "text": text, "metadata": None,
+                "units": [
+                    {
+                        "tenant_id": tenant, "id": f"unt_{uuid4().hex[:16]}", "chunk_id": piece_id,
+                        "item_id": item_id, "kind": "self", "position": 0, "heading": "Wire fees", "text": text,
+                    }
+                ],
+            }
+        )  # fmt: skip
+    return pieces
+
+
+# Pieces a rebuild withdraws in the tests of writes that run side by side.
+DROPPED = 40
+
+
+async def test_two_documents_of_a_base_rebuilt_at_once_both_finish_with_their_own_pieces(
+    engine: AsyncEngine, tenant: str
+) -> None:
+    """Two rebuilds run side by side. Each keeps one piece and replaces the rest, and each is held once it has written
+    its kept piece until the other has too, so both withdraw their old pieces while the other's rows are locked. SQL
+    Server reads a few ids by their keys and more of them by a scan, so each drops enough to show that."""
+    store = KnowledgeStore(engine)
+    async with kb_client(engine, tenant) as client:
+        kb_id = await base(client, "Wire fees")
+        sources = [await fee_source(client, kb_id, f"Fee pages {n}") for n in range(2)]
+        items = [data(await client.get(f"/v1/sources/{s['id']}/items"))["data"][0]["id"] for s in sources]
+    with acting_as(DEV_TEAM):
+        for n, item_id in enumerate(items):
+            first = [f"document {n} keeps this", *(f"document {n} drops piece {k}" for k in range(DROPPED))]
+            await store.reindex(tenant, item_id, {"chunk_count": len(first)}, _split(tenant, item_id, first))
+
+    arrived = 0
+    both = asyncio.Event()
+
+    def hold(_c: object, _cursor: object, statement: str, *_: object) -> None:
+        nonlocal arrived
+        if not re.match(r"UPDATE kb_chunks\b.*SET withdrawn_at", statement, re.DOTALL):
+            return
+        arrived += 1
+        if arrived == 2:
+            both.set()
+        # The limit is reached only when the store lets one rebuild write at a time, so the other cannot arrive.
+        with contextlib.suppress(TimeoutError):
+            await_only(asyncio.wait_for(both.wait(), timeout=5))
+
+    wanted = [[f"document {n} keeps this", f"document {n} gains this"] for n in range(2)]
+    event.listen(engine.sync_engine, "before_cursor_execute", hold)
+    try:
+        with acting_as(DEV_TEAM):
+            done = await asyncio.gather(
+                *(
+                    store.reindex(tenant, item_id, {"chunk_count": 2}, _split(tenant, item_id, texts_))
+                    for item_id, texts_ in zip(items, wanted, strict=True)
+                ),
+                return_exceptions=True,
+            )
+    finally:
+        event.remove(engine.sync_engine, "before_cursor_execute", hold)
+    assert arrived >= 2, "both rebuilds withdrew their old pieces"
+    assert [str(e) for e in done if e is not None] == []
+    with acting_as(DEV_TEAM):
+        live = [[c.text for c in await store.chunks(tenant, item_id)] for item_id in items]
+    assert live == wanted
+
+
+async def test_a_document_rebuilt_and_deleted_at_once_ends_deleted(engine: AsyncEngine, tenant: str) -> None:
+    """A rebuild is held where it withdraws its old pieces while its document is deleted. A delete that takes the
+    pieces before the document's row holds what the rebuild needs and waits for what the rebuild holds."""
+    store = KnowledgeStore(engine)
+    async with kb_client(engine, tenant) as client:
+        src = await fee_source(client, await base(client, "Wire fees"))
+        item_id = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"][0]["id"]
+    with acting_as(DEV_TEAM):
+        first = [f"drops piece {k}" for k in range(DROPPED)]
+        await store.reindex(tenant, item_id, {"chunk_count": len(first)}, _split(tenant, item_id, first))
+
+    rebuilding, deleting = asyncio.Event(), asyncio.Event()
+
+    def hold(_c: object, _cursor: object, statement: str, *_: object) -> None:
+        if statement.startswith("DELETE FROM kb_items "):
+            deleting.set()
+        if re.match(r"UPDATE kb_chunks\b.*SET withdrawn_at", statement, re.DOTALL):
+            rebuilding.set()
+            # The limit is reached when the delete waits for the rebuild before it takes anything.
+            with contextlib.suppress(TimeoutError):
+                await_only(asyncio.wait_for(deleting.wait(), timeout=5))
+
+    async def delete() -> int:
+        await asyncio.wait_for(rebuilding.wait(), timeout=60)
+        return await store.remove_items(tenant, [item_id])
+
+    event.listen(engine.sync_engine, "before_cursor_execute", hold)
+    try:
+        with acting_as(DEV_TEAM):
+            done = await asyncio.gather(
+                store.reindex(tenant, item_id, {"chunk_count": 1}, _split(tenant, item_id, ["gains this"])),
+                delete(),
+                return_exceptions=True,
+            )
+    finally:
+        event.remove(engine.sync_engine, "before_cursor_execute", hold)
+    assert [str(e) for e in done if isinstance(e, BaseException)] == []
+    assert done[1] == 1
+    with acting_as(DEV_TEAM):
+        assert await store.chunks(tenant, item_id) == []
+
+
+async def test_a_rebuild_sends_its_withdrawals_to_sql_server_together(engine: AsyncEngine, tenant: str) -> None:
+    """One statement per piece sent one at a time is one round trip per piece, and the document stays locked for all of
+    them."""
+    store = KnowledgeStore(engine)
+    async with kb_client(engine, tenant) as client:
+        src = await fee_source(client, await base(client, "Wire fees"))
+        item_id = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"][0]["id"]
+    with acting_as(DEV_TEAM):
+        first = [f"drops piece {k}" for k in range(DROPPED)]
+        await store.reindex(tenant, item_id, {"chunk_count": len(first)}, _split(tenant, item_id, first))
+
+    sent: list[tuple[bool, bool]] = []
+
+    def seen(_c: object, cursor: object, statement: str, _p: object, _x: object, many: bool) -> None:
+        if re.match(r"UPDATE kb_chunks\b.*SET withdrawn_at", statement, re.DOTALL):
+            sent.append((many, bool(getattr(cursor, "fast_executemany", False))))
+
+    event.listen(engine.sync_engine, "after_cursor_execute", seen)
+    try:
+        with acting_as(DEV_TEAM):
+            await store.reindex(tenant, item_id, {"chunk_count": 1}, _split(tenant, item_id, ["gains this"]))
+    finally:
+        event.remove(engine.sync_engine, "after_cursor_execute", seen)
+    assert sent == [(True, engine.dialect.name == "mssql")]

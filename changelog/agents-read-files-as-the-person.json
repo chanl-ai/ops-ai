@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-25",
+  "title": "Agents open knowledge files with your access",
+  "description": "When you ask an agent to read a knowledge file, it opens only if you may view knowledge.",
+  "tag": "fix"
+}

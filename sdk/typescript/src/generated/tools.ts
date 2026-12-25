@@ -6473,6 +6473,8 @@ export interface components {
             canEdit?: boolean | null;
             /** Canpublish */
             canPublish?: boolean | null;
+            /** Canrevoke */
+            canRevoke?: boolean | null;
             connection: components["schemas"]["ConnectionRef"] | null;
             /** Connectionid */
             connectionId?: string | null;

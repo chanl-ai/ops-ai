@@ -59,7 +59,17 @@ from ..agent_registry import (
     version_state,
 )
 from ..agent_test import one_test_turn
-from ..auth import Principal, caller, caller_in, caller_of, maker, principal, reader_of, require_builder
+from ..auth import (
+    Principal,
+    caller,
+    caller_in,
+    caller_of,
+    maker,
+    person_email,
+    principal,
+    reader_of,
+    require_builder,
+)
 from ..child_runs import engine_workflows, refusal, team_workflows
 from ..deps import Runtime, runtime
 from ..envelope import ok
@@ -68,6 +78,7 @@ from ..model_aliases import chat_aliases, check_temperature_range
 from ..publish_policy import Decision, decide, team_document
 from ..review_sla import sla_hours
 from ..rights import rights
+from ..run_person import asked_by
 from ..runs import graph_store
 from ..schemas import (
     Agent,
@@ -945,7 +956,8 @@ async def test_agent(rt: Rt, me: Me, agent_id: str, body: TestInput) -> JSONResp
     acting. The console tests on a real thread instead (POST /chat/threads with test: true); this
     route goes once the use cases that call it move there."""
     row = await changeable(rt, me, agent_id, "test")
-    return ok(await one_test_turn(rt, agent_id, body.message, row=row))
+    with asked_by(person_email(me)):
+        return ok(await one_test_turn(rt, agent_id, body.message, row=row))
 
 
 @router.post("/{agent_id}/eval-runs", response_model=Envelope[EvalRunRecord | AgentEvalRun])
@@ -964,7 +976,8 @@ async def create_eval_run(
         return ok(await run_saved(rt, me, row, trigger=body.trigger or TRIGGER_MANUAL))
     cases = parse_cases([item.model_dump(by_alias=True) for item in body.cases])
     turn = version_turn(rt, row, int(row.version))
-    return ok(await run_eval(agent_id, cases, turn, judge=judge_for(rt), prices=prices_of(rt)))
+    with asked_by(person_email(me)):
+        return ok(await run_eval(agent_id, cases, turn, judge=judge_for(rt), prices=prices_of(rt)))
 
 
 @router.post("/{agent_id}/jobs", response_model=Envelope[JobArmed], response_model_exclude_none=True)

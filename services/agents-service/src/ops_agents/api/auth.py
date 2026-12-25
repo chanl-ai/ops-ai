@@ -334,6 +334,12 @@ def require_team_account_use(me: Principal, *, team_id: str, what: str) -> None:
     can(caller_of(me), "connections", "run", team=team_id, what=what)
 
 
+def person_email(me: Principal) -> str:
+    """The email of the person calling; empty for an API key or a service, whatever email its record holds."""
+    service = me.identity is not None and me.identity.kind == "service"
+    return "" if me.is_key or service else me.email
+
+
 def started_by(me: Principal) -> str:
     """What a run or thread records as who started it: `key:<id>` for an API key, so each key's traffic is
     counted and its runs are its own; a person's email otherwise."""

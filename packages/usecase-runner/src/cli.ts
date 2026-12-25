@@ -95,10 +95,11 @@ export async function test(
         }
       }
     : (run: (env: NodeJS.ProcessEnv) => Promise<Outcome>) => run(env);
-  // A run stopped with Ctrl-C or a kill still drops the database it made; the sweep catches a run killed harder.
+  // A run stopped with Ctrl-C, a kill or a closed terminal still drops the database it made; the sweep catches a run killed harder.
   const stop = (signal: NodeJS.Signals) => {
-    void (current ? deps.drop(root, env, current) : Promise.resolve(true)).finally(() => process.exit(signal === 'SIGINT' ? 130 : 143));
+    void (current ? deps.drop(root, env, current) : Promise.resolve(true)).finally(() => process.exit({ SIGHUP: 129, SIGINT: 130 }[signal as string] ?? 143));
   };
+  process.once('SIGHUP', stop);
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
   if (!deployed) console.log(`database ${ownedDb ? 'one per use case, each dropped after it' : env.OPS_USECASE_DB}; ports agents ${env.OPS_USECASE_AGENTS_PORT}, tools ${env.OPS_USECASE_TOOLS_PORT}, models ${env.OPS_USECASE_MODELS_PORT}, kb ${env.OPS_USECASE_KB_PORT}, files ${env.OPS_USECASE_FILES_PORT}, fake openai ${env.OPS_USECASE_FAKE_OPENAI_PORT}, platform ${env.OPS_USECASE_PLATFORM_PORT}, console ${env.OPS_USECASE_CONSOLE_PORT}`);
