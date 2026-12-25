@@ -138,7 +138,13 @@ SYSTEM_USERS: dict[str, tuple[str, Grants]] = {
     # start-up move read (kb_0011, kb_0014, kb_0026).
     "kb": (
         "ops_kb_system",
-        {"kb_sources": (("SELECT",), ()), "kb_outbox": (("SELECT", "UPDATE", "DELETE"), ())},
+        {
+            "kb_sources": (("SELECT",), ()),
+            "kb_outbox": (("SELECT", "UPDATE", "DELETE"), ()),
+            # A worker claims, renews and gives back every tenant's jobs (kb_jobs).
+            "kb_jobs": (("SELECT", "UPDATE"), ()),
+            "kb_heartbeats": (("SELECT", "INSERT", "UPDATE", "DELETE"), ()),
+        },
     ),
     # models: the relay of the shared scope's audit entries (models 20261129_0900).
     "models": ("ops_models_system", {"models_outbox": (("SELECT", "UPDATE", "DELETE"), ())}),
@@ -235,6 +241,7 @@ RUNTIME_GRANTS: dict[str, Grants] = {
         "widget_mint_keys": (_SIU, ()),
     },
     "documents": {"documents_template_copies": (_SIU, ()), "documents_heartbeats": ((), ())},
+    "kb": {"kb_heartbeats": ((), ())},
     "models": {
         "model_call_log": (_SI, ()),
         "model_key_tenants": (_SIU, ()),
