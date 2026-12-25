@@ -85,25 +85,31 @@ await withUiStack(
       const waiting = await settled(J, first, { orWaiting: true });
       check('2 the run waits at the agent step', waiting?.status === 'waiting' && waiting.steps?.find((s) => s.nodeId === 'reply')?.status === 'waiting', { status: waiting?.status });
 
+      // James started the run, so he reads it and its plan but is offered no decision: deciding your own request is
+      // an Admin's alone (403 own_request, packages/ops_access/src/ops_access/check.py). Maya, the team's reviewer, decides.
       const reads = [];
       for (const [width, height] of [[1440, 1000], [390, 844]]) {
         await james.setViewportSize({ width, height });
+        await maya.setViewportSize({ width, height });
         const run = await readRunPage(james, consoleUrl, first);
         await james.goto(`${consoleUrl}/reviews?review=${encodeURIComponent(reviewOf(waiting))}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-        const form = await formOf(james);
-        await james.getByTestId('task-details-toggle').click({ timeout: 5_000 }).catch(() => undefined);
-        await james.getByTestId('task-technical-toggle').click({ timeout: 5_000 }).catch(() => undefined);
-        const plan = (await james.locator('body').innerText().catch(() => '')).replace(/\s+/g, ' ');
-        reads.push({ width, status: run.status, form, plan: plan.includes('Read the customer'), shown: plan.slice(plan.lastIndexOf('Approve the plan'), plan.lastIndexOf('Approve the plan') + 1500), sideways: await sideways(james) });
+        const own = await formOf(james);
+        await maya.goto(`${consoleUrl}/reviews?review=${encodeURIComponent(reviewOf(waiting))}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        const form = await formOf(maya);
+        await maya.getByTestId('task-details-toggle').click({ timeout: 5_000 }).catch(() => undefined);
+        await maya.getByTestId('task-technical-toggle').click({ timeout: 5_000 }).catch(() => undefined);
+        const plan = (await maya.locator('body').innerText().catch(() => '')).replace(/\s+/g, ' ');
+        reads.push({ width, status: run.status, own, form, plan: plan.includes('Read the customer'), shown: plan.slice(plan.lastIndexOf('Approve the plan'), plan.lastIndexOf('Approve the plan') + 1500), sideways: Math.max(await sideways(james), await sideways(maya)) });
       }
-      check('3 James reads the run waiting, and its plan is a task to decide in Human Tasks, at 1440 and 390', reads.every((r) => /waiting/i.test(r.status) && r.form !== 'none' && r.sideways <= 0), reads.map(({ shown, ...r }) => r));
+      check('3 James reads the run waiting, and its plan is a task for Maya to decide in Human Tasks, at 1440 and 390', reads.every((r) => /waiting/i.test(r.status) && r.form !== 'none' && r.sideways <= 0), reads.map(({ shown, ...r }) => r));
+      check('3 James, who started the run, is offered no decision on his own request', reads.every((r) => r.own === 'none'), reads.map(({ width, own }) => ({ width, own })));
       check('3 the task shows the plan\'s steps, so the person deciding can read what they approve', reads.every((r) => r.plan), reads.map((r) => r.shown));
 
-      await james.setViewportSize({ width: 1440, height: 1000 });
-      await james.goto(`${consoleUrl}/reviews?review=${encodeURIComponent(reviewOf(waiting))}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-      const approved = await decide(james, 'approve');
+      await maya.setViewportSize({ width: 1440, height: 1000 });
+      await maya.goto(`${consoleUrl}/reviews?review=${encodeURIComponent(reviewOf(waiting))}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      const approved = await decide(maya, 'approve');
       const done = await settled(J, first);
-      check('5 approved at 1440, the step goes on and the run ends done', approved.status === 200 && done?.outcome === 'done', { decided: approved.status, outcome: done?.outcome });
+      check('5 Maya approves at 1440, the step goes on and the run ends done', approved.status === 200 && done?.outcome === 'done', { decided: approved.status, outcome: done?.outcome });
 
       const second = await start(J, WF, input, { mode: 'live' });
       const held = await settled(J, second, { orWaiting: true });

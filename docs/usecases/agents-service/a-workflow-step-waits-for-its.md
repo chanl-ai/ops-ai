@@ -13,7 +13,8 @@ that the plan is checked by a person even when nobody is watching the run.
 
 | Person | Role | Does what |
 |---|---|---|
-| James Carter | builder and reviewer in Operations | Turns plan review on, runs the workflow, decides the plan |
+| James Carter | builder in Operations | Turns plan review on, runs the workflow, reads the waiting run and its plan |
+| Maya Okafor | reviewer in Operations | Decides the plan: the person who started a run may not decide their own request unless they are an Admin (`own_request`, `packages/ops_access/src/ops_access/check.py`) |
 | Nadia Petrov | reviewer in Security | Tries to decide a review of another team's run |
 
 ## In this example
@@ -29,7 +30,7 @@ each plan approved before the agent goes on. It assumes the team's publish revie
 | S2 | Only a reviewer of the run's team decides it | api | 4 | 4 |
 | S3 | Approved, the step goes on with the plan kept | api | 5 | 5 |
 | S4 | Rejected, the step takes its error port with the reason | api | 6-7 | 6 |
-| S5 | James reads the waiting run and its plan, approves it at 1440, and the run goes on | ui | 2-5 | 5 |
+| S5 | James reads the waiting run and is offered no decision on it; Maya reads its plan, approves it at 1440, and the run goes on | ui | 2-5 | 5 |
 | S6 | A rejected plan shows its reason on the run page at 390 | ui | 6 | 6 |
 
 ## Preconditions
@@ -51,8 +52,8 @@ words once the plan is kept. No real model is called.
 | 2 | He runs a workflow whose agent step asks the agent to draft a reply | The run waits at the step; its review lists the plan's title and steps |
 | 3 | He reads the review | It holds the plan only, never the model's messages |
 | 4 | Nadia, a reviewer in Security, approves it | Refused (403 or 404): the run belongs to Operations |
-| 5 | James approves it | The step goes on with the plan kept, answers, and the run ends done |
-| 6 | He runs it again and rejects the plan with a reason | The step takes its error port with that reason; the run ends failed |
+| 5 | Maya, a reviewer in Operations, approves it (in the api script the dev caller, who holds every cell) | The step goes on with the plan kept, answers, and the run ends done |
+| 6 | James runs it again and Maya rejects the plan with a reason | The step takes its error port with that reason; the run ends failed |
 | 7 | He reads both steps | Each ran one attempt; the plan was never retried |
 
 ## Acceptance layers
