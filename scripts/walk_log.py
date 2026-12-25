@@ -19,7 +19,16 @@ committed. Four kinds of line, in time order:
   walk_log.py ship --sha S --branch B [--tree DIR]                      pr-ship check (paths on stdin if S is not local)
   walk_log.py --self-test
 
-The newest walk line of a sha decides: a later fail or dirty line undoes an earlier pass. Not gated: main, develop,
+The newest walk line of a sha decides: a later fail or dirty line undoes an earlier pass.
+
+A head with no clean walk of its own needs none when an earlier commit of the branch (an ancestor that origin/develop
+does not hold) has a clean pass and the two trees differ only under docs/ (the use case scripts included), under
+changelog/ or in *.md files; a rename or a deletion counts by the old name. No walk logged as failed may sit on a
+commit after that one, the head included. Such a push is not held to the third-push limit, and its push line ends
+`leaned-on <sha9>`. A develop merge that brings any other file in therefore needs a walk, unless it passes as a merge
+of commits the gate already judged.
+
+Not gated: main, develop,
 rc/*, release/*, dependabot/*, tags and deletes. hotfix/* is gated like any lane branch. Exempt: a diff against the
 develop merge base that touches only .github/, docs/ or *.md (a rename counts by its source path too). This file owns
 that rule; pr-ship calls `ship`. The one override is WALK_SKIP="<reason>" make push: the catch line goes to pm's log
@@ -36,12 +45,16 @@ clone or machine has its own.
 from __future__ import annotations
 
 import argparse
+import contextlib
+import io
 import os
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 MAX_PUSHES = 2  # the third push since the last walk is refused
+TEXT_PREFIXES = ("docs/", "changelog/")  # with *.md, what may change after a walk without another one
 
 
 def git(tree: str, *args: str) -> str:
@@ -109,6 +122,38 @@ def gated_ref(ref: str) -> bool:
 def changed_files(tree: str, since: str, sha: str) -> list[str]:
     # --no-renames lists the source path of a move too, so code renamed into docs/ still counts as code.
     return [f for f in git(tree, "diff", "--name-only", "--no-renames", since, sha).splitlines() if f]
+
+
+def tree_changes(tree: str, old: str, new: str) -> list[str] | None:
+    """The paths that differ between two commits' trees, both names of a rename; None when git cannot say."""
+    cmd = ["git", "-C", tree, "diff", "--name-only", "-z", "--no-renames", "--ignore-submodules=none", old, new]
+    done = subprocess.run(cmd, capture_output=True, check=False)
+    if done.returncode != 0:
+        return None
+    return [os.fsdecode(f) for f in done.stdout.split(b"\0") if f]
+
+
+def failed(rows: list[str], sha9: str) -> bool:
+    """True when sha9's newest walk line says fail."""
+    mine = [row.split() for row in rows if row.startswith(f"walk {sha9} ")]
+    return bool(mine) and mine[-1][3:4] == ["fail"]
+
+
+def walk_leaned_on(tree: str, base: str, sha: str, rows: list[str]) -> str:
+    """The sha9 of the walked commit in base..sha whose walk still covers sha, else "" (the rule is in the docstring
+    at the top). Every git question that cannot be answered gives "", so a walk is asked for."""
+    if not base:
+        return ""
+    for old in git(tree, "rev-list", "--topo-order", f"{base}..{sha}").split():
+        if old == sha or walked(rows, old[:9]) < 0:
+            continue
+        after = git(tree, "rev-list", f"{old}..{sha}").split()
+        if not after or any(failed(rows, c[:9]) for c in after):
+            continue
+        files = tree_changes(tree, old, sha)
+        if files is not None and all(f.startswith(TEXT_PREFIXES) or f.endswith(".md") for f in files):
+            return old[:9]
+    return ""
 
 
 def refusal(sha9: str, branch: str, why: str) -> str:
@@ -299,6 +344,10 @@ def cmd_gate(a: argparse.Namespace) -> int:
     rows = lines(a.tree)
     at = walked(rows, sha9)
     if at < 0:
+        leaned = walk_leaned_on(a.tree, base, sha, rows)
+        if leaned:
+            print(f"pre-push: {sha9} differs from walked {leaned} only in docs, changelog or markdown; no walk needed")
+            return 0
         print(refusal(sha9, branch, f"no clean passing walk of {sha9} is logged for {branch}"))
         return 1
     pushes = sum(1 for row in rows[at + 1 :] if row.startswith(f"push {branch} "))
@@ -312,7 +361,12 @@ def cmd_gate(a: argparse.Namespace) -> int:
 
 def cmd_record(a: argparse.Namespace) -> int:
     if gated_ref(a.ref):
-        append(a.tree, f"push {a.ref.removeprefix('refs/heads/')} {a.sha[:9]}")
+        rows = lines(a.tree)
+        line = f"push {a.ref.removeprefix('refs/heads/')} {a.sha[:9]}"
+        if walked(rows, a.sha[:9]) < 0 and not skipped(rows, a.sha[:9]):
+            leaned = walk_leaned_on(a.tree, base_of(a.tree, a.sha, ""), a.sha, rows)
+            line += f" leaned-on {leaned}" if leaned else ""
+        append(a.tree, line)
     return 0
 
 
@@ -331,13 +385,108 @@ def cmd_ship(a: argparse.Namespace) -> int:
     if exempt(a.branch, files):
         return 0
     rows = lines(a.tree)
-    if walked(rows, sha9) >= 0 or skipped(rows, sha9):
+    if walked(rows, sha9) >= 0 or skipped(rows, sha9) or walk_leaned_on(a.tree, base, full, rows):
         return 0
     print(f"pr-ship: no clean passing walk or logged skip of {sha9}")
     return 1
 
 
+def _text_since_walk_cases() -> None:
+    """The gate, ship and record on a throwaway repo: what a walk of an earlier commit of the branch still covers."""
+
+    def g(*args: str) -> str:
+        cmd = ["git", "-C", tmp, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", *args]
+        return subprocess.run(cmd, capture_output=True, text=True, check=True).stdout.strip()
+
+    def commit(*paths: str, text: str = "x\n") -> str:
+        for name in paths:
+            (Path(tmp) / name).parent.mkdir(parents=True, exist_ok=True)
+            (Path(tmp) / name).write_text(text)
+        g("add", "-A")
+        g("commit", "-q", "--no-verify", "-m", "c")
+        return g("rev-parse", "HEAD")
+
+    def start(branch: str) -> None:
+        g("checkout", "-q", "-B", branch, walked_sha)
+
+    def gate(sha: str, branch: str = "feat/x") -> int:
+        a = argparse.Namespace(tree=tmp, ref=f"refs/heads/{branch}", branch=branch, sha=sha, since="")
+        with contextlib.redirect_stdout(io.StringIO()):
+            code = cmd_gate(a)
+            assert cmd_ship(a) == (0 if code == 0 else 1) or branch == "feat/spent", f"ship disagrees on {branch}"
+        return code
+
+    def walk(sha: str, result: str = "pass") -> None:
+        append(tmp, f"walk {sha[:9]} clean {result} j")
+
+    saved = dict(os.environ)
+    for key in [k for k in os.environ if k.startswith("GIT_") or k == "WALK_SKIP"]:
+        del os.environ[key]
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            g("init", "-q", "-b", "develop")
+            base = commit("app.py", "docs/a.md")
+            g("update-ref", "refs/remotes/origin/develop", base)
+            g("checkout", "-q", "-b", "feat/x")
+            walked_sha = commit("app.py", text="2\n")
+            walk(walked_sha)
+            for _ in range(MAX_PUSHES):
+                append(tmp, f"push feat/x {walked_sha[:9]}")
+
+            # 1: docs (test scripts too), changelog and markdown on a walked commit pass, past the push limit.
+            g("mv", "docs/a.md", "docs/b.md")
+            text = commit("docs/usecases/s/test-uc-1.py", "changelog/a.json", "services/x/README.md")
+            assert gate(text) == 0, "a text-only head needs no new walk"
+            cmd_record(argparse.Namespace(tree=tmp, ref="refs/heads/feat/x", sha=text))
+            assert lines(tmp)[-1] == f"push feat/x {text[:9]} leaned-on {walked_sha[:9]}", lines(tmp)[-1]
+
+            # 2: the trees are compared: other files, a move into docs/ and a deletion need a walk; an undo does not.
+            for n, path in enumerate(("config/a.json", ".github/workflows/a.yml", "package.json", "s/openapi.json")):
+                start(f"feat/other-{n}")
+                assert gate(commit(path), f"feat/other-{n}") == 1, f"{path} is not text"
+            start("feat/move")
+            g("mv", "app.py", "docs/app.py")
+            assert gate(commit(), "feat/move") == 1, "a move out of the code counts by its old name"
+            start("feat/delete")
+            g("rm", "-q", "app.py")
+            assert gate(commit("docs/c.md"), "feat/delete") == 1, "a deleted code file counts"
+            start("feat/undo")
+            commit("app.py", text="3\n")
+            assert gate(commit("app.py", text="2\n"), "feat/undo") == 0, "a change and its undo cancel out"
+
+            # 3: a failed walk of a later commit, the head included, is not hidden by the older pass.
+            start("feat/failed")
+            middle = commit("docs/d.md")
+            walk(middle, "fail")
+            assert gate(middle, "feat/failed") == 1, "the head's own walk failed"
+            assert gate(commit("docs/e.md"), "feat/failed") == 1, "a failed walk in between"
+
+            # 4: develop merged over an unpushed commit: with code it needs a walk, with docs only it does not.
+            for name, path, want in (("code", "lib.py", 1), ("docs", "docs/f.md", 0)):
+                g("checkout", "-q", "-B", f"develop-{name}", base)
+                g("update-ref", "refs/remotes/origin/develop", commit(path))
+                start(f"feat/merge-{name}")
+                commit("docs/g.md")
+                g("merge", "-q", "--no-verify", "--no-edit", f"develop-{name}")
+                assert gate(g("rev-parse", "HEAD"), f"feat/merge-{name}") == want, f"develop brought {name}"
+            g("update-ref", "refs/remotes/origin/develop", base)
+
+            # 5: a walked head's own push limit stands, and a walk of a commit the branch no longer has covers nothing.
+            for _ in range(MAX_PUSHES):
+                append(tmp, f"push feat/spent {walked_sha[:9]}")
+            assert gate(walked_sha, "feat/spent") == 1, "the third push of the walked commit is still refused"
+            g("checkout", "-q", "-B", "feat/rewritten", base)
+            assert gate(commit("app.py", text="2\n# amended\n"), "feat/rewritten") == 1, "not an ancestor"
+            g("checkout", "-q", "-B", "feat/reworded", base)
+            commit("app.py", text="2\n")
+            assert gate(commit("docs/h.md"), "feat/reworded") == 1, "same code, but the walk is on another commit"
+    finally:
+        os.environ.clear()
+        os.environ.update(saved)
+
+
 def self_test() -> int:
+    _text_since_walk_cases()
     assert exempt("feat/x", [".github/a.yml", "docs/b.html", "README.md"])
     assert not exempt("feat/x", ["docs/a.md", "src/a.py"])
     assert exempt("dependabot/npm/x", ["src/a.py"])

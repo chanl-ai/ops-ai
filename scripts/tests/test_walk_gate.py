@@ -87,6 +87,11 @@ def walk(repo: Path, sha: str, result: str = "pass") -> None:
     )
 
 
+def test_the_scripts_own_self_test_passes() -> None:
+    done = subprocess.run(["python3", str(WALK_LOG), "--self-test"], capture_output=True, text=True, check=False)
+    assert done.returncode == 0, done.stdout + done.stderr
+
+
 def test_a_push_with_no_walk_line_is_refused_and_names_the_commands(tmp_path: Path) -> None:
     repo, base = make_repo(tmp_path)
     head = commit(repo, "app.txt", "2\n")
