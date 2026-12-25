@@ -99,7 +99,7 @@ python-scripts: ## The script tests alone, on pytest-xdist workers
 VERIFY_JOBS ?= 4
 VERIFY_LOGS = $(eval VERIFY_LOGS := $(shell mktemp -d -t ops-verify-logs.XXXXXX))$(VERIFY_LOGS)
 VERIFY_POOL := pool-agents pool-tools pool-platform pool-pyright pool-kb pool-models pool-files pool-documents \
-  pool-runner pool-store pool-engine pool-packages pool-deploy
+  pool-runner pool-mono pool-store pool-engine pool-packages pool-deploy
 .PHONY: $(VERIFY_POOL)
 # One pool job: `$(call pool_job,<name>,<command>)` runs the command through keep_going into <name>.log.
 pool_job = $(KEEP) bash -c '$(2)' > $(VERIFY_LOGS)/$(1).log 2>&1
@@ -121,6 +121,8 @@ pool-documents:
 	@$(call pool_job,$@,OPS_TEST_DATABASE_URL=$(call db_for,documents) $(MAKE) -k -C services/documents-service verify)
 pool-runner:
 	@$(call pool_job,$@,OPS_TEST_DATABASE_URL=$(call db_for,runner) $(MAKE) -k -C services/runner-service verify)
+pool-mono:
+	@$(call pool_job,$@,OPS_TEST_DATABASE_URL=$(call db_for,mono) $(MAKE) -k -C services/mono verify)
 pool-pyright:
 	@$(call pool_job,$@,uv run python scripts/check_tests_typecheck.py packages)
 pool-store:
