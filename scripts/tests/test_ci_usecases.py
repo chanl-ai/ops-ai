@@ -1,5 +1,6 @@
 """The picker keeps the use cases a pull request adds or changes when the affected set is wider than one run fits."""
 
+import datetime as dt
 import sys
 import time
 from pathlib import Path
@@ -359,3 +360,20 @@ def test_stories_run_one_at_a_time_and_the_nightly_runs_each(
     monkeypatch.setattr(ci_usecases.usecase_batch, "LOGS", tmp_path / "batch")
     ci_usecases.run_ids(["story-sanity", "story-uc-224"], 3, 60, held=set())
     assert not overlapped
+
+
+def test_a_flaky_story_can_be_parked_and_a_change_to_it_gates_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entry = {**_entry("story-uc-224", str(dt.date.today())), "issue": 1}
+    assert quarantine.problems({"entries": [entry]}, dt.date.today()) == []
+    _story_tree(tmp_path, monkeypatch, [], one="@uc-224 @model")
+    monkeypatch.setattr(ci_usecases, "quarantine_data", lambda ref: {"entries": [entry]})
+    monkeypatch.setattr(ci_usecases.usecase_batch, "run", lambda item, timeout: (item, 1, 0.0, 0.0, tmp_path / "x.log"))
+    monkeypatch.setattr(ci_usecases.usecase_batch, "LOGS", tmp_path / "batch")
+    assert ci_usecases.main(["run", "story-uc-224"]) == 0
+    monkeypatch.setattr(ci_usecases, "git_changed", lambda base, head: [f"{FEATURES}/one.feature"])
+    assert ci_usecases.main(["run", "--base", "b", "story-uc-224"]) == 1
+    # A change to a shared step is not a change to this story.
+    monkeypatch.setattr(ci_usecases, "git_changed", lambda base, head: ["packages/usecase-bdd/steps/x.ts"])
+    assert ci_usecases.main(["run", "--base", "b", "story-uc-224"]) == 0
