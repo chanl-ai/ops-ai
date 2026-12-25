@@ -11,7 +11,7 @@ import httpx
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_identity.fastapi import DEV_TEAM
-from ops_ingest.reading import READER_VERSION
+from ops_ingest.reading import READER_VERSION, read, to_parsed_document
 from ops_kb.files import KnowledgeFiles
 
 from .conftest import intakes, kb_client
@@ -110,3 +110,26 @@ async def test_skip_keeps_a_second_copy_out_of_search(client: httpx.AsyncClient)
     assert skipped["status"] == "skipped" and "already in Telling us late" in skipped["warning"], skipped
     [kept] = data(await client.get(f"/v1/sources/{old['id']}/items"))["data"]
     assert kept["status"] == "indexed" and "duplicateOf" not in kept
+
+
+MENU_ONLY = b"""<html><head><title>Claims menu</title></head><body>
+<nav class="site-nav"><a href="/">Home</a> <a href="/claims">Claims</a> <a href="/contact">Contact</a></nav>
+<div class="cookie-banner"><p>We use cookies to remember your claim preferences.</p></div>
+<footer><p>Harbour Insurance claims line, open every day.</p></footer></body></html>"""
+
+
+async def test_a_page_cleaning_emptied_says_cleaning_removed_its_text_and_how_much(client: httpx.AsyncClient) -> None:
+    """A page that is only a menu, a cookie banner and a footer has text, and cleaning removed all of it: told only
+    that it has no text, a person looks for a fault in the file and never finds the setting that emptied it."""
+    src = await source_in(client, [], "Claims pages", cleaning={"furniture": True, "mainContent": True})
+    await html_file(client, src["id"], "menu.html", MENU_ONLY)
+    data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    [item] = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"]
+    reading = read(MENU_ONLY, filename="menu.html", mime_type="text/html")
+    removed = to_parsed_document(reading, furniture=True, main_content=True).removed_chars
+    assert removed > 40, "the page has text for cleaning to remove"
+    assert item["status"] == "failed", item
+    said = item["error"]
+    assert said != "The document has no text to index.", said
+    assert "clean" in said.lower() and str(removed) in said, said
+    assert data(await client.get(f"/v1/items/{item['id']}"))["error"] == said
