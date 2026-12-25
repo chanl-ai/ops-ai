@@ -23,6 +23,7 @@ gates) are in the root guide and are not repeated here:
 | `files-service/` | `ops_files` | 8750 | Data Hub: uploads | File bytes, versions, references, legal holds, storage settings | [CLAUDE.md](files-service/CLAUDE.md) |
 | `documents-service/` | `ops_documents` | 8760 | Data Hub: Documents | Extractions, document types, layouts, templates; reads bytes through files-service, never holds them | [CLAUDE.md](documents-service/CLAUDE.md) |
 | `runner-service/` | `ops_runner` | 8770 | Code tools | Code tools' Python on WASM; no network, no secrets, no database | [CLAUDE.md](runner-service/CLAUDE.md) |
+| `mono/` | `ops_mono` | every port above | none | Nothing of its own: starts all eight services and the worker in one process (`make up MONO=1`), each in its own scope | [CLAUDE.md](mono/CLAUDE.md) |
 | `hitl-service/` | none | none | none | Stub folder; Reviews live in agents-service ([human in the loop](../docs/architecture/human-in-the-loop.md)) | [CLAUDE.md](hitl-service/CLAUDE.md) |
 
 `make up` runs all of them except hitl-service; `make health` lists each with its port and pid.
