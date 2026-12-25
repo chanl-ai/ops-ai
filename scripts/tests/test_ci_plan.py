@@ -528,6 +528,32 @@ def test_a_pull_request_that_changes_scripts_or_a_workflow_runs_the_script_tests
     assert not _runs("script-tests", plan(tmp_path, "apps/console/src/x.ts", event="pull_request"))
 
 
+def test_a_pull_request_that_changes_what_a_script_test_reads_runs_the_script_tests(tmp_path: Path) -> None:
+    """The hooks, the actions, the make files and these config files are read by script tests, so a broken one would
+    otherwise show first on develop's full run."""
+    for changed in (
+        ".githooks/pre-push",
+        ".github/actions/setup/action.yml",
+        ".github/CODEOWNERS",
+        "make/git.mk",
+        "Makefile",
+        "config/quarantine.json",
+        "config/review-levels.txt",
+        "config/docs-public-paths.txt",
+        "config/ci-cache-settings.json",
+        "deploy/database/mssql_local.sh",
+    ):
+        p = plan(tmp_path, changed, event="pull_request")
+        assert _runs("script-tests", p), (changed, p)
+    assert not _runs("script-tests", plan(tmp_path, "config/leak-baseline.txt", event="pull_request"))
+
+
+def test_a_release_branch_push_runs_the_script_tests_once(tmp_path: Path) -> None:
+    p = plan(tmp_path, "scripts/pr_flow.py", ref="refs/heads/rc/1.2.3", event="push")
+    assert _runs("repo", p) and "scripts" in [e["part"] for e in json.loads(p["repo_jobs"])], p
+    assert not _runs("script-tests", p), p
+
+
 def test_a_change_under_deploy_fly_or_deploy_images_alone_runs_the_script_tests(tmp_path: Path) -> None:
     """test_stg_prototype.py copies files out of deploy/fly and deploy/images, so a change of one of them breaks a
     script test while touching nothing under scripts/. A change of deploy/fly/staging/apps.py alone passed its pull
@@ -547,7 +573,7 @@ def test_a_change_under_deploy_fly_or_deploy_images_alone_runs_the_script_tests(
 
 def test_the_script_tests_are_their_own_job_with_the_environment_they_had_in_checks() -> None:
     checks, scripts = _ci_job("checks"), _ci_job("script-tests")
-    assert scripts["name"] == "script tests"  # the merge queue takes it over by this name
+    assert scripts["name"] == "script tests"
     run = "uv run pytest -q -n auto --dist loadfile scripts/tests"
     assert [s.get("run") for s in scripts["steps"]].count(run) == 1
     assert run not in [s.get("run") for s in checks["steps"]]
@@ -555,7 +581,8 @@ def test_the_script_tests_are_their_own_job_with_the_environment_they_had_in_che
     assert scripts["services"] == checks["services"]
     setup = next(s for s in scripts["steps"] if s.get("uses") == "./.github/actions/setup")
     assert setup["with"] == {"node": "true", "browser": "true", "infra": "true"}, setup["with"]
-    assert any("caddy" in s.get("run", "") for s in scripts["steps"])
+    # No script test runs Caddy (test_stg_deploy.py puts a stub on PATH), so the job does not pull it.
+    assert not any("caddy" in s.get("run", "") for s in scripts["steps"])
     # A red one blocks the merge.
     assert "script-tests" in _ci_ok()[0]["needs"] and "script-tests" in _ci_job("ready")["needs"]
 

@@ -10,7 +10,8 @@ A new test database is a clone, `CREATE DATABASE ... TEMPLATE`, of a template th
 kb, files and documents), their store code and ops_store, ops_service_kit and ops_engine. A clone takes a fraction of a
 second where migrating the chains took tens of seconds. The template is built again only when that hash changes, and
 the ones with an older hash are dropped. OPS_TEST_TEMPLATE=0 migrates each database as before. A database that already
-exists (a caller named one) is checked and migrated in place, as before.
+exists (a caller named one) is checked and migrated in place, as before; the run says it is reused, rows and all, and
+OPS_TEST_FRESH=1 drops it first.
 
 With --workers N (a parallel run, `make test PAR=N`) it also makes N copies of the migrated database, `<name>_gw0` to
 `<name>_gw<N-1>`, one per pytest-xdist worker (ops_service_kit.testdb.use_worker_database). A copy is a template clone,
@@ -68,6 +69,13 @@ def template_name(chains: tuple[str, ...]) -> str:
     return f"ops_tpl_{label}_{digest.hexdigest()[:12]}"
 
 
+def may_drop(name: str) -> None:
+    """A stack's own database reaches this script when OPS_DATABASE_URL names it, under any name, so only a name made
+    for tests is dropped."""
+    if not name.startswith("ops_test"):
+        raise SystemExit(f"test_db: not dropping {name}; only a database named ops_test* is dropped. Drop it yourself")
+
+
 async def create(url: str) -> None:
     parsed = make_url(url)
     if parsed.database is None or parsed.database.startswith("ops_runtime"):
@@ -81,6 +89,7 @@ async def create(url: str) -> None:
     admin = create_async_engine(parsed.set(database="postgres"), isolation_level="AUTOCOMMIT")
     async with admin.connect() as c:
         if stale:
+            may_drop(parsed.database)
             print(f"test_db: rebuilding {parsed.database}: {'; '.join(stale)}", file=sys.stderr)
             await c.execute(text(f'drop database if exists "{parsed.database}" with (force)'))
         found = (await c.execute(text("select 1 from pg_database where datname = :n"), {"n": parsed.database})).first()
@@ -120,6 +129,30 @@ async def migrate(url: str, chains: tuple[str, ...] = CHAINS) -> None:
             upgrade_chains(url, chains)
     finally:
         # Closing the session releases the lock, on success or failure.
+        await admin.dispose()
+
+
+async def reuse_or_drop(url: str) -> None:
+    """Says that an existing test database is used again, with its rows; OPS_TEST_FRESH=1 drops it first instead."""
+    parsed = make_url(url)
+    if parsed.database is None or parsed.database.startswith("ops_runtime"):
+        raise SystemExit(f"test_db: refusing {parsed.database}; tests get their own database")
+    admin = create_async_engine(parsed.set(database="postgres"), isolation_level="AUTOCOMMIT")
+    try:
+        async with admin.connect() as c:
+            found = text("select 1 from pg_database where datname = :n")
+            if (await c.execute(found, {"n": parsed.database})).first() is None:
+                return
+            if os.environ.get("OPS_TEST_FRESH") == "1":
+                may_drop(parsed.database)
+                await c.execute(text(f'drop database if exists "{parsed.database}" with (force)'))
+                return
+            print(
+                f"test_db: reusing {parsed.database}; it may hold rows"
+                + (" (OPS_TEST_FRESH=1 drops it first)" if parsed.database.startswith("ops_test") else ""),
+                file=sys.stderr,
+            )
+    finally:
         await admin.dispose()
 
 
@@ -185,6 +218,7 @@ if __name__ == "__main__":
     target = args[0]
     server = make_url(target).set(drivername="postgresql", database="postgres")
     asyncio.run(sweep(server.render_as_string(hide_password=False), dry_run=False))
+    asyncio.run(reuse_or_drop(target))
     cloned = os.environ.get("OPS_TEST_TEMPLATE") != "0" and asyncio.run(clone(target, service))
     if not cloned:
         asyncio.run(create(target))
