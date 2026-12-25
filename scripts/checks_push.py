@@ -9,6 +9,7 @@ shared). The generated pages are rewritten first; one that changed stops the pus
 from __future__ import annotations
 
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -61,6 +62,23 @@ def check(name: str, staged: str, *extra: str) -> tuple[str, int, str]:
     return name, out.returncode, out.stdout + out.stderr
 
 
+def lint(files: list[str]) -> tuple[str, int, str]:
+    """The `checks` job's "Lint and format the changed Python" step, which is not on the make list."""
+    python = [f for f in files if f.endswith(".py") and Path(f).is_file()]
+    if not python:
+        return "python-lint", 0, ""
+    ruff = shlex.split(os.environ.get("RUFF") or "uv run ruff")
+    runs = [
+        subprocess.run([*ruff, *args, *python], capture_output=True, text=True, check=False)
+        for args in (["format", "--check"], ["check"])
+    ]
+    return (
+        "python-lint",
+        max(r.returncode for r in runs),
+        "== python-lint\n" + "".join(r.stdout + r.stderr for r in runs),
+    )
+
+
 def main() -> int:
     os.chdir(git("rev-parse", "--show-toplevel").strip())
     base = os.environ.get("BASE") or "origin/develop"
@@ -73,6 +91,7 @@ def main() -> int:
         listed.flush()
         results = [check(name, listed.name, "CHECKS_WRITE=1") for name in GENERATED]
         with ThreadPoolExecutor(int(os.environ.get("JOBS") or 3)) as pool:
+            results.append(lint(files))
             results += pool.map(lambda name: check(name, listed.name), [n for n in NAMES if n not in GENERATED])
     ran = [name for name, _, out in results if f"== {name}" in out]
     failed = [(name, out) for name, code, out in results if code]
