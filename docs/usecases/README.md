@@ -475,3 +475,8 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-1008 | kb-service | A source whose document failed to read says Degraded with the count | api | draft |
 | uc-1010 | platform-service | A risk admin keeps a risk register | api, sdk, cli | draft |
 | uc-1012 | agents-service | Fair run turns | api | draft |
+| uc-1013 | kb-service | A base with Table rows on answers a fee question from one row | api | draft |
+| uc-1014 | kb-service | A fixed-size source answers a question worded like a heading | api | draft |
+| uc-1015 | kb-service | A bad source rule is refused and the source still syncs | api | draft |
+| uc-1016 | kb-service | A source moved to another collection is found by a condition on it | api | draft |
+| uc-1017 | kb-service | A condition on a mapped detail field narrows a search | api | draft |
