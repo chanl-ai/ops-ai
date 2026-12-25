@@ -99,3 +99,17 @@ def test_every_name_it_runs_has_a_command_and_a_store_change_reads_for_team_filt
     finally:
         staged.unlink()
     assert "test_team_reads.py" in out, out
+
+
+def test_an_export_of_the_pushed_commit_is_checked_from_its_file_list(tmp_path: Path) -> None:
+    """The pre-push hook's export has no git folder, so the changed paths come in a file."""
+    (tmp_path / "Makefile").write_text('checks:\n\t@echo "== $(CHECKS)"\n\t@test $(CHECKS) != known-traps\n')
+    (tmp_path / "changed").write_text("note.md\n")
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("MAKE", "GIT_"))}
+    env |= {"CHECKS_PUSH_FILES": str(tmp_path / "changed")}
+    out = subprocess.run(
+        [sys.executable, str(SCRIPT)], cwd=tmp_path, env=env, capture_output=True, text=True, check=False
+    )
+    assert out.returncode == 1 and "failed: known-traps (run alone: make checks CHECKS=known-traps)" in out.stdout, (
+        out.stdout + out.stderr
+    )

@@ -18,9 +18,9 @@ def git(repo: Path, *args: str) -> str:
     return done.stdout.strip()
 
 
-def push(repo: Path, since: str, to: str) -> subprocess.CompletedProcess[str]:
+def push(repo: Path, since: str, to: str, extra: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
     refs = f"refs/heads/main {to} refs/heads/main {since}\n"
-    env = {"PATH": "/usr/bin:/bin", "OPS_RUFF": RUFF, "HOME": str(repo), "OPS_FULL_HOOK": "1"}
+    env = {"PATH": "/usr/bin:/bin", "OPS_RUFF": RUFF, "HOME": str(repo), "OPS_FULL_HOOK": "1", **(extra or {})}
     return subprocess.run(
         ["sh", str(repo / ".githooks/pre-push")],
         cwd=repo,
@@ -382,3 +382,86 @@ def test_a_hotfix_push_with_no_card_and_no_plan_passes_even_on_a_rule_file(tmp_p
         check=False,
     )
     assert done.returncode == 0, done.stdout + done.stderr
+
+
+# A stand-in for `make checks-push`: what it runs is proven in test_checks_push.py. This one fails as that does, on a
+# pushed file holding PLANTED, and fails when the hook did not put the uv stand-in first on PATH.
+CHECKS_MAKEFILE = """checks-push:
+\t@if grep -q PLANTED $$(cat $(CHECKS_PUSH_FILES)); then echo "checks-push: failed: known-traps "; exit 1; fi
+\t@case "$$(command -v uv)" in */.bin/uv) ;; *) echo "uv is not the stand-in"; exit 1 ;; esac
+\t@echo "checks-push: ran known-traps"
+"""
+
+
+def checks_repo(tmp_path: Path, script: str = "reads CHECKS_PUSH_FILES") -> tuple[Path, str]:
+    repo, _ = make_repo(tmp_path)
+    if (ROOT / "scripts/hook-checks.sh").exists():
+        (repo / "scripts/hook-checks.sh").write_text((ROOT / "scripts/hook-checks.sh").read_text())
+    (repo / "scripts/checks_push.py").write_text(f"# {script}\n")
+    (repo / "make").mkdir()
+    (repo / "make/checks.mk").write_text(CHECKS_MAKEFILE)
+    (repo / "Makefile").write_text("include make/checks.mk\n")
+    (repo / ".venv/bin").mkdir(parents=True)
+    for tool in ("ruff", "python"):
+        (repo / ".venv/bin" / tool).symlink_to(ROOT / ".venv/bin" / tool)
+    git(repo, "add", "scripts", "make", "Makefile")
+    git(repo, "commit", "-qm", "the checks")
+    base = git(repo, "rev-parse", "HEAD")
+    git(repo, "update-ref", "refs/remotes/origin/develop", base)
+    return repo, base
+
+
+def tools(repo: Path) -> dict[str, str]:
+    """uv and node as a developer's machine has them; the hook needs only that they are found."""
+    bin_dir = repo.parent / "tools"
+    bin_dir.mkdir(exist_ok=True)
+    for name in ("uv", "node"):
+        (bin_dir / name).write_text("#!/bin/sh\nexit 0\n")
+        (bin_dir / name).chmod(0o755)
+    return {"PATH": f"{bin_dir}:/usr/bin:/bin"}
+
+
+def push_note(
+    repo: Path, base: str, text: str, message: str, extra: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
+    (repo / "note.md").write_text(text)
+    git(repo, "add", "note.md")
+    git(repo, "commit", "-qm", message)
+    return push(repo, base, git(repo, "rev-parse", "HEAD"), {**tools(repo), **(extra or {})})
+
+
+def test_a_push_that_fails_a_quick_check_is_refused_and_a_clean_one_goes_through(tmp_path: Path) -> None:
+    repo, base = checks_repo(tmp_path)
+    done = push_note(repo, base, "PLANTED\n", "a note")
+    assert done.returncode != 0, done.stdout + done.stderr
+    assert "checks-push: failed: known-traps" in done.stdout, done.stdout
+    assert push_note(repo, git(repo, "rev-parse", "HEAD"), "fine\n", "another note").returncode == 0
+
+
+def test_a_checkpoint_push_reports_a_red_quick_check_and_goes_on(tmp_path: Path) -> None:
+    repo, base = checks_repo(tmp_path)
+    done = push_note(repo, base, "PLANTED\n", "wip [skip ci]")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "checkpoint push, so it goes on" in done.stdout, done.stdout
+
+
+def test_make_flags_handed_down_by_make_push_do_not_turn_a_red_check_green(tmp_path: Path) -> None:
+    """`make push` runs git, and so this hook, inside a make recipe, which hands its own MAKEFLAGS down: with `i`
+    (ignore errors) the inner make exits 0 whatever failed."""
+    repo, base = checks_repo(tmp_path)
+    done = push_note(repo, base, "PLANTED\n", "a note", extra={"MAKEFLAGS": "i"})
+    assert done.returncode != 0 and "known-traps" in done.stdout, done.stdout + done.stderr
+
+
+def test_a_tree_with_no_environment_pushes_and_says_what_it_skipped(tmp_path: Path) -> None:
+    repo, base = checks_repo(tmp_path)
+    (repo / ".venv/bin/ruff").unlink()
+    done = push_note(repo, base, "PLANTED\n", "a note", extra={"OPS_RUFF": ""})
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "SKIPPED lint, format and the quick checks" in done.stdout and ".venv" in done.stdout, done.stdout
+
+
+def test_a_branch_cut_before_the_quick_checks_still_pushes(tmp_path: Path) -> None:
+    repo, base = checks_repo(tmp_path, "an older one")
+    done = push_note(repo, base, "PLANTED\n", "a note")
+    assert done.returncode == 0 and "no make checks-push that reads" in done.stdout, done.stdout + done.stderr
