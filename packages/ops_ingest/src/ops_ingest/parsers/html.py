@@ -235,24 +235,26 @@ def _words(node: NavigableString) -> str:
     return "" if isinstance(node, PreformattedString) else " ".join(str(node).split())
 
 
-def _item_parts(node: Tag) -> Iterator[str | Tag]:
-    """A list item's own text in order, with each list and table it holds given as itself."""
+def _item_parts(node: Tag) -> Iterator[tuple[str, Tag] | Tag]:
+    """A list item's own text in order, each piece with the element that holds it, and each list and table the item
+    holds given as itself."""
     for child in node.children:
         if isinstance(child, NavigableString):
             if text := _words(child):
-                yield text
+                yield text, node
         elif isinstance(child, Tag):
             if child.name in _LISTS or child.name == "table":
                 yield child
             elif child.find([*_LISTS, "table"]) is not None:
                 yield from _item_parts(child)
             elif text := _text(child):
-                yield text
+                yield text, child
 
 
 def _list(node: Tag, builder: DocumentBuilder, keep_tables: bool, *, mark: bool) -> None:
-    """A list as one paragraph with a line per item: a numbered item keeps its number, a sub-item sits on its own
-    line under its parent, and a table in an item stays a table."""
+    """A list as a paragraph with a line per item: a numbered item keeps its number, a sub-item sits on its own
+    line under its parent, and a table in an item stays a table. Page furniture is judged for each piece of each
+    item, so a cookie line among the steps starts a paragraph of its own and is marked alone."""
     flags = _flags(node, mark)
     lines: list[str] = []
 
@@ -267,6 +269,7 @@ def _list(node: Tag, builder: DocumentBuilder, keep_tables: bool, *, mark: bool)
             words.clear()
 
     def items(of: Tag, depth: int) -> None:
+        nonlocal flags
         number = _start(of)
         indent = _INDENT * depth
         for child in of.children:
@@ -279,15 +282,20 @@ def _list(node: Tag, builder: DocumentBuilder, keep_tables: bool, *, mark: bool)
             words: list[str] = []
             lead = f"{indent}{marker}"
             for part in _item_parts(child):
-                if isinstance(part, str):
-                    words.append(part)
+                if isinstance(part, tuple):
+                    text, holder = part
+                    if (here := _flags(holder, mark)) != flags:
+                        line(words, lead)
+                        flush()
+                        flags = here
+                    words.append(text)
                     continue
                 if words:
                     line(words, lead)
                     lead = f"{indent}{' ' * len(marker)}"
                 if part.name == "table":
                     flush()
-                    _any_table(part, builder, keep_tables, mark=mark, flags=flags)
+                    _any_table(part, builder, keep_tables, mark=mark, flags=_flags(part, mark))
                 else:
                     items(part, depth + 1)
             line(words, lead)
