@@ -10,6 +10,7 @@ from tempfile import mkdtemp
 from typing import Any
 
 import httpx
+import pytest
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -195,6 +196,31 @@ async def test_a_settings_save_never_approves_an_ai_step(client: httpx.AsyncClie
     }
     saved = data(await client.patch(f"/v1/sources/{src['id']}", json=patch))
     assert saved["ingest"]["approval"]["status"] == "pending" and saved["ingest"]["approval"]["approvedSteps"] == []
+
+
+async def test_a_plain_headings_split_is_never_named_email_templates(
+    engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two presets with the same steps cannot both be read back from them: a source split at its headings, new or
+    saved so, shows as Email templates, while a preset whose steps are its own still reads back by name."""
+    switch = "OPS_KB_TABLE_ROWS_DEFAULT"
+
+    async def preset_after(client: httpx.AsyncClient, source_id: str, steps: list[str]) -> str:
+        saved = data(await client.patch(f"/v1/sources/{source_id}", json={"ingest": {"strategies": steps}}))
+        if saved["rebuild"] is not None:
+            await finished(client, saved["rebuild"]["id"])
+        return str(data(await client.get(f"/v1/sources/{source_id}"))["ingest"]["preset"])
+
+    monkeypatch.setenv(switch, "false")
+    async with kb_client(engine, tenant) as client:
+        src = await file_source(client)
+        shown = data(await client.get(f"/v1/sources/{src['id']}"))["ingest"]
+        assert (shown["strategies"], shown["preset"]) == (["structure", "context_headers", "card"], "documents"), shown
+    monkeypatch.setenv(switch, "true")
+    async with kb_client(engine, tenant) as client:
+        manual = ["structure", "context_headers", "parent_child"]
+        assert await preset_after(client, src["id"], manual) == "policy_manual"
+        assert await preset_after(client, src["id"], ["structure", "context_headers"]) != "email_templates"
 
 
 def test_the_card_step_changes_no_piece_and_no_preset() -> None:
