@@ -115,6 +115,9 @@ LABELS = {
 
 
 def changes_between(old: Json, new: Json) -> list[str]:
+    if new.get("source") is not None and new.get("source") != old.get("source"):
+        # A skill written as text has its instructions made from it, so one edit is one line.
+        old, new = {**old, "instructions": None}, {**new, "instructions": None}
     return changed_fields(old, new, {**LABELS, "source": "skill text"})
 
 

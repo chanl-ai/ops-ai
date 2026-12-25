@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field, JsonValue, TypeAdapter
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from ops_contracts.agent_settings import DOCUMENT_KEY, settings_of
 from ops_service_kit import narrow
 from ops_service_kit.errors import Conflict, NotFound
 from ops_service_kit.http import Json, JsonList, Out
@@ -28,7 +29,6 @@ from ops_store.schema import TEAM_OWNED, TENANT_SCOPED, team_owned_via
 from ops_store.search import contains
 from ops_store.team_scope import any_team, team_visible
 
-from ..domain.agent_spec import DOCUMENT_KEY, settings_of
 from .base import metadata
 from .evals import eval_runs
 from .graphs import graph_threads, mine

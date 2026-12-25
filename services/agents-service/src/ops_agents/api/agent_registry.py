@@ -28,6 +28,7 @@ from ops_agents.activities.catalog import (
     SpecLoop,
     WidgetPinRule,
 )
+from ops_contracts.agent_settings import DOCUMENT_KEY
 from ops_service_kit.errors import Conflict, NotFound, Unprocessable
 from ops_service_kit.http import Json, JsonList, JsonValue
 from ops_service_kit.logging import get_logger
@@ -35,7 +36,7 @@ from ops_service_kit.narrow import json_list, json_object
 from ops_store import isolation
 
 from ..app import agent_brief
-from ..domain.agent_spec import DOCUMENT_KEY, pins_following_grants
+from ..domain.agent_spec import pins_following_grants
 from ..store.agent_registry import (
     AgentRegistry,
     AgentRow,
