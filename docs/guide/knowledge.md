@@ -346,6 +346,11 @@ The **Sync** section holds three settings:
 | Removed at its source | **Keep and flag it** leaves the last version searchable, marked Removed at source. **Remove it from search** takes it out |
 | Tell the owner when a sync fails | An email and a Human Tasks item go to the base's owner. Can be turned off |
 
+`opsai kb changes` lists the changes that wait for review. Each line shows the change's id, where it came from (`source_sync` for a
+sync, `generated_faq` for an FAQ draft), its status, the document's title and a summary of what changed. `--view` takes `open` (the default),
+`mine`, `resolved` or `all`, and `--kb <kb-id>` keeps the changes to one base's documents. `opsai kb change <id>`
+prints one change in full.
+
 ## Tables in a file
 
 A file source splits each lookup table into one passage per row, so an answer that cites a fee or a rate cites its

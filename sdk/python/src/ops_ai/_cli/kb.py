@@ -14,6 +14,8 @@ from ops_ai._transport import every_page
 from .common import client, emit, marked, parser, refuse, short, table, verb_options
 
 PURPOSE = "knowledge_source"
+# The views of the changes list, as the Changes page's tabs name them; the first is what waits on review.
+CHANGE_VIEWS = ("open", "mine", "resolved", "all")
 
 
 def main(argv: list[str]) -> int:
@@ -87,8 +89,10 @@ def main(argv: list[str]) -> int:
     search.add_argument("kb")
     search.add_argument("question")
     changes = sub.add_parser("changes", parents=common, help="knowledge changes waiting on review")
-    changes.add_argument("--kb")
-    changes.add_argument("--view")
+    changes.add_argument("--kb", help="only changes to this knowledge base's documents")
+    changes.add_argument(
+        "--view", choices=CHANGE_VIEWS, default=CHANGE_VIEWS[0], help="open (the default), mine, resolved or all"
+    )
     sub.add_parser("change", parents=common, help="one knowledge change").add_argument("change")
     ns = ap.parse_args(argv)
     try:
@@ -159,7 +163,7 @@ def _dispatch(ns: argparse.Namespace, ops: OpsAI) -> int:
         return emit(ns, answer, text=_answer(answer))
     if ns.verb == "changes":
         rows = every_page(kb.changes_list, kb_id=ns.kb, view=ns.view)
-        return table(ns, rows, "id", "kind", "status", "title")
+        return table(ns, rows, "id", "origin", "status", "documentTitle", "summary")
     if ns.verb == "change":
         return emit(ns, kb.changes_get(ns.change))
     return 2

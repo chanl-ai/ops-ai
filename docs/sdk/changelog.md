@@ -23,10 +23,15 @@ Not released yet. Upgrade from 1.0.0 or later.
 - SDK callers: no SDK reads `OPS_BASE_URL`, `OPS_API_KEY`, `OPS_TOKEN`, `OPS_TEAM` or `OPS_PROFILE`. Read them in your script and pass them. The `opsai` command line still reads them.
 - SDK callers: the `profile` argument is removed from `OpsAI(...)` and `new OpsAI({...})`. Use `OpsAI.from_login("name")` or `OpsAI.fromLogin('name')`.
 - TypeScript callers: a client that holds a person's token and an API key sends the token and not the key, as the Python client does.
+- Command line: `opsai kb changes` lists the open changes when no `--view` is given. It used to list the resolved ones, so a script that reads decided changes passes `--view resolved`. `--view` takes `open`, `mine`, `resolved` or `all` and refuses any other value.
 
 **Upgrade steps**: [Upgrade to 2.0.0](upgrading.md#upgrade-to-200).
 
 **Deprecations**: none. The old forms are removed.
+
+**Fixed**
+
+- `opsai kb changes` shows where each change came from, its document's title and a summary. The origin and title columns used to be dashes.
 
 ### Version 1.3.0
 
