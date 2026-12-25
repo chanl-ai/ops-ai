@@ -45,7 +45,9 @@
       "tests/test_list_routes.py",
       "tests/test_statement_budget.py",
       "tests/test_table_rows_default.py",
-      "tests/test_failed_document_shown_everywhere.py"
+      "tests/test_failed_document_shown_everywhere.py",
+      "tests/test_added_file_names.py",
+      "tests/test_add_existing_files.py"
     ],
     "platform-service": [
       "tests/test_store_both_databases.py",

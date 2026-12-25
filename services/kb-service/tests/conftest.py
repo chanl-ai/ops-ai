@@ -49,6 +49,8 @@ BOTH_DATABASES = frozenset(
         "test_statement_budget.py",
         "test_table_rows_default.py",
         "test_failed_document_shown_everywhere.py",
+        "test_added_file_names.py",
+        "test_add_existing_files.py",
     }
 )
 
