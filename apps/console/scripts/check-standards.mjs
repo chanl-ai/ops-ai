@@ -462,11 +462,23 @@ function openings(text, tags) {
   return out;
 }
 const LABEL_TAGS = ['Button', 'LoadingButton', 'DropdownMenuItem', 'AlertDialogAction'];
-/** The one-line text constants a file declares. A name declared twice keeps its longer text, so a short twin hides nothing. */
+/**
+ * The one-line text constants a file declares. A name the file may also bind in another way (another declaration, a
+ * parameter, a prop) is left out, so its label counts as unread. Two text constants of one name keep the longer text.
+ */
 function textConstants(text) {
   const out = new Map();
-  for (const m of text.matchAll(/\bconst (\w+)(?:\s*:\s*string)?\s*=\s*(['"`])((?:(?!\2)[^\n\\])*)\2(?: as const)?\s*(?=[;,\n]|$)/g))
-    if (!(m[2] === '`' && m[3].includes('${')) && m[3].length >= (out.get(m[1])?.length ?? 0)) out.set(m[1], m[3]);
+  const texts = {};
+  for (const m of text.matchAll(/\bconst (\w+)(?:\s*:\s*string)?\s*=\s*(['"`])((?:(?!\2)[^\n\\])*)\2(?: as const)?\s*(?=[;,\n]|$)/g)) {
+    if (m[2] === '`' && m[3].includes('${')) continue;
+    texts[m[1]] = (texts[m[1]] ?? 0) + 1;
+    if (m[3].length >= (out.get(m[1])?.length ?? 0)) out.set(m[1], m[3]);
+  }
+  for (const name of out.keys()) {
+    const declared = [...text.matchAll(new RegExp(`\\b(?:const|let|var|function)\\s+${name}\\b`, 'g'))].length;
+    const bound = new RegExp(`[({,]\\s*${name}\\s*(?:[,:)]|=(?!=))|[,:]\\s*${name}\\s*\\}|(?:\\(|const|let|var)\\s*\\{\\s*${name}\\s*\\}|\\b${name}\\s*=>`);
+    if (declared > texts[name] || bound.test(text)) out.delete(name);
+  }
   return out;
 }
 const BRACED = /\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}/g;
@@ -485,7 +497,7 @@ function labelsOf(text) {
     return { index: o.index, literal, unread: drawn.includes('{') };
   });
   const given = (from, attrs, names) => {
-    for (const m of attrs.matchAll(new RegExp(`(?<![\\w.])(?:${names})=(?:"([^"]*)"|\\{\\s*(?:'([^']*)'|(\\w+)\\s*\\})?)`, 'g'))) {
+    for (const m of attrs.matchAll(new RegExp(`(?<![\\w.])(?:${names})=(?:"([^"]*)"|\\{\\s*(?:'([^']*)'\\s*\\}|(\\w+)\\s*\\})?)`, 'g'))) {
       const literal = m[1] ?? m[2] ?? constants.get(m[3]);
       labels.push({ index: from + m.index, literal: literal ?? '', unread: literal === undefined });
     }
@@ -552,6 +564,8 @@ if (process.argv.includes('--self-test')) {
     ['label: a locked button named by a constant', labelHits("const EDIT = 'Edit owner and class';\n<LockedReason area=\"agents\" action=\"edit\" label={EDIT} />"), 1],
     ['label: a long aria-label on a short button', labelHits('<Button aria-label={`Edit owner and class of ${name}`}><Pencil /> Edit</Button>'), 0],
     ['label: an expression is unread', unreadLabels("<Button>{paused ? 'Resume' : 'Pause'}</Button><LockedReason label={verb} />"), 2],
+    ['label: a string that goes on is unread', unreadLabels("<LockedReason label={'Edit' + ' owner and class'} />"), 1],
+    ['label: a constant whose name is also a prop or an expression is unread', unreadLabels("const label = 'Add';\nfunction Row({ label }: Props) { return <Button>{label}</Button>; }\nconst verb = 'Add';\nconst verb = open ? 'Show more tools' : 'Fewer';\n<Button>{verb}</Button>"), 2],
     ['label: an icon chosen by a condition is not', unreadLabels('<Button disabled={busy}>{busy ? <Loader2 /> : <Plus />} {done && <Check />} Add</Button>'), 0],
     ['size: h-7 on a button', sizeHits('<Button size="sm" className="h-7">Go</Button>'), 1],
     ['size: link with p-0', sizeHits('<Button variant="link" className="p-0">Go</Button>'), 1],
