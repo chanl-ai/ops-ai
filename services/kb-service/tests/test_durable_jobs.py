@@ -32,6 +32,7 @@ from ops_kb.service import KnowledgeService
 from ops_kb.store import KnowledgeStore, knowledge
 from ops_kb.tool_sources import Answer
 from ops_service_kit.settings import Settings
+from ops_sources.contract import AT_ONCE
 from ops_store import isolation
 from ops_store.job_runner import JobRunner
 
@@ -605,6 +606,10 @@ async def test_cancelling_a_running_tool_sync_ends_it_after_the_current_page(
 ) -> None:
     monkeypatch.setenv("OPS_KB_SYNC_WAIT_S", "0")
     files, web = _files(tmp_path), WebPlugin()
+    # More pages than a run fetches at once, so a sync that went on after the stop would fetch more than that.
+    web.pages |= {
+        f"{SITE}/lending/page-{n}": html(f"Page {n}", f"Branch {n} opens at nine.") for n in range(2 * AT_ONCE)
+    }
     held, opened, fetched = asyncio.Event(), asyncio.Event(), list[str]()
     real = web.call
 
@@ -625,7 +630,8 @@ async def test_cancelling_a_running_tool_sync_ends_it_after_the_current_page(
         data(await c.post(f"/v1/sync-runs/{run_id}/cancel"))
         opened.set()
         run = await ended(c, run_id)
-        assert (run["status"], len(fetched)) == ("cancelled", 1), run
+        # The pages in hand are finished and no other is taken; how many are in hand depends on timing.
+        assert run["status"] == "cancelled" and 1 <= len(fetched) <= AT_ONCE, (run, fetched)
 
 
 async def test_a_job_waiting_for_a_held_source_keeps_its_tries_and_starts_soon_after(
