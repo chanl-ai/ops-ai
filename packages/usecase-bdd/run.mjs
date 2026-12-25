@@ -6,7 +6,7 @@
 // It never starts a stack. Exits 0 when no story failed, 1 when one failed, 2 when it could not run at all.
 import { spawnSync } from 'node:child_process';
 import { writeFileSync, mkdirSync, rmSync, existsSync } from 'node:fs';
-import { readFresh, exitCode, storiesFrom } from './results.mjs';
+import { readFresh, exitCode, neverRan, storiesFrom } from './results.mjs';
 import { classify, stagingUrl } from './targets.mjs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
@@ -77,4 +77,5 @@ for (const s of stories) {
 }
 const count = (st) => stories.filter((s) => s.status === st).length;
 console.log(`uc: ${count('works')} work, ${count('broken')} broken, ${count('not available')} not available, ${count('not run')} not run`);
+if (layers.length > 1) for (const name of neverRan(stories)) console.log(`NEVER RAN     ${name}: no layer can drive it`);
 process.exit(exitCode(stories));

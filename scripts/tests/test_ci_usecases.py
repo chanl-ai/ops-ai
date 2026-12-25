@@ -381,17 +381,20 @@ def test_a_flaky_story_can_be_parked_and_a_change_to_it_gates_again(
 
 REOPENED = ci_usecases.reopened_between
 
-MIXED = """@model
-Feature: mixed
-  @uc-7001
-  Scenario: tagged
-  @sanity
-  Scenario: quick
-  Scenario Outline: rows
-    @uc-7002
-    Examples: tagged rows
-    Examples: untagged rows
-"""
+MIXED = "\n".join(
+    [
+        "@model",
+        "Feature: mixed",
+        "  @uc-7001",
+        "  Scenario: tagged",
+        "  @sanity",
+        "  Scenario: quick",
+        "  Scenario Outline: rows",
+        "    @uc-7002",
+        "    Examples: tagged rows",
+        "    Examples: untagged rows",
+    ]
+)
 
 
 def test_each_scenario_and_examples_block_needs_its_own_way_to_run(

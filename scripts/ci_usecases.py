@@ -154,17 +154,62 @@ def own_cases(paths: list[str], known: list[str], root: Path = ROOT) -> list[str
 # `make uc` selects it by, its use case id, or else `sanity`.
 STORIES = "packages/usecase-bdd/"
 STORY_UC = re.compile(r"@uc-[a-z0-9]+(?:-[a-z0-9]+)*")
+GHERKIN = {"Feature", "Rule", "Scenario", "Example", "Scenario Outline", "Scenario Template", "Examples", "Scenarios"}
+
+
+def story_units(text: str) -> list[tuple[int, set[str]]]:
+    """Each thing Playwright can select in one feature file, with its line and its tags: a scenario, or each Examples
+    block of an outline, carrying what it inherits from the feature and the rule."""
+    units: list[tuple[int, set[str]]] = []
+    feature: set[str] = set()
+    rule: set[str] = set()
+    pending: set[str] = set()
+    outline: tuple[int, set[str]] | None = None  # an outline with no Examples yet
+    quoted = False
+    for number, raw in enumerate(text.splitlines(), 1):
+        line = raw.strip()
+        if line.startswith(('"""', "```")):
+            quoted = not quoted
+        if quoted:
+            continue
+        keyword = line.partition(":")[0] if ":" in line else ""
+        if line.startswith("@"):
+            pending |= set(line.split(" #")[0].split())
+            continue
+        if keyword not in GHERKIN:
+            continue
+        if keyword == "Feature":
+            feature = pending
+        elif keyword == "Rule":
+            rule = pending
+        elif keyword in ("Examples", "Scenarios") and outline:
+            units.append((number, outline[1] | pending))
+        else:  # a scenario or an outline
+            if outline and not any(line_no > outline[0] for line_no, _ in units):
+                units.append(outline)
+            own = (number, feature | rule | pending)
+            outline = own if keyword in ("Scenario Outline", "Scenario Template") else None
+            if not outline:
+                units.append(own)
+        pending = set()
+    if outline and not any(line_no > outline[0] for line_no, _ in units):
+        units.append(outline)
+    return units
+
+
+def _story_ids(tags: set[str]) -> list[str]:
+    names = [t[1:] for t in tags if STORY_UC.fullmatch(t)] or (["sanity"] if "@sanity" in tags else [])
+    return [f"story-{n}" for n in names]
+
+
+def _features(root: Path) -> dict[str, list[tuple[int, set[str]]]]:
+    paths = sorted((root / STORIES / "features").glob("**/*.feature"))
+    return {p.relative_to(root).as_posix(): story_units(p.read_text(encoding="utf-8")) for p in paths}
 
 
 def story_files(root: Path) -> dict[str, list[str]]:
-    """Each feature file with the ids that run it; none means no job can select it."""
-    found: dict[str, list[str]] = {}
-    for path in sorted((root / STORIES / "features").glob("**/*.feature")):
-        lines = path.read_text(encoding="utf-8").splitlines()
-        tags = {tag for line in lines if line.lstrip().startswith("@") for tag in line.split()}
-        names = sorted(t[1:] for t in tags if STORY_UC.fullmatch(t)) or (["sanity"] if "@sanity" in tags else [])
-        found[path.relative_to(root).as_posix()] = [f"story-{n}" for n in names]
-    return found
+    """Each feature file with the ids that run its scenarios; none means no job can select it."""
+    return {p: sorted({i for _, tags in units for i in _story_ids(tags)}) for p, units in _features(root).items()}
 
 
 def own_stories(paths: list[str], root: Path) -> list[str]:
@@ -177,10 +222,15 @@ def own_stories(paths: list[str], root: Path) -> list[str]:
 
 
 def loose_stories(root: Path) -> int:
-    """1, naming each, when a feature file has no tag a job can select it by."""
-    loose = [path for path, ids in story_files(root).items() if not ids]
-    for path in loose:
-        print(f"ci_usecases: {path} has no @uc-<n> or @sanity tag, so no job can run it", file=sys.stderr)
+    """1, naming each, when a scenario or Examples block has no tag a job can select it by."""
+    loose = [
+        f"{path}:{line}"
+        for path, units in _features(root).items()
+        for line, tags in units or [(1, set[str]())]
+        if not _story_ids(tags)
+    ]
+    for where in loose:
+        print(f"ci_usecases: {where} has no @uc-<n> or @sanity tag, so no job can run it", file=sys.stderr)
     return 1 if loose else 0
 
 
@@ -375,7 +425,8 @@ def unparked(
     freed: dict[str, set[str] | None] = {}
     for entry in held_was - held_now:
         uc, _, layer = quarantine.norm(entry).partition(":")
-        row = set(layers.get(uc, []))
+        # A story is no registry row; `make uc` runs it at every layer.
+        row = set(layers.get(uc, [])) or ({"api", "sdk", "ui"} if uc.startswith("story-") else set[str]())
         got = ({layer} if layer else row) & row
         got = set() if "" in still.get(uc, set()) else got - still.get(uc, set())
         if got:
@@ -414,6 +465,7 @@ def reopened_between(base: str, head: str, known: list[str]) -> tuple[dict[str, 
     the ones whose row changed. `base` is the commit the change's own diff starts from (scripts/ci-own-base.sh), so an
     entry or row develop gained since the branch forked is not the branch's change."""
     was, now = quarantine_data(base), quarantine_data(head)
+    known = known + sorted({i for ids in story_files(ROOT).values() for i in ids})
     was_registry, now_registry = affected_usecases.registry_text(base), affected_usecases.registry_text(head)
     return (
         unparked(was, now, now_registry, known=known),
@@ -650,7 +702,7 @@ def main(argv: list[str]) -> int:
         stories = own_stories(paths, ROOT)
         if any(p.startswith(STORIES) for p in paths) and loose_stories(ROOT):
             return 1
-        own = list(merge_own(own_layers(paths, known), freed)) + stories
+        own = list(dict.fromkeys([*merge_own(own_layers(paths, known), freed), *stories]))
         chosen = sorted(set(chosen) | set(own) | set(re_rowed_ids), key=_order)
         print(
             f"ci_usecases: {len(paths)} files changed, {len(chosen)} use cases, {len(own)} of them the diff's own",
