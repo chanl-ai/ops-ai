@@ -147,6 +147,13 @@ def dev_user(name: str, *, team: str | None = None) -> dict[str, str]:
     return {"X-Dev-User": name} | in_team(team)
 
 
+def approver(team: str = "team_ops") -> dict[str, str]:
+    """The dev headers of the person who decides what someone else asked for: the seed's approver (Maya Okafor),
+    acting in `team`. Approving your own request is an Admin's alone (403 `own_request`, `Access.can` in
+    packages/ops_access/src/ops_access/check.py), so a script never decides as the caller that started the run."""
+    return dev_user("m.okafor@harborpine.example", team=team)
+
+
 def in_team(team: str | None) -> dict[str, str]:
     """The header that names the team a call acts in, beside a session token or dev headers."""
     return {"X-Team-Id": team} if team else {}
