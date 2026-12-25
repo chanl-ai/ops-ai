@@ -14,10 +14,13 @@ import pytest
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from ops_identity.fastapi import DEV_TEAM
 from ops_ingest.models import IngestApproval
 from ops_kb import source_settings
 from ops_kb.files import KnowledgeFiles
 from ops_kb.source_settings import EFFECTS, SourceSettings, defaults, index_key, merged, rebuild_for, wire
+from ops_kb.store import KnowledgeStore
+from ops_store.team_scope import acting_as
 
 from .conftest import kb_client
 from .pdfs import HARDSHIP, RATES, policy_pdf
@@ -129,6 +132,7 @@ async def test_the_sources_ocr_mode_and_sensitivity_reach_its_reading(engine: As
         assert [o for o, _ in asked] == ["off", "always"]
 
 
+@pytest.mark.postgresql_only("asks the keyword lane, which SQL Server does not have")
 async def test_an_exclude_rule_keeps_an_item_out_and_takes_an_indexed_one_out_of_search(
     client: httpx.AsyncClient,
 ) -> None:
@@ -158,6 +162,29 @@ async def test_an_exclude_rule_keeps_an_item_out_and_takes_an_indexed_one_out_of
     assert all(p["title"] != "rates.pdf" for p in found["passages"]), found
 
 
+async def test_a_rewrite_of_passage_details_leaves_another_teams_passages_alone(
+    client: httpx.AsyncClient, engine: AsyncEngine, tenant: str
+) -> None:
+    """The rewrite reads passages and documents of the caller's team only: asked as another team of the same tenant
+    for this team's source, it changes nothing."""
+    src = data(
+        await client.post("/v1/sources", json={"type": "push", "name": "Handbooks", "collection": "claims"}), 201
+    )
+    handbook = {"name": "Claims handbook", "text": "A windscreen claim is paid within five working days."}
+    item_id = data(await client.post(f"/v1/sources/{src['id']}/items", json=handbook))["item"]["id"]
+    store = KnowledgeStore(engine)
+    moved = {item_id: {"department": "underwriting", "sensitivity": "confidential"}}
+    with acting_as("team_lending"):
+        by_another_team = await store.set_passage_details(tenant, src["id"], moved)
+    with acting_as(DEV_TEAM):
+        kept = [str((c.metadata or {}).get("department")) for c in await store.chunks(tenant, item_id)]
+        assert kept and (by_another_team, set(kept)) == (0, {"claims"}), (by_another_team, kept)
+        assert await store.set_passage_details(tenant, src["id"], moved) == len(kept)
+        after = [str((c.metadata or {}).get("department")) for c in await store.chunks(tenant, item_id)]
+        assert set(after) == {"underwriting"}, after
+
+
+@pytest.mark.postgresql_only("asks the keyword lane, which SQL Server does not have")
 async def test_a_changed_collection_or_sensitivity_reaches_the_passages_already_indexed(
     client: httpx.AsyncClient,
 ) -> None:
