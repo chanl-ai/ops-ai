@@ -74,6 +74,19 @@ async def test_an_invalid_setting_is_refused_and_nothing_is_saved(client: httpx.
     assert data(await client.get(f"/v1/sources/{src['id']}"))["ingest"]["overlap"] == 40
 
 
+async def test_a_rule_whose_value_cannot_be_read_is_refused_and_no_rule_is_saved(client: httpx.AsyncClient) -> None:
+    """A date or a size nobody can read fails every later sync when the rule is applied, and an exclude rule on an
+    empty title matches every document; each is refused at the save, naming the rule's field."""
+    src = await file_source(client)
+    for field, value in (("modifiedAfter", "next week"), ("sizeUnder", "big"), ("title", "")):
+        rule = {"id": "r1", "kind": "exclude", "field": field, "value": value}
+        bad = await client.patch(f"/v1/sources/{src['id']}", json={"rules": [rule]})
+        assert bad.status_code == 400 and bad.json()["error"]["code"] == "invalid_settings", (field, bad.text)
+        message = bad.json()["error"]["message"]
+        assert "rules" in message and field in message, message
+    assert data(await client.get(f"/v1/sources/{src['id']}"))["rules"] == []
+
+
 async def test_the_sources_ocr_mode_and_sensitivity_reach_its_reading(engine: AsyncEngine, tenant: str) -> None:
     intake = KnowledgeFiles(Path(mkdtemp(prefix="kb-files-")))
     readings = LocalReadings(intake)
