@@ -1,6 +1,0 @@
-{
-  "date": "2026-12-24",
-  "title": "Only the owning team decides a publish",
-  "description": "A reviewer in another team can no longer approve, reject or return a workflow's first publish, or a change to a chat channel's websites.",
-  "tag": "fix"
-}

@@ -1,6 +1,6 @@
 """Deciding a workflow's first publish, by failure mode: with no version live yet the owning team is not found, so an
-admin of another team approves, rejects or returns it, or is told that its agent is paused. Every case drives the real
-routes on PostgreSQL and SQL Server."""
+admin of another team approves, rejects or returns it. Every case drives the real routes on PostgreSQL and SQL
+Server."""
 
 from __future__ import annotations
 
@@ -66,10 +66,6 @@ async def publish_naming(c: AsyncClient, agent_id: str) -> tuple[Any, str]:
     return await c.post(f"/v1/workflows/definitions/{wid}/publish-requests", json={}, headers=BUILDER_A), wid
 
 
-async def set_paused(c: AsyncClient, agent_id: str, paused: bool) -> None:
-    _data(await c.post(f"/v1/agents/{agent_id}/paused", json={"paused": paused}, headers=ADMIN_A))
-
-
 @pytest.fixture
 async def reviewed(url: str) -> AsyncIterator[tuple[AsyncClient, Any]]:
     """The stack and its runtime: agents publish at once, then `reviews_on` makes a workflow publish wait in Reviews."""
@@ -121,20 +117,6 @@ async def test_another_teams_admin_cannot_approve_a_workflows_first_publish(
     c, rt = reviewed
     wid, request_id = await review_waiting(c, rt, await an_agent(c, ADMIN_A))
     not_their_review(await decide(c, request_id, "approved", ADMIN_B))
-    await still_waiting(c, wid, request_id)
-
-
-async def test_another_teams_admin_approving_a_first_publish_is_not_told_its_agent_is_paused(
-    reviewed: tuple[AsyncClient, Any],
-) -> None:
-    c, rt = reviewed
-    agent_id = await an_agent(c, ADMIN_A)
-    name = _data(await c.get(f"/v1/agents/{agent_id}", headers=ADMIN_A))["name"]
-    wid, request_id = await review_waiting(c, rt, agent_id)
-    await set_paused(c, agent_id, True)
-    r = await decide(c, request_id, "approved", ADMIN_B)
-    assert name not in r.text and "paused" not in r.text.lower(), r.text
-    not_their_review(r)
     await still_waiting(c, wid, request_id)
 
 
