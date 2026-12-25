@@ -50,6 +50,8 @@ class Principal:
     identity: Caller | None = None
     # The dev header caller (dev mode, no roles): every permission, in the one team its request names.
     dev: bool = False
+    # A service's call made for the person named here, from a verified X-Acting-For (`maker`).
+    for_person: bool = False
 
     @property
     def actor(self) -> str:
@@ -74,7 +76,7 @@ async def maker(me: Annotated[Principal, Depends(caller)], acting: ActingPerson)
     carries only the cells the person holds."""
     if acting is None or me.identity is None or me.identity.kind != "service":
         return me
-    return replace(me, email=acting.email, name=acting.name or acting.email, sub=acting.sub)
+    return replace(me, email=acting.email, name=acting.name or acting.email, sub=acting.sub, for_person=True)
 
 
 def caller_in(area: str) -> Callable[..., Awaitable[Principal]]:

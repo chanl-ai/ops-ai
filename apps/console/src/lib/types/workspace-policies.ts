@@ -22,6 +22,8 @@ export interface WorkspacePolicy {
   choices?: { value: string; title: string; description?: string }[];
   /** A fact the choice never changes, said under it (such as: private addresses are never allowed). */
   note?: string;
+  /** A switch's line for what On does, said only while On is chosen. */
+  onNote?: string;
 }
 
 /**

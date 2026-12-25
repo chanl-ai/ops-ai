@@ -96,6 +96,7 @@ stack's chat alias points at one. Reference: [make/CLAUDE.md](../../make/CLAUDE.
 - A publish or run of a tool step with no gateway => every deployment sets `OPS_GATEWAY_URL`; without it the publish check reads the in-process catalogue, which holds no platform or app tool, and refuses the step naming the missing gateway, and the runner calls no tool step (`NoGatewayError`); a use case that publishes or runs a tool step starts `tools()` and passes `gateway_url`, as uc-223 and uc-620 do
 - A workflow step that pauses for a person => an agent turn's plan pause becomes plan_review (`engine_agents.turn`) and any other pause goes to the error port, never retried (it pays the model again); a review editable on a one-record read's `fields` gets the console's `[{values}]` put back on the fields by `engine_reviews.correction`, and `_corrected` reads that dict, so code that reads `edited` accepts both shapes
 - A reader of the publish requests that name an agent version => count only requests made since that copy's `saved_at` (`publish_requested`, `rejected_versions`); a discard keeps decided requests, and the next draft reuses their number, so an uncut read marks it rejected
+- A new field on the agent spec => `tests/api/test_agent_changes_every_field.py` fails until the field has a change line, or a reason in `LEFT_OUT` when no version holds it; a block the export adds to read also breaks each use case that compares an exported file whole (uc-962, uc-agents-2), so run those layers
 
 ## Reference docs
 

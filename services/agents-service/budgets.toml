@@ -115,6 +115,9 @@ queries = 2
 # The spec's rules are read again at publish: the tools the team may use (published and engine workflows, the
 # tenant's agents) are three of these.
 queries = 7
+# Two transactions by design: the agent, then (platform-service asked for the team's rules with none open) the rest.
+transactions = 2
+connections = 2
 query = { version = "1" }
 
 ["GET /v1/agents/{agent_id}/spec"]

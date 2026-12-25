@@ -377,6 +377,9 @@ def agent_review_body(
 
 
 SEED_BY = "seed"
+# On the review request of a change the platform makes itself (a seed update, an app turned on): its approval is not
+# held to the team's owner policy (owner_gate). Written here only, never taken from a request, and in no reply.
+PLATFORM_CHANGE = "platformChange"
 
 
 async def seed_agent_version(
@@ -415,7 +418,11 @@ async def seed_agent_version(
             go_live(rt, agent_id, n, spec)
         return
     v = await reg.version(agent_id, n)
-    body = {**agent_review_body(agent_id, spec, row, v, live=live, note=note, by=by), **decision.record()}
+    body = {
+        **agent_review_body(agent_id, spec, row, v, live=live, note=note, by=by),
+        **decision.record(),
+        PLATFORM_CHANGE: True,
+    }
     await reg.open_request("agent", agent_id, n, note=note, by=by, body=body, approved=False)
 
 
@@ -713,6 +720,8 @@ class AgentView(TypedDict):
     digest: NotRequired[str]
     templateId: NotRequired[JsonValue]
     protection: NotRequired[JsonValue]
+    # Who answers for it and its data class (api/agent_governance.py).
+    governance: NotRequired[Json]
 
 
 def agent_view(row: Mapping[str, JsonValue], spec: Json, tasks: int) -> AgentView:
@@ -894,7 +903,7 @@ def review_view(
         "reasoning": body.get("changes", []),
         "evidence": [],
         **(
-            {"agentPublish": {k: v for k, v in body.items() if k != "follows"}}
+            {"agentPublish": {k: v for k, v in body.items() if k not in ("follows", PLATFORM_CHANGE)}}
             if agent
             else {"publish": {k: v for k, v in body.items() if k not in STORED_ONLY}}
         ),

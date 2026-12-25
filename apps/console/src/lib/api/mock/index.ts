@@ -38,6 +38,8 @@ import { createOAuthMock } from './oauth';
 import { currentMockUser, registerMockUser, setMockPassword, verifyMockStepUp } from './auth';
 import { createAccountMock } from './sessions';
 import { createMockWorkspacePolicies } from './workspace-policies';
+import { createAgentGovernanceMock } from './agent-governance';
+import { seedMembers } from './settings/seed';
 import { createMockModelAliases, mockKnobs, mockSettingProblem } from './model-aliases';
 import { createMockProviderConnections } from './provider-connections';
 import { createMockProviderKeys } from './provider-keys';
@@ -74,7 +76,7 @@ import type { ToolRow } from '@/lib/types/tool-directory';
 import * as F from './fixtures';
 import { countGates, countSteps, SEED_GRAPHS, templateGraph } from './graphs';
 import { runsFor, startedRun, testTurnFor, versionsFor } from './history';
-import { guardTeam, inTeam, ownedByCurrent, teamOwner, teamsApi } from './teams';
+import { guardTeam, inTeam, ownedByCurrent, teamDirectory, teamOwner, teamsApi } from './teams';
 
 const isOpen = (r: Review) => r.status === 'pending' || r.status === 'in_review';
 
@@ -106,6 +108,14 @@ export function createMockApi(): OpsApi {
   if (plainAgent) Object.assign(plainAgent, { promptMode: 'full' as const, instructions: `${plainAgent.instructions}\n\n## Hand off\n\n- if the business is on a watch list:\n  - stop and ask a person\n- otherwise:\n  - continue the check` });
   // Which agent version is published; graph pins and agent rows read it, the agent publish flow writes it.
   const agentStore = createAgentVersionStore(agents);
+  const workspacePolicies = createMockWorkspacePolicies();
+  const members = seedMembers(teamDirectory.all());
+  const governance = createAgentGovernanceMock({
+    members: () => members,
+    me: F.CURRENT_USER,
+    teamName: (tid) => teamDirectory.all().find((t) => t.id === tid)?.name ?? 'the team',
+    ownerRequired: (tid) => workspacePolicies.teamOn('ownerRequired', tid),
+  });
   // Agent wrapper workflows and console chat deployments; assigned once the stores they read exist, read at request time.
   let wrappers: ReturnType<typeof createAgentWrappers> | undefined;
   const tools: Tool[] = F.TOOLS.map((t) => ({ ...t }));
@@ -339,7 +349,7 @@ export function createMockApi(): OpsApi {
     // Changes with every save, as the service's digest of the stored agent does.
     // As the service reads it: the agent's own settings, with the install's cap beside them.
     const toolUse = { pinned: [], discoveryCap: null, knowledgeSearch: null, ...a.tools, discoveryCapDefault: 6 };
-    return { ...a, tools: toolUse, allTeamKnowledgeBases: a.allTeamKnowledgeBases ?? false, digest: digestOf(JSON.stringify(a)), brief: a.brief ? { ...a.brief, sections: a.brief.sections ?? [] } : null, promptMode: a.promptMode ?? null, patterns: a.patterns ?? { thinking: 'default' as const, parallelReads: true }, uses, limits: { ...limits, publicKeyMay: [...limits.publicKeyMay] }, controls, staleToolIds, publishedVersion, availability: a.paused ? ('paused' as const) : publishedVersion !== null ? ('published' as const) : ('not_published' as const), usedIn, workflowIds: usedIn.map((u) => u.workflowId), wrapperWorkflowId: wrappers?.wrapperOf(a.id) };
+    return { ...a, governance: governance.of(a), tools: toolUse, allTeamKnowledgeBases: a.allTeamKnowledgeBases ?? false, digest: digestOf(JSON.stringify(a)), brief: a.brief ? { ...a.brief, sections: a.brief.sections ?? [] } : null, promptMode: a.promptMode ?? null, patterns: a.patterns ?? { thinking: 'default' as const, parallelReads: true }, uses, limits: { ...limits, publicKeyMay: [...limits.publicKeyMay] }, controls, staleToolIds, publishedVersion, availability: a.paused ? ('paused' as const) : publishedVersion !== null ? ('published' as const) : ('not_published' as const), usedIn, workflowIds: usedIn.map((u) => u.workflowId), wrapperWorkflowId: wrappers?.wrapperOf(a.id) };
   };
 
   const policyRow = (p: GatePolicy): GatePolicy => ({ ...p, workflowName: wfName(p.workflowId) });
@@ -622,6 +632,7 @@ export function createMockApi(): OpsApi {
     workflowTier: (wid) => modelRisk.tierOf(wid, 'workflow'),
     toolAccess: (aid) => tools.filter((t) => t.grantedAgentIds.includes(aid)).map((t) => t.access).sort((x, y) => accessRank.indexOf(y) - accessRank.indexOf(x))[0],
     me,
+    ownerProblems: governance.problems,
     onPublished: (aid, v) => wrappers?.onAgentPublished(aid, v),
   });
   agentPublish.seedReviews();
@@ -824,6 +835,7 @@ export function createMockApi(): OpsApi {
           if (agents.some((a) => a.slug === slug)) throw new ApiError(`An agent with the handle ${slug} already exists.`, 409);
           const a = { id: id('ag'), slug, instructions: '', ...input, ...ownedByCurrent(), toolIds: [], collections: [], allTeamKnowledgeBases: false, paused: false, version: 1, updatedAt: new Date().toISOString(), tasks24h: 0, autoResolvedRate: 0, workflowIds: [], guardrails: { redactPii: true, maxToolCallsPerTurn: 6, whenUnsure: 'handoff' as const, blockedTopics: [] } };
           agents.unshift(a);
+          governance.start(a);
           versions[a.id] = [{ version: 1, publishedAt: new Date().toISOString(), publishedBy: me, note: 'Created', changes: ['Created'], current: true }];
           snapAgent(a);
           auditSink.log({ action: 'created', target: { type: 'agent', name: a.name, href: `/agents/${a.id}` }, summary: `Created ${a.name} as a draft`, owner: a.owner });
@@ -883,9 +895,16 @@ export function createMockApi(): OpsApi {
       publishCheck: (aid, version) =>
         respond(() => {
           const c = publishCheckOf(agentOr404(aid));
-          const evals = agentPublish.evalProblems(aid, version);
+          const evals = [...agentPublish.evalProblems(aid, version), ...governance.problems(agentOr404(aid))];
           const blockers = [...c.blockers, ...evals.map((p) => ({ node: null, field: null, level: 'error' as const, code: p.kind, message: p.message }))];
           return { canRequest: c.problems.length + evals.length === 0, problems: [...c.problems, ...evals], blockers };
+        }),
+      setGovernance: (aid, change) =>
+        respond(() => {
+          const a = agentOr404(aid);
+          governance.set(a, change);
+          auditSink.log({ action: 'edited', target: { type: 'agent', name: a.name, href: `/build/agents/${a.id}` }, summary: `Changed ${Object.keys(change).join(', ')} of ${a.name}`, owner: a.owner });
+          return agentRow(a);
         }),
       promptView: (aid) =>
         respond(() => {
@@ -1344,7 +1363,7 @@ export function createMockApi(): OpsApi {
     invites: invites.api,
     account: account.api,
     oauth: createOAuthMock().api,
-    workspacePolicies: createMockWorkspacePolicies(),
+    workspacePolicies,
     workspaceTeams: createMockWorkspaceTeams(),
     signInProviders: createMockSignInProviders(),
     providerKeys: mockKeys,

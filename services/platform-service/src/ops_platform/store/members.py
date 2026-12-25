@@ -19,6 +19,7 @@ from pydantic import JsonValue
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from ops_contracts.people import TeamAdminName, TeamPeople, TeamPerson
 from ops_service_kit.http import Out
 from ops_service_kit.ids import new_id
 from ops_service_kit.listing import ListParams
@@ -175,6 +176,33 @@ class TeamStore(TenantDb):
         )
         async with self.tenant_tx(tenant_id) as c:
             return await rows(c, q.order_by(users.c.email), PersonName)
+
+    async def team_people(self, tenant_id: str, team_id: str, emails: list[str]) -> TeamPeople:
+        """Which of the people with these emails (any case) are active members of the team, and the team's admins
+        (`team_admins`, asked for or not), each by name, in one read."""
+        wanted = {e.lower() for e in emails}
+        name = sa.func.coalesce(users.c.name, members.c.email)
+        admin = team_admins(team_id)
+        q = (
+            sa.select(members.c.email, name.label("name"), members.c.role, sa.case((admin, 1), else_=0).label("admin"))
+            .outerjoin(users, users.c.id == members.c.user_id)
+            .where(
+                members.c.team_id == team_id,
+                members.c.status == "active",
+                sa.or_(sa.func.lower(members.c.email).in_(sorted(wanted)), admin),
+            )
+            .order_by(name, members.c.email)
+        )
+        async with self.tenant_tx(tenant_id) as c:
+            found = (await c.execute(q)).all()
+        return TeamPeople(
+            people=[
+                TeamPerson(email=r.email, name=r.name, role=r.role, admin=bool(r.admin))
+                for r in found
+                if r.email.lower() in wanted
+            ],
+            admins=[TeamAdminName(email=r.email, name=r.name) for r in found if r.admin],
+        )
 
     async def people_count(self, tenant_id: str) -> int:
         """How many people the workspace has: active members, each counted once however many teams they are in. An
