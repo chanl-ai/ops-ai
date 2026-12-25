@@ -18,6 +18,7 @@ from typing import Any, Literal, NotRequired, TypedDict, cast
 
 from ops_identity.fastapi import DEV_TEAM
 from ops_service_kit.http import Json
+from ops_service_kit.logging import get_logger
 from ops_store import isolation
 from ops_store.documents import stored
 from ops_store.team_scope import acting_as
@@ -42,6 +43,8 @@ from ..store.modules import (
     restored_operation,
     version_defaults,
 )
+
+log = get_logger("ops_tools.modules.seed")
 
 # The dev seed writes every team's connections into one tenant, each in its own team.
 SEED = "seed"
@@ -982,6 +985,11 @@ async def load(
                     agg["sign_in"], agg["template_id"] = stored["sign_in"], stored["template_id"]
                     agg["protection"] = stored["protection"]
                     await store.put(agg, expected_revision=0, seeded=True)
+                elif missing := sorted(
+                    {str(a["id"]) for a in agg["approvals"]} - {str(a["id"]) for a in stored["approvals"]}
+                ):
+                    # A person edited it, so the seed never writes over it; the run names what it did not add.
+                    log.info("seed_left_edited_module", module_id=agg["id"], missing_approvals=missing)
         # A seed without the agents catalogue holds no Runtime module; one an earlier seed wrote and nobody edited goes.
         if RUNTIME_MODULE not in {m["id"] for m in mods}:
             with acting_as(None):
