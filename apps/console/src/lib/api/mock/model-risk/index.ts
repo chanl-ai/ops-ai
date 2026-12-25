@@ -247,7 +247,7 @@ export function createModelRiskMock(deps: ModelRiskDeps) {
 
   const decideValidation = (r: Review, input: ReviewDecisionInput): Review => {
     const mv = r.modelValidation!;
-    if (!isOpen(r)) throw new ApiError(`${r.id} was already decided.`, 409);
+    if (!isOpen(r)) throw new ApiError(`${r.id} was already decided.`, 409, undefined, 'already_decided');
     if (input.actingAsId) {
       const p = PRINCIPALS.find((x) => x.id === input.actingAsId);
       throw new ApiError(`Only Model Risk can decide. ${p?.name ?? 'This person'} (${p?.title ?? 'no Model Risk role'}) cannot.`, 403);

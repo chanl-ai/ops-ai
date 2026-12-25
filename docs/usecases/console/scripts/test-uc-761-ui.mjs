@@ -269,6 +269,128 @@ await withUiStack(
         check('12 Reload shows the newest saved copy every time, five times in a row', shown.every((r) => r.put === 200 && r.val && r.kept), shown);
         await priya.close();
       });
+
+      // Decided 2026-12-24: a paused agent blocks the publish. The row sends the builder to the agent, since the fix is
+      // a resume there and not a change to the workflow.
+      // Step 19's agent and workflow, which step 20 reviews.
+      let payeeCase;
+      await step('19 a paused agent blocks Publish with Open agent and no Fix, and clears once the agent is resumed', async () => {
+        const P = await as(PRIYA);
+        const payee = (await (await fetch(`${agents}/v1/agents`, { method: 'POST', headers: J, body: JSON.stringify({ name: 'Payee checker (uc-761)', role: 'Checks new payees' }) })).json()).data;
+        const sent = await (await fetch(`${agents}/v1/agents/${payee.id}/publish-requests`, { method: 'POST', headers: J, body: JSON.stringify({ version: payee.version, note: 'first' }) })).json();
+        await approvePublishRequest(sent.data, M);
+        const PAYEE_FLOW = `uc761_payee_${Math.random().toString(36).slice(2, 6)}`;
+        const flow = {
+          schemaVersion: 2,
+          id: PAYEE_FLOW,
+          name: 'New payee check (uc-761)',
+          nodes: [
+            node('start', 'ops.trigger.request', 'Payee added', 0),
+            node('payee', 'ops.ai.agent', 'Check payee', 300, { agent: payee.id, prompt: 'Check the new payee.' }),
+            node('note', 'ops.data.set', 'Note the new limit', 600, { values: { limit: '$.input.limit' } }),
+            node('done', 'ops.flow.end', 'Done', 900, { outcome: 'done' }),
+            node('failed', 'ops.flow.end', 'Failed', 900, { outcome: 'error' }),
+          ],
+          connections: [
+            { from: { node: 'start', port: 'payload' }, to: { node: 'payee', port: 'in' } },
+            { from: { node: 'payee', port: 'ok' }, to: { node: 'note', port: 'in' } },
+            { from: { node: 'payee', port: 'error' }, to: { node: 'failed', port: 'in' } },
+            { from: { node: 'note', port: 'out' }, to: { node: 'done', port: 'in' } },
+          ],
+        };
+        const flowPath = `/v1/workflows/definitions/${PAYEE_FLOW}`;
+        await fetch(`${agents}/v1/workflows/definitions`, { method: 'POST', headers: J, body: JSON.stringify({ definition: flow }) });
+        const first = await (await fetch(`${agents}${flowPath}/publish-requests`, { method: 'POST', headers: J, body: JSON.stringify({ note: 'first' }) })).json();
+        await approvePublishRequest(first.data, M);
+        const paused = await fetch(`${agents}/v1/agents/${payee.id}/paused`, { method: 'POST', headers: P, body: JSON.stringify({ paused: true }) });
+
+        // A second problem on another step, so the dialog shows a Fix row beside the agent's row. Saved through the API:
+        // this step is about the dialog, not the editor.
+        const saveCopy = async (values) => {
+          const read = (await (await fetch(`${agents}${flowPath}`, { headers: J })).json()).data;
+          const d = JSON.parse(JSON.stringify(read.workingCopy?.definition ?? flow));
+          d.nodes.find((x) => x.id === 'note').parameters = { values };
+          return (await fetch(`${agents}${flowPath}/working-copy`, { method: 'PUT', headers: J, body: JSON.stringify({ definition: d, baseVersion: read.saveBase.version, baseDigest: read.saveBase.digest }) })).status;
+        };
+        const brokePut = await saveCopy(5);
+        await page.goto(`${consoleUrl}/build/workflows/definitions/${PAYEE_FLOW}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await page.locator('[data-testid="definition-node"]').first().waitFor({ timeout: 120_000 });
+        await page.getByTestId('definition-publish').click();
+        await page.getByTestId('definition-publish-blockers').waitFor({ timeout: 30_000 });
+        const said = 'Payee checker (uc-761) is paused. Resume it to publish.';
+        const listed = await page.getByTestId('definition-publish-blockers').innerText();
+        const openAgent = page.getByTestId('definition-publish-open-agent');
+        const opens = await openAgent.count();
+        const href = opens === 1 ? await openAgent.getAttribute('href') : null;
+        // The agent's row: the one problem row holding the paused message, with Open agent in it and no Fix.
+        const pausedRow = page.getByTestId('definition-publish-problem-row').filter({ hasText: said });
+        const rowHasNoFix = (await pausedRow.count()) === 1
+          && (await pausedRow.getByTestId('definition-publish-open-agent').count()) === 1
+          && (await pausedRow.getByTestId('definition-publish-fix').count()) === 0;
+        const fixes = await page.getByTestId('definition-publish-fix').count();
+        const submitOff = await page.getByTestId('definition-publish-submit').isDisabled();
+        await shootBothWidths(page, 'console', 'uc-761-publish-paused-agent', async () => page.waitForTimeout(300));
+        await page.setViewportSize({ width: 1440, height: 1000 });
+        await page.keyboard.press('Escape');
+
+        // The other problem fixed, Priya resumes the agent on its page, and Publish lists nothing.
+        await page.goto('about:blank');
+        const fixPut = { status: await saveCopy({ limit: '$.input.limit', reason: '$.input.reason' }) };
+        const admin = await consoleSignIn(browser, consoleUrl, PRIYA, PASSWORD, errors);
+        await admin.goto(`${consoleUrl}/build/agents/${payee.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await admin.getByRole('button', { name: 'More actions' }).click();
+        await admin.getByRole('menuitem', { name: /Resume agent/ }).click();
+        // Resume asks no confirmation; its toast says the agent runs again.
+        await admin.getByText('Resumed Payee checker (uc-761)').waitFor({ state: 'visible', timeout: 30_000 });
+        let resumed = false;
+        for (let tries = 0; tries < 30 && !resumed; tries += 1) {
+          resumed = (await (await fetch(`${agents}/v1/agents/${payee.id}`, { headers: P })).json()).data?.paused === false;
+          if (!resumed) await admin.waitForTimeout(1000);
+        }
+        await admin.close();
+        await page.goto(`${consoleUrl}/build/workflows/definitions/${PAYEE_FLOW}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await page.locator('[data-testid="definition-node"]').first().waitFor({ timeout: 120_000 });
+        await page.getByTestId('definition-publish').click();
+        await page.getByTestId('definition-publish-next').waitFor({ timeout: 30_000 });
+        const left = await page.getByTestId('definition-publish-blockers').count();
+        const leftText = left ? await page.getByTestId('definition-publish-blockers').innerText() : '';
+        payeeCase = { payee, flowPath };
+        check(
+          '19 a paused agent blocks Publish with Open agent and no Fix, and clears once the agent is resumed',
+          paused.status === 200 && listed.includes(said) && listed.includes('Used by step Check payee') && opens === 1 && href === `/build/agents/${payee.id}` && rowHasNoFix && fixes >= 1 && submitOff && resumed && fixPut.status === 200 && left === 0,
+          { paused: paused.status, brokePut, fixPut: fixPut.status, listed, opens, href, rowHasNoFix, fixes, submitOff, resumed, left, leftText },
+        );
+        await page.keyboard.press('Escape');
+      });
+
+      // A review opened before the pause must not take the workflow live on a paused agent.
+      await step('20 approving a publish review in Reviews while its agent is paused is refused and the task stays open', async () => {
+        const { payee, flowPath } = payeeCase;
+        const P = await as(PRIYA);
+        const read = (await (await fetch(`${agents}${flowPath}`, { headers: J })).json()).data;
+        const ask = { baseVersion: read.saveBase.version, baseDigest: read.saveBase.digest, note: 'Adds the reason' };
+        const review = (await (await fetch(`${agents}${flowPath}/publish-requests`, { method: 'POST', headers: J, body: JSON.stringify(ask) })).json()).data;
+        const paused = await fetch(`${agents}/v1/agents/${payee.id}/paused`, { method: 'POST', headers: P, body: JSON.stringify({ paused: true }) });
+        const maya = await consoleSignIn(browser, consoleUrl, MAYA, PASSWORD, errors);
+        await maya.goto(`${consoleUrl}/work/tasks?review=${encodeURIComponent(review.id)}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        const bar = maya.getByTestId('task-bar');
+        await bar.getByTestId('review-approve').waitFor({ timeout: 60_000 });
+        await bar.getByTestId('review-approve').click();
+        const toast = maya.locator('[data-sonner-toast]', { hasText: `Couldn’t record the decision on ${review.id}` });
+        await toast.waitFor({ state: 'visible', timeout: 30_000 });
+        const said = (await toast.innerText()).includes('Payee checker (uc-761) is paused. Resume it to publish.');
+        const got = await (await fetch(`${agents}/reviews/${encodeURIComponent(review.id)}`, { headers: M })).json();
+        const after = got?.data ?? got;
+        const stillOffered = await bar.getByTestId('review-approve').count();
+        const live = (await (await fetch(`${agents}${flowPath}`, { headers: J })).json()).data?.liveVersion;
+        await maya.close();
+        check(
+          '20 approving a publish review in Reviews while its agent is paused is refused and the task stays open',
+          review?.status === 'pending' && paused.status === 200 && said && after?.status === 'pending' && stillOffered === 1 && live === read.liveVersion,
+          { review: review?.status, paused: paused.status, said, after: after?.status, stillOffered, live, wasLive: read.liveVersion },
+        );
+      });
+
       // A calm autosave: a save follows a person leaving a field, or 3 seconds with no change, and never a draft equal to
       // the stored copy. Each step restores the stored copy through the API, opens the page afresh and counts only the
       // saves the page sent. These checks carry no step number: the doc's table has no row for them.
