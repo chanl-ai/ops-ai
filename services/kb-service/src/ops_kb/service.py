@@ -3816,7 +3816,9 @@ class KnowledgeService:
         checked = await source_config(
             self.tools, who, {"plugin": cfg.get("plugin"), "source": cfg.get("source"), "values": merged}
         )
-        return {**cfg, "values": checked["values"]}
+        # The hosts it waits on are those of the settings as they are now: a start address moved to a host no admin
+        # has approved waits, and one moved off such a host no longer does.
+        return {**cfg, "values": checked["values"], "waitingHosts": checked["waitingHosts"]}
 
     async def decide_ai_steps(self, who: Who, source_id: str, *, approve: bool) -> SourceRebuilt:
         """The knowledge owner's approval of the source's AI steps as now chosen, or its revocation; the one audit log
