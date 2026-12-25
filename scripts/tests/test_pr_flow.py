@@ -547,6 +547,30 @@ def tracked_files() -> list[str]:
     return out.splitlines()
 
 
+def test_the_tracked_files_are_listed_from_an_export_that_is_no_checkout(tmp_path: Path) -> None:
+    """The push hook runs this file in an export of the commit, with GIT_DIR naming a history folder of its own
+    (scripts/hook-checks.sh)."""
+    repo, export = tmp_path / "repo", tmp_path / "export"
+    export.mkdir()
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    (repo / "kept.txt").write_text("x\n")
+    subprocess.run(["git", "-C", str(repo), "add", "kept.txt"], check=True)
+    # The same order as under pytest: the module is imported with the hook's settings, then `_no_git_env` drops them.
+    code = (
+        "import os, pathlib, sys; sys.path.insert(0, sys.argv[1]); import test_pr_flow as t; "
+        "[os.environ.pop(k) for k in list(os.environ) if k.startswith('GIT_')]; "
+        "t.REPO = pathlib.Path(sys.argv[2]); print(t.tracked_files())"
+    )
+    out = subprocess.run(
+        [sys.executable, "-c", code, str(Path(__file__).parent), str(export)],
+        env=os.environ | {"GIT_DIR": str(repo / ".git")},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert out.stdout.strip() == "['kept.txt']", out.stdout + out.stderr
+
+
 def test_every_tracked_file_named_for_a_strong_topic_needs_a_strong_review() -> None:
     strong = pr_flow.read_levels((REPO / pr_flow.LEVELS_FILE).read_text())
     about = [f for f in tracked_files() if SECURITY_WORDS.search(f) and not STANDARD_ON_PURPOSE.search(f)]
