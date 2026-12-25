@@ -1,6 +1,6 @@
 {
   "date": "2026-12-24",
   "title": "Your sections listed once",
-  "description": "The Add section menu on an agent shows your workspace's own sections and Add custom section under one heading.",
+  "description": "The Add section menu on an agent listed Your sections twice after an admin added a section. It now lists it once, last.",
   "tag": "fix"
 }
