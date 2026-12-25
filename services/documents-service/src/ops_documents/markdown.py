@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any, Protocol, cast
 
 from ops_extract.page_images import PageImage
+from ops_ingest.parsers.docx import page_furniture
 from ops_service_kit.http import Json, JsonValue
 from ops_service_kit.logging import get_logger
 from ops_service_kit.model_calls import ModelCallError
@@ -35,7 +36,7 @@ log = get_logger("ops_documents.markdown")
 
 STEP = "read:markdown"
 # Part of a stored Markdown reading's key: a change to the prompt or the converters reads files again.
-VERSION = "md1"
+VERSION = "md2"
 VISION_TRIES = 3
 # A failure worth another try; any other refusal (images not cleared, budget spent) keeps the text layer at once.
 PASSING = {"provider_error", "provider_timeout", "models_timeout", "rate_limited", "unreachable", "reply_empty"}
@@ -198,25 +199,13 @@ def pandoc(data: bytes, fmt: str, *, timeout_s: float) -> str:
 
 
 def word_furniture(data: bytes) -> list[str]:
-    """Headers, footers and text boxes, which pandoc leaves out of a Word file's body."""
+    """Headers, footers and text boxes, which pandoc leaves out of a Word file's body. They are read by the Word
+    reader's own function, so an extraction and a knowledge base see the same words."""
     import docx  # noqa: PLC0415  python-docx loads lxml; only Word files need it
 
-    d: Any = docx.Document(io.BytesIO(data))
-    out: list[str] = []
-    for section in d.sections:
-        for region, part in (("header", section.header), ("footer", section.footer)):
-            lines = [p.text for p in part.paragraphs if p.text.strip()]
-            lines += [" | ".join(c.text for c in row.cells) for t in part.tables for row in t.rows]
-            if lines:
-                out.append(f"<!-- region: {region} -->\n" + "\n".join(lines))
-    ns = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
-    boxes: list[Any] = list(d.element.body.iter(f"{ns}txbxContent"))
-    for box in boxes:
-        runs: list[Any] = list(box.iter(f"{ns}t"))
-        text = "".join(str(t.text or "") for t in runs)
-        if text.strip():
-            out.append(f"<!-- region: sidebar -->\n{text}")
-    return list(dict.fromkeys(out))
+    regions = {"header": "header", "footer": "footer", "box": "sidebar"}
+    found = page_furniture(docx.Document(io.BytesIO(data)))
+    return list(dict.fromkeys(f"<!-- region: {regions[region]} -->\n" + "\n".join(lines) for region, lines in found))
 
 
 class _Furniture(HTMLParser):

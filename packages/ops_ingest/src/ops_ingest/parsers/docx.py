@@ -1,13 +1,21 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 chanl-ai
-"""Word documents. Paragraphs and tables are read in body order so a table stays under its heading."""
+"""Word documents. Paragraphs and tables are read in body order so a table stays under its heading.
+
+A list item reads with the marker Word shows beside it ("2.", "b)", or "-" for a bullet): the marker is kept in the
+list's numbering, never in the paragraph's text. Headers, footers and text boxes are read once each and marked as page
+furniture, so a reference printed in a header is found and cleaning can still leave it out. `page_furniture` is the one
+reader of those three, for this parser and for the Markdown an extraction reads."""
 
 from __future__ import annotations
 
 import io
 import re
+from collections.abc import Iterator
+from typing import Any, Literal
 
 from docx import Document
+from docx.document import Document as DocxDocument
 from docx.table import Table as DocxTable
 from docx.text.paragraph import Paragraph as DocxParagraph
 
@@ -21,6 +29,149 @@ _NUMBERED = re.compile(r"^\d{1,2}(\.\d{1,2})*[.)]?\s+\S")
 _INFERRED_MAX_CHARS = 80
 _INFERRED_MAX_WORDS = 10
 DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+_W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+#: What a bullet reads as, whatever glyph the list draws.
+BULLET = "-"
+_LEVEL_REFERENCE = re.compile(r"%(\d)")
+
+Region = Literal["header", "footer", "box"]
+
+
+def _val(element: Any, child: str) -> str | None:
+    found = element.find(f"{_W}{child}") if element is not None else None
+    return found.get(f"{_W}val") if found is not None else None
+
+
+def _letters(n: int) -> str:
+    """1 is a, 26 is z, 27 is aa, as Word counts lettered items."""
+    out = ""
+    while n > 0:
+        n, rest = divmod(n - 1, 26)
+        out = chr(ord("a") + rest) + out
+    return out
+
+
+def _roman(n: int) -> str:
+    out = ""
+    for value, mark in ((1000, "m"), (900, "cm"), (500, "d"), (400, "cd"), (100, "c"), (90, "xc"), (50, "l"),
+                        (40, "xl"), (10, "x"), (9, "ix"), (5, "v"), (4, "iv"), (1, "i")):  # fmt: skip
+        while n >= value:
+            out, n = out + mark, n - value
+    return out
+
+
+def _counted(n: int, fmt: str) -> str:
+    match fmt:
+        case "lowerLetter":
+            return _letters(n)
+        case "upperLetter":
+            return _letters(n).upper()
+        case "lowerRoman":
+            return _roman(n)
+        case "upperRoman":
+            return _roman(n).upper()
+        case _:
+            return str(n)
+
+
+class _Lists:
+    """The marker of each list item, counted as the items are read in body order. A paragraph is in a list through
+    its own numbering or through its style's (List Number, List Bullet)."""
+
+    def __init__(self, document: DocxDocument) -> None:
+        self._levels: dict[str, dict[int, tuple[str, str, int]]] = {}
+        self._lists: dict[str, str] = {}
+        self._counts: dict[str, dict[int, int]] = {}
+        try:
+            root: Any = document.part.numbering_part.element
+        except (KeyError, NotImplementedError):
+            return
+        for abstract in root.iter(f"{_W}abstractNum"):
+            levels: dict[int, tuple[str, str, int]] = {}
+            for level in abstract.iter(f"{_W}lvl"):
+                start = _val(level, "start")
+                fmt, text = _val(level, "numFmt") or "decimal", _val(level, "lvlText") or ""
+                levels[int(level.get(f"{_W}ilvl") or 0)] = (fmt, text, int(start) if start else 1)
+            self._levels[str(abstract.get(f"{_W}abstractNumId"))] = levels
+        for num in root.iter(f"{_W}num"):
+            abstract_id = _val(num, "abstractNumId")
+            if abstract_id is not None:
+                self._lists[str(num.get(f"{_W}numId"))] = abstract_id
+
+    @staticmethod
+    def _numbering(paragraph: DocxParagraph) -> tuple[str, int] | None:
+        """The list and level the paragraph is numbered in, from itself or the nearest style that says."""
+        found: Any = None
+        properties: Any = paragraph._p.pPr  # pyright: ignore[reportPrivateUsage]
+        style: Any = paragraph.style
+        while True:
+            found = properties.find(f"{_W}numPr") if properties is not None else None
+            if found is not None or style is None:
+                break
+            properties, style = style.element.pPr, style.base_style
+        list_id = _val(found, "numId")
+        if list_id is None or list_id == "0":
+            return None
+        return list_id, int(_val(found, "ilvl") or 0)
+
+    def marker(self, paragraph: DocxParagraph) -> str:
+        """What Word shows before the paragraph, or nothing when it is not a list item."""
+        numbering = self._numbering(paragraph)
+        abstract = self._lists.get(numbering[0]) if numbering else None
+        if numbering is None or abstract is None or numbering[1] not in self._levels.get(abstract, {}):
+            return ""
+        level = numbering[1]
+        levels = self._levels[abstract]
+        counts = self._counts.setdefault(abstract, {})
+        counts[level] = counts.get(level, levels[level][2] - 1) + 1
+        # A new item starts the levels under it again.
+        for deeper in [k for k in counts if k > level]:
+            del counts[deeper]
+        fmt, text, _ = levels[level]
+        if fmt == "bullet":
+            return BULLET
+        if fmt == "none":
+            return ""
+
+        def counted(match: re.Match[str]) -> str:
+            at = int(match.group(1)) - 1
+            return _counted(counts.get(at, levels.get(at, levels[level])[2]), levels.get(at, levels[level])[0])
+
+        return _LEVEL_REFERENCE.sub(counted, text).strip()
+
+
+def _boxes(element: Any) -> list[list[str]]:
+    """The lines of each text box anchored in `element`. Word saves a box twice, as a drawing and as a fallback
+    picture of the same words, so a box whose lines were already read is left out."""
+    found: list[list[str]] = []
+    for box in element.iter(f"{_W}txbxContent"):
+        lines = ["".join(str(t.text or "") for t in p.iter(f"{_W}t")) for p in box.iter(f"{_W}p")]
+        lines = [line.strip() for line in lines if line.strip()]
+        if lines and lines not in found:
+            found.append(lines)
+    return found
+
+
+def _edges(document: DocxDocument, region: Literal["header", "footer"]) -> list[list[str]]:
+    """Each section's header or footer as its lines, one that repeats the section before left out."""
+    found: list[list[str]] = []
+    for section in document.sections:
+        part = section.header if region == "header" else section.footer
+        lines = [p.text.strip() for p in part.paragraphs if p.text.strip()]
+        lines += [" | ".join(c.text for c in row.cells) for t in part.tables for row in t.rows]
+        if lines and lines not in found:
+            found.append(lines)
+    return found
+
+
+def page_furniture(document: DocxDocument) -> Iterator[tuple[Region, list[str]]]:
+    """What a Word file prints around its body: each header and footer, then each text box, as its lines."""
+    for region in ("header", "footer"):
+        for lines in _edges(document, region):
+            yield region, lines
+    root: Any = document.element
+    for lines in _boxes(root.body):
+        yield "box", lines
 
 
 def _heading_level(paragraph: DocxParagraph) -> int | None:
@@ -78,7 +229,13 @@ def parse_docx(
     document = Document(io.BytesIO(data))
     builder = DocumentBuilder()
     styled = any(_heading_level(p) is not None for p in document.paragraphs)
+    lists = _Lists(document)
 
+    def furniture(groups: list[list[str]]) -> None:
+        for line in (line for lines in groups for line in lines):
+            builder.paragraph(line, furniture=True)
+
+    furniture(_edges(document, "header"))
     for block in document.iter_inner_content():
         if isinstance(block, DocxParagraph):
             level = _heading_level(block)
@@ -87,11 +244,15 @@ def parse_docx(
             if level is not None:
                 builder.heading(block.text, level)
             else:
-                builder.paragraph(block.text)
+                marker = lists.marker(block) if block.text.strip() else ""
+                builder.paragraph(f"{marker} {block.text.strip()}" if marker else block.text)
+            furniture(_boxes(block._p))  # pyright: ignore[reportPrivateUsage]
         else:
             rows = _table_rows(block)
             if rows:
                 builder.table(rows[0], rows[1:], keep_as_table=parsing.tables)
+            furniture(_boxes(block._tbl))  # pyright: ignore[reportPrivateUsage]
+    furniture(_edges(document, "footer"))
 
     props = document.core_properties
     source = SourceMetadata(
