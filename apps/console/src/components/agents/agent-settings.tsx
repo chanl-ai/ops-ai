@@ -504,6 +504,20 @@ const PUBLIC_KEY: Record<AgentPublicKeyOverride, string> = {
 
 const num = (v: string) => (v.trim() === '' ? Number.NaN : Number(v));
 
+type TemperatureLimit = NonNullable<AgentLimits['temperature']>;
+
+/** The limit with one of its fields typed. An emptied Default is no default: the agent keeps its own temperature. */
+function withTemperature(t: TemperatureLimit, key: 'min' | 'default' | 'max', typed: string): TemperatureLimit {
+  if (key !== 'default' || typed.trim() !== '') return { ...t, [key]: num(typed) };
+  return { min: t.min, max: t.max };
+}
+
+/** Under an empty Default: what the agent answers with until a number is typed. */
+function defaultTemperatureHint(typed: number | undefined, own: unknown): string | undefined {
+  if (typed !== undefined) return undefined;
+  return typeof own === 'number' ? `Empty keeps the agent’s ${own}.` : 'Empty starts at the lowest.';
+}
+
 /**
  * What callers may change when they use this agent: a banker in chat, a service through the API, a widget on a public
  * key. Saved with the version and approved in its publish review; anything outside these is refused, never adjusted.
@@ -535,13 +549,13 @@ export function LimitsSection({ draft, set, models, tools, toolIds, collections 
           <div className="flex flex-col gap-2 rounded-lg border bg-card p-3">
             <label className="flex items-center justify-between gap-3 text-sm font-medium" htmlFor="lim-temp">
               Callers may set temperature
-              <Switch id="lim-temp" checked={!!t} onCheckedChange={(on) => put({ temperature: on ? { min: 0, max: 1, default: 0.3 } : undefined })} />
+              <Switch id="lim-temp" checked={!!t} onCheckedChange={(on) => put({ temperature: on ? { min: 0, max: 1 } : undefined })} />
             </label>
             {t && (
               <div className="grid grid-cols-3 gap-2">
                 {(['min', 'default', 'max'] as const).map((k) => (
-                  <FormField key={k} id={`lim-temp-${k}`} label={k === 'default' ? 'Default' : k === 'min' ? 'Lowest' : 'Highest'}>
-                    <Input id={`lim-temp-${k}`} type="number" step="0.1" min={0} max={2} value={Number.isNaN(t[k]) ? '' : t[k]} onChange={(e) => put({ temperature: { ...t, [k]: num(e.target.value) } })} className="bg-background" />
+                  <FormField key={k} id={`lim-temp-${k}`} label={k === 'default' ? 'Default' : k === 'min' ? 'Lowest' : 'Highest'} hint={k === 'default' ? defaultTemperatureHint(t.default, draft.modelSettings.temperature) : undefined}>
+                    <Input id={`lim-temp-${k}`} type="number" step="0.1" min={0} max={2} value={t[k] === undefined || Number.isNaN(t[k]) ? '' : t[k]} onChange={(e) => put({ temperature: withTemperature(t, k, e.target.value) })} className="bg-background" />
                   </FormField>
                 ))}
               </div>

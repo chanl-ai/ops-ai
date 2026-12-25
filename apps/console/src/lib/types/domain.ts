@@ -203,8 +203,8 @@ export interface MemorySettings {
 export interface AgentLimits {
   allowedModels: string[];
   defaultModel: string;
-  /** Absent: callers may not set a temperature. */
-  temperature?: { min: number; max: number; default: number };
+  /** Absent: callers may not set a temperature. `default` is set only when the person typed one on the page. */
+  temperature?: { min: number; max: number; default?: number };
   /** Per run, in US dollars. Absent: no budget is set on the agent. */
   budget?: { ceilingUsd: number; defaultUsd: number };
   allowedKnowledgeBaseIds: string[];
@@ -414,7 +414,7 @@ export interface WorkflowTestRun {
   visited: string[];
   output?: string | null;
   endStatus?: string | null;
-  /** Why the last tool step gave no result. */
+  /** The newest tool step that gave no result, also when a later step worked; null when none failed. */
   toolError?: { tool: string; status: number | null; code: string | null; message: string } | null;
 }
 

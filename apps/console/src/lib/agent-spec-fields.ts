@@ -127,16 +127,10 @@ export function specWithFields(spec: AgentSpec, fields: AgentPatch): AgentSpec {
     const rules = f.guardrailPins.map((p) => defined({ id: p.guardrailId, version: p.version || undefined, enabled: p.enabled === false ? false : undefined }));
     out.guardrails = guardrailsOf(rules, blockedTopics);
   }
-  let temperatureDropped = false;
   if (f.limits !== undefined) {
     const l = f.limits;
     const kept = limits.conversationBudget;
-    // Switching "Callers may set temperature" off takes back the default it wrote into the model settings, so on
-    // and off again leaves the agent as it was.
-    if (limits.temperature !== undefined && !l.temperature) {
-      delete settings.temperature;
-      temperatureDropped = true;
-    }
+    const servedRange = limits.temperature;
     for (const k of Object.keys(limits)) delete limits[k];
     Object.assign(
       limits,
@@ -151,14 +145,20 @@ export function specWithFields(spec: AgentSpec, fields: AgentPatch): AgentSpec {
         conversationBudget: kept,
       }),
     );
-    // The caller's range stays with the limits; the default temperature is the agent's own model setting.
+    // The switch writes only the caller's range, so on and off again leaves the agent as it was. A default is the
+    // agent's own model setting, stored only when the person typed one: the service serves a default with every
+    // range (the stored temperature, else the lowest), and that one coming back unchanged is not typed. Switching
+    // off never takes the agent's temperature away.
     if (l.temperature) {
       limits.temperature = { min: l.temperature.min, max: l.temperature.max };
-      settings.temperature = l.temperature.default;
+      const typed = l.temperature.default;
+      const stored = obj(out.modelSettings).temperature;
+      const served = typeof stored === 'number' ? stored : obj(servedRange).min;
+      if (typeof typed === 'number' && !Number.isNaN(typed) && typed !== served) settings.temperature = typed;
     }
     limitsChanged = true;
   }
-  if (f.modelSettings !== undefined || f.patterns !== undefined || f.limits?.temperature || temperatureDropped) {
+  if (f.modelSettings !== undefined || f.patterns !== undefined || f.limits?.temperature) {
     const s = orNull(settings);
     if (s) out.modelSettings = s;
     else delete out.modelSettings;
