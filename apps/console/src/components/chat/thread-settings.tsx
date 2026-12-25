@@ -16,6 +16,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useSaveThreadSettings, useThreadSettings } from '@/hooks/chat-settings-queries';
 import { ApiError } from '@/lib/api/contract';
 import type { ChatOverridesPatch, ThreadLimits } from '@/lib/types/chat';
@@ -38,40 +39,49 @@ function toPatch(d: Draft, limits: ThreadLimits): ChatOverridesPatch {
   };
 }
 
+/** The bar's button for the panel. The page holds the panel and whether it is open, so a change of layout keeps both. */
+export function ThreadSettingsButton({ ref, onClick }: { ref?: React.Ref<HTMLButtonElement>; onClick: () => void }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button ref={ref} variant="ghost" size="sm" onClick={onClick} aria-label="Thread settings">
+          <SlidersHorizontal className="size-4" /> <span className="sr-only @min-[640px]/chat-bar:not-sr-only">Settings</span>
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>Thread settings</TooltipContent>
+    </Tooltip>
+  );
+}
+
 /**
  * A thread's settings within its agent's limits: each control offers only what the agent allows, so a banker
  * never builds a request the server refuses. The model picker is hidden when there is one model, the temperature when
  * the agent sets no range, tools can only be switched off, and added instructions show only when the agent allows them.
- * Knowledge is chosen with the chips under the thread title, so the thread has one place for it.
+ * Knowledge is chosen with the chips beside the thread title (in the chat actions menu on a phone or a narrow bar), so
+ * the thread has one place for it.
  */
-export function ThreadSettingsButton({ threadId, disabled }: { threadId: string; disabled?: boolean }) {
-  const [open, setOpen] = React.useState(false);
-  return (
-    <>
-      <Button variant="ghost" size="sm" onClick={() => setOpen(true)} disabled={disabled} aria-label="Thread settings">
-        <SlidersHorizontal className="size-4" /> <span className="sr-only sm:not-sr-only">Settings</span>
-      </Button>
-      {open && <ThreadSettingsSheet threadId={threadId} open={open} onOpenChange={setOpen} />}
-    </>
-  );
-}
-
-function ThreadSettingsSheet({ threadId, open, onOpenChange }: { threadId: string; open: boolean; onOpenChange: (o: boolean) => void }) {
+export function ThreadSettingsSheet({ threadId, open, onOpenChange, onClosedFocus }: { threadId: string; open: boolean; onOpenChange: (o: boolean) => void; onClosedFocus?: () => void }) {
   const settings = useThreadSettings(threadId, open);
   const save = useSaveThreadSettings(threadId);
   const [draft, setDraft] = React.useState<Draft | null>(null);
   const [fieldError, setFieldError] = React.useState<{ field: string; message: string } | null>(null);
 
   React.useEffect(() => {
+    if (open) return;
+    setDraft(null);
+    setFieldError(null);
+  }, [open]);
+
+  React.useEffect(() => {
     const s = settings.data;
-    if (!s || draft) return;
+    if (!open || !s || draft) return;
     setDraft({
       model: s.overrides?.model ?? s.limits.defaultModel,
       temperature: s.overrides?.temperature,
       toolsOff: s.overrides?.toolsOff ?? [],
       instructions: s.overrides?.instructions ?? '',
     });
-  }, [settings.data, draft]);
+  }, [open, settings.data, draft]);
 
   const limits = settings.data?.limits;
   const errorFor = (field: string) => (fieldError?.field.endsWith(`.${field}`) ? fieldError.message : undefined);
@@ -99,6 +109,7 @@ function ThreadSettingsSheet({ threadId, open, onOpenChange }: { threadId: strin
       description="Narrow the agent for this thread, within what its owner allows. The agent's own instructions and guardrails always apply."
       widthClass="sm:max-w-md"
       testId="thread-settings"
+      onClosedFocus={onClosedFocus}
       footerActions={
         <LoadingButton type="submit" form="thread-settings-form" size="sm" isLoading={save.isPending} loadingText="Saving…" disabled={!draft}>
           Save

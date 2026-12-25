@@ -128,7 +128,7 @@ await withUiStack(async (consoleUrl) => {
     // Rename, pin and rate the conversation; each survives a reload because the server stored it.
     const threadId = new URL(page.url()).pathname.split('/').at(-1);
     const RENAMED = `Payee check ${Math.random().toString(36).slice(2, 6)}`;
-    await page.locator('button[title="Rename"]').first().click();
+    await page.locator('[data-testid="chat-bar"] button:has([data-text])').first().click();
     const titleBox = page.getByLabel('Chat title');
     await titleBox.fill(RENAMED);
     const renamed = armed(page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url() === `${agents}/v1/threads/${threadId}`, { timeout: 30_000 }));
@@ -143,7 +143,7 @@ await withUiStack(async (consoleUrl) => {
     const rateRes = await rated;
     check('rename, pin and rate each write the thread routes', pinRes?.status() === 200 && rateRes?.status() === 204, { pin: pinRes?.status(), rate: rateRes?.status() });
     await page.reload({ waitUntil: 'domcontentloaded' });
-    const shownTitle = await page.locator('button[title="Rename"]').first().innerText({ timeout: 60_000 }).catch(() => '');
+    const shownTitle = await page.locator('[data-testid="chat-bar"] button:has([data-text])').first().innerText({ timeout: 60_000 }).catch(() => '');
     const stored = (await (await fetch(`${agents}/v1/threads/${threadId}`, { headers: TEAM })).json()).data ?? {};
     const rating = (stored.messages ?? []).filter((m) => m.role === 'assistant').at(-1)?.feedback?.rating;
     check('after a reload the conversation keeps its new title, its pin and its rating', shownTitle === RENAMED && stored.title === RENAMED && stored.pinned === true && rating === 'up', { shownTitle, title: stored.title, pinned: stored.pinned, rating });

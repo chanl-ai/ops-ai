@@ -106,8 +106,9 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
   const sections = sidebarSections(allows);
   const badges: Record<string, number | undefined> = { '/work/tasks': waiting };
 
-  // One console page as a sidebar row, with its child pages as sub-rows under a fold.
-  const navRow = (item: NavItem) => {
+  // One console page as a sidebar row, with its child pages as sub-rows under a fold. `elsewhere`: another row lights
+  // for this address.
+  const pageRow = (item: NavItem, elsewhere: boolean) => {
     const hit = navMatch(pathname);
     const inSection = hit?.item.url === item.url;
     // On a child page the child's own row is the active one; the parent only shows which section it is in.
@@ -118,7 +119,8 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
     if (!itemOffered(allows, item)) return null;
     const parentSubRow = children?.length === 1;
     const subRows = parentSubRow && children ? [{ title: item.tabTitle ?? item.title, url: item.url, icon: item.tabIcon }, ...children] : (children ?? []);
-    const active = onParentPage && !parentSubRow;
+    // A row drawn without its child pages (Chat) lights for them too, since no sub-row can.
+    const active = (onParentPage || (inSection && !item.children?.length)) && !parentSubRow && !elsewhere;
     const count = badges[item.url];
     const row = (
       <SidebarMenuButton asChild tooltip={item.title} isActive={active}>
@@ -156,6 +158,8 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
     );
   };
 
+  const navRow = (item: NavItem) => pageRow(item, false);
+
   const chatsGroup = (
     <div className="group-data-[collapsible=icon]:hidden">
       <FoldingGroup label="Chats" open={groupOpen('Chats')} onOpenChange={(o) => setGroupOpen('Chats', o)}>
@@ -166,7 +170,7 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
 
   // Chat as one link (its child page, All chats, is reached from the chat pages' column).
   const chatItem = navMatch('/chat')?.item;
-  const chatRow = chatItem ? navRow({ ...chatItem, children: undefined }) : null;
+  const chatRow = (besideNewChat: boolean) => (chatItem ? pageRow({ ...chatItem, children: undefined }, besideNewChat && pathname === '/chat') : null);
 
   // New chat is a row of Work, right after Overview (or first, for a person with no Overview): see lib/nav.ts.
   const newChatRow = (
@@ -247,7 +251,7 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
             <>
               {chats && !sections.some((s) => s.label === 'Work') && (
                 <FoldingGroup label="Work">
-                  <SidebarMenu>{chatRow}</SidebarMenu>
+                  <SidebarMenu>{chatRow(false)}</SidebarMenu>
                 </FoldingGroup>
               )}
               {sections.map((section) => (
@@ -257,7 +261,7 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
                       <>
                         {splitAtChat(section.items).before.map(navRow)}
                         {newChatRow}
-                        {chatRow}
+                        {chatRow(true)}
                         {splitAtChat(section.items).after.map(navRow)}
                       </>
                     ) : (

@@ -60,6 +60,17 @@ async function walk(consoleUrl, browser, errors, mode) {
       const a = document.querySelector('[data-sidebar=content] [data-active=true]');
       return a ? { row: a.innerText.split('\n')[0].trim(), section: a.closest('[data-nav-group]')?.getAttribute('data-nav-group') ?? null } : null;
     });
+  // Every row lit for the page, since two rows can share an address (New chat and Chat both open /chat). `under` is the
+  // top row of the lit one's menu item: a page listed as a sub-row (Runs) names the row it sits under (Workflows).
+  const litRows = async (page) =>
+    page.evaluate(() => {
+      const name = (a) => (a?.innerText || a?.textContent || '').split('\n')[0].trim();
+      return [...document.querySelectorAll('[data-sidebar=content] [data-active=true]')].map((a) => ({
+        row: name(a),
+        under: name(a.closest('[data-sidebar=menu-item]')?.querySelector('a')),
+        section: a.closest('[data-nav-group]')?.getAttribute('data-nav-group') ?? null,
+      }));
+    });
   // Settled: the sidebar has drawn a row and the cells have answered (no skeleton left).
   const settle = async (page) => {
     // At phone width the sidebar is a closed sheet with no links; the area button is what has drawn.
@@ -260,6 +271,28 @@ async function walk(consoleUrl, browser, errors, mode) {
       seen[route] = { lit: await litRow(priya), crumbs };
     }
     check('8 a page reached by an old link lights its row in the right section, and the trail draws', routes.every(([r, row, section]) => row.test(seen[r].lit?.row ?? '') && section.test(seen[r].lit?.section ?? '') && seen[r].crumbs > 0), seen);
+  });
+
+  await step('9 an address two rows could claim lights exactly one: New chat on /chat, Chat on All chats, Workflows for Runs, and one for a chat-only person', async () => {
+    const seen = {};
+    for (const route of ['/chat', '/chat/conversations', '/build/runs']) {
+      await open(priya, route);
+      seen[route] = await litRows(priya);
+    }
+    // Lena has chat only: her sidebar is drawn by another branch, and /chat must still light a row for her.
+    const lena = await signedIn(LENA);
+    await open(lena, '/chat');
+    seen.lena = await litRows(lena);
+    await lena.context().close();
+    const one = (rows, want) => rows.length === 1 && want(rows[0]);
+    check(
+      '9 an address two rows could claim lights exactly one: New chat on /chat, Chat on All chats, Workflows for Runs, and one for a chat-only person',
+      one(seen['/chat'], (r) => r.row === 'New chat' && r.section === 'Work') &&
+        one(seen['/chat/conversations'], (r) => r.row === 'Chat' && r.section === 'Work') &&
+        one(seen['/build/runs'], (r) => r.under === 'Workflows' && r.section === 'Agent Builder') &&
+        one(seen.lena, (r) => /^(New chat|Chat)$/.test(r.row)),
+      seen,
+    );
   });
 
   await step('12 while cells load there are skeleton rows and no sections; when they fail there is one way to try again', async () => {
