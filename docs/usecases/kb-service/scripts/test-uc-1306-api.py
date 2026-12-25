@@ -6,12 +6,16 @@ what its message and the Documents tab then read. The website and app steps need
 
 from __future__ import annotations
 
+import io
 import tempfile
 import time
 from pathlib import Path
 from typing import Any
 
 import real_documents as docs
+from docx import Document
+from openpyxl import Workbook
+from pptx import Presentation
 from usecase_harness import check, data, finish, kb, put_in_files
 
 OWNER = "maya@harborpine.example"
@@ -38,6 +42,59 @@ def by_status(rows: list[dict[str, Any]], status: str) -> list[str]:
     return sorted(d["path"] for d in rows if d["status"] == status)
 
 
+def saved(doc: Any) -> bytes:
+    out = io.BytesIO()
+    doc.save(out)
+    return out.getvalue()
+
+
+def word(line: str) -> bytes:
+    doc = Document()
+    doc.add_heading("Fees", level=1)
+    doc.add_paragraph(line)
+    return saved(doc)
+
+
+def sheet(line: str) -> bytes:
+    book = Workbook()
+    book.active.append(["Rule"])
+    book.active.append([line])
+    return saved(book)
+
+
+def deck(line: str) -> bytes:
+    slides = Presentation()
+    slide = slides.slides.add_slide(slides.slide_layouts[1])
+    slide.shapes.title.text = "Fees"
+    slide.placeholders[1].text = line
+    return saved(slides)
+
+
+def kinds(run: str) -> dict[str, tuple[bytes, str, str]]:
+    """One file per kind the upload form takes text from: name -> (bytes, mime, a word only that file holds)."""
+    office = "application/vnd.openxmlformats-officedocument"
+    made: dict[str, tuple[bytes, str, str]] = {}
+    for suffix, mime in (
+        ("md", "text/markdown"),
+        ("txt", "text/plain"),
+        ("csv", "text/csv"),
+        ("html", "text/html"),
+        ("docx", f"{office}.wordprocessingml.document"),
+        ("xlsx", f"{office}.spreadsheetml.sheet"),
+        ("pptx", f"{office}.presentationml.presentation"),
+    ):
+        word_ = f"kind{suffix}{run}"
+        line = f"The {word_} fee is 25 dollars for every outgoing wire."
+        body = {
+            "md": f"# Fees\n\n{line}".encode(),
+            "txt": line.encode(),
+            "csv": f"rule,amount\n{line},25\n".encode(),
+            "html": f"<html><body><h1>Fees</h1><p>{line}</p></body></html>".encode(),
+        }.get(suffix) or {"docx": word, "xlsx": sheet, "pptx": deck}[suffix](line)
+        made[f"kind.{suffix}"] = (body, mime, word_)
+    return made
+
+
 def main() -> None:
     with tempfile.TemporaryDirectory(prefix="uc-1306-") as tmp, kb(Path(tmp) / "files") as k:
         base = data(k.post("/v1/knowledge-bases", json={"name": f"Fees {RUN}", "owner": OWNER}))["id"]
@@ -60,6 +117,19 @@ def main() -> None:
         run = data(k.get(f"/v1/sync-runs/{added['run']['id']}"))
         named = [e.get("itemTitle") for e in run.get("errors") or []]
         check("2c the run counts one failed file and names it", (run["counts"].get("failed"), named) == (1, ["broken.pdf"]), {"counts": run["counts"], "errors": run.get("errors")})
+
+        # 2d-2j One file of each kind the form takes text from, added in one call to a base of their own: each is
+        # ready, and the base's search finds the word only that file holds in a passage of that file. (A PDF is 2b.)
+        each = kinds(RUN)
+        shelf = data(k.post("/v1/knowledge-bases", json={"name": f"Kinds {RUN}", "owner": OWNER}))["id"]
+        sent = [put_in_files(k.files_url, name, body, mime=mime) for name, (body, mime, _) in each.items()]
+        k.post(f"/v1/knowledge-bases/{shelf}/documents", json={"fileIds": sent}).raise_for_status()
+        rows = settled(k, shelf, len(each))
+        state = {d["path"]: (d["status"], d.get("error") or d.get("reason")) for d in rows}
+        for letter, (name, (_, _, only)) in zip("defghij", each.items(), strict=True):
+            hit = data(k.post("/v1/knowledge-bases/search", json={"kbIds": [shelf], "question": only}))
+            cited = sorted({p.get("documentTitle") or p.get("title") or p.get("path") for p in hit.get("passages") or [] if only in p.get("text", "")})
+            check(f"2{letter} {name} is read: ready, and a search for its own word returns its passage", state.get(name, (None, None))[0] == "indexed" and len(cited) == 1, {"state": state.get(name), "cited": cited})
 
         # 3 Write a page without a title: refused, nothing saved.
         untitled = k.post(f"/v1/knowledge-bases/{base}/pages", json={"title": "", "text": "Some text."})
@@ -102,6 +172,12 @@ def main() -> None:
         sent = k.post(f"/v1/sources/{push['id']}/items", json=item)
         rows = settled(k, base, 6)
         check("11b the sample request makes one document", sent.status_code in (200, 202) and [d["title"] for d in rows].count("Rates 2027") == 1, sent.text[:200])
+
+        # 7 Connect an app's last row: Pushed by API is a kind this person may create, and no built-in kind asks for a
+        # sign-in. The apps above it come from tools-service, which this layer does not start.
+        offered = data(k.get("/v1/knowledge/source-kinds"))
+        builtin = {o["type"]: o for o in offered if o.get("group") == "built_in"}
+        check("7 Pushed by API is offered as a kind that may be created and asks for no sign-in", "push" in builtin and builtin["push"].get("canCreate") is not False and not builtin["push"].get("needsConnection"), sorted(builtin))
 
         # 12 New base with broken.pdf and fees.md: the base exists with one document and names the other.
         second = data(k.post("/v1/knowledge-bases", json={"name": f"Fees new {RUN}", "owner": OWNER}))["id"]

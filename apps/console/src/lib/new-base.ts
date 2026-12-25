@@ -16,11 +16,3 @@ export async function createBaseWithFiles<Input, Base extends { id: string }, Ad
     return { kb, addError: (e as Error).message };
   }
 }
-
-/**
- * A record a form makes before a second write that may fail: made once and kept in `kept`, so pressing the button
- * again retries only the write that failed instead of making the record twice.
- */
-export async function madeOnce<T>(kept: { current: T | null }, make: () => Promise<T>): Promise<T> {
-  return (kept.current ??= await make());
-}

@@ -32,7 +32,8 @@ The base Fees gets three files, one of them `broken.pdf`, a PDF that asks for a 
 | S4 | Closing a dialog asks first only after something was typed | ui | 4 | 4 |
 | S5 | A page under a title the base has warns before saving and replaces on request | api | 5 | 5 |
 | S6 | Use an existing source leaves out what the base reads, counts the rest and finds a source by search | api | 6 | 6 |
-| S7 | An app that is off is turned on, signed in and set up in the same dialog; a website says whether it waits for approval or syncs | ui | 7, 8 | 8 |
+| S7 | An app that is off is turned on and set up in the same dialog, and Pushed by API is offered to anyone who may create a source | api, ui | 7, 8 | 7, 8 |
+| S12 | A file of each kind the form takes text from (md, txt, csv, html, docx, xlsx, pptx; a PDF in S2) is read and found by search | api | 2 | 2d to 2j |
 | S8 | A website's limits and patterns are changed on its Settings, and a cleared pattern row is not saved | ui | 9 | 9 |
 | S9 | Files are added on the source page | api | 10 | 10 |
 | S10 | A push source shows its id, address and a sample request, waits for items, and the sample request makes one document | api | 11 | 11 |
@@ -52,7 +53,7 @@ Run: `make usecase-test UC=uc-1306 LAYER=api`.
 | # | Step | Expected |
 |---|---|---|
 | 1 | Open Add data source | Upload files, Write a page, Connect an app, Use an existing source; nothing else |
-| 2 | Upload `fees.md`, `limits.pdf` and `broken.pdf` | The title is Upload files; the message counts the files that are ready or being read and one failed, by name; the counts equal the Documents tab after it settles |
+| 2 | Upload `fees.md`, `limits.pdf` and `broken.pdf` | The title is Upload files; the message counts the files that are ready or being read and one failed, by name; the counts equal the Documents tab after it settles. One file of each other kind, added to a second base, is ready and a search for the word only that file holds returns its passage |
 | 3 | Write a page, press Add page without a title | The error is under Title; the text is kept; nothing is saved |
 | 4 | Type text, close | Asked to discard; with no text, it closes without asking |
 | 5 | Write a page under the title of a page the base has | Warned before anything is saved; Replace says "replaced", and the base has one document of that title |
@@ -73,5 +74,5 @@ Run: `make usecase-test UC=uc-1306 LAYER=api`.
 
 ## Non-vacuous check
 
-API step 5b fails with two documents of the title when the second page is saved under another name; step 6a fails when
+API steps 2d to 2j fail, each with no passage, when the search asks for another word. API step 5b fails with two documents of the title when the second page is saved under another name; step 6a fails when
 no source is attached at creation. The words of each message are held by the console's `sync-toast.test.ts`.

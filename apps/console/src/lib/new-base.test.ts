@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { createBaseWithFiles, madeOnce } from './new-base.ts';
+import { createBaseWithFiles } from './new-base.ts';
 
 const kb = { id: 'kb_1', name: 'Fees' };
 const added = { sourceId: 's1', files: [{ fileId: 'f1', name: 'fees.md' }], run: { status: 'success', counts: { upserted: 1 } } };
@@ -31,14 +31,4 @@ test('files that go in are returned with their run; no files, no add call', asyn
   const none = kbs();
   assert.deepEqual(await createBaseWithFiles(none, {}, []), { kb });
   assert.deepEqual(none.calls, ['create']);
-});
-
-test('what was made once is kept for the retry of the step after it; a failed make keeps nothing', async () => {
-  const kept: { current: string | null } = { current: null };
-  let made = 0;
-  await assert.rejects(madeOnce(kept, () => Promise.reject(new Error('down'))), /down/);
-  assert.equal(kept.current, null);
-  assert.equal(await madeOnce(kept, async () => `source ${++made}`), 'source 1');
-  assert.equal(await madeOnce(kept, async () => `source ${++made}`), 'source 1');
-  assert.equal(made, 1);
 });
