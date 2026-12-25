@@ -969,7 +969,9 @@ class KnowledgeService:
                 }
                 for s in attached
             ],
-            "metadataKeys": [],
+            # The details its sources map onto their passages, each once: what a condition on document details may
+            # name. Read from the sources' settings, so nothing stored is counted.
+            "metadataKeys": sorted({m.key for s in attached for m in self.settings_of(s).metadata_mapping}),
             "suggestedQuestions": [],
             "heldCount": 0,
             **(DetailParts(embedding=cov) if cov else DetailParts()),
