@@ -22,16 +22,20 @@ committed. Four kinds of line, in time order:
 The newest walk line of a sha decides: a later fail or dirty line undoes an earlier pass.
 
 A head with no clean walk of its own needs none when an earlier commit of the branch (an ancestor that origin/develop
-does not hold) has a clean pass and the two trees differ only under docs/ (the use case scripts included), under
-changelog/ or in *.md files; a rename or a deletion counts by the old name. No walk logged as failed may sit on a
-commit after that one, the head included. Such a push is not held to the third-push limit, and its push line ends
-`leaned-on <sha9>`. A develop merge that brings any other file in therefore needs a walk, unless it passes as a merge
-of commits the gate already judged.
+does not hold) has a clean pass and the two trees differ only in documentation or under changelog/; a rename or a
+deletion counts by the old name. Documentation is docs/ (the use case scripts included), and a .md that is a
+README.md, CLAUDE.md, CHANGELOG.md or CONTRIBUTING.md, or sits at the repo root, in the .claude folder or under
+changelog/. Any other .md is content the product may load, so it needs a walk. No commit after the walked one,
+the head included,
+may have a failed walk that no later clean pass undid. Such a push is not held to the third-push limit, and its push
+line ends `leaned-on <sha9>`. A develop merge that brings any other file in therefore needs a walk, unless it passes
+as a merge of commits the gate already judged.
 
 Not gated: main, develop,
 rc/*, release/*, dependabot/*, tags and deletes. hotfix/* is gated like any lane branch. Exempt: a diff against the
-develop merge base that touches only .github/, docs/ or *.md (a rename counts by its source path too). This file owns
-that rule; pr-ship calls `ship`. The one override is WALK_SKIP="<reason>" make push: the catch line goes to pm's log
+develop merge base that touches only .github/ and documentation (a rename counts by its source path too); a diff git
+cannot read is not exempt. This file owns that rule; pr-ship calls `ship`.
+The one override is WALK_SKIP="<reason>" make push: the catch line goes to pm's log
 first (LANE_PLATFORM or git config ops.planning names the planning checkout) and the push is refused when it cannot
 be written and read back. A push is counted before it reaches the remote, so a failed network push spends a slot.
 
@@ -47,6 +51,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import io
+import itertools
 import os
 import subprocess
 import sys
@@ -54,7 +59,7 @@ import tempfile
 from pathlib import Path
 
 MAX_PUSHES = 2  # the third push since the last walk is refused
-TEXT_PREFIXES = ("docs/", "changelog/")  # with *.md, what may change after a walk without another one
+DOC_NAMES = ("README.md", "CLAUDE.md", "CHANGELOG.md", "CONTRIBUTING.md")
 
 
 def git(tree: str, *args: str) -> str:
@@ -100,11 +105,22 @@ def skipped(rows: list[str], sha9: str) -> bool:
     return any(row.startswith("skip ") and row.split(" ", 3)[2:3] == [sha9] for row in rows)
 
 
+def documentation(path: str) -> bool:
+    """docs/, and markdown that is documentation by name or place. Any other .md is content the product may load
+    (seed articles, sample libraries, example documents), so it counts as code."""
+    if path.startswith("docs/"):
+        return True
+    if not path.endswith(".md"):
+        return False
+    parts = path.split("/")
+    return len(parts) == 1 or parts[0] in (".claude", "changelog") or parts[-1] in DOC_NAMES
+
+
 def exempt(branch: str, files: list[str]) -> bool:
-    """The one exempt rule: dependabot, or a diff of only .github/, docs/ and markdown."""
+    """The one exempt rule: dependabot, or a diff of only .github/ and documentation."""
     if branch.startswith("dependabot/"):
         return True
-    return all(f.startswith((".github/", "docs/")) or f.endswith(".md") for f in files)
+    return all(f.startswith(".github/") or documentation(f) for f in files)
 
 
 UNGATED = ("main", "master", "develop")
@@ -119,11 +135,6 @@ def gated_ref(ref: str) -> bool:
     return not (name in UNGATED or name.startswith(UNGATED_PREFIXES))
 
 
-def changed_files(tree: str, since: str, sha: str) -> list[str]:
-    # --no-renames lists the source path of a move too, so code renamed into docs/ still counts as code.
-    return [f for f in git(tree, "diff", "--name-only", "--no-renames", since, sha).splitlines() if f]
-
-
 def tree_changes(tree: str, old: str, new: str) -> list[str] | None:
     """The paths that differ between two commits' trees, both names of a rename; None when git cannot say."""
     cmd = ["git", "-C", tree, "diff", "--name-only", "-z", "--no-renames", "--ignore-submodules=none", old, new]
@@ -134,9 +145,14 @@ def tree_changes(tree: str, old: str, new: str) -> list[str] | None:
 
 
 def failed(rows: list[str], sha9: str) -> bool:
-    """True when sha9's newest walk line says fail."""
-    mine = [row.split() for row in rows if row.startswith(f"walk {sha9} ")]
-    return bool(mine) and mine[-1][3:4] == ["fail"]
+    """True when the commit has a failed walk that no later clean pass undid: a dirty pass does not hide it."""
+    bad = False
+    for parts in (row.split() for row in rows if row.startswith(f"walk {sha9} ")):
+        if parts[3:4] == ["fail"]:
+            bad = True
+        elif parts[2:4] == ["clean", "pass"]:
+            bad = False
+    return bad
 
 
 def walk_leaned_on(tree: str, base: str, sha: str, rows: list[str]) -> str:
@@ -151,7 +167,7 @@ def walk_leaned_on(tree: str, base: str, sha: str, rows: list[str]) -> str:
         if not after or any(failed(rows, c[:9]) for c in after):
             continue
         files = tree_changes(tree, old, sha)
-        if files is not None and all(f.startswith(TEXT_PREFIXES) or f.endswith(".md") for f in files):
+        if files is not None and all(f.startswith("changelog/") or documentation(f) for f in files):
             return old[:9]
     return ""
 
@@ -278,7 +294,9 @@ def only_brings_in_parents(tree: str, sha: str) -> bool:
     changes were walked (or exempt) where they were made. An evil merge shows its own hunks and is not exempt."""
     if not sha or len(git(tree, "rev-list", "--parents", "-n", "1", sha).split()) < 3:
         return False
-    return not git(tree, "diff-tree", "--cc", "--no-commit-id", "-r", sha).strip()
+    cmd = ["git", "-C", tree, "diff-tree", "--cc", "--no-commit-id", "-r", sha]
+    done = subprocess.run(cmd, capture_output=True, check=False)
+    return done.returncode == 0 and not done.stdout.strip()
 
 
 def parents_of(tree: str, sha: str) -> list[str]:
@@ -323,11 +341,9 @@ def cmd_gate(a: argparse.Namespace) -> int:
     if merge_needs_no_walk(a.tree, sha, branch):
         print(f"pre-push: {sha9} is a merge that only brings in its parents' changes; no walk needed")
         return 0
-    files: list[str] = []
     base = base_of(a.tree, sha, a.since)
-    if base:
-        files = changed_files(a.tree, base, sha)
-    if branch.startswith("dependabot/") or (base and exempt(branch, files)):
+    files = tree_changes(a.tree, base, sha) if base else None
+    if branch.startswith("dependabot/") or (files is not None and exempt(branch, files)):
         return 0
     reason = os.environ.get("WALK_SKIP", "").strip()
     if reason:
@@ -346,7 +362,7 @@ def cmd_gate(a: argparse.Namespace) -> int:
     if at < 0:
         leaned = walk_leaned_on(a.tree, base, sha, rows)
         if leaned:
-            print(f"pre-push: {sha9} differs from walked {leaned} only in docs, changelog or markdown; no walk needed")
+            print(f"pre-push: {sha9} differs from walked {leaned} only in documentation or changelog; no walk needed")
             return 0
         print(refusal(sha9, branch, f"no clean passing walk of {sha9} is logged for {branch}"))
         return 1
@@ -381,8 +397,8 @@ def cmd_ship(a: argparse.Namespace) -> int:
     if merge_needs_no_walk(a.tree, full, a.branch):
         return 0
     base = base_of(a.tree, full, "") if full else ""
-    files = changed_files(a.tree, base, full) if base else [f for f in sys.stdin.read().splitlines() if f]
-    if exempt(a.branch, files):
+    files = tree_changes(a.tree, base, full) if base else [f for f in sys.stdin.read().splitlines() if f] or None
+    if a.branch.startswith("dependabot/") or (files is not None and exempt(a.branch, files)):
         return 0
     rows = lines(a.tree)
     if walked(rows, sha9) >= 0 or skipped(rows, sha9) or walk_leaned_on(a.tree, base, full, rows):
@@ -398,12 +414,15 @@ def _text_since_walk_cases() -> None:
         cmd = ["git", "-C", tmp, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", *args]
         return subprocess.run(cmd, capture_output=True, text=True, check=True).stdout.strip()
 
+    made = itertools.count()
+
     def commit(*paths: str, text: str = "x\n") -> str:
         for name in paths:
             (Path(tmp) / name).parent.mkdir(parents=True, exist_ok=True)
             (Path(tmp) / name).write_text(text)
         g("add", "-A")
-        g("commit", "-q", "-m", "c")
+        # A message of its own: two equal commits made within one second are one sha.
+        g("commit", "-q", "-m", f"c{next(made)}")
         return g("rev-parse", "HEAD")
 
     def start(branch: str) -> None:
@@ -435,13 +454,34 @@ def _text_since_walk_cases() -> None:
 
             # 1: docs (test scripts too), changelog and markdown on a walked commit pass, past the push limit.
             g("mv", "docs/a.md", "docs/b.md")
-            text = commit("docs/usecases/s/test-uc-1.py", "changelog/a.json", "services/x/README.md")
+            text = commit(
+                "docs/usecases/s/test-uc-1.py",
+                "changelog/a.json",
+                "services/x/README.md",
+                "services/x/CLAUDE.md",
+                "services/x/CONTRIBUTING.md",
+                "CHANGELOG.md",
+                "NOTES.md",
+                ".claude/agents/a.md",
+            )
             assert gate(text) == 0, "a text-only head needs no new walk"
             cmd_record(argparse.Namespace(tree=tmp, ref="refs/heads/feat/x", sha=text))
             assert lines(tmp)[-1] == f"push feat/x {text[:9]} leaned-on {walked_sha[:9]}", lines(tmp)[-1]
 
             # 2: the trees are compared: other files, a move into docs/ and a deletion need a walk; an undo does not.
-            for n, path in enumerate(("config/a.json", ".github/workflows/a.yml", "package.json", "s/openapi.json")):
+            refused = (
+                "config/a.json",
+                ".github/workflows/a.yml",
+                "package.json",
+                "s/openapi.json",
+                ".claude/agents/a.json",
+                "services/kb-service/seed/fees.md",
+                "scripts/sample-team/library/a.md",
+                "examples/k/resources/documents/handbook.md",
+                "services/x/OLDREADME.md",
+            )
+            assert not exempt("feat/x", ["services/kb-service/seed/fees.md"]), "product markdown is not exempt"
+            for n, path in enumerate(refused):
                 start(f"feat/other-{n}")
                 assert gate(commit(path), f"feat/other-{n}") == 1, f"{path} is not text"
             start("feat/move")
@@ -459,7 +499,13 @@ def _text_since_walk_cases() -> None:
             middle = commit("docs/d.md")
             walk(middle, "fail")
             assert gate(middle, "feat/failed") == 1, "the head's own walk failed"
-            assert gate(commit("docs/e.md"), "feat/failed") == 1, "a failed walk in between"
+            top = commit("docs/e.md")
+            assert gate(top, "feat/failed") == 1, "a failed walk in between"
+            append(tmp, f"walk {middle[:9]} dirty pass j")
+            assert gate(middle, "feat/failed") == 1, "a dirty pass does not undo a failed walk"
+            assert gate(top, "feat/failed") == 1, "a dirty pass in between does not either"
+            walk(middle)
+            assert gate(middle, "feat/failed") == 0 and gate(top, "feat/failed") == 0, "a later clean pass does"
 
             # 4: develop merged over an unpushed commit: with code it needs a walk, with docs only it does not.
             for name, path, want in (("code", "lib.py", 1), ("docs", "docs/f.md", 0)):
@@ -468,8 +514,24 @@ def _text_since_walk_cases() -> None:
                 start(f"feat/merge-{name}")
                 commit("docs/g.md")
                 g("merge", "-q", "--no-edit", f"develop-{name}")
-                assert gate(g("rev-parse", "HEAD"), f"feat/merge-{name}") == want, f"develop brought {name}"
+                merge = g("rev-parse", "HEAD")
+                assert gate(merge, f"feat/merge-{name}") == want, f"develop brought {name}"
+                tree = g("rev-parse", f"{merge}^{{tree}}")
+                stored = Path(tmp) / ".git/objects" / tree[:2] / tree[2:]
+                assert only_brings_in_parents(tmp, merge), "a clean merge adds nothing of its own"
+                stored.rename(f"{stored}.away")
+                assert not only_brings_in_parents(tmp, merge), "a merge git cannot read is not known to add nothing"
+                Path(f"{stored}.away").rename(stored)
             g("update-ref", "refs/remotes/origin/develop", base)
+
+            # A diff git cannot read is neither exempt nor covered by an earlier walk.
+            start("feat/broken")
+            head = commit("app.py", text="4\n")
+            g("config", "diff.algorithm", "bogus")
+            try:
+                assert gate(head, "feat/broken") == 1, "a diff git cannot read needs a walk"
+            finally:
+                g("config", "--unset", "diff.algorithm")
 
             # 5: a walked head's own push limit stands, and a walk of a commit the branch no longer has covers nothing.
             for _ in range(MAX_PUSHES):
@@ -507,6 +569,7 @@ def self_test() -> int:
     assert not covers_develop_diff("/nonexistent-tree", "HEAD", "HEAD"), "no merge base, no proof"
     assert walked(rows, "ddddddddd") == -1, "a later fail undoes an earlier pass"
     assert walked(rows, "eeeeeeeee") == 7, "a later pass restores it"
+    assert failed(rows, "bbbbbbbbb") and not failed(rows, "eeeeeeeee"), "a later clean pass undoes a failure"
     assert skipped(rows, "fffffffff") and not skipped(rows, "ccccccccc")
     assert all(gated_ref(r) for r in ("refs/heads/feat/x", "refs/heads/hotfix/1.2.4", "feat/x"))
     assert not any(
