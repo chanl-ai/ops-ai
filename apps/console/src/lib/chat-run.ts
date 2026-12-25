@@ -12,7 +12,12 @@ export interface RecordedRun {
 
 /** The part of a run's detail (GET /v1/runs/{id}) its card reads. */
 export interface RunNow {
+  id?: string;
   status: string;
+  outcome?: string | null;
+  /** The outcome as people read it. */
+  outcomeText?: string | null;
+  output?: unknown;
   waiting?: { payload?: Record<string, unknown> } | null;
   failure?: { userMessage?: string } | null;
 }
@@ -24,8 +29,12 @@ export interface ChatRunView {
   label: string;
   /** One line for the person: what the run does next, or why it ended. */
   text: string;
-  /** Said when the state is the recorded one and not the run's own. */
+  /** Said when the state is not the run's own as of now: the recorded one, or the last one read. */
   note?: string;
+  /** What the run ended with; null while it goes on, when it ended with nothing, or when it was not read. */
+  result: { outcome: string | null; output: unknown } | null;
+  /** The task that holds the run, when it waits for a person. */
+  reviewHref: string | null;
   /** Whether the person may open the run, known once it has been read. */
   openRun: boolean;
   /** How soon the run is read again; false when nothing is left to follow. */
@@ -66,6 +75,23 @@ function waitsFor(payload: Record<string, unknown> | undefined): string {
   return payload?.kind === 'wait' ? 'time' : payload?.kind === 'children' ? 'runs' : 'event';
 }
 
+const hasValue = (v: unknown) => v !== null && v !== undefined && !(typeof v === 'object' && !Object.keys(v).length);
+
+/** The id of the task a paused run waits at. The pause names it, as it can hold more than the step's own id; a task the
+ * pause does not name is found by its run. */
+export function runTaskId<T extends string | undefined>(run: { id: T; waiting?: RunNow['waiting'] }): string | T {
+  const named = run.waiting?.payload?.step_id;
+  return typeof named === 'string' && named ? named : run.id;
+}
+
+/** Human Tasks' page for the task a run waits at; null when it waits for no person. */
+export function runReviewHref(run: Pick<RunNow, 'id' | 'waiting'>): string | null {
+  const payload = run.waiting?.payload;
+  if (!payload || waitsFor(payload) !== 'person') return null;
+  const task = runTaskId({ id: run.id, waiting: run.waiting });
+  return task ? `/work/tasks?review=${encodeURIComponent(task)}` : null;
+}
+
 /** The run's words; a status this page does not know reads as still going, never as a result. */
 const wordsOf = (status: string, waits: string): Words => (status === 'waiting' ? (WAITING[waits] ?? WAITING.event) : (STATUS[status] ?? STATUS.running));
 
@@ -79,21 +105,32 @@ export function chatRunView(recorded: RecordedRun, read: { data?: RunNow; error:
   const was = RECORDED[recorded.runStatus] ?? recorded.runStatus;
   const no = refused(read.error);
   if (read.data && !no) {
-    const words = wordsOf(read.data.status, waitsFor(read.data.waiting?.payload));
-    const why = read.data.status === 'failed' ? read.data.failure?.userMessage : undefined;
-    return { ...words, text: why ? `${words.text} ${why}` : words.text, openRun: true, recordedHolds: ENDED.includes(was) && was === read.data.status };
+    const run = read.data;
+    // A run whose own steps have ended waits with no pause of its own: only the runs it started are left.
+    const words = wordsOf(run.status, run.waiting ? waitsFor(run.waiting.payload) : 'runs');
+    const why = run.status === 'failed' || run.status === 'stuck' ? run.failure?.userMessage : undefined;
+    const outcome = run.outcomeText ?? run.outcome ?? null;
+    return {
+      ...words,
+      text: why ? `${words.text} ${why}` : words.text,
+      ...(read.error && words.pollMs ? { note: 'The page could not check it again just now.' } : {}),
+      result: ENDED.includes(run.status) && (outcome || hasValue(run.output)) ? { outcome, output: hasValue(run.output) ? run.output : null } : null,
+      reviewHref: run.status === 'waiting' ? runReviewHref(run) : null,
+      openRun: true,
+      recordedHolds: ENDED.includes(was) && was === run.status,
+    };
   }
   const then = wordsOf(was, recorded.runStatus === 'waiting_review' ? 'person' : (recorded.waitingFor ?? 'event'));
-  const pollMs = no ? false : RESTING_MS;
+  const rest = { result: null, reviewHref: null, openRun: false, pollMs: no ? (false as const) : RESTING_MS };
   // How a run ended stays true for whoever may no longer read it.
-  if (ENDED.includes(was)) return { ...then, state: recorded.state, openRun: false, pollMs, recordedHolds: true };
+  if (ENDED.includes(was)) return { ...then, ...rest, state: recorded.state, recordedHolds: true };
   const note = `It was ${was === 'waiting' || was in STATUS ? was : 'still going'} when the reply ended.`;
   const unread = no
-    ? { tone: 'unreadable', label: 'Not visible to you', text: 'You cannot open this run.' }
+    ? { text: 'You cannot open this run.' }
     : read.error
       ? { tone: 'unreadable', label: 'State unknown', text: 'The run cannot be read right now.' }
       : { text: 'Checking the run.' };
-  return { ...then, ...unread, note, openRun: false, pollMs, recordedHolds: false };
+  return { ...then, ...unread, ...rest, note, recordedHolds: false };
 }
 
 /** When an open card reads its run again: less often the longer it has been open, and not at all after `FOLLOW_MS`. */

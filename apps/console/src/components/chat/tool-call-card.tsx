@@ -3,10 +3,11 @@
 import Link from 'next/link';
 
 import { ChatToolCall, type ChatToolState } from '@/components/shared/chat-blocks';
+import { JsonBlock } from '@/components/shared/json-block';
 import { RunStatus } from '@/components/workflows/run-journal/run-status';
 import { useChatAgents } from '@/hooks/chat-queries';
 import { useChatRun } from '@/hooks/engine-queries';
-import { startedRun, type StartedRun } from '@/lib/chat-run';
+import { type ChatRunView, startedRun, type StartedRun } from '@/lib/chat-run';
 import { ms } from '@/lib/format';
 import { shown } from '@/lib/masked-values';
 import type { ToolCall } from '@/lib/types/chat';
@@ -32,12 +33,20 @@ function RunCallCard({ call, run }: { call: ToolCall; run: StartedRun }) {
       name={call.label ?? call.name}
       state={now.state}
       input={call.input}
-      // What the call recorded is drawn only while it is still how the run ended.
-      output={now.recordedHolds ? call.output : undefined}
+      // The run's own result; what the call recorded is drawn only while it is still how the run ended.
+      output={now.result ? <RunResult result={now.result} /> : now.recordedHolds ? call.output : undefined}
       badge={<RunStatus status={now.tone} label={now.label} testId="chat-run-status" />}
       summary={
         <span data-testid="chat-run-state">
-          {[shown(now.text), now.note, now.stopped && 'Reload the page to check it again.'].filter(Boolean).join(' ')}
+          <span role="status">{[shown(now.text), now.note, now.stopped && 'Reload the page to check it again.'].filter(Boolean).join(' ')}</span>
+          {now.reviewHref && (
+            <>
+              {' · '}
+              <Link href={now.reviewHref} className="underline-offset-4 hover:underline" data-testid="chat-run-review">
+                Open in Human Tasks
+              </Link>
+            </>
+          )}
           {now.openRun && (
             <>
               {' · '}
@@ -49,6 +58,16 @@ function RunCallCard({ call, run }: { call: ToolCall; run: StartedRun }) {
         </span>
       }
     />
+  );
+}
+
+/** What a run ended with. A long value scrolls inside its block, so the card stays short. */
+function RunResult({ result }: { result: NonNullable<ChatRunView['result']> }) {
+  return (
+    <div className="flex flex-col gap-2" data-testid="chat-run-result">
+      {result.outcome && <p className="px-3 pt-3">{shown(result.outcome)}</p>}
+      {result.output !== null && <JsonBlock value={result.output} wrap />}
+    </div>
   );
 }
 
