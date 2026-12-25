@@ -812,6 +812,10 @@ class CardRow(Out):
     claims: list[JsonValue]
 
 
+# An item's status describes its newest file; in these, the version indexed before it may still answer.
+NEWEST_NOT_INDEXED = ("reading", "failed")
+
+
 class ItemRow(Out):
     """A document of a source: its file, current version, reading state and what its fetch and index were built
     from. `team_id` stays: the schedule reads which team's file each waiting item belongs to."""
@@ -853,6 +857,15 @@ class ItemRow(Out):
     lines: list[JsonValue] | None
     reading_run: str | None = None
     gone_count: int
+    current_file_id: str | None = None
+
+    @property
+    def answering_file_id(self) -> str:
+        """The file of the version that answers. `file_id` is the newest one; while that is being read or has failed,
+        an earlier version's pieces stay live and its file is the current version's."""
+        if self.status in NEWEST_NOT_INDEXED and self.chunk_count and self.current_file_id:
+            return self.current_file_id
+        return self.file_id
 
 
 # Every column of kb_items but the tenant, which the caller already holds.
@@ -863,7 +876,18 @@ ITEM_SORTS: dict[str, sa.ColumnElement[Any]] = {
     "sizeBytes": kb_items.c.size,
     "processedAt": kb_items.c.processed_at,
 }
-ITEM_COLUMNS = [c for c in kb_items.c if c.name != "tenant_id"]
+ITEM_COLUMNS = [
+    *(c for c in kb_items.c if c.name != "tenant_id"),
+    sa.select(kb_item_versions.c.file_id)
+    .where(
+        kb_item_versions.c.tenant_id == kb_items.c.tenant_id,
+        kb_item_versions.c.item_id == kb_items.c.id,
+        kb_item_versions.c.status == "current",
+    )
+    .correlate(kb_items)
+    .scalar_subquery()
+    .label("current_file_id"),
+]
 
 
 class SameText(Out):
@@ -1872,6 +1896,16 @@ class KnowledgeStore(Store):
                 await c.execute(sa.insert(kb_chunks), stored)
             if units:
                 await c.execute(sa.insert(kb_units), units)
+
+    async def keep_current_version(self, tenant: str, item_id: str, *, file_id: str, digest: str) -> None:
+        """Records on the current version the file and digest it answers from, before the item takes a newer file's:
+        a read of the same text moves the item to a new snapshot without a new version."""
+        v = kb_item_versions
+        q = sa.update(v).where(
+            v.c.tenant_id == tenant, v.c.item_id == item_id, v.c.status == "current", team_visible(v)
+        )
+        async with self.tx() as c:
+            await c.execute(q.values(file_id=file_id, digest=digest))
 
     async def add_item(self, tenant: str, item: ItemWrite) -> None:
         """An item with no version yet (waiting for its reading, or failed before one), in its source's team."""

@@ -128,7 +128,8 @@ def _condition(field: str, op: str, value: str, bind: Callable[[str], str], list
     return f"{field} = {bind(value)}"
 
 
-# Every index unit of a live piece of an indexed item in a source the knowledge base reads, scored against the
+# Every index unit of a live piece in a source the knowledge base reads (an item's status describes its newest file,
+# so one being read or failed still answers from its live pieces; a skipped one does not), scored against the
 # question's lexemes. A piece is returned by its best unit (its own text, a child, a question).
 _SEARCH = """
     WITH q AS (
@@ -136,7 +137,8 @@ _SEARCH = """
     ),
     hits AS (
         SELECT l.kb_id, c.id AS chunk_id, c.item_id, c.version, c.title, c.section, c.page, c.position, c.text,
-               u.kind AS unit_kind, u.text AS unit_text, i.file_id, i.url, i.verified,
+               u.kind AS unit_kind, u.text AS unit_text, i.url, i.verified,
+               CASE WHEN i.status = 'indexed' THEN i.file_id ELSE COALESCE(cv.file_id, i.file_id) END AS file_id,
                (SELECT count(*) FROM unnest(q.terms) t WHERE u.tsv @@ to_tsquery('english', quote_literal(t)))
                    AS shared,
                cardinality(q.terms) AS total,
@@ -144,8 +146,10 @@ _SEARCH = """
                    array(SELECT quote_literal(t) FROM unnest(q.terms) t), ' | '))) AS rank
         FROM q, kb_units u
         JOIN kb_chunks c ON c.tenant_id = u.tenant_id AND c.id = u.chunk_id AND c.withdrawn_at IS NULL
-        JOIN kb_items i ON i.tenant_id = c.tenant_id AND i.id = c.item_id AND i.status = 'indexed'
+        JOIN kb_items i ON i.tenant_id = c.tenant_id AND i.id = c.item_id
+             AND i.status IN ('indexed', 'reading', 'failed')
              AND i.duplicate_of IS NULL
+        LEFT JOIN kb_item_versions cv ON cv.tenant_id = i.tenant_id AND cv.item_id = i.id AND cv.status = 'current'
         JOIN kb_base_sources l ON l.tenant_id = i.tenant_id AND l.source_id = i.source_id
         JOIN kb_sources s ON s.tenant_id = i.tenant_id AND s.id = i.source_id
         WHERE u.tenant_id = :tenant AND l.kb_id IN :kb_ids AND {scope}
