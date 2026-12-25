@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-25",
+  "title": "Long PDF tables keep their column headings",
+  "description": "A table that continues on the next page of a PDF is now read under the headings of its first page, so a question about a later row answers from the right column. PDFs with long tables are read again after the next reader version.",
+  "tag": "fix"
+}
