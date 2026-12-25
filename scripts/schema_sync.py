@@ -375,9 +375,10 @@ async def reset(url: str, confirmed: bool = False) -> None:
     print(f"schema_sync: {name} dropped and recreated empty; make migrate builds it from the chains")
 
 
-async def create(url: str) -> None:
+async def create(url: str, mine: bool = True) -> None:
     """Make the database when it is missing; one that exists is left alone. Only an offset stack's own
-    ops_runtime_<offset> on the shared postgres goes through here."""
+    ops_runtime_<offset> on the shared postgres goes through here. A database that exists and is not `mine` (another
+    checkout's stack, or left over) stops."""
     dsn, name = _dsn(url)
     if not name or name.startswith(REFUSED):
         raise SystemExit(f"schema_sync: refusing to create {name!r}; its runner owns it")
@@ -387,6 +388,12 @@ async def create(url: str) -> None:
         if not await admin.fetchval("SELECT 1 FROM pg_database WHERE datname = $1", name):
             await admin.execute(f'CREATE DATABASE "{name}"')
             print(f"schema_sync: created {name}")
+        elif not mine:
+            raise SystemExit(
+                f"schema_sync: database {name} already exists and this checkout has not used it: it is another "
+                "checkout's stack or left over. Nothing was migrated. "
+                "Pick another OPS_PORT_OFFSET, or ADOPT_DB=1 to use it."
+            )
     finally:
         await admin.close()
 
@@ -397,7 +404,14 @@ def main() -> int:
         return 2
     url = sys.argv[1]
     if "--create" in sys.argv[2:]:
-        asyncio.run(create(url))
+        args = sys.argv[2:]
+        run = Path(args[args.index("--run-dir") + 1]) if "--run-dir" in args else None
+        # `db-made` is written below; `db-heads` by stack.sh after a migrate, so a checkout already in use goes on.
+        used = run is None or (run / "db-made").exists() or (run / "db-heads").exists()
+        asyncio.run(create(url, used or "--adopt" in args))
+        if run:
+            run.mkdir(parents=True, exist_ok=True)
+            (run / "db-made").touch()
         return 0
     if "--reset" in sys.argv[2:]:
         asyncio.run(reset(url, CONFIRMED in sys.argv[2:]))

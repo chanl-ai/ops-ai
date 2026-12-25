@@ -47,7 +47,7 @@ up: stack-guard offset-guard db-up ## Compose, migrate every chain in place, the
 	@# Always migrate, never drop data on its own. A chain the database holds ahead of this checkout, or one that never
 	@# ran a revision its chain now puts before its head, stops here with the chain named; only RESET=1 or make reset-db
 	@# wipes. KEEP_DATA=1 is accepted and changes nothing.
-	@if [ "$(OPS_INFRA)" = shared ]; then uv run --quiet --project $(ROOT) python $(ROOT)/scripts/schema_sync.py "$(OPS_DATABASE_URL)" --create; fi
+	@if [ "$(OPS_INFRA)" = shared ]; then uv run --quiet --project $(ROOT) python $(ROOT)/scripts/schema_sync.py "$(OPS_DATABASE_URL)" --create --run-dir "$(OPS_RUN_DIR)" $(if $(filter 1,$(ADOPT_DB)),--adopt) || exit 1; fi
 	@if [ "$(RESET)" = "1" ]; then $(MAKE) -s reset-db; fi
 	@uv run --quiet --project $(ROOT) python $(ROOT)/scripts/schema_sync.py "$(OPS_DATABASE_URL)" || { \
 		echo "make up stopped: the database does not match this checkout (above). Nothing was changed."; exit 1; }
