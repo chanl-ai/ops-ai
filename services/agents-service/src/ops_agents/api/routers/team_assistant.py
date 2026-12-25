@@ -131,7 +131,10 @@ async def give_app_tools(rt: Runtime, me: Principal, module_ids: list[str]) -> A
             go_live(rt, agent.id, n, spec)
         return answer("given")
     v = await reg.version(agent.id, n)
-    body = {**agent_review_body(agent.id, spec, row, v, note=note, by=me.actor), **decision.record()}
+    body = {
+        **agent_review_body(agent.id, spec, row, v, live=None if published is None else live, note=note, by=me.actor),
+        **decision.record(),
+    }
     await reg.open_request("agent", agent.id, n, note=note, by=me.actor, body=body, approved=False)
     return answer("in_review")
 
