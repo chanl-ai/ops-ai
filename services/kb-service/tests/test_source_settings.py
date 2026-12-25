@@ -29,7 +29,7 @@ from .pdfs import HARDSHIP, RATES, policy_pdf
 from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
 from .test_rebuild import finished
-from .test_sync import file_source, upload
+from .test_sync import file_source, intakes, upload
 from .test_table_rows_default import _written  # pyright: ignore[reportPrivateUsage] - the one way tests plant a row
 
 LONG = policy_pdf(
@@ -204,7 +204,10 @@ async def test_a_rewrite_of_passage_details_leaves_another_teams_passages_alone(
     handbook = {"name": "Claims handbook", "text": "A windscreen claim is paid within five working days."}
     item_id = data(await client.post(f"/v1/sources/{src['id']}/items", json=handbook))["item"]["id"]
     store = KnowledgeStore(engine)
-    moved = {item_id: {"department": "underwriting", "sensitivity": "confidential"}}
+
+    def moved(_fields: object) -> dict[str, str]:
+        return {"department": "underwriting", "sensitivity": "confidential"}
+
     with acting_as("team_lending"):
         await store.update_source(tenant, src["id"], {"collection": "claims"}, details=moved)
     with acting_as(DEV_TEAM):
@@ -367,3 +370,45 @@ def test_every_source_setting_does_what_its_effect_says() -> None:
         assert stored == (effect != "label"), f"{path}: a save stored={stored}"
         assert pieces == (effect == "split"), f"{path}: the pieces depend on it={pieces}"
         assert rebuild_for(base, after) == {"read": "read", "split": "split"}.get(effect, "none"), path
+
+
+@pytest.mark.parametrize("write", ["index_version", "reindex"])
+async def test_a_sensitivity_saved_while_documents_are_written_reaches_those_written_after_it(
+    client: httpx.AsyncClient, engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch, write: str
+) -> None:
+    """A sync and a rebuild read the source once, when they start. A sensitivity saved before they finish
+    must still be the one on every passage, including those of the documents written after the save."""
+    src = (await file_source(client))["id"]
+    stored = [
+        (await intakes[client].put("t", DEV_TEAM, body, name=name, mime="application/pdf", actor="james")).file_id
+        for name, body in (("hardship.pdf", HARDSHIP), ("rates.pdf", RATES), ("servicing.pdf", LONG))
+    ]
+    data(await client.post(f"/v1/sources/{src}/files", json={"fileIds": stored}))
+    if write == "reindex":
+        await sync_run(client, src)
+    original = getattr(KnowledgeStore, write)
+    written = 0
+
+    async def saving_before_the_second(store: KnowledgeStore, *args: Any, **kwargs: Any) -> Any:
+        nonlocal written
+        written += 1
+        if written == 2:
+            data(await client.patch(f"/v1/sources/{src}", json={"sensitivity": "confidential"}))
+        return await original(store, *args, **kwargs)
+
+    monkeypatch.setattr(KnowledgeStore, write, saving_before_the_second)
+    if write == "reindex":
+        patch = {"ingest": {"strategies": ["fixed"], "size": 120, "overlap": 10}}
+        saved = data(await client.patch(f"/v1/sources/{src}", json=patch))
+        await finished(client, saved["rebuild"]["id"])
+    else:
+        await sync_run(client, src)
+
+    items = data(await client.get(f"/v1/sources/{src}/items"))["data"]
+    store = KnowledgeStore(engine)
+    with acting_as(DEV_TEAM):
+        held = {
+            i["title"]: {str((p.metadata or {}).get("sensitivity")) for p in await store.chunks(tenant, i["id"])}
+            for i in items
+        }
+    assert written == 3 and set(map(frozenset, held.values())) == {frozenset({"confidential"})}, (written, held)

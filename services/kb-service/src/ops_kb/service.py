@@ -24,6 +24,7 @@ from datetime import (
     datetime,
     timedelta,
 )
+from functools import partial
 from pathlib import PurePosixPath
 from typing import Any, Literal, NamedTuple, NotRequired, TypedDict, cast
 
@@ -161,6 +162,7 @@ from .store.knowledge import (
     RunRow,
     RunWrite,
     SourceChanges,
+    SourceDetails,
     SourceRow,
     TextCopy,
     UnitWrite,
@@ -2592,6 +2594,16 @@ class KnowledgeService:
                 known.setdefault(piece_digest(texts[u.chunk_id]), []).append(u.text)
         return known
 
+    def _details_as_saved(self, s: SourceRow, fields: Mapping[str, JsonValue] | None) -> SourceDetails:
+        """`_metadata` for the source's collection and sensitivity at the moment the passages are written: a sync or
+        a rebuild reads its source once, and a save may change either before it is done."""
+
+        def details(collection: str, sensitivity: str) -> dict[str, str]:
+            now = s.model_copy(update={"collection": collection, "sensitivity": sensitivity})
+            return self._metadata(now, fields)
+
+        return details
+
     def _metadata(self, s: SourceRow, fields: Mapping[str, JsonValue] | None) -> dict[str, str]:
         """The details an item's passages carry: the source's mapping over the item's `fields`, with the source's
         collection as `department` and the higher of the source's and the mapped sensitivity."""
@@ -2674,6 +2686,7 @@ class KnowledgeService:
             await self.store.reindex(
                 who.tenant_id, existing.id, values, chunks, source_id=s.id, version=existing.version,
                 only_if=waiting, late=late and waiting is not None,
+                details=self._details_as_saved(s, doc.source.fields),
             )  # fmt: skip
         except ItemSettled:
             return settled_row(existing, {}, unchanged=True)
@@ -3089,7 +3102,7 @@ class KnowledgeService:
         try:
             await self.store.index_version(
                 who.tenant_id, item, version_row, chunks, new=existing is None, change=change, only_if=waiting,
-                late=late and waiting is not None,
+                late=late and waiting is not None, details=self._details_as_saved(s, doc.source.fields),
             )  # fmt: skip
         except ItemSettled:
             assert existing is not None
@@ -3254,13 +3267,14 @@ class KnowledgeService:
         now = next((i for i in current if i.id == change.item_id), None)
         if now is None or now.version != change.from_version:
             return False
+        [s] = await self.store.sources(who.tenant_id, [change.source_id])
         async with isolation.request_transaction():
             # First: a second decision waits on this row and then finds it decided, before anything is indexed.
             await self._decide(who, change.id, {**decided, "status": "approved"})
             await self.store.index_version(
-                who.tenant_id, held["item"], held["version"], held["chunks"], new=False, change=None
-            )
-        [s] = await self.store.sources(who.tenant_id, [change.source_id])
+                who.tenant_id, held["item"], held["version"], held["chunks"], new=False, change=None,
+                details=self._details_as_saved(s, now.fields),
+            )  # fmt: skip
         try:
             await self._let_go_unused(who, s, [now.answering_file_id])
             await self._keep_rendition(who, s, now, now.id, await self._rendition_of(who, s, held["item"]["file_id"]))
@@ -3792,12 +3806,10 @@ class KnowledgeService:
         if given:
             values["settings"] = wire(self._merged(before, given))
         after = s.model_copy(update=values)
-        details = None
-        if "collection" in values or "sensitivity" in values:
-            # A passage holds its own copy of both, which a condition on document details reads: they follow the
-            # source in the same write, with no new split. Given again unchanged, they are compared again.
-            items = await self.store.items(who.tenant_id, source_ids=[source_id])
-            details = {i.id: self._metadata(after, i.fields) for i in items}
+        # A passage holds its own copy of both, which a condition on document details reads: they follow the source
+        # in the same write, with no new split. Given again unchanged, they are compared again.
+        moved = "collection" in values or "sensitivity" in values
+        details = partial(self._metadata, after) if moved else None
         if values:
             entry = audit_entry(
                 who, "knowledge.source.settings", "knowledge_source", source_id, s.name, s.model_dump(), values
