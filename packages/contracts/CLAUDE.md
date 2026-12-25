@@ -6,7 +6,8 @@ Status: current.
 mirrors `apps/console/src/lib/types/chat.ts` (camelCase on the wire, unknown fields refused); `field_values.py` holds
 the field value types a document type and a case type share, with each type's canonical form and how much a value had
 to change to reach it; `templates.py` holds the shapes services send each other (`ServiceShape`: `TemplateRequires`,
-`Installed` and `CopyRef`, a team's copy of a template), which the sender builds and the reader reads. Package rules and test commands: [../CLAUDE.md](../CLAUDE.md); repo-wide rules:
+`Installed` and `CopyRef`, a team's copy of a template), which the sender builds and the reader reads;
+`agent_settings.py` says which of a stored agent version's settings are set, for comparing two versions. Package rules and test commands: [../CLAUDE.md](../CLAUDE.md); repo-wide rules:
 [../../CLAUDE.md](../../CLAUDE.md#folder-guides).
 
 | Item | Detail |
