@@ -58,12 +58,12 @@ def alive(pid: int) -> bool:
 
 async def last_write(c: Any, oid: int) -> float | None:
     """When any file of the database last changed: its folder changes when a table is made or dropped, its files on
-    every write."""
+    every write. None when the database was dropped since it was listed (another run's cleanup)."""
     return await c.fetchval(
         "SELECT extract(epoch FROM max(m)) FROM ("
-        "  SELECT (pg_stat_file('base/' || $1::text)).modification AS m"
-        "  UNION ALL SELECT (pg_stat_file('base/' || $1::text || '/' || f)).modification"
-        "  FROM pg_ls_dir('base/' || $1::text) AS f"
+        "  SELECT (pg_stat_file('base/' || $1::text, true)).modification AS m"
+        "  UNION ALL SELECT (pg_stat_file('base/' || $1::text || '/' || f, true)).modification"
+        "  FROM pg_ls_dir('base/' || $1::text, true, false) AS f"
         ") AS t",
         str(oid),
     )
@@ -120,7 +120,7 @@ async def prune(
     try:
         rows = await c.fetch(
             "SELECT d.datname, pg_database_size(d.oid) AS bytes, "
-            "extract(epoch FROM (pg_stat_file('base/' || d.oid || '/PG_VERSION')).modification) AS made, "
+            "extract(epoch FROM (pg_stat_file('base/' || d.oid || '/PG_VERSION', true)).modification) AS made, "
             "(SELECT count(*) FROM pg_stat_activity a WHERE a.datname = d.datname) AS sessions "
             "FROM pg_database d WHERE NOT d.datistemplate"
         )
