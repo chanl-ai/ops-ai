@@ -207,9 +207,12 @@ const KIND_LABEL: Record<Kind, string> = { text: 'Text', number: 'Number', boole
 const isPath = (v: unknown): v is string => typeof v === 'string' && v.startsWith('$.');
 const kindOf = (v: unknown): Kind => (typeof v === 'number' ? 'number' : typeof v === 'boolean' ? 'boolean' : 'text');
 
-/** A saved list or object to read: `name: Harbor, tags: vip, new`. */
-const inWords = (v: unknown): string =>
-  Array.isArray(v) ? v.map(inWords).join(', ') : v && typeof v === 'object' ? Object.entries(v).map(([k, x]) => `${k}: ${inWords(x)}`).join(', ') : String(v);
+/** A saved list or object to read: `name: Harbor, tags: vip, new`. A field of an earlier step reads by its names. */
+const inWords = (v: unknown, source: React.ContextType<typeof FieldSourceContext>): string => {
+  const read = (x: unknown): string =>
+    isPath(x) ? chipFor(x, source).label : Array.isArray(x) ? x.map(read).join(', ') : x && typeof x === 'object' ? Object.entries(x).map(([k, y]) => `${k}: ${read(y)}`).join(', ') : String(x);
+  return read(v);
+};
 
 /**
  * One mapped value: a field of an earlier step, picked by name and stored as the path the runner resolves
@@ -236,8 +239,8 @@ export function MappingInput({ id, value, onChange, kind: fixed, choices, struct
   if (structured || (typeof value === 'object' && value !== null))
     return (
       <div className="flex min-w-0 flex-col gap-1.5" data-mapping={id}>
-        {!empty && <p className="text-sm break-words">{inWords(value)}</p>}
-        {(empty || !source.readOnly) && <p className="text-sm text-muted-foreground">{!empty ? 'A fixed value. Edit it under All settings.' : source.readOnly ? 'Not set' : 'Pick it from an earlier step.'}</p>}
+        {!empty && <p className="text-sm break-words">{inWords(value, source)}</p>}
+        {(empty || !source.readOnly) && <p className="text-sm text-muted-foreground">{!empty ? 'A fixed value. Edit it under All settings.' : source.readOnly ? 'Not set' : 'Pick it from an earlier step. You can also write it under All settings.'}</p>}
         {picker}
       </div>
     );
@@ -245,7 +248,7 @@ export function MappingInput({ id, value, onChange, kind: fixed, choices, struct
   const switchKind = (k: Kind) => {
     setKind(k);
     if (k === 'boolean') onChange(true);
-    else if (k === 'number') onChange(Number.isFinite(Number(text)) && text !== '' ? Number(text) : undefined);
+    else if (k === 'number') onChange(Number.isFinite(Number(text)) && text.trim() !== '' ? Number(text) : undefined);
     else onChange(text || undefined);
   };
   return (
@@ -282,7 +285,8 @@ export function MappingInput({ id, value, onChange, kind: fixed, choices, struct
             onChange={(e) => {
               const v = e.target.value;
               setDraft(v);
-              if (kind === 'number') onChange(v === '' ? undefined : Number.isFinite(Number(v)) ? Number(v) : v);
+              // `Number` reads a space as 0.
+              if (kind === 'number') onChange(v.trim() === '' ? undefined : Number.isFinite(Number(v)) ? Number(v) : v);
               else onChange(v === '' ? undefined : v);
             }}
             data-field={id}
@@ -317,7 +321,7 @@ function ChoiceSelect({ id, choices, value, onChange }: { id: string; choices: {
 }
 
 /** Named values, each a mapping; the names keep the order they were added in. */
-export function MappingsInput({ id, value, onChange }: { id: string; value: Params; onChange: (v: Params) => void }) {
+export function MappingsInput({ id, value, onChange, canAdd = true }: { id: string; value: Params; onChange: (v: Params) => void; canAdd?: boolean }) {
   const entries = Object.entries(value);
   const rename = (from: string, to: string) => onChange(Object.fromEntries(entries.map(([k, v]) => [k === from ? to : k, v])));
   const add = () => {
@@ -338,9 +342,11 @@ export function MappingsInput({ id, value, onChange }: { id: string; value: Para
           <MappingInput id={`${id}-${i}`} value={v} onChange={(nv) => onChange({ ...value, [key]: nv ?? '' })} />
         </div>
       ))}
-      <Button type="button" variant="outline" size="sm" className="self-start" onClick={add}>
-        <Plus /> Add field
-      </Button>
+      {canAdd && (
+        <Button type="button" variant="outline" size="sm" className="self-start" onClick={add}>
+          <Plus /> Add field
+        </Button>
+      )}
     </div>
   );
 }
