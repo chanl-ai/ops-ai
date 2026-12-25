@@ -13,7 +13,7 @@ write helper is designed and not built yet. The audit log itself is described in
 | Request, tenant and team ids on every line | Built | `logging.py:83` (`_add_ids`), readers registered with `add_context` (`logging.py:58`) |
 | Trace and span ids when an OpenTelemetry span is active | Built | `logging.py:93` |
 | Redaction of secrets, query strings, bearer tokens and personal data | Built | `logging.py:117` (`redact`) |
-| uvicorn records on the same pipeline, its access log off | Built once, in the shared start every service uses | `packages/ops_service_kit/src/ops_service_kit/serve.py:259` (each server), `:382` (the loop); `standards.py` rule 6b holds both to it |
+| uvicorn records on the same pipeline, its access log off | Built once, in the shared start every service uses | `packages/ops_service_kit/src/ops_service_kit/serve.py`: `_listen` (each server) and `_run` (the loop); `standards.py` rule 6b holds both to it |
 | One `http.request` line per request | Built | `packages/ops_service_kit/src/ops_service_kit/request_timing.py:5` |
 | Ruff `T20`, `G` and `LOG` rules | Built | `pyproject.toml:90` |
 | A rule that log setup happens only in the kit and event names are literals | Not built | |
