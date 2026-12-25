@@ -475,6 +475,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-1008 | kb-service | A source whose document failed to read says Degraded with the count | api | draft |
 | uc-1010 | platform-service | A risk admin keeps a risk register | api, sdk, cli | draft |
 | uc-1012 | agents-service | Fair run turns | api | draft |
+| uc-1200 | kb-service | Twelve awkward documents keep their text | api | failing |
 | uc-1201 | kb-service | A website page inside one form is indexed with its text | api | passing |
 | uc-1202 | kb-service | A page with a small article keeps its body text | api | passing |
 | uc-1203 | kb-service | An HTML table with merged cells answers with the right column | api | passing |

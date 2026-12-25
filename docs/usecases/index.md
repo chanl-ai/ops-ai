@@ -381,6 +381,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-1008 | kb-service | A source whose document failed to read says Degraded with the count | api | `kb-service/a-source-whose-document-failed-to.md` |
 | uc-1010 | platform-service | A risk admin keeps a risk register | api, sdk, cli | `platform-service/a-risk-admin-keeps-a-risk.md` |
 | uc-1012 | agents-service | Fair run turns | api | `agents-service/fair-run-turns.md` |
+| uc-1200 | kb-service | Twelve awkward documents keep their text | api | `knowledge/twelve-awkward-documents-keep-their-text.md` |
 | uc-1201 | kb-service | A website page inside one form is indexed with its text | api | `knowledge/a-website-page-inside-one-form.md` |
 | uc-1202 | kb-service | A page with a small article keeps its body text | api | `knowledge/a-page-with-a-small-article.md` |
 | uc-1203 | kb-service | An HTML table with merged cells answers with the right column | api | `knowledge/an-html-table-with-merged-cells.md` |

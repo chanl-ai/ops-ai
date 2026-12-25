@@ -98,6 +98,26 @@ def file_source(k: Kb, name: str, pages: dict[str, str]) -> tuple[str, Items]:
     return str(base["id"]), settled(k, src["id"], len(pages))
 
 
+def default_source(k: Kb, name: str, files: dict[str, tuple[bytes, str]]) -> tuple[str, Items]:
+    """A knowledge base reading a file source created with no cleaning choices, so it gets what a new source gets,
+    holding `files` (file name to its bytes and type), synced. Returns the base's id and the documents by file name."""
+    base = made(k.post("/v1/knowledge-bases", json={"name": name, "owner": OWNER}), "create the knowledge base")
+    body = {"type": "file", "name": f"{name} files", "owner": OWNER, "kbIds": [base["id"]]}
+    src = made(k.post("/v1/sources", json=body), "create the file source")
+    ids = [put_in_files(k.files_url, file, content, mime=mime) for file, (content, mime) in files.items()]
+    made(k.post(f"/v1/sources/{src['id']}/files", json={"fileIds": ids}), "add the files")
+    made(k.post(f"/v1/sources/{src['id']}/sync"), "sync the file source")
+    return str(base["id"]), settled(k, src["id"], len(files))
+
+
+def pushed_item(k: Kb, base_id: str, name: str, body: dict[str, Any]) -> tuple[Any, dict[str, Any]]:
+    """`body` pushed to a new push source of the base. Returns the push reply and the item it names, empty when the
+    push was refused."""
+    feed = made(k.post("/v1/sources", json={"type": "push", "name": name, "kbIds": [base_id]}), "create the feed")
+    sent = k.post(f"/v1/sources/{feed['id']}/items", json=body)
+    return sent, ((data(sent) or {}).get("item") or {}) if sent.status_code < 300 else {}
+
+
 def site_source(k: Kb, site: HelpSite, name: str, include: list[str]) -> tuple[str, dict[str, Any], Items]:
     """A knowledge base reading a website source over the fake site's pages under `include`, synced. Returns the
     base's id, the source and its documents by path on the site."""
