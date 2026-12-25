@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Mapping
 from datetime import datetime
+from itertools import batched
 from typing import Annotated, Any, ClassVar, Literal, NamedTuple, NotRequired, TypedDict, cast
 
 import sqlalchemy as sa
@@ -577,12 +578,20 @@ def _piece_key(text: str, units: list[tuple[str, str]]) -> str:
     return hashlib.sha256(body.encode()).hexdigest()
 
 
+# Ids in one statement, under SQL Server's 2100 parameters.
+IDS_PER_STATEMENT = 500
+
+
 async def _keep_unchanged(
     c: AsyncConnection, tenant: str, item_id: str, chunks: list[PieceStored], units: list[UnitStored]
 ) -> tuple[list[PieceStored], list[UnitStored]]:
     """Withdraws the item's live pieces a new split does not keep, and keeps those it does: a new piece with the same
     text and units as a live one takes over that row (its id, units and vectors), with its new place and version, so a
-    changed page re-embeds only the pieces that changed. Returns the pieces and units still to insert."""
+    changed page re-embeds only the pieces that changed. Returns the pieces and units still to insert.
+
+    The caller has updated the item's row in this transaction, so no other writer adds or withdraws its pieces between
+    the read here and the writes. Every write names a piece by its key: a predicate on the item and `NOT IN` lets SQL
+    Server scan the key and wait on another item's rows, so two rebuilds deadlock."""
     ch, u = kb_chunks, kb_units
     live = (
         await c.execute(
@@ -592,14 +601,15 @@ async def _keep_unchanged(
         )
     ).all()
     held: dict[str, list[tuple[str, str]]] = {}
-    for chunk_id, kind, text in (
-        await c.execute(
-            sa.select(u.c.chunk_id, u.c.kind, u.c.text).where(
-                u.c.tenant_id == tenant, u.c.chunk_id.in_([r[0] for r in live]), team_visible(u)
+    for some in batched(sorted(str(r[0]) for r in live), IDS_PER_STATEMENT):
+        for chunk_id, kind, text in (
+            await c.execute(
+                sa.select(u.c.chunk_id, u.c.kind, u.c.text).where(
+                    u.c.tenant_id == tenant, u.c.chunk_id.in_(some), team_visible(u)
+                )
             )
-        )
-    ).all():
-        held.setdefault(str(chunk_id), []).append((str(kind), str(text)))
+        ).all():
+            held.setdefault(str(chunk_id), []).append((str(kind), str(text)))
     free: dict[str, list[str]] = {}
     for chunk_id, text in live:
         free.setdefault(_piece_key(str(text), held.get(str(chunk_id), [])), []).append(str(chunk_id))
@@ -618,11 +628,8 @@ async def _keep_unchanged(
             await c.execute(sa.update(ch).where(ch.c.tenant_id == tenant, ch.c.id == old).values(**moved))
         else:
             insert.append(row)
-    await c.execute(
-        sa.update(ch)
-        .where(ch.c.tenant_id == tenant, ch.c.item_id == item_id, ch.c.withdrawn_at.is_(None), ch.c.id.notin_(kept))
-        .values(withdrawn_at=db_now())
-    )
+    for some in batched(sorted(str(r[0]) for r in live if str(r[0]) not in kept), IDS_PER_STATEMENT):
+        await c.execute(sa.update(ch).where(ch.c.tenant_id == tenant, ch.c.id.in_(some)).values(withdrawn_at=db_now()))
     ids = {str(r["id"]) for r in insert}
     return insert, [x for x in units if str(x["chunk_id"]) in ids]
 

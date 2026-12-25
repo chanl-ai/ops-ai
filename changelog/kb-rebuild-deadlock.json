@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-25",
+  "title": "Two documents can be rebuilt at once",
+  "description": "Rebuilding two documents of a knowledge base at the same time no longer fails on SQL Server.",
+  "tag": "fix"
+}
