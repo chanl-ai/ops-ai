@@ -1,14 +1,15 @@
 """Whom a tool call acts for, as tools-service receives it (the X-Acting-For token on each call and each approval), by
 failure mode: a turn on an agent's own thread that goes on after a review acts for somebody other than the person who
-sent its message; a helper asked after the review does; an agent's test or an eval run acts for nobody; and a thread
-an API key started acts for a person. tools-service is the one thing faked, at its HTTP edge, and keeps what it was
-sent."""
+sent its message; a helper asked after the review does, or a workflow started then; an agent's test or an eval run acts
+for nobody; a thread an API key started acts for a person, or the workflow its turn starts does; and a turn acts for
+whoever answered its pause. tools-service is the one thing faked, at its HTTP edge, and keeps what it was sent."""
 
 from __future__ import annotations
 
 import json
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -19,12 +20,18 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import StaticPool
 
 from ops_agent_kernel.testing import Answer, Reply, ToolCall, tool_names, trailing_tool_results
+from ops_agents.activities.gateway import RunContext
+from ops_agents.api import child_runs
+from ops_agents.api.acting_for import CallPeople
 from ops_agents.domain.evals import CHECK_REPLY_CONTAINS
 from ops_agents.store.base import metadata
+from ops_agents.store.tenancy import tenant_scope
 from ops_engine.store import metadata as engine_metadata
+from ops_engine.store.tables import engine_runs
 from ops_identity import (
     ACTING_FOR_HEADER,
     ACTING_FOR_NO_PERSON,
+    ActingForTokens,
     Auth,
     Identity,
     ServiceAuth,
@@ -36,8 +43,9 @@ from ops_service_kit.http import Json
 from ops_service_kit.settings import Settings
 from tests import conftest
 from tests.api.test_action_roles import KEY, REVIEWER, SECOND_BUILDER, introspect
-from tests.conftest import SEED, FakeGraphModels, scripted, sse_events, started
-from tests.engine.test_lifecycle_rights import BUILDER, VIEWER, jwks
+from tests.conftest import SEED, FakeGraphModels, empty_engine, scripted, sse_events, started
+from tests.engine.test_lifecycle_rights import ADMIN, BUILDER, TENANT, VIEWER, jwks
+from tests.model_gateway import through_gateway
 
 AGENT = "ag_dispute"
 VERA, JANE, JAMES, MAYA = (f"{n}@harborpine.example" for n in ("vera", "jane", "james", "maya"))
@@ -47,6 +55,7 @@ READ = 'call lookup_customer {"query": "C-1042"}'
 WRITE = 'call request_document {"customerId": "C-1042", "document": "proof of address", "reason": "Moved"}'
 WRITES = ("request_document",)
 CALLS, APPROVALS, DECIDE = "/v1/calls", "/v1/approvals", "/v1/calls/decide"
+REFUND_CHECK = Path(__file__).parents[1] / "fixtures" / "engine" / "basic.yaml"
 
 
 def _operation(name: str) -> dict[str, Any]:
@@ -111,6 +120,13 @@ class Tools:
 Desk = tuple[AsyncClient, Tools, FastAPI]
 
 
+def _auth(settings: Settings) -> Auth:
+    return Auth(
+        Identity(audience="agents", jwks=jwks, introspect=introspect, key_cache_s=0),
+        ServiceAuth(audience="agents", verifiers=service_verifiers(settings, "agents"), scopes=settings.service_scopes),
+    )
+
+
 @pytest.fixture
 async def desk() -> AsyncIterator[Desk]:
     """agents-service in process with people signed in as platform-service signs them and a team's API key."""
@@ -119,14 +135,23 @@ async def desk() -> AsyncIterator[Desk]:
     async with engine.begin() as c:
         await c.run_sync(metadata.create_all)
         await c.run_sync(engine_metadata.create_all)
-    auth = Auth(
-        Identity(audience="agents", jwks=jwks, introspect=introspect, key_cache_s=0),
-        ServiceAuth(audience="agents", verifiers=service_verifiers(settings, "agents"), scopes=settings.service_scopes),
-    )
     tools = Tools()
     gateway = httpx.AsyncClient(transport=httpx.MockTransport(tools.handler), base_url="http://tools")
-    async with started(engine, settings, FakeGraphModels(), gateway=gateway, auth=auth) as (app, client):
+    async with started(engine, settings, FakeGraphModels(), gateway=gateway, auth=_auth(settings)) as (app, client):
         yield client, tools, app
+
+
+@pytest.fixture
+async def budget_desk(database_url: str) -> AsyncIterator[tuple[AsyncClient, Tools]]:
+    """The desk with its model calls through models-service, which holds each thread's budget."""
+    tools = Tools()
+    gateway = httpx.AsyncClient(transport=httpx.MockTransport(tools.handler), base_url="http://tools")
+    auth = _auth(Settings(database_url=database_url, seed_dir=SEED))
+    async with (
+        empty_engine(database_url) as engine,
+        through_gateway(engine, FakeGraphModels(), auth=auth, gateway=gateway) as g,
+    ):
+        yield g.client, tools
 
 
 async def _thread(c: AsyncClient, who: dict[str, str], meta: dict[str, Any] | None = None) -> str:
@@ -151,6 +176,36 @@ async def _held_write(c: AsyncClient, tools: Tools, starter: dict[str, str], sen
 
 async def _approve(c: AsyncClient, thread: str) -> httpx.Response:
     return await c.post(f"/reviews/{thread}/decision", json={"decision": "approved"}, headers=REVIEWER)
+
+
+async def _refund_check(c: AsyncClient, app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The agent holds the live workflow refund_check as a tool. No worker picks its runs up here, so a call that
+    starts one does not wait for it."""
+    definition = REFUND_CHECK.read_text().replace("get_customer", "lookup_customer")
+    saved = await c.post("/v1/workflows/definitions", json={"yaml": definition}, headers=ADMIN)
+    assert saved.status_code == 201, saved.text
+    published = await c.post("/v1/workflows/definitions/refund_check/publish-requests", json={}, headers=ADMIN)
+    assert published.status_code == 201 and published.json()["data"]["status"] == "approved", published.text
+    _grant(app, "workflow:refund_check")
+    monkeypatch.setattr(child_runs, "ENGINE_WAIT_SECONDS", 0.0)
+
+
+async def _started_run_acts_for(app: FastAPI) -> str | None:
+    """Whom the calls of the one workflow run that was started act for."""
+    db = app.state.runtime.db
+    async with db.connect() as conn:
+        started_runs = (await conn.execute(engine_runs.select())).all()
+    assert len(started_runs) == 1, f"one workflow run was to start: {started_runs}"
+    people = CallPeople.on(ActingForTokens.for_dev(dev_service_signer(), service="agents"), db)
+    with tenant_scope(TENANT):
+        return await people.email(RunContext(thread=None, run_id=started_runs[0].id))
+
+
+def _grant(app: FastAPI, tool: str) -> None:
+    """The agent holds `tool` too: a helper agent (`agent:<id>`) or a workflow (`workflow:<id>`)."""
+    catalog = app.state.runtime.catalog
+    at = next(i for i, a in enumerate(catalog.agents) if a.id == AGENT)
+    catalog.agents[at] = catalog.agents[at].model_copy(update={"tools": [*catalog.agents[at].tools, tool]})
 
 
 async def test_a_turn_and_its_resume_after_a_review_act_for_the_person_who_sent_the_message(desk: Desk) -> None:
@@ -199,9 +254,7 @@ async def test_a_helper_asked_after_a_review_acts_for_the_person_who_sent_the_me
     desk: Desk, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     c, tools, app = desk
-    catalog = app.state.runtime.catalog
-    at = next(i for i, a in enumerate(catalog.agents) if a.id == AGENT)
-    catalog.agents[at] = catalog.agents[at].model_copy(update={"tools": [*catalog.agents[at].tools, "agent:ag_branch"]})
+    _grant(app, "agent:ag_branch")
 
     def asks_a_helper_once_the_write_ran(messages: list[Json], offered: list[Json]) -> Answer:
         ran = any("reference" in r for r in trailing_tool_results(messages))
@@ -216,3 +269,51 @@ async def test_a_helper_asked_after_a_review_acts_for_the_person_who_sent_the_me
     assert decided.status_code == 200, decided.text
     assert "lookup_customer" in tools.what(), f"the helper never read: {tools.seen}"
     assert tools.people() == {JANE}, tools.seen
+
+
+async def test_a_workflow_started_after_a_review_acts_for_the_person_who_sent_the_message(
+    desk: Desk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    c, tools, app = desk
+    await _refund_check(c, app, monkeypatch)
+
+    def starts_the_workflow_once_the_write_ran(messages: list[Json], offered: list[Json]) -> Answer:
+        ran = any("reference" in r for r in trailing_tool_results(messages))
+        if ran and "workflow__refund_check" in tool_names(offered):
+            return Reply(tool_calls=[ToolCall("workflow__refund_check", {"customerId": "C-1042", "amount": 250})])
+        return scripted(messages, offered)
+
+    monkeypatch.setattr(conftest, "scripted", starts_the_workflow_once_the_write_ran)
+    thread = await _held_write(c, tools, VIEWER, SECOND_BUILDER)
+    decided = await _approve(c, thread)
+    assert decided.status_code == 200, decided.text
+    assert await _started_run_acts_for(app) == JANE
+
+
+async def test_a_workflow_started_on_a_turn_an_api_key_sent_acts_for_nobody(
+    desk: Desk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    c, tools, app = desk
+    await _refund_check(c, app, monkeypatch)
+    thread = await _thread(c, KEY)
+    assert await _send(c, thread, "Start workflow refund_check: a refund of 250 for C-1042", KEY) == "done", tools.seen
+    # Not the email the key is registered under.
+    assert await _started_run_acts_for(app) is None
+
+
+async def test_a_turn_goes_on_after_its_pause_for_who_sent_it_whoever_answers(
+    budget_desk: tuple[AsyncClient, Tools],
+) -> None:
+    c, tools = budget_desk
+    raised = {"resume": {"decision": "approved", "budget": {"maxCalls": 100000}}}
+    # An admin answers a pause on a turn an API key sent, then one on a turn a person sent.
+    for sender, acts_for in ((KEY, None), (SECOND_BUILDER, JANE)):
+        made = await c.post("/v1/threads", json={"graph": f"agent:{AGENT}", "budget": {"maxCalls": 1}}, headers=sender)
+        assert made.status_code == 201, made.text
+        thread = str(made.json()["data"]["threadId"])
+        assert await _send(c, thread, READ, sender) == "done", tools.seen
+        assert await _send(c, thread, READ, sender) == "interrupted", "the second turn waits on its spent budget"
+        tools.seen.clear()
+        answered = await c.post(f"/v1/threads/{thread}/runs/stream", json=raised, headers=ADMIN)
+        assert answered.status_code == 200, answered.text
+        assert tools.seen == [("lookup_customer", acts_for)], tools.seen
