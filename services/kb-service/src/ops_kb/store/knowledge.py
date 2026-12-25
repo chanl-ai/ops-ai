@@ -2045,7 +2045,10 @@ class KnowledgeStore(Store):
                     await c.execute(sa.select(kb_items.c.version).where(*key, team_visible(kb_items)))
                 ).scalar_one()
                 guard = () if only_if is None else (kb_items.c.status == only_if,)
-                written = await c.execute(sa.update(kb_items).where(*key, *guard).values(**item, team_id=team))
+                # Its key columns never change. Named even so, `source_id` makes SQL Server read the source's row to
+                # check the foreign key after the document's row is taken.
+                kept = {k: v for k, v in item.items() if k not in ("tenant_id", "id", "source_id")}
+                written = await c.execute(sa.update(kb_items).where(*key, *guard).values(**kept, team_id=team))
                 if written.rowcount == 0:
                     raise ItemSettled(str(item["id"]))
                 await c.execute(

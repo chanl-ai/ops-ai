@@ -437,3 +437,27 @@ async def test_a_save_holds_the_sources_documents_in_one_trip(client: httpx.Asyn
     finally:
         event.remove(engine.sync_engine, "before_cursor_execute", seen)
     assert sent == [(2, True)], sent
+
+
+async def test_a_new_version_leaves_the_documents_key_columns_out_of_its_write(
+    client: httpx.AsyncClient, engine: AsyncEngine
+) -> None:
+    """An UPDATE that names a foreign key column, even unchanged, has SQL Server read the source's row after taking the
+    document's: the reverse of the order a save of the source takes them in."""
+    src = (await file_source(client))["id"]
+    await upload(client, src, "policy.pdf", HARDSHIP)
+    await sync_run(client, src)
+    await upload(client, src, "policy.pdf", RATES)
+    named: list[set[str]] = []
+
+    def seen(_c: object, _cursor: object, statement: str, *_: object) -> None:
+        if written := re.match(r"UPDATE kb_items SET (.*?) WHERE", statement, re.DOTALL):
+            named.append(set(re.findall(r"(\w+)=", written[1])))
+
+    event.listen(engine.sync_engine, "before_cursor_execute", seen)
+    try:
+        await sync_run(client, src)
+    finally:
+        event.remove(engine.sync_engine, "before_cursor_execute", seen)
+    assert any("digest" in columns for columns in named), named
+    assert [columns & {"tenant_id", "id", "source_id"} for columns in named] == [set()] * len(named), named
