@@ -2037,10 +2037,16 @@ class KnowledgeStore(Store):
             .join(
                 kb_items, sa.and_(kb_items.c.tenant_id == kb_chunks.c.tenant_id, kb_items.c.id == kb_chunks.c.item_id)
             )
-            .where(kb_chunks.c.tenant_id == tenant, kb_items.c.source_id == source_id)
+            .where(
+                kb_chunks.c.tenant_id == tenant,
+                kb_items.c.source_id == source_id,
+                team_visible(kb_chunks),
+                team_visible(kb_items),
+            )
+            .order_by(kb_chunks.c.id)
         )
         # Passages of one document mostly hold the same details, so they are written together: one statement for each
-        # distinct set of details, 500 passages at a time.
+        # distinct set of details, by primary key in sorted order, 500 passages at a time.
         writes: dict[str, list[str]] = {}
         async with self.tx() as c:
             for chunk_id, item_id, held in (await c.execute(q)).all():
