@@ -110,9 +110,11 @@ async def _dev_seed(settings: Settings) -> None:
 
 async def _seed(settings: Settings, seed: Json, catalog: list[Json] | None) -> None:
     engine = open_database(settings.database_url)
-    # The dev seed's modules belong to the tenant dev sign-in acts in.
-    added = await load(ModuleStore(engine), seed, tenant_id=DEV_TENANT, now=datetime.now(UTC), catalog=catalog)
-    await engine.dispose()
+    try:
+        # The dev seed's modules belong to the tenant dev sign-in acts in.
+        added = await load(ModuleStore(engine), seed, tenant_id=DEV_TENANT, now=datetime.now(UTC), catalog=catalog)
+    finally:
+        await engine.dispose()
     log.info("tool_modules_seeded", added=added)
 
 
