@@ -4,6 +4,7 @@ adding a file or a written page, syncing, the playground's question, and the cha
 from __future__ import annotations
 
 import argparse
+import json
 import mimetypes
 from pathlib import Path
 from typing import Any
@@ -19,6 +20,19 @@ CHANGE_VIEWS = ("open", "mine", "resolved", "all")
 # How a search's filters combine, and the operator of a filter given as KEY=VALUE.
 FILTER_MATCHES = ("all", "any")
 FILTER_IS = "is"
+# A source's reading and cleaning settings, as the service keeps them: each cleaning switch with its key.
+OCR_MODES = ("off", "auto", "always")
+DUPLICATES = ("flag", "skip")
+CLEANING_SWITCHES = {
+    "furniture": ("furniture", "drop what the reading marked as page headers, footers and page numbers"),
+    "main-content": ("mainContent", "keep only what the reading marked as a page's main content"),
+    "site-repeats": ("siteRepeats", "drop lines repeated across a website's pages"),
+}
+SET_SOURCE = (
+    "Change a source's settings; only what is named changes. Changing --ocr reads every file of the source again. "
+    "Changing a cleaning switch, --duplicates or --split splits the stored readings again and reads no file. Both run "
+    "in the background. Rules are applied at the next sync."
+)
 # What a base's search and its rewrite step can be set to, as the service keeps them.
 SEARCH_MODES = ("keyword", "meaning", "hybrid")
 REWRITE_MODES = ("off", "rewrite")
@@ -46,7 +60,8 @@ def main(argv: list[str]) -> int:
     create = sub.add_parser("create", parents=common, help="a knowledge base")
     create.add_argument("name")
     create.add_argument("--owner", help="the person who answers for it")
-    add_source = sub.add_parser("add-source", parents=common, help="a source feeding knowledge bases")
+    settings = [*common, _source_options()]
+    add_source = sub.add_parser("add-source", parents=settings, help="a source feeding knowledge bases")
     add_source.add_argument("name")
     add_source.add_argument("--kb", action="append", required=True, help="a knowledge base id; repeat for several")
     add_source.add_argument("--type", help="the source type; push (the default) takes items from `opsai kb push`")
@@ -56,6 +71,13 @@ def main(argv: list[str]) -> int:
         "--value", action="append", default=[], metavar="NAME=ID[,ID]", help="what was picked for a picker; repeat"
     )
     add_source.add_argument("--access", help="who reads its documents; team (the default) is the only value")
+    set_source = sub.add_parser(
+        "set-source",
+        parents=settings,
+        help="a source's settings, as its Settings tab sets them; only what is named changes",
+        description=SET_SOURCE,
+    )
+    set_source.add_argument("source")
     scopes = sub.add_parser("scopes", parents=common, help="what a plugin source's picker lists, as Add source shows")
     scopes.add_argument("--plugin", required=True)
     scopes.add_argument("--source", required=True)
@@ -162,6 +184,13 @@ def _dispatch(ns: argparse.Namespace, ops: OpsAI) -> int:
         return emit(ns, ops.knowledge.add_base(ns.name, owner=ns.owner))
     if ns.verb == "add-source":
         return emit(ns, _add_source(ops, ns))
+    if ns.verb == "set-source":
+        changed = _source_settings(ns)
+        if not changed:
+            raise ValueError(
+                "name at least one setting to change, such as --ocr off; `opsai kb set-source -h` lists them"
+            )
+        return emit(ns, kb.sources_update(ns.source, changed))
     if ns.verb == "scopes":
         asked = {"plugin": ns.plugin, "source": ns.source, "query": ns.query, "parent": ns.parent}
         found = kb.sources_scopes({k: v for k, v in asked.items() if v})
@@ -223,6 +252,66 @@ def _rows_of(found: Any, key: str) -> list[Any]:
     return list(found.get(key) or []) if isinstance(found, dict) else []
 
 
+def _source_options() -> argparse.ArgumentParser:
+    """The settings a source keeps, for `add-source` and `set-source` alike."""
+    parent = argparse.ArgumentParser(add_help=False)
+    held = parent.add_argument_group("source settings")
+    held.add_argument("--collection", help="the collection its documents belong to, which a search can be kept to")
+    held.add_argument("--owner", help="the person who answers for the source")
+    held.add_argument("--sensitivity", help="how sensitive its documents are, e.g. internal or confidential")
+    held.add_argument("--tags", metavar="TAG[,TAG]", help='its tags, replacing the ones it has; "" removes them all')
+    held.add_argument(
+        "--ocr", choices=OCR_MODES, help="read text from page pictures: never, when a page needs it, always"
+    )
+    for option, (_, what) in CLEANING_SWITCHES.items():
+        held.add_argument(f"--{option}", choices=["on", "off"], help=what)
+    held.add_argument(
+        "--duplicates", choices=DUPLICATES, help="a document whose text another already holds: flag or skip"
+    )
+    held.add_argument(
+        "--split", metavar="STEP[,STEP]", help="the steps its documents are split by, e.g. structure,context_headers"
+    )
+    held.add_argument(
+        "--settings",
+        metavar="@FILE.json",
+        help="settings with many parts (rules, metadataMapping, schedule) as the API takes them; named options win",
+    )
+    return parent
+
+
+def _source_settings(ns: argparse.Namespace) -> dict[str, Any]:
+    """Only the settings named, in the shape a source's create and update take: the file's first, then each option
+    over it, a stage's keys merged so an option changes one key of the stage and not the others."""
+    out: dict[str, Any] = {}
+    if ns.settings:
+        if not ns.settings.startswith("@"):
+            raise ValueError("--settings takes a JSON file as @file.json")
+        out = json.loads(Path(ns.settings[1:]).read_text())
+        if not isinstance(out, dict):
+            raise ValueError(f'{ns.settings[1:]}: the settings are a JSON object, such as {{"rules": []}}')
+    for name in ("collection", "owner", "sensitivity"):
+        if getattr(ns, name) is not None:
+            out[name] = getattr(ns, name)
+    if ns.tags is not None:
+        out["tags"] = [tag.strip() for tag in ns.tags.split(",") if tag.strip()]
+    cleaning: dict[str, Any] = {
+        key: getattr(ns, option.replace("-", "_")) == "on"
+        for option, (key, _) in CLEANING_SWITCHES.items()
+        if getattr(ns, option.replace("-", "_"))
+    }
+    if ns.duplicates:
+        cleaning["duplicates"] = ns.duplicates
+    stages: dict[str, dict[str, Any]] = {
+        "parsing": {"ocr": ns.ocr} if ns.ocr else {},
+        "cleaning": cleaning,
+        "ingest": {"strategies": [step.strip() for step in ns.split.split(",") if step.strip()]} if ns.split else {},
+    }
+    for stage, named in stages.items():
+        if named:
+            out[stage] = {**(out.get(stage) or {}), **named}
+    return out
+
+
 def _add_source(ops: OpsAI, ns: argparse.Namespace) -> Any:
     fields: dict[str, Any] = {}
     if ns.plugin:
@@ -233,6 +322,7 @@ def _add_source(ops: OpsAI, ns: argparse.Namespace) -> Any:
         fields["config"] = {"plugin": ns.plugin, "source": ns.source, "values": values}
     if ns.access is not None:
         fields["access"] = ns.access
+    fields.update(_source_settings(ns))
     return ops.knowledge.add_source(ns.name, ns.kb, type=ns.type or ("tool" if ns.plugin else "push"), **fields)
 
 

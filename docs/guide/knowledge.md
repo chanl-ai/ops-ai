@@ -325,6 +325,32 @@ command line, run `opsai kb delete-document <id>` with the id `opsai kb document
 | Push | Items another system sends one at a time with `opsai kb push`, each with an optional link that search cites | built |
 | Website, SharePoint, Confluence | Pages read through an installed plugin, picked in **Add source** | built, not yet run against a customer's own tenant |
 
+### Change a source's settings
+
+`opsai kb source <source-id>` prints a source with its settings, and `opsai kb set-source` changes them. It saves only
+the options you name. `opsai kb add-source` takes the same options when it makes a source.
+
+```bash
+opsai kb set-source <source-id> --collection leases --sensitivity confidential --tags depot,north
+opsai kb set-source <source-id> --ocr always
+opsai kb set-source <source-id> --furniture on --split structure,context_headers,table_rows
+opsai kb set-source <source-id> --settings @source-settings.json
+opsai kb add-source "Shift rotas" --kb <kb-id> --collection rotas --ocr off
+```
+
+| Option | What it sets | After a change |
+|---|---|---|
+| `--collection`, `--owner`, `--sensitivity` | The collection a search can be kept to, the person who answers for the source, and how sensitive its documents are | |
+| `--tags a,b` | The source's tags, replacing the ones it has. `--tags ""` removes them all | |
+| `--ocr off`, `auto` or `always` | Whether text is read from page pictures: never, when a page needs it, or always | Every file of the source is read again |
+| `--furniture`, `--main-content`, `--site-repeats`, each `on` or `off` | What is removed before splitting: page headers, footers and page numbers; everything but a page's main content; lines repeated across a website's pages | The stored readings are split again. No file is read |
+| `--duplicates flag` or `skip` | What happens to a document whose text another document already holds | The stored readings are split again. No file is read |
+| `--split <step>,<step>` | The steps documents are split by, such as `structure,context_headers,table_rows`. The reply's `ingest.preset` names the preset those steps match | The stored readings are split again. No file is read |
+| `--settings @file.json` | Settings with many parts, written as the source update of the API takes them: `rules`, `metadataMapping`, `schedule`, `ingest`. A named option wins over the same setting in the file | Rules apply at the next sync |
+
+Reading again and splitting again run in the background. The command with no option is refused, because it would save
+nothing. AI steps are approved in the console ([Add AI steps to a source](#add-ai-steps-to-a-source)).
+
 ## Settings
 
 A base's **Settings** tab has six sections:
