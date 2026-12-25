@@ -316,14 +316,6 @@
       "added": "2026-12-16"
     },
     {
-      "id": "uc-460:ui",
-      "owner": "release-mgr",
-      "expires": "2026-12-25",
-      "reason": "nightly red on develop 2026-12-18: step 12, Return on a publish request times out; owner to fix or remove",
-      "issue": 805,
-      "added": "2026-12-18"
-    },
-    {
       "id": "uc-567",
       "owner": "ops-release",
       "expires": "2026-12-28",
