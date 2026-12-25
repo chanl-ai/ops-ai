@@ -34,6 +34,37 @@ def test_no_stack_database_is_taken_for_a_test_database() -> None:
                 asyncio.run(call)
 
 
+def test_a_database_not_named_as_a_test_database_is_never_dropped(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A stack's own second database reaches this script when OPS_DATABASE_URL names it."""
+    test_db = load()
+    server = f"ops:ops@localhost:{os.environ.get('OPS_PG_PORT', '5477')}"
+    name = f"ops_second_stack_{os.getpid()}"
+    url = f"postgresql+asyncpg://{server}/{name}"
+
+    async def sql(query: str) -> object:
+        c = await asyncpg.connect(f"postgresql://{server}/postgres")  # pyright: ignore[reportUnknownMemberType]
+        try:
+            return await c.fetchval(query)  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+        finally:
+            await c.close()
+
+    async def behind(_: str) -> dict[str, str]:
+        return {table: "an_older_revision" for _service, _directory, table in test_db.VERSION_TABLES}
+
+    exists = f"SELECT 1 FROM pg_database WHERE datname = '{name}'"  # noqa: S608
+    asyncio.run(sql(f'CREATE DATABASE "{name}"'))
+    try:
+        monkeypatch.setenv("OPS_TEST_FRESH", "1")
+        monkeypatch.setattr(test_db, "recorded", behind)
+        # The fresh switch, and the rebuild of a database whose recorded revisions are older than the code.
+        for call in (test_db.reuse_or_drop, test_db.create):
+            with pytest.raises(SystemExit, match="only a database named ops_test"):
+                asyncio.run(call(url))
+            assert asyncio.run(sql(exists)) == 1, call.__name__
+    finally:
+        asyncio.run(sql(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
+
+
 def test_a_run_of_the_script_asked_for_a_fresh_database_drops_the_one_it_was_given() -> None:
     server = f"ops:ops@localhost:{os.environ.get('OPS_PG_PORT', '5477')}"
     name = f"ops_test_fresh_{os.getpid()}"
