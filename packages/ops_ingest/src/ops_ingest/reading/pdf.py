@@ -9,8 +9,8 @@ height, and a line set larger than the body text is a heading. Heading levels an
 whole file before any page is read, so a page read on its own (after a restart) gets the same levels as in one pass.
 Table regions are cut out of the text so a table's cells are not read twice. A table that opens a page with the columns
 of the table that closed the page before is that table continued: its rows are read under the first part's headings.
-Prose set in columns is read down each column in turn, and a line printed at the top or bottom of most pages (a running
-head, a page number) is its own block marked as page furniture, so cleaning can drop it.
+Prose set in columns is read down each column in turn, and a line printed in the top or bottom margin of most pages, at
+the same height (a running head, a page number), is its own block marked as page furniture, so cleaning can drop it.
 """
 
 from __future__ import annotations
@@ -73,7 +73,7 @@ HEADING_MAX_CHARS = 150
 WRAP_GAP = 0.4
 #: A line that sits wholly in this share of the page at its top or bottom is in the margin (a running head, a page
 #: number): it does not stand between the two parts of a table that runs over a page break.
-MARGIN_SHARE = 0.07
+MARGIN_SHARE = 0.08
 #: The most two parts of one table differ in where a column starts or ends, in points.
 COLUMN_DRIFT = 2.0
 #: A column of prose holds at least this many lines, is at least this share of the text's width, and its typical line
@@ -85,9 +85,8 @@ COLUMN_FILL = 0.6
 COLUMN_LINE_CHARS = 25
 #: Columns inside a column are looked for this deep.
 COLUMN_DEPTH = 3
-#: How many lines at each end of a page are compared across pages, and on how many pages one must be printed (and on
-#: more than half of the pages with text) to be page furniture.
-EDGE_LINES = 2
+#: On how many pages a line in the margin must be printed, at the same height (and on more than half of the pages with
+#: text), to be page furniture. A heading or a sentence repeated inside the body of every page is content.
 FURNITURE_MIN_PAGES = 3
 _DIGITS = re.compile(r"\d+")
 _CAPTION = re.compile(r"^table\b", re.IGNORECASE)
@@ -155,8 +154,8 @@ class _Sizes:
     levels: dict[float, int] = field(default_factory=dict[float, int])
     #: By page number, the headings its first table is read under: those of the table it continues.
     continued: dict[int, list[Cell]] = field(default_factory=dict[int, list[Cell]])
-    #: The lines printed at the top or bottom of most pages, as `_edge_lines` keys them.
-    furniture: set[tuple[str, str]] = field(default_factory=set[tuple[str, str]])
+    #: The lines printed in the top or bottom margin of most pages, as `_margin_lines` keys them.
+    furniture: set[tuple[str, str, int]] = field(default_factory=set[tuple[str, str, int]])
 
 
 def _frac(box: Rect, width: float, height: float) -> Box:
@@ -264,24 +263,23 @@ def _in_margin(segment: _Segment, height: float) -> bool:
     return segment.bottom <= MARGIN_SHARE * height or segment.top >= (1 - MARGIN_SHARE) * height
 
 
-def _edge_lines(segments: list[_Segment]) -> list[tuple[tuple[str, str], _Segment]]:
-    """The page's first and last lines outside its tables, each keyed by its end of the page and its text with every
-    number levelled, so "Page 3 of 9" and "Page 4 of 9" are one line."""
-    tops = sorted({round(s.top) for s in segments})
-    first, last = set(tops[:EDGE_LINES]), set(tops[-EDGE_LINES:])
-    out: list[tuple[tuple[str, str], _Segment]] = []
+_Printed = tuple[str, str, int]
+
+
+def _margin_lines(segments: list[_Segment], height: float) -> list[tuple[_Printed, _Segment]]:
+    """The page's lines in its top and bottom margins, each keyed by its end of the page, its text with every number
+    levelled (so "Page 3 of 9" and "Page 4 of 9" are one line) and the height it is printed at."""
+    out: list[tuple[_Printed, _Segment]] = []
     for segment in segments:
-        text = _DIGITS.sub("#", segment.text)
-        if round(segment.top) in first:
-            out.append((("top", text), segment))
-        if round(segment.top) in last:
-            out.append((("bottom", text), segment))
+        if _in_margin(segment, height):
+            end = "top" if segment.bottom <= MARGIN_SHARE * height else "bottom"
+            out.append(((end, _DIGITS.sub("#", segment.text), round(segment.top)), segment))
     return out
 
 
-def _furniture(layer: _Layer, known: set[tuple[str, str]]) -> dict[int, str]:
+def _furniture(layer: _Layer, height: float, known: set[_Printed]) -> dict[int, str]:
     """The page's furniture lines by `id`, each with the end of the page it is printed at."""
-    return {id(segment): key[0] for key, segment in _edge_lines(layer.segments) if key in known}
+    return {id(segment): key[0] for key, segment in _margin_lines(layer.segments, height) if key in known}
 
 
 def _opens(layer: _Layer, height: float, furniture: dict[int, str]) -> _Table | None:
@@ -526,13 +524,13 @@ class PdfFile:
             counts: Counter[float] = Counter()
             segments: list[_Segment] = []
             layers: dict[int, _Layer] = {}
-            printed: Counter[tuple[str, str]] = Counter()
+            printed: Counter[tuple[str, str, int]] = Counter()
             for number, page in enumerate(self._pdf.pages, start=1):
                 if not page.chars:
                     continue
                 read = _layer(page, number)
                 layers[number] = _Layer(read.segments, read.tables, [])
-                printed.update({key for key, _ in _edge_lines(read.segments)})
+                printed.update({key for key, _ in _margin_lines(read.segments, float(page.height))})
                 segments.extend(read.segments)
                 # Summed line by line: a mapping keyed by size keeps one line per size, so a page's last short body
                 # line weighs less than its footnote, the footnote's size reads as the body and every body line
@@ -548,7 +546,8 @@ class PdfFile:
                 if layer is None:
                     open_table = None
                     continue
-                height, marked = float(page.height), _furniture(layer, furniture)
+                height = float(page.height)
+                marked = _furniture(layer, height, furniture)
                 first, last = _opens(layer, height, marked), _closes(layer, height, marked)
                 if open_table and first and _same_columns(open_table[0], first):
                     before = [h.text for h in open_table[1]]
@@ -674,7 +673,7 @@ class PdfFile:
         return out
 
     def _blocks(self, layer: _Layer, number: int, sizes: _Sizes, width: float, height: float) -> list[Block]:
-        marked = _furniture(layer, sizes.furniture)
+        marked = _furniture(layer, height, sizes.furniture)
         body: list[_Segment | _Table] = [s for s in layer.segments if id(s) not in marked]
         ends = {end: sorted((s for s in layer.segments if marked.get(id(s)) == end), key=lambda s: (s.top, s.x0))
                 for end in ("top", "bottom")}  # fmt: skip
