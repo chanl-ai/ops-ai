@@ -81,8 +81,8 @@ def running_for(row: Json) -> Generator[None]:
 
 @contextmanager
 def asked_by(email: str) -> Generator[None]:
-    """A turn with no thread (an agent's test, a draft's try, an eval case) acts for the person who asked for it;
-    an API key or a service has no email here, and its turn acts for nobody."""
+    """A turn with no thread (an agent's or a workflow's test, a draft's try, an eval case) acts for the person
+    who asked for it. An API key or a service has no email here, and its turn acts for nobody."""
     token = RUN_PERSON.set(RunPerson(email) if "@" in email else None)
     try:
         yield
