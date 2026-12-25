@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { test } from 'node:test';
-import { keeping, watch, watchRefusal, type WatchDeps } from './watch.ts';
+import { keeping, passSignalsTo, watch, watchRefusal, type WatchDeps } from './watch.ts';
 
 const ENV = {
   OPS_PORT_OFFSET: '2700',
@@ -103,6 +103,17 @@ test('a run that is not kept closes its page at once and waits for nothing', asy
   const order: string[] = [];
   const t0 = Date.now();
   await keeping(async (defer) => (defer(async () => void order.push('page closed')), order.push('body')), { keep: false, limitMs: 5_000, signals: new EventEmitter(), say: () => undefined });
-  assert.deepEqual(order, ['page closed', 'body'].reverse());
+  assert.deepEqual(order, ['body', 'page closed']);
   assert.ok(Date.now() - t0 < 1_000);
+});
+
+test('a stop sent to the runner reaches the kept script, and no longer once the script has ended', () => {
+  const got: string[] = [];
+  const signals = new EventEmitter();
+  const forget = passSignalsTo({ kill: (signal) => (got.push(signal), true) }, signals);
+  signals.emit('SIGINT');
+  signals.emit('SIGHUP');
+  forget();
+  signals.emit('SIGTERM');
+  assert.deepEqual(got, ['SIGINT', 'SIGHUP']);
 });
