@@ -3026,7 +3026,10 @@ class KnowledgeService:
         if steps.rerank_alias is None:
             return found
         by = None if within_s is None else deadline - RERANK_MARGIN_S
-        return await self._reranked(tenant, found, searched, steps.rerank_alias, how.limit, by=by)
+        found = await self._reranked(tenant, found, searched, steps.rerank_alias, how.limit, by=by)
+        if found.rerank is not None and found.rerank["ran"]:
+            found.rerank["limits"] = "query" if within_s is None else "agent"
+        return found
 
     async def _scores(
         self, tenant: str, question: str, texts: list[str], alias: str, *, deadline: float | None = None
@@ -3096,18 +3099,22 @@ class KnowledgeService:
         rerank["ms"] = ms_since(started)
         return dataclasses.replace(found, passages=passages, rerank=rerank)
 
-    async def query(self, who: Who, kb_id: str, question: str, *, asked: Narrowed | None = None) -> QueryView:
+    async def query(
+        self, who: Who, kb_id: str, question: str, *, asked: Narrowed | None = None, agent_limits: bool = False
+    ) -> QueryView:
         """The query route and the console's Playground: the passages one knowledge base returns for a question, with
         each lane's score, which lanes ran, and the embedding tokens the question cost. A base whose answer shape is
         answer_with_citations also gets an answer written from the passages (`_written`); when no model can write one,
-        the passages come back as chunks with the reason in answerSkipped."""
+        the passages come back as chunks with the reason in answerSkipped. `agent_limits` reranks as an agent's search
+        does: twice the piece limit, inside the search's whole wait."""
         b = await self.store.base(who.tenant_id, kb_id)
         if b is None:
             raise NotFound("No knowledge base with that id.")
         if b.last_refreshed_at is None:
             raise Conflict("This knowledge base has not indexed anything yet; sync a source first.", code="not_indexed")
         started = datetime.now(UTC)
-        found = await self._retrieve(who.tenant_id, [b], question, asked=asked)
+        within_s = self.search_wait_s if agent_limits else None
+        found = await self._retrieve(who.tenant_id, [b], question, asked=asked, within_s=within_s)
         passages = found.passages
         sources = {s.id: s for s in await self.store.sources(who.tenant_id)}
         items = {i.id: i for i in await self.store.items(who.tenant_id)}

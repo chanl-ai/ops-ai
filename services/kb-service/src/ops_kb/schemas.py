@@ -843,6 +843,9 @@ class Narrowed(In):
 
 class QueryIn(Narrowed):
     also_kb_ids: list[str] | None = None
+    # Rerank as an agent's search does (twice the passage limit, inside the search's whole wait), so the result can be
+    # compared with what an agent gets; the reply's rerank says which limits ran.
+    agent_limits: bool = False
 
 
 class PageIn(In):
@@ -926,6 +929,9 @@ class RerankOut(Out):
     scored: int = 0
     # Pieces the reranker scored under 1 of 10: they do not answer the question and are not returned.
     dropped: int = 0
+    # The limits it ran under: an agent's search scores twice the passage limit inside the search's whole wait; a
+    # query scores a larger pool with a wait of its own.
+    limits: Literal["agent", "query"] | None = None
     skipped: str | None = None
     ms: int = 0
 

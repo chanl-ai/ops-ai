@@ -471,6 +471,7 @@ class PublicLink(TypedDict, closed=True):
 
 
 class QueryIn(TypedDict, closed=True):
+    agentLimits: NotRequired[bool]
     alsoKbIds: NotRequired[list[str] | None]
     collection: NotRequired[str | None]
     filters: NotRequired[FilterGroup | None]
@@ -497,6 +498,7 @@ class ReadingPage(TypedDict, closed=True):
 
 class RerankOut(TypedDict, closed=True):
     dropped: NotRequired[int]
+    limits: NotRequired[Literal["agent", "query"] | None]
     model: str
     ms: NotRequired[int]
     ran: bool

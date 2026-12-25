@@ -2817,6 +2817,11 @@ export interface components {
         };
         /** QueryIn */
         QueryIn: {
+            /**
+             * Agentlimits
+             * @default false
+             */
+            agentLimits: boolean;
             /** Alsokbids */
             alsoKbIds?: string[] | null;
             /** Collection */
@@ -2871,6 +2876,8 @@ export interface components {
              * @default 0
              */
             dropped: number;
+            /** Limits */
+            limits?: ("agent" | "query") | null;
             /** Model */
             model: string;
             /**

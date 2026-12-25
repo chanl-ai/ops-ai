@@ -114,6 +114,9 @@ class RerankTrace(TypedDict):
     model: str
     scored: int
     dropped: NotRequired[int]
+    # Which limits the rerank ran under: `agent` (twice the piece limit, inside the search's whole wait) or `query`
+    # (the larger pool, with the rerank's own wait).
+    limits: NotRequired[str]
     skipped: NotRequired[str]
     ms: NotRequired[int]
 

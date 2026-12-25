@@ -5719,6 +5719,11 @@
       "QueryIn": {
         "additionalProperties": false,
         "properties": {
+          "agentLimits": {
+            "default": false,
+            "title": "Agentlimits",
+            "type": "boolean"
+          },
           "alsoKbIds": {
             "anyOf": [
               {
@@ -5893,6 +5898,21 @@
             "default": 0,
             "title": "Dropped",
             "type": "integer"
+          },
+          "limits": {
+            "anyOf": [
+              {
+                "enum": [
+                  "agent",
+                  "query"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limits"
           },
           "model": {
             "title": "Model",
