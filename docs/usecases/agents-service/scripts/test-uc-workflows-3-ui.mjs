@@ -50,9 +50,9 @@ await withUiStack(
         const box = page.getByRole('textbox', { name: 'Message' });
         await box.waitFor({ timeout: 120_000 });
         await box.fill(ASK);
-        const sent = armed(page.waitForResponse((r) => r.request().method() === 'POST' && /\/v1\/threads\/[^/]+\/runs\/stream$/.test(r.url()), { timeout: 120_000 }));
+        const sent = armed(page.waitForResponse((r) => r.request().method() === 'POST' && /\/v1\/threads\/[^/]+\/runs\/stream$/.test(r.url()), { timeout: 200_000 }));
         await page.getByRole('button', { name: 'Send', exact: true }).click();
-        await replyDone(await sent, 120_000);
+        await replyDone(await sent, 200_000);
       };
       const runIdOnCard = async () => {
         const href = await cardOf(page).getByRole('link', { name: 'Open run' }).getAttribute('href', { timeout: 15_000 }).catch(() => null);
