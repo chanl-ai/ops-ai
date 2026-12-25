@@ -8,6 +8,7 @@ documents-service is faked on the routes the tools call, refusing a reused key w
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import re
@@ -362,3 +363,54 @@ async def test_a_person_with_knowledge_an_ordinary_file_and_a_call_with_nobody_b
     # A schedule has nobody behind it: the team acts, and it reads its knowledge base's file.
     as_team = await _ask(tools, "read_file", None, file=rates)
     assert as_team.ok and as_team.output["text"] == RATES, as_team.output
+
+
+SEARCH_DOWN = "The team's files cannot be searched right now. Try again in a moment."
+# What files-service says of itself when a match's lookup fails; none of it is for the person asking.
+INSIDE = "upstream connect error 10.0.0.7"
+
+
+async def _named_while_lookups_fail(monkeypatch: Any, failing: int) -> Any:
+    """read_file by a name two of the team's files match, while the lookup of `failing` of the matches fails. The
+    failing lookups answer together, once each has been asked, so two fail at once and not one after the other."""
+    real = FakeFilesService.handle
+    down: set[str] = set()
+    asked: list[str] = []
+    all_asked = asyncio.Event()
+
+    async def refused() -> httpx.Response:
+        await asyncio.wait_for(all_asked.wait(), timeout=5)
+        return httpx.Response(503, json={"success": False, "error": {"code": "unavailable", "message": INSIDE}})
+
+    def down_for_some(self: FakeFilesService, request: httpx.Request) -> Any:
+        if request.method == "GET" and request.url.path in down:
+            asked.append(request.url.path)
+            if len(asked) == failing:
+                all_asked.set()
+            return refused()
+        return real(self, request)
+
+    # Before the rig: a client holds the handler it was made with.
+    monkeypatch.setattr(FakeFilesService, "handle", down_for_some)
+    tools, files, _ = await _rig()
+    # Different text: the same bytes in one team are one file.
+    ids = [await _upload(files, OPS, name, name) for name in ("report-march.txt", "report-april.txt")]
+    assert len(set(ids)) == 2, ids
+    down.update(f"/v1/files/{fid}" for fid in ids[:failing])
+    named = await _ask(tools, "read_file", _person(CASES), file="report")
+    assert len(asked) == failing, "the search itself worked; only the matches' lookups were to fail"
+    return named
+
+
+async def test_a_match_that_cannot_be_looked_up_is_answered_in_one_plain_sentence(monkeypatch: Any) -> None:
+    """The name's search works and one match's lookup fails: the person is told to try again, in fixed words."""
+    named = await _named_while_lookups_fail(monkeypatch, failing=1)
+    assert not named.ok and named.output["error"] == SEARCH_DOWN, named.output
+    assert INSIDE not in json.dumps(named.output) and "10.0.0.7" not in json.dumps(named.output), named.output
+
+
+async def test_two_matches_that_cannot_be_looked_up_are_answered_in_the_same_sentence(monkeypatch: Any) -> None:
+    """Two lookups failing at once still give the one fixed sentence, never the failures themselves."""
+    named = await _named_while_lookups_fail(monkeypatch, failing=2)
+    assert not named.ok and named.output["error"] == SEARCH_DOWN, named.output
+    assert INSIDE not in json.dumps(named.output) and "10.0.0.7" not in json.dumps(named.output), named.output
