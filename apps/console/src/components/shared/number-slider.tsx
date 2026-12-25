@@ -7,7 +7,7 @@ import { FormField } from '@/components/shared/form-field';
 import { Input } from '@/components/ui/input';
 import { Slider } from '@/components/ui/slider';
 
-import { typedShare } from './typed-share';
+import { heldShare } from './typed-share';
 
 /**
  * The number box. While it has focus it shows exactly what is typed, so a number can be typed through another one
@@ -26,7 +26,7 @@ function ShareBox({ id, value, invalid, onChange, onBlur }: { id: string; value:
       onChange={(e) => {
         const from = typing ? typing.from : value;
         setTyping({ text: e.target.value, from });
-        onChange(typedShare(e.target.value) ?? from);
+        onChange(heldShare(e.target.value, from));
       }}
       onBlur={() => {
         setTyping(null);
