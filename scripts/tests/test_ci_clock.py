@@ -150,3 +150,67 @@ def test_a_run_that_planned_nothing_has_no_ci_ok_and_reaches_no_staging() -> Non
     assert jobs["full-run"]["if"] == "needs.plan.outputs.clock == 'true'"
     step = next(s for s in jobs["plan"]["steps"] if s.get("id") == "plan")["run"]
     assert "ci_clock.py due" in step and "CI_NOT_DUE=true" in step, step
+
+
+CANCELLED = {"full-run": "success", "ci-ok": "cancelled"}
+
+
+def test_a_finished_full_run_without_a_green_ci_ok_is_red_and_a_run_from_before_the_mark_is_full() -> None:
+    for verdict in ("cancelled", "timed_out", "skipped", ""):
+        assert due((1, 10, {"full-run": "success", "ci-ok": verdict})), verdict
+    assert due((1, 10, CANCELLED))
+    # No `full-run` job at all: the run is from before it, when every develop run was full.
+    assert not due((1, 10, {"plan": "success", "ci-ok": "success"}))
+    # A run still planning has not listed the job yet, and says nothing.
+    assert due(read=api((1, 0, {"plan": ""}), going=1))
+
+
+def develop_report(
+    result: str, *runs: tuple[int, int, dict[str, str]], attempt: int = 1, open_issue: str = "", read: Any = None
+):
+    """(the report's text, the `gh issue` calls it made) for the full run 99."""
+    asked: list[list[str]] = []
+
+    def issues(args: list[str]) -> str:
+        asked.append(args)
+        return open_issue if args[1] == "list" else ""
+
+    read = read or api((99, 0, RED if result != "success" else GREEN), *runs)
+    text = ci_clock.track(read, issues, current=99, result=result, attempt=attempt, merges=lambda since: ["- m1"])
+    return text, asked
+
+
+@pytest.mark.parametrize(
+    ("result", "before", "attempt", "open_issue", "does"),
+    [
+        ("failure", GREEN, 1, "", []),  # one flake: queue-retry runs it once more first
+        ("failure", GREEN, 2, "", ["create"]),
+        ("failure", RED, 1, "", ["create"]),  # the run before was red too
+        ("failure", CANCELLED, 1, "", ["create"]),
+        ("failure", GREEN, 1, "7", ["comment"]),
+        ("success", RED, 1, "7", ["close"]),
+        ("success", GREEN, 1, "", []),
+    ],
+)
+def test_one_issue_is_opened_for_a_red_that_stays_and_closed_by_a_green_run(
+    result: str, before: dict[str, str], attempt: int, open_issue: str, does: list[str]
+) -> None:
+    _, asked = develop_report(result, (1, 200, before), attempt=attempt, open_issue=open_issue)
+    assert [a[1] for a in asked if a[1] != "list"] == does, asked
+    # The repository is public: an issue anyone else opened under that name is never the workflow's.
+    assert asked[0][1] == "list" and asked[0][asked[0].index("--author") + 1] == "app/github-actions", asked
+
+
+def test_a_red_run_whose_jobs_cannot_be_read_still_opens_the_issue() -> None:
+    def down(path: str) -> dict[str, Any]:
+        raise OSError("api.github.com: timed out")
+
+    text, asked = develop_report("failure", read=down)
+    assert "could not be read" in text and [a[1] for a in asked] == ["list", "create"], (text, asked)
+
+
+def test_the_report_job_runs_for_every_full_run_and_tracks_the_issue() -> None:
+    job = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]["develop-report"]
+    assert job["if"] == "${{ always() && needs.plan.outputs.clock == 'true' }}", job["if"]
+    assert job["permissions"]["issues"] == "write"
+    assert any("ci_clock.py report" in s.get("run", "") for s in job["steps"]), job["steps"]

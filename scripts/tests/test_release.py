@@ -98,7 +98,14 @@ def release_repo(tmp: Path) -> Path:
     return work
 
 
-GREEN: dict[str, Any] = {"runs": {"ci.yml": [{"databaseId": 1, "conclusion": "success", "status": "completed"}]}}
+def ci_runs(conclusion: str, **jobs: str) -> dict[str, Any]:
+    """One finished ci.yml run of the commit and its jobs, `full_run=` and `ci_ok=`."""
+    run = {"databaseId": 1, "conclusion": conclusion, "status": "completed"}
+    listed = [{"name": name.replace("_", "-"), "conclusion": end} for name, end in jobs.items()]
+    return {"runs": {"ci.yml": [run]}, "jobs": {"1": listed}}
+
+
+GREEN: dict[str, Any] = ci_runs("success", full_run="success", ci_ok="success")
 
 
 def release_cmd(
@@ -157,7 +164,8 @@ def test_start_opens_a_pull_request_into_develop_with_one_version_commit_and_cut
         ("branch", None, "rc/1.0.5 exists"),
         ("tag", None, "v1.1.0 exists"),
         ("older", None, "not above the newest release"),
-        ("", {"runs": {"ci.yml": [{"databaseId": 1, "conclusion": "failure", "status": "completed"}]}}, "failure"),
+        ("", ci_runs("failure", full_run="success", ci_ok="failure"), "failure"),
+        ("", ci_runs("success", full_run="skipped", ci_ok="skipped"), "no green ci-ok"),
     ],
 )
 def test_start_refuses_another_branch_a_used_or_lower_version_and_a_red_develop(
@@ -310,10 +318,30 @@ def test_a_candidate_is_refused_on_a_commit_that_is_not_on_develop(tmp_path: Pat
 def test_a_candidate_is_refused_on_a_commit_without_a_green_ci_run(tmp_path: Path) -> None:
     work = release_repo(tmp_path)
     merge_version_pull_request(work, tmp_path)
-    red = {"runs": {"ci.yml": [{"databaseId": 1, "conclusion": "failure", "status": "completed"}]}}
+    red = ci_runs("failure", full_run="success", ci_ok="failure")
     run = release_cmd(work, tmp_path, red, command="rc", DRY="0")
     assert run.returncode == 1 and "has no green ci.yml run" in run.stderr, run.stderr
     assert "-rc" not in git(work, "ls-remote", "--tags", "origin") and "workflow" not in calls(tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("state", "tags"),
+    [
+        (ci_runs("success", full_run="skipped", ci_ok="skipped"), False),  # an empty develop run
+        (ci_runs("success", full_run="skipped", ci_ok="success"), False),  # the merge queue's run
+        (ci_runs("failure", full_run="success", ci_ok="success"), True),  # full and green; its deploy failed
+        (ci_runs("success", ci_ok="success"), True),  # from before the job `full-run`
+    ],
+)
+def test_a_candidate_rests_on_a_full_run_whose_ci_ok_is_green(
+    tmp_path: Path, state: dict[str, Any], tags: bool
+) -> None:
+    work = release_repo(tmp_path)
+    merge_version_pull_request(work, tmp_path)
+    run = release_cmd(work, tmp_path, state, command="rc", DRY="0")
+    assert ("-rc.1" in git(work, "ls-remote", "--tags", "origin")) == tags, run.stderr
+    if not tags:
+        assert "no full run" in run.stderr and "gh run rerun 1" in run.stderr, run.stderr
 
 
 def test_release_gate_refuses_an_rc_head_that_is_untagged_or_tagged_by_hand_off_develop(tmp_path: Path) -> None:
