@@ -45,3 +45,19 @@ class ToolsFence:
             await self.store.finish_run(run_id, "done", [event], now_iso(), generation=generation)
         except Exception as e:  # A thread with no row yet (or a lost journal) leaves the log line as the record.
             log.warning("tools_fence_warning_not_journaled", thread=thread_id, error=type(e).__name__)
+
+
+class DeadRuns:
+    """Records the run that held a lease nobody released as crashed, when its thread is taken over (Leases.on_dead_run).
+    A lease that is not a thread's run (a loop's own lease) names no run row, and nothing is written."""
+
+    def __init__(self, store: GraphStore) -> None:
+        self.store = store
+
+    async def __call__(self, thread_id: str, run_id: str, owner: str, generation: int, by_generation: int) -> None:
+        try:
+            await self.store.mark_crashed(
+                run_id, now_iso(), owner=owner, running=[], generation=generation, by_generation=by_generation
+            )
+        except Exception as e:  # The takeover must go on; the sweeper still ends a run it finds lapsed.
+            log.warning("dead_run_not_recorded", thread=thread_id, run=run_id, error=type(e).__name__)

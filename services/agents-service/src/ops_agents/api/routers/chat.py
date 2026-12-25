@@ -716,17 +716,11 @@ async def _start_run(
     require_graphs(rt)
     assert rt.leases is not None
     await chat_turns.refuse_at_capacity(rt, str(row["team_id"]))
-    left = await rt.leases.held(thread_id)
     try:
+        # Taking over a lease nobody released records the reply that died holding it as crashed (Leases.on_dead_run).
         generation = await rt.leases.acquire(thread_id, run_id)
     except LeaseHeldError as e:
         raise Conflict("A reply is already being written in this conversation.", code="run_active") from e
-    if left is not None and left.run_id != run_id:
-        # A lease nobody released was taken over: its process died mid-reply. Its run is recorded as crashed here,
-        # since nothing else will: the worker and the sweeper both see this thread's lease as held and well.
-        await store.mark_crashed(
-            left.run_id, now_iso(), owner=left.owner, running=[], generation=left.generation, by_generation=generation
-        )
     recorded: Json = {"input": graph_input, **(journal or {})}
     if not await store.start_run(run_id, thread_id, kind, now_iso(), recorded, generation=generation):
         await rt.leases.release(thread_id, run_id)

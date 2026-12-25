@@ -582,16 +582,31 @@ async def messages_of(
         return out
     # The runs before the events: a reply logs its ending frame before its run closes, so a run read as ended here
     # has its ending in the events read after it. The other order can drop a reply that ends between the two reads.
-    runs = {tid: [r for r in await store.runs(tid) if r.kind in REPLY_KINDS] for tid in thread_ids}
-    rows = await EventLog(store.engine).for_threads(thread_ids)
-    by_thread: dict[str, list[EventOut]] = {t: [] for t in thread_ids}
-    for r in rows:
-        by_thread[r.thread_id].append(r)
+    # An edit or a new ask between the two reads leaves events that name a run the runs read does not hold (`byRun`):
+    # both are read once more, since the old messages are replaced by a reply only the newer runs know.
+    for again in (True, False):
+        runs = {tid: [r for r in await store.runs(tid) if r.kind in REPLY_KINDS] for tid in thread_ids}
+        rows = await EventLog(store.engine).for_threads(thread_ids)
+        by_thread: dict[str, list[EventOut]] = {t: [] for t in thread_ids}
+        for r in rows:
+            by_thread[r.thread_id].append(r)
+        if not (again and _names_unknown_run(runs, by_thread)):
+            break
     for tid in thread_ids:
         out[tid] = await _thread_messages(rt, tid, runs[tid], by_thread[tid], audit=audit, me=me)
     # A reply's memory event holds ids only; what was remembered is read from the memories as they are now.
     await fill_remembered(rt, [m for messages in out.values() for m in messages], reader)
     return out
+
+
+def _names_unknown_run(runs: dict[str, list[RunRow]], events: dict[str, list[EventOut]]) -> bool:
+    """Whether a thread's events say its messages were replaced by a run that is not among the runs read."""
+    for tid, known in runs.items():
+        ids = {r.id for r in known}
+        for e in events[tid]:
+            if e.type == "superseded" and (by := json_object(e.data).get("byRun")) and by not in ids:
+                return True
+    return False
 
 
 async def _thread_messages(

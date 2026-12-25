@@ -492,7 +492,8 @@ class ChatMessage(ReplyShape):
     # Retry may run this reply again from the call that failed: it is the latest reply, it failed on a retryable
     # error, and its run stored a question. Decided by the service, so the console never repeats the rule.
     can_retry: bool = False
-    # True only on the reply whose run is still being written; a finished reply never carries it. A reader follows
+    # True on the reply whose run is still being written; a finished reply never carries it. A reply whose process
+    # died also reads true until its chat is taken over or the sweeper ends it. A reader follows
     # the run's frames by `run_id`. A stream that closes with neither chat.done nor chat.error says nothing about the
     # reply (a run continued after its process died writes no frames under this id): read the thread again.
     running: bool | None = None
