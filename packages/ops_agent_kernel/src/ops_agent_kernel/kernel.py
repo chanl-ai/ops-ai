@@ -260,11 +260,13 @@ class _TurnState:
             self.events.append(skillset.event(entry, "started"))
         return None
 
-    def barred(self, tool: str) -> str | None:
+    def barred(self, tool: str, asked: str | None = None) -> str | None:
         """Why a granted tool may not be offered, found by search or called now (steps.barred); None when it may.
-        Knowledge search stays open beside a step's own tool when the turn has knowledge to search."""
+        Knowledge search stays open beside a step's own tool when the turn has knowledge to search. A step held by a
+        run that goes on may not start another; `asked`, a call's input hash, lets the same call through to be
+        answered from its record."""
         knowledge = bool(self.req.kb_ids or self.req.all_team_knowledge)
-        return steps.barred(
+        why = steps.barred(
             self.run,
             self.stepped,
             tool,
@@ -272,6 +274,10 @@ class _TurnState:
             stopped=self.held,
             always=(SEARCH_KNOWLEDGE,) if knowledge else (),
         )
+        if why is None and steps.target(self.run) == tool:
+            going = [r.input_hash for r in self.records.values() if r.tool == tool and r.not_ended]
+            why = ALREADY_RUNNING if going and asked not in going else None
+        return why
 
     def free(self) -> bool:
         """No step names a tool to call now. While one does, the model is offered that tool and nothing to plan,
@@ -389,6 +395,11 @@ class _TurnState:
         return rec
 
 
+# What the model is told when it calls a skill step's workflow again while the run it started goes on.
+ALREADY_RUNNING = (
+    "This workflow is already running and its result comes later. Do not start it again in this reply; tell the person "
+    "it is still running."
+)
 # What the model is told with a tool result the person already sees drawn, so it does not present it again.
 SHOWN = (
     "The person sees this result as a table or card drawn with this step. Do not call present for it, and do not say "
@@ -939,7 +950,7 @@ def _tool(state: _TurnState, ports: KernelPorts, grant: ToolGrant, *, deferred: 
             arguments = own
         # Asked again here, and before a person is asked to approve: the offer was made before this model step's
         # other calls ran, and one of them may have started or left a skill.
-        if (why := state.barred(grant.name)) is not None:
+        if (why := state.barred(grant.name, input_hash(arguments))) is not None:
             rec = state.record(tool_call_id, grant.name, arguments)
             rec.status, rec.output = "error", {"error": why}
             return {"error": why}
@@ -1072,7 +1083,12 @@ def _tool(state: _TurnState, ports: KernelPorts, grant: ToolGrant, *, deferred: 
             state.inflight.pop((grant.name, asked), None)
 
     async def offered(ctx: contract.CallContext) -> bool:
-        if not state.offered(ctx, builtin=False) or state.barred(grant.name) is not None:
+        if not state.offered(ctx, builtin=False):
+            return False
+        # The loop asks again as each call starts, with no input to tell a repeat by: the step's own tool goes on to
+        # `call`, which refuses it with the reason or answers a repeat from its record.
+        calling = bool(ctx.tool_call_id) and grant.name == steps.target(state.run)
+        if not calling and state.barred(grant.name) is not None:
             return False
         # Above the agent's tool-search threshold its schema is sent only once a search finds it, except the running
         # step's own tool: the step cannot pass without it.

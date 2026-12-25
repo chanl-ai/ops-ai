@@ -42,6 +42,10 @@ A call whose run is queued, running or stopped part-way does not itself finish t
 it, and the plan stays open when the reply ends. Another call that works in the same step still finishes it, and so does
 a call whose run is paused.
 
+While a run holds a skill step, its workflow is not offered again for the rest of that reply, and a further call of it
+with other inputs is refused. The same call with the same inputs is answered from the first one. A later message can
+still start the workflow again.
+
 ## Rules
 
 | Rule | Why |
