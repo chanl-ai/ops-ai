@@ -13,7 +13,7 @@ Status: current. Id: `uc-078`. Service: `console`. Layers: api, ui.
 
 | # | Step | Expected |
 |---|---|---|
-| 1 | James asks the Advisor's Helper "What does Priya Natarajan have with us?" | her record (CUS-1002) draws as fields with her account ids masked as [account], her accounts (BUS-7781) as a table, and the summary ("Priya Natarajan holds one … account") follows |
+| 1 | James asks the Advisor's Helper "What does Priya Natarajan have with us?" | her record (CUS-1002) draws as fields with her account ids masked as [account], her one account (business chequing) as fields too, since one row reads as a record, and the summary ("Priya Natarajan holds one … account") follows |
 | 2 | He asks to compare Savings Plus and Money Market | the answer cites the Retail Product Sheet with page 4 |
 | 3 | Read the comparison | a table widget compares the two accounts |
 
@@ -25,7 +25,7 @@ and each account row carries holds; the shaper joins lists into a cell and count
 | Layer | Script | State |
 |---|---|---|
 | api | `console/scripts/test-uc-078-api.py` (usecase_harness.demo: fake OpenAI demo rules, core bank through tools-service, demo knowledge) | passing (5/5) |
-| ui | `console/scripts/test-uc-078-ui.mjs` | failing: the demo seed leaves the advisor's tools unapproved, so the console shows the model's echo; passes once the seed approves them |
+| ui | `console/scripts/test-uc-078-ui.mjs` | passing (4/4) |
 
 ## Non-vacuous check
 
