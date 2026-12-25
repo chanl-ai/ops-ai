@@ -477,6 +477,7 @@ async def test_run(rt: Rt, me: Me, workflow_id: str, body: TestInput) -> JSONRes
             "visited": [v.split("@")[0] for v in values.get("visited", [])],
             "output": values.get("draft"),
             "endStatus": values.get("status"),
+            "toolError": values.get("tool_error"),
         }
     )
 
