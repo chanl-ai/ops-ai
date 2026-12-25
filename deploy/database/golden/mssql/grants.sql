@@ -298,6 +298,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.file_versions TO ops_files_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.file_references TO ops_files_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.file_idempotency TO ops_files_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.file_legal_holds TO ops_files_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.written_revisions TO ops_files_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.file_read_requests TO ops_files_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.storage_settings TO ops_files_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.storage_credentials TO ops_files_runtime;

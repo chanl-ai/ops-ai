@@ -1,6 +1,6 @@
 -- Ops AI schema for SQL Server, compiled from the store models by deploy/database/mssql.py; do not edit.
 -- For review; apply bundle.sql, not these.
--- files-service, stamped at 20261126_0900_watch_event_links
+-- files-service, stamped at 20261225_0709_written_revisions
 CREATE TABLE files (
 	id VARCHAR(64) NOT NULL, 
 	tenant_id VARCHAR(64) NOT NULL, 
@@ -156,6 +156,27 @@ CREATE TABLE file_legal_holds (
 GO
 CREATE INDEX ix_file_legal_holds_file ON file_legal_holds (file_id, released_at);
 GO
+CREATE TABLE written_revisions (
+	file_id VARCHAR(64) NOT NULL, 
+	version INTEGER NOT NULL, 
+	tenant_id VARCHAR(64) NOT NULL, 
+	team VARCHAR(64) NOT NULL, 
+	number INTEGER NOT NULL, 
+	turn_id VARCHAR(128) NULL, 
+	run_id VARCHAR(128) NULL, 
+	thread_id VARCHAR(128) NULL, 
+	author VARCHAR(320) NOT NULL, 
+	section_key VARCHAR(64) NULL, 
+	type_id VARCHAR(64) NULL, 
+	type_version INTEGER NULL, 
+	sections NVARCHAR(max) NOT NULL, 
+	sources NVARCHAR(max) NOT NULL, 
+	created_at DATETIMEOFFSET NOT NULL, 
+	CONSTRAINT written_revisions_pkey PRIMARY KEY (file_id, version)
+);
+GO
+CREATE INDEX ix_written_revisions_thread ON written_revisions (tenant_id, thread_id);
+GO
 CREATE TABLE file_read_requests (
 	tenant_id VARCHAR(64) NOT NULL, 
 	request_key VARCHAR(200) NOT NULL, 
@@ -310,6 +331,12 @@ CREATE SECURITY POLICY ops_security.file_legal_holds_isolation
     ADD BLOCK PREDICATE ops_security.files_team_write(tenant_id, team) ON dbo.file_legal_holds AFTER UPDATE
     WITH (STATE = ON, SCHEMABINDING = ON);
 GO
+CREATE SECURITY POLICY ops_security.written_revisions_isolation
+    ADD FILTER PREDICATE ops_security.files_team_read(tenant_id, team) ON dbo.written_revisions,
+    ADD BLOCK PREDICATE ops_security.files_team_write(tenant_id, team) ON dbo.written_revisions AFTER INSERT,
+    ADD BLOCK PREDICATE ops_security.files_team_write(tenant_id, team) ON dbo.written_revisions AFTER UPDATE
+    WITH (STATE = ON, SCHEMABINDING = ON);
+GO
 CREATE SECURITY POLICY ops_security.file_read_requests_isolation
     ADD FILTER PREDICATE ops_security.files_team_read(tenant_id, team) ON dbo.file_read_requests,
     ADD BLOCK PREDICATE ops_security.files_team_write(tenant_id, team) ON dbo.file_read_requests AFTER INSERT,
@@ -351,5 +378,5 @@ CREATE TABLE alembic_version_files (
     CONSTRAINT alembic_version_files_pkc PRIMARY KEY (version_num)
 );
 GO
-INSERT INTO alembic_version_files (version_num) VALUES ('20261126_0900_watch_event_links');
+INSERT INTO alembic_version_files (version_num) VALUES ('20261225_0709_written_revisions');
 GO
