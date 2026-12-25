@@ -57,7 +57,7 @@ export function documentCore(item: CoreItem): { notices: CoreNotice[] } {
 /** What a document or base that cannot be opened says, one sentence for each case: gone, not yours, or a failed load.
  * It says what happened and what to do, whatever the server answered. */
 documentCore.refusal = (status: number, what = 'document'): string => {
-  if (status === 404) return `This ${what} was not found. It may have been deleted. Go back and choose another.`;
+  if (status === 404) return `This ${what} was not found. It may have been deleted, or belong to another team. Go back and choose another.`;
   if (status === 403) return `You do not have access to this ${what}. Ask a member of the team that owns it, or switch to that team.`;
   return `This ${what} could not be opened. Try again in a moment.`;
 };

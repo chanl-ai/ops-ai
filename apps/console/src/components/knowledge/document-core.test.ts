@@ -40,7 +40,7 @@ test('a document that is gone, not yours or failed to load says one plain senten
   const denied = documentCore.refusal(403);
   const failed = documentCore.refusal(500);
   assert.equal(new Set([gone, denied, failed]).size, 3);
-  assert.match(gone, /not found.*deleted/);
+  assert.match(gone, /not found.*deleted.*another team/);
   assert.match(denied, /do not have access.*switch to that team/);
   assert.match(failed, /Try again/);
   for (const said of [gone, denied, failed]) assert.doesNotMatch(said, /\bitem\b|Traceback/i);
