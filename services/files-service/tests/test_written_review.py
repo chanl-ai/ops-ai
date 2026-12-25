@@ -227,7 +227,7 @@ async def test_a_typed_title_comes_back_as_typed_with_angle_brackets_escaped(cli
         made = await c.post(WRITTEN, json=body, headers=OPS)
         assert made.status_code == 201, made.text[:200]
         doc = _data(made)
-        await write(c, doc["id"], "cash", "Cash.", base=1)
+        assert (await write(c, doc["id"], "cash", "Cash.", base=1)).status_code == 200
         newest, earlier = await read(c, doc["id"]), await read(c, doc["id"], revision=1)
     assert doc["sections"][0]["title"] == kept
     assert [d["title"] for d in (doc, newest, earlier)] == [kept] * 3
