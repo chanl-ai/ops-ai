@@ -1,6 +1,7 @@
 """What a test reply says it did, by failure mode: a citation that does not name its knowledge base and page; a
-gated call that reads as a success; a read-only tool listed as pausing, or a pausing write tool missing; a reply that
-searched nothing and called nothing saying nothing about it."""
+citation that does not say which document and version it read, so nothing can open the passage; a gated call that
+reads as a success; a read-only tool listed as pausing, or a pausing write tool missing; a reply that searched
+nothing and called nothing saying nothing about it."""
 
 from __future__ import annotations
 
@@ -14,6 +15,7 @@ from tests.api.test_agent_page_backed import (  # noqa: F401  # a fixture
     WIRE,  # pyright: ignore[reportUnusedImport]
     stack,  # pyright: ignore[reportUnusedImport]
 )
+from tests.conftest import fixture_knowledge
 
 
 async def turn(client: AsyncClient, agent: str, message: str) -> dict[str, Any]:
@@ -29,6 +31,18 @@ async def test_a_citation_names_its_knowledge_base_and_the_words_cited(stack: tu
     cited = t["citations"]
     assert cited and all(c["kbId"] and c["kbName"] and c["quote"] for c in cited), cited
     assert {c["kbId"] for c in cited} <= {k["id"] for k in t["knowledgeBases"]}, (cited, t["knowledgeBases"])
+
+
+async def test_a_citation_names_the_document_and_version_it_read(stack: tuple[AsyncClient, Runtime]) -> None:  # noqa: F811
+    """A citation gave a title and a section only, so a screen could not open the passage the reply stands on."""
+    client, _ = stack
+    question = "What is the daily wire limit?"
+    cited = (await turn(client, "ag_fraud", question))["citations"]
+    assert cited, "the reply cites the passage it answered from"
+    found = await fixture_knowledge().search(question, sorted({c["kbId"] for c in cited}))
+    read = {(p.title, p.section): (p.document_id, p.version) for p in found}
+    for c in cited:
+        assert (c.get("documentId"), c.get("version")) == read[(c["source"], c["section"])], c
 
 
 async def test_a_gated_call_says_it_stopped_for_a_review(stack: tuple[AsyncClient, Runtime]) -> None:  # noqa: F811
