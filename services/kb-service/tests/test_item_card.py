@@ -219,8 +219,9 @@ async def test_a_rebuild_of_unchanged_content_does_not_pay_for_the_card_again(
     approved = data(await client.post(f"/v1/sources/{src['id']}/ai-approval", json={"decision": "approve"}))
     await finished(client, approved["rebuild"]["id"])
     assert ai.asked.count("card") == 1, ai.asked
-    # Cleaning that finds nothing to clean in this document rebuilds it to the same pieces.
-    changed = data(await client.patch(f"/v1/sources/{src['id']}", json={"cleaning": {"furniture": True}}))
+    # A cleaning change that changes nothing in this document rebuilds it to the same pieces. A new source starts
+    # with page furniture removed, so the change is to keep it.
+    changed = data(await client.patch(f"/v1/sources/{src['id']}", json={"cleaning": {"furniture": False}}))
     assert changed["rebuild"], changed
     await finished(client, changed["rebuild"]["id"])
     assert ai.asked.count("card") == 1, ai.asked

@@ -49,7 +49,8 @@ async def test_a_new_file_source_answers_the_settings_a_sync_applies(client: htt
     assert src["parsing"] == {"ocr": "auto", "tables": True, "vision": False}
     steps = ["structure", "context_headers", "card"]
     assert src["ingest"]["strategies"] == steps and src["ingest"]["size"] == 400
-    assert src["cleaning"] == {"furniture": False, "mainContent": False, "siteRepeats": False, "duplicates": "flag"}
+    # A new file source is cleaned as Add source offers: an uploaded page loses its menus, banner and footer.
+    assert src["cleaning"] == {"furniture": True, "mainContent": True, "siteRepeats": False, "duplicates": "flag"}
     assert src["rules"] == [] and src["metadataMapping"] == []
 
 
