@@ -6,7 +6,8 @@ so make/checks.mk alone decides whether a change can affect it. JOBS of them run
 shared). The generated pages are rewritten first; one that changed stops the push until it is committed.
 
 Two warnings change no exit status: files BASE and HEAD both changed that no longer merge (DL2), and files that were
-checked here but are not in a commit, so CI will not see them as they are.
+checked here but are not in a commit, so CI will not see them as they are. Neither is looked for when the list comes
+from a file.
 
 CHECKS_PUSH_FILES names a file of changed paths, one per line, and replaces the list from version control: the hook
 that guards a branch runs this in an export of the pushed commit, which has no git folder (scripts/hook-checks.sh).
@@ -156,9 +157,9 @@ def main() -> int:
             "uv run ruff check <file>" if name == "python-lint" else f"make checks CHECKS={name}" for name, _ in failed
         )
         print(f"checks-push: failed: {', '.join(name for name, _ in failed)} (run alone: {alone})")
-    if unmerged := conflicts(base):
+    if not pushed and (unmerged := conflicts(base)):
         print(f"checks-push: warning: this branch conflicts with {base}: {', '.join(unmerged)}; merge it before review")
-    if dirty := uncommitted():
+    if not pushed and (dirty := uncommitted()):
         print(f"checks-push: warning: checked but uncommitted, so CI will not see it: {', '.join(dirty)}")
     return 1 if failed or stale else 0
 
