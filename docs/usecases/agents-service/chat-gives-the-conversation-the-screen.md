@@ -44,7 +44,7 @@ then use the same chat at 390 wide. It assumes the demo stack.
 | 3 | He opens Thread settings and Memory from the menu and closes each, then picks Share | Each opens, closing it returns focus to the more button, and Share copies the chat link |
 | 4 | He opens Knowledge from the menu and removes Retail products with its chip | The chat keeps no knowledge base after a reload, and the menu offers Add knowledge |
 | 5 | He picks the agent in the menu | The agent's page opens |
-| 6 | He opens a chat with a 190-character title at 1280, 1000 and 768 wide and selects the knowledge button in the bar | At each width the button is whole inside the bar, nothing covers it, and it opens its list |
+| 6 | He opens a chat with a 190-character title at 1280, 1000 and 768 wide, moves keyboard focus to the cut title, then selects the knowledge button in the bar | At each width the button is whole inside the bar, nothing covers it, and it opens its list, and the focused title shows in full in a tooltip. Remove Retail products is whole in the window with nothing over it, in the bar at 1280, 1000 and 768. With the side menu open at 768 the chips fold into the Knowledge list, which opens with focus on its search box and holds the remove button |
 | 7 | On a new chat he presses Cmd/Ctrl+K from the message box, then Escape | The search opens, and closing it returns focus to the message box |
 | 8 | He deletes the chat he has open | A new chat opens and no request answers 404 |
 
@@ -59,3 +59,6 @@ then use the same chat at 390 wide. It assumes the demo stack.
 Step 1 fails when a second header row comes back: it counts the bars above the messages and measures how far down the
 messages start. With a site header and a chat header there are two bars and the messages start below 100px. Not yet seen
 failing: the script has not been run.
+
+Step 6 was tried on its own against the console on mock data, before and after the header change. Before it, the
+remove button was cut off at 1280, 1000 and 768 and the focused title showed no tooltip.
