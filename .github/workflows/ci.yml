@@ -54,7 +54,8 @@ env:
   # What the changed-files plan compares against: the pull request's or merge group's base, or the branch tip before a push. A branch's
   # first push has no tip before it (an all-zero sha), so the whole difference from main is checked. The plan step
   # replaces it for a push to main (the last green commit) and a pull request (the test merge's first parent); a push
-  # to develop is a full plan and compares nothing.
+  # to develop is a full plan and compares nothing for it; its use case job compares with the last green full run
+  # (the plan's usecase_base).
   BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || (github.event.before != '0000000000000000000000000000000000000000' && github.event.before) || 'origin/main' }}
 
 jobs:
@@ -90,6 +91,9 @@ jobs:
       trivial: ${{ steps.plan.outputs.trivial }}
       # On a push to develop: true is the full run, false plans nothing. Empty on every other event.
       clock: ${{ steps.plan.outputs.clock }}
+      # On a full run of develop: what its use case job picks from (scripts/ci_clock.py since).
+      usecase_base: ${{ steps.plan.outputs.usecase_base }}
+      usecase_owed: ${{ steps.plan.outputs.usecase_owed }}
       usecases: ${{ steps.plan.outputs.usecases }}
       cache_keys: ${{ steps.plan.outputs.cache_keys }}
       reused: ${{ steps.plan.outputs.reused }}
@@ -138,6 +142,7 @@ jobs:
             clock=$(python3 scripts/ci_clock.py due)
             echo "clock=$clock" >> "$GITHUB_OUTPUT"
             if [ "$clock" = false ]; then export CI_NOT_DUE=true; fi
+            if [ "$clock" = true ]; then python3 scripts/ci_clock.py since >> "$GITHUB_OUTPUT"; fi
           fi
           base=$(scripts/ci-own-base.sh "$BASE_SHA")
           scripts/ci-plan.sh "$base" | tee -a "$GITHUB_OUTPUT"
@@ -659,7 +664,8 @@ jobs:
     # Only the use cases the changed files affect (scripts/agents/usecase_map.json, the map `make usecase-pick` prints),
     # on a develop push and on a pull request that carries ci:full, so a use case is never run on the owner's Mac. A
     # failure config/quarantine.json covers is printed and does not fail the job; the nightly runs every use case
-    # (nightly-usecases.yml). A diff that affects more than ci_usecases.MAX_PICK use cases runs none here and prints why.
+    # (nightly-usecases.yml). Over ci_usecases.MAX_PICK, it runs that many and names the ones left to the nightly. A full
+    # run of develop picks from the last green full run, keeps what was red since, and takes the newest merges first.
     needs: plan
     # A pull request and a queue group plan none (ci-plan.sh usecases=false), whatever changed.
     if: needs.plan.outputs.code == 'true' && needs.plan.outputs.usecases == 'true'
@@ -692,10 +698,17 @@ jobs:
       - name: Pick the use cases
         id: pick
         shell: bash
+        env:
+          USECASE_BASE: ${{ needs.plan.outputs.usecase_base }}
+          USECASE_OWED: ${{ needs.plan.outputs.usecase_owed }}
+          FULL_RUN: ${{ needs.plan.outputs.clock }}
         run: |
           set -o pipefail
-          base=$(scripts/ci-own-base.sh "$BASE_SHA")
-          ids=$(python3 scripts/ci_usecases.py pick --base "$base" --shard "${{ matrix.shard }}/4" | tr '\n' ' ' | xargs)
+          base=${USECASE_BASE:-$(scripts/ci-own-base.sh "$BASE_SHA")}
+          full=()
+          if [ "$FULL_RUN" = true ]; then full=(--full-run --owed "$USECASE_OWED"); fi
+          if [ "$FULL_RUN" = true ] && [ -z "$USECASE_BASE" ]; then echo "no green full run to pick from: the newest push only"; fi
+          ids=$(python3 scripts/ci_usecases.py pick --base "$base" ${full[@]+"${full[@]}"} --shard "${{ matrix.shard }}/4" | tr '\n' ' ' | xargs)
           echo "ids=$ids" >> "$GITHUB_OUTPUT"
           echo "use cases: ${ids:-none}"
       - if: steps.pick.outputs.ids != ''
