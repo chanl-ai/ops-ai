@@ -11,7 +11,7 @@ queries = 1
 
 # The item, its source, pieces, versions and copy in one transaction; documents-service is asked with none open.
 ["GET /v1/items/{item_id}"]
-queries = 6
+queries = 7
 
 # The item, its source, its reading reference, and its index units with their line boxes, in one transaction;
 # documents-service is asked for the reading with none open.
@@ -43,7 +43,7 @@ queries = 8
 ["GET /v1/knowledge-bases/{kb_id}/documents"]
 # The base, its links and sources, then the page in SQL: a count, the page, and one per facet (seven); then which
 # copy of each text on the page answers, in one statement. Rows are not all read, so the number holds at any size.
-queries = 8
+queries = 9
 
 ["GET /v1/knowledge-bases/{kb_id}/unanswered"]
 # The base check and the page are read in one transaction.

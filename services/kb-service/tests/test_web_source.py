@@ -427,9 +427,9 @@ async def test_a_page_two_website_sources_hold_is_still_found_when_the_newer_cop
     auth = Auth.for_dev(Settings(), audience="kb", name="james", email="james@harborpine.example", tenant_id=tenant)
     files = KnowledgeFiles(tmp_path)
     app = create_kb_app(engine, auth=auth, files=files, agents=StaticAgents(), tools=web,  # type: ignore[arg-type]
-                        readings=LocalReadings(files), embedder=ConceptEmbedder(), schedule=False)  # fmt: skip
+                        readings=LocalReadings(files), embedder=ConceptEmbedder())  # fmt: skip
     fees = f"{SITE}/lending/fees"
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://kb") as kb:
+    async with Serving(app, base_url="http://kb") as kb:
         old, base = await site_source(kb)
         body = {"type": "tool", "name": "Branch help", "config": old["config"]}
         new = data(await kb.post("/v1/sources", json=body), 201)
