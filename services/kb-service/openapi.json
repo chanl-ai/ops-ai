@@ -88,6 +88,17 @@
       "AddedFile": {
         "additionalProperties": false,
         "properties": {
+          "beside": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Beside"
+          },
           "fileId": {
             "title": "Fileid",
             "type": "string"

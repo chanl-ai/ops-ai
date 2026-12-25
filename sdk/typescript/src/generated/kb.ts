@@ -888,6 +888,8 @@ export interface components {
         };
         /** AddedFile */
         AddedFile: {
+            /** Beside */
+            beside?: string | null;
             /** Fileid */
             fileId: string;
             /** Name */

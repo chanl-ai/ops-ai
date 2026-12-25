@@ -1,1 +1,1 @@
-{"date":"2026-12-24","title":"Folders keep same-name files apart","description":"Add source, uploads from the command line and the API keep each folder path, so same-name files stay separate.","tag":"fix"}
+{"date": "2026-12-24", "title": "Folders keep same-name files apart", "description": "Same-name files in different folders stay separate. A copy added earlier without its folder stays.", "tag": "fix"}
