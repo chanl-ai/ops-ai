@@ -1,0 +1,1 @@
+{"date": "2026-12-25", "title": "Adding a file counts only that file", "description": "Files already in the source are no longer reported as skipped.", "tag": "fix"}

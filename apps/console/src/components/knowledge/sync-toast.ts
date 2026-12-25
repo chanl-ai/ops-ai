@@ -74,13 +74,16 @@ export function addMessage(a: Added): AddMessage {
   const c = a.run.counts;
   const failed = c.failed ?? 0;
   const names = (a.run.errors ?? []).flatMap((e) => (e.itemTitle ? [e.itemTitle] : []));
+  // A run counts everything the source holds, so files added earlier come back as unchanged: only what is left of
+  // the files added now can have been skipped.
+  const skipped = Math.min((c.skipped ?? 0) + (c.unchanged ?? 0), Math.max(0, a.added - (c.upserted ?? 0) - (c.reading ?? 0) - failed));
   const parts: [number, string][] =
     a.run.status === 'queued'
       ? [[a.added, 'being read']]
       : [
           [c.upserted ?? 0, 'ready'],
           [c.reading ?? 0, 'being read'],
-          [(c.skipped ?? 0) + (c.unchanged ?? 0), 'skipped'],
+          [skipped, 'skipped'],
           [failed, names.length ? `failed: ${names.join(', ')}` : 'failed'],
         ];
   const counts = parts.filter(([n]) => n > 0).map(([n, word]) => `${count(n)} ${word}`).join(', ');

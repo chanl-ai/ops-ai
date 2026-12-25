@@ -18,6 +18,12 @@ test('files: a file the sync could not read is counted as failed, after skipped,
   assert.equal(addMessage({ what: 'files', into: 'Fees', added: 3, notAdded: [], run: unnamed }).description, '2 ready, 1 failed. The Documents tab says which.');
 });
 
+
+test('files: the files already in the source are not counted against what was added', () => {
+  assert.equal(addMessage({ what: 'files', into: 'Fees', added: 1, notAdded: [], run: run('success', { upserted: 1, unchanged: 1 }) }).description, '1 ready.');
+  assert.equal(addMessage({ what: 'files', into: 'Fees', added: 2, notAdded: [], run: run('success', { upserted: 1, unchanged: 4 }) }).description, '1 ready, 1 skipped.');
+});
+
 test('files: a queued run says every file is being read, never that any is ready', () => {
   assert.deepEqual(addMessage({ what: 'files', into: 'Fees', added: 2, notAdded: [], run: run('queued', {}) }), { tone: 'success', title: 'Added 2 files to Fees', description: '2 being read.' });
 });
