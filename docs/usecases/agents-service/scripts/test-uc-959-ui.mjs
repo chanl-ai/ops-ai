@@ -1,9 +1,10 @@
 // uc-959 a test chat streams typed events and a turn can be stopped, ui layer:
-// docs/usecases/agents-service/a-test-chat-streams-typed-events.md, steps 6 to 9. Headless Chromium against the console
+// docs/usecases/agents-service/a-test-chat-streams-typed-events.md, steps 6 to 9 and 11 to 13. Headless Chromium against the console
 // with platform sign-in, on the scripted model. Maya's chat draws the turn's plan with its steps' states, a helper the
 // agent asked with a link to that helper's own steps, and a divider where the conversation was handed to another agent.
 // Stop on a running turn calls the run's cancel route once, however often it is pressed, and the reply ends stopped
-// with no tool step after it.
+// with no tool step after it. A page reloaded during a slow reply, or left and opened again, says the reply is still
+// working and finishes it in place, and Stop still works there.
 import { approvePublishRequest, asRole, check, chromium, consoleSignIn, evidenceDir, finish, replyDone, withUiStack } from '@ops-ai/usecase-runner/harness';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -13,6 +14,13 @@ const SHOTS = evidenceDir('uc-959', 'ui');
 mkdirSync(SHOTS, { recursive: true });
 const armed = (p) => (p.catch(() => undefined), p);
 const seen = (locator, ms = 30_000) => locator.first().waitFor({ timeout: ms }).then(() => true, () => false);
+const waitFor = async (ready, ms) => {
+  for (const end = Date.now() + ms; Date.now() < end; ) {
+    if (await ready()) return true;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  return false;
+};
 const MESSAGES = /\/v1\/threads\/[^/]+\/runs\/stream$/;
 const CANCEL = /\/v1\/threads\/[^/]+\/runs\/[^/]+\/cancel$/;
 
@@ -127,6 +135,70 @@ await withUiStack(
         tools: tools.length,
         toolCalls: stored?.toolCalls?.length ?? 0,
       });
+
+      // 11 to 13: the model call is held long enough to load the page again while the reply runs.
+      const sends = [];
+      page.on('request', (r) => r.method() === 'POST' && MESSAGES.test(r.url()) && sends.push(r.url()));
+      const talk = page.getByRole('log');
+      const working = talk.getByText('Still working');
+      const begin = async (seconds) => {
+        const tid = await thread('ag_fraud');
+        say(tid, `What can you help me with? (hold ${seconds} seconds)`).catch(() => undefined);
+        // The run is stored once the service names it, so the reload finds a reply that is running.
+        const running = await waitFor(async () => (await last(tid))?.running === true, 30_000);
+        return { tid, running };
+      };
+      // The reply as its reader sees it at the end: its stored text once, no failure, and no page load after `marked`.
+      const mark = () => page.evaluate(() => void (window.sameLoad = true));
+      const ended = async (tid) => {
+        const done = await waitFor(async () => { const m = await last(tid); return m?.role === 'assistant' && !m.running && !!m.content; }, 120_000);
+        const content = (await last(tid))?.content ?? '';
+        const text = talk.getByText(content, { exact: true });
+        const shown = !!content && (await seen(text, 30_000));
+        await working.waitFor({ state: 'hidden', timeout: 30_000 }).catch(() => undefined);
+        return {
+          done,
+          content,
+          shown,
+          times: content ? await text.count() : 0,
+          stillWorking: await working.count(),
+          failed: (await page.getByTestId('send-failed').count()) + (await page.getByTestId('reply-error').count()),
+          sameLoad: await page.evaluate(() => window.sameLoad === true),
+        };
+      };
+      const whole = (e) => e.done && e.shown && e.times === 1 && e.stillWorking === 0 && e.failed === 0 && e.sameLoad;
+
+      // 11 Reload: the page says the reply is still working, then the same reply arrives without another load or send.
+      const slow = await begin(30);
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      const saysWorking = await seen(working, 25_000);
+      await mark();
+      await page.screenshot({ path: join(SHOTS, 'still-working.png') });
+      const afterReload = await ended(slow.tid);
+      await page.screenshot({ path: join(SHOTS, 'finished-after-reload.png') });
+      check('11 a page reloaded during a reply says it is still working, then shows the whole reply once, with one message sent', slow.running && saysWorking && whole(afterReload) && sends.length === 1, { running: slow.running, saysWorking, ...afterReload, sends: sends.length });
+
+      // 12 Stop after a reload: the page learnt the run from the conversation, so one press cancels it.
+      cancels.length = 0;
+      const halted = await begin(60);
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      const workingAgain = await seen(working, 45_000);
+      await stop.click({ timeout: 10_000 }).catch(() => undefined);
+      const stoppedNotice = await seen(page.getByText(/Stopped\. The answer above is what arrived before you stopped it\./), 30_000);
+      const haltedReply = await last(halted.tid);
+      check('12 Stop works on a reply the page rejoined after a reload: one cancel, and the reply ends stopped', halted.running && workingAgain && cancels.length === 1 && stoppedNotice && haltedReply?.stopped === true && !haltedReply.running, { running: halted.running, workingAgain, cancels: cancels.length, stoppedNotice, stopped: haltedReply?.stopped });
+
+      // 13 Leaving chat closes the reply's stream; coming back inside the app rejoins it.
+      sends.length = 0;
+      const left = await begin(30);
+      await mark();
+      await page.locator('a[href="/work/connections"]').first().click();
+      await page.waitForURL((u) => u.pathname === '/work/connections', { timeout: 20_000 });
+      await page.goBack();
+      await page.waitForURL((u) => u.pathname === `/chat/${left.tid}`, { timeout: 20_000 });
+      const workingBack = await seen(working, 20_000);
+      const afterReturn = await ended(left.tid);
+      check('13 a person who leaves chat during a reply and comes back sees it still working, then the whole reply once', left.running && workingBack && whole(afterReturn) && sends.length === 1, { running: left.running, workingBack, ...afterReturn, sends: sends.length });
       check('no page errors', errors.length === 0, errors);
     } finally {
       await browser.close();
