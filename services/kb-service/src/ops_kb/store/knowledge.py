@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import hashlib
 from collections import Counter
-from collections.abc import AsyncGenerator, Callable, Mapping
+from collections.abc import AsyncGenerator, Mapping
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from datetime import UTC, date, datetime, timedelta
@@ -46,6 +46,8 @@ from ops_store.schema import TEAM_OWNED, TENANT_SCOPED, dialect_indexes, postgre
 from ops_store.search import contains
 from ops_store.store import Store
 from ops_store.team_scope import any_team, team_visible
+
+from ..source_settings import SourceAsSaved, passage_details
 
 __all__ = [
     "ROLE",
@@ -773,21 +775,28 @@ async def _keep_unchanged(
 
 # The details a passage takes from its source, which a save of the source changes.
 _SOURCE_DETAILS = ("department", "sensitivity")
-# The details of a document's passages, given its source fields.
-type FieldDetails = Callable[[Mapping[str, JsonValue] | None], Mapping[str, str]]
-# The details of a document's passages, given its source's collection and sensitivity.
-type SourceDetails = Callable[[str, str], Mapping[str, str]]
 
 
-def _with_source_details(held: Mapping[str, JsonValue], details: Mapping[str, str]) -> dict[str, JsonValue]:
-    return {**held, **{k: v for k, v in details.items() if k in _SOURCE_DETAILS}}
+def _source_details(source: SourceAsSaved, fields: Mapping[str, JsonValue] | None) -> dict[str, str]:
+    """What a document's passages take from their source (`_SOURCE_DETAILS`). Every write of those details goes
+    through here, with the source read under its hold (`_hold_source`) and the document's fields read from its row, so
+    no caller's earlier reading of either reaches a passage."""
+    now = passage_details(source, fields)
+    return {k: now[k] for k in _SOURCE_DETAILS if k in now}
 
 
-def _as_the_source_stands(chunks: list[PieceWrite], details: Mapping[str, str]) -> list[PieceWrite]:
+async def _as_the_source_stands(
+    c: AsyncConnection, tenant: str, item_id: str, source: SourceAsSaved, chunks: list[PieceWrite]
+) -> list[PieceWrite]:
+    """A document's new passages with what they take from their source. Its row is written first, so `fields` are
+    those of the version being written."""
+    i = kb_items
+    q = sa.select(i.c.fields).where(i.c.tenant_id == tenant, i.c.id == item_id, team_visible(i))
+    details = _source_details(source, (await c.execute(q)).scalar_one())
     stood: list[PieceWrite] = []
     for chunk in chunks:
         piece = chunk.copy()
-        piece["metadata"] = {**(piece["metadata"] or {}), **{k: details[k] for k in _SOURCE_DETAILS if k in details}}
+        piece["metadata"] = {**(piece["metadata"] or {}), **details}
         stood.append(piece)
     return stood
 
@@ -799,9 +808,9 @@ class _PieceDetails(TypedDict):
     details: dict[str, JsonValue]
 
 
-async def _write_passage_details(c: AsyncConnection, tenant: str, source_id: str, details: FieldDetails) -> None:
-    """Rewrites the details a passage takes from its source (`_SOURCE_DETAILS`) on the passages of the source's
-    items, from `details` of each item's fields, and leaves every other detail of a passage as it is."""
+async def _write_passage_details(c: AsyncConnection, tenant: str, source_id: str, source: SourceAsSaved) -> None:
+    """Rewrites what a passage takes from its source (`_source_details`) on the passages of the source's documents,
+    and leaves every other detail of a passage as it is."""
     i, ch = kb_items, kb_chunks
     q = (
         sa.select(ch.c.id, ch.c.item_id, ch.c.metadata, i.c.fields)
@@ -822,9 +831,9 @@ async def _write_passage_details(c: AsyncConnection, tenant: str, source_id: str
     of_item: dict[str, Mapping[str, str]] = {}
     for chunk_id, item_id, held, fields in (await c.execute(q)).all():
         if item_id not in of_item:
-            of_item[item_id] = details(fields)
+            of_item[item_id] = _source_details(source, fields)
         now = dict(held or {})
-        new = _with_source_details(now, of_item[item_id])
+        new = {**now, **of_item[item_id]}
         if new != now:
             writes.append({"piece_id": chunk_id, "details": new})
     if writes:
@@ -2022,22 +2031,18 @@ class KnowledgeStore(Store):
         change: ChangeWrite | None = None,
         only_if: str | None = None,
         late: bool = False,
-        details: SourceDetails | None = None,
     ) -> int | None:
         """Writes one version of an item with its chunks, and withdraws the previous version's chunks, in one
         transaction: a reader sees the old version or the new one, never both, and the change row lands with the
         version it records. Returns the version it replaced. With `only_if`, an existing item is written only while it
         still has that status; otherwise ItemSettled is raised and nothing is written. `late` moves the counts of the
-        run that left it reading, as `update_item` does. `details` gives the passages what they take from their
-        source as it stands now, which may have been saved since the caller read it."""
+        run that left it reading, as `update_item` does. What the passages take from their source is read here, not
+        taken from `chunks`: the source may have been saved since the caller read it."""
         async with self.tx() as c:
             # The document, its version, chunks and change take its source's team.
             team = await self._team_of(c, kb_sources, tenant, str(item["source_id"]))
             # The source's row before the document's, as a save of the source takes them (`update_source`).
-            held = await _hold_source(c, tenant, str(item["source_id"]))
-            if details:
-                chunks = _as_the_source_stands(chunks, details(*held))
-            stored, units = _with_team(chunks, team)
+            source = await _hold_source(c, tenant, str(item["source_id"]))
             replaced: int | None = None
             if new:
                 await c.execute(sa.insert(kb_items).values(**item, team_id=team))
@@ -2058,6 +2063,9 @@ class KnowledgeStore(Store):
                     .where(kb_item_versions.c.tenant_id == tenant, kb_item_versions.c.item_id == item["id"])
                     .values(status="superseded")
                 )
+            chunks = await _as_the_source_stands(c, tenant, str(item["id"]), source, chunks)
+            stored, units = _with_team(chunks, team)
+            if not new:
                 stored, units = await _keep_unchanged(c, tenant, str(item["id"]), stored, units)
             await c.execute(sa.insert(kb_item_versions).values(**version, team_id=team))
             if stored:
@@ -2389,22 +2397,20 @@ class KnowledgeStore(Store):
         version: int,
         only_if: str | None = None,
         late: bool = False,
-        details: SourceDetails | None = None,
     ) -> None:
         """Rebuilds an item's chunks from the same content, keeping its version: the old chunks are withdrawn in the
         transaction that inserts the new ones. An item no longer at `version` (or in `only_if`) raises ItemSettled and
-        nothing is written; `late` is as for `update_item`, `details` as for `index_version`."""
+        nothing is written; `late` is as for `update_item`, and the source's details as for `index_version`."""
         key = (kb_items.c.tenant_id == tenant, kb_items.c.id == item_id, kb_items.c.version == version)
         guard = () if only_if is None else (kb_items.c.status == only_if,)
         async with self.tx() as c:
             team = await self._team_of(c, kb_items, tenant, item_id)
-            held = await _hold_source(c, tenant, source_id)
-            if details:
-                chunks = _as_the_source_stands(chunks, details(*held))
-            stored, units = _with_team(chunks, team)
+            source = await _hold_source(c, tenant, source_id)
             written = await c.execute(sa.update(kb_items).where(*key, *guard).values(**values))
             if written.rowcount == 0:
                 raise ItemSettled(item_id)
+            chunks = await _as_the_source_stands(c, tenant, item_id, source, chunks)
+            stored, units = _with_team(chunks, team)
             stored, units = await _keep_unchanged(c, tenant, item_id, stored, units)
             if stored:
                 await c.execute(sa.insert(kb_chunks), stored)
@@ -2508,12 +2514,11 @@ class KnowledgeStore(Store):
         values: SourceChanges,
         *,
         audit: AuditEntry | None = None,
-        details: FieldDetails | None = None,
     ) -> None:
-        """`audit` is the change's entry for the account's audit log, written in the same transaction, as are
-        `details`, the passage details the change gives a document, by its fields: a source never says one thing and its
-        passages another. A new `config` keeps the addresses waiting on the source, which only
-        `change_addresses` writes."""
+        """`audit` is the change's entry for the account's audit log, written in the same transaction. So are the
+        passages' copies of the collection and sensitivity, which a condition on document details reads, with no new
+        split: a source never says one thing and its passages another, and given again unchanged they are compared
+        again. A new `config` keeps the addresses waiting on the source, which only `change_addresses` writes."""
         async with self.tx() as c:
             if "config" in values:
                 key = (kb_sources.c.tenant_id == tenant, kb_sources.c.id == source_id, team_visible(kb_sources))
@@ -2528,8 +2533,10 @@ class KnowledgeStore(Store):
                 .where(kb_sources.c.tenant_id == tenant, kb_sources.c.id == source_id)
                 .values(**values)
             )
-            if details is not None:
-                await _write_passage_details(c, tenant, source_id, details)
+            if "collection" in values or "sensitivity" in values:
+                # Read back under the UPDATE's row lock: another save may have changed the other one meanwhile.
+                source = await _hold_source(c, tenant, source_id)
+                await _write_passage_details(c, tenant, source_id, source)
             if audit is not None:
                 team = await self._team_of(c, kb_sources, tenant, source_id)
                 await record_audit(c, kb_outbox, tenant_id=tenant, team_id=team, **audit)
@@ -3282,16 +3289,16 @@ def _recounted(
     return moved, run_status(moved, trigger=trigger) if follows else status
 
 
-async def _hold_source(c: AsyncConnection, tenant: str, source_id: str) -> tuple[str, str]:
-    """Locks the source's row until the transaction ends and answers its collection and sensitivity, which no save
+async def _hold_source(c: AsyncConnection, tenant: str, source_id: str) -> SourceAsSaved:
+    """Locks the source's row until the transaction ends and answers what of it passages take, which no save
     changes meanwhile. A run's counts are read, changed and written back as one
     JSON value, so whoever moves a reading in them takes this lock first (then items, then runs): two readings ending
     at once each count. A run's own write with no reading open locks only the run's row."""
     s = kb_sources
     held = any_team(s, "a row lock on the source of a document the caller writes, by its id")
-    q = sa.select(s.c.collection, s.c.sensitivity).where(s.c.tenant_id == tenant, s.c.id == source_id, held)
-    row = (await c.execute(locked(q, s))).one()
-    return str(row.collection), str(row.sensitivity)
+    q = sa.select(*(s.c[name] for name in SourceAsSaved._fields))
+    row = (await c.execute(locked(q.where(s.c.tenant_id == tenant, s.c.id == source_id, held), s))).one()
+    return SourceAsSaved(*row)
 
 
 def _is_spend(key: str) -> bool:

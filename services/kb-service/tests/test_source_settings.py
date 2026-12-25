@@ -5,6 +5,7 @@ that approves AI steps, and a settings change nobody is told needs a rebuild."""
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from pathlib import Path
 from tempfile import mkdtemp
 from typing import Any
@@ -23,15 +24,22 @@ from ops_kb.files import KnowledgeFiles
 from ops_kb.source_settings import EFFECTS, SourceSettings, defaults, index_key, merged, rebuild_for, wire
 from ops_kb.store import KnowledgeStore
 from ops_kb.store.knowledge import kb_sources
+from ops_kb.tool_sources import Answer
 from ops_store.team_scope import acting_as
 
+from . import test_tool_sources as tool_source
 from .conftest import kb_client, sync_run
 from .pdfs import HARDSHIP, RATES, policy_pdf
 from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
 from .test_rebuild import finished
 from .test_sync import file_source, intakes, upload
+from .test_sync_settings import base
 from .test_table_rows_default import _written  # pyright: ignore[reportPrivateUsage] - the one way tests plant a row
+from .test_tool_sources import GET, FakeTools
+
+# A client whose sources read through an app, and the app: the fixtures of the tool source tests.
+tools, tool_client = tool_source.tools, tool_source.kb
 
 LONG = policy_pdf(
     "Mortgage servicing manual",
@@ -206,15 +214,12 @@ async def test_a_rewrite_of_passage_details_leaves_another_teams_passages_alone(
     item_id = data(await client.post(f"/v1/sources/{src['id']}/items", json=handbook))["item"]["id"]
     store = KnowledgeStore(engine)
 
-    def moved(_fields: object) -> dict[str, str]:
-        return {"department": "underwriting", "sensitivity": "confidential"}
-
     with acting_as("team_lending"):
-        await store.update_source(tenant, src["id"], {"collection": "claims"}, details=moved)
+        await store.update_source(tenant, src["id"], {"collection": "underwriting"})
     with acting_as(DEV_TEAM):
         kept = [str((c.metadata or {}).get("department")) for c in await store.chunks(tenant, item_id)]
         assert kept and set(kept) == {"claims"}, kept
-        await store.update_source(tenant, src["id"], {"collection": "claims"}, details=moved)
+        await store.update_source(tenant, src["id"], {"collection": "underwriting"})
         after = [str((c.metadata or {}).get("department")) for c in await store.chunks(tenant, item_id)]
         assert set(after) == {"underwriting"}, after
 
@@ -461,3 +466,73 @@ async def test_a_new_version_leaves_the_documents_key_columns_out_of_its_write(
         event.remove(engine.sync_engine, "before_cursor_execute", seen)
     assert any("digest" in columns for columns in named), named
     assert [columns & {"tenant_id", "id", "source_id"} for columns in named] == [set()] * len(named), named
+
+
+async def sensitivity_of(engine: AsyncEngine, tenant: str, item_id: str) -> set[str]:
+    with acting_as(DEV_TEAM):
+        found = await KnowledgeStore(engine).chunks(tenant, item_id)
+    return {str((p.metadata or {}).get("sensitivity")) for p in found}
+
+
+async def push_source(client: httpx.AsyncClient) -> tuple[str, dict[str, str], str]:
+    """A source that takes documents sent to it, with one document: its address, the document and its id."""
+    body = {"type": "push", "name": "Rate desk", "collection": "Cards", "sensitivity": "internal"}
+    url = f"/v1/sources/{data(await client.post('/v1/sources', json=body), 201)['id']}"
+    rate = {"name": "fixed-30", "title": "Thirty-year fixed", "text": "The thirty-year fixed rate is 6.1 percent."}
+    return url, rate, data(await client.post(f"{url}/items", json=rate))["item"]["id"]
+
+
+async def test_an_approved_change_takes_the_details_of_the_version_it_approves(
+    tool_client: httpx.AsyncClient, tools: FakeTools, engine: AsyncEngine, tenant: str
+) -> None:
+    """A held version may be classified higher than the one answering. Once approved, its passages say so too."""
+    real, level = tools.call, {"ka2": "internal"}
+
+    async def call(tenant_id: str, team_id: str, tool: str, args: dict[str, Any], *, act: str) -> Answer:
+        got = await real(tenant_id, team_id, tool, args, act=act)
+        if tool == GET and args["id"] in level and isinstance(got.output, dict):
+            return replace(got, output={**got.output, "metadata": {"Classification": level[args["id"]]}})
+        return got
+
+    tools.call = call  # type: ignore[method-assign]
+    body = {
+        "type": "tool",
+        "name": "Salesforce articles",
+        "sensitivity": "internal",
+        "config": {"plugin": "opsai.salesforce", "source": "articles"},
+        "metadataMapping": [{"key": "sensitivity", "from": "field:Classification"}],
+    }
+    src = data(await tool_client.post("/v1/sources", json=body), 201)
+    await base(tool_client, "Help", sourceIds=[src["id"]], sync={"changes": "review"})
+    await tool_source.sync(tool_client, src["id"])
+    item = (await tool_source.items(tool_client, src["id"]))["Report a lost card"]["id"]
+    assert await sensitivity_of(engine, tenant, item) == {"internal"}
+    level["ka2"] = "restricted"
+    tools.articles["ka2"] |= {"updated_at": "2026-10-09T09:00:00Z", "body": "<p>Call the fraud desk on 4411.</p>"}
+    await tool_source.sync(tool_client, src["id"])
+    [held] = data(await tool_client.get("/v1/knowledge-changes", params={"view": "open"}))["data"]
+    data(await tool_client.post("/v1/knowledge-changes/decide", json={"ids": [held["id"]], "decision": "approve"}))
+
+    assert await sensitivity_of(engine, tenant, item) == {"restricted"}
+
+
+async def test_a_sensitivity_and_a_collection_saved_at_once_both_reach_the_passages(
+    client: httpx.AsyncClient, engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two people save one source together. Both saves read the source before either writes."""
+    url, _, item = await push_source(client)
+    original = KnowledgeStore.update_source
+    other: list[int] = []
+
+    async def write(store: KnowledgeStore, *args: Any, **kwargs: Any) -> Any:
+        if not other:
+            other.append(1)
+            data(await client.patch(url, json={"sensitivity": "restricted"}))
+        return await original(store, *args, **kwargs)
+
+    monkeypatch.setattr(KnowledgeStore, "update_source", write)
+    data(await client.patch(url, json={"collection": "Lending"}))
+
+    with acting_as(DEV_TEAM):
+        held = [dict(p.metadata or {}) for p in await KnowledgeStore(engine).chunks(tenant, item)]
+    assert {(p["department"], p["sensitivity"]) for p in held} == {("Lending", "restricted")}, held

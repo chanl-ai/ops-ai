@@ -24,7 +24,6 @@ from datetime import (
     datetime,
     timedelta,
 )
-from functools import partial
 from pathlib import PurePosixPath
 from typing import Any, Literal, NamedTuple, NotRequired, TypedDict, cast
 
@@ -35,7 +34,6 @@ from ops_contracts.knowledge_answer import cited_numbers, states_no_answer, with
 from ops_documents_client import DocumentsRefused
 from ops_identity import Principal, ServiceUnreachable
 from ops_ingest import InvalidIngestError, ParsedDocument, SplitResult, split, validate_settings
-from ops_ingest.metadata import Sensitivity, resolve_metadata
 from ops_ingest.models import AI_STEPS, SPLIT_AI_STEPS, IngestApproval, IngestSettings, IngestStrategy
 from ops_ingest.rules import ItemFacts, evaluate_rules
 from ops_ingest.split import LEGACY_DOCUMENTS_SPLIT, ai_step_allowed, document_digest
@@ -120,11 +118,14 @@ from .source_settings import (
     FILE_SPLIT,
     WEB_SCHEDULE,
     InvalidSettings,
+    SourceAsSaved,
     SourceSettings,
     index_key,
+    kind_of_source,
     legacy_key,
     merged,
     offered,
+    passage_details,
     rebuild_for,
     split_settings,
     stored,
@@ -162,7 +163,6 @@ from .store.knowledge import (
     RunRow,
     RunWrite,
     SourceChanges,
-    SourceDetails,
     SourceRow,
     TextCopy,
     UnitWrite,
@@ -2594,27 +2594,11 @@ class KnowledgeService:
                 known.setdefault(piece_digest(texts[u.chunk_id]), []).append(u.text)
         return known
 
-    def _details_as_saved(self, s: SourceRow, fields: Mapping[str, JsonValue] | None) -> SourceDetails:
-        """`_metadata` for the source's collection and sensitivity at the moment the passages are written: a sync or
-        a rebuild reads its source once, and a save may change either before it is done."""
-
-        def details(collection: str, sensitivity: str) -> dict[str, str]:
-            now = s.model_copy(update={"collection": collection, "sensitivity": sensitivity})
-            return self._metadata(now, fields)
-
-        return details
-
     def _metadata(self, s: SourceRow, fields: Mapping[str, JsonValue] | None) -> dict[str, str]:
-        """The details an item's passages carry: the source's mapping over the item's `fields`, with the source's
-        collection as `department` and the higher of the source's and the mapped sensitivity."""
-        mapped = resolve_metadata(
-            self.settings_of(s).metadata_mapping,
-            fields={k: str(v) for k, v in (fields or {}).items()},
-            collection=str(s.collection),
-            source_owner=str(s.owner),
-            source_sensitivity=cast(Sensitivity, s.sensitivity),
-        )
-        return mapped.values
+        """The details the passages of a split carry (`passage_details`). What they take from the source is read
+        again where they are written."""
+        source = SourceAsSaved(str(s.type), s.config, s.settings, str(s.owner), str(s.collection), str(s.sensitivity))
+        return passage_details(source, fields)
 
     async def _is_own_file(self, who: Who, existing: ItemRow, digest: str) -> bool:
         """Whether `digest` is that of the file the item's current version was built from. While a newer file is
@@ -2686,7 +2670,6 @@ class KnowledgeService:
             await self.store.reindex(
                 who.tenant_id, existing.id, values, chunks, source_id=s.id, version=existing.version,
                 only_if=waiting, late=late and waiting is not None,
-                details=self._details_as_saved(s, doc.source.fields),
             )  # fmt: skip
         except ItemSettled:
             return settled_row(existing, {}, unchanged=True)
@@ -3102,7 +3085,7 @@ class KnowledgeService:
         try:
             await self.store.index_version(
                 who.tenant_id, item, version_row, chunks, new=existing is None, change=change, only_if=waiting,
-                late=late and waiting is not None, details=self._details_as_saved(s, doc.source.fields),
+                late=late and waiting is not None,
             )  # fmt: skip
         except ItemSettled:
             assert existing is not None
@@ -3273,7 +3256,6 @@ class KnowledgeService:
             await self._decide(who, change.id, {**decided, "status": "approved"})
             await self.store.index_version(
                 who.tenant_id, held["item"], held["version"], held["chunks"], new=False, change=None,
-                details=self._details_as_saved(s, now.fields),
             )  # fmt: skip
         try:
             await self._let_go_unused(who, s, [now.answering_file_id])
@@ -3806,15 +3788,11 @@ class KnowledgeService:
         if given:
             values["settings"] = wire(self._merged(before, given))
         after = s.model_copy(update=values)
-        # A passage holds its own copy of both, which a condition on document details reads: they follow the source
-        # in the same write, with no new split. Given again unchanged, they are compared again.
-        moved = "collection" in values or "sensitivity" in values
-        details = partial(self._metadata, after) if moved else None
         if values:
             entry = audit_entry(
                 who, "knowledge.source.settings", "knowledge_source", source_id, s.name, s.model_dump(), values
             )
-            await self.store.update_source(who.tenant_id, source_id, values, audit=entry, details=details)
+            await self.store.update_source(who.tenant_id, source_id, values, audit=entry)
         _, by_source = await self._joined(who.tenant_id)
         rebuild = None
         if given and rebuild_for(before, self.settings_of(after)) != "none":
@@ -5240,10 +5218,8 @@ def own_title(doc: ParsedDocument) -> str | None:
 
 
 def kind_of(s: SourceRow) -> str:
-    """The kind a source's defaults are chosen by: a plugin source whose items are one website's pages is `web`."""
-    if s.type == "tool" and dict(s.config or {}).get("site"):
-        return "web"
-    return str(s.type)
+    """`kind_of_source` of a source's row."""
+    return kind_of_source(str(s.type), s.config)
 
 
 def repeats_of(s: SourceRow) -> list[str]:
