@@ -1941,7 +1941,7 @@ class KnowledgeService:
                     await self.files.use(
                         who.tenant_id, source_team(s), found.file_id, source_id=s.id, source_name=s.name
                     )
-            rebuild = same and not (existing is not None and existing.status == "failed" and existing.chunk_count)
+            rebuild = same
             item = await self._read_file(who, s, existing, name=name, found=found, rebuild=rebuild, run=run_id)
             if item.status not in ("failed", "reading"):
                 # Indexed: the earlier version no longer answers. A read still going or failed keeps it until a sync
@@ -2164,9 +2164,12 @@ class KnowledgeService:
                 # A version a sync held for review: approving indexes it; it cannot be edited.
                 if decision == "edit":
                     raise Conflict("A synced version is approved or rejected, not edited.", code="draft_decided")
-                values["status"] = "rejected"
                 if decision == "approve":
-                    values["status"] = "approved" if await self._apply_held(who, d) else "superseded"
+                    if await self._apply_held(who, d, values):
+                        continue
+                    values["status"] = "superseded"
+                else:
+                    values["status"] = "rejected"
                 await self.store.update_change(who.tenant_id, change_id, values)
                 continue
             if decision == "edit":
@@ -2202,6 +2205,14 @@ class KnowledgeService:
         )
         return mapped.values
 
+    async def _is_own_file(self, who: Who, existing: ItemRow, digest: str) -> bool:
+        """Whether `digest` is that of the file the item's current version was built from. While a newer file is
+        waited for or has failed, the item holds that file's digest and the version row holds its own."""
+        if existing.status not in NEWEST_NOT_INDEXED:
+            return existing.digest == digest
+        rows = await self.store.versions(who.tenant_id, existing.id)
+        return any(v.status == "current" and v.digest == digest for v in rows)
+
     async def _reindex(
         self,
         who: Who,
@@ -2209,11 +2220,14 @@ class KnowledgeService:
         existing: ItemRow,
         *,
         name: str,
+        found: Stored,
         doc: ParsedDocument,
         read_with: str,
         readers: dict[str, str] | None = None,
         title_given: str | None = None,
         lines: list[str] | None = None,
+        late: bool = False,
+        extra: ItemFetched | None = None,
     ) -> Settled:
         """The same content split again from its stored reading under its current version: no new version, no change
         row, and the file's bytes are not read again."""
@@ -2227,7 +2241,17 @@ class KnowledgeService:
             warning = _unread(doc, drawing=drawing)
         else:
             error = _empty(doc)
+        if error and existing.status in NEWEST_NOT_INDEXED and existing.chunk_count:
+            # Writing no pieces would withdraw the ones that answer now.
+            failed = await self._failed(who, s, existing, name=name, found=found, error=error, late=late)
+            return replace(failed, set_aside=True)
         values: ItemChanges = {
+            # A fetched item read again keeps its new markers and address, as a new version would.
+            **(extra or {}),
+            "file_id": found.file_id,
+            "digest": found.digest,
+            "mime": found.mime,
+            "size": found.size,
             "title": title,
             "page_count": pages,
             "status": "failed" if error else "indexed",
@@ -2242,7 +2266,18 @@ class KnowledgeService:
             "content_digest": None if error else _text_digest(doc, split_settings(settings), existing.digest),
             "processed_at": datetime.now(UTC),
         }
-        await self.store.reindex(who.tenant_id, existing.id, values, chunks)
+        if existing.duplicate_of == SKIPPED_COPY:
+            values["duplicate_of"] = None
+        waiting = "reading" if existing.status == "reading" else None
+        try:
+            await self.store.reindex(
+                who.tenant_id, existing.id, values, chunks, source_id=s.id, version=existing.version,
+                only_if=waiting, late=late and waiting is not None,
+            )  # fmt: skip
+        except ItemSettled:
+            return settled_row(existing, {}, unchanged=True)
+        if existing.answering_file_id not in (existing.file_id, found.file_id):
+            await self._let_go_unused(who, s, [existing.answering_file_id])
         await self._settle_drafts(who, s, existing.id, chunks, result)
         if not error:
             await self._write_card(
@@ -2347,10 +2382,14 @@ class KnowledgeService:
         lines = lines_of(doc)
         if cleaning.site_repeats:
             doc = without(doc, set(repeats_of(s)))
+        # A version is split again only from its own file. Anything else is the next version, so a first success
+        # after a failed read is version 1.
+        if existing is not None and (rebuild or existing.status in NEWEST_NOT_INDEXED):
+            rebuild = await self._is_own_file(who, existing, found.digest)
         if rebuild and existing is not None:
             settled = await self._reindex(
-                who, s, existing, name=name, doc=doc, read_with=read_with(answer), readers=page_readers(answer),
-                title_given=origin.title, lines=lines,
+                who, s, existing, name=name, found=found, doc=doc, read_with=read_with(answer),
+                readers=page_readers(answer), title_given=origin.title, lines=lines, late=settle, extra=origin.extra,
             )  # fmt: skip
         else:
             fetched: ItemFetched = {**origin.extra, "lines": lines}
@@ -2430,7 +2469,7 @@ class KnowledgeService:
         if existing.status not in ("indexed", "skipped"):
             return
         await self.store.keep_current_version(
-            who.tenant_id, existing.id, file_id=existing.file_id, digest=existing.digest
+            who.tenant_id, existing.id, version=existing.version, file_id=existing.file_id, digest=existing.digest
         )
         if existing.status == "skipped":
             values["duplicate_of"] = SKIPPED_COPY
@@ -2609,8 +2648,9 @@ class KnowledgeService:
             "created_at": now,
         }
         change = None
-        # An item that was only waiting for its first reading (version 0) has nothing to compare.
-        if existing is not None and existing.version > 0:
+        # An item that was only waiting for its first reading has nothing to compare. One stored as version 0 with
+        # pieces answering has.
+        if existing is not None and (existing.version > 0 or existing.chunk_count):
             before = await self.store.chunks(who.tenant_id, item_id)
             change = _change(who, s, item, existing.version, before, chunks, now)
         if (
@@ -2749,21 +2789,24 @@ class KnowledgeService:
         """The item of a held change is left as it was before the newer file was waited for: the status, file and
         digest of the version that answers. `late` is as for `_failed`."""
         unchanged = replace(settled_row(existing, {}, unchanged=True), set_aside=True)
-        if existing.status not in NEWEST_NOT_INDEXED or not existing.chunk_count:
+        if existing.status not in NEWEST_NOT_INDEXED or not (existing.version or existing.chunk_count):
             return unchanged
-        current = next(v for v in await self.store.versions(who.tenant_id, existing.id) if v.status == "current")
+        rows = await self.store.versions(who.tenant_id, existing.id)
+        current = next((v for v in rows if v.status == "current"), None)
+        # A document left waiting with no version row has no earlier file to go back to.
+        file_id = existing.current_file_id or existing.file_id
         skipped = existing.duplicate_of == SKIPPED_COPY
         values: ItemChanges = {
             "status": "skipped" if skipped else "indexed",
-            "file_id": existing.answering_file_id,
-            "digest": current.digest,
+            "file_id": file_id,
+            "digest": current.digest if current else existing.digest,
             "error_class": None,
             "error": None,
         }
         if skipped:
             values["duplicate_of"] = None
         with contextlib.suppress(FileMissing, FileNotScanned):
-            found = await self.files.describe(who.tenant_id, source_team(s), existing.answering_file_id)
+            found = await self.files.describe(who.tenant_id, source_team(s), file_id)
             values["mime"], values["size"] = found.mime, found.size
         waiting = existing.status == "reading"
         if not await self.store.update_item(
@@ -2772,20 +2815,27 @@ class KnowledgeService:
             return unchanged
         return replace(settled_row(existing, values, unchanged=True), set_aside=True)
 
-    async def _apply_held(self, who: Who, change: ChangeRow) -> bool:
-        """Indexes the version a held change carries, as a sync would have when it found it; False when the document
-        moved on since (its version is no longer the one the change started from), and nothing is indexed."""
+    async def _apply_held(self, who: Who, change: ChangeRow, decided: ChangeChanges) -> bool:
+        """Indexes the version a held change carries, as a sync would have when it found it, and records the approval
+        (`decided`) in the same transaction; False when the document moved on since (its version is no longer the one
+        the change started from), and nothing is written."""
         held = HELD_VERSION.validate_python(_from_json_safe(detail_of(change)["held"]))
         current = await self.store.items(who.tenant_id, source_ids=[change.source_id])
         now = next((i for i in current if i.id == change.item_id), None)
         if now is None or now.version != change.from_version:
             return False
-        await self.store.index_version(
-            who.tenant_id, held["item"], held["version"], held["chunks"], new=False, change=None
-        )
+        async with isolation.request_transaction():
+            await self.store.index_version(
+                who.tenant_id, held["item"], held["version"], held["chunks"], new=False, change=None
+            )
+            await self.store.update_change(who.tenant_id, change.id, {**decided, "status": "approved"})
         [s] = await self.store.sources(who.tenant_id, [change.source_id])
-        await self._let_go_unused(who, s, [now.answering_file_id])
-        await self._keep_rendition(who, s, now, now.id, await self._rendition_of(who, s, held["item"]["file_id"]))
+        try:
+            await self._let_go_unused(who, s, [now.answering_file_id])
+            await self._keep_rendition(who, s, now, now.id, await self._rendition_of(who, s, held["item"]["file_id"]))
+        except ServiceUnavailable:
+            # The approval stands. The earlier drawing stays held until the document is next split again.
+            logger.warning("kb_approval_picture_failed", source=s.id, item=now.id)
         return True
 
     async def _rendition_of(self, who: Who, s: SourceRow, file_id: str) -> str | None:
