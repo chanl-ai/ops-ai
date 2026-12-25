@@ -344,7 +344,8 @@ export async function runPage(root: string, path: string, layer: Layer, env: Nod
     const tabEnv = db ? { ...env, [DB_VAR]: db } : env;
     const config = join(dir, `ops-config-${tab}.json`);
     // The stack's settings file lasts only as long as its tab. `exit` covers a stopped run: cli.ts ends the process on
-    // SIGINT and SIGTERM, so the code after the tab never runs.
+    // SIGHUP, SIGINT and SIGTERM, so the code after the tab never runs. A stop before the stack is up comes before the
+    // file does, so the stack's writer removes it too.
     const dropConfig = () => rmSync(config, { force: true });
     process.once('exit', dropConfig);
     const closeConfig = () => (process.off('exit', dropConfig), dropConfig());
