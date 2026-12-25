@@ -784,5 +784,6 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/kb-service/a-source-whose-document-failed-to.md` | uc-1008: A source whose document failed to read says Degraded with the count |
 | `usecases/platform-service/a-risk-admin-keeps-a-risk.md` | uc-1010: A risk admin keeps a risk register |
 | `usecases/agents-service/fair-run-turns.md` | uc-1012: Fair run turns |
+| `usecases/knowledge/search-says-when-nothing-answers.md` | uc-1240: Search says when nothing answers |
 | `usecases/knowledge/an-agent-on-all-team-knowledge.md` | uc-1241: An agent on all team knowledge bases declines an uncited answer |
 | `usecases/knowledge/an-agent-narrows-its-knowledge-search.md` | uc-1242: An agent narrows its knowledge search to one collection |
