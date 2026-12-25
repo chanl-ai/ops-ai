@@ -206,7 +206,8 @@ KNOWLEDGE_TOOLS: list[ToolDeclaration] = [
                 "collections": {
                     "type": "array",
                     "items": {"type": "string"},
-                    "description": "The team's knowledge bases to search, by id or name",
+                    "description": "The team's knowledge bases to search, by id or name. Not a collection of "
+                    "sources inside them: that is `collection`",
                 },
                 "allTeamKnowledgeBases": {
                     "type": "boolean",
@@ -214,7 +215,8 @@ KNOWLEDGE_TOOLS: list[ToolDeclaration] = [
                 },
                 "collection": {
                     "type": "string",
-                    "description": "Only passages of this collection of the knowledge bases' sources",
+                    "description": "Only passages from sources in this collection, a label a source carries inside "
+                    "a knowledge base. Not a knowledge base: those are named in `collections`",
                 },
                 "filters": {
                     "type": "object",
