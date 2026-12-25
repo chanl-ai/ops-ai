@@ -28,7 +28,9 @@ const refund = (id) => ({
 });
 
 async function signIn(browser, consoleUrl, email, width = 1440) {
-  const page = await (await browser.newContext({ viewport: { width, height: 1000 } })).newPage();
+  // A new schedule opens in the browser's own time zone and shows its name. On a machine in UTC that name is one of
+  // CODE_WORDS, so the browser gets the same zone everywhere and the word stays refused in every text.
+  const page = await (await browser.newContext({ viewport: { width, height: 1000 }, timezoneId: 'Europe/Paris' })).newPage();
   await page.goto(`${consoleUrl}/login`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Password').fill(PASSWORD);
