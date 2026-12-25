@@ -45,7 +45,8 @@
     ],
     "usecases": [
       {"step": "Pick the use cases", "twin": "python3 scripts/ci_usecases.py pick --base \"$(git merge-base \"${BASE_SHA:-origin/develop}\" HEAD)\""},
-      {"step": "Run them on the scripted model", "no_local_twin": "Starts the full stack for each use case, which runs on cloud runners and never on a Mac; `make usecase-pick` prints the set and `make usecase-test UC=<id>` runs one."}
+      {"step": "Run them on the scripted model", "no_local_twin": "Starts the full stack for each use case, which runs on cloud runners and never on a Mac; `make usecase-pick` prints the set and `make usecase-test UC=<id>` runs one."},
+      {"step": "Gather the stack's logs", "no_local_twin": "Copies the runner's stack logs for the upload; on a Mac they are already in .logs/."}
     ],
     "release-proof": [
       {"step": "The version file matches the branch", "no_local_twin": "Reads the branch name GitHub gives the run; run `BRANCH=rc/X.Y.Z python3 scripts/release.py check-version` by hand."},

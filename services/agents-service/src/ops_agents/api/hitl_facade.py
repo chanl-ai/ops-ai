@@ -51,7 +51,7 @@ from .auth import (
     workspace_step_up,
 )
 from .deps import Runtime
-from .option_inputs import apply_inputs, held_calls
+from .option_inputs import apply_inputs, held_calls, is_blank
 from .review_sla import sla_hours
 from .review_text import describe_call, operations
 from .runs import Graph, config, definition, execute, graph_store, pending, resolve, resolve_rows
@@ -1405,7 +1405,7 @@ async def decide(
     option = decision if names else None
     chosen = next((o for o in declared if o["name"] == option), None)
     call: Json | None = (
-        option_call(chosen, inputs, amount)
+        option_call(chosen, inputs, amount, reason)
         if chosen
         else (cast(Json | None, payload.get("call")) if decision == "approved" else None)
     )
@@ -1511,11 +1511,17 @@ async def can_decide(rt: Runtime, approver: Principal, review_id: str) -> bool:
     return True
 
 
-def option_call(option: Json, inputs: Json | None, amount: float | None) -> Json:
+def option_call(option: Json, inputs: Json | None, amount: float | None, reason: str | None) -> Json:
     """The call behind a chosen option, with the reviewer's inputs applied and validated against the option's
     declaration (option_inputs.apply_inputs). `amount` fills the one declared input so named, as the console sends it;
-    it is refused when the option declares no such input."""
+    it is refused when the option declares no such input. The decision's own `reason` fills a required input named
+    `reason` that has no value yet, since a typed task asks for the reason once and sends it with the decision. An
+    optional one, or one the call already holds, is left as the step declared it."""
     given: Json = dict(inputs or {})
+    asks = [cast(Json, d) for d in cast(JsonList, option.get("inputs") or []) if cast(Json, d).get("name") == "reason"]
+    held = cast(Json, cast(Json, option.get("call") or {}).get("input") or {})
+    if reason and any(d.get("required") for d in asks) and is_blank(held.get("reason")):
+        given.setdefault("reason", reason)
     if amount is not None:
         raw_declared: JsonList = list(cast(JsonList, option.get("inputs") or []))
         declared_inputs: list[Json] = [dict(cast(Json, d)) for d in raw_declared]

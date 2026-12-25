@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-23",
+  "title": "Versions list what really changed",
+  "description": "Agent, skill and widget versions list every change since the one before. Changes to an agent's loop, its kind and settings, now wait for approval.",
+  "tag": "fix"
+}

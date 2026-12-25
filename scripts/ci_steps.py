@@ -65,7 +65,9 @@ def load() -> tuple[dict[str, Any], dict[str, list[dict[str, str]]]]:
 
 
 def self_test() -> int:
-    workflow, listed = load()
+    # A made-up workflow: on the real one this went red together with --check and said nothing more.
+    workflow: dict[str, Any] = {"jobs": {"docs": {"steps": [{"name": "listed", "run": "true"}]}}}
+    listed = {"docs": [{"step": "listed", "twin": "true"}]}
     assert check(workflow, listed) == [], check(workflow, listed)
     extra = {"jobs": {**workflow["jobs"], "planted": {"steps": [{"run": "echo planted"}]}}}
     unlisted = check(extra, listed)

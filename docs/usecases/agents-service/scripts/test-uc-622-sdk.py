@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
+from recipe_stack import example_tests, recipe_stack
 from usecase_harness import ROOT, check, finish
 
 A1 = ROOT / "examples/agents/01-answer-from-instructions"
@@ -34,7 +35,7 @@ def _setup(folder: Path) -> str:
 
 
 def _pytest(folder: Path) -> subprocess.CompletedProcess[str]:
-    return _run([sys.executable, "-m", "pytest", "-v", str(folder / "test_example.py")])
+    return example_tests(folder)
 
 
 def _digest(path: Path) -> str:
@@ -118,7 +119,9 @@ def main() -> None:
 
 if __name__ == "__main__":
     try:
-        main()
+        # The run's own sample-team stack, and the login each folder's setup.py and test sign in with.
+        with recipe_stack():
+            main()
     except Exception as exc:
         check("1 first A1 setup prints READY and not MADE", False, str(exc))
         finish()

@@ -164,10 +164,11 @@ export function sharedChecks(opts) {
   // Layout: a paged list says where it is (uc-098).
   const pager = document.querySelector('[data-testid="table-pager"]');
   if (pager && !/Page \d+ of \d+/.test(pager.textContent ?? '')) add('pager', 'uc-098', 'a pager with no "Page n of m"');
-  // Layout: a text field sits in a form so Enter saves it (uc-097); search and filter boxes, pickers and the composer are exempt.
+  // Layout: a single-line field sits in a form so Enter saves it (uc-097); search and filter boxes, pickers and the composer
+  // are exempt. A textarea is not one: Enter adds a line there, and must not send what is being written.
   if (!shell) {
     // A dialog portals to the body, outside main, so both roots are searched.
-    const fields = ['input[type=text]', 'input:not([type])', 'input[type=email]', 'input[type=password]', 'textarea'];
+    const fields = ['input[type=text]', 'input:not([type])', 'input[type=email]', 'input[type=password]'];
     const loose = [...document.querySelectorAll(['main', '[role=dialog]'].flatMap((root) => fields.map((f) => `${root} ${f}`)).join(', '))].filter(visible).filter((el) => {
       const named = `${el.getAttribute('aria-label') ?? ''} ${el.getAttribute('placeholder') ?? ''} ${el.getAttribute('type') ?? ''}`;
       return !el.closest('form') && !el.readOnly && !el.disabled && !/search|filter|find/i.test(named) && !el.closest('[role=combobox], [role=listbox], [cmdk-root], [data-slot=select-content]') && !el.hasAttribute('role');
@@ -234,11 +235,14 @@ export function sharedChecks(opts) {
     }
   }
   // The member pass: a person who may not write is offered no create, delete, publish or invite (uc-099, uc-123).
-  // A tab trigger (role=tab) only switches what is shown, so a tab named "Publish checks" is not an offered write.
+  // A tab trigger (role=tab) only switches what is shown, so a tab named "Publish checks" is not an offered write. A
+  // button that is itself a list row (the Item primitive) opens its record and is named by the record's title, so it is
+  // none either; a button inside a row is still judged.
   if (opts.member && !shell) {
     const write = /^(new|create|add|delete|remove|publish|invite|import|run|start run|save)\b/i;
     const isTab = (el) => el.matches('[role=tab]');
-    const offered = [...document.querySelectorAll('main button, main a[role=button], [data-testid="page-header"] button, [data-testid="page-header"] a[role=button]')].filter((el) => visible(el) && el.matches(':enabled') && !isTab(el) && write.test(nameOf(el)));
+    const isRow = (el) => el.matches('[data-slot="item"]');
+    const offered = [...document.querySelectorAll('main button, main a[role=button], [data-testid="page-header"] button, [data-testid="page-header"] a[role=button]')].filter((el) => visible(el) && el.matches(':enabled') && !isTab(el) && !isRow(el) && write.test(nameOf(el)));
     if (offered.length) add('member-write', 'uc-099', `offered ${[...new Set(offered.map((el) => nameOf(el).slice(0, 24)))].slice(0, 4).join(', ')}`);
   }
   // The phone pass: tab labels stay in their tabs and the strip scrolls, and a list drops its Id column (uc-562, uc-127, uc-781).
@@ -536,6 +540,9 @@ async function selfTest() {
   const clean = '<!doctype html><title>clean</title><nav data-sidebar="sidebar"><a href="/clean" data-active="true">Clean</a></nav><main><div data-testid="page-header"><h1>Clean</h1></div><button>Details</button></main>';
   // A viewer page with a tab named like a write and a real write button in a tab strip: only the button is offered.
   const tabs = '<!doctype html><title>tabs</title><nav data-sidebar="sidebar"><a href="/tabs" data-active="true">Tabs</a></nav><main><div data-testid="page-header"><h1>Agent</h1></div><div role="tablist"><button role="tab" aria-selected="true">Overview</button><button role="tab">Publish checks <span>3</span></button></div><div role="tablist"><button>Run now</button></div></main>';
+  // A queue of records: each row is a button that opens one (its title may start with a write word), a row may hold a
+  // write button of its own, and a many-line field stands outside a form because Enter adds a line in it.
+  const rowsPage = '<!doctype html><title>rows</title><nav data-sidebar="sidebar"><a href="/rows" data-active="true">Rows</a></nav><main><div data-testid="page-header"><h1>Queue</h1></div><div role="list"><div role="listitem"><button data-slot="item"><div data-slot="item-title">Run plan for March</div></button></div><div role="listitem"><div data-slot="item"><span>Draft</span><button>Delete draft</button></div></div></div><div role="tablist"><button>Run now</button></div><textarea aria-label="Reason"></textarea></main>';
   // A dialog portals outside main: its loose text field is the only breach on this page.
   const dialog = '<!doctype html><title>dialog</title><nav data-sidebar="sidebar"><a href="/dialog" data-active="true">Dialog</a></nav><main><div data-testid="page-header"><h1>Dialog</h1></div></main><div role="dialog" aria-label="New agent"><input type="text" aria-label="Name"><button>Create agent</button></div>';
   // A not-found state names the fetch it expects to 404; /gone fetches only that, /gone-extra also a second 404.
@@ -558,6 +565,11 @@ async function selfTest() {
     if (req.url === '/layout' || req.url === '/spaced') {
       res.writeHead(200, { 'content-type': 'text/html' });
       res.end(layoutPage(req.url === '/spaced' ? 16 : 0));
+      return;
+    }
+    if (req.url === '/rows') {
+      res.writeHead(200, { 'content-type': 'text/html' });
+      res.end(rowsPage);
       return;
     }
     if (req.url === '/dialog') {
@@ -611,6 +623,7 @@ async function selfTest() {
   const layoutOff = await inspect(page, `${origin}/layout`, { settleMs: 100 });
   const spaced = await inspect(page, `${origin}/spaced`, { settleMs: 100, layout: true });
   const tabbed = await inspect(page, `${origin}/tabs`, { settleMs: 100, member: true });
+  const queued = await inspect(page, `${origin}/rows`, { settleMs: 100, member: true });
   const notFound = await inspect(page, `${origin}/gone`, { settleMs: 300 });
   const notFoundExtra = await inspect(page, `${origin}/gone-extra`, { settleMs: 300 });
   const lost = await inspect(page, `${origin}/lost`, { settleMs: 100 });
@@ -645,6 +658,8 @@ async function selfTest() {
     ['form-enter names a text field that sits in a dialog outside main', (dialogRuled.shared ?? []).some((f) => f.check === 'form-enter')],
     ['a page that follows every shared rule has no shared finding at the member and phone passes', tidy.ok && (tidy.shared ?? []).length === 0],
     ['a tab named like a write (Publish checks with a count) is no member-write finding, and a plain Run now button in a tab strip still is', (tabbed.shared ?? []).some((f) => f.check === 'member-write' && f.detail.includes('Run now') && !f.detail.includes('Publish'))],
+    ['a many-line field outside a form is no form-enter finding', !(queued.shared ?? []).some((f) => f.check === 'form-enter')],
+    ['a row that opens a record is no member-write finding, and a write button inside a row or a tab strip still is', (queued.shared ?? []).some((f) => f.check === 'member-write' && f.detail.includes('Delete draft') && f.detail.includes('Run now') && !f.detail.includes('Run plan'))],
     ['the origin follows the stack offset on localhost', originOf(undefined, { OPS_PORT_OFFSET: '100' }, 'http://localhost:3016') === 'http://localhost:3116'],
     ['a local 127.0.0.1 origin is walked as localhost', originOf('http://127.0.0.1:3216', {}, 'x') === 'http://localhost:3216'],
     ['a walk prints only the failing page and one summary line, exits 1, and still writes the full report', quiet.code === 1 && quietLines.length === 2 && quietLines[0].startsWith('FAIL / admin 390 | ') && quietLines[1] === 'walk: 2 pages, 1 failed' && report.includes('/clean')],
