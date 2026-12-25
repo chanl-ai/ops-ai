@@ -65,7 +65,8 @@ def test_each_service_gets_the_base_environment_under_its_own_file_and_no_other_
 ) -> None:
     mono = one_process()
     made = mono.members(folder_of(tmp_path, mono.NAMES), BASE)
-    assert len(mono.NAMES) == 9
+    # Seven services and the worker: the runner is a process of its own.
+    assert len(mono.NAMES) == 8
     assert [dict(each.environment) for each in made] == [environment_of(name) for name in mono.NAMES]
 
 
@@ -103,3 +104,17 @@ async def test_synchronous_work_that_holds_the_loop_is_logged_with_where_it_is()
     first = held[0]
     assert first["level"] == "warning" and AFTER_S <= first["held_s"] <= HELD_S + WAIT_S, first
     assert "held_by_slow_work" in first["at"] and "test_mono.py" in first["at"], first
+
+
+def test_the_runner_is_never_a_service_of_the_one_process(tmp_path: Path) -> None:
+    """The runner executes code a team wrote and holds no key and no database login. Inside the one process its
+    sandbox would share memory with every other service's keys and logins, so it is refused by name."""
+    mono = one_process()
+    assert "runner" not in mono.NAMES, mono.NAMES
+    folder = folder_of(tmp_path, ("runner",))
+    try:
+        mono.members(folder, BASE, names=("runner",))
+    except SystemExit as stopped:
+        assert "runner" in str(stopped) and "process of its own" in str(stopped), stopped
+    else:
+        raise AssertionError("the one process took the runner as one of its services")

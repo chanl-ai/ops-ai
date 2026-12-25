@@ -1,5 +1,8 @@
-"""`python -m ops_mono <folder> [--worker-when <file>]`: every service and the workflow worker in one process, for a
+"""`python -m ops_mono <folder> [--worker-when <file>]`: the services and the workflow worker in one process, for a
 small install or a development machine. The libraries load once and one event loop serves every port.
+
+Every Python service but the runner: it executes code a team wrote and holds no key and no database login, and here
+its sandbox would share a process with every other service's keys and logins. It stays a process of its own (`APART`).
 
 Each service keeps its own port, settings, keys and database login: `<folder>/<name>.env` holds the values its own
 process would be started with, read over this process's environment, and the service runs in its own scope
@@ -35,7 +38,6 @@ MODULES = {
     "models": "ops_models.__main__",
     "platform": "ops_platform.__main__",
     "agents": "ops_agents.api.__main__",
-    "runner": "ops_runner.__main__",
     "tools": "ops_tools.__main__",
     "files": "ops_files.__main__",
     "documents": "ops_documents.__main__",
@@ -43,6 +45,10 @@ MODULES = {
     "worker": "ops_agents.api.worker",
 }
 NAMES = tuple(MODULES)
+# Entry modules this process never runs, each with the reason: `members` refuses them by name.
+APART = {
+    "runner": ("ops_runner.__main__", "it executes code a team wrote, beside no other service's keys or logins"),
+}
 WORKER = "worker"
 # How often the worker looks for its go-ahead file.
 GO_AHEAD_POLL_S = 0.5
@@ -78,6 +84,8 @@ def members(
     exists, when one is named: a stack seeds what the worker reads at its start only after the services answer."""
     made: list[Member] = []
     for name in names:
+        if name in APART:
+            raise SystemExit(f"{name}: runs as a process of its own, never in this one: {APART[name][1]}")
         file = folder / f"{name}.env"
         if not file.is_file():
             raise SystemExit(f"{name}: no environment file {file}")

@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import importlib
 
-from ops_mono.__main__ import MODULES
+from ops_mono.__main__ import APART, MODULES
 from ops_service_kit.serve import Service
 
 # Per process: the name on its log lines, the keys it refuses to start without outside dev, and whether it checks its
@@ -15,7 +15,7 @@ DECLARED: dict[str, tuple[str, tuple[str, ...], bool, bool, bool]] = {
     "models": ("models-service", ("secrets_key",), True, True, True),
     "platform": ("platform-service", ("secrets_key",), True, True, False),
     "agents": ("agents-service", ("session_token_key",), True, False, False),
-    # No database, so no schema, and no key of its own.
+    # No database, so no schema, and no key of its own. Its own process in every mode (ops_mono.APART).
     "runner": ("runner-service", (), False, False, False),
     "tools": ("tools-service", ("review_key", "secrets_key"), True, True, False),
     "files": ("files-service", ("secrets_key",), True, False, False),
@@ -31,5 +31,6 @@ def declared(service: Service) -> tuple[str, tuple[str, ...], bool, bool, bool]:
 
 
 def test_every_service_declares_its_keys_schema_seed_and_check() -> None:
-    found = {name: declared(importlib.import_module(module).SERVICE) for name, module in MODULES.items()}
+    modules = MODULES | {name: module for name, (module, _) in APART.items()}
+    found = {name: declared(importlib.import_module(module).SERVICE) for name, module in modules.items()}
     assert found == DECLARED

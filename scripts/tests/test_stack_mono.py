@@ -14,7 +14,6 @@ KEYS = {
     "models": None,
     "platform": None,
     "agents": "mk_dev_agents",
-    "runner": None,
     "tools": "mk_dev_tools_check",
     "files": None,
     "documents": "mk_dev_extract",

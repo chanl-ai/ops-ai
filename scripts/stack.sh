@@ -81,10 +81,12 @@ fi
 PLATFORM_INTERNAL_PORT=${OPS_PLATFORM_INTERNAL_PORT:-8711}
 mkdir -p "$LOG_DIR" "$RUN_DIR"
 RUN_ABS=$(cd "$RUN_DIR" && pwd)
-# One process (make up MONO=1): the eight Python services and the worker run as the one process `mono`
+# One process (make up MONO=1): seven Python services and the worker run as the one process `mono`
 # (services/mono), each on its own port with its own settings, so the libraries load once. A small install or a
 # development machine; the default stays one process per service. A stack already running keeps its mode.
-MONO_SERVICES=(models platform agents runner tools files documents kb worker)
+# The runner is never one of them: it executes code a team wrote and holds no key and no database login, and inside
+# the one process its sandbox would share memory with every other service's. It stays a process of its own.
+MONO_SERVICES=(models platform agents tools files documents kb worker)
 MONO=${OPS_STACK_MONO:-$([[ -f "$RUN_DIR/mono.pid" ]] && echo 1 || echo 0)}
 MONO_DIR=$RUN_ABS/mono
 # The worker inside the one process starts once this file exists (`start worker`), as its own process starts last.
@@ -456,7 +458,7 @@ start() {
   migrate "$svc" || return 1
   # The runner's pinned Python build: fetched into .data/runner once, checked by SHA-256 on every start. The
   # command line is word-split, not parsed by a shell, so this runs here rather than chained in cmd_of.
-  if [[ "$svc" == runner || "$svc" == mono ]] && ! uv run --directory services/runner-service python -m ops_runner.fetch >/dev/null; then
+  if [[ "$svc" == runner ]] && ! uv run --directory services/runner-service python -m ops_runner.fetch >/dev/null; then
     echo "runner: its Python build could not be fetched or checked, not starting it" >&2
     return 1
   fi
@@ -476,6 +478,11 @@ start() {
   echo "$svc: started${port:+ on :$port} (pid $!, log ${LOG_DIR#"$PWD"/}/$svc.log)"
 }
 
+# Whether a pid is a live process: one that has ended and waits to be reaped is not.
+running() { kill -0 "$1" 2>/dev/null && [[ "$(ps -o stat= -p "$1" 2>/dev/null)" != Z* ]]; }
+# The services a stop left running; the script then ends with status 1.
+STILL_RUNNING=()
+
 stop() {
   local svc pid tries
   svc=$(unit_of "$1")
@@ -486,9 +493,24 @@ stop() {
     # then: a start that follows at once would find them taken and start nothing.
     tries=50
     if [[ "$svc" == mono ]]; then tries=300; fi
-    for _ in $(seq 1 "$tries"); do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
-    echo "$svc: stopped (pid $pid)"
+    for _ in $(seq 1 "$tries"); do running "$pid" || break; sleep 0.1; done
+    # Still there after the wait: it ignored the signal or hangs in its shutdown. It is killed, and when even that
+    # leaves it running the stop says so and keeps the pid file, so the next start and health still know whose it is.
+    if running "$pid"; then
+      kill -KILL -- "-$pid" 2>/dev/null || kill -KILL "$pid" 2>/dev/null || true
+      for _ in $(seq 1 20); do running "$pid" || break; sleep 0.1; done
+      if running "$pid"; then
+        echo "$svc: still running (pid $pid) after SIGTERM and SIGKILL; its pid file is kept" >&2
+        STILL_RUNNING+=("$svc")
+        return 0
+      fi
+      echo "$svc: killed (pid $pid): it was still running $((tries / 10)) s after SIGTERM"
+    else
+      echo "$svc: stopped (pid $pid)"
+    fi
   fi
+  # Each service's environment file holds its keys and database login; start writes them again (mono_env).
+  if [[ "$svc" == mono ]]; then rm -f "$MONO_DIR"/*.env; fi
   # Leftovers from a start that did not kill the last process: same command, this stack's env or fake-bank dir.
   if [[ "$svc" == worker ]]; then
     stop_pids $(stack_cmd_pids "ops_agents.api.worker")
@@ -932,3 +954,4 @@ case "${1:-}" in
   mono-env) mono_env ;;
   *) echo "usage: scripts/stack.sh up [--no-worker]|down|restart [svc]|health [svc]|start <svc>|stop <svc>|logs <svc>" >&2; exit 2 ;;
 esac
+if ((${#STILL_RUNNING[@]})); then exit 1; fi
