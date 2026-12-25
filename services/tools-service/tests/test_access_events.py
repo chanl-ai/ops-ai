@@ -9,6 +9,7 @@ import json
 from typing import Any
 
 import httpx
+import pytest
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -126,3 +127,26 @@ async def test_a_request_for_a_module_no_team_owns_is_refused_plainly(
     assert r.status_code == 422, r.text
     assert "belongs to no team" in r.json()["error"]["message"], r.text
     assert await _events(engine, tenant) == []
+
+
+@pytest.mark.parametrize("how", ["one", "several"])
+async def test_removing_a_module_reports_its_open_requests_as_revoked(
+    signed_in: tuple[httpx.AsyncClient, dict[str, dict[str, str]]],  # noqa: F811
+    engine: AsyncEngine,
+    tenant: str,
+    how: str,
+) -> None:
+    c, people = signed_in
+    url = f"{MODULES}/mod_core_banking"
+    asked = (await c.post(f"{url}/approvals", json=ACCESS, headers=people["james"])).json()["data"]
+    seeded = (await c.get(url, headers=people["maya"])).json()["data"]["approvals"]
+    body = {"ids": [a["id"] for a in seeded if a["status"] == "approved"], "reason": "Module is being removed"}
+    assert (await c.post(f"{url}/approvals/revoke", json=body, headers=people["maya"])).is_success
+    if how == "one":
+        r = await c.delete(url, headers=people["james"])
+    else:
+        r = await c.post(f"{MODULES}/bulk-delete", json={"ids": ["mod_core_banking"]}, headers=people["james"])
+    assert r.is_success, r.text
+    assert (await c.get(url, headers=people["james"])).status_code == 404, r.text
+    revoked = [e for e in await _events(engine, tenant) if e["name"] == "tool_access.revoked"]
+    assert [(e["event_key"], e["team_id"]) for e in revoked] == [(asked["id"], asked["deciderTeam"])], revoked
