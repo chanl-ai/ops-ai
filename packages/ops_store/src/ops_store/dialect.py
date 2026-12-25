@@ -22,6 +22,7 @@ from contextlib import asynccontextmanager
 from typing import Any, cast
 
 import sqlalchemy as sa
+from sqlalchemy import event
 from sqlalchemy.dialects import mssql, postgresql, sqlite
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from sqlalchemy.ext.compiler import compiles
@@ -44,6 +45,27 @@ def dialect_of(bind: Bind) -> str:
     if name not in SUPPORTED:
         raise NotImplementedError(f"ops_store.dialect: {name} is not a supported database ({', '.join(SUPPORTED)})")
     return name
+
+
+# Many parameter sets ----------------------------------------------------------------------------------------------
+
+_IN_ONE_TRIP = "ops_in_one_trip"
+
+
+def in_one_trip[S: sa.Executable](statement: S) -> S:
+    """`statement`, run with a list of parameters, sent to the database once for the whole list. It stays one execution
+    per parameter set, in the list's order, so it takes its row locks in that order. SQL Server's driver otherwise
+    makes a round trip for each set; PostgreSQL's already sends them together."""
+    return statement.execution_options(**{_IN_ONE_TRIP: True})
+
+
+@event.listens_for(sa.Engine, "before_cursor_execute")
+def _send_together(
+    conn: sa.Connection, cursor: Any, _statement: str, _parameters: Any, context: Any, executemany: bool
+) -> None:
+    # The cursor is this execution's own, so the setting reaches no other statement.
+    if executemany and conn.dialect.name == "mssql" and context.execution_options.get(_IN_ONE_TRIP):
+        cursor.fast_executemany = True
 
 
 # Row locks and queue claims ---------------------------------------------------------------------------------------

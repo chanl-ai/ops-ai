@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Mapping
 from datetime import datetime
+from itertools import batched
 from typing import Annotated, Any, ClassVar, Literal, NamedTuple, NotRequired, TypedDict, cast
 
 import sqlalchemy as sa
@@ -29,7 +30,7 @@ from ops_store import Guarantee, isolation
 from ops_store.audit import AUDIT_EVENT, AUDIT_ROUTE
 from ops_store.audit import record as record_audit
 from ops_store.database import open_database, reachable
-from ops_store.dialect import Vector, db_after, db_now, insert_ignore, locked
+from ops_store.dialect import Vector, db_after, db_now, in_one_trip, insert_ignore, locked
 from ops_store.listing import LISTED, ListPage, list_page
 from ops_store.outbox import Event, KbChanged, Poster, Relay, outbox_table, relay
 from ops_store.outbox import add as add_event
@@ -577,12 +578,21 @@ def _piece_key(text: str, units: list[tuple[str, str]]) -> str:
     return hashlib.sha256(body.encode()).hexdigest()
 
 
+# Ids in one statement, under SQL Server's 2100 parameters.
+IDS_PER_STATEMENT = 500
+
+
 async def _keep_unchanged(
     c: AsyncConnection, tenant: str, item_id: str, chunks: list[PieceStored], units: list[UnitStored]
 ) -> tuple[list[PieceStored], list[UnitStored]]:
     """Withdraws the item's live pieces a new split does not keep, and keeps those it does: a new piece with the same
     text and units as a live one takes over that row (its id, units and vectors), with its new place and version, so a
-    changed page re-embeds only the pieces that changed. Returns the pieces and units still to insert."""
+    changed page re-embeds only the pieces that changed. Returns the pieces and units still to insert.
+
+    The caller has updated the item's row in this transaction, so no other writer adds or withdraws its pieces between
+    the read here and the writes. Every write of a piece names one key, pieces withdrawn in key order: given a
+    predicate on the item, or a list of more than a few ids, SQL Server scans the key and waits on another item's rows,
+    so two rebuilds deadlock."""
     ch, u = kb_chunks, kb_units
     live = (
         await c.execute(
@@ -592,14 +602,15 @@ async def _keep_unchanged(
         )
     ).all()
     held: dict[str, list[tuple[str, str]]] = {}
-    for chunk_id, kind, text in (
-        await c.execute(
-            sa.select(u.c.chunk_id, u.c.kind, u.c.text).where(
-                u.c.tenant_id == tenant, u.c.chunk_id.in_([r[0] for r in live]), team_visible(u)
+    for some in batched(sorted(str(r[0]) for r in live), IDS_PER_STATEMENT):
+        for chunk_id, kind, text in (
+            await c.execute(
+                sa.select(u.c.chunk_id, u.c.kind, u.c.text).where(
+                    u.c.tenant_id == tenant, u.c.chunk_id.in_(some), team_visible(u)
+                )
             )
-        )
-    ).all():
-        held.setdefault(str(chunk_id), []).append((str(kind), str(text)))
+        ).all():
+            held.setdefault(str(chunk_id), []).append((str(kind), str(text)))
     free: dict[str, list[str]] = {}
     for chunk_id, text in live:
         free.setdefault(_piece_key(str(text), held.get(str(chunk_id), [])), []).append(str(chunk_id))
@@ -618,11 +629,10 @@ async def _keep_unchanged(
             await c.execute(sa.update(ch).where(ch.c.tenant_id == tenant, ch.c.id == old).values(**moved))
         else:
             insert.append(row)
-    await c.execute(
-        sa.update(ch)
-        .where(ch.c.tenant_id == tenant, ch.c.item_id == item_id, ch.c.withdrawn_at.is_(None), ch.c.id.notin_(kept))
-        .values(withdrawn_at=db_now())
-    )
+    if gone := sorted(str(r[0]) for r in live if str(r[0]) not in kept):
+        withdraw = sa.update(ch).where(ch.c.tenant_id == tenant, ch.c.id == sa.bindparam("gone_id"))
+        withdraw = in_one_trip(withdraw.values(withdrawn_at=db_now()))
+        await c.execute(withdraw, [{"gone_id": x} for x in gone])
     ids = {str(r["id"]) for r in insert}
     return insert, [x for x in units if str(x["chunk_id"]) in ids]
 
@@ -873,6 +883,29 @@ class SameText(Out):
     title: str
     source_id: str
     processed_at: datetime | None
+
+
+class TextCopy(Out):
+    """A document that can answer with its text, in one of the bases that read it, with what that base's scope is
+    judged by."""
+
+    id: str
+    content_digest: str
+    title: str
+    source_id: str
+    source_name: str
+    collection: str
+    tags: list[str]
+    kb_id: str
+    retrieval: dict[str, JsonValue]
+    processed_at: datetime | None
+    created_at: datetime
+
+
+def copy_order(copy: TextCopy) -> tuple[datetime, str]:
+    """Which copy of a text answers in a base: the greatest, so the last one processed. Search orders them the same way
+    (`fulltext.last_copy_sql`)."""
+    return (copy.processed_at or copy.created_at, copy.id)
 
 
 class CopyName(Out):
@@ -1967,6 +2000,13 @@ class KnowledgeStore(Store):
         if not item_ids:
             return 0
         async with self.tx() as c:
+            # The item rows first, as a write of a document takes them (`index_version`, `reindex`), so a delete and a
+            # write of one document wait in turn and do not deadlock. One key at a time, in id order.
+            i = kb_items
+            hold = (
+                sa.update(i).where(i.c.tenant_id == tenant, i.c.id == sa.bindparam("held_id")).values(title=i.c.title)
+            )
+            await c.execute(hold, [{"held_id": x} for x in sorted(item_ids)])
             for table, column in (
                 (kb_units, kb_units.c.item_id),
                 (kb_chunks, kb_chunks.c.item_id),
@@ -2041,6 +2081,87 @@ class KnowledgeStore(Store):
         )
         async with self.tx() as c:
             return await rows(c, q, SameText)
+
+    async def text_copies(
+        self, tenant: str, *, item_ids: list[str] | None = None, source_id: str | None = None
+    ) -> list[TextCopy]:
+        """Every document that can answer with the text of one of `item_ids`, or of a document of `source_id`, once per
+        base that reads it, in one statement. A source is named rather than its documents listed, since they can
+        outnumber a statement's parameters. An item, source or base outside the caller's team is left out, so its name
+        never reaches them.
+
+        Named items are few, and are matched on their digests. A source's documents are not: there the documents of the
+        bases it feeds are read once and grouped by text in a window, since a join on the digests leaves the planner to
+        guess how many match, and a low guess pairs every text with every document. The caller counts the rows, because
+        a base's scope is not judged in SQL that both databases run. A document with no live piece is one
+        with `chunk_count` 0: the same transaction writes both."""
+        i, s, link, b = kb_items, kb_sources, kb_base_sources, kb_bases
+        wanted = i.c.source_id == source_id if source_id else i.c.id.in_(item_ids or [])
+        # Each subquery has its own FROM: `correlate(None)` keeps it from reading the outer row's.
+        columns = (
+            i.c.id,
+            i.c.content_digest,
+            i.c.title,
+            i.c.source_id,
+            s.c.name.label("source_name"),
+            s.c.collection,
+            s.c.tags,
+            link.c.kb_id,
+            b.c.retrieval,
+            i.c.processed_at,
+            i.c.created_at,
+        )
+        q = (
+            sa.select(*columns)
+            .join(link, (link.c.tenant_id == i.c.tenant_id) & (link.c.source_id == i.c.source_id))
+            .join(s, (s.c.tenant_id == i.c.tenant_id) & (s.c.id == i.c.source_id))
+            .join(b, (b.c.tenant_id == link.c.tenant_id) & (b.c.id == link.c.kb_id))
+            .where(
+                i.c.tenant_id == tenant,
+                i.c.status == "indexed",
+                i.c.content_digest.is_not(None),
+                i.c.chunk_count > 0,
+                team_visible(i),
+                team_visible(s),
+                team_visible(link),
+                team_visible(b),
+            )
+        )
+        if source_id:
+            # Only the sources of the bases this one feeds can hold a copy that hides one of its documents.
+            shared = (link.c.tenant_id == tenant, team_visible(link))
+            own = sa.select(link.c.kb_id).where(*shared, link.c.source_id == source_id).correlate(None)
+            feeding = sa.select(link.c.source_id).where(*shared, link.c.kb_id.in_(own)).correlate(None)
+            q = q.where(i.c.source_id.in_(feeding))
+            asked = sa.func.max(sa.case((wanted, 1), else_=0)).over(partition_by=i.c.content_digest)
+            held = q.add_columns(asked.label("asked")).subquery("held")
+            q = sa.select(*(held.c[name] for name in TextCopy.model_fields)).where(held.c.asked == 1)
+        else:
+            digests = sa.select(i.c.content_digest).where(i.c.tenant_id == tenant, wanted, team_visible(i))
+            q = q.where(i.c.content_digest.in_(digests.correlate(None)))
+        async with self.tx() as c:
+            return await rows(c, q, TextCopy)
+
+    async def piece_metadata(self, tenant: str, source_ids: list[str]) -> dict[str, list[dict[str, JsonValue]]]:
+        """The metadata of each live piece of the sources' documents, by document, in one statement: what a base's
+        metadata conditions are judged on."""
+        ch, i = kb_chunks, kb_items
+        q = (
+            sa.select(ch.c.item_id, ch.c.metadata)
+            .join(i, (i.c.tenant_id == ch.c.tenant_id) & (i.c.id == ch.c.item_id))
+            .where(
+                ch.c.tenant_id == tenant,
+                i.c.source_id.in_(source_ids),
+                ch.c.withdrawn_at.is_(None),
+                team_visible(ch),
+                team_visible(i),
+            )
+        )
+        found: dict[str, list[dict[str, JsonValue]]] = {}
+        async with self.tx() as c:
+            for item_id, held in await c.execute(q):
+                found.setdefault(str(item_id), []).append(held or {})
+        return found
 
     async def copy_names(self, tenant: str, item_ids: list[str]) -> list[CopyName]:
         """The title and source name of each of `item_ids` the acting team may see, in one statement: the copy a
