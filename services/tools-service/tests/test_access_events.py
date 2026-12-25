@@ -44,8 +44,9 @@ async def test_a_request_writes_its_event_for_the_deciding_team_and_the_asker(
         approval["id"],
         approval["deciderTeam"],
     )
-    assert event["actor"] == "james@bank.example", "the asker, so the requester rule has someone to refuse"
     p = event["payload"]
+    # The run lives in the deciding team, where the asker may hold nothing: they are named for the requester rule only.
+    assert (event["actor"], p["requestedByEmail"]) == (None, "james@bank.example")
     assert (p["moduleId"], p["approvalId"], p["workflowId"], p["operations"]) == (
         "mod_core_banking",
         approval["id"],

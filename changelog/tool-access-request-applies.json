@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-25",
+  "title": "Access requests from other teams take effect",
+  "description": "Granting or refusing tool access now applies when the person asking is not in the deciding team.",
+  "tag": "fix"
+}

@@ -48,14 +48,15 @@ class AccessRequest(TypedDict):
 
 
 def access_event(m: AccessModule, a: AccessRequest) -> ServiceEvent:
-    """A workflow's request for the module's operations, for the team that decides it, started by the person asking."""
+    """A workflow's request for the module's operations, for the team that decides it. The asker may be in no such team,
+    so the event names no actor: its run would ask for a token for them there. The payload says who asked."""
     expires = a.get("expires_at")
     return {
         "tenant_id": m["tenant_id"],
         "team_id": a["decider_team"],
         "name": ACCESS_REQUESTED,
         "key": a["id"],
-        "actor": a.get("requested_by_email"),
+        "actor": None,
         "payload": {
             "moduleId": m["id"],
             "moduleName": m["display_name"],
