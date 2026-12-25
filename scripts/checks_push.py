@@ -56,8 +56,8 @@ NAMES = [
 ]
 
 
-def git(*args: str) -> str:
-    return subprocess.run(["git", *args], capture_output=True, text=True, check=True).stdout
+def git(*args: str, errors: str = "strict") -> str:
+    return subprocess.run(["git", *args], capture_output=True, text=True, errors=errors, check=True).stdout
 
 
 def changed(base: str) -> list[str]:
@@ -74,12 +74,13 @@ def uncommitted() -> list[str]:
 
 
 def conflicts(base: str) -> list[str]:
-    """The files a merge of `base` into HEAD would leave conflicted. The old three-tree form of merge-tree, which the
+    """The files a merge of `base` into HEAD may leave conflicted. The old three-tree form of merge-tree, which the
     oldest git in use has; it prints each file's three versions, then a diff that holds the conflict markers."""
     since = git("merge-base", base, "HEAD").strip()
     found: list[str] = []
     name = ""
-    for line in git("merge-tree", since, "HEAD", base).split("\n"):
+    # merge-tree prints the files' own bytes, and a picture or a PDF is not UTF-8.
+    for line in git("merge-tree", since, "HEAD", base, errors="replace").split("\n"):
         entry = re.match(r"  (?:base|our|their|result) +\d{6} [0-9a-f]+ (.+)", line)
         if entry:
             name = entry[1]
@@ -158,7 +159,9 @@ def main() -> int:
         )
         print(f"checks-push: failed: {', '.join(name for name, _ in failed)} (run alone: {alone})")
     if not pushed and (unmerged := conflicts(base)):
-        print(f"checks-push: warning: this branch conflicts with {base}: {', '.join(unmerged)}; merge it before review")
+        print(
+            f"checks-push: warning: this branch may conflict with {base}: {', '.join(unmerged)}; merge it before review"
+        )
     if not pushed and (dirty := uncommitted()):
         print(f"checks-push: warning: checked but uncommitted, so CI will not see it: {', '.join(dirty)}")
     return 1 if failed or stale else 0
