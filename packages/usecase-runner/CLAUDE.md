@@ -30,8 +30,11 @@ build pointed at them. Package rules: [../CLAUDE.md](../CLAUDE.md); repo-wide ru
 - UI scripts run headless Chromium against a production console build cached per source hash
   (`src/console-build.ts`); `OPS_USECASE_CONSOLE=dev` runs `next dev` instead.
 - `OPS_USECASE_CHROME_URL=http://127.0.0.1:9222` makes the harness's `chromium.launch()` connect to a Chrome that is
-  already running at that DevTools address instead of starting one; closing the browser leaves that Chrome running.
-  Scripts launch only through the harness's `chromium`, never Playwright's own.
+  already running at that DevTools address instead of starting one; closing the browser leaves that Chrome running
+  and its open tabs as they were. Use a Chrome nobody is working in, one run at a time: an attached run closes alert
+  and confirm boxes in every tab. Scripts launch only through the harness's `chromium`, never Playwright's own, and a
+  failing script prints `ownPage(browser)`, never the browser's first tab. The stories in `packages/usecase-bdd`
+  start their own browser and do not read the variable.
 
 Called by `scripts/usecase.mjs` and every `docs/usecases/*/scripts/*.mjs` script.
 
