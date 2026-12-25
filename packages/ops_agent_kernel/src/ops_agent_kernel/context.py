@@ -84,10 +84,13 @@ def assemble(
     passages: list[Passage],
     variables: dict[str, str],
     attachments: Sequence[AttachedFile] = (),
+    today: str | None = None,
 ) -> AssembledContext:
     stable = [f.text for f in settings.instructions if f.stable]
     volatile = [_fill(f.text, variables) for f in settings.instructions if not f.stable]
-    system_prompt = "\n\n".join([*stable, PLATFORM_RULES, *volatile])
+    # The date is last, so the text before it stays the same from one day to the next and is read from the
+    # provider's cache.
+    system_prompt = "\n\n".join([*stable, PLATFORM_RULES, *volatile, *([today] if today else [])])
     history: list[Json] = [
         {"role": "user" if m.role == "user" else "assistant", "content": [{"text": m.content}]}
         for m in transcript

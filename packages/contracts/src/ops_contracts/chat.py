@@ -605,6 +605,9 @@ class SendInput(WireModel):
     overrides: dict[str, JsonValue] | None = None
     regenerate: str | None = None
     edit: str | None = None
+    # The person's time zone (America/Toronto), for the date the agent is told. One that is not a time zone is
+    # read as none given, and the date is in UTC.
+    time_zone: str | None = None
 
 
 class FeedbackInput(WireModel):

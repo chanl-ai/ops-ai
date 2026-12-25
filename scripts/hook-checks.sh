@@ -65,8 +65,11 @@ fi
 if [ "$mode" = push ]; then grep '^checks-push: ran' "$log" || true; fi
 # Which paths are reader pages is decided by the one list, config/docs-public-paths.txt (its `page <regex>` lines), not here.
 pages="$export_dir/config/docs-public-paths.txt"
-if [ "$mode" = push ] && [ -f "$pages" ] && sed -n 's/^page //p' "$pages" | grep -qEf /dev/stdin "$list" \
-  && [ -d "$root/node_modules" ] && [ -d "$root/apps/docs/node_modules" ]; then
+if [ "$mode" = push ] && [ -f "$pages" ] && sed -n 's/^page //p' "$pages" | grep -qEf /dev/stdin "$list"; then
+  if [ ! -d "$root/node_modules" ] || [ ! -d "$root/apps/docs/node_modules" ]; then
+    echo "pre-push: SKIPPED the reader-page check: apps/docs is not installed in this checkout (pnpm install). CI runs it."
+    exit 0
+  fi
   ln -sfn "$root/node_modules" "$export_dir/node_modules"
   ln -sfn "$root/apps/docs/node_modules" "$export_dir/apps/docs/node_modules"
   if ! (cd "$export_dir/apps/docs" && node scripts/check-public-pages.mjs) >"$log" 2>&1; then

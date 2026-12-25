@@ -16,7 +16,7 @@ DAY_NAMES = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday",
 def zone(name: str, field: str = "tz") -> ZoneInfo:
     try:
         return ZoneInfo(name)
-    except (ZoneInfoNotFoundError, ValueError) as e:
+    except (ZoneInfoNotFoundError, ValueError, OSError) as e:  # OSError: a folder of zones, such as America
         raise InvalidSchedule(f"{name} is not a time zone.", field=field) from e
 
 

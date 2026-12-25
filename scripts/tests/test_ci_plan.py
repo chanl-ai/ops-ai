@@ -987,3 +987,18 @@ def test_every_service_that_can_verify_itself_has_a_pool_and_a_typecheck_gate() 
         if re.search(r"^typecheck:", targets, re.M) and name not in typed:
             unrun.append(f"{name}: not type-checked")
     assert unrun == [], unrun
+
+
+def test_the_sql_server_list_and_each_services_both_databases_list_name_the_same_files() -> None:
+    """A file only in the conftest never runs on SQL Server in CI; one only in the JSON is deselected there (TS6)."""
+    listed = json.loads((ROOT / "scripts/mssql-store-tests.json").read_text())["services"]
+    seen = []
+    for conftest in sorted(ROOT.glob("services/*/tests/conftest.py")):
+        for node in ast.parse(conftest.read_text()).body:
+            if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "BOTH_DATABASES":
+                assert isinstance(node.value, ast.Call)
+                service = conftest.parts[-3]
+                both, in_ci = ast.literal_eval(node.value.args[0]), {Path(f).name for f in listed[service]}
+                assert both == in_ci, (service, sorted(both ^ in_ci))
+                seen.append(service)
+    assert seen, "no conftest names BOTH_DATABASES; this test reads nothing"
