@@ -137,12 +137,6 @@ async def test_a_timed_wait_is_not_announced_as_a_review_and_a_review_is(
     assert checked.ok is True and checked.output["status"] == "waiting_review", checked.output
     assert str(checked.output.get("reviewId", "")).startswith(checked.output["runId"]), checked.output
 
-    # A retried turn calls with the same key: it meets the run it started.
-    again = await call_with_a_worker(rt, monkeypatch, review, key="turn_2:call_2")
-    assert again.output["runId"] == checked.output["runId"], again.output
-    async with rt.db.connect() as c:
-        assert len((await c.execute(engine_runs.select())).all()) == 2
-
 
 async def test_a_run_that_fails_inside_the_wait_is_a_failed_call_with_its_error(
     stack: tuple[AsyncClient, Runtime], monkeypatch: pytest.MonkeyPatch

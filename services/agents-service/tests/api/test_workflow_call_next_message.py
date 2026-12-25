@@ -1,7 +1,8 @@
 """The message after a reply whose workflow call answered before its run ended, by failure mode: an answer that made
 no call closes the plan on a run nobody read, finishes the step after it, or hides that the run failed; the plan's
 prompt says the person has answered a step that waits on a run; a skill held on the workflow's step never moves on
-when the run ends, passes over a run that failed, or starts the workflow again with every message."""
+when the run ends, passes over a run that failed, or starts the workflow again with every message; the call refused
+because the run goes on is stored as a failed call and drawn "The tool call failed."."""
 
 from __future__ import annotations
 
@@ -38,6 +39,7 @@ from tests.api.test_engine_workflow_tool import (
     stack,  # noqa: F401  # pyright: ignore[reportUnusedImport]
 )
 from tests.api.test_workflow_call_not_ended import (
+    NOT_RUN,
     SEND,
     Started,
     answered,
@@ -255,6 +257,20 @@ async def test_calling_the_workflow_again_in_the_next_message_starts_no_second_r
     assert called.statuses == ["queued"], f"the call reached the workflow again: {called.statuses}"
     assert len(await runs_of(rt, called)) == 1, await runs_of(rt, called)
     assert_still_on_step_1(again, called)
+
+
+async def test_a_call_refused_in_the_next_message_is_stored_as_a_call_that_was_not_run(
+    stack: Stack,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, rt = stack
+    called, first, result = await held_on_the_workflow("finishes", stack, monkeypatch)
+    req = await next_message(result, called, rt, "Is it done?", after=first)
+    again = await answered(req, Script((called.tool, {"customer": "Tomas Okafor"}), "Not ready yet."), called)
+    records = [r for r in again.tool_calls if r.tool == called.tool]
+    assert [r.status for r in records] == ["error"], records
+    said = str(json_object(records[0].output).get("error") or "")
+    assert said.startswith(NOT_RUN), f"the refused call is drawn as a tool call that failed: {said!r}"
 
 
 async def test_a_run_that_ends_after_a_reply_with_no_call_still_passes_its_step(

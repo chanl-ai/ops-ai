@@ -2,8 +2,8 @@
 made the call is ticked as done and the plan closed; the skill's step that made the call passes and the next step
 runs; the next message reads the run as still going when it may have ended, or loses the line that says not to start
 it again; a run that waits on a run it started is told as waiting for something outside; the model calls the
-workflow again in the same reply and starts another run; a repeated call, or a rerun after a review, passes the
-skill's step with no result."""
+workflow again in the same reply and starts another run, or the call refused for it is stored as a failed call and
+drawn "The tool call failed."; a repeated call, or a rerun after a review, passes the skill's step with no result."""
 
 from __future__ import annotations
 
@@ -43,6 +43,9 @@ from tests.unit.test_skill_steps_kernel import Script, agent, ended, program, ru
 
 Stack = tuple[AsyncClient, Runtime]
 SEND = ToolGrant("send_report", "mail", "Sends the report.", "write", {"type": "object", "properties": {}})
+# How a call that was refused before it ran is stored: the console hides a failed call whose error starts with this
+# (apps/console/src/lib/tool-calls.ts, wasNotRun) and draws every other failed call "The tool call failed.".
+NOT_RUN = "Not run:"
 
 
 @dataclass
@@ -173,6 +176,24 @@ async def test_a_second_call_with_other_inputs_starts_no_second_run(
     after = model.offered[2:]
     assert after and not any(called.tool in tools for tools in after), f"offered again: {model.offered}"
     assert_still_on_step_1(result, called)
+
+
+async def test_a_second_call_refused_in_the_same_reply_is_stored_as_a_call_that_was_not_run(
+    stack: Stack,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    called = await not_ended("still going", stack, monkeypatch)
+    model = Script(
+        ("switch_skill", {"slug": "send-a-report"}),
+        (called.tool, {"customer": "Priya Natarajan"}),
+        (called.tool, {"customer": "Tomas Okafor"}),
+        "Not ready yet.",
+    )
+    result = await answered(send_the_report(called), model, called)
+    records = [r for r in result.tool_calls if r.tool == called.tool]
+    assert [r.status for r in records] == ["ok", "error"], records
+    said = str(json_object(records[1].output).get("error") or "")
+    assert said.startswith(NOT_RUN), f"the refused call is drawn as a tool call that failed: {said!r}"
 
 
 async def test_three_calls_in_one_model_step_start_one_run(
