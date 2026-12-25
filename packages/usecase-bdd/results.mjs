@@ -43,6 +43,12 @@ export function storiesFrom(json, { layer, url }) {
   return stories;
 }
 
+/** The stories no layer of this run could drive: they passed nothing, so the run names them. */
+export function neverRan(stories) {
+  const ran = new Set(stories.filter((s) => s.status === 'works' || s.status === 'broken').map((s) => `${s.feature} / ${s.story}`));
+  return [...new Set(stories.map((s) => `${s.feature} / ${s.story}`))].filter((name) => !ran.has(name));
+}
+
 /** 1 when a story broke; 2 when no story worked or broke, since a run that proved nothing must not read as a pass. */
 export function exitCode(stories) {
   if (stories.some((s) => s.status === 'broken')) return 1;

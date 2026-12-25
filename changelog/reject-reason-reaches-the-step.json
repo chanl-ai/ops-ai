@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-24",
+  "title": "Refusing a request with a reason works",
+  "description": "Refusing a tool access request or an AI Risk review in the console now records the reason you typed. It failed before.",
+  "tag": "fix"
+}

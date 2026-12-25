@@ -1,6 +1,6 @@
 # The local stack: compose (PostgreSQL, OPA), migrations, then the agents service, tools service and console in the
 # background. scripts/stack.sh is the process manager: logs in .logs/<svc>.log, pids in .run/<svc>.pid.
-.PHONY: stack-guard offset-guard port-list converter-up converter-down up sample-install down restart reset-db health logs ports demo-model docs-accuracy docs-baseline sample-team sample-library sample-teams demo-walk demo demo-salesforce demo-salesforce-templates demo-salesforce-walk
+.PHONY: stack-guard db-owner-guard offset-guard port-list converter-up converter-down up sample-install down restart reset-db health logs ports demo-model docs-accuracy docs-baseline sample-team sample-library sample-teams demo-walk demo demo-salesforce demo-salesforce-templates demo-salesforce-walk
 
 ##@ Stack (one per machine)
 
@@ -41,13 +41,13 @@ converter-down: ## Stop the converter container of this stack, its relay and its
 	@docker network rm $(CONVERTER_NET) >/dev/null 2>&1 || true
 	@echo "converter down"
 
-up: stack-guard offset-guard db-up ## Compose, migrate every chain in place, then the services, the worker, models-service and the demo fakes; AUTH=platform signs in through platform-service; RESET=1 wipes the database first (as make reset-db); a new database gets the sample team (SAMPLE=0 skips); OPS_INFRA=external uses side containers and skips db-up/db-down; OPS_INFRA=shared (offset stacks) reuses the default stack's containers with its own database
+up: stack-guard db-owner-guard offset-guard db-up ## Compose, migrate every chain in place, then the services, the worker, models-service and the demo fakes; AUTH=platform signs in through platform-service; RESET=1 wipes the database first (as make reset-db); a new database gets the sample team (SAMPLE=0 skips); OPS_INFRA=external uses side containers and skips db-up/db-down; OPS_INFRA=shared (offset stacks) reuses the default stack's containers with its own database
 	@# Services started before their code last changed run old code: stopped here, started again after the schema step.
 	@$(STACK) stop-stale
 	@# Always migrate, never drop data on its own. A chain the database holds ahead of this checkout, or one that never
 	@# ran a revision its chain now puts before its head, stops here with the chain named; only RESET=1 or make reset-db
 	@# wipes. KEEP_DATA=1 is accepted and changes nothing.
-	@if [ "$(OPS_INFRA)" = shared ]; then uv run --quiet --project $(ROOT) python $(ROOT)/scripts/schema_sync.py "$(OPS_DATABASE_URL)" --create; fi
+	@if [ "$(OPS_INFRA)" = shared ]; then uv run --quiet --project $(ROOT) python $(ROOT)/scripts/schema_sync.py "$(OPS_DATABASE_URL)" --create --run-dir "$(OPS_RUN_DIR)" --checkout "$(ROOT)" $(if $(filter 1,$(ADOPT_DB)),--adopt) || exit 1; fi
 	@if [ "$(RESET)" = "1" ]; then $(MAKE) -s reset-db; fi
 	@uv run --quiet --project $(ROOT) python $(ROOT)/scripts/schema_sync.py "$(OPS_DATABASE_URL)" || { \
 		echo "make up stopped: the database does not match this checkout (above). Nothing was changed."; exit 1; }
@@ -216,6 +216,11 @@ files_only_refuse = d=$$(git -C "$(ROOT)" rev-parse --absolute-git-dir 2>/dev/nu
 stack-guard:
 	@$(call files_only_refuse,box-dev)
 	@python3 $(ROOT)/scripts/stack_guard.py check --tree $(ROOT) --run-dir $(OPS_RUN_DIR)
+
+# Ahead of offset-guard (which claims .data/offset-N for this branch) and of up's stop-stale (which stops services run
+# from another checkout): a refused start leaves both as they were.
+db-owner-guard:
+	@[ "$(OPS_INFRA)" != shared ] || uv run --quiet --project $(ROOT) python $(ROOT)/scripts/schema_sync.py "$(OPS_DATABASE_URL)" --check-owner --run-dir "$(OPS_RUN_DIR)" --checkout "$(ROOT)" $(if $(filter 1,$(ADOPT_DB)),--adopt)
 
 offset-guard:
 	@[ "$(OPS_PORT_OFFSET)" = 0 ] || python3 $(ROOT)/scripts/preview.py check-offset --offset $(OPS_PORT_OFFSET) --root $(ROOT) --run-root $(STACK_HOME)/.run --data-root $(STACK_HOME)/.data
