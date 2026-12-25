@@ -86,7 +86,7 @@ that Python takes as keywords go in an object.
 | Tool setup | `tools.importOpenapi(module, specUrl, operations)`, `tools.createModule(name, displayName)`, `tools.decideReview(review, decision)`, `tools.runModule(module, tool, input)` |
 | Team setup | `secrets.create(name, value)`, `egress.allowHost(host)`, `policies.set(key, value)` |
 | Watched folders | `files.watches.add(name, { plugin, source, values })`, `files.watches.check(id, { wait })`, `files.watches.events(id, { after })` |
-| Written documents | `files.written.start(title, sections)`, `files.written.get(id, { revision })`, `files.written.writeSection(id, key, text, { baseRevision })`: a document written section by section. Only a signed-in person writes one |
+| Written documents | `files.written.start(title, sections)`, `files.written.get(id, { revision })`, `files.written.writeSection(id, key, text, { baseRevision })`: a document written section by section. A signed-in person writes one, or an API key with its own grants |
 | Workflow batches | `workflows.batches(workflowId, { sortOrder })`, `workflows.getBatch(batchId)`, `workflows.retryBatch(batchId)`, `workflows.batchCsv(batchId)` |
 | Agents | `agents.grantTools(id, toolIds)`, `agents.references(search, forAgent)`, `agents.addReference(id, kind, refId)`, `agents.publishCheck(id)`, `agents.spec(id)`, `agents.validateSpec(spec)`, `agents.diff(id, spec, against)`, `agents.saveSpec(id, spec, base)` (throws `StaleBase`), `agents.applySpec(spec)`, `agents.export(id)`, `agents.draft(description)`, `agents.trySpec(spec, say)`, `agents.loops()`, `agents.eval(id, cases)` |
 | Tasks and runs | `tasks.approve(task, { password })`, `runs.redrive(runId)` (on the version the run started on), `runs.bulk(action, filter)` |
