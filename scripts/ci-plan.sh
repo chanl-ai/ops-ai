@@ -79,7 +79,7 @@ fi
 # The long suites run as test shards (scripts/test_shard.py) beside one job for their lint, types and gates. A shard
 # stays under about 12 minutes of tests; fewer, longer shards pay the checkout, setup and database container once each
 # (measured 2026-11: 45 to 60 seconds of every job against 300 for a shard's tests).
-declare -A SHARDS=([agents-service]=4 [kb-service]=2 [platform-service]=3 [tools-service]=4)
+declare -A SHARDS=([agents-service]=5 [kb-service]=2 [platform-service]=2 [tools-service]=4)
 # These share one job (one checkout, setup and database), run one after the other with a result line each, about 7
 # minutes together (measured 2026-12: models 5, files 1.5, runner under 1). documents-service takes 6 to 9 alone.
 SHORT=(files-service models-service runner-service)

@@ -53,7 +53,7 @@ jobs:
         include: ${{ fromJSON(needs.plan.outputs.jobs) }}
     name: ${{ matrix.service || 'repo' }} ${{ matrix.part }}
     runs-on: ubuntu-24.04
-    # The longest part, a shard of agents-service, takes about 15 minutes.
+    # The longest part is a shard of agents-service, about 10 minutes (2026-12-25).
     timeout-minutes: 45
     services:
       postgres:
