@@ -27,6 +27,7 @@ Not released yet. Upgrade from 1.0.0 or later.
 - SDK callers: no SDK reads `OPS_BASE_URL`, `OPS_API_KEY`, `OPS_TOKEN`, `OPS_TEAM` or `OPS_PROFILE`. Read them in your script and pass them. The `opsai` command line still reads them.
 - SDK callers: the `profile` argument is removed from `OpsAI(...)` and `new OpsAI({...})`. Use `OpsAI.from_login("name")` or `OpsAI.fromLogin('name')`.
 - TypeScript callers: a client that holds a person's token and an API key sends the token and not the key, as the Python client does.
+- TypeScript callers: `files.upload` asks for its upload under a new repeat-safe key, the one the Python SDK gives. An upload retried across the upgrade is sent under the new key and may store the same bytes a second time, so finish retries before you upgrade or delete the extra file.
 - Command line: `opsai kb set --rewrite` takes `off` or `rewrite`. `none` is no longer accepted: the service never kept it, so pass `off`.
 - Command line: `opsai kb set` with no setting named exits 1 and saves nothing. It used to send an empty change and exit 0.
 - Command line: `opsai kb changes` lists the open changes when no `--view` is given. It used to list the resolved ones, so a script that reads decided changes passes `--view resolved`. `--view` takes `open`, `mine`, `resolved` or `all` and refuses any other value.
@@ -37,6 +38,7 @@ Not released yet. Upgrade from 1.0.0 or later.
 
 **Fixed**
 
+- TypeScript: `files.upload` of the same bytes under another name, type or purpose makes another file, as in Python. It used to answer with the first file, because the key was made from the bytes alone. `idempotencyKey` names your own key.
 - `opsai kb add-source --plugin ... --value` sends each value in the type the source declares, so a website's `follow_links=true` and `max_pages=200` arrive as a yes/no and a number. Every value used to be sent as a list of text. A value that does not fit its type is refused before the source is made.
 - `opsai kb changes` shows where each change came from, its document's title and a summary. The origin and title columns used to be dashes.
 

@@ -89,7 +89,7 @@ that Python takes as keywords go in an object.
 | Workflow batches | `workflows.batches(workflowId, { sortOrder })`, `workflows.getBatch(batchId)`, `workflows.retryBatch(batchId)`, `workflows.batchCsv(batchId)` |
 | Agents | `agents.grantTools(id, toolIds)`, `agents.references(search, forAgent)`, `agents.addReference(id, kind, refId)`, `agents.publishCheck(id)`, `agents.spec(id)`, `agents.validateSpec(spec)`, `agents.diff(id, spec, against)`, `agents.saveSpec(id, spec, base)` (throws `StaleBase`), `agents.applySpec(spec)`, `agents.export(id)`, `agents.draft(description)`, `agents.trySpec(spec, say)`, `agents.loops()`, `agents.eval(id, cases)` |
 | Tasks and runs | `tasks.approve(task, { password })`, `runs.redrive(runId)` (on the version the run started on), `runs.bulk(action, filter)` |
-| Files | `files.upload(name, content, { mime, purpose })` |
+| Files | `files.upload(name, content, { mime, purpose, idempotencyKey })`. The same name, bytes, type and purpose again answer with the file already stored, as in Python; another name, type or purpose makes another file. `idempotencyKey` is optional: name your own when a script deletes its files after each run |
 
 The TypeScript client has a few gaps compared with the Python one. It has no `models` attribute, no `apps.giveAssistant`
 and no `usage.every`. `workflows` has no `resume`, `batch`, `schedule` or `test`, and `agents` has no `resume`,
