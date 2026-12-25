@@ -132,7 +132,7 @@ async def give_app_tools(rt: Runtime, me: Principal, module_ids: list[str]) -> A
         return answer("given")
     v = await reg.version(agent.id, n)
     body = {
-        **agent_review_body(agent.id, spec, row, v, note=note, by=me.actor),
+        **agent_review_body(agent.id, spec, row, v, live=None if published is None else live, note=note, by=me.actor),
         **decision.record(),
         PLATFORM_CHANGE: True,
     }

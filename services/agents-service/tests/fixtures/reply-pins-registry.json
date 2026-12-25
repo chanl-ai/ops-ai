@@ -630,8 +630,7 @@
           "blockers": [],
           "candidate": null,
           "changes": [
-            "Created",
-            "Changed role"
+            "Created"
           ],
           "failing": 0,
           "fromVersion": null,
@@ -689,8 +688,7 @@
         },
         "proposal": "first",
         "reasoning": [
-          "Created",
-          "Changed role"
+          "Created"
         ],
         "risk": "low",
         "slaMinutes": null,
@@ -1138,8 +1136,7 @@
       "data": [
         {
           "changes": [
-            "Created",
-            "Changed role"
+            "Created"
           ],
           "current": false,
           "note": "",

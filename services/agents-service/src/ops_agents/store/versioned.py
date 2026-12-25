@@ -5,19 +5,34 @@ tables, the versions table's column naming the record, its row models and its no
 
 from __future__ import annotations
 
+from collections.abc import Callable, Mapping
 from typing import ClassVar
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from ops_service_kit.errors import NotFound
-from ops_service_kit.http import Out
+from ops_service_kit.http import Json, Out
 from ops_store.dialect import locked
 from ops_store.rows import Select, one
 from ops_store.rows import rows as read_rows
 from ops_store.team_scope import team_visible
 
 from .tenancy import RuntimeStore, current_tenant
+
+
+def change_list(changes: list[str] | None) -> list[str]:
+    """What a version lists: `changes` since the version it is compared with, or None when there is none."""
+    if changes is None:
+        return ["Created"]
+    return changes or ["No changes"]
+
+
+def changed_fields(old: Json, new: Json, labels: Mapping[str, str]) -> list[str]:
+    """Every field that differs, in the order of `labels` and then by name, so a field no label names is still listed,
+    under its own name."""
+    names = [*labels, *sorted((old.keys() | new.keys()) - labels.keys())]
+    return [f"Changed {labels.get(k, k)}" for k in names if old.get(k) != new.get(k)]
 
 
 class VersionedRegistry[H: Out, V: Out](RuntimeStore):
@@ -92,6 +107,15 @@ class VersionedRegistry[H: Out, V: Out](RuntimeStore):
         return await self._one(
             self._versions_of(record_id).where(self.history.c.version == version), self.version_row, c
         )
+
+    async def changed_in(
+        self, c: AsyncConnection, record_id: str, version: int, changed_since: Callable[[V], list[str]]
+    ) -> list[str]:
+        """What a save lists as changed in `version`: `changed_since` the version before it, never the save before,
+        so a draft saved many times lists every change it still holds and none that was undone."""
+        q = self._versions_of(record_id).where(self.history.c.version == version - 1)
+        before = await self._one(q, self.version_row, c)
+        return change_list(None if before is None else changed_since(before))
 
     async def newest(self, c: AsyncConnection, record_id: str, version: int) -> V:
         """The version a save edits or builds on, inside the saver's transaction; it exists, as the row names it."""

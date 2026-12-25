@@ -23,6 +23,7 @@ from pydantic import Field, ValidationError, model_validator
 from ops_agent_kernel.layout import LayoutError, check_schema
 from ops_agent_kernel.prompt_writer import DEFAULT_HEADINGS, Brief, BriefSection, Heading, head, section_problem
 from ops_agents.domain.evals import spec_case
+from ops_contracts.agent_settings import DOCUMENT_KEY, DOCUMENT_ONLY
 from ops_service_kit.http import In, Json, JsonList, JsonValue
 from ops_service_kit.ids import canonical_json
 from ops_service_kit.names import Name, Name80
@@ -34,8 +35,6 @@ SPEC_MAX_BYTES: Final = 262_144
 OUTPUT_SCHEMA_MAX_BYTES: Final = 32 * 1024
 # An agent's own per-turn cap on search_tools, present and load_skill; 0 is an agent that never discovers.
 DISCOVERY_CAP_MAX: Final = 20
-# The key of a stored version that holds the document as written and the per-field digests.
-DOCUMENT_KEY: Final = "specDocument"
 # What a version saved without a cap runs on (api/agent_registry.py PLATFORM_MODEL_CALLS).
 DEFAULT_STEPS: Final = 50
 
@@ -821,8 +820,6 @@ FIELDS: Final = (
     "output",
     "evals",
 )
-# Kept only in the document: today's version has no key for them.
-DOCUMENT_ONLY: Final = frozenset({"agents", "sandbox", "hooks", "output", "evals"})
 
 
 def _digest(value: JsonValue) -> str:

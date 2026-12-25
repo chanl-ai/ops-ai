@@ -363,7 +363,10 @@ async def update_settings(rt: Rt, me: Me, _: Tx, workflow_id: str, body: Setting
 @router.delete("/{workflow_id}", name="delete", tags=["workflows"], status_code=204, response_model=None)
 async def delete_workflow(rt: Rt, me: Me, _: Tx, workflow_id: str) -> Response:
     """Marks the row deleted: it leaves the list and new threads refuse the id; threads already running keep going."""
-    await changeable(rt, me, workflow_id, "delete")
+    row = await changeable(rt, me, workflow_id, "delete")
+    await agent_registry(rt).withdraw_for_delete(
+        "workflow", workflow_id, team=row.team_id or "", name=row.name, by=me.email
+    )
     await registry(rt).delete(workflow_id)
     return Response(status_code=204)
 

@@ -856,7 +856,7 @@ BINDINGS: dict[str, tuple[str, ...]] = {
     # A guardrail's name is the record's, not a version field, so no version field is a binding.
     "guardrail": (),
 }
-# The kind's own field list, from its store: the one list an update compares (store/agent_registry.py SPEC_FIELDS,
+# The kind's own field list, from its store: the fields an update merges (store/agent_registry.py SPEC_FIELDS,
 # store/skills.py LABELS).
 FIELDS: dict[str, tuple[str, ...]] = {
     "agent": SPEC_FIELDS,

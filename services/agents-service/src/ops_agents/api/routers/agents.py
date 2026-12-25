@@ -892,8 +892,10 @@ async def request_publish(rt: Rt, me: Me, agent_id: str, body: PublishRequestInp
     await require_team_accounts(rt, str(row.team_id or ""), [("The agent", a, n) for a, n in named.items()])
     decision = _held(await _publish_decision(rt, agent_id, row, body.version), unread)
     approved = not decision.review_required
+    published = row.published_version
+    live = (await reg.version(agent_id, published)).spec if published is not None else None
     review_body = {
-        **agent_review_body(agent_id, spec, row, v, note=body.note, by=me.email),
+        **agent_review_body(agent_id, spec, row, v, live=live, note=body.note, by=me.email),
         **decision.record(),
         **await publish_reviews.follows(rt, "agent", agent_id, body.follows),
     }

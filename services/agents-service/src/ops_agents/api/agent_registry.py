@@ -12,8 +12,9 @@ the team's publish policy (api/publish_policy.py).
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Literal, NotRequired, Required, TypedDict, cast
+from typing import Any, Literal, NotRequired, Required, TypedDict, cast
 
 from ops_access import can
 from ops_agent_kernel.layout import required_tools
@@ -28,22 +29,26 @@ from ops_agents.activities.catalog import (
     SpecLoop,
     WidgetPinRule,
 )
+from ops_contracts.agent_settings import DOCUMENT_KEY
 from ops_service_kit.errors import Conflict, NotFound, Unprocessable
-from ops_service_kit.http import Json, JsonValue
+from ops_service_kit.http import Json, JsonList, JsonValue
 from ops_service_kit.logging import get_logger
 from ops_service_kit.narrow import json_list, json_object
 from ops_store import isolation
 
 from ..app import agent_brief
-from ..domain.agent_spec import DOCUMENT_KEY, pins_following_grants
+from ..domain.agent_spec import pins_following_grants
 from ..store.agent_registry import (
+    DELETED_RECORD,
     AgentRegistry,
     AgentRow,
     AgentVersionRow,
     PublishRequestRow,
+    changes_between,
 )
 from ..store.graphs import GraphStore
 from ..store.tenancy import SERVE_PUBLISHED
+from ..store.versioned import change_list
 from .auth import Principal, caller_of
 from .deps import Runtime
 from .review_text import requester
@@ -334,8 +339,11 @@ def model_settings_of(spec: Json) -> dict[str, float | int | str]:
     return {str(k): v for k, v in held.items() if isinstance(v, int | float | str) and not isinstance(v, bool)}
 
 
-def agent_review_body(agent_id: str, spec: Json, row: AgentRow, v: AgentVersionRow, *, note: str, by: str) -> Json:
-    """The body of an `agent_publish` review for version `v`."""
+def agent_review_body(
+    agent_id: str, spec: Json, row: AgentRow, v: AgentVersionRow, *, live: Json | None, note: str, by: str
+) -> Json:
+    """The body of an `agent_publish` review for version `v`; `live` is the spec of the published version, None
+    when there is none. The changes are listed against `live`: the version before `v` may be a rejected draft."""
     s = cast(AgentSpec, spec)
     return {
         "agentId": agent_id,
@@ -352,7 +360,7 @@ def agent_review_body(agent_id: str, spec: Json, row: AgentRow, v: AgentVersionR
         "published": None,
         "failing": 0,
         "blockers": [],
-        "changes": v.changes,
+        "changes": cast(JsonList, change_list(None if live is None else changes_between(live, spec))),
         # The reviewer approves what callers may change along with the agent itself.
         "limits": wire_limits(limits_of(spec)),
         # And sees each pinned guardrail with its switch: one off is not checked once this version is live.
@@ -410,7 +418,11 @@ async def seed_agent_version(
             go_live(rt, agent_id, n, spec)
         return
     v = await reg.version(agent_id, n)
-    body = {**agent_review_body(agent_id, spec, row, v, note=note, by=by), **decision.record(), PLATFORM_CHANGE: True}
+    body = {
+        **agent_review_body(agent_id, spec, row, v, live=live, note=note, by=by),
+        **decision.record(),
+        PLATFORM_CHANGE: True,
+    }
     await reg.open_request("agent", agent_id, n, note=note, by=by, body=body, approved=False)
 
 
@@ -424,11 +436,31 @@ def registry(rt: Runtime) -> AgentRegistry:
     return AgentRegistry(rt.db)
 
 
+@dataclass(frozen=True)
+class ServedAgent:
+    """A version built and ready to serve: its catalogue definition and the agent's own graph, None without a graph
+    builder."""
+
+    definition: AgentDefinition
+    graph: Any
+
+
+def build_agent(rt: Runtime, agent_id: str, version: int, spec: Json) -> ServedAgent:
+    """The part of going live that can fail, apart from `serve`, so an approval runs it before it writes."""
+    graph = rt.agent_graph(agent_id) if rt.agent_graph is not None else None
+    return ServedAgent(definition_of(agent_id, version, spec), graph)
+
+
+def serve(rt: Runtime, built: ServedAgent) -> None:
+    """Serves the built version: its definition in the catalogue and its graph under `agent:<id>`."""
+    rt.catalog.put_agent(built.definition)
+    if built.graph is not None:
+        rt.graphs[f"agent:{built.definition.id}"] = built.graph
+
+
 def go_live(rt: Runtime, agent_id: str, version: int, spec: Json) -> None:
-    """Serves `version`: its definition in the catalogue and the agent's own graph under `agent:<id>`."""
-    rt.catalog.put_agent(definition_of(agent_id, version, spec))
-    if rt.agent_graph is not None:
-        rt.graphs[f"agent:{agent_id}"] = rt.agent_graph(agent_id)
+    """Builds and serves `version`."""
+    serve(rt, build_agent(rt, agent_id, version, spec))
 
 
 def take_down(rt: Runtime, agent_id: str) -> None:
@@ -762,7 +794,13 @@ def agent_view(row: Mapping[str, JsonValue], spec: Json, tasks: int) -> AgentVie
 
 
 # Kept on a workflow request for its decision to publish, and left out of the Review the console reads.
-STORED_ONLY = frozenset({"definition", "graph", "follows"})
+STORED_ONLY = frozenset({"definition", "graph", "follows", DELETED_RECORD})
+
+
+def deleted_record(req: PublishRequestRow) -> Json | None:
+    """The name, slug and owner team a request keeps of its deleted record; None while the record exists. Read before
+    the record, since another may be saved under the same id."""
+    return json_object(req.body.get(DELETED_RECORD)) or None
 
 
 def _sla_minutes(req: PublishRequestRow, now: datetime, hours: float) -> int | None:

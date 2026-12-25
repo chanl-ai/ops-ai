@@ -7,7 +7,9 @@ mirrors `apps/console/src/lib/types/chat.ts` (camelCase on the wire, unknown fie
 the field value types a document type and a case type share, with each type's canonical form and how much a value had
 to change to reach it; `data_class.py` holds the four data classes and their order, lowest first; `templates.py`
 holds the shapes services send each other (`ServiceShape`: `TemplateRequires`, `Installed` and `CopyRef`, a team's
-copy of a template), which the sender builds and the reader reads; `people.py` holds another, `TeamPeople`, a team's people as platform-service answers a service. Package rules and test commands: [../CLAUDE.md](../CLAUDE.md); repo-wide rules:
+copy of a template), which the sender builds and the reader reads; `people.py` holds another, `TeamPeople`, a team's
+people as platform-service answers a service; `agent_settings.py` says which of a stored agent version's settings are
+set, for comparing two versions. Package rules and test commands: [../CLAUDE.md](../CLAUDE.md); repo-wide rules:
 [../../CLAUDE.md](../../CLAUDE.md#folder-guides).
 
 | Item | Detail |
