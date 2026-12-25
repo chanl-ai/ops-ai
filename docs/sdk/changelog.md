@@ -16,6 +16,7 @@ Not released yet. Upgrade from 1.0.0 or later.
 
 - Both SDKs use only the credential and address you pass, so a script acts as the key or person you chose and never as one the environment or a saved login happened to hold.
 - `OpsAI.from_login()` in Python and `OpsAI.fromLogin()` in TypeScript read the sign-in `opsai login` saved, by profile name or the current one.
+- `jobs` in both SDKs and `opsai jobs` list background jobs, try a failed one again and stop one.
 
 **Breaking changes and required actions**
 

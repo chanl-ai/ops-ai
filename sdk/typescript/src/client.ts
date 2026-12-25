@@ -257,6 +257,43 @@ export class Runs extends Resource {
   }
 }
 
+type JobFilters = NonNullable<NonNullable<Parameters<Raw['platform']['jobs_list']>[0]>['query']>;
+
+/**
+ * Background jobs of every service, as the Jobs page lists them. A retry or cancel is sent once and never tried again
+ * on its own: after an error, read the job before asking again.
+ */
+export class Jobs {
+  constructor(private readonly raw: Raw) {}
+
+  /**
+   * One page, newest first; `team: 'all'` asks for every team's. `unreachable` names the services that did not answer,
+   * whose jobs are missing.
+   */
+  list(filters: JobFilters = {}) {
+    return this.raw.platform.jobs_list({ query: filters });
+  }
+
+  /** The acting team's running and stuck jobs, and those that failed in the last 24 hours. */
+  counts() {
+    return this.raw.platform.jobs_counts();
+  }
+
+  get(jobId: string) {
+    return this.raw.platform.jobs_get({ path: { job_id: jobId } });
+  }
+
+  /** Tries a failed or stuck job again; answers the job as it is now. */
+  retry(jobId: string) {
+    return this.raw.platform.jobs_retry({ path: { job_id: jobId } });
+  }
+
+  /** Stops a job that has not ended; answers the job as it is now. */
+  cancel(jobId: string) {
+    return this.raw.platform.jobs_cancel({ path: { job_id: jobId } });
+  }
+}
+
 /** Human tasks. The API calls them reviews (`reviews_*`); the console and this SDK say task. */
 export class Tasks extends Resource {
   constructor(t: Transport, private readonly raw: Raw) {
@@ -396,6 +433,7 @@ export class OpsAI {
   readonly knowledge: Knowledge;
   readonly files: Files;
   readonly runs: Runs;
+  readonly jobs: Jobs;
   readonly tasks: Tasks;
   // The Apps area in the screen's words.
   readonly apps: Apps;
@@ -443,6 +481,7 @@ export class OpsAI {
     this.knowledge = new Knowledge(t, this.raw);
     this.files = new Files(t, this.raw);
     this.runs = new Runs(t, this.raw);
+    this.jobs = new Jobs(this.raw);
     this.tasks = new Tasks(t, this.raw);
     this.agents = new Agents(this.raw);
     this.chat = new Chat(t);

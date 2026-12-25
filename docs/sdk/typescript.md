@@ -89,6 +89,7 @@ that Python takes as keywords go in an object.
 | Workflow batches | `workflows.batches(workflowId, { sortOrder })`, `workflows.getBatch(batchId)`, `workflows.retryBatch(batchId)`, `workflows.batchCsv(batchId)` |
 | Agents | `agents.grantTools(id, toolIds)`, `agents.references(search, forAgent)`, `agents.addReference(id, kind, refId)`, `agents.publishCheck(id)`, `agents.spec(id)`, `agents.validateSpec(spec)`, `agents.diff(id, spec, against)`, `agents.saveSpec(id, spec, base)` (throws `StaleBase`), `agents.applySpec(spec)`, `agents.export(id)`, `agents.draft(description)`, `agents.trySpec(spec, say)`, `agents.loops()`, `agents.eval(id, cases)` |
 | Tasks and runs | `tasks.approve(task, { password })`, `runs.redrive(runId)` (on the version the run started on), `runs.bulk(action, filter)` |
+| Jobs | `jobs.list({ state, kind, team, since, search, page, pageSize })` (one page; `unreachable` names the services that did not answer), `jobs.counts()`, `jobs.get(id)`, `jobs.retry(id)`, `jobs.cancel(id)` |
 | Files | `files.upload(name, content, { mime, purpose })` |
 
 The TypeScript client has a few gaps compared with the Python one. It has no `models` attribute, no `apps.giveAssistant`
