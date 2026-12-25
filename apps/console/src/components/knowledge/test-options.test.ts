@@ -27,6 +27,7 @@ interface Body {
 interface Api {
   start(saved: Saved): Options;
   raised(value: number, saved: number): number;
+  settled(options: Options, saved: Saved): Options;
   changed(
     options: Options,
     saved: Saved,
@@ -75,6 +76,20 @@ test('a floor may only be raised for a run: below the saved value, above 1 and n
   assert.equal(t.raised(1.4, 0.5), 1, 'above 1 it is 1');
   assert.equal(t.raised(Number.NaN, 0.5), 0.5, 'not a number is the saved value');
   assert.equal(t.raised(0.75, 0.5), 0.75, 'a value between is kept');
+});
+
+test('settling lifts a floor typed below the saved one to the saved one and changes nothing else', async () => {
+  const t = await load();
+  assert.equal(typeof t.settled, 'function', 'the floors settle in one place, when typing is over');
+  const typed: Options = { agentId: 'agent-1', collection: 'Limits', threshold: 0.2, meaningThreshold: 0.6 };
+  assert.deepEqual(t.settled(typed, SAVED), { ...typed, threshold: 0.5 }, 'the lower floor settles, the higher is kept');
+  assert.deepEqual(typed, { agentId: 'agent-1', collection: 'Limits', threshold: 0.2, meaningThreshold: 0.6 }, 'what was typed is not written over');
+  // On the way to 0.7 over a saved 0.5 the box holds 0: only settling lifts it, and the request sends no floor for it.
+  const onTheWay: Options = { ...UNCHANGED, threshold: 0 };
+  assert.deepEqual(t.body('q', onTheWay, SAVED), { question: 'q' });
+  assert.deepEqual(t.settled(onTheWay, SAVED), UNCHANGED);
+  assert.deepEqual(t.settled({ ...UNCHANGED, threshold: 0.7 }, SAVED), { ...UNCHANGED, threshold: 0.7 });
+  assert.deepEqual(t.settled({ ...UNCHANGED, meaningThreshold: 0.1 }, SAVED), UNCHANGED);
 });
 
 test('changed marks exactly what differs from the saved search, and a lowered floor is not a change', async () => {

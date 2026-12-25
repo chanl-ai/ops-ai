@@ -29,6 +29,7 @@ interface BaseAnswer {
   synthesisMs: number;
 }
 interface AgentCitation {
+  n?: number | null;
   source: string;
   section: string;
   kbId?: string;
@@ -131,6 +132,27 @@ test('a citation of the agent answer opens its passage when it names a document 
   const rest = plainText(html);
   assert.ok(rest.includes('[2]') && rest.includes('Stop payment fees') && rest.includes('A stop payment costs 30 dollars.'), rest);
   assert.ok(!rest.includes('[1]'), 'the marker that can open is not also left as text');
+});
+
+/** A cited passage of an agent's reply, under the number the reply cites it by. */
+const cited = (n: number, source: string, documentId: string): AgentCitation => ({ n, source, section: 'Fees', kbId: 'kb_fees', kbName: 'Fees', quote: `${source} in full.`, documentId, version: 'v1' });
+const names = (html: string) => withTestId(html, 'pg-marker').map((b) => /aria-label="([^"]*)"/.exec(opening(b))?.[1]);
+
+test('a reply citing only its second passage opens that passage from the marker, not a first one that is not there', async () => {
+  const { AgentAnswer } = (await import(SHEET)) as Answers;
+  const answer: AgentTurn = { reply: 'Stops cost 30 [2].', citations: [cited(2, 'Stop payment fees', 'doc_stop')], toolCalls: [], tookMs: 900 };
+  const html = renderToStaticMarkup(React.createElement(AgentAnswer!, { answer, onOpen: stay }));
+
+  assert.deepEqual(names(html), ['Citation 2: open the passage in Stop payment fees'], html);
+  assert.doesNotMatch(plainText(html), /\[\d\]/, 'the marker is a button, not text nothing answers to');
+});
+
+test('markers cited out of order each open the passage of their own number', async () => {
+  const { AgentAnswer } = (await import(SHEET)) as Answers;
+  const answer: AgentTurn = { reply: 'Limits [3], then fees [1].', citations: [cited(3, 'Daily limits', 'doc_limits'), cited(1, 'Wire fees', 'doc_wire')], toolCalls: [], tookMs: 900 };
+  const html = renderToStaticMarkup(React.createElement(AgentAnswer!, { answer, onOpen: stay }));
+
+  assert.deepEqual(names(html), ['Citation 3: open the passage in Daily limits', 'Citation 1: open the passage in Wire fees'], html);
 });
 
 test('a pressed citation opens its document at the cited passage, and opens nothing without a document', async () => {
