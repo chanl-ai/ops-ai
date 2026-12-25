@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import AsyncIterator
+from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -26,7 +27,9 @@ from ops_agents.api import child_runs
 from ops_agents.api.acting_for import CallPeople
 from ops_agents.domain.evals import CHECK_REPLY_CONTAINS
 from ops_agents.store.base import metadata
+from ops_agents.store.leases import Leases, db_now, thread_leases
 from ops_agents.store.tenancy import tenant_scope
+from ops_checkpointer import LeaseSupersededError
 from ops_engine.store import metadata as engine_metadata
 from ops_engine.store.tables import engine_runs
 from ops_identity import (
@@ -46,11 +49,13 @@ from ops_service_kit.settings import Settings
 from tests import conftest
 from tests.api.test_action_roles import KEY, REVIEWER, SECOND_BUILDER, introspect
 from tests.conftest import SEED, FakeGraphModels, empty_engine, scripted, sse_events, started
-from tests.engine.test_lifecycle_rights import ADMIN, BUILDER, TENANT, VIEWER, jwks
+from tests.engine.test_lifecycle_rights import ADMIN, BUILDER, TENANT, VIEWER, jwks, person
 from tests.model_gateway import through_gateway
 
 AGENT = "ag_dispute"
 VERA, JANE, JAMES, MAYA = (f"{n}@harborpine.example" for n in ("vera", "jane", "james", "maya"))
+# A second person who decides reviews, so a message of theirs can ask for a write they may not decide themselves.
+SECOND_REVIEWER, ANA = person("ana", "team_ops", "approver"), "ana@harborpine.example"
 # What a caller might send to name the person itself; no call may ever act for it.
 NAMED_BY_THE_CALLER = "mallory@harborpine.example"
 READ = 'call lookup_customer {"query": "C-1042"}'
@@ -69,6 +74,8 @@ def _operation(name: str) -> dict[str, Any]:
         "access": "write" if write else "read",
         "inputSchema": {"type": "object", "properties": {}},
         "requiresApproval": write,
+        # The team chose a reviewer over asking the person in the chat, so a write that waits is a review.
+        "answer": "reviewer",
         "moduleId": "mod_bank",
         "moduleName": "Harbor & Pine Core Banking",
     }
@@ -261,20 +268,25 @@ async def test_a_helper_asked_after_a_review_acts_for_the_person_who_sent_the_me
 ) -> None:
     c, tools, app = desk
     _grant(app, "agent:ag_branch")
+    asked: list[str] = []
 
     def asks_a_helper_once_the_write_ran(messages: list[Json], offered: list[Json]) -> Answer:
         ran = any("reference" in r for r in trailing_tool_results(messages))
-        if ran and "agent__ag_branch" in tool_names(offered):
-            return Reply(tool_calls=[ToolCall("agent__ag_branch", {"question": READ})])
+        if ran and not asked and "agent__ag_branch" in tool_names(offered):
+            asked.append("ag_branch")
+            return Reply(tool_calls=[ToolCall("agent__ag_branch", {"question": WRITE})])
         return scripted(messages, offered)
 
     monkeypatch.setattr(conftest, "scripted", asks_a_helper_once_the_write_ran)
-    thread = await _held_write(c, tools, VIEWER, SECOND_BUILDER)
+    thread = await _held_write(c, tools, SECOND_REVIEWER, SECOND_REVIEWER)
     tools.seen.clear()
     decided = await _approve(c, thread)
     assert decided.status_code == 200, decided.text
-    assert "lookup_customer" in tools.what(), f"the helper never read: {tools.seen}"
-    assert tools.people() == {JANE}, tools.seen
+    assert asked and tools.seen, f"the helper never asked for its write: {tools.seen}"
+    assert tools.people() == {ANA}, tools.seen
+    # The helper's write waits for a review, and the sender asked for it: somebody else has to decide it.
+    own = await c.post(f"/reviews/{thread}/decision", json={"decision": "approved"}, headers=SECOND_REVIEWER)
+    assert own.status_code == 403 and own.json()["error"]["code"] == "own_request", own.text
 
 
 async def test_a_workflow_started_after_a_review_acts_for_the_person_who_sent_the_message(
@@ -344,3 +356,30 @@ async def test_the_approvals_of_a_workflow_an_agent_started_name_the_person_its_
     )
     assert asked.status_code == 200, asked.text
     assert asked.json()["data"]["askedBy"] == JAMES, asked.text
+
+
+async def test_a_request_that_lost_its_lease_leaves_whom_the_threads_turn_acts_for(
+    desk: Desk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    c, tools, app = desk
+    thread = await _thread(c, VIEWER)
+    assert await _send(c, thread, READ, VIEWER) == "done", tools.seen
+    rt = app.state.runtime
+    take = rt.leases.acquire
+
+    async def stalls_past_its_lease(thread_id: str, run_id: str) -> int:
+        generation = await take(thread_id, run_id)
+        # The request stalls here until its lease runs out, and another run takes the thread.
+        async with rt.db.begin() as conn:
+            lease = thread_leases.c.thread_id == thread_id
+            await conn.execute(thread_leases.update().where(lease).values(expires_at=db_now(rt.db) - 1))
+        assert await Leases(rt.db, "another-process", ttl=30).acquire(thread_id, "run_that_took_over") == generation + 1
+        return int(generation)
+
+    monkeypatch.setattr(rt.leases, "acquire", stalls_past_its_lease)
+    with suppress(LeaseSupersededError):
+        late = {"input": {"message": READ}}
+        await c.post(f"/v1/threads/{thread}/runs/stream", json=late, headers=SECOND_BUILDER)
+    with tenant_scope(TENANT):
+        row = await rt.graph_store.thread_row(thread)
+    assert row is not None and row.meta_object()["askedBy"] == VERA, row
