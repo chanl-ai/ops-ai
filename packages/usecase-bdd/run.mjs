@@ -2,6 +2,7 @@
 // Runs use cases on a stack that is already up, at one layer or all, and writes one result per story for CI:
 //   node run.mjs --uc <uc-224 | @sanity | @knowledge> --target <url | branch | staging | local> --layer <api|sdk|ui|all>
 //               [--out result.json] [--report <folder>]
+// CI names a story story-<uc-id or sanity> and runs it through `make uc` (scripts/ci_usecases.py).
 // It never starts a stack. Exits 0 when no story failed, 1 when one failed, 2 when it could not run at all.
 import { spawnSync } from 'node:child_process';
 import { writeFileSync, mkdirSync, rmSync, existsSync } from 'node:fs';

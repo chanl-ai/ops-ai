@@ -681,9 +681,11 @@ def main(argv: list[str]) -> int:
     held = quarantine.active(listed)
     layers = layers_of(REGISTRY.read_text(encoding="utf-8"))
     if args.base:
-        own = merge_own(
-            own_layers(git_changed(args.base, "HEAD"), known), reopened_between(args.base, "HEAD", known)[0]
-        )
+        changed = git_changed(args.base, "HEAD")
+        own = merge_own(own_layers(changed, known), reopened_between(args.base, "HEAD", known)[0])
+        # A story is the change's own when its feature file changed, not when a step every story shares did.
+        features = [p for p in changed if p.startswith(f"{STORIES}features/")]
+        own.update(dict.fromkeys(own_stories(features, ROOT)))
         held = without_own(held, own, layers, quarantine.kept_when_touched(listed))
     ids = by_layer(ids, held, layers)
     # A cloud box (OPS_BOX=1) has 8 cores and 8 GB: more than two runs at once drove one to load 123.

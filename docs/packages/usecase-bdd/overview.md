@@ -52,7 +52,8 @@ password in `UC_PW_<PERSONA>` and its arguments on standard input, and redacts t
 The use-case jobs run a story as `story-<tag>` (`scripts/ci_usecases.py`): its `@uc-<n>` tag, or `sanity` for a story
 with no id. A changed feature file picks its own stories; a changed step, ability or runner file picks every story.
 The nightly runs them all. Stories run one at a time, at every layer, on the job's stack. A pull request runs them
-only with `ci:full`, like every use case. A feature file with neither tag fails the `usecase-stories` check.
+only with `ci:full`, like every use case. A flaky one goes on the skip list (`config/quarantine.json`) under the same
+name, `story-uc-224`, and gates again when its feature file changes. A feature file with neither tag fails the `usecase-stories` check.
 
 ## Where this differs from the use-case design
 
