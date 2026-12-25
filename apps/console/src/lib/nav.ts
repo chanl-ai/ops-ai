@@ -96,7 +96,8 @@ export const NAV: NavGroup[] = [
       // The team's customer issues, with their deadlines and timelines; workflow runs are under Workflows.
       { title: 'Cases', url: '/work/cases', icon: IconMail, needs: cell('cases', 'view') },
       // Background work: what is waiting, running or failed, for whoever may read what one of the owning services runs.
-      { title: 'Jobs', url: '/work/jobs', icon: IconStack2, needs: JOBS_NEEDS[0], or: JOBS_NEEDS.slice(1) },
+      // No sidebar row: Settings lists it under Team (settings-tree.ts).
+      { title: 'Jobs', url: '/work/jobs', icon: IconStack2, hidden: true, needs: JOBS_NEEDS[0], or: JOBS_NEEDS.slice(1) },
       // A person's own app sign-ins, for everyone who can chat: last in Work, below every other row.
       { title: MY_CONNECTIONS, url: '/work/connections', icon: IconPlugConnected, needs: cell('chat', 'run') },
     ],
