@@ -2040,8 +2040,12 @@ class KnowledgeService:
             },
         )
 
+    async def cancelled_by(self, tenant: str, run_id: str) -> str | None:
+        """Who asked the running run to stop, read between two items."""
+        return next((r.cancelled_by for r in await self.store.runs(tenant, run_id=run_id)), None)
+
     async def cancel_run(self, who: Who, run_id: str) -> RunView:
-        """Ends a queued run, or asks a running rebuild to stop between two items; 409 when it is neither."""
+        """Ends a queued run, or asks a running one to stop between two items; 409 when it is neither."""
         found = await self.store.runs(who.tenant_id, run_id=run_id)
         if not found:
             raise NotFound("No sync run with that id.")
@@ -2120,7 +2124,7 @@ class KnowledgeService:
         # The names whose newest version is indexed, so their earlier files are let go after the loop.
         settled: set[str] = set()
         for name, found in latest.items():
-            if lease.lost:
+            if lease.lost or await self.cancelled_by(who.tenant_id, run_id):
                 break
             counts["listed"] += 1
             existing = items.get(name)
@@ -2218,6 +2222,9 @@ class KnowledgeService:
             )  # fmt: skip
         await self._let_go_unused(who, s, [*dropped, *(i.rendition_id for i in items.values() if i.file_id in dropped)])
         status = run_status(counts, trigger=trigger or "manual")
+        if by := await self.cancelled_by(who.tenant_id, run_id):
+            status = "cancelled"
+            log.append(f"Cancelled by {by} after {counts['listed']} of {len(latest)}.")
         # A draft activates on its first sync that indexes something, as the source page promises; a sync that
         # indexed nothing (no files, or all failed) leaves it draft so its setup is finished first.
         indexed = counts["upserted"] > 0 or counts["unchanged"] > 0

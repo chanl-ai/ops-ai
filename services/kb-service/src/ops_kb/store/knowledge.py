@@ -1956,7 +1956,7 @@ class KnowledgeStore(Store):
     async def mark_synced(self, tenant: str, source_id: str, status: str, *, activate: bool = False) -> int:
         """Records the run's outcome and the source's health: a success or partial run is a good sync and ends a
         failing streak; a failed one starts or lengthens it. `activate` moves a draft source to active in the same
-        statement. Returns how many runs in a row have now failed."""
+        statement. A cancelled run changes no streak. Returns how many runs in a row have now failed."""
         good = status in ("success", "partial")
         src = kb_sources
         update = (
@@ -1965,11 +1965,14 @@ class KnowledgeStore(Store):
             .values(
                 last_sync_at=db_now(),
                 last_run_status=status,
+            )
+        )
+        if status != "cancelled":
+            update = update.values(
                 last_good_sync_at=db_now() if good else src.c.last_good_sync_at,
                 failing_since=None if good else sa.func.coalesce(src.c.failing_since, db_now()),
                 failures_in_row=0 if good else src.c.failures_in_row + 1,
             )
-        )
         if activate:
             update = update.values(
                 status=sa.case((kb_sources.c.status == "draft", "active"), else_=kb_sources.c.status)

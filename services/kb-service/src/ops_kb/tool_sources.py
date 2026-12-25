@@ -26,6 +26,7 @@ from ops_sources import (
     AT_ONCE,
     FULL_EVERY,
     MAX_PAGES,
+    STOPPED,
     Answer,
     Declared,
     Fetcher,
@@ -357,9 +358,22 @@ async def sync_tool_source(
     tombstones = place.tombstones
     gone = [i.path for i in known.values() if not i.parent_id] if full and listing.whole else []
     if status == "success" or listing.resumes:
-        fetcher = Fetcher(reader, state, tools, listing, tenant=tenant, team=team, act=act)
+
+        async def cancelled() -> bool:
+            return bool(await service.cancelled_by(tenant, run_id))
+
+        fetcher = Fetcher(reader, state, tools, listing, tenant=tenant, team=team, act=act, stop=cancelled)
+        taken = 0
+
+        async def stops() -> bool:
+            # Asked to stop, the run still keeps the item in hand, then takes no other.
+            nonlocal taken
+            taken += 1
+            return taken > 1 and await cancelled()
 
         async def listed(r: Json, item: Json) -> None:
+            if await stops():
+                return
             # An item the listing already read (a crawl following links) is not fetched again.
             await _put(
                 service,
@@ -376,6 +390,8 @@ async def sync_tool_source(
             )
 
         async def fetched(r: Json, item: Json) -> None:
+            if await stops():
+                return
             await _put(
                 service,
                 who,
@@ -400,6 +416,8 @@ async def sync_tool_source(
                     counts["unchanged"] += 1
                     continue
                 kid = await fetcher.fetch(kid_id)
+                if kid.code == STOPPED:
+                    break
                 if kid.ok:
                     await _put(
                         service,
@@ -424,7 +442,9 @@ async def sync_tool_source(
             # The watermark stays, so the next sync lists the items whose fetch failed and tries them again.
             status = "partial"
             stopped = stopped or "Some items could not be fetched; the next sync tries them again."
-        gone_now = done.gone_now
+        stopped_by = await service.cancelled_by(tenant, run_id)
+        # A run asked to stop saw only part of the source, so it removes nothing.
+        gone_now = [] if stopped_by else done.gone_now
         # A base this source feeds may keep what its source removed: then it stays searchable and says so.
         keep = (await service.sync_rules(tenant, str(s.id)))["removedAtSource"] == "keep"
         if gone_now:
@@ -438,7 +458,7 @@ async def sync_tool_source(
                 await release_snapshots(service, who, s, [known[p] for p in gone_now])
             done_with = "kept and flagged" if keep else "removed and tombstoned"
             log += [f"{known[p].title}: gone at the source twice, {done_with}" for p in gone_now]
-        if removed_at_source:
+        if removed_at_source and not stopped_by:
             # Items the system says it deleted (in a changes listing) leave search at once, with their attachments.
             out_ids = [known[p].id for p in removed_at_source if p in known]
             out_ids += [i.id for i in known.values() if i.parent_id in set(out_ids)]
@@ -449,7 +469,7 @@ async def sync_tool_source(
                 await release_snapshots(service, who, s, [i for i in known.values() if i.id in set(out_ids)])
             done_with = "kept and flagged" if keep else "removed"
             log += [f"{known[p].title}: deleted at the source, {done_with}" for p in removed_at_source if p in known]
-        if full and not listing.resumes:
+        if full and not listing.resumes and not stopped_by:
             dropped = [p for p in gone if p not in seen]
             removed_ids = [known[p].id for p in dropped]
             # Attachments go with their parent (parent_id holds the parent document's id).
@@ -463,15 +483,21 @@ async def sync_tool_source(
                 log.append(
                     f"{known[p].title}: no longer listed by the system, {'kept and flagged' if keep else 'removed'}"
                 )
-        listing.settle(place, status)
+        listing.settle(place, "cancelled" if stopped_by else status)
     if stopped:
         log.append(stopped)
+    if by := await service.cancelled_by(tenant, run_id):
+        # The next run lists from the start: a saved page would skip what this one left unfetched.
+        place.cursor = place.seen_so_far = None
+        log.append(f"Cancelled by {by}.")
     await service.tried(tenant, run_id, deleted=counts["deleted"])
     count_earlier_tries(counts, earlier - read_now, removed_earlier)
     await state.save(place)
     run_status = "partial" if status == "partial" else "failed" if status == "failed" else "success"
     if status == "skipped":
         run_status = "skipped"
+    if by:
+        run_status = "cancelled"
     indexed = counts["upserted"] > 0 or counts["unchanged"] > 0
     service.or_retry(run_status, errors, log)
     await service.settle_run(who, s, run_status, activate=indexed)

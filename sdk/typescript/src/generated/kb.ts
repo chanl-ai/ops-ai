@@ -1021,7 +1021,8 @@ export interface paths {
         put?: never;
         /**
          * Cancel Run
-         * @description Stops a running rebuild between two items; 409 `run_not_running` when it is not running.
+         * @description Ends a queued run, or stops a running sync or rebuild after the item in hand, keeping what it indexed. 409
+         *     `run_not_running` when it has ended.
          */
         post: operations["sources_cancel_run"];
         delete?: never;

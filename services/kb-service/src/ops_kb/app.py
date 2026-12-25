@@ -932,7 +932,8 @@ def create_kb_app(
 
     @runs.post("/{run_id}/cancel", response_model=Envelope[SyncRun])
     async def cancel_run(run_id: str, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
-        """Stops a running rebuild between two items; 409 `run_not_running` when it is not running."""
+        """Ends a queued run, or stops a running sync or rebuild after the item in hand, keeping what it indexed. 409
+        `run_not_running` when it has ended."""
         return ok(await service.cancel_run(who, run_id))
 
     @app.get(
