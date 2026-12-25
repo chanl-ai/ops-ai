@@ -69,7 +69,7 @@ from ..agent_spec_schemas import (
     SpecView,
 )
 from ..agent_test import defined_turn
-from ..auth import Principal, caller, caller_in, caller_of, reader_of, require_builder
+from ..auth import Principal, caller, caller_in, caller_of, person_email, reader_of, require_builder
 from ..budgets import spending_from
 from ..chat_threads import may_open_helper
 from ..child_runs import refusal
@@ -78,6 +78,7 @@ from ..envelope import ok
 from ..guardrails import guardrails, resolve_pins
 from ..model_aliases import ModelsUnavailable, chat_aliases, check_temperature_range, model_setting_problem
 from ..rights import rights
+from ..run_person import asked_by
 from ..skills import check_pins_hold, skills
 from ..skills import pin as pin_skill
 from ..widgets import published as published_widget
@@ -807,7 +808,7 @@ async def try_spec(rt: Rt, me: Cl, body: SpecTryIn) -> JSONResponse:
         budget_id, "draft", team, Budget(None, None, Decimal(str(rt.settings.agents_builder_budget_usd)))
     )
     try:
-        with step_calls(f"{budget_id}:try"), spending_from(budget_id):
+        with step_calls(f"{budget_id}:try"), spending_from(budget_id), asked_by(person_email(me)):
             turn = await defined_turn(rt, defn, body.say, targets=targets, tools=_TryTools(rt.ports.tools, writes))
     except ApiError as exc:
         if exc.status in (403, 404) or exc.status >= 500:

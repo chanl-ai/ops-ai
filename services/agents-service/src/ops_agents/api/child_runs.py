@@ -31,9 +31,10 @@ from ..store.events import EventLog
 from ..store.graphs import StoredThread
 from ..store.leases import LeaseHeldError
 from ..store.tenancy import NoTenantError, current_team
-from .auth import Principal, caller_of
+from .auth import Principal, caller_of, person_email
 from .deps import Runtime
 from .engine_runs import start_run
+from .run_person import run_email
 from .runs import as_thread_team, config, execute, graph_store, pending, require_graphs, resolve
 from .workflow_registry import registry, thread_pin
 
@@ -376,10 +377,12 @@ class ChildRuns:
             return ToolOutcome(ok=False, output={"error": message, "code": why.code if why else "not_published"})
         parent = await store.thread_row(parent_thread_id)
         assert parent is not None, "a tool runs inside its parent's run"
+        person = TURN_PERSON.get()
+        started_for = run_email() or (person_email(person) if person is not None else "")
         thread_meta: Json = {
             "startedBy": "agent",
-            # The person a chat turn ran it for, beside the agent that started it.
-            **({"startedFor": person.email} if (person := TURN_PERSON.get()) is not None else {}),
+            # The person the asking turn acts for, beside the agent that started it.
+            **({"startedFor": started_for} if started_for else {}),
             "agentName": parent.meta_object().get("agentName") or "an agent",
             **(meta or {}),
             "parentThreadId": parent_thread_id,

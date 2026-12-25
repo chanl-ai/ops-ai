@@ -47,6 +47,7 @@ from ..agent_registry import live_agent, refuse_new_turns, registry
 from ..auth import (
     Principal,
     graph_target,
+    person_email,
     principal,
     require_agent_turn,
     require_builder,
@@ -523,6 +524,11 @@ async def stream_run(rt: Rt, me: Me, thread_id: str, body: RunInput) -> EventSou
     if not await store.start_run(run_id, thread_id, kind, now_iso(), journal_input, generation=generation):
         await rt.leases.release(thread_id, run_id)
         raise Conflict("That run id is already in use.", code="run_active")
+    if kind == "input":
+        # Kept on the thread, so the turn acts for its sender when a review, a timer or a restart goes on with it.
+        asked: Json = {"askedBy": person_email(me)}
+        await store.merge_meta(thread_id, asked, lock=True)
+        row = {**row, "meta": {**an_object(row["meta"] or {}, "thread meta"), **asked}}
     await store.set_thread_status(thread_id, "busy", now_iso(), generation=generation)
 
     async def stream() -> AsyncIterator[dict[str, str]]:
@@ -720,6 +726,7 @@ async def publish_version(rt: Rt, me: Me, name: str, body: PublishInput) -> JSON
 SERVER_META = frozenset(
     {
         "startedBy",
+        "askedBy",
         "agentId",
         "agentName",
         "agentVersion",

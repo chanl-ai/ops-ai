@@ -23,7 +23,7 @@ from ..store.graphs import StoredThread
 from .actors import parse
 from .child_runs import TURN_PERSON
 from .engine_runs import first_run
-from .run_person import RUN_PERSON
+from .run_person import CHAT_GRAPH, RUN_PERSON
 
 PERSON_UNKNOWN = "this chat's person is not known, so the call was not made; ask again in a new message"
 
@@ -91,15 +91,19 @@ class ThreadOwners(Protocol):
 
 async def thread_person(db: AsyncEngine, threads: ThreadOwners | None, thread: str) -> str | None:
     """The person a thread or engine run acts for when its interrupt names no one: an engine run's starter, or a v1
-    graph thread's owner (the person who started it). None for one no person started; the gateway then takes the
+    graph thread's last sender, else its owner. None for one no person started; the gateway then takes the
     no-person marker on an approval mint, and only then."""
     if thread.startswith(RUN_PREFIX):
         runs = RunStore(EngineTransactions(db))
         run = await runs.row(thread)
         return person_of((await first_run(runs, run)).created_by) if run is not None else None
     row = await threads.thread_row(thread) if threads is not None else None
-    owner = row.owner if row is not None else None
-    return owner if owner and "@" in owner else None
+    if row is None:
+        return None
+    # The person the waiting turn acts for (run_person.asker_of_thread), so its approval names the same one.
+    asked = row.meta_object().get("askedBy") if row.graph != CHAT_GRAPH else None
+    named = str((row.owner if asked is None else asked) or "")
+    return named if "@" in named else None
 
 
 def acting_for_tokens(settings: Settings, http: httpx.AsyncClient) -> ActingForTokens:

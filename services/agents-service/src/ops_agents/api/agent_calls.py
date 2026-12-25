@@ -45,6 +45,7 @@ from .auth import caller_of
 from .chat_threads import CHAT_GRAPH
 from .child_runs import TURN_PERSON, refused_with_no_person, run_child
 from .deps import Runtime
+from .run_person import run_email
 from .runs import config, graph_store, pending, resolve
 
 QUESTION_SCHEMA: Json = {
@@ -154,7 +155,8 @@ class AgentCalls:
                 agent_id=agent_id,
                 version=asker.version,
                 # Its person, the service identity it runs under or, with no person, the agent itself.
-                started_for=(person.email or caller_of(person).sub) if person is not None else f"agent:{agent_id}",
+                started_for=run_email()
+                or ((person.email or caller_of(person).sub) if person is not None else f"agent:{agent_id}"),
                 thread_id=thread.id,
                 run_id=run_id,
             )

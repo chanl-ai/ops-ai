@@ -140,7 +140,7 @@ class FileTools:
                 False,
                 {
                     "error": f"No file named {ref} that the person asking may read is among the newest matches. "
-                    "Give its full name or its id."
+                    "Give its id."
                 },
             )
         listed = [{"fileId": f.id, "name": f.name, "type": f.mime} for f in picks]

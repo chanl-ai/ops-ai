@@ -277,6 +277,8 @@ async def fire_job(rt: Runtime, row: Any) -> FireResult:
     ):
         await rt.leases.release(row.thread_id, run_id)
         return FireResult("busy", row.timer_id)
+    # A scheduled run acts as its agent, not as whoever armed it or sent a turn on the thread before it was due.
+    await store.merge_meta(row.thread_id, {"askedBy": f"agent:{agent_id}"}, lock=True)
     await store.set_thread_status(row.thread_id, "busy", now_iso(), generation=generation)
     thread_row, graph = await resolve(rt, row.thread_id)
     graph_input: Json = {
