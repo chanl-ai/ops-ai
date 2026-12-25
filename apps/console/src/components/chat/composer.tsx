@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useFileDetails } from '@/hooks/file-queries';
 import { chatAgentOptions, useOptionSearch } from '@/hooks/options-queries';
 import { useKnowledgeBaseSearch } from '@/hooks/knowledge-queries';
@@ -49,7 +50,7 @@ export interface KbOption {
 export function KbChips({ kbs, within, value, onChange, disabled, agentName, oneLine = false, picker = true }: { kbs: KbOption[]; within?: string[]; value: string[]; onChange: (ids: string[]) => void; disabled?: boolean; agentName?: string; oneLine?: boolean; /** False where the search list is already open beside the chips. */ picker?: boolean }) {
   const selected = value.map((id) => kbs.find((k) => k.id === id) ?? { id, name: id, color: 'slate' });
   return (
-    <div className={cn('flex items-center gap-1.5', oneLine ? cn('[&>button]:shrink-0', disabled ? 'min-w-0' : 'min-w-8 @min-[1000px]/chat-bar:min-w-28') : 'flex-wrap')}>
+    <div className={cn('flex items-center gap-1.5', oneLine ? cn('[&>button]:shrink-0', disabled ? 'min-w-0' : 'min-w-8 @min-[1000px]/chat-bar:min-w-30') : 'flex-wrap')}>
       <div className={oneLine ? cn('flex min-w-0 items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&>*]:shrink-0', !selected.length && 'hidden') : 'contents'}>
         {selected.map((k) => (
           <Badge key={k.id} variant="outline" className="h-7 gap-1.5 rounded-full bg-background pr-0 pl-2 font-normal">
@@ -65,12 +66,18 @@ export function KbChips({ kbs, within, value, onChange, disabled, agentName, one
       </div>
       {!disabled && picker && (
         <Popover>
-          <PopoverTrigger asChild>
-            <Button variant="outline" size="sm" className="h-6 gap-1 rounded-full px-2 text-xs" aria-label={value.length ? 'Knowledge' : 'Add knowledge'} title={oneLine ? 'Add knowledge' : undefined}>
-              {value.length ? <Plus className="size-3" /> : <Database className="size-3" />}
-              <span className={cn(oneLine && 'sr-only @min-[1000px]/chat-bar:not-sr-only')}>{value.length ? 'Knowledge' : 'Add knowledge'}</span>
-            </Button>
-          </PopoverTrigger>
+          <Tooltip>
+            {/* The popover's trigger is the outer one, so the button's open state is the list's and not the tooltip's. */}
+            <PopoverTrigger asChild>
+              <TooltipTrigger asChild>
+                <Button variant="outline" size="sm" className="h-6 gap-1 rounded-full px-2 text-xs" aria-label={value.length ? 'Knowledge' : 'Add knowledge'}>
+                  {value.length ? <Plus className="size-3" /> : <Database className="size-3" />}
+                  <span className={cn(oneLine && 'sr-only @min-[1000px]/chat-bar:not-sr-only')}>{value.length ? 'Knowledge' : 'Add knowledge'}</span>
+                </Button>
+              </TooltipTrigger>
+            </PopoverTrigger>
+            <TooltipContent className={oneLine ? undefined : 'hidden'}>{value.length ? 'Knowledge' : 'Add knowledge'}</TooltipContent>
+          </Tooltip>
           <PopoverContent align="start" className="w-72 p-0">
             <div className="border-b px-3 py-2 text-xs font-medium">{within && agentName ? `${agentName} can answer from` : 'Answer from these knowledge bases'}</div>
             <KbMenu within={within} agentName={agentName} value={value} onChange={onChange} />
