@@ -84,10 +84,12 @@ async def test_a_new_version_waiting_for_its_reading_leaves_the_indexed_one_answ
     stack: Stack, reading: str
 ) -> None:
     """While a document's new version waits for its reading (documents-service is still reading it, or cannot be
-    reached), keyword and meaning search answer from the indexed version and its citation opens that version's file."""
+    reached), keyword and meaning search answer from the indexed version and its citation opens that version's file.
+    The document names the version that still answers, which it does not while its newest version is the indexed one."""
     src, kb, first = await indexed_help(stack)
     before = await answering(stack, kb["id"])
     assert before == {"keyword": ("Early repayment", first), "meaning": ("Early repayment", first)}, before
+    assert "answeringVersion" not in await only_item(stack.client, src["id"])
     second = (await upload(stack.client, src["id"], "help.pdf", CHANGED_HELP))["fileId"]
     if reading == "still being read":
         stack.readings.pending[second] = 1
@@ -97,13 +99,13 @@ async def test_a_new_version_waiting_for_its_reading_leaves_the_indexed_one_answ
     stack.readings.down = False
     item = await only_item(stack.client, src["id"])
     assert (run["counts"]["reading"], item["status"]) == (1, "processing"), (run, item)
-    assert await answering(stack, kb["id"]) == before
+    assert (await answering(stack, kb["id"]), item.get("answeringVersion")) == (before, "v1")
 
 
 async def test_a_new_version_that_cannot_be_read_leaves_the_indexed_one_answering_both_lanes(stack: Stack) -> None:
     """A new version the reader cannot open fails the document's reading, and keyword and meaning search go on
     answering from the indexed version, whose file the citation opens. The document view shows that version's file and
-    text too, while the document's status and error describe the new one."""
+    text too, while the document's status and error describe the new one and it names the version that still answers."""
     src, kb, first = await indexed_help(stack)
 
     async def viewed() -> tuple[str | None, str | None, list[Any]]:
@@ -119,7 +121,7 @@ async def test_a_new_version_that_cannot_be_read_leaves_the_indexed_one_answerin
     run = data(await stack.client.post(f"/v1/sources/{src['id']}/sync"))
     item = await only_item(stack.client, src["id"])
     assert (run["counts"]["failed"], item["status"], bool(item.get("error"))) == (1, "failed", True), (run, item)
-    assert (await answering(stack, kb["id"]), await viewed()) == (before, view)
+    assert (await answering(stack, kb["id"]), await viewed(), item.get("answeringVersion")) == (before, view, "v1")
 
 
 async def test_a_new_version_with_no_text_leaves_the_indexed_one_answering_both_lanes(stack: Stack) -> None:
@@ -282,7 +284,8 @@ async def test_a_skipped_copy_that_changes_stays_out_of_search_while_its_new_ver
     engine: AsyncEngine, tenant: str, tmp_path: Path
 ) -> None:
     """A document left out of search as a copy of another keeps the text it was skipped for; when it changes and its
-    new version waits for a reading, that text still answers once, from the document that was kept."""
+    new version waits for a reading, that text still answers once, from the document that was kept. Neither the copy
+    nor a document waiting for its first reading names a version that still answers: none of theirs does."""
     intake = KnowledgeFiles(tmp_path)
     readings = LocalReadings(intake)
     question = {"question": "claim after the 30 day window delay"}
@@ -298,10 +301,15 @@ async def test_a_skipped_copy_that_changes_stays_out_of_search_while_its_new_ver
         assert (kept["status"], copy["status"]) == ("indexed", "skipped"), (kept, copy)
         # The copy is the same file as the original, so this client's Files keeps it under the original's name.
         await html_file(client, new["id"], copy["path"], PAGE.replace(b"30 day window", b"45 day window"))
+        await html_file(client, new["id"], "fees.html", b"<html><body><p>A late fee is four percent.</p></body></html>")
         readings.down = True
         data(await client.post(f"/v1/sources/{new['id']}/sync"))
         readings.down = False
-        changed = await only_item(client, new["id"])
-        assert (changed["id"], changed["status"]) == (copy["id"], "processing"), changed
+        rows = {i["path"]: i for i in data(await client.get(f"/v1/sources/{new['id']}/items"))["data"]}
+        changed, never = rows[copy["path"]], rows["fees.html"]
+        waiting = (changed["id"], changed["status"], changed["chunkCount"] > 0, never["status"], never["version"])
+        assert waiting == (copy["id"], "processing", True, "processing", "v0"), rows
         found = data(await client.post("/v1/knowledge-bases/search", json={"kbIds": [kb["id"]], **question}))
     assert [p["itemId"] for p in found["passages"]] == [kept["id"]], found["passages"]
+    named = (changed.get("answeringVersion"), never.get("answeringVersion"))
+    assert named == (None, None), "version named as still answering: the changed copy, the first version"
