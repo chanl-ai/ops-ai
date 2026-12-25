@@ -168,7 +168,7 @@ class WorkingCopy(Out):
 class DefinitionStore:
     # A version is the next number for its workflow unless its digest is stored already; the primary key on the
     # number keeps two saves from taking one (CAS), and the workflow is locked while it is chosen (`_writing`).
-    requires: ClassVar[frozenset[Guarantee]] = frozenset({Guarantee.TRANSACTION, Guarantee.CAS})
+    requires: ClassVar[frozenset[Guarantee]] = frozenset({Guarantee.TRANSACTION, Guarantee.CAS, Guarantee.LOCK})
 
     def __init__(self, tx: Transactions, describe: Describe = unlisted) -> None:
         self.tx = tx
