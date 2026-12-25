@@ -153,6 +153,25 @@ def test_kb_search_sends_collection_filters_and_floors(monkeypatch: pytest.Monke
     assert conditions == [("region", "is", "north"), ("site", "is", "hull-depot")]
 
 
+def test_kb_search_over_several_bases_sends_the_collection_and_filters_too(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`--kb` adds a base to the search; what the question narrows by goes with it, or the answer comes from documents
+    the person meant to leave out."""
+    seen: list[httpx.Request] = []
+    _use(monkeypatch, _client(seen, lambda _r: _ok({"passages": []})))
+    question = "How much notice ends a lease?"
+
+    code = _run("search", "kb_1", question, "--kb", "kb_2", "--collection", "leases", "--filter", "region=north")
+
+    sent: dict[str, Any] = (_bodies(seen, "POST") or [{}])[-1]
+    assert (code, [r.url.path for r in seen]) == (0, [f"{KB}/knowledge-bases/search"])
+    assert sent == {
+        "kbIds": ["kb_1", "kb_2"],
+        "question": question,
+        "collection": "leases",
+        "filters": {"match": "all", "conditions": [{"key": "region", "op": "is", "value": "north"}]},
+    }
+
+
 def test_kb_search_refuses_a_filter_without_a_value(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
