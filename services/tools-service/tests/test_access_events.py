@@ -67,6 +67,26 @@ async def test_a_refused_request_leaves_no_event(
     assert len(await _events(engine, tenant)) == 1
 
 
+async def test_revoking_an_open_request_reports_it_so_its_task_closes(
+    signed_in: tuple[httpx.AsyncClient, dict[str, dict[str, str]]],  # noqa: F811
+    engine: AsyncEngine,
+    tenant: str,
+) -> None:
+    c, people = signed_in
+    url = f"{MODULES}/mod_core_banking"
+    asked = (await c.post(f"{url}/approvals", json=ACCESS, headers=people["james"])).json()["data"]
+    seeded = (await c.get(url, headers=people["maya"])).json()["data"]["approvals"]
+    granted = next(a["id"] for a in seeded if a["status"] == "approved")
+    body = {"ids": [asked["id"], granted], "reason": "No longer needed"}
+    r = await c.post(f"{url}/approvals/revoke", json=body, headers=people["maya"])
+    assert r.status_code == 200 and r.json()["data"]["updated"] == body["ids"], r.text
+    # Only the open request has a task waiting; a grant already decided has none.
+    revoked = [e for e in await _events(engine, tenant) if e["name"] == "tool_access.revoked"]
+    assert [(e["event_key"], e["team_id"], e["actor"]) for e in revoked] == [
+        (asked["id"], asked["deciderTeam"], None)
+    ], revoked
+
+
 async def test_the_relay_posts_each_event_to_agents_service_for_its_tenant_and_team(engine: AsyncEngine) -> None:
     got: list[dict[str, Any]] = []
 
