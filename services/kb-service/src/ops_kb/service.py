@@ -2910,31 +2910,46 @@ class KnowledgeService:
         return ReadingAnswer.model_validate(answer).renditionId if answer.get("status") == "done" else None
 
     async def _duplicates(self, who: Who, s: SourceRow, item: Settled) -> Settled:
-        """An item whose cleaned text another indexed item in the same knowledge base already holds. Flagged (the
-        default): the older one names the newer and leaves search, and both say so. Skipped: the newer one is kept out
-        of search and says which item holds the text."""
+        """An item whose cleaned text another indexed item already holds. A copy leaves search only when every base
+        that reads it also reads the copy kept, so no base loses the text. Flagged (the default): the newer is kept
+        where both can go, and both say so. Skipped: the newer one is kept out of search and says which item holds the
+        text."""
         digest = item.content_digest
         if item.status != "indexed" or not digest:
             return item
         same = await self.store.same_content(who.tenant_id, item.id, digest)
         if not same:
             return item
-        names = ", ".join(sorted(d.title for d in same))
+        readers = await self.store.bases_reading(who.tenant_id, [s.id, *(d.source_id for d in same)])
+        mine = readers[s.id]
         if self.settings_of(s).cleaning.duplicates == "skip":
+            held = [d for d in same if d.duplicate_of is None]
+            if not mine <= set().union(*(readers[d.source_id] for d in held)):
+                return item
             skipped: ItemChanges = {
                 "status": "skipped",
-                "warning": f"Not indexed: the same text is already in {names}.",
+                "warning": f"Not indexed: the same text is already in {', '.join(sorted(d.title for d in held))}.",
             }
             await self.store.update_item(who.tenant_id, item.id, skipped)
             return replace(item, status="skipped")
-        for d in same:
+        # The newer copy is kept unless a base reads an older one and not this one.
+        wider = next((d for d in same if d.duplicate_of is None and mine < readers[d.source_id]), None)
+        keep_id, keep_title = (wider.id, wider.title) if wider else (item.id, item.title)
+        covered = readers[wider.source_id] if wider else mine
+        others = [(d.id, d.title, d.source_id) for d in same if d is not wider]
+        if wider:
+            others.append((item.id, item.title, s.id))
+        left_out = [(i, title) for i, title, source_id in others if readers[source_id] <= covered]
+        for other_id, _ in left_out:
             await self.store.update_item(
                 who.tenant_id,
-                d.id,
-                {"duplicate_of": item.id, "warning": f"Left out of search: {item.title} has the same text."},
+                other_id,
+                {"duplicate_of": keep_id, "warning": f"Left out of search: {keep_title} has the same text."},
             )
-        flagged: ItemChanges = {"warning": f"Same text as {names}, which search now leaves out."}
-        await self.store.update_item(who.tenant_id, item.id, flagged)
+        names = ", ".join(sorted(title for other_id, title in left_out if other_id != item.id))
+        if names:
+            flagged: ItemChanges = {"warning": f"Same text as {names}, which search now leaves out."}
+            await self.store.update_item(who.tenant_id, keep_id, flagged)
         return item
 
     # ── Retrieval ────────────────────────────────────────────────────────

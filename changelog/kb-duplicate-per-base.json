@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-24",
+  "title": "A duplicate no longer hides text elsewhere",
+  "description": "A repeated document stays searchable in bases that read only one copy.",
+  "tag": "fix"
+}

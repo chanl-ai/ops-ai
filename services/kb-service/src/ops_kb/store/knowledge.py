@@ -900,6 +900,7 @@ class SameText(Out):
     title: str
     source_id: str
     processed_at: datetime | None
+    duplicate_of: str | None
 
 
 class CopyName(Out):
@@ -1434,6 +1435,21 @@ class KnowledgeStore(Store):
                     .group_by(kb_base_sources.c.source_id)
                 )
                 return {str(r[0]): int(r[1]) for r in await c.execute(q)}
+
+    async def bases_reading(self, tenant: str, source_ids: list[str]) -> dict[str, set[str]]:
+        """The bases that read each source, in every team: what decides whether a copy can leave search. Ids only,
+        never shown; the row policy would hide another team's base and let its only copy be left out."""
+        found: dict[str, set[str]] = {s: set() for s in source_ids}
+        with isolation.tenant_wide(READERS, tenant_id=tenant):
+            async with self.tx() as c:
+                q = sa.select(kb_base_sources.c.source_id, kb_base_sources.c.kb_id).where(
+                    kb_base_sources.c.tenant_id == tenant,
+                    kb_base_sources.c.source_id.in_(source_ids),
+                    any_team(kb_base_sources, READERS),
+                )
+                for r in await c.execute(q):
+                    found[str(r.source_id)].add(str(r.kb_id))
+        return found
 
     async def create_base(self, row: NewBase, source_ids: list[str]) -> None:
         async with self.tx() as c:
@@ -2100,7 +2116,7 @@ class KnowledgeStore(Store):
         i, other, link, mine = kb_items, kb_items.alias("other"), kb_base_sources, kb_base_sources.alias("mine")
         bases = sa.select(mine.c.kb_id).where(mine.c.tenant_id == tenant, mine.c.source_id == other.c.source_id)
         q = (
-            sa.select(i.c.id, i.c.title, i.c.source_id, i.c.processed_at)
+            sa.select(i.c.id, i.c.title, i.c.source_id, i.c.processed_at, i.c.duplicate_of)
             .join(link, (link.c.tenant_id == i.c.tenant_id) & (link.c.source_id == i.c.source_id))
             .join(other, (other.c.tenant_id == i.c.tenant_id) & (other.c.id == item_id))
             .where(
