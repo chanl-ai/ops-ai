@@ -162,7 +162,11 @@ class Jobs:
         self, owner: str, person: Person, method: str, path: str, params: dict[str, str | int | list[str]] | None = None
     ) -> object:
         """The owner's `data`. ServiceCallError for its refusal (4xx), ServiceUnreachable (503) for anything else."""
-        once = replace(self.client(owner), retries=0)
+        try:
+            once = replace(self.client(owner), retries=0)
+        except ValueError as e:
+            # The install names this owner without its address: left out and named, as one that is down.
+            raise ServiceUnreachable(NO_ANSWER) from e
         try:
             async with asyncio.timeout(self.timeout_s):
                 return await once.request(method, path, params=params, **acting_as(person))
