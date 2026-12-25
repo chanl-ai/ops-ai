@@ -28,8 +28,9 @@ from ops_identity.fastapi import DEV_TEAM
 from ops_kb.agents import StaticAgents
 from ops_kb.app import create_kb_app
 from ops_kb.files import FilesServiceIntake, KnowledgeFiles
-from ops_kb.store.knowledge import KnowledgeStore
+from ops_kb.store.knowledge import KnowledgeStore, kb_items
 from ops_service_kit.settings import Settings
+from ops_store import isolation
 
 from . import test_tool_sources as tool_source
 from .conftest import kb_client
@@ -58,6 +59,17 @@ CHANGED_HELP = policy_pdf(
 CHANGED_RATES = policy_pdf(
     "Rate Sheet", [("1 Fixed rates", "The five-year fixed mortgage rate is now 5.19 percent for insured borrowers.")]
 )
+
+
+@pytest.fixture(autouse=True)
+async def nothing_left_reading(engine: AsyncEngine, tenant: str) -> AsyncIterator[None]:
+    """Ends what a case leaves waiting for its reading: the knowledge schedule's tests share this database, ask every
+    tenant's waiting items again and count what they settle."""
+    yield
+    left = sa.update(kb_items).where(kb_items.c.tenant_id == tenant, kb_items.c.status == "reading")
+    with isolation.tenant_wide("test teardown: no item of this test's tenant stays waiting", tenant_id=tenant):
+        async with isolation.isolated_tx(engine) as conn:
+            await conn.execute(left.values(status="failed"))
 
 
 async def indexed_help(stack: Stack, **source: Any) -> tuple[dict[str, Any], dict[str, Any], str]:
