@@ -11,7 +11,7 @@ import { LoadingButton } from '@/components/shared/loading-button';
 import { Stepper } from '@/components/shared/stepper';
 import { KeyValues, Section } from '@/components/shared/surface';
 import { SourceScopeStep, useSourceScopePreview } from '@/components/sources/source-scope-step';
-import { initialValues, valueErrors } from '@/components/sources/source-values-form';
+import { initialValues, valueErrors } from '@/components/sources/source-values';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Button, buttonVariants } from '@/components/ui/button';

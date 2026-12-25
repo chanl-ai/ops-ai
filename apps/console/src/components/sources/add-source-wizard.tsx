@@ -18,7 +18,7 @@ import { KeyValues, Section } from '@/components/shared/surface';
 import { PRESET_LABEL } from '@/components/sources/ingest-meta';
 import { SchedulePicker } from '@/components/sources/schedule-picker';
 import { SourceScopeStep, useSourceScopePreview } from '@/components/sources/source-scope-step';
-import { initialValues, valueErrors } from '@/components/sources/source-values-form';
+import { initialValues, valueErrors } from '@/components/sources/source-values';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
