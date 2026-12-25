@@ -5125,6 +5125,7 @@ class PublishBlocker(TypedDict, closed=True):
         "owner_missing",
         "owner_left",
         "owner_setting_unread",
+        "owner_unread",
     ]
     message: str
     position: NotRequired[BlockerPosition | None]

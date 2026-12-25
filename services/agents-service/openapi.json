@@ -22914,7 +22914,8 @@
               "eval_setting_unread",
               "owner_missing",
               "owner_left",
-              "owner_setting_unread"
+              "owner_setting_unread",
+              "owner_unread"
             ],
             "title": "Kind",
             "type": "string"
@@ -47225,7 +47226,7 @@
     },
     "/v1/agents/{agent_id}/publish-check": {
       "get": {
-        "description": "What stops the newest draft from being published, each with the field it is in (`position`): a reference the\nbrief names that the agent does not hold, or no owner while the team requires one. Nothing is\nopened or changed; the publish refuses the same list (422 `cannot_publish`). A rule that could not be read\n(`eval_setting_unread`, `owner_setting_unread`) is a warning: `canRequest` stays true and the request waits for a\nreviewer. 422 `not_newest_draft` for any other version.",
+        "description": "What stops the newest draft from being published, each with the field it is in (`position`): a reference the\nbrief names that the agent does not hold, or no owner while the team requires one. Nothing is\nopened or changed; the publish refuses the same list (422 `cannot_publish`). A rule that could not be read\n(`eval_setting_unread`, `owner_setting_unread`, `owner_unread`) is a warning: `canRequest` stays true and the\nrequest waits for a reviewer. 422 `not_newest_draft` for any other version.",
         "operationId": "agents_publish_check",
         "parameters": [
           {

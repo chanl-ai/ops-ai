@@ -2058,10 +2058,11 @@ class PublishBlocker(Out):
         "eval_no_cases",
         "eval_setting_unread",
         # The agent's owner (api/owner_gate.py), while its team requires one: there is none, they left the team, or the
-        # setting or the team's people could not be read.
+        # setting (owner_setting_unread) or whether they are still in the team (owner_unread) could not be read.
         "owner_missing",
         "owner_left",
         "owner_setting_unread",
+        "owner_unread",
     ]
     id: str | None = None
     position: BlockerPosition | None = None

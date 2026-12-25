@@ -419,7 +419,7 @@ An agent's reply carries `governance`: its `owner`, its `sponsor` and its `dataC
 | A new agent | The person who creates it, also through the assistant or an MCP link, is its owner when they are an active member of its team; the team's admin is its sponsor when the team has exactly one. An agent no person creates has neither, and neither is set while the team's people cannot be read |
 | Data class | The higher of the declared class and the highest its granted tools declare. Grants that declare none are listed in `notCounted`; a class nobody can tell has the status `unknown` and is never public |
 | People | Names, roles and membership come from platform-service (`GET /v1/team-people`), kept a minute for reads and asked live for a write or a publish. A caller without `access.view` gets the role without the name and email. The agents list does not look people up: `name`, `role` and `inTeam` are null there |
-| Publish | With the team's `ownerRequired` policy on, the check, the request and the approval refuse with `owner_missing` or `owner_left` (`api/owner_gate.py`). A policy that cannot be read (`owner_setting_unread`) is a warning in the check, holds the request for a reviewer and refuses the approval |
+| Publish | With the team's `ownerRequired` policy on, the check, the request and the approval refuse with `owner_missing` or `owner_left` (`api/owner_gate.py`). A policy (`owner_setting_unread`) or an owner's membership (`owner_unread`) that cannot be read is a warning in the check, holds the request for a reviewer and refuses the approval |
 
 ## An agent as a spec file
 

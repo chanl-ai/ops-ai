@@ -695,8 +695,8 @@ export interface paths {
          * @description What stops the newest draft from being published, each with the field it is in (`position`): a reference the
          *     brief names that the agent does not hold, or no owner while the team requires one. Nothing is
          *     opened or changed; the publish refuses the same list (422 `cannot_publish`). A rule that could not be read
-         *     (`eval_setting_unread`, `owner_setting_unread`) is a warning: `canRequest` stays true and the request waits for a
-         *     reviewer. 422 `not_newest_draft` for any other version.
+         *     (`eval_setting_unread`, `owner_setting_unread`, `owner_unread`) is a warning: `canRequest` stays true and the
+         *     request waits for a reviewer. 422 `not_newest_draft` for any other version.
          */
         get: operations["agents_publish_check"];
         put?: never;
@@ -12703,7 +12703,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "missing_field" | "missing_reference" | "unavailable_reference" | "bad_step" | "bad_check" | "bad_exit" | "sub_skill_not_held" | "prompt_rule_in_text" | "review_open" | "already_published" | "deprecated" | "too_long" | "mention" | "hint" | "eval_failed" | "eval_not_run" | "eval_no_cases" | "eval_setting_unread" | "owner_missing" | "owner_left" | "owner_setting_unread";
+            kind: "missing_field" | "missing_reference" | "unavailable_reference" | "bad_step" | "bad_check" | "bad_exit" | "sub_skill_not_held" | "prompt_rule_in_text" | "review_open" | "already_published" | "deprecated" | "too_long" | "mention" | "hint" | "eval_failed" | "eval_not_run" | "eval_no_cases" | "eval_setting_unread" | "owner_missing" | "owner_left" | "owner_setting_unread" | "owner_unread";
             /** Message */
             message: string;
             position?: components["schemas"]["BlockerPosition"] | null;

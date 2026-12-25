@@ -785,7 +785,7 @@ async def publish_preview(rt: Rt, me: Me, agent_id: str, version: Annotated[int,
 
 
 # The problems that hold a publish request for a reviewer instead of refusing it: a rule that could not be read.
-HELD: Final = frozenset({eval_gate.SETTING_UNREAD, owner_gate.SETTING_UNREAD})
+HELD: Final = frozenset({eval_gate.SETTING_UNREAD, *owner_gate.UNREAD_KINDS})
 
 
 async def _publish_problems(rt: Runtime, row: AgentRow, version: int, spec: Json) -> list[Json]:
@@ -821,8 +821,8 @@ async def publish_check(rt: Rt, me: Me, _: Tx, agent_id: str, version: Annotated
     """What stops the newest draft from being published, each with the field it is in (`position`): a reference the
     brief names that the agent does not hold, or no owner while the team requires one. Nothing is
     opened or changed; the publish refuses the same list (422 `cannot_publish`). A rule that could not be read
-    (`eval_setting_unread`, `owner_setting_unread`) is a warning: `canRequest` stays true and the request waits for a
-    reviewer. 422 `not_newest_draft` for any other version."""
+    (`eval_setting_unread`, `owner_setting_unread`, `owner_unread`) is a warning: `canRequest` stays true and the
+    request waits for a reviewer. 422 `not_newest_draft` for any other version."""
     row = await changeable(rt, me, agent_id, "publish")
     require_newest_draft(row, version)
     problems = await _publish_problems(rt, row, version, (await registry(rt).version(agent_id, version)).spec)
