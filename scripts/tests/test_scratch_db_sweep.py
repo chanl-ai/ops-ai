@@ -87,7 +87,7 @@ def test_a_finished_runs_database_is_dropped_once_it_has_been_quiet(made: list[s
 def test_a_sweep_told_where_to_look_leaves_every_other_runs_database(made: list[str]) -> None:
     mine = make(made, f"{OWN}d")
     # Stands in for another run's database: dead pid, no session, quiet by the clock the sweep is given.
-    other = make(made, f"ops_test_r{DEAD}_{os.getpid():x}0other")
+    other = make(made, f"{OWN}e")
     asyncio.run(sweep.sweep(ADMIN, dry_run=False, now=time.time() + 2 * sweep.QUIET_S, only=f"{OWN}d"))
     assert (asyncio.run(exists(mine)), asyncio.run(exists(other))) == (False, True)
 
