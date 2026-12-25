@@ -1,15 +1,20 @@
 """Readings kept from before the reader changed how it reads a web page, by failure mode: the old marks cleaning a
-page's text away in a new place the file is added to, and a document showing no text until it is read again."""
+page's text away in a new place the file is added to; a document showing no text until it is read again, while it
+is being read again, or after that reading failed; and a caller that looks first taking the older reading for
+today's."""
 
 from __future__ import annotations
 
 from datetime import UTC, datetime
 from typing import Any
 
+import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ops_documents.readings import settings_of
+from ops_documents import readings as readings_module
+from ops_documents.readings import Readings, settings_of
 from ops_documents.store import ReadingsStore
+from ops_documents.store.readings import ReadingRow
 from ops_ingest.reading import FileFacts, Page, Reading, read, to_parsed_document
 from ops_store import isolation
 
@@ -93,3 +98,49 @@ async def test_an_older_reading_says_the_file_has_not_been_read_again(make: Make
         after = (await c.get(f"/v1/documents/readings/{fid}", headers=OPS)).json()["data"]
     assert shown["readerVersion"] == BEFORE and shown.get("readAgain") == {"status": "none"}, shown
     assert "readAgain" not in after, after
+
+
+async def test_a_document_shows_its_older_reading_while_it_is_read_again(
+    make: Make, engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A page too large to read inside the request waits in the queue: the view keeps the older text and says the
+    new reading is waiting, and shows the new one once it is done."""
+    s = make(Models(), Floor())
+    waiting: list[ReadingRow] = []
+
+    async def held(self: Readings, row: ReadingRow) -> None:
+        del self
+        waiting.append(row)
+
+    monkeypatch.setattr(readings_module, "SYNC_BYTES", 10)
+    async with s.client as c:
+        fid = await s.stored(RATES, name="rates.html", mime="text/html")
+        await read_before(s, engine, fid)
+        with monkeypatch.context() as queue:
+            queue.setattr(Readings, "_later", held)
+            asked = await c.post("/v1/documents/readings", json={"fileId": fid}, headers=OPS)
+            shown = (await c.get(f"/v1/documents/readings/{fid}", headers=OPS)).json()["data"]
+        readings = s.extractor.readings
+        assert readings is not None and len(waiting) == 1, waiting
+        await readings.resume()
+        await readings.drain()
+        after = (await c.get(f"/v1/documents/readings/{fid}", headers=OPS)).json()["data"]
+    assert asked.status_code == 202 and asked.json()["data"]["status"] == "queued", asked.text
+    assert shown["status"] == "done" and shown["readerVersion"] == BEFORE, shown
+    assert "4.4 percent" in shown["pages"][0]["text"] and shown["readAgain"] == {"status": "queued"}, shown
+    assert after["status"] == "done" and after["readerVersion"] != BEFORE and "readAgain" not in after, after
+
+
+async def test_a_document_keeps_its_older_reading_when_reading_it_again_fails(make: Make, engine: AsyncEngine) -> None:
+    """The reader of today refuses the file. The view keeps the text the older reader found and says why the new
+    reading failed; the caller that asked is told the failure."""
+    s = make(Models(), Floor())
+    async with s.client as c:
+        fid = await s.stored(bytes(range(256)) * 20, name="rates.html", mime="text/html")
+        await read_before(s, engine, fid)
+        asked = (await c.post("/v1/documents/readings", json={"fileId": fid}, headers=OPS)).json()["data"]
+        shown = (await c.get(f"/v1/documents/readings/{fid}", headers=OPS)).json()["data"]
+    assert asked["status"] == "failed" and asked["error"]["code"] == "unreadable_file", asked
+    assert shown["status"] == "done" and "4.4 percent" in shown["pages"][0]["text"], shown
+    again = shown["readAgain"]
+    assert again["status"] == "failed" and again["error"]["code"] == "unreadable_file", shown
