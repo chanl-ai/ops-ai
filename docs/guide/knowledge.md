@@ -382,8 +382,8 @@ opsai kb add-source "Shift rotas" --kb <kb-id> --collection rotas --ocr off
 | `--ocr off`, `auto` or `always` | Whether text is read from page pictures: never, when a page needs it, or always | Every file of the source is read again |
 | `--furniture`, `--main-content`, `--site-repeats`, each `on` or `off` | What is removed before splitting: page headers, footers and page numbers; everything but a page's main content; lines repeated across a website's pages | The stored readings are split again. No file is read |
 | `--duplicates flag` or `skip` | What happens to a document whose text another document already holds | The stored readings are split again. No file is read |
-| `--split <step>,<step>` | The steps documents are split by, such as `structure,context_headers,table_rows`. The reply's `ingest.preset` names the preset those steps match | The stored readings are split again. No file is read |
-| `--settings @file.json` | Settings with many parts, written as the source update of the API takes them: `rules`, `metadataMapping`, `schedule`, `ingest`. A named option wins over the same setting in the file | Rules apply at the next sync |
+| `--split <step>,<step>` | The steps documents are split by, such as `structure,context_headers,table_rows`. The list replaces the one the source has, so name every step to keep. The reply's `ingest.preset` names the preset those steps match | The stored readings are split again. No file is read |
+| `--settings @file.json` | Settings with many parts, written as the source update of the API takes them: `rules`, `metadataMapping`, `schedule`, `ingest`, `aiCeiling`. A named option wins over the same setting in the file. A file that names the source itself, such as its `name` or `type`, is refused | A change to `metadataMapping` splits the stored readings again. Rules apply at the next sync |
 
 Reading again and splitting again run in the background. The command with no option is refused, because it would save
 nothing. AI steps are approved in the console ([Add AI steps to a source](#add-ai-steps-to-a-source)).

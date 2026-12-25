@@ -28,10 +28,25 @@ CLEANING_SWITCHES = {
     "main-content": ("mainContent", "keep only what the reading marked as a page's main content"),
     "site-repeats": ("siteRepeats", "drop lines repeated across a website's pages"),
 }
+# What a `--settings` file may hold: the settings a source keeps, and nothing that says which source it is.
+SOURCE_SETTINGS = (
+    "collection",
+    "owner",
+    "sensitivity",
+    "tags",
+    "schedule",
+    "parsing",
+    "cleaning",
+    "ingest",
+    "rules",
+    "metadataMapping",
+    "aiCeiling",
+)
 SET_SOURCE = (
     "Change a source's settings; only what is named changes. Changing --ocr reads every file of the source again. "
-    "Changing a cleaning switch, --duplicates or --split splits the stored readings again and reads no file. Both run "
-    "in the background. Rules are applied at the next sync."
+    "Changing a cleaning switch, --duplicates, --split or a settings file's metadataMapping splits the stored readings "
+    "again and reads no file. Both run in the background. --split replaces the whole list of steps, so name every step "
+    "to keep. Rules are applied at the next sync."
 )
 # What a plugin source's input takes, in words, by the type its plugin declares.
 INPUT_WORDS = {"boolean": "true or false", "integer": "a whole number", "number": "a number"}
@@ -332,6 +347,12 @@ def _source_settings(ns: argparse.Namespace) -> dict[str, Any]:
         out = json.loads(Path(ns.settings[1:]).read_text())
         if not isinstance(out, dict):
             raise ValueError(f'{ns.settings[1:]}: the settings are a JSON object, such as {{"rules": []}}')
+        other = sorted(set(out) - set(SOURCE_SETTINGS))
+        if other:
+            raise ValueError(
+                f"{ns.settings[1:]}: {', '.join(other)} cannot be set from a settings file, "
+                f"which holds only {', '.join(SOURCE_SETTINGS)}"
+            )
     for name in ("collection", "owner", "sensitivity"):
         if getattr(ns, name) is not None:
             out[name] = getattr(ns, name)
