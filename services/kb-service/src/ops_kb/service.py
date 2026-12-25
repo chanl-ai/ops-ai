@@ -1356,10 +1356,7 @@ class KnowledgeService:
 
     async def _first_sync(self, who: Who, s: SourceRow) -> None:
         try:
-            if s.type == "tool":
-                await self.sync_tool(who, s, full=False, trigger="manual")
-            else:
-                await self._held_sync(who, s, full=False, retry=False)
+            await self._sync_of_kind(who, s)
         except ApiError as e:
             # A sync that could not start (the lease is held, the plugin turned off) is recorded on its source.
             logger.info("kb_first_sync_not_started", source=s.id, code=e.code)
@@ -1578,15 +1575,20 @@ class KnowledgeService:
 
     async def sync(self, who: Who, source_id: str, *, full: bool = False, retry: bool = False) -> RunView:
         s = await self._changeable_source(who, source_id)
+        return await self._sync_of_kind(who, s, full=full, retry=retry)
+
+    async def _sync_of_kind(
+        self, who: Who, s: SourceRow, *, full: bool = False, retry: bool = False, trigger: str | None = None
+    ) -> RunView:
+        """Every sync of a whole source starts here: an app's source lists and fetches through its tools, any other
+        reads its files."""
         if s.type == "tool":
-            return await self.sync_tool(who, s, full=full, trigger="full" if full else "manual")
-        return await self._held_sync(who, s, full=full, retry=retry)
+            return await self.sync_tool(who, s, full=full, trigger=trigger or ("full" if full else "manual"))
+        return await self._held_sync(who, s, full=full, retry=retry, trigger=trigger)
 
     async def scheduled_sync(self, who: Who, s: SourceRow) -> RunView:
         """A sync the schedule starts, of either kind, recorded with trigger `schedule`."""
-        if s.type == "tool":
-            return await self.sync_tool(who, s, full=False, trigger="schedule")
-        return await self._held_sync(who, s, full=False, retry=False, trigger="schedule")
+        return await self._sync_of_kind(who, s, trigger="schedule")
 
     async def take_lease(self, tenant: str, source_id: str) -> Lease | None:
         """The source's lease, renewed in the background until released; None when another run holds it."""
@@ -3589,7 +3591,7 @@ class KnowledgeService:
         for s in await self.store.sources(who.tenant_id, by_kb.get(kb_id, [])):
             if s.status != "paused":
                 try:
-                    await self._held_sync(who, s, full=False, retry=retry)
+                    await self._sync_of_kind(who, s, retry=retry)
                 except Conflict:
                     # Running now: that run brings it up to date.
                     continue
