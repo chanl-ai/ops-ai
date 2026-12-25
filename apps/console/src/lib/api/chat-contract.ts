@@ -51,6 +51,12 @@ export interface ChatApi {
    * text so far as a stopped reply.
    */
   send(threadId: string, input: SendInput, signal?: AbortSignal): AsyncIterable<ChatStreamEvent>;
+  /**
+   * The frames of a reply that is already running, after the frame numbered `from.after`, until the stream ends;
+   * `from.after` moves on with each frame read, so the next call goes on from there. A stream that ends with neither
+   * `done` nor `error` says nothing about the reply: read the thread again. Absent where no reply outlives its page.
+   */
+  follow?(threadId: string, runId: string, from: { after: number }, signal?: AbortSignal): AsyncIterable<ChatStreamEvent>;
   feedback(threadId: string, messageId: string, feedback: MessageFeedback | null): Promise<void>;
   /** Stops a reply's run on the server: no further model or tool call starts, and the reply ends as stopped with the
    * text so far. 409 `run_finished` once the run has ended. */

@@ -1,0 +1,1 @@
+{"date": "2026-12-25", "title": "A chat reply keeps going after a reload", "description": "Reloading or opening a chat while its reply is still being written shows it as working and follows it to the end.", "tag": "improved"}

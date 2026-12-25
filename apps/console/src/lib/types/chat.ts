@@ -256,6 +256,8 @@ export interface ChatMessage {
   errorRetryable?: boolean;
   /** The service's answer to whether Retry may run this failed reply again from the call that failed. */
   canRetry?: boolean;
+  /** True only on the reply still being written; the page follows its run (`runId`) to the end. */
+  running?: boolean | null;
   /** The pinned guardrail that refused the question (`before`), replaced the answer with its message (`after`) or had it rewritten once (`corrected`). */
   guardrail?: { guardrailId: string; version: number; name: string; topic: string; when: 'before' | 'after' | 'corrected' };
   /** What a guardrail kept back (`withheld`, never shown) or took back after it was shown (`retracted`). Present only

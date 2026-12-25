@@ -38,7 +38,7 @@ import {
   useChatThreadPages,
   useCreateThread,
   useDeleteThread,
-  useLiveTurn,
+  useLiveTurn, useRejoinReply,
   abortAllReplies,
   useSendMessage,
   useStreamingThreadIds,
@@ -65,6 +65,7 @@ export function ChatWorkspace({ threadId }: { threadId?: string }) {
   // An agent that names its knowledge bases is offered those and no others, an empty list offers none; the server does the narrowing.
   const within = openAgent?.kbs?.map((k) => k.id);
   const live = useLiveTurn(threadId);
+  useRejoinReply(threadId);
   const chat = useSendMessage();
   // Replies keep streaming while the person moves between conversations, and stop when they leave chat altogether.
   React.useEffect(

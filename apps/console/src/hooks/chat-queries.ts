@@ -11,7 +11,7 @@ import { IdleTimeout, withIdleTimeout } from '@/lib/api/idle';
 import { withPart } from '@/lib/chat-parts';
 import { localTimeZone } from '@/lib/format';
 import { applyTurnFrame } from '@/lib/turn-blocks';
-import type { BudgetAnswer, ChatFilters, ChatMessage, ChatThreadListParams, ChatThreadInput, ChatThreadPatch, MessageFeedback, SendInput, WidgetAction } from '@/lib/types/chat';
+import type { BudgetAnswer, ChatFilters, ChatMessage, ChatStreamEvent, ChatThread, ChatThreadListParams, ChatThreadInput, ChatThreadPatch, MessageFeedback, SendInput, WidgetAction } from '@/lib/types/chat';
 import type { ListParams } from '@/lib/types/query';
 import { teamKey, useTeamInfiniteQuery, useTeamQuery } from './team-query';
 
@@ -115,6 +115,26 @@ function clear(threadId: string) {
   emit();
 }
 
+/** The live turn after one frame of its reply, the same for a reply this page sent and one it joined part-way. */
+function applyFrame(t: LiveTurn, ev: ChatStreamEvent): LiveTurn {
+  if (ev.type === 'start') return { ...t, userMessage: ev.userMessage ?? t.userMessage, assistant: { ...t.assistant, id: ev.messageId }, phase: 'thinking', runId: ev.runId ?? t.runId };
+  if (ev.type === 'status') return { ...t, phase: ev.phase };
+  if (ev.type === 'tool_start') return { ...t, assistant: { ...t.assistant, toolCalls: [...(t.assistant.toolCalls ?? []), ev.call] } };
+  if (ev.type === 'tool_end') return { ...t, assistant: { ...t.assistant, toolCalls: (t.assistant.toolCalls ?? []).map((c) => (c.id === ev.call.id ? ev.call : c)) } };
+  if (ev.type === 'widget') return { ...t, assistant: { ...t.assistant, widgets: [...(t.assistant.widgets ?? []), ev.widget] } };
+  if (ev.type === 'part') return { ...t, assistant: { ...t.assistant, parts: withPart(t.assistant.parts, ev.part) } };
+  if (ev.type === 'text') return { ...t, phase: 'writing', assistant: { ...t.assistant, content: t.assistant.content + ev.delta } };
+  if (ev.type === 'replace') return { ...t, assistant: { ...t.assistant, content: ev.text } };
+  if (ev.type === 'citations') return { ...t, assistant: { ...t.assistant, citations: ev.citations } };
+  if (ev.type === 'mode' || ev.type === 'plan' || ev.type === 'agent_asked' || ev.type === 'handoff')
+    return { ...t, assistant: { ...t.assistant, turn: applyTurnFrame(t.assistant.turn, ev, t.assistant.content.length) } };
+  // The stored message carries the turn's blocks, rebuilt from the run as a reload rebuilds them.
+  if (ev.type === 'done') return { ...t, assistant: { ...ev.message, turn: ev.message.turn ?? t.assistant.turn } };
+  // The reply keeps the service's message and the refusal's code; the message view words the code for its reader.
+  if (ev.type === 'error') return { ...t, assistant: { ...ev.partial, error: ev.message, errorCode: ev.code ?? ev.partial?.errorCode, errorKind: ev.kind, errorRetryable: ev.retryable } };
+  return t;
+}
+
 // The longest a reply may go without any event (text, status, tool) before the page says it failed: tool calls
 // and checks send status events, so only a stalled turn reaches this.
 const REPLY_IDLE_MS = 120_000;
@@ -145,27 +165,13 @@ async function run(qc: QueryClient, threadId: string, input: SendInput, cutFrom?
       if (ev.type === 'start') {
         messageId = ev.messageId;
         started = true;
-        patch(threadId, (t) => ({ ...t, userMessage: ev.userMessage ?? t.userMessage, assistant: { ...t.assistant, id: ev.messageId }, phase: 'thinking', runId: ev.runId ?? undefined }));
-        // Stop pressed before the run was named: cancel it now; a server that names no run gets the stream closed.
-        if (turns[threadId]?.stopping) {
-          if (ev.runId) cancelRun(threadId, ev.runId);
-          else ctrl.abort();
-        }
-      } else if (ev.type === 'status') patch(threadId, (t) => ({ ...t, phase: ev.phase }));
-      else if (ev.type === 'tool_start') patch(threadId, (t) => ({ ...t, assistant: { ...t.assistant, toolCalls: [...(t.assistant.toolCalls ?? []), ev.call] } }));
-      else if (ev.type === 'tool_end') patch(threadId, (t) => ({ ...t, assistant: { ...t.assistant, toolCalls: (t.assistant.toolCalls ?? []).map((c) => (c.id === ev.call.id ? ev.call : c)) } }));
-      else if (ev.type === 'widget') patch(threadId, (t) => ({ ...t, assistant: { ...t.assistant, widgets: [...(t.assistant.widgets ?? []), ev.widget] } }));
-      else if (ev.type === 'part') patch(threadId, (t) => ({ ...t, assistant: { ...t.assistant, parts: withPart(t.assistant.parts, ev.part) } }));
-      else if (ev.type === 'text') patch(threadId, (t) => ({ ...t, phase: 'writing', assistant: { ...t.assistant, content: t.assistant.content + ev.delta } }));
-      else if (ev.type === 'replace') patch(threadId, (t) => ({ ...t, assistant: { ...t.assistant, content: ev.text } }));
-      else if (ev.type === 'citations') patch(threadId, (t) => ({ ...t, assistant: { ...t.assistant, citations: ev.citations } }));
-      else if (ev.type === 'mode' || ev.type === 'plan' || ev.type === 'agent_asked' || ev.type === 'handoff')
-        patch(threadId, (t) => ({ ...t, assistant: { ...t.assistant, turn: applyTurnFrame(t.assistant.turn, ev, t.assistant.content.length) } }));
-      else if (ev.type === 'done')
-        // The stored message carries the turn's blocks, rebuilt from the run as a reload rebuilds them.
-        patch(threadId, (t) => ({ ...t, assistant: { ...ev.message, turn: ev.message.turn ?? t.assistant.turn } }));
-      // The reply keeps the service's message and the refusal's code; the message view words the code for its reader.
-      else if (ev.type === 'error') patch(threadId, (t) => ({ ...t, assistant: { ...ev.partial, error: ev.message, errorCode: ev.code ?? ev.partial?.errorCode, errorKind: ev.kind, errorRetryable: ev.retryable } }));
+      }
+      patch(threadId, (t) => applyFrame(t, ev));
+      // Stop pressed before the run was named: cancel it now; a server that names no run gets the stream closed.
+      if (ev.type === 'start' && turns[threadId]?.stopping) {
+        if (ev.runId) cancelRun(threadId, ev.runId);
+        else ctrl.abort();
+      }
     }
   } catch (e) {
     if (e instanceof IdleTimeout) {
@@ -215,6 +221,107 @@ export function useLiveTurn(threadId: string | undefined) {
     () => (threadId ? turns[threadId] : undefined),
     () => undefined,
   );
+}
+
+// ── A reply already running when the page opens ──
+// The thread read marks the reply still being written (`running`). The page follows that run's frames from the first
+// one, so the text builds as it did for the page that sent it, and shows the stored copy until the replay has caught up.
+
+/** New connections a dropped stream gets before the page says so; a frame read starts the count again. */
+const REJOIN_TRIES = 3;
+const DROPPED = 'The connection dropped before the reply finished. Reload the page to see how it ended.';
+const runningReply = (thread: ChatThread | undefined) => thread?.messages?.findLast((m) => m.role === 'assistant' && !!m.running && !!m.runId);
+const pause = (ms: number, signal: AbortSignal) =>
+  new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    signal.addEventListener('abort', () => (clearTimeout(timer), resolve()), { once: true });
+  });
+
+async function rejoin(qc: QueryClient, threadId: string, running: ChatMessage) {
+  const follow = api.chat.follow;
+  if (!follow || turns[threadId]) return;
+  const ctrl = new AbortController();
+  controllers[threadId] = ctrl;
+  let stored = running;
+  let from = { after: 0 };
+  const joined = (m: ChatMessage): LiveTurn => ({ threadId, assistant: { id: m.id, role: 'assistant', content: '', at: m.at }, phase: 'thinking', streaming: true, runId: m.runId });
+  let draft = joined(stored);
+  // The replay starts empty: the stored text stays until the replayed text is as long, so nothing shrinks or doubles.
+  const shown = () => (draft.assistant.content.length >= stored.content.length ? draft.assistant : stored);
+  const show = (more: Partial<LiveTurn> = {}) => {
+    draft = { ...draft, ...more };
+    turns = { ...turns, [threadId]: { ...draft, assistant: shown(), stopping: turns[threadId]?.stopping } };
+    emit();
+  };
+  show();
+  let ended = false;
+  let tries = 0;
+  try {
+    while (!ended) {
+      // One connection: closed by itself when it goes quiet, and with the reply when the person leaves chat.
+      const conn = new AbortController();
+      const leave = () => conn.abort();
+      ctrl.signal.addEventListener('abort', leave, { once: true });
+      let read = false;
+      let dropped = false;
+      try {
+        for await (const ev of withIdleTimeout(follow(threadId, draft.runId!, from, conn.signal), REPLY_IDLE_MS)) {
+          read = true;
+          tries = 0;
+          // The question is in the thread already; only the reply is live.
+          draft = { ...applyFrame(draft, ev), userMessage: undefined };
+          show();
+          if (ev.type === 'done' || ev.type === 'error') ended = true;
+        }
+      } catch (e) {
+        if (e instanceof IdleTimeout) conn.abort();
+        else dropped = true;
+      } finally {
+        ctrl.signal.removeEventListener('abort', leave);
+      }
+      if (ctrl.signal.aborted) return clear(threadId);
+      if (ended) break;
+      if (dropped) {
+        if (tries >= REJOIN_TRIES) {
+          // Nobody typed anything here, so there is nothing to send or run again: the text so far stays, with why.
+          draft = { ...draft, assistant: { ...shown(), running: undefined, error: DROPPED, errorRetryable: false, canRetry: false } };
+          stored = draft.assistant;
+          return show({ streaming: false });
+        }
+        tries += 1;
+        await pause(1_000 * 2 ** (tries - 1), ctrl.signal);
+        if (ctrl.signal.aborted) return clear(threadId);
+        continue;
+      }
+      // Closed with no last frame, or quiet: that says nothing about the reply, so the thread is read again.
+      await qc.invalidateQueries({ queryKey: ['chat'] });
+      const now = runningReply(qc.getQueryData<ChatThread>(teamKey(ck.thread(threadId))));
+      if (!now) return clear(threadId);
+      if (now.runId !== draft.runId) {
+        // Another run took the reply over: it is followed from its own first frame.
+        stored = now;
+        from = { after: 0 };
+        draft = joined(now);
+        show();
+      } else if (!read) await pause(1_000, ctrl.signal);
+    }
+  } finally {
+    if (controllers[threadId] === ctrl) delete controllers[threadId];
+  }
+  // The server stored the reply (finished, stopped or failed part-way); show its copy, then drop the live one.
+  show({ streaming: false });
+  await qc.invalidateQueries({ queryKey: ['chat'] });
+  if (!controllers[threadId]) clear(threadId);
+}
+
+/** Follows the reply still being written in a thread this page did not send it from: opened or reloaded mid-reply. */
+export function useRejoinReply(threadId: string | undefined) {
+  const qc = useQueryClient();
+  const running = runningReply(useChatThread(threadId).data);
+  const live = useLiveTurn(threadId);
+  React.useEffect(() => {
+    if (threadId && running && !live) void rejoin(qc, threadId, running);
+  }, [qc, threadId, running, live]);
 }
 
 const streamingIds = () => Object.values(turns).filter((t) => t.streaming).map((t) => t.threadId).join(',');
