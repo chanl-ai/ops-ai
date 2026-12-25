@@ -87,7 +87,7 @@ stopped mid-run and stay in the service's tests too.
 | Layer | Script | State |
 |---|---|---|
 | api | `agents-service/scripts/test-uc-agents-8-api.py` | Passes locally (steps 1 to 8): `make usecase-test UC=uc-agents-8 LAYER=api` on the stack `make up` started |
-| ui | `agents-service/scripts/test-uc-agents-8-ui.mjs` | Written, not yet run (steps 9 to 18): it fails until the console draws the header group, the sheet and the Publish dialog's owner row |
+| ui | `agents-service/scripts/test-uc-agents-8-ui.mjs` | Passes locally (steps 9 to 18): `make usecase-test UC=uc-agents-8 LAYER=ui` on the stack `make up` started |
 
 ## Non-vacuous check
 
