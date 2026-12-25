@@ -416,18 +416,24 @@ def _account_ids(c: Mapping[str, JsonValue]) -> list[str]:
 
 def _failure(outcome: ToolOutcome, tool: str) -> Json:
     """What a failed call tells the case: the gateway's error (code, status, side, message) or a refusal's text.
-    A file tool answers its sentence as `error` itself, with the code beside it."""
+    A file tool answers its sentence as `error` itself, with the code beside it, and the files to choose from when
+    a name matched several."""
     out = outcome.output
     said: Any = cast(Json, out).get("error") if isinstance(out, dict) else None
     if isinstance(said, str):
         said = {"message": said, "code": cast(Json, out).get("code")}
     err: Json = cast(Json, said) if isinstance(said, dict) else {}
-    return {
-        "tool": tool,
-        "status": err.get("status"),
-        "code": err.get("code"),
-        "message": str(err.get("message") or (out if isinstance(out, str) else "The call failed.")),
-    }
+    message = str(err.get("message") or (out if isinstance(out, str) else "The call failed."))
+    return {"tool": tool, "status": err.get("status"), "code": err.get("code"), "message": message + _choices(out)}
+
+
+def _choices(out: Any) -> str:
+    """The files a name matched, each as `name (id)`, for a failure that asks to name one by its id; else nothing."""
+    files: Any = cast(Json, out).get("files") if isinstance(out, dict) else None
+    if not isinstance(files, list):
+        return ""
+    named = [f"{f.get('name')} ({f.get('fileId')})" for f in cast(list[Any], files) if isinstance(f, dict)]
+    return f" {', '.join(named)}." if named else ""
 
 
 async def attachment_text(deps: GraphDeps, attachment: Mapping[str, JsonValue]) -> str:
