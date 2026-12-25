@@ -64,6 +64,8 @@ file_splits = sa.Table(
     sa.UniqueConstraint("tenant_id", "key_hash", name="uq_file_splits_key"),
     sa.Index("ix_file_splits_status", "status"),
     sa.Index("ix_file_splits_file", "tenant_id", "file_id"),
+    # The jobs list's order within a team (store/jobs_page.py).
+    sa.Index("ix_file_splits_team_asked", "tenant_id", "team", "asked_at", "id"),
     info={**TENANT_SCOPED, **team_owned("team")},
 )
 

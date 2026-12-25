@@ -52,6 +52,13 @@ UNFINISHED = [status for status, state in STATE_OF.items() if state in ("waiting
 # A file's Markdown is kept as a reading of its own, under a settings key that names its version third
 # (ops_documents.readings.markdown_key). Nobody asked for it, so it is no job.
 MARKDOWN = "%:md%:%"
+# The list's order within a team; the extractions' and splits' own such index is on their tables. A reading has no id.
+sa.Index(
+    "ix_documents_readings_team_created",
+    documents_readings.c.tenant_id,
+    documents_readings.c.team,
+    documents_readings.c.created_at,
+)
 
 
 class WorkRow(Out):
@@ -152,16 +159,21 @@ class WorkStore(Store):
         is always listed, the rest from `since` on. A search matches an id, or a file among `files`: the ones the
         caller found by name, since files-service keeps the names. The counts leave the state and kind filters out;
         `total` counts under all of them."""
-        work = sa.union_all(
-            _readings(every_team=every_team), _extractions(every_team=every_team), _splits(every_team=every_team)
-        ).subquery("work_rows")
-        w = work.c
+        parts = [_readings(every_team=every_team), _extractions(every_team=every_team), _splits(every_team=every_team)]
         since = datetime.fromisoformat(q.finished_since(now_iso()))
-        where = [sa.or_(w.status.in_(UNFINISHED), sa.func.coalesce(w.finished_at, w.queued_at) >= since)]
-        if words := (q.search or "").strip():
-            named = [w.file_id.in_(files)] if files else []
-            where.append(sa.or_(contains(w.key, words), contains(w.file_id, words), *named))
-        counted = sa.select(w.work, w.status, sa.func.count()).where(*where).group_by(w.work, w.status)
+        words = (q.search or "").strip()
+
+        def covered(work: sa.Subquery) -> list[sa.ColumnElement[bool]]:
+            w = work.c
+            where = [sa.or_(w.status.in_(UNFINISHED), sa.func.coalesce(w.finished_at, w.queued_at) >= since)]
+            if words:
+                named = [w.file_id.in_(files)] if files else []
+                where.append(sa.or_(contains(w.key, words), contains(w.file_id, words), *named))
+            return where
+
+        every = sa.union_all(*parts).subquery("work_rows")
+        n_of = sa.select(every.c.work, every.c.status, sa.func.count()).where(*covered(every))
+        counted = n_of.group_by(every.c.work, every.c.status)
         states = [status for status, state in STATE_OF.items() if not q.state or state in q.state]
         works = [word for word, kind in KIND_OF.items() if not q.kind or kind in q.kind]
         by_state: Counter[str] = Counter()
@@ -175,11 +187,21 @@ class WorkStore(Store):
                     if status in states and word in works:
                         total += n
                 page, offset = page_window(total, q.page, q.page_size)
+                # Each table gives its newest rows up to the page's end, so its index on team and time answers the page
+                # and the union sorts those few rows, never the team's whole history.
+                newest: list[sa.Select[*tuple[Any, ...]]] = []
+                for part in parts:
+                    rows_of = part.subquery("part")
+                    p = rows_of.c
+                    where = (*covered(rows_of), p.status.in_(states), p.work.in_(works))
+                    top = sa.select(rows_of).where(*where).order_by(p.queued_at.desc(), p.key.desc())
+                    # A select of its own: SQL Server takes no ORDER BY directly in a union's select.
+                    newest.append(sa.select(top.limit(offset + q.page_size).subquery("newest")))
+                work = sa.union_all(*newest).subquery("work_rows")
                 listed = (
                     sa.select(work)
-                    .where(*where, w.status.in_(states), w.work.in_(works))
                     # The word and the key are the job's id, so equal times come in the order of the ids.
-                    .order_by(w.queued_at.desc(), w.work.desc(), w.key.desc())
+                    .order_by(work.c.queued_at.desc(), work.c.work.desc(), work.c.key.desc())
                     .limit(q.page_size)
                     .offset(offset)
                 )

@@ -1,6 +1,6 @@
 -- Ops AI schema for SQL Server, compiled from the store models by deploy/database/mssql.py; do not edit.
 -- For review; apply bundle.sql, not these.
--- documents-service, stamped at documents_0026
+-- documents-service, stamped at 20261225_1744_jobs_list_index
 CREATE TABLE document_types (
 	tenant_id VARCHAR(64) NOT NULL, 
 	id VARCHAR(64) NOT NULL, 
@@ -146,6 +146,8 @@ CREATE INDEX ix_extractions_file ON extractions (tenant_id, file_id);
 GO
 CREATE INDEX ix_extractions_status ON extractions (status);
 GO
+CREATE INDEX ix_extractions_team_asked ON extractions (tenant_id, team, asked_at, id);
+GO
 CREATE INDEX ix_extractions_type_reads ON extractions (tenant_id, team, type_id, status, finished_at);
 GO
 CREATE TABLE documents_outbox (
@@ -213,6 +215,8 @@ CREATE TABLE documents_readings (
 GO
 CREATE INDEX ix_documents_readings_status ON documents_readings (status);
 GO
+CREATE INDEX ix_documents_readings_team_created ON documents_readings (tenant_id, team, created_at);
+GO
 CREATE TABLE documents_reading_pages (
 	tenant_id VARCHAR(64) NOT NULL, 
 	team VARCHAR(64) NOT NULL, 
@@ -262,6 +266,8 @@ GO
 CREATE INDEX ix_file_splits_file ON file_splits (tenant_id, file_id);
 GO
 CREATE INDEX ix_file_splits_status ON file_splits (status);
+GO
+CREATE INDEX ix_file_splits_team_asked ON file_splits (tenant_id, team, asked_at, id);
 GO
 CREATE TABLE split_segments (
 	id VARCHAR(64) NOT NULL, 
@@ -453,5 +459,5 @@ CREATE TABLE alembic_version_documents (
     CONSTRAINT alembic_version_documents_pkc PRIMARY KEY (version_num)
 );
 GO
-INSERT INTO alembic_version_documents (version_num) VALUES ('documents_0026');
+INSERT INTO alembic_version_documents (version_num) VALUES ('20261225_1744_jobs_list_index');
 GO
