@@ -81,6 +81,7 @@ PNG scan and a two-page TIFF scan, all of a made-up enrolment form.
 | S18 | A rows-only source turns a small table into pipe text, indexing its ignored columns and printing the no-tables note | `test_split.py::test_a_rows_only_source_splits_every_table_into_rows_however_small` |
 | S19 | Row pieces are numbered before text, so a long table fills the pieces a document card reads | `test_split.py::test_a_documents_text_pieces_come_before_its_row_pieces` |
 | S20 | A long spreadsheet or export becomes a piece per row beside a text splitter, multiplying a source's pieces, embeddings and rebuild cost | `test_split.py::test_a_table_over_the_row_limit_stays_text_beside_a_splitter_but_is_rows_for_a_rows_only_source` |
+| S21 | A `fixed` window that runs over a heading indexes neither heading's words, so a question worded like a heading finds no passage | `test_split.py::test_a_fixed_window_across_two_headings_holds_each_headings_words` |
 
 ## Metadata, dedupe, versions, rules
 
