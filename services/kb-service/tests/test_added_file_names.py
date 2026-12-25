@@ -72,3 +72,17 @@ async def test_a_new_version_under_the_same_path_replaces_the_old_one_and_says_s
     added = await _add(client, kb, newer, **{newer: "east/fees.pdf"})
     assert [f["replaced"] for f in added["files"]] == [True]
     assert await _paths(client, source) == ["east/fees.pdf"]
+
+
+async def test_a_replaced_file_added_again_under_a_folder_name_stands_beside_its_replacement(
+    client: httpx.AsyncClient,
+) -> None:
+    made = {"name": "Office fees", "owner": "james@harborpine.example"}
+    kb = data(await client.post("/v1/knowledge-bases", json=made), 201)["id"]
+    east, west = await _put(client, RATES), await _put(client, HARDSHIP)
+    source = (await _add(client, kb, east))["sourceId"]
+    assert [f["replaced"] for f in (await _add(client, kb, west))["files"]] == [True]
+    back = await _add(client, kb, east, **{east: "east/fees.pdf"})
+    assert [f["replaced"] for f in back["files"]] == [False]
+    data(await client.post(f"/v1/sources/{source}/sync"))
+    assert await _paths(client, source) == ["east/fees.pdf", "fees.pdf"]
