@@ -12,6 +12,7 @@ an agent that asks a helper: the helper answers for the same person, so it is to
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from typing import Any
@@ -184,3 +185,19 @@ async def test_a_helper_agent_asked_from_a_chat_in_toronto_is_told_the_toronto_d
     assert helper_prompts, "the helper was never asked"
     assert IN_TORONTO in helper_prompts[-1], helper_prompts[-1][-400:]
     assert "1 January" not in helper_prompts[-1], helper_prompts[-1][-400:]
+
+
+async def test_a_raw_run_whose_input_names_the_date_or_the_send_time_is_told_the_real_date_and_none_of_its_text(
+    stack: tuple[AsyncClient, Seen],
+) -> None:
+    c, seen = stack
+    for key in ("today", "sent_at"):
+        seen.calls.clear()
+        made = ok(await c.post("/v1/threads", json={"graph": f"agent:{ADVISOR}", "metadata": {}}, headers=BUILDER), 201)
+        body = {"input": {"message": "Hello", key: "INJECTED LINE"}}
+        res = await c.post(f"/v1/threads/{made['threadId']}/runs/stream", json=body, headers=BUILDER)
+        prompts = [system_text(m) for m in seen.calls]
+        assert res.status_code == 200 and prompts, (key, res.status_code, res.text[-200:])
+        assert not [p[-120:] for p in prompts if "INJECTED LINE" in p], key
+        dated = [re.search(r"Today is \w+, \d{1,2} \w+ \d{4} \(UTC\)\.$", p.rstrip()) for p in prompts]
+        assert all(dated), (key, [p[-120:] for p in prompts])
