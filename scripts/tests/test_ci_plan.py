@@ -427,8 +427,8 @@ def test_no_job_runs_one_entry_of_the_check_list_and_the_plan_has_no_key_for_one
 
 def test_release_proof_waits_for_heavy_and_a_pull_request_still_gets_ci_ok() -> None:
     jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
-    script_step = next(s for s in jobs["checks"]["steps"] if s.get("name") == "Script tests")
-    assert "heavy" not in script_step["if"], script_step
+    # The script tests wait for heavy only as the check list does: never on a narrow plan.
+    assert "outputs.full != 'true' || needs.plan.outputs.heavy != 'true'" in jobs["script-tests"]["if"]
     assert "outputs.heavy == 'true'" in jobs["release-proof"]["if"], jobs["release-proof"]["if"]
     # Skipped jobs pass the gate.
     assert _gate({"plan": "success", "repo": "skipped", "store-mssql": "skipped", "release-proof": "skipped"}) == 0
@@ -522,12 +522,10 @@ def test_a_main_push_is_still_planned_from_its_changed_paths(tmp_path: Path) -> 
 
 
 def test_a_pull_request_that_changes_scripts_or_a_workflow_runs_the_script_tests(tmp_path: Path) -> None:
-    jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
-    step = next(s for s in jobs["checks"]["steps"] if s.get("name") == "Script tests")
     for changed in ("scripts/pr_flow.py", ".github/workflows/ci.yml", "docs/usecases/lib/deployed_guard.py"):
         p = plan(tmp_path, changed, event="pull_request")
-        assert ci_local.condition(step["if"], p) is True, (changed, p)
-    assert ci_local.condition(step["if"], plan(tmp_path, "apps/console/src/x.ts", event="pull_request")) is False
+        assert _runs("script-tests", p), (changed, p)
+    assert not _runs("script-tests", plan(tmp_path, "apps/console/src/x.ts", event="pull_request"))
 
 
 def test_a_change_under_deploy_fly_or_deploy_images_alone_runs_the_script_tests(tmp_path: Path) -> None:
@@ -535,18 +533,31 @@ def test_a_change_under_deploy_fly_or_deploy_images_alone_runs_the_script_tests(
     script test while touching nothing under scripts/. A change of deploy/fly/staging/apps.py alone passed its pull
     request and its queue run with the script tests skipped, and the push to develop, which plans every suite, failed
     on them."""
-    jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
-    step = next(s for s in jobs["checks"]["steps"] if s.get("name") == "Script tests")
     for changed in ("deploy/fly/staging/apps.py", "deploy/images/chains"):
         for event in ("pull_request", "merge_group"):
             p = plan(tmp_path, changed, event=event)
-            assert (p["full"], _runs("checks", p), ci_local.condition(step["if"], p)) == ("false", True, True), (
+            assert (p["full"], _runs("checks", p), _runs("script-tests", p)) == ("false", True, True), (
                 event,
                 changed,
                 p,
             )
     # Other files under deploy/ stay out: the compose and k8s proofs have their own checks.
-    assert ci_local.condition(step["if"], plan(tmp_path, "deploy/k8s/base/x.yaml", event="pull_request")) is False
+    assert not _runs("script-tests", plan(tmp_path, "deploy/k8s/base/x.yaml", event="pull_request"))
+
+
+def test_the_script_tests_are_their_own_job_with_the_environment_they_had_in_checks() -> None:
+    checks, scripts = _ci_job("checks"), _ci_job("script-tests")
+    assert scripts["name"] == "script tests"  # the merge queue takes it over by this name
+    run = "uv run pytest -q -n auto --dist loadfile scripts/tests"
+    assert [s.get("run") for s in scripts["steps"]].count(run) == 1
+    assert run not in [s.get("run") for s in checks["steps"]]
+    # Nothing the tests had beside them is left behind: a test that skips without a tool would pass unrun.
+    assert scripts["services"] == checks["services"]
+    setup = next(s for s in scripts["steps"] if s.get("uses") == "./.github/actions/setup")
+    assert setup["with"] == {"node": "true", "browser": "true", "infra": "true"}, setup["with"]
+    assert any("caddy" in s.get("run", "") for s in scripts["steps"])
+    # A red one blocks the merge.
+    assert "script-tests" in _ci_ok()[0]["needs"] and "script-tests" in _ci_job("ready")["needs"]
 
 
 def test_the_repo_job_is_one_matrix_entry_per_suite_and_check(tmp_path: Path) -> None:

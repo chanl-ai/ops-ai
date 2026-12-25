@@ -162,9 +162,8 @@ jobs:
     # documents only runs it too (checklist, not code): entries read Markdown, as the queue's run of the list does.
     if: (needs.plan.outputs.checklist == 'true' &&(needs.plan.outputs.full != 'true' || needs.plan.outputs.heavy != 'true')) || needs.plan.outputs.release == 'true'
     runs-on: ubuntu-24.04
-    # make checks takes about 6 minutes and, when scripts/ changed, the script tests about 8 more (2026-11-22: 6m + 7m41s
-    # was cancelled at 15).
-    timeout-minutes: 25
+    # make checks takes about 8 minutes (2026-12-25).
+    timeout-minutes: 20
     services:
       postgres:
         # PostgreSQL 17 with pgvector, which knowledge search by meaning needs (kb_0021).
@@ -178,15 +177,11 @@ jobs:
           fetch-depth: 0
       - uses: ./.github/actions/setup
         with:
-          # The SDK drift check, the changelog check and the console's standards run on node; the script tests drive
-          # the commit hooks, which run pnpm.
+          # The SDK drift check, the changelog check and the console's standards run on node.
           node: "true"
           # The use case runner's own tests (packages/usecase-runner sample-data.test.ts) drive its chromium; the action
           # caches the browser by the lockfile, so only a lockfile change downloads it again.
           browser: "true"
-          # The script tests start tools-service (scripts/tests/test_page_stack.py), which loads its review key into
-          # OPA at start and exits when none answers; with OPS_INFRA=external that is the side container infra starts.
-          infra: ${{ needs.plan.outputs.scripts }}
       - name: Lint and format the changed Python
         run: |
           base=$(scripts/ci-own-base.sh "$BASE_SHA")
@@ -207,10 +202,45 @@ jobs:
           docker rm "$id" >/dev/null
           caddy version
       - run: make -s checks
-      - name: Script tests
-        # The slowest check here; it runs whenever scripts/ or a workflow changed, so a pull request sees what the queue will.
-        if: needs.plan.outputs.scripts == 'true'
-        run: uv run pytest -q -n auto --dist loadfile scripts/tests
+
+  script-tests:
+    # The slowest check, so it runs beside `checks`, not after it. Planned as `checks` is (a full heavy plan runs it in
+    # the `repo` job's scripts part instead), and only when scripts/ or a workflow changed.
+    name: script tests
+    needs: plan
+    if: needs.plan.outputs.scripts == 'true' && ((needs.plan.outputs.checklist == 'true' && (needs.plan.outputs.full != 'true' || needs.plan.outputs.heavy != 'true')) || needs.plan.outputs.release == 'true')
+    runs-on: ubuntu-24.04
+    # About 6 minutes of tests (2026-12-25).
+    timeout-minutes: 20
+    services:
+      postgres:
+        # PostgreSQL 17 with pgvector, which knowledge search by meaning needs (kb_0021).
+        image: pgvector/pgvector:pg17
+        env: { POSTGRES_USER: ops, POSTGRES_PASSWORD: ops, POSTGRES_DB: ops_runtime }
+        ports: ["5477:5432"]
+        options: --health-cmd "pg_isready -U ops -d ops_runtime" --health-interval 2s --health-timeout 3s --health-retries 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+        with:
+          # The tests drive the commit hooks, which run pnpm, and the use case harness, which drives chromium.
+          node: "true"
+          browser: "true"
+          # scripts/tests/test_page_stack.py starts tools-service, which loads its review key into OPA at start and exits
+          # when none answers; with OPS_INFRA=external that is the side container infra starts.
+          infra: "true"
+      # The same Caddy `checks` installs, so no test that runs it is left without one.
+      - name: Install the image's Caddy for the gateway route check
+        run: |
+          pin=$(sed -n 's/^FROM \${IMAGE_REGISTRY}\(caddy:[^ ]*\) AS caddy-image$/\1/p' deploy/fly/Dockerfile)
+          scripts/retry-network.sh -t 120 -l "caddy pull" -- docker pull "$pin"
+          id=$(docker create "$pin")
+          sudo docker cp "$id":/usr/bin/caddy /usr/local/bin/caddy
+          docker rm "$id" >/dev/null
+          caddy version
+      - run: uv run pytest -q -n auto --dist loadfile scripts/tests
 
   golden-ddl:
     # The SQL Server DDL the store models compile to equals the reviewed golden files under deploy/database/golden/mssql.
@@ -817,7 +847,7 @@ jobs:
     # scripts/pr_flow.py ready; its --self-test is in make checks.
     name: ready
     if: always() && github.event.pull_request.draft != true && needs.plan.outputs.clock != 'false' && !(github.base_ref == 'main' && (startsWith(github.head_ref, 'rc/') || startsWith(github.head_ref, 'hotfix/')))
-    needs: [plan, checks, service, package, console, docs, repo, store-mssql, release-proof, usecases, maintainer-review]
+    needs: [plan, checks, script-tests, service, package, console, docs, repo, store-mssql, release-proof, usecases, maintainer-review]
     runs-on: ubuntu-24.04
     # CodeQL may still be running when the last job ends; this waits for it (codeql.yml allows it 45 minutes).
     timeout-minutes: 50
@@ -869,7 +899,7 @@ jobs:
     name: ci-ok
     # Skipped on a push to develop that planned nothing, so no green here reads as a test of that commit.
     if: always() && github.event.pull_request.draft != true && needs.plan.outputs.clock != 'false'
-    needs: [plan, full-run, checks, golden-ddl, service, package, console, docs, repo, store-mssql, release-proof, usecases, maintainer-review, generated, generated-commit, ready]
+    needs: [plan, full-run, checks, script-tests, golden-ddl, service, package, console, docs, repo, store-mssql, release-proof, usecases, maintainer-review, generated, generated-commit, ready]
     runs-on: ubuntu-24.04
     # The CodeQL step waits up to 5 minutes for an analysis `ready` did not already wait for.
     timeout-minutes: 15
