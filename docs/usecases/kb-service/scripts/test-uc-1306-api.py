@@ -1,0 +1,117 @@
+# The use case runner puts docs/usecases/lib (usecase_harness) on the path; pyright alone cannot see it.
+# pyright: basic, reportMissingImports=false
+"""uc-1306 add data in four ways, api layer: docs/usecases/knowledge/add-data-in-four-ways.md. Own kb-service with its
+files-service and documents-service; no model is called. Each check is what a dialog of Add data source sends and
+what its message and the Documents tab then read. The website and app steps need a browser and are in the ui script."""
+
+from __future__ import annotations
+
+import tempfile
+import time
+from pathlib import Path
+from typing import Any
+
+import real_documents as docs
+from usecase_harness import check, data, finish, kb, put_in_files
+
+OWNER = "maya@harborpine.example"
+RUN = str(int(time.time()))[-6:]
+FEES = b"# Wire fees\n\nAn outgoing wire costs 25 dollars. An incoming wire is free."
+
+
+def documents(k: Any, base: str, **params: Any) -> list[dict[str, Any]]:
+    return data(k.get(f"/v1/knowledge-bases/{base}/documents", params={"pageSize": 50, **params}))["data"]
+
+
+def settled(k: Any, base: str, count: int) -> list[dict[str, Any]]:
+    """The base's documents once `count` of them are indexed or failed, as the Documents tab shows them."""
+    deadline = time.monotonic() + 240
+    while True:
+        rows = documents(k, base)
+        done = [d for d in rows if d["status"] in ("indexed", "failed")]
+        if len(done) >= count or time.monotonic() > deadline:
+            return rows
+        time.sleep(2)
+
+
+def by_status(rows: list[dict[str, Any]], status: str) -> list[str]:
+    return sorted(d["path"] for d in rows if d["status"] == status)
+
+
+def main() -> None:
+    with tempfile.TemporaryDirectory(prefix="uc-1306-") as tmp, kb(Path(tmp) / "files") as k:
+        base = data(k.post("/v1/knowledge-bases", json={"name": f"Fees {RUN}", "owner": OWNER}))["id"]
+
+        # 2 Upload files: three files in one call; the reply names what it took and the run that reads them.
+        files = {
+            "fees.md": (FEES, "text/markdown"),
+            "limits.pdf": (docs.policy(), "application/pdf"),
+            # A PDF that asks for a password cannot be read. A text file named like a PDF is read as the text it is.
+            "broken.pdf": (docs.locked_pdf(), "application/pdf"),
+        }
+        ids = [put_in_files(k.files_url, name, body, mime=mime) for name, (body, mime) in files.items()]
+        asked = k.post(f"/v1/knowledge-bases/{base}/documents", json={"fileIds": ids})
+        added = data(asked)
+        took = sorted(f["name"] for f in added["files"])
+        check("2a the reply names the three files it took and their run", asked.status_code in (200, 202) and took == sorted(files), added)
+        rows = settled(k, base, 3)
+        ready, failed = by_status(rows, "indexed"), by_status(rows, "failed")
+        check("2b the Documents tab settles to two ready and broken.pdf failed", (ready, failed) == (["fees.md", "limits.pdf"], ["broken.pdf"]), [(d["path"], d["status"]) for d in rows])
+        run = data(k.get(f"/v1/sync-runs/{added['run']['id']}"))
+        named = [e.get("itemTitle") for e in run.get("errors") or []]
+        check("2c the run counts one failed file and names it", (run["counts"].get("failed"), named) == (1, ["broken.pdf"]), {"counts": run["counts"], "errors": run.get("errors")})
+
+        # 3 Write a page without a title: refused, nothing saved.
+        untitled = k.post(f"/v1/knowledge-bases/{base}/pages", json={"title": "", "text": "Some text."})
+        check("3 a page without a title is refused and no document is made", untitled.status_code == 400 and len(documents(k, base)) == 3, untitled.text[:200])
+
+        # 5 Write a page, then one under the same title: the search the dialog asks finds it, and saving replaces it.
+        page = {"title": "Cash drawer limits", "text": "A teller drawer holds at most 5,000 dollars."}
+        first = k.post(f"/v1/knowledge-bases/{base}/pages", json=page)
+        found = [d["title"] for d in documents(k, base, search=page["title"]) if d["title"].lower() == page["title"].lower()]
+        check("5a a search for the exact title finds the page before a second one is saved", first.status_code in (201, 202) and found == [page["title"]], found)
+        k.post(f"/v1/knowledge-bases/{base}/pages", json={**page, "text": "A teller drawer holds at most 7,500 dollars."}).raise_for_status()
+        rows = settled(k, base, 4)
+        same = [d for d in rows if d["title"] == page["title"]]
+        check("5b after Replace the base has one document of that title", len(same) == 1 and len(rows) == 4, [(d["title"], d["status"]) for d in rows])
+
+        # 6 Use an existing source: 25 sources in the team, two of them attached to the base.
+        names = [f"uc1306 {RUN} source {n:02d}" for n in range(1, 26)]
+        made = [data(k.post("/v1/sources", json={"type": "push", "name": name, "kbIds": [base] if n < 2 else []})) for n, name in enumerate(names)]
+        listed = data(k.get("/v1/sources", params={"pageSize": 50, "search": f"uc1306 {RUN}"}))
+        attached = [s["name"] for s in listed["data"] if base in s["usedByKbIds"]]
+        check("6a the list gives a total and marks the two sources the base already reads", listed["pagination"]["total"] == 25 and sorted(attached) == names[:2], {"total": listed["pagination"]["total"], "attached": attached})
+        last = data(k.get("/v1/sources", params={"pageSize": 50, "search": names[24]}))["data"]
+        check("6b search finds the 25th source by name", [s["id"] for s in last] == [made[24]["id"]], [s["name"] for s in last])
+        k.post(f"/v1/knowledge-bases/{base}/sources", json={"sourceIds": [made[24]["id"]]}).raise_for_status()
+        now = data(k.get(f"/v1/sources/{made[24]['id']}"))
+        check("6c attaching it makes the base one of those it feeds", base in now["usedByKbIds"], now["usedByKbIds"])
+
+        # 10 Add files on the base's files source: the file is in the base.
+        extra = put_in_files(k.files_url, "holidays.md", b"# Branch holidays\n\nBranches close on 1 July.", mime="text/markdown")
+        k.post(f"/v1/sources/{added['sourceId']}/files", json={"fileIds": [extra]}).raise_for_status()
+        k.post(f"/v1/sources/{added['sourceId']}/sync")
+        rows = settled(k, base, 5)
+        check("10 a file added on the source page is a document of the base", "holidays.md" in by_status(rows, "indexed"), [(d["path"], d["status"]) for d in rows])
+
+        # 11 Pushed by API: a new source has no run and no items; the sample request makes one document.
+        push = data(k.post("/v1/sources", json={"type": "push", "name": f"Rates feed {RUN}", "kbIds": [base]}))
+        runs = data(k.get(f"/v1/sources/{push['id']}/runs"))["data"]
+        check("11a a new push source waits for items: no run, no items", (runs, push.get("itemsIndexed", 0)) == ([], 0), {"runs": runs, "items": push.get("itemsIndexed")})
+        item = {"name": "rates-2027", "title": "Rates 2027", "text": "The savings rate is 3.1 percent."}
+        sent = k.post(f"/v1/sources/{push['id']}/items", json=item)
+        rows = settled(k, base, 6)
+        check("11b the sample request makes one document", sent.status_code in (200, 202) and [d["title"] for d in rows].count("Rates 2027") == 1, sent.text[:200])
+
+        # 12 New base with broken.pdf and fees.md: the base exists with one document and names the other.
+        second = data(k.post("/v1/knowledge-bases", json={"name": f"Fees new {RUN}", "owner": OWNER}))["id"]
+        both = k.post(f"/v1/knowledge-bases/{second}/documents", json={"fileIds": [ids[2], ids[0]]})
+        rows = settled(k, second, 2)
+        check("12a the new base has fees.md ready and names broken.pdf as failed", both.status_code in (200, 202) and (by_status(rows, "indexed"), by_status(rows, "failed")) == (["fees.md"], ["broken.pdf"]), [(d["path"], d["status"]) for d in rows])
+        again = k.post(f"/v1/knowledge-bases/{second}/retry-failed")
+        rows = settled(k, second, 2)
+        check("12b Try again reads only the failed file again and fees.md stays ready", again.status_code in (200, 202) and by_status(rows, "indexed") == ["fees.md"], again.text[:200])
+    finish()
+
+
+main()
