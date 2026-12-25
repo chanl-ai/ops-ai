@@ -372,37 +372,40 @@ def test_every_source_setting_does_what_its_effect_says() -> None:
         assert rebuild_for(base, after) == {"read": "read", "split": "split"}.get(effect, "none"), path
 
 
-@pytest.mark.parametrize("write", ["index_version", "reindex"])
+@pytest.mark.parametrize("run", ["sync", "full", "rebuild"])
 async def test_a_sensitivity_saved_while_documents_are_written_reaches_those_written_after_it(
-    client: httpx.AsyncClient, engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch, write: str
+    client: httpx.AsyncClient, engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch, run: str
 ) -> None:
-    """A sync and a rebuild read the source once, when they start. A sensitivity saved before they finish
-    must still be the one on every passage, including those of the documents written after the save."""
+    """A sync and a rebuild read the source once, when they start. A sensitivity saved before they finish must still
+    be the one on every passage, including those of the documents written after the save."""
     src = (await file_source(client))["id"]
     stored = [
         (await intakes[client].put("t", DEV_TEAM, body, name=name, mime="application/pdf", actor="james")).file_id
         for name, body in (("hardship.pdf", HARDSHIP), ("rates.pdf", RATES), ("servicing.pdf", LONG))
     ]
     data(await client.post(f"/v1/sources/{src}/files", json={"fileIds": stored}))
-    if write == "reindex":
+    if run != "sync":
         await sync_run(client, src)
-    original = getattr(KnowledgeStore, write)
     written = 0
 
-    async def saving_before_the_second(store: KnowledgeStore, *args: Any, **kwargs: Any) -> Any:
-        nonlocal written
-        written += 1
-        if written == 2:
-            data(await client.patch(f"/v1/sources/{src}", json={"sensitivity": "confidential"}))
-        return await original(store, *args, **kwargs)
+    def saving_before_the_second(original: Any) -> Any:
+        async def write(store: KnowledgeStore, *args: Any, **kwargs: Any) -> Any:
+            nonlocal written
+            written += 1
+            if written == 2:
+                data(await client.patch(f"/v1/sources/{src}", json={"sensitivity": "confidential"}))
+            return await original(store, *args, **kwargs)
 
-    monkeypatch.setattr(KnowledgeStore, write, saving_before_the_second)
-    if write == "reindex":
+        return write
+
+    for method in ("index_version", "reindex"):
+        monkeypatch.setattr(KnowledgeStore, method, saving_before_the_second(getattr(KnowledgeStore, method)))
+    if run == "rebuild":
         patch = {"ingest": {"strategies": ["fixed"], "size": 120, "overlap": 10}}
         saved = data(await client.patch(f"/v1/sources/{src}", json=patch))
         await finished(client, saved["rebuild"]["id"])
     else:
-        await sync_run(client, src)
+        await sync_run(client, src, json={"full": run == "full"})
 
     items = data(await client.get(f"/v1/sources/{src}/items"))["data"]
     store = KnowledgeStore(engine)

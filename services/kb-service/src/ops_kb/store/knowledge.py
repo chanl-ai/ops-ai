@@ -2030,10 +2030,10 @@ class KnowledgeStore(Store):
         async with self.tx() as c:
             # The document, its version, chunks and change take its source's team.
             team = await self._team_of(c, kb_sources, tenant, str(item["source_id"]))
-            if late or details:
-                held = await _hold_source(c, tenant, str(item["source_id"]))
-                if details:
-                    chunks = _as_the_source_stands(chunks, details(*held))
+            # The source's row before the document's, as a save of the source takes them (`update_source`).
+            held = await _hold_source(c, tenant, str(item["source_id"]))
+            if details:
+                chunks = _as_the_source_stands(chunks, details(*held))
             stored, units = _with_team(chunks, team)
             replaced: int | None = None
             if new:
@@ -2392,10 +2392,9 @@ class KnowledgeStore(Store):
         guard = () if only_if is None else (kb_items.c.status == only_if,)
         async with self.tx() as c:
             team = await self._team_of(c, kb_items, tenant, item_id)
-            if late or details:
-                held = await _hold_source(c, tenant, source_id)
-                if details:
-                    chunks = _as_the_source_stands(chunks, details(*held))
+            held = await _hold_source(c, tenant, source_id)
+            if details:
+                chunks = _as_the_source_stands(chunks, details(*held))
             stored, units = _with_team(chunks, team)
             written = await c.execute(sa.update(kb_items).where(*key, *guard).values(**values))
             if written.rowcount == 0:
