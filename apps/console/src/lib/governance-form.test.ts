@@ -12,20 +12,14 @@ const governance = (over: Partial<AgentGovernance> = {}): AgentGovernance => ({
   ...over,
 });
 
-test('nothing changed sends nothing, a person this viewer cannot read included', () => {
+test('a save sends only the fields that changed: none when nothing did, null for a cleared one, and never an owner who left', () => {
   const opened = governanceForm(governance());
   assert.equal(opened.sponsor, HELD);
   assert.deepEqual(governanceChange(opened, { ...opened }), {});
-});
-
-test('only the changed fields are sent, and a cleared one is sent as null', () => {
-  const opened = governanceForm(governance());
   assert.deepEqual(governanceChange(opened, { ...opened, owner: null }), { owner: null });
   assert.deepEqual(governanceChange(opened, { ...opened, dataClass: 'restricted' }), { dataClass: 'restricted' });
-});
 
-test('an owner who left is not held, so saving another field does not clear them', () => {
-  const opened = governanceForm(governance({ owner: person({ inTeam: false }) }));
-  assert.equal(opened.owner, null);
-  assert.deepEqual(governanceChange(opened, { ...opened, sponsor: 'b@example.com' }), { sponsor: 'b@example.com' });
+  const left = governanceForm(governance({ owner: person({ inTeam: false }) }));
+  assert.equal(left.owner, null);
+  assert.deepEqual(governanceChange(left, { ...left, sponsor: 'b@example.com' }), { sponsor: 'b@example.com' });
 });
