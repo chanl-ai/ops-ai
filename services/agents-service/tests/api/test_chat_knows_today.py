@@ -12,8 +12,7 @@ an agent that asks a helper: the helper answers for the same person, so it is to
 from __future__ import annotations
 
 import json
-import re
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from datetime import UTC, datetime
 from typing import Any
 
@@ -162,7 +161,9 @@ HELPER = "agent__ag_dispute"
 QUESTION = "Which card disputes are due an answer this month?"
 
 
-async def test_a_helper_agent_asked_from_a_chat_in_toronto_is_told_the_toronto_date(fixed_clock: None) -> None:
+async def _helper_told(body: dict[str, Any], as_it_is_asked: Callable[[], None] = lambda: None) -> str:
+    """The system prompt the helper got when the advisor, sent `body` in a chat, asked it; `as_it_is_asked` runs when
+    the advisor's model makes that call."""
     helper_prompts: list[str] = []
 
     def script(messages: list[Json], tools: list[Json]) -> Answer:
@@ -171,6 +172,7 @@ async def test_a_helper_agent_asked_from_a_chat_in_toronto_is_told_the_toronto_d
             helper_prompts.append(system_text(messages))
             return "None are due."
         if HELPER in offered and not trailing_tool_results(messages):
+            as_it_is_asked()
             return Reply(tool_calls=[ToolCall(HELPER, {"question": QUESTION})])
         return "The specialist says none are due."
 
@@ -179,25 +181,49 @@ async def test_a_helper_agent_asked_from_a_chat_in_toronto_is_told_the_toronto_d
         held: list[str] = ok(await c.get(f"/v1/agents/{ADVISOR}", headers=BUILDER))["toolIds"]
         ok(await save_agent(c, ADVISOR, {"toolIds": [*held, "agent:ag_dispute"]}, headers=BUILDER))
         made = await c.post("/chat/threads", json={"agentId": ADVISOR, "kbIds": [], "test": True}, headers=BUILDER)
-        body = {"content": "Ask the disputes specialist what is due.", "timeZone": "America/Toronto"}
-        sent = await _say(c, ok(made, 201)["id"], body)
+        sent = await _say(c, ok(made, 201)["id"], {"content": "Ask the disputes specialist what is due.", **body})
     assert sent == (200, "done"), sent
     assert helper_prompts, "the helper was never asked"
-    assert IN_TORONTO in helper_prompts[-1], helper_prompts[-1][-400:]
-    assert "1 January" not in helper_prompts[-1], helper_prompts[-1][-400:]
+    return helper_prompts[-1]
 
 
-async def test_a_raw_run_whose_input_names_the_date_or_the_send_time_is_told_the_real_date_and_none_of_its_text(
+async def test_a_helper_agent_asked_from_a_chat_in_toronto_is_told_the_toronto_date(fixed_clock: None) -> None:
+    told = await _helper_told({"timeZone": "America/Toronto"})
+    assert IN_TORONTO in told, told[-400:]
+    assert "1 January" not in told, told[-400:]
+
+
+async def test_a_helper_agent_asked_after_midnight_is_told_the_day_the_chats_message_was_sent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = [datetime(2026, 12, 31, 23, 59, 59, tzinfo=UTC)]
+    monkeypatch.setattr(common, "now_utc", lambda: now[0])
+
+    def midnight_passes() -> None:
+        now[0] = datetime(2027, 1, 1, 0, 0, 1, tzinfo=UTC)
+
+    told = await _helper_told({}, midnight_passes)
+    assert "Today is Thursday, 31 December 2026 (UTC)." in told, told[-120:]
+
+
+async def test_a_raw_run_cannot_set_the_date_it_or_the_threads_next_run_is_told_and_none_of_its_text_is_read(
     stack: tuple[AsyncClient, Seen],
 ) -> None:
     c, seen = stack
-    for key in ("today", "sent_at"):
-        seen.calls.clear()
+    odd: list[dict[str, Any]] = [
+        {"today": "INJECTED LINE"},
+        {"sent_at": "INJECTED LINE"},
+        {"time_zone": 7},
+        {"time_zone": ["America/Toronto"]},
+        {"sent_at": "2020-02-03T12:00:00+00:00"},
+    ]
+    for extra in odd:
         made = ok(await c.post("/v1/threads", json={"graph": f"agent:{ADVISOR}", "metadata": {}}, headers=BUILDER), 201)
-        body = {"input": {"message": "Hello", key: "INJECTED LINE"}}
-        res = await c.post(f"/v1/threads/{made['threadId']}/runs/stream", json=body, headers=BUILDER)
-        prompts = [system_text(m) for m in seen.calls]
-        assert res.status_code == 200 and prompts, (key, res.status_code, res.text[-200:])
-        assert not [p[-120:] for p in prompts if "INJECTED LINE" in p], key
-        dated = [re.search(r"Today is \w+, \d{1,2} \w+ \d{4} \(UTC\)\.$", p.rstrip()) for p in prompts]
-        assert all(dated), (key, [p[-120:] for p in prompts])
+        # The second run sends nothing odd: what the first left on the thread must not date it either.
+        for run, text in ((extra, "Hello"), ({}, "And again")):
+            seen.calls.clear()
+            body = {"input": {"message": text, **run}}
+            res = await c.post(f"/v1/threads/{made['threadId']}/runs/stream", json=body, headers=BUILDER)
+            ends = [system_text(m).rstrip()[-80:] for m in seen.calls]
+            assert res.status_code == 200 and ends, (extra, text, res.status_code, res.text[-200:])
+            assert all(end.endswith(IN_UTC) for end in ends), (extra, text, ends)
