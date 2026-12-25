@@ -144,6 +144,8 @@ target docs/usecases/files-service/scripts/test-uc-093-api.py: not on the runner
 target docs/usecases/files-service/scripts/test-uc-094-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/files-service/scripts/test-uc-331-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/files-service/scripts/test-uc-779-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
+target docs/usecases/kb-service/scripts/test-uc-1240-api.py: posts a chat message so the agent's search and its declined answer are read, so the model answers; local only until a deployed run can skip that step
+target docs/usecases/kb-service/scripts/test-uc-1241-api.py: posts a chat message so the agent's narrowed search is read, so the model answers; local only until a deployed run can skip that step
 target docs/usecases/kb-service/scripts/test-uc-080-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/kb-service/scripts/test-uc-399-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/kb-service/scripts/test-uc-675-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
