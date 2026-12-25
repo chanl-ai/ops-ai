@@ -1,0 +1,1 @@
+{"date": "2026-12-25", "title": "Keyword scores stay between 0 and 1", "description": "A long question no longer gives a passage a keyword score above 1.", "tag": "fix"}
