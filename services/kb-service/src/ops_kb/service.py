@@ -16,7 +16,7 @@ import dataclasses
 import hashlib
 import re
 import time
-from collections.abc import Coroutine, Iterable, Mapping
+from collections.abc import Coroutine, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import PurePosixPath
@@ -3111,13 +3111,22 @@ class KnowledgeService:
         return dataclasses.replace(found, passages=passages, rerank=rerank)
 
     async def query(
-        self, who: Who, kb_id: str, question: str, *, asked: Narrowed | None = None, agent_limits: bool = False
+        self,
+        who: Who,
+        kb_id: str,
+        question: str,
+        *,
+        asked: Narrowed | None = None,
+        agent_limits: bool = False,
+        also: Sequence[str] = (),
     ) -> QueryView:
         """The query route and the console's Playground: the passages one knowledge base returns for a question, with
         each lane's score, which lanes ran, and the embedding tokens the question cost. A base whose answer shape is
         answer_with_citations also gets an answer written from the passages (`_written`); when no model can write one,
         the passages come back as chunks with the reason in answerSkipped. `agent_limits` reranks as an agent's search
-        does: twice the piece limit, inside the search's whole wait."""
+        does: twice the piece limit, inside the search's whole wait. `also` names further bases to search with it, each
+        by its own settings; one the caller may not read is left out, as `answer_over` leaves it, and the first base's
+        answer settings write the answer."""
         b = await self.store.base(who.tenant_id, kb_id)
         if b is None:
             raise NotFound("No knowledge base with that id.")
@@ -3125,7 +3134,9 @@ class KnowledgeService:
             raise Conflict("This knowledge base has not indexed anything yet; sync a source first.", code="not_indexed")
         started = datetime.now(UTC)
         within_s = self.search_wait_s if agent_limits else None
-        found = await self._retrieve(who.tenant_id, [b], question, asked=asked, within_s=within_s)
+        readable = {r.id: r for r in await self.readable_bases(who)} if also else {}
+        further = [readable[k] for k in dict.fromkeys(also) if k in readable and k != b.id]
+        found = await self._retrieve(who.tenant_id, [b, *further], question, asked=asked, within_s=within_s)
         passages = found.passages
         sources = {s.id: s for s in await self.store.sources(who.tenant_id)}
         items = {i.id: i for i in await self.store.items(who.tenant_id)}
