@@ -169,3 +169,45 @@ def test_html_table_inside_a_list_item_is_read_as_a_table() -> None:
     text = doc.plain_text()
     assert "Standard delivery is charged by zone" in text and "Orders over 80 euros are delivered free." in text, text
     assert text.count("11 euros") == 1, text
+
+
+RUNBOOK = b"""Refund policy
+=============
+
+Before refunding, check:
+
+- the order number
+- the payment method
+- the date of delivery
+
+Exceptions
+----------
+
+Gift cards are never refunded.
+
+```
+# restart the queue
+make restart SVC=worker
+make health
+```
+"""
+
+
+def test_markdown_list_items_underlined_headings_and_code_blocks_keep_their_shape() -> None:
+    """Three things a Markdown file lost: list items were joined into one line, a title underlined with `===` or `---`
+    stayed paragraph text so nothing sat under it, and a `#` comment in a code block opened a section."""
+    doc = parse(RUNBOOK, filename="runbook.md")
+    paths = [s.heading_path for s in doc.sections]
+    paragraphs = [b.text for s in doc.sections for b in s.blocks if isinstance(b, Paragraph)]
+
+    lines = [line.strip().lstrip("-*\u2022").strip() for text in paragraphs for line in text.splitlines()]
+    for item in ("the order number", "the payment method", "the date of delivery"):
+        assert item in lines, (item, paragraphs)
+
+    assert ["Refund policy"] in paths and ["Refund policy", "Exceptions"] in paths, paths
+
+    assert not any("restart the queue" in title for path in paths for title in path), paths
+    code = [text for text in paragraphs if "# restart the queue" in text]
+    assert len(code) == 1, paragraphs
+    code_lines = [line.strip() for line in code[0].splitlines()]
+    assert {"# restart the queue", "make restart SVC=worker", "make health"} <= set(code_lines), code[0]
