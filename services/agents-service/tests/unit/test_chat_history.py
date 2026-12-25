@@ -36,7 +36,16 @@ def test_a_reply_passes_on_its_skill_and_its_successful_reads_only() -> None:
     assert carried == [{"skillId": "sk_opp", "version": 2, "name": "Salesforce opportunities", "matched": "log"}]
     assert len(reads) == 2 and "006EDU" in reads[0] and reads[0].startswith("salesforce_query")
     assert len(reads[1]) == READ_CHARS
-    assert history_entry(ChatMessage(id="m1", role="user", content="hi", at="t")) == {"role": "user", "content": "hi"}
+    asked = ChatMessage(id="m1", role="user", content="hi", at="t", tool_calls=[call("salesforce_query", {"n": 1})])
+    assert history_entry(asked) == {"role": "user", "content": "hi", "at": "t"}
+
+
+def test_an_entry_carries_when_its_message_was_sent() -> None:
+    # Without it the next turn cannot tell which workflow runs ended since the message before.
+    asked = ChatMessage(id="m1", role="user", content="Start the report", at="2026-01-05T09:00:00Z")
+    reply = ChatMessage(id="m2", role="assistant", content="Started.", at="2026-01-05T09:00:07Z")
+    assert history_entry(asked)["at"] == asked.at
+    assert history_entry(reply)["at"] == reply.at
 
 
 def test_a_long_input_leaves_room_for_the_run_and_fills_the_line_when_the_answer_is_short() -> None:
