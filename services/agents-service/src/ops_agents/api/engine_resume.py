@@ -61,9 +61,9 @@ async def enqueue_resume(
     return await queue.enqueue(run_id, "resume", resume_key(run_id, waiting), payload)
 
 
-async def withdraw_resume(db: AsyncEngine, run_id: str, waiting: dict[str, Any]) -> None:
-    """Takes back the pause's resume row: the decision it holds was refused."""
-    await WorkQueue(EngineTransactions(db), owner="api", ttl=60.0).withdraw(resume_key(run_id, waiting))
+async def withdraw_resume(db: AsyncEngine, dedupe_key: str) -> None:
+    """Takes back a pause's resume row, by the key it was written under: the decision it holds was refused."""
+    await WorkQueue(EngineTransactions(db), owner="api", ttl=60.0).withdraw(dedupe_key)
 
 
 @dataclass(frozen=True)

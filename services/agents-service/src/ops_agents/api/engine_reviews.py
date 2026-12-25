@@ -1515,7 +1515,7 @@ async def decide(
     # A revoke that landed since the run was read: a cancelled run is never written again, so nothing follows.
     after = await _visible(rt, run_id)
     if after.get("outcome") == REQUEST_REVOKED:
-        await withdraw_resume(rt.db, run_id, dict(waiting))
+        await withdraw_resume(rt.db, str(row["dedupe_key"]))
         if call is not None:
             await ReviewStore(rt.db).withdraw(run_id, str(call["step"]), approver.email)
     _refuse_revoked(after)
