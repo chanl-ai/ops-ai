@@ -1794,12 +1794,10 @@ class KnowledgeService:
         finally:
             await lease.release()
 
-    async def _write_queued(
-        self, who: Who, s: SourceRow, name: str, before: ItemRow | None, url: str
-    ) -> WrittenItemView:
+    async def _write_queued(self, who: Who, s: SourceRow, name: str, before: ItemRow | None) -> WrittenItemView:
         """The stored write's sync, queued behind whatever holds the source. It reads every changed file, so writes
-        waiting together share one run; the item's url goes with the run, to be set once the item is there."""
-        run_id = await self.queue_run(who, s, "sync", trigger="manual", options={f"url:{name}": url} if url else None)
+        waiting together share one run."""
+        run_id = await self.queue_run(who, s, "sync", trigger="manual")
         run = _run((await self.store.runs(who.tenant_id, run_id=run_id))[0])
         run["status"] = "queued"
         item = None
@@ -1808,16 +1806,21 @@ class KnowledgeService:
             item = self._item(before, s, {}, named, {})
         return {"outcome": "queued", "item": item, "run": run}
 
-    async def write_urls(self, who: Who, source_id: str, run_id: str) -> None:
-        """The urls sent with queued writes, set on the items their run has now read."""
-        found = await self.store.job_run(who.tenant_id, run_id)
-        options = (found.job_options if found else None) or {}
-        urls = {k.removeprefix("url:"): v for k, v in options.items() if k.startswith("url:")}
-        if not urls:
+    async def save_addresses(self, who: Who, source_id: str) -> None:
+        """Sets the web addresses sent with writes on their documents. One whose document is not there yet (not read,
+        the run cancelled) stays on the source for the run that reads it."""
+        s = await self._source_row(who, source_id)
+        waiting = json_object(dict(s.config or {}).get("addresses") or {})
+        if not waiting:
             return
+        done: dict[str, str] = {}
         for item in await self.store.items(who.tenant_id, source_ids=[source_id]):
-            if (url := urls.get(item.path)) and item.url != url:
-                await self.store.update_item(who.tenant_id, item.id, {"url": str(url)})
+            if url := waiting.get(item.path):
+                if item.url != url:
+                    await self.store.update_item(who.tenant_id, item.id, {"url": str(url)})
+                done[item.path] = str(url)
+        if done:
+            await self.store.change_addresses(who.tenant_id, source_id, done=done)
 
     async def hosts_waiting(self, who: Who, s: SourceRow) -> None:
         """409 `host_waiting` naming the first host the source still waits on, read again from tools-service as this
@@ -2235,6 +2238,8 @@ class KnowledgeService:
                 counts=counts, errors=errors, log=log,
             )  # fmt: skip
         await self._let_go_unused(who, s, [*dropped, *(i.rendition_id for i in items.values() if i.file_id in dropped)])
+        # Before the run ends, so a fault here is tried again with it.
+        await self.save_addresses(who, source_id)
         status = run_status(counts, trigger=trigger or "manual")
         if by := await self.cancelled_by(who.tenant_id, run_id):
             status = "cancelled"
@@ -3726,6 +3731,9 @@ class KnowledgeService:
                 cfg["tombstones"] = marks
                 await self.store.update_source(who.tenant_id, str(s.id), {"config": cfg})
             else:
+                if url := json_object(dict(s.config or {}).get("addresses") or {}).get(i.path):
+                    # A later document of this name is not this one.
+                    await self.store.change_addresses(who.tenant_id, str(s.id), done={i.path: str(url)})
                 names = s.file_names or {}
                 mine = {f for f in s.file_ids if names.get(f) == i.path} | {i.file_id}
                 dropped = await self.store.drop_files(who.tenant_id, str(s.id), mine, owner=lease.owner) or set()
@@ -4140,6 +4148,9 @@ class KnowledgeService:
                 f"{stored_file['name']}.",
                 code="item_not_indexed",
             )
+        # Kept before the read, so a write that waits, fails or is cancelled still gives its document the address.
+        if url := str(i.get("url") or "").strip():
+            await self.store.change_addresses(who.tenant_id, source_id, keep={name: url})
         same = before is not None and before.digest == stored_file["digest"] and before.status == "indexed"
         log: list[str] = []
         # The indexed content sent again after a refused newer version is the newest again: the sync takes the note
@@ -4152,7 +4163,7 @@ class KnowledgeService:
             except Conflict as e:
                 if e.code != "sync_running":
                     raise
-                return await self._write_queued(who, row, name, before, str(i.get("url") or "").strip())
+                return await self._write_queued(who, row, name, before)
             log = [str(x) for x in cast(list[object], run.get("log") or [])]
         found = (await self.store.sources(who.tenant_id, [source_id]))[0]
         item = next((x for x in await self.store.items(who.tenant_id, source_ids=[source_id]) if x.path == name), None)
@@ -4172,9 +4183,9 @@ class KnowledgeService:
                 f"{name} is stored but was not indexed: {why or 'the run made no item for it'}.",
                 code="item_not_indexed",
             )
-        url = str(i.get("url") or "").strip() or None
-        if url and item.url != url:
-            await self.store.update_item(who.tenant_id, item.id, {"url": url})
+        if url:
+            # A run saves it itself; content sent again starts none.
+            await self.save_addresses(who, source_id)
             item = item.model_copy(update={"url": url})
         outcome = "unchanged" if same else "created" if before is None else "updated"
         copies, flags = await self._copies(who, [item]), await self._open_flags(who, [item])

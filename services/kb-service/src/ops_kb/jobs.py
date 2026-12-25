@@ -91,7 +91,6 @@ async def _run(service: KnowledgeService, jobs: Jobs, job: Job, run: JobRun, s: 
             await service.sync_tool(who, s, full=run.trigger == "full", trigger=run.trigger)
         else:
             await service.sync_files(who, s, trigger=run.trigger)
-            await service.write_urls(who, str(s.id), job.key)
     except LeaseLost:
         raise
     except Conflict as e:
@@ -101,7 +100,7 @@ async def _run(service: KnowledgeService, jobs: Jobs, job: Job, run: JobRun, s: 
         else:
             await _failed(service, job, run, s, who, type(e).__name__, e.message)
     except Retry as e:
-        await _again(service, jobs, job, run, e)
+        await _again(service, jobs, job, run, s, who, e)
     except ModelCallError as e:
         if e.status == 429 and e.code in ("rate_limited", "provider_rate_limited"):
             raise Busy(e.retry_after) from e
@@ -111,7 +110,7 @@ async def _run(service: KnowledgeService, jobs: Jobs, job: Job, run: JobRun, s: 
         # A refusal's message is written for a person; any other error's text can carry a document's content.
         message = e.message if isinstance(e, ApiError) else f"Stopped on an unexpected error ({name})."
         if passing(e) and job.attempts < TRIES:
-            await _again(service, jobs, job, run, Retry(name, message, []))
+            await _again(service, jobs, job, run, s, who, Retry(name, message, []))
         else:
             log.error("kb_job_failed", job=job.id, kind=job.kind, error=name)
             await _failed(service, job, run, s, who, name, message)
@@ -128,8 +127,24 @@ async def _ended(service: KnowledgeService, job: Job, error: str) -> bool:
     return True
 
 
-async def _again(service: KnowledgeService, jobs: Jobs, job: Job, run: JobRun, e: Retry) -> None:
+async def _again(  # noqa: PLR0917 - the job, its run and why it failed
+    service: KnowledgeService, jobs: Jobs, job: Job, run: JobRun, s: SourceRow, who: Who, e: Retry
+) -> None:
     if await _ended(service, job, e.name):
+        return
+    if by := await service.cancelled_by(job.tenant_id, job.key):
+        # Asked to stop: it is not tried again.
+        await service.settle_run(who, s, "cancelled", activate=False)
+        await service.store.update_run(
+            job.tenant_id,
+            job.key,
+            {
+                "status": "cancelled",
+                "finished_at": datetime.now(UTC),
+                "next_try_at": None,
+                "log": [*run.log, e.message, f"Cancelled by {by}."],
+            },
+        )
         return
     wait = BACKOFF_S[min(job.attempts, len(BACKOFF_S)) - 1]
     await service.store.update_run(

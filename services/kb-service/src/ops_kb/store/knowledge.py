@@ -27,6 +27,7 @@ from ops_service_kit.http import Out
 from ops_service_kit.ids import new_id
 from ops_service_kit.listing import ListParams
 from ops_service_kit.logging import get_logger
+from ops_service_kit.narrow import json_object
 from ops_store import Guarantee, isolation
 from ops_store.audit import AUDIT_EVENT, AUDIT_ROUTE
 from ops_store.audit import record as record_audit
@@ -2112,6 +2113,26 @@ class KnowledgeStore(Store):
             )
             return held
 
+    async def change_addresses(
+        self,
+        tenant: str,
+        source_id: str,
+        *,
+        keep: Mapping[str, str] | None = None,
+        done: Mapping[str, str] | None = None,
+    ) -> None:
+        """The web addresses waiting on a source for their documents, by name, in `config["addresses"]`: `keep` adds
+        them and `done` takes off those saved, one only while it still holds the address that was saved."""
+        key = (kb_sources.c.tenant_id == tenant, kb_sources.c.id == source_id)
+        async with self.tx() as c:
+            await c.execute(locked(sa.select(kb_sources.c.id).where(*key, team_visible(kb_sources)), kb_sources))
+            q = sa.select(kb_sources.c.config).where(*key, team_visible(kb_sources))
+            config = dict((await c.execute(q)).scalar_one() or {})
+            waiting = {**json_object(config.pop("addresses", None) or {}), **(keep or {})}
+            if left := {n: u for n, u in waiting.items() if (done or {}).get(n) != u}:
+                config["addresses"] = left
+            await c.execute(sa.update(kb_sources).where(*key, team_visible(kb_sources)).values(config=config))
+
     async def swap_files(self, tenant: str, source_id: str, moved: dict[str, str]) -> None:
         """Points a source at files copied to another store, keeping each file's place and uploaded name."""
         async with self.tx() as c:
@@ -2251,8 +2272,17 @@ class KnowledgeStore(Store):
     async def update_source(
         self, tenant: str, source_id: str, values: SourceChanges, *, audit: AuditEntry | None = None
     ) -> None:
-        """`audit` is the change's entry for the account's audit log, written in the same transaction."""
+        """`audit` is the change's entry for the account's audit log, written in the same transaction. A new `config`
+        keeps the addresses waiting on the source, which only `change_addresses` writes."""
         async with self.tx() as c:
+            if "config" in values:
+                key = (kb_sources.c.tenant_id == tenant, kb_sources.c.id == source_id)
+                await c.execute(locked(sa.select(kb_sources.c.id).where(*key), kb_sources))
+                held = (await c.execute(sa.select(kb_sources.c.config).where(*key))).scalar()
+                config = {k: v for k, v in (values["config"] or {}).items() if k != "addresses"}
+                if waiting := json_object(held or {}).get("addresses"):
+                    config["addresses"] = waiting
+                values = {**values, "config": config}
             await c.execute(
                 sa.update(kb_sources)
                 .where(kb_sources.c.tenant_id == tenant, kb_sources.c.id == source_id)
