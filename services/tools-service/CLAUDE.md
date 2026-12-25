@@ -30,7 +30,7 @@ rules: [root guide](../../CLAUDE.md#folder-guides).
 | `policy/` | `gateway.rego` and `data.json`, loaded into OPA at start |
 | `seed/tool_modules.json` | The dev registry, loaded in dev |
 | `scripts/fake_bank/` | The fake bank (`api.bank.test`) that `make up` runs as `fakebank` |
-| `scripts/fake_apps/` | The fake SharePoint and Confluence for knowledge sources, with a sample space and a control route: `python -m fake_apps <folder>` serves them, and `docs/usecases/lib/fake_sharepoint_confluence.py` starts them inside a use case |
+| `scripts/fake_apps/` | The fake SharePoint and Confluence for knowledge sources, with a sample space and a control route: `make up` runs them as `fakeapps` (`OPS_FAKEAPPS=off` does not), `make fake-apps` connects them and changes them, and `docs/usecases/lib/fake_sharepoint_confluence.py` starts them inside a use case |
 | `migrations/` | Its own chain, version table `alembic_version_tools` |
 | `tests/` | Registry, routes, egress, import, MCP, secrets, plugins, against an in-process fake bank and MCP server; `fixtures/` |
 

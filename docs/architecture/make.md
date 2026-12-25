@@ -79,7 +79,7 @@ Every service Makefile answers these. `make -C services/<x> help` lists them.
 | `clean` | caches | caches | caches | caches | `.next` build directories | caches |
 
 `make up` starts every service, the workflow worker, the console and embed app, models-service and the dev fakes
-(the fake model and the fake bank). `services/hitl-service` holds only a stub `Makefile`
+(the fake model, the fake bank and the fake apps). `services/hitl-service` holds only a stub `Makefile`
 and `README.md`; the service was removed on 2026-10-16, and Reviews move into the `ops_hitl` package.
 
 A service is stale when its process runs from another checkout, when its code differs between the commit it started on and HEAD (its own folder, `packages/` and `uv.lock` for a Python service; `package.json`, the Next config and `pnpm-lock.yaml` for the console and embed app, whose sources `next dev` reloads), or, for a Python service, when it started before the last migration landed: `make migrate` records each chain's revision in `.run/db-heads` and touches `.run/migrated-at` when one moved. `make up` stops stale processes before and after migrating, then starts them.
@@ -120,6 +120,8 @@ shell or secrets manager to `OPS_*`.
 | `OPS_PORT_OFFSET` | 0 | you | `make/env.mk`: added to every default port; names the compose project and state folders when not 0 |
 | `STACK_HOME` | the main checkout (first entry of `git worktree list`) | `env.mk` | `stack.sh`, `demo_salesforce.py`: where the stack's state lives |
 | `OPS_INFRA` | unset; `external` in a devcontainer; `shared` for an offset stack you choose | you or `.devcontainer/devcontainer.json` | `env.mk`, `db.mk`, `stack.sh`, `preview.py`: both values skip `db-up`/`db-down`. `external` sets `OPS_DATABASE_URL`, `OPS_TEST_DATABASE_URL`, `OPS_OPA_URL`, `OPS_SMTP_HOST`, `OPS_GREENMAIL_HOST`, `OPS_MAILPIT_HOST` to the compose service names and skips the in-process fake bank (the compose sidecar is `api.bank.test`). `shared` keeps those on localhost at the base ports and sets the database to `ops_runtime_<offset>` |
+| `OPS_FAKEAPPS` | unset: `make up` starts the fake SharePoint and Confluence (`services/tools-service/scripts/fake_apps`) and tools-service reaches them under the apps' own names | you | `stack.sh`, `box-setup.sh`: `off` starts none and maps no name. While they run, `graph.microsoft.com` and `login.microsoftonline.com` reach the fake from this machine, so turn them off and `make restart SVC=tools` to connect a real Microsoft account. With `OPS_INFRA=external` they run only where a box set them up |
+| `OPS_FAKE_APPS_PORT`, `OPS_FAKE_APPS_CONTROL_PORT` | 8747, 8748 | `env.mk` | `stack.sh`, `make fake-apps`: the apps on https on the private address, and their control route on loopback |
 | `OPS_COMPOSE_PROJECT` | `ops-runtime` (`ops-runtime-<offset>`) | `env.mk` | `docker compose -p` |
 | `OPS_CONSOLE_PORT`, `OPS_CONSOLE_RUNTIME_PORT` | 3016, 3017 | `env.mk` | `stack.sh`, console Makefile |
 | `OPS_AGENTS_PORT`, `OPS_TOOLS_PORT` | 8700, 8720 | `env.mk` | `stack.sh` |

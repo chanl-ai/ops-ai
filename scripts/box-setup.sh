@@ -204,6 +204,27 @@ renew_bank_certificate
 define_service fakebank "cd $REPO/services/tools-service/scripts
 export FAKE_BANK_BIND=0.0.0.0 FAKE_BANK_PORT=8745 FAKE_BANK_KEY=dev-bank-key FAKE_BANK_WEBHOOK_SECRET=dev-webhook-secret
 exec $REPO/.venv/bin/python -m fake_bank $REPO/.run/fake-bank"
+# The fake apps for knowledge sources (SharePoint and Confluence, services/tools-service/scripts/fake_apps), from the
+# repo's Python like the bank. The stack trusts and maps their names only while this service runs (scripts/stack.sh,
+# fake_apps_up); two of those names are Microsoft's own, so OPS_FAKEAPPS=off leaves the service out and stops one
+# that runs. Their certificate is renewed like the bank's: stopped with under 7 days left, so the start below makes
+# a new one and the stack restarts on it.
+mkdir -p "$REPO/.run/fake-apps"
+renew_apps_certificate() {
+  local cert=$REPO/.run/fake-apps/apps.crt
+  [ -f "$cert" ] || return 0
+  openssl x509 -noout -checkend 604800 -in "$cert" >/dev/null 2>&1 && return 0
+  sprite-env services stop fakeapps >/dev/null 2>&1 || true
+  rm -f "$cert" "$REPO/.run/fake-apps/apps.key"
+}
+if [ "${OPS_FAKEAPPS:-}" = off ]; then
+  sprite-env services stop fakeapps >/dev/null 2>&1 || true
+else
+  renew_apps_certificate
+  define_service fakeapps "cd $REPO/services/tools-service/scripts
+export FAKE_APPS_PORT=8747 FAKE_APPS_CONTROL_PORT=8748
+exec $REPO/.venv/bin/python -m fake_apps $REPO/.run/fake-apps"
+fi
 # The routing Caddy (deploy/fly/Caddyfile) listens on 8082. The box's public address is open to anyone with the link, and
 # Fly's own sign-in would replace the app's Authorization header on every call, so a second Caddy on 8081 (--http-port)
 # is the gate: it admits only browsers holding the ops_box cookie, which /__box?key= sets. The key stays in $BOX/key.
@@ -246,6 +267,8 @@ define_service proxy "# $(cksum <"$BOX/Caddyfile")
 export BOX_KEY=\$(cat $BOX/key)
 exec caddy run --config $BOX/Caddyfile --adapter caddyfile"
 for p in 8181 1025 3025 8745 8082 8081; do wait_port 127.0.0.1 "$p" 60 || wait_port "$BOX_IP" "$p" 5; done
+# tools-service is told the fake apps' names when it starts, so they listen first.
+if [ "${OPS_FAKEAPPS:-}" != off ]; then wait_port 127.0.0.1 8748 60; fi
 done_step
 
 # ---- the stack -------------------------------------------------------------------------------------------------

@@ -103,9 +103,9 @@ def _stack_headers(who: str) -> tuple[str, Headers]:
     sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "scripts"))
     api_as: Any = importlib.import_module("api_as")
     urls: dict[str, str] = api_as.addresses("local")
-    session: dict[str, Any] = api_as.token("local", who, urls)
-    team: str | None = api_as.team_of(session.get("principal") or {})
-    return urls["tools"], {"Authorization": f"Bearer {session['token']}", **({"X-Team-Id": team} if team else {})}
+    session: dict[str, Any] = api_as.token("local", who, urls, fresh=True)
+    team = session.get("team")
+    return urls["tools"], {"Authorization": f"Bearer {session['token']}", **({"X-Team-Id": str(team)} if team else {})}
 
 
 def main(argv: list[str]) -> int:
@@ -113,8 +113,8 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--app", choices=APPS)
     ap.add_argument("--do", choices=ACTIONS)
     ap.add_argument("--page")
-    ap.add_argument("--security", default="security")
-    ap.add_argument("--admin", default="team-admin")
+    ap.add_argument("--security", default="security", help="who allows the addresses: a dev role or a seeded person")
+    ap.add_argument("--admin", default="admin", help="who signs the team in: a dev role or a seeded person")
     ns = ap.parse_args(argv)
     with httpx.Client(base_url=_control_url(), timeout=30) as control:
         try:
