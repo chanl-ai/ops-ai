@@ -67,9 +67,9 @@ MIN_SHARED_TERMS = 2
 TERM_CAP = 6
 
 
-# Whether the item aliased `{i}` can answer. An empty mark is a copy left out on purpose. Any other value of
-# `duplicate_of` is not read here: the document it names may be gone, or out of the base that is searched.
-ANSWERS = "{i}.status = 'indexed' AND {i}.duplicate_of IS DISTINCT FROM ''"
+# Whether the item aliased `{i}` can answer. `duplicate_of` is not read: the document it names may be gone, or out
+# of the base that is searched.
+ANSWERS = "{i}.status = 'indexed'"
 
 
 def last_copy_sql(kb_ids: list[str], how: Narrowing | None) -> str:
@@ -79,8 +79,9 @@ def last_copy_sql(kb_ids: list[str], how: Narrowing | None) -> str:
     their `kb_id`, `item_id`, `content_digest` and `settled_at`; its parameters are those of `scope_sql` for the same
     search."""
     within, _ = scope_sql(kb_ids, how, "2")
-    # Applied to the ranked hits and kept a filter by `IS TRUE`, so it is asked of the best ones only. Joined into the
-    # search instead, the meaning lane reads every vector and not its HNSW index.
+    # A filter on the hits, kept one by `IS TRUE`: it is asked of every match the lane reads (all of the keyword
+    # lane's, the meaning lane's nearest candidates). Joined into the search instead, the meaning lane reads every
+    # vector and not its HNSW index.
     return f"""(NOT EXISTS (
         SELECT 1 FROM kb_items i2
         JOIN kb_base_sources l2 ON l2.tenant_id = i2.tenant_id AND l2.source_id = i2.source_id AND l2.kb_id = h.kb_id
@@ -196,6 +197,8 @@ OVERFETCH = 4
 class PieceHit(TypedDict):
     """The columns both lanes read for a matching unit: its base, its piece and the item and file it comes from."""
 
+    content_digest: str | None
+
     kb_id: str
     chunk_id: str
     item_id: str
@@ -226,6 +229,7 @@ class KeywordHit(PieceHit):
 def piece_of(r: RowMapping) -> PieceHit:
     """The piece columns of a result row."""
     return PieceHit(
+        content_digest=r["content_digest"],
         kb_id=r["kb_id"],
         chunk_id=r["chunk_id"],
         item_id=r["item_id"],

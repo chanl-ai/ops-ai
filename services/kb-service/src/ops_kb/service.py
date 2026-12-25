@@ -3626,12 +3626,12 @@ class KnowledgeService:
         `source_id` says they are all of that source's. `kb_id` judges them as that base's search does; without it an
         item is left out only when every base that reads it leaves it out. An item with no text to compare (not
         indexed, or no digest) keeps what is stored on it, and a copy the caller's team cannot see is not named."""
-        judged = {i.id for i in items if i.status == "indexed" and i.content_digest and i.duplicate_of != ""}
+        judged = {i.id for i in items if i.status == "indexed" and i.content_digest}
         found: list[TextCopy] = []
         if judged:
             ids = None if source_id else sorted(judged)
             found = await self.store.text_copies(who.tenant_id, item_ids=ids, source_id=source_id)
-        left_out, leaves_out = _standing([c for c in found if kb_id is None or c.kb_id == kb_id])
+        left_out, leaves_out = _standing(await self._in_scope(who, found, kb_id))
         marked = sorted({i.duplicate_of for i in items if i.duplicate_of and i.id not in judged})
         named = {c.id: c for c in await self.store.copy_names(who.tenant_id, marked)} if marked else {}
         shown: dict[str, Shown] = {}
@@ -3651,6 +3651,17 @@ class KnowledgeService:
                 note = f"{LEAVES_OUT_NOTE}{names}, which search now leaves out." if names else None
                 shown[i.id] = Shown(None, stored or note, None)
         return shown
+
+    async def _in_scope(self, who: Who, found: list[TextCopy], kb_id: str | None) -> list[TextCopy]:
+        """`found` as each base's search reads it: only the documents within the base's own scope, and only `kb_id`'s
+        when one is named."""
+        found = [c for c in found if kb_id is None or c.kb_id == kb_id]
+        stored = {c.kb_id: c.retrieval for c in found}
+        scopes = {base: base_scope(retrieval) for base, retrieval in stored.items()}
+        pieces: dict[str, list[dict[str, JsonValue]]] = {}
+        if any(scope.conditions for scope in scopes.values()):
+            pieces = await self.store.piece_metadata(who.tenant_id, sorted({c.source_id for c in found}))
+        return [c for c in found if scopes[c.kb_id].reads(c.source_id, c.collection, c.tags, pieces.get(c.id, []))]
 
     def _item(
         self,
@@ -4582,6 +4593,11 @@ def scope_of(r: Retrieval) -> Scope:
         match=str(filters.get("match") or "all"),
         conditions=tuple((str(c["key"]), str(c["op"]), str(c.get("value") or "")) for c in conditions),
     )
+
+
+def base_scope(retrieval: Mapping[str, JsonValue]) -> Scope:
+    """The scope a search gives a base with these stored retrieval settings."""
+    return scope_of(RETRIEVAL({**narrow.an_object(DEFAULT_RETRIEVAL, "retrieval"), **retrieval}))
 
 
 def search_settings(bases: list[BaseRow], *, limit: int | None = None) -> Search:
