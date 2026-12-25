@@ -96,9 +96,6 @@ def test_html_merged_cells_leave_every_value_under_its_own_column() -> None:
     assert table.rows[1][1] == "Plus" and table.rows[1][0] in ("North", ""), table.rows
 
 
-# Append to packages/ops_ingest/tests/test_parsers.py. No new imports.
-
-
 LAYOUT_TABLE = b"""<html><body><main><h1>Delivery</h1>
 <table width="100%"><tr>
 <td><p>Orders placed before 2 pm leave the warehouse the same day.</p>

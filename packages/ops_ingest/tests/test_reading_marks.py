@@ -127,3 +127,26 @@ def test_a_section_of_the_main_content_named_menu_or_cookie_keeps_its_text() -> 
     for page in (DINNER_MENU, POLICY_PAGE):
         links_dropped = _text(furniture=True, main_content=False, page=page)
         assert "Book a table" not in links_dropped and "Get a quote" not in links_dropped, links_dropped
+
+
+LIST_WITH_A_BANNER_ITEM = b"""<html><body>
+<main><h1>Collecting your parcel</h1><p>Come to the counter during opening hours.</p>
+<ul><li>Bring your card.</li>
+<li class="cookie-banner">We use cookies to improve this site.</li>
+<li>Bring photo ID.</li></ul>
+</main></body></html>"""
+
+
+def test_a_list_item_that_is_page_furniture_is_marked_alone() -> None:
+    """A list was read as one block carrying the list's own marks, so a cookie notice sitting as one item among the
+    things to bring was never marked as furniture and stayed in the cleaned page."""
+    reading = read(
+        LIST_WITH_A_BANNER_ITEM, filename="page.html", mime_type="text/html", settings=ReadingSettings(ocr="off")
+    )
+    blocks = [b for p in reading.pages for b in p.blocks]
+    furniture = "\n".join(b.text for b in blocks if b.furniture)
+    content = "\n".join(b.text for b in blocks if not b.furniture)
+    assert "We use cookies to improve this site." in furniture, furniture
+    assert "Bring your card." not in furniture and "Bring photo ID." not in furniture, furniture
+    assert "Bring your card." in content and "Bring photo ID." in content, content
+    assert "We use cookies" not in content, content
