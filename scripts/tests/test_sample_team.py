@@ -4,6 +4,7 @@ the first team's, `--no-levy` leaves the levy story to staging's walk, and the f
 from __future__ import annotations
 
 import json
+import re
 import stat
 import subprocess
 import sys
@@ -161,3 +162,33 @@ def test_a_named_team_has_its_own_skill_names_and_mailbox_and_its_agents_pin_the
     assert not skills & first[0] and team["mailbox"]["address"] == f"probe-team-{first[1]}"
     pinned = {n for a in team["agents"] for n in a["skills"]} | {n for a in team["agents"] for n in a["guardrails"]}
     assert pinned <= skills | {g["name"] for g in team["guardrails"]}
+
+
+def test_an_upload_goes_to_the_address_the_seed_already_calls_unless_it_is_signed_storage() -> None:
+    """On a cloud box files-service builds its ticket on the public address, whose gate refused the stack's own seed
+    ("Open this box from its link"). The content route goes where the ticket was asked for; a signed address is not
+    files-service's and is used as given."""
+    sent: list[str] = []
+    ticket = ["https://box.example/api/files/v1/files/uploads/file_1/content", "https://store.example/c/f?sig=s"]
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        if request.method == "PUT":
+            sent.append(str(request.url))
+            return httpx.Response(403 if request.url.host == "box.example" else 204)
+        if request.url.path.endswith("/complete"):
+            return httpx.Response(200, json={"success": True, "data": {"file": {"id": "file_1"}}})
+        return httpx.Response(200, json={"success": True, "data": {"fileId": "file_1", "uploadUrl": ticket.pop(0)}})
+
+    with httpx.Client(base_url="http://127.0.0.1:8750", transport=httpx.MockTransport(answer)) as files:
+        for body in (b"one", b"two"):
+            sample_team.upload(lambda _: files, "a.txt", body, "text/plain", "knowledge")  # pyright: ignore[reportArgumentType]
+    assert sent == ["http://127.0.0.1:8750/v1/files/uploads/file_1/content", "https://store.example/c/f?sig=s"]
+
+
+def test_no_script_of_the_stack_sends_bytes_to_a_ticket_address_as_it_comes() -> None:
+    """Every seed and use case helper has the same public-address fault. The use case scripts that upload on their
+    own are not covered."""
+    root = Path(__file__).resolve().parents[2]
+    files = [*root.glob("scripts/*.py"), *root.glob("services/*/scripts/*.py"), *root.glob("docs/usecases/lib/*.py")]
+    raw = re.compile(r"\.put\(\s*\w+\[\"uploadUrl\"\]")
+    assert [str(f.relative_to(root)) for f in files if raw.search(f.read_text())] == []

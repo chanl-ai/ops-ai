@@ -4,12 +4,16 @@ cell and a row need a type of their own. No model is called: the fake answers wh
 
 from __future__ import annotations
 
+import sys
 import hashlib
 import json
 from pathlib import Path
 from typing import Any
 
 import httpx
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
+from own_upload import own_upload_url  # noqa: E402
 
 TEXT = "\n".join(
     ["Invoice DOCKFEE-2041", "Pallet storage 4.50", "Forklift hire 4.50", "Cold room surcharge 4.50", "Customs hold 4.50", "Total 18.00"]
@@ -61,7 +65,7 @@ def read_it(files: httpx.Client, documents: httpx.Client) -> dict[str, Any]:
     body = TEXT.encode()
     meta = {"name": "dock-invoice.txt", "size": len(body), "mime": "text/plain", "purpose": "case_attachment"}
     ticket = files.post("/v1/files/uploads", json={**meta, "digest": hashlib.sha256(body).hexdigest()}).json()["data"]
-    files.put(ticket["uploadUrl"], headers=ticket.get("headers") or {}, content=body).raise_for_status()
+    files.put(own_upload_url(ticket["uploadUrl"]), headers=ticket.get("headers") or {}, content=body).raise_for_status()
     done = files.post(f"/v1/files/uploads/{ticket['fileId']}/complete").json()["data"]
     made = documents.post(
         "/v1/document-types",
