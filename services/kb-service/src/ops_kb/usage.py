@@ -26,9 +26,11 @@ async def record(store: KnowledgeStore, tenant: str, item_ids: Iterable[str]) ->
 
 
 async def settled() -> None:
-    async with asyncio.TaskGroup() as group:
-        for done in list(pending):
-            group.create_task(asyncio.wait([done]))
+    """Waits for this event loop's writes. One left by a loop that has closed never ends, so it is dropped."""
+    loop = asyncio.get_running_loop()
+    pending.difference_update([done for done in pending if done.get_loop().is_closed()])
+    if mine := [done for done in pending if done.get_loop() is loop]:
+        await asyncio.wait(mine)
 
 
 async def _write(store: KnowledgeStore, tenant: str, ids: list[str], done: asyncio.Future[None]) -> None:
