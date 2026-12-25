@@ -52,7 +52,8 @@ Before a pull request is pushed, the tests of the files it touches pass (`make t
 
 Check: `.github/workflows/ci.yml` job `ci-ok`; `make checks`; `scripts/tests/test_checks_list.py` (every check named
 in it runs from `make checks`, and every place that checks calls it); `scripts/ci_ok.py --codeql` (its `--self-test`
-plants new, old, low-severity and ungated alerts, an unreadable alert list and an unfinished analysis). Needed: make
+plants new, old, low-severity and ungated alerts, an unreadable alert list and an unfinished analysis);
+`scripts/checks_push.py` (`make checks-push`) warns when the branch no longer merges with its base. Needed: make
 `scan` required.
 
 ## DL3 A reviewer who did not write it

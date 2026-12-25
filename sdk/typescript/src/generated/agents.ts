@@ -17106,6 +17106,8 @@ export interface components {
             /** Regenerate */
             regenerate?: string | null;
             skill?: components["schemas"]["SkillPick"] | null;
+            /** Timezone */
+            timeZone?: string | null;
         };
         /** TurnPlan */
         TurnPlan: {

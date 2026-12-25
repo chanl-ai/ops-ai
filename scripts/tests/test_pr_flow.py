@@ -28,6 +28,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import pr_flow
 import pr_status
 
+# Read before `_no_git_env` drops them: the push hook's export is no checkout, and they alone lead to its file list.
+HOOK_GIT = {k: v for k, v in os.environ.items() if k.startswith("GIT_")}
 APP = "".join(f"line{n} = {n}\n" for n in range(1, 9))
 # The path list the gate reads from develop's tip; the tests plant their own so they do not depend on the real one.
 LEVELS = "# a path that matches a strong line needs a strong review\nstrong ^secure/\n"
@@ -543,8 +545,33 @@ STANDARD_PATHS = [
 
 
 def tracked_files() -> list[str]:
-    out = subprocess.run(["git", "ls-files"], cwd=REPO, capture_output=True, text=True, check=True).stdout
+    env = os.environ | HOOK_GIT
+    out = subprocess.run(["git", "ls-files"], cwd=REPO, env=env, capture_output=True, text=True, check=True).stdout
     return out.splitlines()
+
+
+def test_the_tracked_files_are_listed_from_an_export_that_is_no_checkout(tmp_path: Path) -> None:
+    """The push hook runs this file in an export of the commit, with GIT_DIR naming a history folder of its own
+    (scripts/hook-checks.sh)."""
+    repo, export = tmp_path / "repo", tmp_path / "export"
+    export.mkdir()
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    (repo / "kept.txt").write_text("x\n")
+    subprocess.run(["git", "-C", str(repo), "add", "kept.txt"], check=True)
+    # The same order as under pytest: the module is imported with the hook's settings, then `_no_git_env` drops them.
+    code = (
+        "import os, pathlib, sys; sys.path.insert(0, sys.argv[1]); import test_pr_flow as t; "
+        "[os.environ.pop(k) for k in list(os.environ) if k.startswith('GIT_')]; "
+        "t.REPO = pathlib.Path(sys.argv[2]); print(t.tracked_files())"
+    )
+    out = subprocess.run(
+        [sys.executable, "-c", code, str(Path(__file__).parent), str(export)],
+        env=os.environ | {"GIT_DIR": str(repo / ".git")},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert out.stdout.strip() == "['kept.txt']", out.stdout + out.stderr
 
 
 def test_every_tracked_file_named_for_a_strong_topic_needs_a_strong_review() -> None:
