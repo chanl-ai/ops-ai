@@ -296,6 +296,11 @@ class AttachIn(In):
     source_ids: list[str]
 
 
+# The name to keep a file's document under, by file id, such as its path inside an added folder. Files keeps base
+# names only.
+FileNames = dict[str, Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=400)]] | None
+
+
 class SourceIn(In):
     type: str
     name: Name
@@ -305,6 +310,7 @@ class SourceIn(In):
     status: str | None = None
     tags: list[str] = Field(default=[])
     file_ids: list[str] = Field(default=[])
+    names: FileNames = None
     kb_ids: list[str] = Field(default=[])
     sync: bool = False
     # A "tool" source's plugin and source names: {"plugin": "opsai.salesforce", "source": "articles"}. Any
@@ -1238,14 +1244,11 @@ class SourcePatch(In):
 
 class FileIdsIn(In):
     file_ids: list[str] = Field(min_length=1, max_length=50)
+    names: FileNames = None
 
 
 class AddDocumentsIn(FileIdsIn):
-    # The name to keep a file's document under, by file id, such as its path inside an added folder. Files keeps
-    # base names only.
-    names: dict[str, Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=400)]] | None = (
-        None
-    )
+    """The files to add to a knowledge base's documents."""
 
 
 class AddedFile(Out):
@@ -1253,6 +1256,11 @@ class AddedFile(Out):
     name: str
     # Another file already had this name in the source: this one takes that document's place.
     replaced: bool
+
+
+class CreatedSource(Source):
+    # The files named at creation, as the add routes answer them.
+    files: list[AddedFile] = Field(default=[])
 
 
 class AddedDocuments(Out):

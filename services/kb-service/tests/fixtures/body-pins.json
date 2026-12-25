@@ -478,6 +478,7 @@
         },
         "createdAt": "<time+00:00>",
         "deletedAtSource": "remove",
+        "files": [],
         "health": {
           "daysFailing": 0,
           "degraded": false,
@@ -563,6 +564,7 @@
         },
         "createdAt": "<time+00:00>",
         "deletedAtSource": "remove",
+        "files": [],
         "health": {
           "daysFailing": 0,
           "degraded": false,

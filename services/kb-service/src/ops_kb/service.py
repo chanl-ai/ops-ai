@@ -1247,7 +1247,7 @@ class KnowledgeService:
             },
         }
 
-    async def create_source(self, who: Who, i: SourceInput) -> SourceView:
+    async def create_source(self, who: Who, i: SourceInput) -> CreatedSourceView:
         who.require_builder(who.team_id, "create a source", "create")
         kind = str(i.get("type") or "")
         if kind not in SOURCE_TYPES_IN_PHASE:
@@ -1307,13 +1307,18 @@ class KnowledgeService:
             given["ingest"] = {**dict(given.get("ingest") or {}), "strategies": [*steps, "card"]}
         row = row.model_copy(update={"settings": wire(self._merged(self.settings_of(row), given))})
         # Files named at creation are checked and referenced like any added later, before the source exists.
-        names = [await self._use_file(who, row, f) for f in dict.fromkeys(i.get("fileIds") or [])]
-        row = row.model_copy(update={"file_ids": [f for f, _ in names], "file_names": dict(names)})
+        used = [await self._use_file(who, row, f) for f in dict.fromkeys(i.get("fileIds") or [])]
+        as_names: dict[str, str] = i.get("names") or {}
+        newest: dict[str | None, str] = {}
+        added = [_added(f, as_names.get(f, filed), newest) for f, filed in used]
+        row = row.model_copy(
+            update={"file_ids": [a["fileId"] for a in added], "file_names": {a["fileId"]: a["name"] for a in added}}
+        )
         await self.store.create_source(new_source(row, who.tenant_id), kb_ids)
         if i.get("sync"):
             # Add source's Create and sync: the first run starts now, in the background, and shows on the source.
             self._in_background(self._first_sync(who, row))
-        return self._source(row, kb_ids)
+        return {**self._source(row, kb_ids), "files": added}
 
     async def _made_config(self, who: Who, i: SourceInput, kind: str) -> Json | None:
         """The `config` a new source is saved with: a tool source's reading, and, for any source made while table rows
@@ -1532,8 +1537,7 @@ class KnowledgeService:
         added: list[AddedFileView] = []
         for file_id, filed in used:
             name = await self.store.add_file(who.tenant_id, source_id, file_id, (as_names or {}).get(file_id, filed))
-            added.append({"fileId": file_id, "name": name, "replaced": names.get(name, file_id) != file_id})
-            names[name] = file_id
+            added.append(_added(file_id, name, names))
         return added
 
     async def sync(self, who: Who, source_id: str, *, full: bool = False, retry: bool = False) -> RunView:
@@ -4926,6 +4930,7 @@ class SourceInput(TypedDict, total=False):
     status: str | None
     tags: list[str]
     fileIds: list[str]
+    names: dict[str, str] | None
     kbIds: list[str]
     sync: bool
     config: Json | None
@@ -5189,6 +5194,17 @@ class AddedFileView(TypedDict):
     fileId: str
     name: str
     replaced: bool
+
+
+class CreatedSourceView(SourceView):
+    files: list[AddedFileView]
+
+
+def _added(file_id: str, name: str, newest: dict[str | None, str]) -> AddedFileView:
+    """One added file, `replaced` when another file holds its name in `newest`, which then holds this one."""
+    replaced = newest.get(name, file_id) != file_id
+    newest[name] = file_id
+    return {"fileId": file_id, "name": name, "replaced": replaced}
 
 
 class AddedDocumentsView(TypedDict):

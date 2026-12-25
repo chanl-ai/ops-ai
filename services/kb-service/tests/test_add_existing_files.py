@@ -45,7 +45,8 @@ async def test_a_clean_file_from_files_is_added_once_referenced_and_indexed(engi
         added = data(await add(client, src["id"], fid, fid))
         data(await add(client, src["id"], fid))
         row = data(await client.get(f"/v1/sources/{src['id']}"))
-        assert added == [{"fileId": fid, "name": "rates.pdf"}] and row["config"]["fileIds"] == [fid], (added, row)
+        expected = [{"fileId": fid, "name": "rates.pdf", "replaced": False}]
+        assert added == expected and row["config"]["fileIds"] == [fid], (added, row)
         # Files keeps a file a base reads: the reference blocks deleting it there.
         assert fake.files[fid]["referenceCount"] == 1, fake.files[fid]
         run = data(await client.post(f"/v1/sources/{src['id']}/sync"))

@@ -773,7 +773,7 @@ class Operations:
             None,
         )  # type: ignore[no-any-return]
 
-    def sources_create(self, body: SourceIn) -> Source:
+    def sources_create(self, body: SourceIn) -> CreatedSource:
         "Create"
         return self._t.call(SERVICE, OPERATIONS["sources_create"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
@@ -1174,7 +1174,7 @@ class AsyncOperations:
             None,
         )  # type: ignore[no-any-return]
 
-    async def sources_create(self, body: SourceIn) -> Source:
+    async def sources_create(self, body: SourceIn) -> CreatedSource:
         "Create"
         return await self._t.call(SERVICE, OPERATIONS["sources_create"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
