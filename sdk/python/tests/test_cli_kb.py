@@ -255,3 +255,95 @@ def test_kb_add_source_carries_the_same_settings(monkeypatch: pytest.MonkeyPatch
             "sensitivity": "confidential",
         }
     ]
+
+
+# A plugin source's values
+
+# The website source as Add source lists it: each input with the type its plugin declares.
+WEBSITE = {
+    "type": "tool",
+    "group": "apps",
+    "title": "Website",
+    "plugin": "opsai.web",
+    "source": "site",
+    "site": True,
+    "kind": "web",
+    "inputs": {
+        "start": {"type": "array", "required": True},
+        "follow_links": {"type": "boolean", "required": False},
+        "depth": {"type": "integer", "required": False},
+        "max_pages": {"type": "integer", "required": False},
+        "include": {"type": "array", "required": False},
+        "exclude": {"type": "array", "required": False},
+        "rate": {"type": "number", "required": False},
+        "render": {"type": "boolean", "required": False},
+    },
+}
+FILES = {"type": "file", "group": "built_in", "title": "Files", "kind": "file", "inputs": {}}
+
+
+def _sources(r: httpx.Request) -> httpx.Response:
+    """kb-service's source routes as a command meets them: the kinds a team can add with what each asks for, the
+    team's sources made from a plugin (which state no inputs), and create."""
+    if r.method == "GET" and r.url.path == f"{KB}/knowledge/source-kinds":
+        return _ok([FILES, WEBSITE])
+    if r.method == "GET" and r.url.path == f"{KB}/sources/from-plugin":
+        return _ok([{"id": "src_0", "name": "Clinic site", "source": "site", "kbIds": ["kb_1"]}])
+    return _ok({"id": "src_1"}, 201)
+
+
+def _created(seen: list[httpx.Request]) -> list[Any]:
+    return [json.loads(r.content) for r in seen if r.method == "POST" and r.url.path == f"{KB}/sources"]
+
+
+def test_kb_add_source_values_take_the_type_the_source_declares(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[httpx.Request] = []
+    _use(monkeypatch, _client(seen, _sources))
+
+    code = _run(
+        "add-source",
+        "Depot site",
+        *("--kb", "kb_1", "--plugin", "opsai.web", "--source", "site"),
+        *("--value", "start=https://depot.example/sitemap.xml"),
+        *("--value", "render=true"),
+        *("--value", "follow_links=false"),
+        *("--value", "max_pages=25"),
+        *("--value", "rate=0.5"),
+        *("--value", "include=/rota/**,/leases/**"),
+        *("--value", "labels=a,b"),
+    )
+
+    made: list[Any] = _created(seen) or [{}]
+    assert (code, len(made)) == (0, 1)
+    assert made[0].get("config") == {
+        "plugin": "opsai.web",
+        "source": "site",
+        "values": {
+            "start": ["https://depot.example/sitemap.xml"],
+            "render": True,
+            "follow_links": False,
+            "max_pages": 25,
+            "rate": 0.5,
+            "include": ["/rota/**", "/leases/**"],
+            # An input the source does not declare goes as it always did, for the service to judge.
+            "labels": ["a", "b"],
+        },
+    }
+
+
+def test_kb_add_source_refuses_a_value_that_does_not_fit_its_type(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    seen: list[httpx.Request] = []
+    _use(monkeypatch, _client(seen, _sources))
+
+    code = _run(
+        "add-source",
+        "Clinic site",
+        *("--kb", "kb_1", "--plugin", "opsai.web", "--source", "site"),
+        *("--value", "start=https://clinic.example/"),
+        *("--value", "max_pages=many"),
+    )
+
+    assert code != 0 and _created(seen) == [], f"exit {code}; made {_created(seen)}"
+    assert "max_pages" in capsys.readouterr().err
