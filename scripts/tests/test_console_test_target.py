@@ -36,7 +36,14 @@ def plant(tree: Path, file: str, *, fails: bool) -> None:
     (tree / file).write_text(BODY.format(fails=str(fails).lower()))
 
 
-@pytest.mark.parametrize("file", ["apps/console/src/app/build/[id]/_parts/a.test.ts", "apps/embed/src/lib/b.test.ts"])
+@pytest.mark.parametrize(
+    "file",
+    [
+        "apps/console/src/app/build/[id]/_parts/a.test.ts",
+        "apps/console/src/app/[...slug]/c.test.ts",
+        "apps/embed/src/lib/b.test.ts",
+    ],
+)
 def test_the_named_file_runs_and_its_red_fails_the_target(tmp_path: Path, file: str) -> None:
     # A route folder in brackets is a character class to node's own file matching, so the path is escaped.
     tree = make_tree(tmp_path)
