@@ -18,6 +18,7 @@ from ops_agents.api.app import create_app
 from ops_agents.store.base import metadata
 from ops_engine.store import metadata as engine_metadata
 from ops_identity import Auth, Identity, ServiceAuth, dev_service_signer, mint_service_token, service_verifiers
+from ops_identity.testing import TEST_TOKEN_TTL_S
 from ops_service_kit.settings import Settings
 from tests.conftest import SEED, FakeGraphModels, fixture_knowledge, scripted_model
 from tests.engine.test_lifecycle_rights import BUILDER, TENANT, introspect, jwks, person
@@ -36,7 +37,13 @@ BODY = {
 
 def service(name: str, team: str | None = None, scopes: list[str] | None = None) -> str:
     token = mint_service_token(
-        dev_service_signer(), service=name, audience="agents", tenant_id=TENANT, team_id=team, scopes=scopes
+        dev_service_signer(),
+        service=name,
+        audience="agents",
+        tenant_id=TENANT,
+        team_id=team,
+        scopes=scopes,
+        ttl_s=TEST_TOKEN_TTL_S,
     )
     return f"Bearer {token}"
 

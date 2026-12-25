@@ -15,6 +15,7 @@ import pytest
 from sqlalchemy.pool import QueuePool
 
 from ops_identity import dev_service_signer, mint_service_token
+from ops_identity.testing import TEST_TOKEN_TTL_S
 from ops_service_kit.logging import captured_logging
 from ops_service_kit.settings import Settings
 from ops_store.database import open_database
@@ -36,6 +37,7 @@ class Gateway:
             tenant_id=tenant,
             scopes=["tools:view"],
             team_id="team_ops",
+            ttl_s=TEST_TOKEN_TTL_S,
         )
         self.headers = {"Authorization": f"Bearer {token}"}
 

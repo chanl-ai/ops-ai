@@ -104,7 +104,13 @@ async def seen(
 
 def service_token(team: str | None) -> str:
     return mint_service_token(
-        SERVICES, service="provisioner", audience="agents", tenant_id="ten_a", scopes=["agents:view"], team_id=team
+        SERVICES,
+        service="provisioner",
+        audience="agents",
+        tenant_id="ten_a",
+        scopes=["agents:view"],
+        team_id=team,
+        ttl_s=TEST_TOKEN_TTL_S,
     )
 
 

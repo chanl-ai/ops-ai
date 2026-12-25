@@ -11,6 +11,7 @@ from __future__ import annotations
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_identity import dev_service_signer, mint_service_token
+from ops_identity.testing import TEST_TOKEN_TTL_S
 from ops_tools.store.modules import ModuleStore
 
 from .conftest import Api
@@ -23,7 +24,13 @@ WORKSPACE_MODULE = "mod_runtime_demo"  # the seed's module with no team
 
 def asking(tenant: str, team: str | None) -> dict[str, str]:
     token = mint_service_token(
-        dev_service_signer(), service="agents", audience="tools", tenant_id=tenant, scopes=["tools:view"], team_id=team
+        dev_service_signer(),
+        service="agents",
+        audience="tools",
+        tenant_id=tenant,
+        scopes=["tools:view"],
+        team_id=team,
+        ttl_s=TEST_TOKEN_TTL_S,
     )
     return {"Authorization": f"Bearer {token}"}
 

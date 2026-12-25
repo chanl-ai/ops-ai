@@ -5,6 +5,7 @@ reach another; a service without the settings:view scope reads them; a team not 
 from __future__ import annotations
 
 from ops_identity import dev_service_signer, mint_service_token
+from ops_identity.testing import TEST_TOKEN_TTL_S
 
 from .conftest import SignInRig
 from .test_policies import _team_admin  # pyright: ignore[reportPrivateUsage]
@@ -12,7 +13,12 @@ from .test_policies import _team_admin  # pyright: ignore[reportPrivateUsage]
 
 def service(scopes: list[str], tenant: str) -> dict[str, str]:
     token = mint_service_token(
-        dev_service_signer(), service="agents", audience="platform", tenant_id=tenant, scopes=scopes
+        dev_service_signer(),
+        service="agents",
+        audience="platform",
+        tenant_id=tenant,
+        scopes=scopes,
+        ttl_s=TEST_TOKEN_TTL_S,
     )
     return {"Authorization": f"Bearer {token}"}
 

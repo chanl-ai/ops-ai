@@ -31,6 +31,7 @@ from ops_identity import (
     mint_service_token,
     service_verifiers,
 )
+from ops_identity.testing import TEST_TOKEN_TTL_S
 from ops_service_kit.settings import Settings
 from tests.conftest import SEED, FakeGraphModels, fixture_knowledge, scripted_model
 from tests.engine.test_email_trigger_binding import email_workflow
@@ -50,7 +51,13 @@ GMAIL: dict[str, Any] = {
 
 def service(name: str, scopes: list[str], tenant: str = TENANT, team: str = "team_ops") -> dict[str, str]:
     token = mint_service_token(
-        dev_service_signer(), service=name, audience="agents", tenant_id=tenant, scopes=scopes, team_id=team
+        dev_service_signer(),
+        service=name,
+        audience="agents",
+        tenant_id=tenant,
+        scopes=scopes,
+        team_id=team,
+        ttl_s=TEST_TOKEN_TTL_S,
     )
     return {"Authorization": f"Bearer {token}"}
 
