@@ -43,6 +43,7 @@ from pathlib import Path
 from typing import Any
 
 import check_usecases
+from ci_clock import was_full  # pyright: ignore[reportMissingImports]
 
 VERSION_FILE = "deploy/release/version"
 SDK_PY = "sdk/python/pyproject.toml"
@@ -256,7 +257,7 @@ def with_version(sha: str, v: str) -> str:
 
 
 def runs_for(workflow: str, sha: str) -> list[dict[str, Any]]:
-    fields = "databaseId,conclusion,status"
+    fields = "databaseId,conclusion,status,event"
     try:
         return gh_json("run", "list", "--workflow", workflow, "--commit", sha, "--json", fields, "--limit", "10")
     except Refusal as e:
@@ -265,13 +266,26 @@ def runs_for(workflow: str, sha: str) -> list[dict[str, Any]]:
         raise
 
 
-def ci_status(sha: str) -> str:
+def ci_status(sha: str, full: bool = False) -> str:
+    """ "success" when a ci.yml run of `sha` has a green `ci-ok`, and with `full`, is a full run (a release tag rests on
+    one). A run's own conclusion says neither: an empty develop run ends green, and a full one whose staging deploy
+    failed ends red."""
     runs = runs_for("ci.yml", sha)
+    if full:  # the queue's run of the same commit is never the full one
+        runs = [r for r in runs if r.get("event", "push") == "push"]
     if not runs:
         return "no ci.yml run"
-    if any(r.get("conclusion") == "success" for r in runs):
-        return "success"
-    return runs[0].get("conclusion") or runs[0].get("status") or "unknown"
+    for run_ in runs:
+        listed = gh_json("run", "view", str(run_["databaseId"]), "--json", "jobs")["jobs"]
+        jobs = {j["name"]: j.get("conclusion") or "" for j in listed}
+        if jobs.get("ci-ok") == "success" and (not full or was_full(jobs, run_["status"] == "completed")):
+            return "success"
+    newest = runs[0].get("conclusion") or runs[0].get("status") or "unknown"
+    if newest != "success":
+        return newest
+    if not full:
+        return "no green ci-ok"
+    return f"no full run with a green ci-ok; re-run its develop push run, gh run rerun {runs[0]['databaseId']}"
 
 
 def tag_commits() -> dict[str, str]:
@@ -419,7 +433,7 @@ def rc(dry: bool) -> int:
     gaps = walk_gaps(sha, tags, dry)
     if gaps:
         raise Refusal("staging walk steps with no staging-safe use case (Deployed: safe):\n  " + "\n  ".join(gaps))
-    state = ci_status(sha)
+    state = ci_status(sha, full=True)
     if state != "success":
         raise Refusal(f"{sha[:8]} has no green ci.yml run ({state})")
     branch = f"rc/{v}"
