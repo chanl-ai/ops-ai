@@ -114,13 +114,14 @@ export function ItemStatusBadge({ status }: { status: ItemStatus }) {
 /**
  * An item's status with the reason it gives, the reason wrapped in full under the badge, so a reading that failed says
  * why without a hover at any width. A block, not a flex box: the table's one-line rule truncates a span placed directly
- * in a flex box.
+ * in a flex box. A note is a plain line after it.
  */
-export function ItemStatusReason({ status, reason, className, testId }: { status: ItemStatus; reason: string; className?: string; testId?: string }) {
+export function ItemStatusReason({ status, reason, note, className, testId }: { status: ItemStatus; reason?: string; note?: string; className?: string; testId?: string }) {
   return (
     <span className={cn('block space-y-0.5', className)} data-testid={testId}>
       <ItemStatusBadge status={status} />
-      <span className={cn('block text-xs whitespace-normal break-words', status === 'failed' ? 'text-destructive-text' : 'text-warning-text')}>{reason}</span>
+      {reason && <span className={cn('block text-xs whitespace-normal break-words', status === 'failed' ? 'text-destructive-text' : 'text-warning-text')}>{reason}</span>}
+      {note && <span className="block text-xs whitespace-normal break-words text-muted-foreground">{note}</span>}
     </span>
   );
 }

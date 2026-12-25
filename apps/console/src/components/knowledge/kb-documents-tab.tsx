@@ -11,6 +11,7 @@ import { DataTableRowActions } from '@/components/data-table-row-actions';
 import { DataTableWithViews } from '@/components/data-table-with-views';
 import { DOC_TYPE_LABEL, FreshnessBadge, ITEM_STATUS_LABEL, ItemStatusBadge, ItemStatusReason, MimeIcon, SensitivityBadge } from '@/components/knowledge/knowledge-meta';
 import { useAddDataSource } from '@/components/knowledge/add-data-source';
+import { stillAnswers } from '@/components/knowledge/still-answers';
 import { DropZone, uploadRule } from '@/components/shared/file-upload';
 import { StopRowClick } from '@/components/shared/form-field';
 import { PageDropTarget } from '@/components/shared/page-drop-target';
@@ -35,6 +36,8 @@ function origin(d: DocumentRow) {
   if (d.docType === 'typed') return `Typed by ${d.ownerName || d.owner}`;
   return d.sourceName;
 }
+
+const answersNote = (d: DocumentRow) => (d.answeringVersion ? stillAnswers(d.answeringVersion) : undefined);
 
 /** The table's columns the server sorts by, each with its `sortBy` value. */
 const SORT_COLUMNS = { title: 'title', refreshed: 'processedAt' };
@@ -93,7 +96,11 @@ export function KbDocumentsTab({ kb, canBuild }: { kb: KnowledgeBaseDetail; canB
               <div className="truncate font-medium">{row.original.title}</div>
               <div className="truncate text-xs text-muted-foreground">{origin(row.original)}</div>
               {/* On a phone the Status column sits behind the table's sideways scroll, so the reason shows here. */}
-              {row.original.status === 'failed' && <ItemStatusReason status="failed" reason={row.original.error ?? ''} className="mt-1 sm:hidden" testId={`doc-failed-note-${row.original.id}`} />}
+              {row.original.status === 'failed' ? (
+                <ItemStatusReason status="failed" reason={row.original.error ?? ''} note={answersNote(row.original)} className="mt-1 sm:hidden" testId={`doc-failed-note-${row.original.id}`} />
+              ) : (
+                row.original.answeringVersion && <ItemStatusReason status={row.original.status} note={answersNote(row.original)} className="mt-1 sm:hidden" testId={`doc-answering-note-${row.original.id}`} />
+              )}
             </div>
           </div>
         ),
@@ -109,10 +116,12 @@ export function KbDocumentsTab({ kb, canBuild }: { kb: KnowledgeBaseDetail; canB
         cell: ({ row }) =>
           row.original.status === 'failed' ? (
             // The reason shows in the row, so a document that never indexed says why without a hover.
-            <ItemStatusReason status="failed" reason={row.original.error ?? ''} className="min-w-48 max-w-64" testId={`doc-failed-${row.original.id}`} />
+            <ItemStatusReason status="failed" reason={row.original.error ?? ''} note={answersNote(row.original)} className="min-w-48 max-w-64" testId={`doc-failed-${row.original.id}`} />
           ) : row.original.warning ? (
             // Indexed, but some pages could not be read; they say so in the row as a failure's reason does.
-            <ItemStatusReason status={row.original.status} reason={row.original.warning} className="min-w-48 max-w-64" testId={`doc-warning-${row.original.id}`} />
+            <ItemStatusReason status={row.original.status} reason={row.original.warning} note={answersNote(row.original)} className="min-w-48 max-w-64" testId={`doc-warning-${row.original.id}`} />
+          ) : row.original.answeringVersion ? (
+            <ItemStatusReason status={row.original.status} note={answersNote(row.original)} className="min-w-48 max-w-64" testId={`doc-answering-${row.original.id}`} />
           ) : (
             <ItemStatusBadge status={row.original.status} />
           ),

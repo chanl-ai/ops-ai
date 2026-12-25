@@ -1,6 +1,7 @@
 import type { ItemText, ItemWithDetail } from '@/lib/types/knowledge';
 
 import { ERROR_CLASS_LABEL } from './error-class-label.ts';
+import { stillAnswers } from './still-answers.ts';
 
 /** What a document's two views, the sheet and the full page, both say about it before any text: why it was not read,
  * why it is not searched, and what a refusal says. One model, drawn by `DocumentNotices`, so one document reads the
@@ -25,7 +26,7 @@ export function documentCore(item: CoreItem): { notices: CoreNotice[] } {
   }
   if (item.answeringVersion) {
     const why = item.status === 'failed' ? 'The newest version could not be read, for the reason above.' : 'The newest version is still being read.';
-    notices.push({ kind: 'answering', title: `Version ${item.answeringVersion.replace(/^v/, '')} still answers`, body: why, retry: false });
+    notices.push({ kind: 'answering', title: stillAnswers(item.answeringVersion), body: why, retry: false });
   }
   if (item.status === 'held' && item.held) {
     const names = item.held.kbNames.join(', ');
