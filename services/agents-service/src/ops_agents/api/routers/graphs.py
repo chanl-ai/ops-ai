@@ -527,7 +527,7 @@ async def stream_run(rt: Rt, me: Me, thread_id: str, body: RunInput) -> EventSou
         # Kept on the thread, so the turn acts for its sender when a review, a timer or a restart goes on with it.
         # Written under the lease and before the run, so no recovery finds the run with the sender before.
         asked: Json = {"askedBy": person_email(me)}
-        await store.merge_meta(thread_id, asked, lock=True)
+        await store.merge_meta(thread_id, asked, lock=True, generation=generation)
         row = {**row, "meta": {**an_object(row["meta"] or {}, "thread meta"), **asked}}
     if not await store.start_run(run_id, thread_id, kind, now_iso(), journal_input, generation=generation):
         await rt.leases.release(thread_id, run_id)
