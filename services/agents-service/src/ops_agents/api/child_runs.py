@@ -11,14 +11,14 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-from collections.abc import Generator, Mapping
+from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any, cast
 
 from ops_access import can
 from ops_agent_kernel.ports import ToolOutcome
-from ops_agent_kernel.types import ToolGrant
+from ops_agent_kernel.types import EarlierRun, ToolGrant
 from ops_contracts.skill_run import called_as
 from ops_engine.store import TERMINAL, DefinitionRow, DefinitionStore, RunRow, RunStore
 from ops_service_kit import narrow
@@ -477,6 +477,24 @@ class ChildRuns:
                 run_id="run_" + hashlib.sha256(key.encode()).hexdigest()[:16],
             )
         return await self._outcome(workflow, thread_id)
+
+    async def earlier(self, held: Sequence[Json]) -> list[EarlierRun]:
+        """The v2 runs earlier replies' workflow calls started, read again as their calls would answer now
+        (`run_outcome`). Left out: a call that names no run, a run the caller's team cannot read, and a run of
+        another workflow than the tool that is said to have started it."""
+        runs = RunStore(EngineTransactions(self.rt.db))
+        found: list[EarlierRun] = []
+        for call in held:
+            tool, run_id = str(call.get("tool") or ""), narrow.json_object(call.get("output")).get("runId")
+            try:
+                run = await runs.row(run_id) if isinstance(run_id, str) else None
+            except (DatabaseError, NoTenantError):
+                run = None
+            if run is None or called_as("workflow", run.workflow_id) != tool:
+                continue
+            now = run_outcome(run)
+            found.append(EarlierRun(str(call.get("callId") or ""), tool, now.ok, now.output, now.not_ended))
+        return found
 
     async def _run_engine(
         self, stored: DefinitionRow, arguments: Json, *, key: str, parent_thread_id: str

@@ -262,6 +262,16 @@ class SubRun(RunModel):
     owing: bool | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
+class HeldCall(RunModel):
+    """A call whose run had not ended when its reply did, which a step waits on. The next reply reads the run again
+    by it, so the step passes or fails on that run and the call is never made a second time for it."""
+
+    call_id: str
+    tool: str
+    # The call's answer as last read: it names the run, which only the tool's owner can read again.
+    output: JsonValue | None = None
+
+
 class RunningSkill(RunModel):
     skill_id: str
     version: int
@@ -285,6 +295,8 @@ class RunningSkill(RunModel):
     # A path reached done before the last step and the skill still owes its results: it waits for exit. Written only
     # when on, so a record of a skill that never owes reads the same to a build without the field.
     owing: bool | None = Field(default=None, exclude_if=lambda v: v is None)
+    # The call the current step waits on (the sub-skill's step while one runs). Written only while a step waits.
+    held: HeldCall | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 # Why a skill ended when it did not finish: a check did not pass, a person rejected its action, a step could not be

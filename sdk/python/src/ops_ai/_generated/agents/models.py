@@ -3498,14 +3498,6 @@ class Where(TypedDict, closed=True):
     workflowId: NotRequired[str | None]
 
 
-class WidgetHint(TypedDict, closed=True):
-    prefer: str | None
-    title: str | None
-    truncatedFrom: int | None
-    x: str | None
-    y: list[str] | None
-
-
 class WidgetInput(TypedDict, closed=True):
     dataSchema: dict[str, Any]
     name: str
@@ -4912,6 +4904,12 @@ class GuardrailList(TypedDict, closed=True):
     pagination: Pagination
 
 
+class HeldCall(TypedDict, closed=True):
+    callId: str
+    output: NotRequired[JsonValue | None]
+    tool: str
+
+
 class Limits(TypedDict, closed=True):
     allowedKnowledgeBaseIds: NotRequired[list[str] | None]
     allowedModels: NotRequired[list[str] | None]
@@ -5660,6 +5658,15 @@ class ValidationRun(TypedDict, closed=True):
 class WidgetEvent(TypedDict, closed=True):
     type: NotRequired[Literal["widget"]]
     widget: TableWidget | ChartWidget | RecordWidget | ApprovalWidget | FormWidget | MetricWidget
+
+
+class WidgetHint(TypedDict, closed=True):
+    heldBy: HeldCall | None
+    prefer: str | None
+    title: str | None
+    truncatedFrom: int | None
+    x: str | None
+    y: list[str] | None
 
 
 class WidgetPart(TypedDict, closed=True):
@@ -6530,6 +6537,7 @@ class EnvelopeWorkflowDraft(TypedDict, closed=True):
 
 class RunningSkill(TypedDict, closed=True):
     attempts: NotRequired[dict[str, int]]
+    held: NotRequired[HeldCall | None]
     inputs: NotRequired[dict[str, str]]
     maskedInputs: NotRequired[list[str]]
     name: str

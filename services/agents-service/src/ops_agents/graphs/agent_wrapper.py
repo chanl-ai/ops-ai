@@ -82,6 +82,17 @@ def _carried_run(source: Sequence[Mapping[str, JsonValue]]) -> SkillRunState | N
     return None
 
 
+def _held(source: Sequence[Mapping[str, JsonValue]]) -> list[Json]:
+    """The calls the carried plan and the carried skill wait on: those of the last reply, and of the reply whose
+    running-skill record is carried (`_carried_run`) when that is an older one."""
+    replies = [m for m in source if m.get("role") == "assistant"]
+    carrying = next((m for m in reversed(replies) if m.get("skillRun")), None)
+    held = [
+        cast(Json, h) for m in (carrying, *replies[-1:]) if m is not None for h in cast(JsonList, m.get("runs") or [])
+    ]
+    return list({str(h.get("callId")): h for h in held}.values())
+
+
 def _with_turn_skills(settings: AgentSettings, turn: Json | None) -> AgentSettings:
     """The agent's settings with the chat's own skills first; a picked or carried part replaces the same pinned entry,
     which has no inputs filled."""
@@ -309,6 +320,7 @@ def build(
             earlier_reads=reads,
             carried_plan=open_plan,
             carried_run=_carried_run(source),
+            earlier_runs=await deps.workflows.earlier(_held(source)) if deps.workflows is not None else [],
             user_turn=message,
             kb_ids=_granted(chosen, grants),
             all_team_knowledge=a.all_team_knowledge,

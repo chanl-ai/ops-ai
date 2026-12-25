@@ -29,6 +29,9 @@ TITLE_CHARS = 120
 # The steps shape's states (console lib/types/widgets.ts StepState).
 SHOWN = {"todo": "pending", "doing": "running", "done": "done", "blocked": "failed", "skipped": "done"}
 SKIPPED = " (skipped)"
+# Why the kernel blocks a step, drawn after its title: the turn stopped for the person, or the step's run failed.
+FOR_YOU, FOR_APPROVAL, RUN_FAILED = "waiting for you", "waiting for your approval", "its run failed"
+PAUSES = (FOR_YOU, FOR_APPROVAL, RUN_FAILED)
 
 GRANT = ToolGrant(
     NAME,
@@ -164,7 +167,33 @@ def part(plan: Plan) -> Json:
         for s in steps
     ]
     title = f"Did {len(steps)} steps" if finished(plan) else plan["title"]
-    return {"type": "widget", "id": "", "shape": "steps", "data": rows, "hint": {"title": title}}
+    hint: Json = {"title": title}
+    if (held := waits_on(plan)) is not None:
+        hint["heldBy"] = held
+    return {"type": "widget", "id": "", "shape": "steps", "data": rows, "hint": hint}
+
+
+def waits_on(plan: Plan) -> Json | None:
+    """The call the step being worked waits on, while the plan is open."""
+    held = plan.get("held")
+    return None if held is None or finished(plan) else held
+
+
+def waiting(plan: Plan, held: Json) -> Plan:
+    """The plan when its step's call answered before its run ended: the step is still being worked, and the call is
+    kept so the next reply reads the run again."""
+    steps = [s.copy() for s in plan["steps"]]
+    live = next((s for s in steps if s["status"] in ("doing", "blocked")), None)
+    live = live or next((s for s in steps if s["status"] not in FINISHED), None)
+    if live is not None:
+        live["status"] = "doing"
+        live.pop("note", None)
+    return {"title": plan["title"], "steps": steps, "held": held}
+
+
+def released(plan: Plan) -> Plan:
+    """The plan when the run its step waited on can no longer be read: the step is worked again as any other."""
+    return {"title": plan["title"], "steps": [s.copy() for s in plan["steps"]]}
 
 
 def paused(plan: Plan, why: str) -> Plan:
@@ -174,7 +203,7 @@ def paused(plan: Plan, why: str) -> Plan:
     live = live or next((s for s in steps if s["status"] not in FINISHED), None)
     if live is not None:
         live["status"], live["note"] = "blocked", why
-    return {**plan, "steps": steps}
+    return {"title": plan["title"], "steps": steps}
 
 
 # What a second plan call is told: the plan is kept and ticked by the turn itself.
@@ -193,7 +222,7 @@ def ticked(plan: Plan) -> Plan:
         nxt = next((s for s in steps if s["status"] == "todo"), None)
         if nxt is not None:
             nxt["status"] = "doing"
-    return {**plan, "steps": steps}
+    return {"title": plan["title"], "steps": steps}
 
 
 def closed(plan: Plan) -> Plan:
@@ -202,7 +231,7 @@ def closed(plan: Plan) -> Plan:
     for s in plan["steps"]:
         status = {"doing": "done", "blocked": "done", "todo": "skipped"}.get(s["status"], s["status"])
         steps.append({**s, "status": status})
-    return {**plan, "steps": steps}
+    return {"title": plan["title"], "steps": steps}
 
 
 def from_part(part: Json) -> Plan | None:
@@ -214,17 +243,30 @@ def from_part(part: Json) -> Plan | None:
         title, status = str(row.get("title") or ""), back.get(str(row.get("state")), "todo")
         if title.endswith(SKIPPED):
             title, status = title[: -len(SKIPPED)], "skipped"
-        steps.append({"title": title, "status": status})
-    title = str(json_object(part.get("hint")).get("title") or "Plan")
-    plan: Plan = {"title": title, "steps": steps}
+        step: PlanStep = {"title": title, "status": status}
+        if status == "blocked" and (why := next((p for p in PAUSES if title.endswith(f": {p}")), None)) is not None:
+            # The kernel's own note is read back as the note, so a step paused again is not drawn with it twice.
+            step["title"], step["note"] = title[: -len(why) - 2], why
+        steps.append(step)
+    hint = json_object(part.get("hint"))
+    plan: Plan = {"title": str(hint.get("title") or "Plan"), "steps": steps}
+    if isinstance(held := hint.get("heldBy"), dict):
+        plan["held"] = held
     return None if not steps or finished(plan) else plan
 
 
 def prompt(plan: Plan) -> str:
-    """The plan an earlier turn left unfinished, for this turn to go on with."""
+    """The plan an earlier turn left unfinished, for this turn to go on with. A step that waits on a run is not one
+    the person answered: the run's state is told with the earlier runs."""
     lines = "\n".join(f"- {s['title']}: {s['status']}" for s in plan["steps"])
+    if waits_on(plan) is not None:
+        how = (
+            "The step being worked waits on a run that has not ended (below): do not start it again, and do not go "
+            "on to the next step before it ends."
+        )
+    else:
+        how = "Go straight to the reads of the first step not done (a blocked step waited for the person or failed)."
     return (
-        f"## Plan in progress: {plan['title']}\n\n{lines}\n\nGo straight to the reads of the first step not done (a "
-        "blocked step waited for the person, who has now answered). The checklist ticks itself as your reads come "
+        f"## Plan in progress: {plan['title']}\n\n{lines}\n\n{how} The checklist ticks itself as your reads come "
         "back, so do not call plan."
     )

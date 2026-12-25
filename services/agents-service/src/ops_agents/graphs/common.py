@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import base64
-from collections.abc import Generator, Mapping
+from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
@@ -30,6 +30,7 @@ from ops_agent_kernel.ports import KernelPorts, ToolExecutor, ToolOutcome
 from ops_agent_kernel.types import (
     Access,
     AgentSettings,
+    EarlierRun,
     Interrupt,
     LoadedSkill,
     PendingCall,
@@ -175,6 +176,11 @@ class WorkflowRunner(Protocol):
     ) -> ToolOutcome:
         """Finds or creates the child thread for `key`, runs it, and returns its result or a handle to its review.
         `graph_input` is the child's whole state when it is more than an email; `meta` overrides the thread meta."""
+        ...
+
+    async def earlier(self, held: Sequence[Json]) -> list[EarlierRun]:
+        """The runs earlier replies' calls started and a step still waits on (each a `HeldCall` as stored), as they
+        stand now; a run that cannot be read is left out."""
         ...
 
 

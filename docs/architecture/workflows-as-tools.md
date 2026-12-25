@@ -39,13 +39,28 @@ the last state and says it could not check again. A reader who may not open the 
 the reply ended.
 
 A call whose run is queued, running or stopped part-way does not itself finish the plan step or the skill step that made
-it, and the plan stays open when the reply ends. Another call that works in the same step still finishes it, and so does
-a call whose run is paused.
+it. The step stays the one being worked (a plan draws it as running, not as failed or waiting for the person), and it
+keeps the call: the plan in its part's `hint.heldBy`, the skill in its record's `running.held`, each a `HeldCall` (the
+call's id, its tool and its answer, which names the run). Another call that works in the same step still finishes it,
+and so does a call whose run is paused.
 
-While a run holds a skill step, its workflow is not offered again for the rest of that reply, and a further call of it
-with other inputs is refused. The same call with the same inputs is answered from the first one. After an approval, or
-when a step runs again after a review, a call with other inputs can start another run. A later message can still start
-the workflow again.
+The next message reads that run again before its first model step (`WorkflowRunner.earlier`, `TurnRequest.earlier_runs`,
+`kernel._read_earlier`), and the step follows the run, never the words of the reply:
+
+| The run now | The plan step | The skill step | The workflow's tool |
+|---|---|---|---|
+| Still queued, running or stopped part-way | Stays being worked; an answer that makes no call closes nothing | Stays the current step | Refused whatever the input, with the reason; no second run starts |
+| Finished | Done, the next step being worked; an answer that reads nothing leaves the rest open | Passes on the run's result, as its call's result would have (rule and judge checks included) | Offered again where a step calls it |
+| Failed or cancelled | Failed with "its run failed"; the plan stays open | Fails as a failed call does (one attempt used) | Offered again, so the step can be tried again |
+| Cannot be read (deleted, another team's) | Worked again as any step | No longer waits | Offered again |
+
+The model is told each such run's state in its instructions, with the result once there is one. This holds over any
+number of messages: a reply that made no call carries the held call on.
+
+Within one reply, while a run holds a skill step its workflow is not offered again, and a further call of it with other
+inputs is refused. The same call with the same inputs is answered from the first one. After an approval, or when a step
+runs again after a review, a call with other inputs can start another run. A workflow called outside a plan step or a
+skill step is not held: a later message can start it again.
 
 ## Rules
 
