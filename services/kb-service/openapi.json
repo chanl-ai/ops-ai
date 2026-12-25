@@ -16660,7 +16660,7 @@
     },
     "/v1/knowledge-bases/{kb_id}/unanswered": {
       "get": {
-        "description": "The questions the base could not answer and the answers marked wrong, the latest asked first. Only the\nbase's own team reads them.",
+        "description": "The questions the base could not answer and the answers marked wrong, the latest asked first. Only the\nbase's team reads them, and only with `knowledge.edit`; anyone else there answers 403.",
         "operationId": "knowledge_bases_list_unanswered",
         "parameters": [
           {

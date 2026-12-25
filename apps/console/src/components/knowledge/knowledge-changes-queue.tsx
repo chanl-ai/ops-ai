@@ -34,7 +34,9 @@ export function KnowledgeChangesQueue({ kb }: { kb?: KnowledgeBaseDetail }) {
   const [view, setView] = React.useState<ChangeView>('open');
   // A base's tab also lists what it could not answer: two views of its own beside the changes.
   const [fix, setFix] = React.useState<'questions' | 'solved' | null>(null);
-  const openQuestions = useOpenQuestions(kbId);
+  // What a team's people asked is read only by those who may work the list.
+  const works = !!kb?.canEdit;
+  const openQuestions = useOpenQuestions(works ? kbId : undefined);
   const list = useListParams<ChangeFilters>('summary');
   const query = useKnowledgeChanges({ ...list.params, view, kbId });
   const decide = useDecideChanges();
@@ -112,7 +114,7 @@ export function KnowledgeChangesQueue({ kb }: { kb?: KnowledgeBaseDetail }) {
           { id: 'mine', label: countLabel('Mine', counts?.mine), icon: UserCheck },
           { id: 'resolved', label: countLabel('Decided', counts?.resolved), icon: CheckCircle2 },
           { id: 'all', label: 'All', icon: ListChecks },
-          ...(kbId
+          ...(works
             ? [
                 { id: 'questions', label: countLabel('Questions to fix', openQuestions), icon: CircleHelp },
                 { id: 'solved', label: 'Solved', icon: Wrench },

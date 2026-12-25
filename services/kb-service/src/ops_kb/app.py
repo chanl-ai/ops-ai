@@ -494,7 +494,7 @@ def create_kb_app(
         assignee: Annotated[list[str] | None, Query()] = None,
     ) -> JSONResponse:
         """The questions the base could not answer and the answers marked wrong, the latest asked first. Only the
-        base's own team reads them."""
+        base's team reads them, and only with `knowledge.edit`; anyone else there answers 403."""
         filters = {"status": status, "kind": kind, "assignee": assignee}
         chosen = {k: list(v) for k, v in filters.items() if v}
         params = ListParams(page=page, page_size=page_size, search=search or None, filters=chosen)

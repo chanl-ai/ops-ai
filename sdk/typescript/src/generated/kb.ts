@@ -541,7 +541,7 @@ export interface paths {
         /**
          * List Unanswered
          * @description The questions the base could not answer and the answers marked wrong, the latest asked first. Only the
-         *     base's own team reads them.
+         *     base's team reads them, and only with `knowledge.edit`; anyone else there answers 403.
          */
         get: operations["knowledge_bases_list_unanswered"];
         put?: never;

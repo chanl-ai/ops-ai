@@ -128,10 +128,12 @@ async def receive(service: KnowledgeService, who: Who, name: str, key: str, payl
 
 
 async def _own_base(service: KnowledgeService, who: Who, kb_id: str) -> None:
-    """The questions are what a team's people asked, so only that team reads them."""
+    """The questions are what a team's people asked, so they are read by those who may work the list: `knowledge.edit`
+    in the base's team."""
     base = next((b for b in await service.readable_bases(who) if b.id == kb_id), None)
     if base is None or base.team_id != who.team_id:
         raise NotFound(f"No knowledge base with id {kb_id}.")
+    service._may_change(who, base.team_id, "these questions")  # pyright: ignore[reportPrivateUsage]
 
 
 async def _views(service: KnowledgeService, tenant: str, found: Sequence[rows.StoredQuestion]) -> list[Question]:
