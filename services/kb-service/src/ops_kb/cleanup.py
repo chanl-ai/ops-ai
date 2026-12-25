@@ -110,12 +110,18 @@ async def retire(svc: KnowledgeService, who: Who, item_id: str, *, reason: str =
         async with isolation.request_transaction():
             await svc.store.update_item(who.tenant_id, str(i.id), values)
             # One already retired on its own keeps its own retirement, so restoring this document leaves it retired.
-            await _attachments(svc, who, i, values, lambda child: child.retired_at is None)
-            # A retired document is never the copy kept: what was left out for it answers again.
+            children = await _attachments(svc, who, i, values, lambda child: child.retired_at is None)
+            # A retired document is never the copy kept: what was left out for it, or for an attachment retired
+            # with it, answers again.
             noted, to_rebuild = await svc.free_copies(who, i)
             if noted:
                 values = {**values, "warning": None}
                 await svc.store.update_item(who.tenant_id, str(i.id), values)
+            for child in children:
+                was_kept, more = await svc.free_copies(who, child)
+                to_rebuild += more
+                if was_kept:
+                    await svc.store.update_item(who.tenant_id, str(child.id), {"warning": None})
         # Queued after the change is saved. A rebuild that is not queued here is started by the schedule, which
         # finds the copies by their mark.
         for source_id in dict.fromkeys(to_rebuild):
@@ -135,10 +141,14 @@ async def restore(svc: KnowledgeService, who: Who, item_id: str) -> ItemView:
 
 async def _attachments(
     svc: KnowledgeService, who: Who, i: ItemRow, values: ItemChanges, which: Callable[[ItemRow], bool]
-) -> None:
+) -> list[ItemRow]:
+    """Saves `values` on the document's attachments that `which` picks, and answers them as they were."""
+    changed: list[ItemRow] = []
     for child in await svc.store.items(who.tenant_id, source_ids=[i.source_id]):
         if child.parent_id == i.id and which(child):
             await svc.store.update_item(who.tenant_id, str(child.id), values)
+            changed.append(child)
+    return changed
 
 
 async def bulk(
