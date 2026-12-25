@@ -771,11 +771,12 @@ def _tick_plan(state: _TurnState) -> ToolOutput | None:
 def _plan_left(state: _TurnState, why: str, *, answered: bool = False) -> ToolOutput | None:
     """A plan the turn stops before finishing, redrawn on its part. Stopped for the person (an approval, a sign-in a
     failed call asked for): its current step is blocked with why. Answered with nothing waiting: the answer finishes
-    the step being worked, and steps never started are skipped."""
+    the step being worked, and steps never started are skipped. A failed call, or one whose run goes on
+    (`ToolOutcome.not_ended`), leaves the plan open."""
     if state.plan is None or planner.finished(state.plan) or state.plan_call not in state.records:
         return None
-    failed = any(r.status == "error" and r.tool not in KERNEL_TOOLS for r in state.records.values())
-    state.plan = planner.closed(state.plan) if answered and not failed else planner.paused(state.plan, why)
+    left = any((r.status == "error" or r.not_ended) and r.tool not in KERNEL_TOOLS for r in state.records.values())
+    state.plan = planner.closed(state.plan) if answered and not left else planner.paused(state.plan, why)
     rec = state.records[state.plan_call]
     rec.view = {"part": planner.part(state.plan)}
     return ToolOutput(rec)
@@ -969,7 +970,8 @@ def _tool(state: _TurnState, ports: KernelPorts, grant: ToolGrant, *, deferred: 
             state.tools_closed = True
             rec = state.record(tool_call_id, grant.name, arguments)
             # Its card names the call it repeats, which already shows the result, so nothing is drawn twice.
-            rec.status, rec.output = same.status, {"repeatOf": same.tool_call_id}
+            rec.status, rec.output, rec.not_ended = same.status, {"repeatOf": same.tool_call_id}, same.not_ended
+            at = None if same.not_ended else at
             note = await state.step_result(ctx.run_step, at, same.output, same.status == "ok")
             return _noted({"note": REPEATED_CALL, "result": same.output}, note)
         # A read this conversation already made answers from what it kept (tool_cache.py): it reaches no system and
@@ -986,8 +988,8 @@ def _tool(state: _TurnState, ports: KernelPorts, grant: ToolGrant, *, deferred: 
         if grant.access != "read" and (sent := _already_sent(state.req.ran_calls, rec)) is not None:
             # Sent by an earlier pass of this turn before it paused: answered from that record, never sent twice. Like
             # a kept read it reaches no system and spends no budget, and a skill step it targets still moves on.
-            rec.status, rec.output = "ok", sent.output
-            note = await state.step_result(ctx.run_step, at, sent.output, True)
+            rec.status, rec.output, rec.not_ended = "ok", sent.output, sent.not_ended
+            note = await state.step_result(ctx.run_step, None if sent.not_ended else at, sent.output, True)
             said = _numbered(state, sent.output)
             return said if note is None else _noted({"result": said}, note)
         # The agent's tool-call budget counts the calls that reach a system; the built-in present tool reaches none
@@ -1027,9 +1029,12 @@ def _tool(state: _TurnState, ports: KernelPorts, grant: ToolGrant, *, deferred: 
                 rec.status = "gated"
                 raise contract.LoopPause(outcome.needs_review, outcome.nested)
             rec.duration_ms = int((time.monotonic() - started) * 1000)
-            rec.status = "ok" if outcome.ok else "error"
+            rec.status, rec.not_ended = "ok" if outcome.ok else "error", outcome.not_ended
+            # A run that goes on has no result yet: the call neither ticks the plan nor passes the skill's step.
+            at = None if outcome.not_ended else at
             if outcome.ok:
-                state.read_steps.add(state.step)
+                if outcome.not_ended is None:
+                    state.read_steps.add(state.step)
                 if cache is not None and grant.access == "read":
                     cache.put(grant.server, grant.name, asked, outcome.output, outcome.for_model)
                 elif cache is not None:
