@@ -23,3 +23,22 @@ def test_a_run_off_develop_only_dispatches_the_workflow_on_develop() -> None:
     for name, job in jobs.items():
         if name != "on-develop":
             assert "github.ref == 'refs/heads/develop'" in str(job.get("if", "")), (name, job.get("if"))
+
+
+def test_no_artifact_upload_searches_from_a_hidden_folder() -> None:
+    """upload-artifact skips a hidden search folder whole: one `.logs/*.log` line makes `.logs` the root, and then
+    the `.logs/usecases` line beside it uploads nothing either. A red run kept no log to read."""
+    hidden = []
+    for file in sorted((ROOT / ".github").rglob("*.yml")):
+        doc = yaml.safe_load(file.read_text(encoding="utf-8")) or {}
+        jobs = list((doc.get("jobs") or {}).values()) + [doc.get("runs") or {}]
+        for step in (s for job in jobs for s in job.get("steps") or []):
+            with_ = step.get("with") or {}
+            if "actions/upload-artifact@" not in step.get("uses", "") or with_.get("include-hidden-files"):
+                continue
+            for line in str(with_.get("path", "")).split():
+                parts = line.split("/")
+                wild = next((i for i, part in enumerate(parts) if "*" in part), len(parts))
+                if wild and parts[wild - 1].startswith(".") and parts[wild - 1] != ".":
+                    hidden.append(f"{file.name}: {line}")
+    assert not hidden, hidden
