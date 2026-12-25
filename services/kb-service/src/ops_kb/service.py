@@ -48,7 +48,7 @@ from ops_service_kit.ids import new_id
 from ops_service_kit.listing import ListParams
 from ops_service_kit.logging import get_logger
 from ops_service_kit.names import slugify
-from ops_service_kit.narrow import json_list, json_object
+from ops_service_kit.narrow import a_list, json_list, json_object
 from ops_service_kit.settings import CardLimits, Settings
 from ops_sources import find_places, refuse_while_disconnected
 from ops_store import documents, isolation
@@ -160,6 +160,7 @@ from .store.vectors import PgVectorStore
 from .tool_sources import (
     HOSTS,
     ToolReader,
+    count_earlier_tries,
     declared_source,
     declared_sources,
     preview_of,
@@ -1727,6 +1728,25 @@ class KnowledgeService:
         if not any(message in line for line in log):
             log.append(message)
 
+    async def tried(
+        self, tenant: str, run_id: str, *, indexed: str | None = None, deleted: int = 0
+    ) -> tuple[set[str], int]:
+        """The names the run's tries have indexed and how many items they removed, kept on the run as they go so a
+        later try still counts them; `indexed` and `deleted` are added first. Nothing outside the run's own job."""
+        held = HELD.get()
+        if held is None or held[1].key != run_id or (run := await self.store.job_run(tenant, run_id)) is None:
+            return set(), 0
+        options = dict(run.job_options or {})
+        kept = json_object(options.get("tried"))
+        names = {str(n) for n in a_list(kept.get("indexed") or [], "indexed")}
+        total = int(str(kept.get("deleted") or 0)) + deleted
+        if indexed is not None:
+            names.add(indexed)
+        if indexed is not None or deleted:
+            options["tried"] = {"indexed": [*sorted(names)], "deleted": total}
+            await self.store.update_run(tenant, run_id, {"job_options": options})
+        return names, total
+
     async def take_lease(self, tenant: str, source_id: str) -> Lease | None:
         """The source's lease, renewed in the background until released; None when another run holds it."""
         held = HELD.get()
@@ -2094,6 +2114,9 @@ class KnowledgeService:
             latest[name] = found
             refused.pop(name, None)
         excluded: list[str] = []
+        earlier, removed_earlier = await self.tried(who.tenant_id, run_id)
+        # The names this try counted as read, so one an earlier try indexed is not counted again.
+        read_now: set[str] = set()
         # The names whose newest version is indexed, so their earlier files are let go after the loop.
         settled: set[str] = set()
         for name, found in latest.items():
@@ -2159,6 +2182,9 @@ class KnowledgeService:
                 # finds this version unchanged.
                 settled.add(name)
             digests[name] = item.digest
+            read_now.add(name)
+            if item.status == "indexed":
+                await self.tried(who.tenant_id, run_id, indexed=name)
             if item.status == "failed":
                 counts["failed"] += 1
                 errors.append(parse_error(item))
@@ -2175,6 +2201,8 @@ class KnowledgeService:
             )  # fmt: skip
         # An item a rule now excludes leaves search with its pieces; the file stays in the source.
         counts["deleted"] += await self.store.remove_items(who.tenant_id, excluded)
+        await self.tried(who.tenant_id, run_id, deleted=counts["deleted"])
+        count_earlier_tries(counts, earlier - read_now, removed_earlier)
         # A file replaced by a version this run read is no longer read by anything: out of the source, out of Files.
         # Dropped under the source's row lock, and only while this run still holds the lease and each name's newest
         # file is still the one it read: a write during the run (earlier content sent again) leaves its file be.

@@ -56,6 +56,14 @@ if TYPE_CHECKING:
 __all__ = ["FULL_EVERY", "MAX_PAGES", "Answer", "Declared", "ToolReader", "refusal_of", "source_values"]
 
 
+def count_earlier_tries(counts: dict[str, int], indexed: set[str], deleted: int) -> None:
+    """Counts what earlier tries of the run did: `indexed` are the names they indexed and this try did not read, so it
+    found them unchanged."""
+    counts["upserted"] += len(indexed)
+    counts["unchanged"] = max(0, counts["unchanged"] - len(indexed))
+    counts["deleted"] += deleted
+
+
 class Host(BaseModel):
     """One host a source's values would have its sync reach, as the account's egress rule answers for it."""
 
@@ -322,6 +330,9 @@ async def sync_tool_source(
     state = _KnowledgeState(service, tenant, source_id, cfg, known)
     tools = SourceTools.of(cfg)
     counts = {"listed": 0, "unchanged": 0, "upserted": 0, "deleted": 0, "failed": 0, "skipped": 0}
+    earlier, removed_earlier = await service.tried(tenant, run_id)
+    # The items this try counted as read, so one an earlier try indexed is not counted again.
+    read_now: set[str] = set()
     listing = await read_changes(
         reader,
         state,
@@ -361,6 +372,7 @@ async def sync_tool_source(
                 counts=counts,
                 errors=errors,
                 run_id=run_id,
+                read_now=read_now,
             )
 
         async def fetched(r: Json, item: Json) -> None:
@@ -375,6 +387,7 @@ async def sync_tool_source(
                 counts=counts,
                 errors=errors,
                 run_id=run_id,
+                read_now=read_now,
             )
             children = item.get("children")
             for child in (an_object(c, "child item") for c in (a_list(children, "children") if children else [])):
@@ -399,6 +412,7 @@ async def sync_tool_source(
                         counts=counts,
                         errors=errors,
                         run_id=run_id,
+                        read_now=read_now,
                     )
                 else:
                     counts["failed"] += 1
@@ -452,6 +466,8 @@ async def sync_tool_source(
         listing.settle(place, status)
     if stopped:
         log.append(stopped)
+    await service.tried(tenant, run_id, deleted=counts["deleted"])
+    count_earlier_tries(counts, earlier - read_now, removed_earlier)
     await state.save(place)
     run_status = "partial" if status == "partial" else "failed" if status == "failed" else "success"
     if status == "skipped":
@@ -491,6 +507,7 @@ async def _put(
     counts: dict[str, int],
     errors: list[RunError],
     run_id: str,
+    read_now: set[str],
 ) -> None:
     """One fetched item, kept as a knowledge snapshot in files-service before it is read, so a rebuild never fetches
     it again and a citation opens the copy used. Unchanged when files-service's digest of its bytes is the stored one
@@ -539,6 +556,10 @@ async def _put(
     known[item_id] = (await service.store.items(tenant, item_id=done.id))[0]
     if ex is not None and ex.file_id and ex.file_id != stored.file_id:
         await release_snapshots(service, who, s, [ex])
+    if done.status != "indexed" or not done.unchanged:
+        read_now.add(item_id)
+    if done.status == "indexed" and not done.unchanged:
+        await service.tried(tenant, run_id, indexed=item_id)
     if done.status == "failed":
         counts["failed"] += 1
         errors.append(parse_error(done))
