@@ -216,9 +216,9 @@ def starter(source: str, name: str, actor: str | None) -> tuple[str, str | None]
 
 def run_input(source: str, name: str, actor: str | None, payload: Json) -> Json:
     """What the event's run is given. A NO_ONES_RUN request still names its asker, so the review step refuses them as
-    decider when the payload did not say who they are."""
+    decider whatever the payload says about who they are."""
     if actor and (source, name) in NO_ONES_RUN:
-        return {"requestedByEmail": actor, **cast(dict[str, Json], payload)}
+        return {**cast(dict[str, Json], payload), "requestedByEmail": actor}
     return payload
 
 
