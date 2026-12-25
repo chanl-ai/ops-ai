@@ -47,7 +47,8 @@ env:
   # errors and skips: the pm hub proves a criterion only from a PASSED line in a job's log at the merge commit. Lower-case
   # p prints one line per test, not the captured output -rA would. A suite sets its own -r in its pytest addopts, which
   # this overrides; a -r on a recipe's command line would override this (scripts/tests/test_ci_names_passes.py).
-  PYTEST_ADDOPTS: -rfEsp
+  # --durations: every test's time, which `make test-seconds` adds up by file for the shards (scripts/test_shard.py).
+  PYTEST_ADDOPTS: -rfEsp --durations=0 --durations-min=0.05
   # What the changed-files plan compares against: the pull request's or merge group's base, or the branch tip before a push. A branch's
   # first push has no tip before it (an all-zero sha), so the whole difference from main is checked. The plan step
   # replaces it for a push to main (the last green commit) and a pull request (the test merge's first parent); a push
