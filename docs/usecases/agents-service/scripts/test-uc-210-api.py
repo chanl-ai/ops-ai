@@ -13,7 +13,6 @@ that mailbox."""
 from __future__ import annotations
 
 import json
-import os
 import signal
 import smtplib
 import socket
@@ -50,6 +49,7 @@ from usecase_harness import (
     models,
     pg_url,
     tools,
+    side_port,
 )
 
 RULES = AGENTS_DIR / "tests" / "fixtures" / "levy-extraction-fake-openai"
@@ -60,8 +60,8 @@ from send_levy_email import message
 
 RUN = uuid.uuid4().hex[:8]
 MAILBOX = f"levy-{RUN}@harborpine.example"
-GREENMAIL_SMTP = int(os.environ.get("OPS_GREENMAIL_SMTP_PORT", "3025"))
-GREENMAIL_IMAP = int(os.environ.get("OPS_GREENMAIL_IMAP_PORT", "3143"))
+GREENMAIL_SMTP = side_port("greenmail-smtp")
+GREENMAIL_IMAP = side_port("greenmail-imap")
 IMAP_HOST, SECRET = "mail.harborpine.test", "DEV_IMAP_PASSWORD"
 OPS = in_team("team_ops")
 MAYA = {**OPS, **dev_user("m.okafor@harborpine.example")}

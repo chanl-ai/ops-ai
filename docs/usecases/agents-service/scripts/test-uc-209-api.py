@@ -7,16 +7,15 @@ Runs against the shared stack (`OPS_STACK_AUTH=platform make up`): the worker ru
 
 from __future__ import annotations
 
-import os
 import time
 import uuid
 from typing import Any
 
 import httpx
-from usecase_harness import bearer, check, every_page, finish
+from usecase_harness import bearer, check, every_page, finish, service_url
 
-PLATFORM = f"http://127.0.0.1:{os.environ.get('OPS_PLATFORM_PORT', '8710')}"
-AGENTS = f"http://127.0.0.1:{os.environ.get('OPS_AGENTS_PORT', '8700')}"
+PLATFORM = service_url("platform")
+AGENTS = service_url("agents")
 RUN = uuid.uuid4().hex[:8]
 CHILD, INTAKE = f"uc209_case_{RUN}", f"uc209_intake_{RUN}"
 PERSONS = [{"name": "Ana Silva"}, {"name": "Bo Chen"}, {"name": "Cy Okafor"}]

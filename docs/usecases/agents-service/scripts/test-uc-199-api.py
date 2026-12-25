@@ -19,12 +19,12 @@ from email.message import EmailMessage
 from typing import Any
 
 import httpx
-from usecase_harness import bearer, check, finish
+from usecase_harness import bearer, check, finish, service_url, side_port
 
-PLATFORM = f"http://127.0.0.1:{os.environ.get('OPS_PLATFORM_PORT', '8710')}"
-AGENTS = f"http://127.0.0.1:{os.environ.get('OPS_AGENTS_PORT', '8700')}"
-TOOLS = f"http://127.0.0.1:{os.environ.get('OPS_TOOLS_PORT', '8720')}"
-SMTP = int(os.environ.get("OPS_GREENMAIL_SMTP_PORT", "3025"))
+PLATFORM = service_url("platform")
+AGENTS = service_url("agents")
+TOOLS = service_url("tools")
+SMTP = side_port("greenmail-smtp")
 HOST, SECRET = "mail.harborpine.test", "DEV_IMAP_PASSWORD"
 RUN = uuid.uuid4().hex[:8]
 ADDRESS = f"desk-{RUN}@harborpine.test"

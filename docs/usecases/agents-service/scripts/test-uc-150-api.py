@@ -20,17 +20,17 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-from usecase_harness import bearer, check, finish
+from usecase_harness import bearer, check, finish, service_url, side_port
 
 ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT / "services" / "agents-service" / "scripts"))
 from send_levy_email import message
 
-PLATFORM = f"http://127.0.0.1:{os.environ.get('OPS_PLATFORM_PORT', '8710')}"
-AGENTS = f"http://127.0.0.1:{os.environ.get('OPS_AGENTS_PORT', '8700')}"
-FILES = f"http://127.0.0.1:{os.environ.get('OPS_FILES_PORT', '8750')}"
+PLATFORM = service_url("platform")
+AGENTS = service_url("agents")
+FILES = service_url("files")
 MAILBOX = os.environ.get("UC150_MAILBOX", "levy@harborpine.example")
-GREENMAIL_SMTP = int(os.environ.get("OPS_GREENMAIL_SMTP_PORT", "3025"))
+GREENMAIL_SMTP = side_port("greenmail-smtp")
 NOTICE: dict[str, Any] = json.loads(
     (ROOT / "services" / "agents-service" / "tests" / "fixtures" / "mailbox" / "levy_notice.json").read_text()
 )

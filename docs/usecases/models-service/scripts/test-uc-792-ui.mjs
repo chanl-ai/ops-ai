@@ -6,7 +6,7 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { AGENTS_PORT, FAKE_OPENAI_KEY, MODELS_PORT, check, chromium, consoleSignIn, evidenceDir, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
+import { AGENTS_PORT, FAKE_OPENAI_KEY, FAKE_OPENAI_PORT, MODELS_PORT, check, chromium, consoleSignIn, evidenceDir, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
 import { PASSWORD } from '@ops-ai/usecase-runner/steps';
 
 import { JAMES, as } from '../../lib/workflow_ui.mjs';
@@ -20,7 +20,7 @@ const SHOTS = evidenceDir('792', 'uc-792');
 mkdirSync(SHOTS, { recursive: true });
 const models = `http://127.0.0.1:${MODELS_PORT}`;
 const agentsUrl = `http://127.0.0.1:${AGENTS_PORT}`;
-const FAKE = `http://127.0.0.1:${process.env.OPS_USECASE_FAKE_OPENAI_PORT ?? 8795}`;
+const FAKE = `http://127.0.0.1:${FAKE_OPENAI_PORT}`;
 
 async function step(name, body) {
   try {
