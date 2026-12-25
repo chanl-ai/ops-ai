@@ -39,7 +39,7 @@ def checkout(tmp_path: Path) -> Path:
 
 def run(repo: Path, fresh: str) -> subprocess.CompletedProcess[str]:
     env = {k: v for k, v in os.environ.items() if not k.startswith(("MAKE", "GIT_"))}
-    env |= {"BASE": "develop", "FRESH": fresh}
+    env |= {"BASE": "develop", "FRESH": fresh, "RUFF": f"{sys.executable} -m ruff"}
     return subprocess.run([sys.executable, str(SCRIPT)], cwd=repo, env=env, capture_output=True, text=True, check=False)
 
 
@@ -48,6 +48,14 @@ def test_a_red_check_is_named_with_its_output_and_the_rest_still_run(tmp_path: P
     assert out.returncode == 1, out.stdout + out.stderr
     assert "ERROR boom" in out.stdout and "failed: portable-store" in out.stdout, out.stdout
     assert "usecase-lint" in out.stdout and "commit these files" not in out.stdout, out.stdout
+
+
+def test_a_changed_python_file_that_fails_the_lint_is_red(tmp_path: Path) -> None:
+    repo = checkout(tmp_path)
+    (repo / "scripts").mkdir()
+    (repo / "scripts/bad.py").write_text("import os\n")
+    out = run(repo, "old")
+    assert "scripts/bad.py" in out.stdout and "python-lint" in out.stdout.split("failed: ")[-1], out.stdout + out.stderr
 
 
 def test_a_generated_file_the_run_rewrote_stops_the_push(tmp_path: Path) -> None:
