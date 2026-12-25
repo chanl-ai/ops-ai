@@ -339,6 +339,51 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "jobs_cancel": {
+        "body": None,
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/jobs/{job_id}/cancel",
+        "pathParams": ["job_id"],
+        "query": [],
+        "stream": False,
+    },
+    "jobs_counts": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/jobs/counts",
+        "pathParams": [],
+        "query": [],
+        "stream": False,
+    },
+    "jobs_get": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/jobs/{job_id}",
+        "pathParams": ["job_id"],
+        "query": [],
+        "stream": False,
+    },
+    "jobs_list": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/jobs",
+        "pathParams": [],
+        "query": ["state", "kind", "team", "since", "search", "page", "pageSize"],
+        "stream": False,
+    },
+    "jobs_retry": {
+        "body": None,
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/jobs/{job_id}/retry",
+        "pathParams": ["job_id"],
+        "query": [],
+        "stream": False,
+    },
     "me_get": {
         "body": None,
         "headers": [],
@@ -1508,6 +1553,51 @@ class Operations:
         "Accept"
         return self._t.call(SERVICE, OPERATIONS["invites_accept"], {"token": token}, {}, {}, body)  # type: ignore[no-any-return]
 
+    def jobs_list(
+        self,
+        *,
+        state: list[str] | None = None,
+        kind: list[str] | None = None,
+        team: str | None = None,
+        since: str | None = None,
+        search: str | None = None,
+        page: int | None = None,
+        page_size: int | None = None,
+    ) -> JoinedJobsPage:
+        "List"
+        return self._t.call(
+            SERVICE,
+            OPERATIONS["jobs_list"],
+            {},
+            {
+                "state": state,
+                "kind": kind,
+                "team": team,
+                "since": since,
+                "search": search,
+                "page": page,
+                "pageSize": page_size,
+            },
+            {},
+            None,
+        )  # type: ignore[no-any-return]
+
+    def jobs_counts(self) -> JobTotals:
+        "Counts"
+        return self._t.call(SERVICE, OPERATIONS["jobs_counts"], {}, {}, {}, None)  # type: ignore[no-any-return]
+
+    def jobs_get(self, job_id: str) -> JobOut:
+        "Get"
+        return self._t.call(SERVICE, OPERATIONS["jobs_get"], {"job_id": job_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    def jobs_cancel(self, job_id: str) -> JobOut:
+        "Cancel"
+        return self._t.call(SERVICE, OPERATIONS["jobs_cancel"], {"job_id": job_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    def jobs_retry(self, job_id: str) -> JobOut:
+        "Retry"
+        return self._t.call(SERVICE, OPERATIONS["jobs_retry"], {"job_id": job_id}, {}, {}, None)  # type: ignore[no-any-return]
+
     def me_get(self) -> Me:
         "Get"
         return self._t.call(SERVICE, OPERATIONS["me_get"], {}, {}, {}, None)  # type: ignore[no-any-return]
@@ -2517,6 +2607,51 @@ class AsyncOperations:
     async def invites_accept(self, token: str, body: AcceptIn) -> SessionOut:
         "Accept"
         return await self._t.call(SERVICE, OPERATIONS["invites_accept"], {"token": token}, {}, {}, body)  # type: ignore[no-any-return]
+
+    async def jobs_list(
+        self,
+        *,
+        state: list[str] | None = None,
+        kind: list[str] | None = None,
+        team: str | None = None,
+        since: str | None = None,
+        search: str | None = None,
+        page: int | None = None,
+        page_size: int | None = None,
+    ) -> JoinedJobsPage:
+        "List"
+        return await self._t.call(
+            SERVICE,
+            OPERATIONS["jobs_list"],
+            {},
+            {
+                "state": state,
+                "kind": kind,
+                "team": team,
+                "since": since,
+                "search": search,
+                "page": page,
+                "pageSize": page_size,
+            },
+            {},
+            None,
+        )  # type: ignore[no-any-return]
+
+    async def jobs_counts(self) -> JobTotals:
+        "Counts"
+        return await self._t.call(SERVICE, OPERATIONS["jobs_counts"], {}, {}, {}, None)  # type: ignore[no-any-return]
+
+    async def jobs_get(self, job_id: str) -> JobOut:
+        "Get"
+        return await self._t.call(SERVICE, OPERATIONS["jobs_get"], {"job_id": job_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    async def jobs_cancel(self, job_id: str) -> JobOut:
+        "Cancel"
+        return await self._t.call(SERVICE, OPERATIONS["jobs_cancel"], {"job_id": job_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    async def jobs_retry(self, job_id: str) -> JobOut:
+        "Retry"
+        return await self._t.call(SERVICE, OPERATIONS["jobs_retry"], {"job_id": job_id}, {}, {}, None)  # type: ignore[no-any-return]
 
     async def me_get(self) -> Me:
         "Get"
