@@ -16,6 +16,7 @@ import csv
 import datetime as dt
 import io
 import re
+from fractions import Fraction
 from typing import Any
 
 from openpyxl import load_workbook
@@ -33,6 +34,8 @@ _CURRENCY = re.compile(r"[$£€¥]")
 #: A currency tag, `[$€-407]`: the sign to show, then a locale. `[$-409]` names a locale and no sign.
 _TAG = re.compile(r"\[\$([^\]-]*)(?:-[^\]]*)?\]")
 _BRACKETED = re.compile(r"\[[^\]]*\]")
+#: A fraction format, `# ?/?` or `# ??/16`: an optional whole part, then the places or the fixed value under the line.
+_FRACTION = re.compile(r"(?:([0#?]+) +)?[0#?]+/([0#?]+|\d+)")
 _PLACES = re.compile(r"\.([0#?]+)")
 
 
@@ -44,6 +47,8 @@ def _number(value: float, number_format: str) -> str:
     if digits in ("", "General", "@") or not re.search(r"[0#?]", digits):
         whole = isinstance(value, int) or value.is_integer()
         return str(int(value)) if whole else format(value, ".15g")
+    if (fraction := _FRACTION.search(digits)) and "%" not in digits:
+        return _fraction(value, whole=fraction.group(1) is not None, under=fraction.group(2))
     places = len(found.group(1)) if (found := _PLACES.search(digits)) else 0
     if "%" in digits:
         return f"{value * 100:.{places}f}%"
@@ -56,6 +61,25 @@ def _number(value: float, number_format: str) -> str:
     if at < (found.start() if (found := re.search(r"[0#?]", first)) else at + 1):
         return f"-{sign}{text[1:]}" if text.startswith("-") else f"{sign}{text}"
     return f"{text} {sign}"
+
+
+def _fraction(value: float, *, whole: bool, under: str) -> str:
+    """A number as a fraction format shows it: `1 1/2`, `3/2` without a whole part, `2` when nothing is left over.
+    `under` is the format's part below the line: placeholders give the most digits, a number is the value itself."""
+    amount = Fraction(abs(value))
+    if under.isdigit() and int(under) > 0:
+        part = Fraction(round(amount * int(under)), int(under))
+        over, below = part.numerator * (int(under) // part.denominator), int(under)
+    else:
+        part = amount.limit_denominator(10 ** len(under) - 1)
+        over, below = part.numerator, part.denominator
+    sign = "-" if value < 0 and over else ""
+    if not whole:
+        return f"{sign}{over}/{below}" if over % below else f"{sign}{over // below}"
+    units, left = divmod(over, below)
+    if not left:
+        return f"{sign}{units}"
+    return f"{sign}{units} {left}/{below}" if units else f"{sign}{left}/{below}"
 
 
 def _currency(first: str) -> tuple[str, int]:
