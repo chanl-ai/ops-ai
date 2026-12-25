@@ -11,11 +11,11 @@ OPS_AS = --as '$(AS)' $(if $(TEAM),--team $(TEAM)) $(if $(JSON),--json)
 # $(call need,VAR,example): stops the target with what to give when VAR is empty.
 need = $(if $($(1)),,$(error make $@: give $(1)=, e.g. $(2)))
 
-.PHONY: install-cli wheelhouse nexus-proof sf-signin-save sf-signin-remove sf-signin-restore sf-signin-env demo-org-seed demo-org-remove chat chat-script assistant-evals chat-show chat-calls chat-agents chat-accounts chat-kbs chat-threads chat-connected \
+.PHONY: install-cli wheelhouse nexus-proof sf-signin-save sf-signin-remove sf-signin-restore sf-signin-env demo-org-seed demo-org-remove chat chat-script assistant-evals chat-show chat-calls chat-agents chat-kbs chat-threads chat-connected \
 	chat-approve chat-reject chat-submit chat-transcript chat-transcripts \
 	kb-bases kb-show kb-documents kb-sources kb-source kb-items kb-add-file kb-add-text kb-sync kb-search kb-changes \
 	kb-change \
-	apps-list apps-show apps-on apps-add-tool apps-accounts apps-mine connectors-list connectors-disconnect apps-connect apps-test apps-auth-configs \
+	apps-list apps-show apps-add-tool apps-accounts apps-mine apps-connect apps-test apps-auth-configs \
 	tools-list tools-show tools-run tools-calls tools-call \
 	runs-list runs-start runs-show runs-events runs-cancel runs-retry tasks-list tasks-show tasks-decide \
 	cases-list cases-show cases-note files-list files-show files-upload documents-types documents-type \
@@ -65,8 +65,6 @@ chat-agents: ## make chat-agents AS=james: the agents New chat offers
 	@$(OPS_CLI) chat $(OPS_AS) agents
 chat-threads: ## make chat-threads AS=james [SEARCH=]: your conversations, newest first
 	@$(OPS_CLI) chat $(OPS_AS) threads $(if $(SEARCH),--search '$(SEARCH)')
-chat-accounts: ## make chat-accounts AS=james: My accounts, the sign-ins the chat uses as you
-	@$(OPS_CLI) apps $(OPS_AS) mine
 chat-kbs: ## make chat-kbs AS=james: the knowledge bases a chat may answer from
 	@$(OPS_CLI) kb $(OPS_AS) bases
 chat-transcript: ## make chat-transcript THREAD=th_… AS=james [ALL=1]: the conversation as Markdown to paste (the last turn; ALL=1 every turn)
@@ -161,19 +159,11 @@ apps-add-tool: ## make apps-add-tool APP=… TOOL='a b' AS=builder: add the app'
 	$(call need,APP,APP=plugin:opsai.github)
 	$(call need,TOOL,TOOL=github_get_issue)
 	@$(OPS_CLI) apps $(OPS_AS) add-tool '$(APP)' $(TOOL)
-apps-on: ## make apps-on APP=… [PLACE=] [WHOSE=each|team|person] [NO_ASSISTANT=1] AS=admin: turn an app on, print its sign-in link
-	$(call need,APP,APP=plugin:opsai.salesforce)
-	@$(OPS_CLI) apps $(OPS_AS) on '$(APP)' $(if $(PLACE),--place '$(PLACE)') $(if $(WHOSE),--whose $(WHOSE)) $(if $(NO_ASSISTANT),--no-assistant)
 apps-accounts: ## make apps-accounts APP=… AS=admin: an app's accounts
 	$(call need,APP,APP=plugin:opsai.salesforce)
 	@$(OPS_CLI) apps $(OPS_AS) accounts '$(APP)'
 apps-mine: ## make apps-mine AS=james: your own sign-ins, one row per account
 	@$(OPS_CLI) apps $(OPS_AS) mine
-connectors-list: ## make connectors-list AS=priya: Connectors › Mine, one row per app that acts as you
-	@$(OPS_CLI) connectors $(OPS_AS) list
-connectors-disconnect: ## make connectors-disconnect APP=GitHub [ACCOUNT=] AS=priya: end your own sign-in on an app
-	$(call need,APP,APP=GitHub)
-	@$(OPS_CLI) connectors $(OPS_AS) disconnect '$(APP)' $(if $(ACCOUNT),--account $(ACCOUNT))
 apps-connect: ## make apps-connect APP=… [ACCOUNT=] [TEAM_ACCOUNT=1] AS=james: print the sign-in link that connects an account
 	$(call need,APP,APP=plugin:opsai.salesforce)
 	@$(OPS_CLI) apps $(OPS_AS) connect '$(APP)' $(if $(ACCOUNT),--account $(ACCOUNT)) $(if $(TEAM_ACCOUNT),--team-account)

@@ -41,17 +41,8 @@ uc-sql-server: ## uc-565 on the SQL Server test machine, from a runner beside it
 mssql-remote-up: ## Create or start the shared SQL Server test machine on Fly; waits until it answers through the proxy
 	bash $(ROOT)/deploy/database/mssql_remote.sh up
 
-mssql-remote-proxy: ## fly proxy to the shared SQL Server in the background; prints the local port
-	bash $(ROOT)/deploy/database/mssql_remote.sh proxy
-
 mssql-remote-test: ## One member's tests on the shared SQL Server (PKG=services/kb-service T="tests/test_x.py")
 	bash $(ROOT)/deploy/database/mssql_remote.sh test $(PKG) -q -rs $(T)
-
-mssql-sync-self-test: ## The SQL Server client's copy of the tree follows the host (a changed, deleted and image file are planted); needs Docker
-	bash $(ROOT)/deploy/database/mssql_local.sh sync-self-test
-
-mssql-remote-status: ## The shared SQL Server machine's state and the proxy's port
-	bash $(ROOT)/deploy/database/mssql_remote.sh status
 
 mssql-remote-sweep: ## Drop databases on the shared SQL Server left by killed runs (HOURS=2: older than that)
 	env -u BASH_ENV -u ENV bash $(ROOT)/deploy/database/mssql_remote.sh sweep "$${HOURS:-2}"
