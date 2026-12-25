@@ -28,7 +28,8 @@ def _search_sql(width: int, scope: str = "TRUE") -> sa.TextClause:
         f"""
         SELECT l.kb_id, c.id AS chunk_id, c.item_id, c.version, c.title, c.section, c.page, c.position, c.text,
                u.kind AS unit_kind, u.text AS unit_text, i.url, i.verified,
-               CASE WHEN i.status = 'indexed' THEN i.file_id ELSE COALESCE(cv.file_id, i.file_id) END AS file_id,
+               CASE WHEN cv.file_id = '' THEN NULL WHEN i.status = 'indexed' THEN i.file_id ELSE cv.file_id END
+                   AS file_id,
                1 - {distance} AS similarity
         FROM kb_unit_vectors v
         JOIN kb_units u ON u.tenant_id = v.tenant_id AND u.id = v.unit_id
