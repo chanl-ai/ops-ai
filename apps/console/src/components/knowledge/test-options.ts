@@ -75,6 +75,13 @@ export const testOptions = {
   raised,
   changed,
 
+  /** The options once typing is over: a floor below the saved one is the saved one. What is typed is left as typed until then. */
+  settled: (options: TestOptions, saved: SavedFloors): TestOptions => ({
+    ...options,
+    threshold: raised(options.threshold, saved.threshold),
+    meaningThreshold: raised(options.meaningThreshold, saved.meaningThreshold),
+  }),
+
   /** Back to the saved search, keeping the agent: its answer is beside the search, not an option of it. */
   reset: (options: TestOptions, saved: SavedFloors): TestOptions => ({ ...testOptions.start(saved), agentId: options.agentId }),
 

@@ -35,14 +35,14 @@ The console steps run at 1440 wide as both people and at 390 wide as the owner, 
 | # | Step | Expected | Layers |
 |---|---|---|---|
 | 1 | Open Test on Fees, ask `what does a wire cost` | Search only; passages, `fees.md` first; no agent turn is in Activity | api, ui |
-| 2 | Choose collection Limits, run | no passage of `fees.md`; the summary names the collection | api, ui |
-| 3 | Ask `what does an outgoing wire cost today`, raise the keyword floor to its highest, run again | fewer passages or none; the option is marked changed and the summary names both floors; a floor typed below the saved one goes back to it | api, ui |
+| 2 | Choose collection Limits, ask `does a wire above 10,000 dollars cost more` | passages come back and none is of `fees.md`; the summary names the collection | api, ui |
+| 3 | Ask `what does an outgoing wire cost today`, raise the keyword floor to its highest, run again; then type `0.7` in the floor's box, then `0` and leave the field | fewer passages or none; the option is marked changed and the summary names both floors; `0.7` can be typed through `0`; a floor left below the saved one says the run uses the saved one and goes back to it | api, ui |
 | 4 | Choose the agent, run | its answer is in the second tab; the passages of the search stay in the first | ui |
 | 5 | Open Test on Empty | "Nothing to search yet" and a link to its Sources tab; the question and Run are off | api, ui |
 | 6 | On Fees: raise the meaning floor, keep the collection, Save as this base's settings | asked once; the base's settings have the new floor and no collection filter; closing and opening the panel shows both | api, ui |
 | 7 | Mode Keywords, limit 1, document `limits.md` | one passage, from that document; the base's settings are as before | waits |
 | 8 | Raise the floor again | Left out lists the passages with "below the lowest score" | waits |
-| 9 | Press a citation marker of the agent's answer, by keyboard | the document opens over the Test panel at the cited passage, which is marked; the panel stays open behind it | ui |
+| 9 | Press a citation marker of the agent's answer, by keyboard | the document opens over the Test panel at the passage of that marker's number, which is marked; the panel stays open behind it | ui |
 | 10 | Give the agent base Trips as well, ask again | one line says it also searched Trips | waits |
 | 11 | As the reader: raise a floor and run | works; there is no way to save and no agent to choose | ui |
 

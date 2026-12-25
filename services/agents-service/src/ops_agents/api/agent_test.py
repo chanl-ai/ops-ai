@@ -143,6 +143,8 @@ async def defined_turn(
         ],
         "citations": [
             {
+                # The number the reply cites it by: only cited passages are kept, in the order first cited.
+                "n": c.n,
                 "source": c.passage.title,
                 "section": c.passage.section,
                 # The cited document and the version read, so the citation opens at its passage.

@@ -13,6 +13,8 @@ from usecase_harness import check, client, data, finish, person, put_in_files, s
 QUESTION = "what does a wire cost"
 # Three of its four words are on the fees page: enough for the saved floor, not for the highest one.
 LOOSER = "what does an outgoing wire cost today"
+# Words of the fees page and of the limits page, so both collections have a passage for it.
+BOTH = "does a wire above 10,000 dollars cost more"
 PAGES = {
     "Pricing": {"fees.md": "# Fees\n\nAn outgoing wire costs 25 dollars. An incoming wire costs nothing.\n"},
     "Limits": {
@@ -66,9 +68,14 @@ def walk(run: Any, fl: Any, k: Any) -> None:
     first = titles(plain)
     check("1 a search with no option finds passages, the fees page first", bool(first) and "fees" in first[0].lower(), first)
 
-    # 2 Narrowed to one collection: nothing of the other collection's page comes back.
-    limits = titles(ask(k, fees, collection="Limits"))
-    check("2 narrowed to Limits, no passage of the fees page is returned", all("fees" not in t.lower() for t in limits), limits)
+    # 2 Narrowed to one collection: a question both collections answer finds only the chosen one's pages.
+    wide = titles(ask(k, fees, BOTH))
+    limits = titles(ask(k, fees, BOTH, collection="Limits"))
+    check(
+        "2 narrowed to Limits, passages come back and none is of the fees page",
+        any("fees" in t.lower() for t in wide) and bool(limits) and all("fees" not in t.lower() for t in limits),
+        {"every collection": wide, "limits": limits},
+    )
 
     # 3 The keyword floor raised to its highest: a page holding most of the question's words, not all, is left out.
     loose = titles(ask(k, fees, LOOSER))

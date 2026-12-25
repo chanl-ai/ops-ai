@@ -8631,6 +8631,17 @@
             ],
             "title": "Kbname"
           },
+          "n": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "N"
+          },
           "page": {
             "anyOf": [
               {

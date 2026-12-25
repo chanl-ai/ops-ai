@@ -326,6 +326,8 @@ class ToolCallView(Out):
 
 
 class CitationView(Out):
+    # The number the reply's marker cites it by.
+    n: int | None = None
     source: str
     section: str
     # The cited document and the version the passage was read from.

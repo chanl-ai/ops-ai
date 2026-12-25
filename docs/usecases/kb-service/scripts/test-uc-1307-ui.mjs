@@ -13,10 +13,12 @@ const TAG = Math.random().toString(36).slice(2, 6);
 const QUESTION = 'what does a wire cost';
 // Three of its four counted words are on the fees page: enough for the saved floor, not for the highest one.
 const LOOSER = 'what does an outgoing wire cost today';
+// Words of the fees page and of the limits page, so both collections have a passage for it.
+const BOTH = 'does a wire above 10,000 dollars cost more';
 const PAGES = {
   Pricing: [['fees', 'Fees', '## Wires\n\nAn outgoing wire has a cost of 25 dollars. An incoming wire has no cost.']],
   Limits: [
-    ['limits', 'Limits', '## Daily limits\n\nA branch sends at most 50,000 dollars a day for one customer.'],
+    ['limits', 'Limits', '## Wires\n\nA wire above 10,000 dollars needs a second approver.'],
     ['travel', 'Travel', '## Travel notices\n\nA customer tells the branch before using a card abroad.'],
   ],
 };
@@ -89,8 +91,8 @@ await withUiStack(
       await page.getByTestId('pg-collection').click();
       await page.getByRole('option', { name: 'Limits', exact: true }).click();
       const line = await page.getByTestId('pg-changed-line').innerText();
-      const narrowed = await run(page, QUESTION);
-      check('2a the run carries the collection and returns no passage of the fees page', narrowed.body.collection === 'Limits' && narrowed.titles.every((t) => !/Fees/.test(t)), { body: narrowed.body, titles: narrowed.titles });
+      const narrowed = await run(page, BOTH);
+      check('2a the run carries the collection, finds passages and none is of the fees page', narrowed.body.collection === 'Limits' && narrowed.titles.length > 0 && narrowed.titles.every((t) => !/Fees/.test(t)), { body: narrowed.body, titles: narrowed.titles });
       check('2b the summary and the line under Run say it was narrowed', /narrowed to collection Limits\.$/.test(narrowed.summary) && /^Narrowed for this test\. Nothing is saved\./.test(line), { summary: narrowed.summary, line });
 
       // 3 The keyword floor at its highest: fewer passages or none, and the option is marked changed.
@@ -102,11 +104,20 @@ await withUiStack(
       const high = await run(page, LOOSER);
       check('3a with the keyword floor at its highest there are fewer passages or none', high.body.threshold === 1 && loose.titles.length > 0 && high.titles.length < loose.titles.length, { before: loose.titles, after: high.titles, body: high.body });
       check('3b the floor is marked changed and the summary names both floors', marked && /floors 100% keywords and \d+% meaning/.test(high.summary), { marked, summary: high.summary });
-      // A floor typed below the saved one goes back to the saved one.
-      await page.locator('#pg-keyword-floor').fill('0');
-      await page.waitForTimeout(300);
-      const clamped = Number(await page.locator('#pg-keyword-floor').inputValue());
-      check('3c a floor cannot be set below the saved one for a test', clamped === before.threshold, { clamped, saved: before.threshold });
+      // A number is typed through a lower one: 0 on the way to 0.7 stays in the box, and the floor is 0.7 when typing ends.
+      const floor = page.locator('#pg-keyword-floor');
+      await floor.fill('');
+      await floor.pressSequentially('0');
+      const onTheWay = await floor.inputValue();
+      await floor.pressSequentially('.7');
+      const typed = Number(await floor.inputValue());
+      check('3c a floor can be typed: 0 stays while typing and 0.7 is kept', onTheWay === '0' && typed === 0.7, { onTheWay, typed });
+      // A floor left below the saved one says so, and goes back to the saved one when focus leaves the field.
+      await floor.fill('0');
+      const says = await drawn(page.getByText(/A test can only raise this floor\. This run uses the saved \d+%\./), 5000);
+      await page.locator('#pg-question').focus();
+      const settled = Number(await floor.inputValue());
+      check('3d a floor below the saved one says the run uses the saved one, and settles to it on leaving the field', says && settled === before.threshold, { says, settled, saved: before.threshold });
 
       // 4 An agent chosen: its answer is in the second tab, the passages of the search stay in the first.
       await page.getByTestId('pg-agent').click();

@@ -3,7 +3,7 @@
 import * as React from 'react';
 import Link from 'next/link';
 import { AlertTriangle, Bot, ChevronDown, ChevronRight, Database, FlaskConical, Loader2, Play, Save } from 'lucide-react';
-import { useForm } from 'react-hook-form';
+import { useForm, type UseFormReturn } from 'react-hook-form';
 import { toast } from 'sonner';
 
 import { SearchTrace, stepReason } from '@/components/knowledge/search-trace';
@@ -94,13 +94,8 @@ function TestPanel({ kb, initial = '', canSave }: { kb: KnowledgeBaseDetail; ini
   const agents = useAgentsCiting(kb.id, canTest);
   const saved: SavedFloors = { threshold: kb.retrieval.threshold, meaningThreshold: kb.retrieval.meaningThreshold ?? 0 };
   const form = useForm<TestOptions>({ defaultValues: testOptions.start(saved) });
-  const chosen = form.watch();
-  // A floor may only be raised for a test, so what is read from the form is never below the saved value.
-  const options: TestOptions = { ...chosen, threshold: testOptions.raised(chosen.threshold, saved.threshold), meaningThreshold: testOptions.raised(chosen.meaningThreshold, saved.meaningThreshold) };
-  React.useEffect(() => {
-    if (chosen.threshold !== options.threshold) form.setValue('threshold', options.threshold);
-    if (chosen.meaningThreshold !== options.meaningThreshold) form.setValue('meaningThreshold', options.meaningThreshold);
-  }, [form, chosen.threshold, chosen.meaningThreshold, options.threshold, options.meaningThreshold]);
+  // The fields hold what is typed; what a run uses is settled, so a floor is never below the saved one.
+  const options = testOptions.settled(form.watch(), saved);
   // The base's scope, or with none, the collections its sources write, both on its detail.
   const collections = kb.collections.length ? kb.collections : [...new Set(kb.attached.map((a) => a.source.collection).filter(Boolean))].sort();
   const [turns, setTurns, key] = useKeptTurns<Turn>(`kb-test-turns:${kb.id}`);
@@ -111,7 +106,6 @@ function TestPanel({ kb, initial = '', canSave }: { kb: KnowledgeBaseDetail; ini
   const document = useOpenDocument();
   const citing = canTest ? (agents.data ?? []) : [];
   const agent = citing.find((a) => a.id === options.agentId);
-  const changed = testOptions.changed(options, saved);
   const changedLine = testOptions.changedLine(options, saved);
   const settingsPatch = testOptions.settingsPatch(options, saved);
   const nothingIndexed = testOptions.outcome({}, kb.stats.chunks) === 'nothing_indexed';
@@ -123,6 +117,9 @@ function TestPanel({ kb, initial = '', canSave }: { kb: KnowledgeBaseDetail; ini
     if (!body.question || busy || nothingIndexed) return;
     const id = `q_${Date.now()}`;
     setInput(body.question);
+    // The fields show the floors the run uses.
+    form.setValue('threshold', options.threshold);
+    form.setValue('meaningThreshold', options.meaningThreshold);
     // One run is shown at a time, with the options it was sent with.
     setTurns(() => [{ id, question: body.question, sent: options, saved, agent }]);
     // mutateAsync, not mutate's own callbacks: those stop once the sheet closes, and the result must still reach the turn.
@@ -278,16 +275,7 @@ function TestPanel({ kb, initial = '', canSave }: { kb: KnowledgeBaseDetail; ini
           </span>
         </div>
         <CollapsibleContent className="mt-3 flex flex-col gap-4 rounded-md border p-3">
-          <div className="flex flex-col gap-4">
-            <div className="flex flex-col gap-1">
-              {changed.threshold && <ChangedMark testId="pg-changed-threshold" />}
-              <NumberSlider control={form.control} name="threshold" id="pg-keyword-floor" label="Keyword floor" hint={`${KEYWORD_FLOOR_HINT} A test can only raise it from the saved ${pct(saved.threshold)}.`} />
-            </div>
-            <div className="flex flex-col gap-1">
-              {changed.meaningThreshold && <ChangedMark testId="pg-changed-meaning" />}
-              <NumberSlider control={form.control} name="meaningThreshold" id="pg-meaning-floor" label="Meaning floor" hint={`How close in meaning a passage must be. A test can only raise it from the saved ${pct(saved.meaningThreshold)}.`} />
-            </div>
-          </div>
+          <FloorFields form={form} saved={saved} />
           <div className="flex flex-col gap-3">
             <p className="text-xs text-muted-foreground">Narrowing only reduces the search to part of what you may read. It is for this test and is never saved with the settings.</p>
             <FormField id="pg-collection" label="Collection">
@@ -412,6 +400,50 @@ function TestPanel({ kb, initial = '', canSave }: { kb: KnowledgeBaseDetail; ini
   );
 }
 
+/** Said under a floor while what is typed is below the saved one: the run does not use it. */
+const belowSaved = (saved: number) => `A test can only raise this floor. This run uses the saved ${pct(saved)}.`;
+
+/**
+ * The two floors of a test search. A field keeps exactly what is typed while it has focus, so a number can be typed
+ * through a lower one; when focus leaves the fields a floor below the saved one settles to the saved one.
+ */
+export function FloorFields({ form, saved }: { form: UseFormReturn<TestOptions>; saved: SavedFloors }) {
+  const typed = form.watch();
+  const changed = testOptions.changed(typed, saved);
+  const settle = (e: React.FocusEvent<HTMLDivElement>) => {
+    if (e.currentTarget.contains(e.relatedTarget)) return;
+    const settled = testOptions.settled(form.getValues(), saved);
+    form.setValue('threshold', settled.threshold);
+    form.setValue('meaningThreshold', settled.meaningThreshold);
+  };
+  return (
+    <div className="flex flex-col gap-4" onBlur={settle}>
+      <div className="flex flex-col gap-1">
+        {changed.threshold && <ChangedMark testId="pg-changed-threshold" />}
+        <NumberSlider
+          control={form.control}
+          name="threshold"
+          id="pg-keyword-floor"
+          label="Keyword floor"
+          hint={`${KEYWORD_FLOOR_HINT} A test can only raise it from the saved ${pct(saved.threshold)}.`}
+          error={typed.threshold < saved.threshold ? belowSaved(saved.threshold) : undefined}
+        />
+      </div>
+      <div className="flex flex-col gap-1">
+        {changed.meaningThreshold && <ChangedMark testId="pg-changed-meaning" />}
+        <NumberSlider
+          control={form.control}
+          name="meaningThreshold"
+          id="pg-meaning-floor"
+          label="Meaning floor"
+          hint={`How close in meaning a passage must be. A test can only raise it from the saved ${pct(saved.meaningThreshold)}.`}
+          error={typed.meaningThreshold < saved.meaningThreshold ? belowSaved(saved.meaningThreshold) : undefined}
+        />
+      </div>
+    </div>
+  );
+}
+
 /** Beside an option that differs from the saved search for this test. */
 function ChangedMark({ testId }: { testId: string }) {
   return (
@@ -520,7 +552,8 @@ function Quote({ text, source }: { text: string; source: string }) {
 }
 
 export function AgentAnswer({ answer: a, onOpen }: { answer: AgentTestTurn; onOpen: OpenDocument }) {
-  const citations: (Opens & AgentTestTurn['citations'][number])[] = a.citations.map((c, i) => ({ ...c, n: i + 1, title: c.source }));
+  // A citation keeps the number the reply cites it by; a reply from before the number was returned falls back to its place.
+  const citations: (Opens & AgentTestTurn['citations'][number])[] = a.citations.map((c, i) => ({ ...c, n: c.n ?? i + 1, title: c.source }));
   return (
     <div className="flex flex-col gap-3" data-testid="pg-answer">
       {a.wouldPause && (
