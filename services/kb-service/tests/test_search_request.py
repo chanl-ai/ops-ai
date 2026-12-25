@@ -99,15 +99,27 @@ async def test_a_query_also_searches_the_further_bases_it_names_and_skips_one_th
     second = await base(client, "Freight", {"searchMode": "keyword", "rerank": False})
     await pushed(client, [first], "Charge", EVERY_TERM)
     await pushed(client, [second], "Pallets", "The pallet surcharge is 40 dollars for each pallet over the tenth.")
-    fraud = {"name": "Fraud", "owner": "b@x.com"}
-    theirs = data(await client.post("/v1/knowledge-bases", json=fraud, headers={"X-Team-Id": "team_fraud"}), 201)
+    # The other team's base answers the question at least as well as the readable one, so searching it would show.
+    fraud = {"name": "Fraud", "owner": "b@x.com", "retrieval": {"searchMode": "keyword", "rerank": False}}
+    other_team = {"X-Team-Id": "team_fraud"}
+    theirs = data(await client.post("/v1/knowledge-bases", json=fraud, headers=other_team), 201)
+    page = {"title": "Fraud pallets", "text": "The pallet surcharge is 95 dollars for each pallet held for checks."}
+    data(await client.post(f"/v1/knowledge-bases/{theirs['id']}/pages", json=page, headers=other_team), 201)
+    question = "what is the pallet surcharge"
+    body = {"kbIds": [theirs["id"]], "question": question}
+    held = data(await client.post("/v1/knowledge-bases/search", json=body, headers=other_team))["passages"]
+    assert [p["title"] for p in held] == ["Fraud pallets"], f"the other team's own search of its base found {held}"
     assert (await client.get(f"/v1/knowledge-bases/{theirs['id']}")).status_code == 404, "the caller reads that base"
 
-    async def asked(also: list[str]) -> list[tuple[str, str]]:
-        body = {"question": "what is the pallet surcharge", "alsoKbIds": also}
-        found = data(await client.post(f"/v1/knowledge-bases/{first}/query", json=body))
-        return [(p["kbId"], p["title"]) for p in found["passages"]]
+    async def asked(also: list[str]) -> list[tuple[str, str, str]]:
+        found = data(
+            await client.post(f"/v1/knowledge-bases/{first}/query", json={"question": question, "alsoKbIds": also})
+        )
+        return [(p["kbId"], p["title"], p["text"]) for p in found["passages"]]
 
     both = await asked([second])
-    assert both == [(second, "Pallets")], both
-    assert await asked([second, theirs["id"]]) == both
+    assert [(kb, title) for kb, title, _ in both] == [(second, "Pallets")], both
+    walled = await asked([second, theirs["id"]])
+    leaked = [(kb, title) for kb, title, text in walled if kb == theirs["id"] or "95 dollars" in text]
+    assert leaked == [], f"passages of a base the caller cannot read: {leaked}"
+    assert walled == both, walled
