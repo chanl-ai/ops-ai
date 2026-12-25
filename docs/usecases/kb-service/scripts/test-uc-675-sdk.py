@@ -20,7 +20,7 @@ import httpx
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.platypus import Flowable, PageBreak, Paragraph, SimpleDocTemplate
-from usecase_harness import ROOT, check, data, fake_openai, finish, in_team, kb, models, put_in_files, until
+from usecase_harness import ROOT, check, data, fake_openai, finish, in_team, kb, models, put_in_files, until, sync_now
 
 sys.path.insert(0, str(ROOT / "sdk" / "python" / "src"))
 from ops_ai import OpsAI
@@ -92,7 +92,7 @@ def main() -> None:
             fid = put_in_files(k.files_url, "help.pdf", HELP)
             body = {"type": "file", "name": "Loan help", "fileIds": [fid], "kbIds": [base["id"]]}
             src = data(k.post("/v1/sources", json=body))
-            data(k.post(f"/v1/sources/{src['id']}/sync"))
+            sync_now(k, src['id'])
             saved = kb_api.sources_update(
                 src["id"],
                 {

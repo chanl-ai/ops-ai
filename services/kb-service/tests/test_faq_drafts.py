@@ -4,6 +4,8 @@ change, and an approved pair kept as it was after its passage changed."""
 
 from __future__ import annotations
 
+import asyncio
+import contextvars
 import json
 import re
 from collections.abc import AsyncIterator
@@ -19,10 +21,10 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_kb.ai import AiClient
 from ops_kb.files import KnowledgeFiles
-from ops_kb.store.knowledge import kb_changes, kb_sources
+from ops_kb.store.knowledge import KnowledgeStore, kb_changes, kb_sources
 from ops_store import isolation
 
-from .conftest import kb_client
+from .conftest import kb_client, sync_run
 from .pdfs import policy_pdf
 from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
@@ -82,7 +84,7 @@ async def drafted(client: httpx.AsyncClient) -> tuple[dict[str, Any], dict[str, 
     body = {"name": "Wires", "owner": "james@harborpine.example", "sourceIds": [src["id"]]}
     kb = data(await client.post("/v1/knowledge-bases", json=body), 201)
     await upload(client, src["id"], "wires.pdf", policy_pdf("Wire handbook", SECTIONS))
-    data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    await sync_run(client, src["id"])
     approved = data(await client.post(f"/v1/sources/{src['id']}/ai-approval", json={"decision": "approve"}))
     await finished(client, approved["rebuild"]["id"])
     return src, kb
@@ -171,7 +173,7 @@ async def test_a_changed_section_is_drafted_again_and_its_approved_pair_marked_f
     ai.asked.clear()
     changed = [SECTIONS[0], ("Cut-off", "Wires sent after five in the afternoon leave on the next business day.")]
     await upload(client, src["id"], "wires.pdf", policy_pdf("Wire handbook", changed))
-    data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    await sync_run(client, src["id"])
     assert ai.asked == ["Cut-off"], "the unchanged section is not drafted again"
     open_now = await queue(client)
     assert sorted((d["status"], d["faq"]["answer"]) for d in open_now) == [
@@ -252,3 +254,35 @@ async def test_the_queue_shows_the_sources_freshness_not_a_fixed_fresh(
             )
     seen = await queue(client)
     assert {d["freshness"] for d in seen} == {"stale"} and all(d["reviewBy"] for d in seen), seen
+
+
+@pytest.mark.parametrize("decision", ["approve", "reject"])
+async def test_a_draft_decided_as_a_sync_replaces_it_keeps_its_decision(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch, decision: str
+) -> None:
+    """A sync that found a section changed marks its waiting draft as replaced. A person's decision recorded on the
+    draft just before the mark is written stands: a rejected draft reads rejected, and an approved one reads approved
+    or, as any approved pair whose passage changed, due a second look. Neither reads superseded."""
+    src, _ = await drafted(client)
+    recall = next(d for d in await queue(client) if "recalls" in d["faq"]["question"])
+    changed = [("Recalls", "A recall is asked of the sending bank. It can take five business days."), SECTIONS[1]]
+    await upload(client, src["id"], "wires.pdf", policy_pdf("Wire handbook", changed))
+    plain, decided = KnowledgeStore.update_change, list[int]()
+
+    async def decide() -> httpx.Response:
+        return await client.post("/v1/knowledge-changes/decide", json={"ids": [recall["id"]], "decision": decision})
+
+    async def update_change(self: KnowledgeStore, tenant_id: str, change_id: str, values: Any) -> Any:
+        if not decided and change_id == recall["id"] and values.get("status") == "superseded":
+            decided.append(0)
+            # Another caller's request: its own context, so it shares no transaction with the sync.
+            answer = await asyncio.create_task(decide(), context=contextvars.Context())
+            decided[0] = answer.status_code
+        return await plain(self, tenant_id, change_id, values)
+
+    monkeypatch.setattr(KnowledgeStore, "update_change", update_change)
+    await client.post(f"/v1/sources/{src['id']}/sync")
+    monkeypatch.undo()
+    status = data(await client.get(f"/v1/knowledge-changes/{recall['id']}"))["status"]
+    kept = {"approved", "source_changed"} if decision == "approve" else {"rejected"}
+    assert decided == [200] and status in kept, f"the decision's answer, then the draft's status: {(decided, status)}"

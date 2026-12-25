@@ -7,7 +7,8 @@ import { FileSearch } from 'lucide-react';
 
 import { DataTableColumnHeader } from '@/components/data-table-column-header';
 import { DataTableWithViews } from '@/components/data-table-with-views';
-import { ERROR_CLASS_LABEL, ITEM_STATUS_LABEL, ItemStatusBadge, itemReason, MimeIcon } from '@/components/knowledge/knowledge-meta';
+import { ERROR_CLASS_LABEL, ITEM_STATUS_LABEL, ItemStatusBadge, ItemStatusReason, itemReason, MimeIcon } from '@/components/knowledge/knowledge-meta';
+import { stillAnswers } from '@/components/knowledge/still-answers';
 import { PageSkeleton } from '@/components/shared/page-skeleton';
 import { ListEmpty, QueryError } from '@/components/shared/query-states';
 import { Badge } from '@/components/ui/badge';
@@ -57,7 +58,7 @@ export function SourceItemsTab({ source, onSync }: { source: SourceDetail; onSyn
         ),
         enableHiding: false,
       },
-      { accessorKey: 'status', header: ({ column }) => <DataTableColumnHeader column={column} title="Status" />, cell: ({ row }) => <ItemStatusBadge status={row.original.status} />, filterFn: facetFilterFn },
+      { accessorKey: 'status', header: ({ column }) => <DataTableColumnHeader column={column} title="Status" />, cell: ({ row }) => (row.original.answeringVersion ? <ItemStatusReason status={row.original.status} note={stillAnswers(row.original.answeringVersion)} className="min-w-40" testId={`item-answering-${row.original.id}`} /> : <ItemStatusBadge status={row.original.status} />), filterFn: facetFilterFn },
       { accessorKey: 'chunkCount', header: ({ column }) => <DataTableColumnHeader column={column} title="Passages" />, cell: ({ row }) => (row.original.status === 'held' ? <span className="text-muted-foreground">Not indexed</span> : <span className="tabular-nums">{count(row.original.chunkCount)}</span>), meta: { label: 'Passages' } },
       { accessorKey: 'sizeBytes', header: ({ column }) => <DataTableColumnHeader column={column} title="Size" />, cell: ({ row }) => <span className="whitespace-nowrap tabular-nums">{bytes(row.original.sizeBytes)}</span> },
       { accessorKey: 'modifiedAt', header: ({ column }) => <DataTableColumnHeader column={column} title="Modified at source" />, cell: ({ row }) => <span className="whitespace-nowrap text-muted-foreground">{shortDate(row.original.modifiedAt)}</span> },

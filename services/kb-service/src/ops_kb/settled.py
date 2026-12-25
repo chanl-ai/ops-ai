@@ -19,6 +19,8 @@ class Settled:
     error: str | None = None
     content_digest: str | None = None
     unchanged: bool = False
+    # What was read is not the version that answers (held for review, or no text), so nothing of it is kept on the item.
+    set_aside: bool = False
 
 
 def settled_row(row: ItemRow, over: ItemChanges, *, unchanged: bool = False) -> Settled:

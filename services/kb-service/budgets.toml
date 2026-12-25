@@ -6,7 +6,8 @@
 queries = 0
 
 ["GET /health/background"]
-queries = 0
+# One read of the processes' rows.
+queries = 1
 
 # The item, its source, pieces, versions and copy in one transaction; documents-service is asked with none open.
 ["GET /v1/items/{item_id}"]
@@ -42,7 +43,13 @@ queries = 8
 ["GET /v1/knowledge-bases/{kb_id}/documents"]
 # The base, its links and sources, then the page in SQL: a count, the page, and one per facet (seven); rows are no
 # longer all read, so the number holds at any size.
-queries = 13
+queries = 8
+
+["GET /v1/knowledge-bases/{kb_id}/unanswered"]
+# The base check and the page are read in one transaction.
+queries = 5
+transactions = 1
+connections = 1
 
 ["GET /v1/knowledge-changes"]
 queries = 8

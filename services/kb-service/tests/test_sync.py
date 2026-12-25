@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_identity.fastapi import DEV_TEAM
 
-from .conftest import intakes, kb_client
+from .conftest import intakes, kb_client, sync_run
 from .pdfs import DAMAGED_PDF, HARDSHIP, RATES, blank_scan_pdf, partly_scanned_pdf, policy_pdf
 from .test_bases_and_sources import data
 
@@ -59,7 +59,7 @@ async def test_create_and_sync_starts_the_first_run_in_the_background(client: ht
     runs: list[dict[str, Any]] = []
     for _ in range(200):
         runs = data(await client.get(f"/v1/sources/{src['id']}/runs"))["data"]
-        if runs and runs[0]["status"] != "running":
+        if runs and runs[0]["status"] not in ("queued", "running"):
             break
         await asyncio.sleep(0.02)
     assert runs and runs[0]["counts"]["upserted"] == 1, runs
@@ -68,7 +68,7 @@ async def test_create_and_sync_starts_the_first_run_in_the_background(client: ht
 async def test_a_synced_pdf_is_indexed_by_page_and_section(client: httpx.AsyncClient) -> None:
     src = await file_source(client)
     await upload(client, src["id"], "hardship.pdf", HARDSHIP)
-    run = data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    run = await sync_run(client, src["id"])
     assert (run["status"], run["counts"]["upserted"]) == ("success", 1), run
     item = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"][0]
     assert (item["status"], item["pageCount"], item["version"]) == ("indexed", 2, "v1")
@@ -83,7 +83,7 @@ async def test_a_pdf_without_text_says_so_and_the_rest_index(client: httpx.Async
     src = await file_source(client)
     await upload(client, src["id"], "rates.pdf", RATES)
     await upload(client, src["id"], "scan.pdf", blank_scan_pdf())
-    run = data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    run = await sync_run(client, src["id"])
     items = {i["path"]: i for i in data(await client.get(f"/v1/sources/{src['id']}/items"))["data"]}
     assert items["rates.pdf"]["status"] == "indexed"
     scan = items["scan.pdf"]
@@ -105,7 +105,7 @@ async def test_a_source_counts_its_documents_from_what_indexed(client: httpx.Asy
     await upload(client, src["id"], "broken.pdf", DAMAGED_PDF)
     before = data(await client.get(f"/v1/sources/{src['id']}"))
     assert (before["itemsIndexed"], before["itemsFailed"], before["itemsPending"]) == (0, 0, 2), before
-    await client.post(f"/v1/sources/{src['id']}/sync")
+    await sync_run(client, src["id"])
     after = data(await client.get(f"/v1/sources/{src['id']}"))
     assert (after["itemsIndexed"], after["itemsFailed"], after["itemsPending"]) == (1, 1, 0), after
     listed = next(r for r in data(await client.get("/v1/sources"))["data"] if r["id"] == src["id"])
@@ -117,8 +117,8 @@ async def test_the_same_file_is_indexed_once(client: httpx.AsyncClient) -> None:
     first = await upload(client, src["id"], "rates.pdf", RATES)
     again = await upload(client, src["id"], "rates-copy.pdf", RATES)
     assert again["fileId"] == first["fileId"] and again["deduplicated"]
-    data(await client.post(f"/v1/sources/{src['id']}/sync"))
-    resynced = data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    await sync_run(client, src["id"])
+    resynced = await sync_run(client, src["id"])
     assert resynced["counts"]["unchanged"] == 1 and resynced["counts"]["upserted"] == 0, resynced
     assert len(data(await client.get(f"/v1/sources/{src['id']}/items"))["data"]) == 1
 
@@ -133,7 +133,7 @@ async def test_a_knowledge_bases_documents_list_its_sources_items(client: httpx.
         201,
     )
     await upload(client, src["id"], "hardship.pdf", HARDSHIP)
-    data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    await sync_run(client, src["id"])
     docs = data(await client.get(f"/v1/knowledge-bases/{kb['id']}/documents"))["data"]
     assert [(d["title"], d["sourceName"]) for d in docs] == [("Mortgage Hardship Policy", "Lending PDFs")]
     assert data(await client.get(f"/v1/knowledge-bases/{kb['id']}"))["health"] == "healthy"
@@ -146,10 +146,10 @@ async def test_a_changed_file_replaces_its_old_passages(client: httpx.AsyncClien
     body = {"name": "Rates", "owner": "maya@harborpine.example", "sourceIds": [src["id"]]}
     kb = data(await client.post("/v1/knowledge-bases", json=body), 201)
     await upload(client, src["id"], "rates.pdf", RATES)
-    data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    await sync_run(client, src["id"])
     changed = policy_pdf("Rate Sheet", [("1 Fixed rates", "The five-year fixed mortgage rate is now 5.19 percent.")])
     await upload(client, src["id"], "rates.pdf", changed)
-    run = data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    run = await sync_run(client, src["id"])
     items = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"]
     assert [i["version"] for i in items] == ["v2"], (run, items)
     detail = data(await client.get(f"/v1/items/{items[0]['id']}"))["detail"]
@@ -170,11 +170,11 @@ async def test_a_replaced_document_leaves_a_change_row_with_who_and_which_versio
     body = {"name": "Rates", "owner": "maya@harborpine.example", "sourceIds": [src["id"]]}
     kb = data(await client.post("/v1/knowledge-bases", json=body), 201)
     await upload(client, src["id"], "rates.pdf", RATES)
-    data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    await sync_run(client, src["id"])
     assert data(await client.get("/v1/knowledge-changes"))["data"] == [], "a first upload is not a change"
     changed = policy_pdf("Rate Sheet", [("1 Fixed rates", "The five-year fixed mortgage rate is now 5.19 percent.")])
     await upload(client, src["id"], "rates.pdf", changed)
-    data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    await sync_run(client, src["id"])
     listed = data(await client.get("/v1/knowledge-changes", params={"view": "resolved", "kbId": kb["id"]}))
     row = listed["data"][0]
     assert (row["fromVersion"], row["toVersion"], row["proposedBy"], row["origin"]) == (
@@ -195,10 +195,10 @@ async def test_a_reupload_replaces_the_file_so_later_syncs_leave_the_document_al
     (v4, v6, v8) and the source showed one document pending forever."""
     src = await file_source(client)
     await upload(client, src["id"], "rates.pdf", RATES)
-    data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    await sync_run(client, src["id"])
     changed = policy_pdf("Rate Sheet", [("1 Fixed rates", "The five-year fixed mortgage rate is now 5.19 percent.")])
     await upload(client, src["id"], "rates.pdf", changed)
-    runs = [data(await client.post(f"/v1/sources/{src['id']}/sync"))["counts"] for _ in range(3)]
+    runs = [(await sync_run(client, src["id"]))["counts"] for _ in range(3)]
     assert [(r["listed"], r["upserted"], r["unchanged"]) for r in runs] == [(1, 1, 0), (1, 0, 1), (1, 0, 1)], runs
     items = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"]
     assert [i["version"] for i in items] == ["v2"], items
@@ -215,7 +215,7 @@ async def test_a_partly_scanned_pdf_indexes_its_text_and_says_which_pages_it_cou
     the scanned page cannot be read, so the document fails with that reason rather than indexing part of itself."""
     src = await file_source(client)
     await upload(client, src["id"], "overdraft.pdf", partly_scanned_pdf())
-    run = data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    run = await sync_run(client, src["id"])
     items = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"]
     if not OCR:
         assert items[0]["status"] == "failed" and shown_reason(items[0], "overdraft.pdf"), items[0]
@@ -232,7 +232,7 @@ async def test_a_bases_counts_and_health_come_from_its_documents(client: httpx.A
     kb = data(await client.post("/v1/knowledge-bases", json=body), 201)
     await upload(client, src["id"], "hardship.pdf", HARDSHIP)
     await upload(client, src["id"], "broken.pdf", DAMAGED_PDF)
-    data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    await sync_run(client, src["id"])
     got = data(await client.get(f"/v1/knowledge-bases/{kb['id']}"))
     chunks = sum(i["chunkCount"] for i in data(await client.get(f"/v1/sources/{src['id']}/items"))["data"])
     assert (got["stats"]["documents"], got["stats"]["failures"], got["stats"]["chunks"]) == (2, 1, chunks), got["stats"]
@@ -252,8 +252,8 @@ async def test_a_base_reads_as_synced_when_its_source_last_synced(client: httpx.
     kb = data(await client.post("/v1/knowledge-bases", json=body), 201)
     assert "lastSyncAt" not in data(await client.get(f"/v1/knowledge-bases/{kb['id']}"))
     await upload(client, src["id"], "hardship.pdf", HARDSHIP)
-    data(await client.post(f"/v1/sources/{src['id']}/sync"))
-    data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    await sync_run(client, src["id"])
+    await sync_run(client, src["id"])
     source = data(await client.get(f"/v1/sources/{src['id']}"))
     got = data(await client.get(f"/v1/knowledge-bases/{kb['id']}"))
     assert got["lastSyncAt"] == source["lastSyncAt"], (got.get("lastSyncAt"), source.get("lastSyncAt"))
@@ -267,11 +267,11 @@ async def test_a_draft_source_becomes_active_on_its_first_sync_that_indexes(engi
     async with kb_client(engine, tenant) as client:
         body = {"type": "file", "name": "Draft fees", "collection": "Ops", "status": "draft"}
         empty = data(await client.post("/v1/sources", json=body), 201)
-        data(await client.post(f"/v1/sources/{empty['id']}/sync"))
+        await sync_run(client, empty["id"])
         assert data(await client.get(f"/v1/sources/{empty['id']}"))["status"] == "draft", "nothing indexed, still draft"
         src = data(await client.post("/v1/sources", json={**body, "name": "Draft fees 2"}), 201)
         await upload(client, src["id"], "rates.pdf", RATES)
-        run = data(await client.post(f"/v1/sources/{src['id']}/sync"))
+        run = await sync_run(client, src["id"])
         assert run["status"] == "success", run
         row = data(await client.get(f"/v1/sources/{src['id']}"))
         assert row["status"] == "active"
@@ -285,7 +285,7 @@ async def test_a_run_an_older_build_stored_with_odd_counts_still_lists(
     count must not turn the source's run list into a 500."""
     src = await file_source(client)
     await upload(client, src["id"], "rates.pdf", RATES)
-    data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    await sync_run(client, src["id"])
     odd = '{"listed": 2.0, "upserted": "1", "failed": null, "note": "old"}'
     async with engine.begin() as c:
         await c.execute(

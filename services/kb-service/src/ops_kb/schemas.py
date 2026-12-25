@@ -3,9 +3,10 @@ console owns the shape of (retrieval, access, ingest) are documented as objects;
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Annotated, Literal, cast
 
-from pydantic import Field, model_validator
+from pydantic import Field, StringConstraints, model_validator
 
 from ops_service_kit.errors import ValidationFailed
 from ops_service_kit.http import In, Json, JsonValue, ListResult, Out
@@ -75,6 +76,10 @@ class SyncSettings(_Section):
     removed_at_source: Literal["remove", "keep"]
     stale_after_days: int = Field(ge=1, le=3650)
     notify_on_failure: bool
+    # Off: documents marked outdated are searched and cited like any other.
+    leave_out_outdated: bool
+    # Stored for the unanswered-questions list; nothing records questions yet.
+    keep_unanswered_questions: bool
 
 
 class McpAccess(_Section):
@@ -297,6 +302,11 @@ class AttachIn(In):
     source_ids: list[str]
 
 
+# The name to keep a file's document under, by file id, such as its path inside an added folder. Files keeps base
+# names only.
+FileNames = dict[str, Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=400)]] | None
+
+
 class SourceIn(In):
     type: str
     name: Name
@@ -309,6 +319,7 @@ class SourceIn(In):
     status: str | None = None
     tags: list[str] = Field(default=[])
     file_ids: list[str] = Field(default=[])
+    names: FileNames = None
     kb_ids: list[str] = Field(default=[])
     sync: bool = False
     # A "tool" source's plugin and source names: {"plugin": "opsai.salesforce", "source": "articles"}. Any
@@ -408,6 +419,13 @@ class SyncRun(Out):
     # A run in the background (a rebuild after a settings change): when it ended, and who asked it to stop.
     finished_at: str | None = None
     cancelled_by: str | None = None
+    # A run waiting for or on a try: which, of how many, and when a failed one is tried again.
+    attempt: int | None = None
+    attempts: int | None = None
+    next_try_at: str | None = None
+    # What a queued run waits for, and why its last try failed, while another is due.
+    waiting: Literal["worker", "run"] | None = None
+    retry_reason: str | None = None
 
 
 class FileSourceConfig(Out):
@@ -592,6 +610,18 @@ class DuplicateCopy(Out):
     source_name: str
 
 
+class ItemFlag(Out):
+    id: str
+    item_id: str
+    kind: str
+    note: str
+    raised_by: str
+    # The person's name; what was stored while the directory cannot answer.
+    raised_by_name: str
+    raised_at: str
+    status: str
+
+
 class Item(Out):
     id: str
     source_id: str
@@ -623,6 +653,8 @@ class Item(Out):
     # text typed as an owner (a team's name) as written, and the stored value while the directory cannot answer.
     owner_name: str
     version: str
+    # The earlier version search still answers from while the newest file is being read or has failed, else absent.
+    answering_version: str | None = None
     effective_date: str
     review_by: str
     # fresh, stale (its source missed its schedule) or no_schedule (the source only syncs when asked).
@@ -636,12 +668,59 @@ class Item(Out):
     digest: str
     family: str
     version_status: str
+    # When a person verified it, kept after the review date passes.
+    verified_at: str | None = None
+    retired_at: str | None = None
+    retired_by_name: str | None = None
+    retired_by: str | None = None
+    # On one outdated document's page: a base reading it turned "Leave out outdated documents" off.
+    outdated_still_used: bool | None = None
+    # The day its review is due, blank with none. `review_by` stays the source's next sync.
+    review_due: str
+    # One of retired, outdated, check_requested, verification_expired, stale, verified, unverified.
+    state: str
+    # Why `freshness` is stale: "Sync overdue" or "Review overdue"; blank otherwise.
+    stale_reason: str
+    open_flags: list[ItemFlag]
 
 
 class DocumentRow(Item):
     source_name: str
     # What the document is, for the Documents table's Type column and filter (store.document_list.doc_type).
     doc_type: Literal["pdf", "word", "spreadsheet", "slides", "web", "text", "typed", "app", "other"]
+
+
+class RetireIn(In):
+    reason: str = Field(default="", max_length=500)
+
+
+class BulkIn(In):
+    """One action on many documents. `until` goes with verify, `owner` with owner, `reviewDue` with review."""
+
+    ids: list[str] = Field(min_length=1)
+    action: Literal["verify", "owner", "review", "retire", "restore"]
+    until: date | None = None
+    owner: str | None = None
+    review_due: date | None = None
+
+
+class BulkResult(Out):
+    id: str
+    title: str | None = None
+    ok: bool
+    code: str | None = None
+    message: str | None = None
+
+
+class BulkOut(Out):
+    results: list[BulkResult]
+    done: int
+    skipped: int
+
+
+class DocumentList(ListResult[DocumentRow]):
+    # The most documents one bulk action takes, as this install set it.
+    bulk_max: int
 
 
 class ItemUnit(Out):
@@ -826,6 +905,8 @@ class Narrowed(In):
     # The least score a piece needs in the keyword and in the meaning lane; below the base's own it changes nothing.
     threshold: float | None = Field(default=None, ge=0, le=1)
     meaning_threshold: float | None = Field(default=None, ge=0, le=1)
+    # Only documents a person verified and whose review date has not passed.
+    verified_only: bool = False
 
     @model_validator(mode="before")
     @classmethod
@@ -841,6 +922,9 @@ class Narrowed(In):
 
 class QueryIn(Narrowed):
     also_kb_ids: list[str] | None = None
+    # Rerank as an agent's search does (twice the passage limit, inside the search's whole wait), so the result can be
+    # compared with what an agent gets; the reply's rerank says which limits ran.
+    agent_limits: bool = False
 
 
 class PageIn(In):
@@ -864,9 +948,12 @@ class WrittenItemIn(In):
 
 
 class WrittenItem(Out):
-    # created: a new item; updated: its next version; unchanged: the same content, so no sync ran.
-    outcome: Literal["created", "updated", "unchanged"]
-    item: Item
+    # created: a new item; updated: its next version; unchanged: the same content, so no sync ran; queued: stored,
+    # and `run` indexes it once the rebuild or sync holding the source ends (`item` is then the version still held,
+    # or null for a new one).
+    outcome: Literal["created", "updated", "unchanged", "queued"]
+    item: Item | None
+    run: SyncRun | None = None
 
 
 class SearchIn(Narrowed):
@@ -902,6 +989,7 @@ class PassageOut(Out):
     # Each lane's own score: keyword, the share of the question's terms; meaning, cosine similarity.
     lanes: dict[str, float] = Field(default_factory=dict[str, float])
     verified: bool = False
+    review_overdue: bool | None = None
     # The reranker's score from 0 to 10, when a rerank ran; the order then follows it.
     reranked: float | None = None
 
@@ -922,6 +1010,11 @@ class RerankOut(Out):
     ran: bool
     model: str
     scored: int = 0
+    # Pieces the reranker scored under 1 of 10: they do not answer the question and are not returned.
+    dropped: int = 0
+    # The limits it ran under: an agent's search scores twice the passage limit inside the search's whole wait; a
+    # query scores a larger pool with a wait of its own.
+    limits: Literal["agent", "query"] | None = None
     skipped: str | None = None
     ms: int = 0
 
@@ -966,6 +1059,8 @@ class PlaygroundCitation(Out):
     # How the page was read: text (its own text layer), ocr (text read from the page picture) or model (a model
     # described the picture); None when the reading is not at hand.
     read_by: str | None = None
+    verified: bool | None = None
+    review_overdue: bool | None = None
     version: str
     snippet: str
 
@@ -1023,6 +1118,8 @@ class BasesCitation(Out):
     section: str
     page: int | None = None
     piece_number: int | None = None
+    verified: bool | None = None
+    review_overdue: bool | None = None
     version: str
     snippet: str
 
@@ -1147,8 +1244,11 @@ class SourceKind(Out):
     # cannot (a connection that signs in each person, no connection).
     can_create: bool = True
     cannot_create_because: str | None = None
-    # Why as a code (connection_missing, sign_in_not_team), so a screen can offer the fix that fits.
+    # Why as a code (connection_missing, sign_in_not_team, app_off), so a screen can offer the fix that fits.
     cannot_create_code: str | None = None
+    # An app kind's app as the team has it, and whether the caller may turn apps on and set them up.
+    state: Literal["off", "needs_sign_in_setup", "not_connected", "ready"] | None = None
+    may_manage: bool | None = None
     previews: bool = False
     pickers: bool = False
     # What a source of this kind is set up with (start addresses, sites, spaces).
@@ -1259,11 +1359,25 @@ class SourcePatch(In):
 
 class FileIdsIn(In):
     file_ids: list[str] = Field(min_length=1, max_length=50)
+    names: FileNames = None
+
+
+class AddDocumentsIn(FileIdsIn):
+    """The files to add to a knowledge base's documents."""
 
 
 class AddedFile(Out):
     file_id: str
     name: str
+    # Another file already had this name in the source: this one takes that document's place.
+    replaced: bool
+    # A document held under this file's base name alone, from an add without its folder. It stays and still answers.
+    beside: str | None = None
+
+
+class CreatedSource(Source):
+    # The files named at creation, as the add routes answer them.
+    files: list[AddedFile] = Field(default=[])
 
 
 class AddedDocuments(Out):
@@ -1274,6 +1388,26 @@ class AddedDocuments(Out):
 
 class VerifyIn(In):
     verified: bool
+    # The day the next review is due; left out, today plus the bases' review period.
+    until: date | None = None
+
+
+class ReviewByIn(In):
+    # Null clears the date.
+    review_due: date | None
+
+
+class OutdatedIn(In):
+    note: str = Field(default="", max_length=2000)
+
+
+class FlagIn(In):
+    kind: Literal["outdated", "check"]
+    note: str = Field(default="", max_length=2000)
+
+
+class FlagStatusIn(In):
+    status: Literal["resolved", "dismissed"]
 
 
 class OwnerIn(In):

@@ -7,6 +7,7 @@ import type { ColumnDef } from '@tanstack/react-table';
 import { Database, Globe, KeyRound, FlaskConical, Plus, RefreshCw, Server, Trash2, Users } from 'lucide-react';
 import { toast } from 'sonner';
 
+import { toastSync } from '@/components/knowledge/sync-toast';
 import { DataTableColumnHeader } from '@/components/data-table-column-header';
 import { DataTableRowActions } from '@/components/data-table-row-actions';
 import { DataTableWithViews } from '@/components/data-table-with-views';
@@ -200,7 +201,7 @@ export default function KnowledgeBasesPage() {
     () =>
       columns({
         open,
-        refresh: (k) => refresh.mutate(k.id, { onSuccess: () => toast.success(`Refreshing ${k.name}`), onError: (e) => toast.error(`Couldn’t refresh ${k.name}`, { description: e.message }) }),
+        refresh: (k) => toastSync(refresh.mutateAsync(k.id), `Refreshing ${k.name}…`, `Couldn’t refresh ${k.name}`),
         remove: setDeleting,
         canBuild,
         access,
@@ -238,7 +239,6 @@ export default function KnowledgeBasesPage() {
           initialColumnVisibility={{ chunks: false }}
           filters={[
             { column: 'health', title: 'Health', options: (Object.keys(HEALTH_LABEL) as KbHealth[]).map((h) => ({ label: HEALTH_LABEL[h], value: h, count: facets.health?.[h] ?? 0 })) },
-            { column: 'access', title: 'Access', options: access.map((a) => ({ label: a.label, value: a.value, count: facets.access?.[a.value] ?? 0 })) },
           ]}
           onColumnFiltersChange={list.onColumnFiltersChange}
           renderGridItem={(k) => (
@@ -288,8 +288,8 @@ export default function KnowledgeBasesPage() {
         onOpenChange={setCreateOpen}
         isPending={create.isPending}
         defaultOwner={session?.user.email ?? ''}
-        onSubmit={async (input, fileIds) => {
-          const { kb, added } = await create.mutateAsync({ input, fileIds });
+        onSubmit={async (input, fileIds, names) => {
+          const { kb, added } = await create.mutateAsync({ input, fileIds, names });
           const failed = added?.run.counts.failed ?? 0;
           toast.success(`Created ${kb.name}`, {
             description: added ? `${plural(added.files.length, 'file')} added${failed ? `; ${plural(failed, 'file')} could not be read` : ''}.` : 'Add documents or a source on its Sources tab; the first index build starts then.',

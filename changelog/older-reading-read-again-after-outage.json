@@ -1,0 +1,1 @@
+{"date": "2026-12-25", "title": "A file added during an outage is read afresh", "description": "A page added while reading was unavailable is now read again once it is back, instead of being indexed from an earlier reading.", "tag": "fix"}

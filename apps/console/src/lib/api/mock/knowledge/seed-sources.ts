@@ -503,6 +503,10 @@ function mk(
     collection: src.collection,
     verified: rnd() > 0.85,
     queries30d: Math.floor(rnd() * rnd() * 120),
+    reviewDue: "",
+    state: "unverified",
+    staleReason: "",
+    openFlags: [],
     pageCount: mime === "application/pdf" ? 2 + Math.floor(rnd() * 40) : undefined,
     digest: "",
     // Repo paths and crawled pages are distinct documents even when titles repeat (copies per folder, translations).

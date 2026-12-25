@@ -3,28 +3,37 @@
 import * as React from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import type { ColumnDef } from '@tanstack/react-table';
-import { ExternalLink, FileText, RefreshCw, Settings2 } from 'lucide-react';
+import { Archive, ArchiveRestore, BadgeCheck, CalendarClock, Download, ExternalLink, FileText, RefreshCw, Settings2, UserRound } from 'lucide-react';
 import { toast } from 'sonner';
 
+import { toastSync } from '@/components/knowledge/sync-toast';
 import { DataTableColumnHeader } from '@/components/data-table-column-header';
 import { DataTableRowActions } from '@/components/data-table-row-actions';
 import { DataTableWithViews } from '@/components/data-table-with-views';
 import { DOC_TYPE_LABEL, FreshnessBadge, ITEM_STATUS_LABEL, ItemStatusBadge, ItemStatusReason, MimeIcon, SensitivityBadge } from '@/components/knowledge/knowledge-meta';
 import { useAddDataSource } from '@/components/knowledge/add-data-source';
+import { stillAnswers } from '@/components/knowledge/still-answers';
 import { DropZone, uploadRule } from '@/components/shared/file-upload';
 import { StopRowClick } from '@/components/shared/form-field';
 import { PageDropTarget } from '@/components/shared/page-drop-target';
 import { PageSkeleton } from '@/components/shared/page-skeleton';
+import { EmptyState } from '@/components/shared/empty-state';
+import { SavedViewTabs } from '@/components/shared/saved-view-tabs';
+import { selectColumn } from '@/components/shared/select-column';
 import { ListEmpty, QueryError } from '@/components/shared/query-states';
 import { Badge } from '@/components/ui/badge';
-import { useKbDocuments, useSyncSource } from '@/hooks/knowledge-queries';
+import { Button } from '@/components/ui/button';
+import { useExportDocuments, useKbDocuments, useSyncSource } from '@/hooks/knowledge-queries';
 import { useUploadLimits } from '@/hooks/file-queries';
+import { useCan } from '@/hooks/me-queries';
 import { useCreatedRows } from '@/hooks/use-created-rows';
 import { facetFilterFn, useListParams } from '@/hooks/use-list-params';
 import { count, relativeTime } from '@/lib/format';
 import type { DocType, DocumentFilters, DocumentRow, ItemStatus, KnowledgeBaseDetail } from '@/lib/types/knowledge';
 
 import { DocumentPanel } from '@/components/knowledge/document-panel';
+import { DocumentsBulk, type BulkAsk } from '@/components/knowledge/documents-bulk';
+import { TrustBadges } from '@/components/knowledge/document-trust';
 import { serverPagination } from '@/components/shared/server-pagination';
 
 type Row = DocumentRow & { onRowClick: (d: DocumentRow) => void };
@@ -36,8 +45,21 @@ function origin(d: DocumentRow) {
   return d.sourceName;
 }
 
+const answersNote = (d: DocumentRow) => (d.answeringVersion ? stillAnswers(d.answeringVersion) : undefined);
+
 /** The table's columns the server sorts by, each with its `sortBy` value. */
 const SORT_COLUMNS = { title: 'title', refreshed: 'processedAt' };
+
+/** The clean-up views: each is the filters it sends, and what an empty one says. */
+const VIEWS: { id: string; label: string; filters: DocumentFilters; empty?: [string, string] }[] = [
+  { id: 'all', label: 'All documents', filters: {} },
+  { id: 'empty', label: 'Empty', filters: { empty: ['true'] }, empty: ['No empty documents', 'Documents with no readable text appear here.'] },
+  { id: 'unused', label: 'Unused', filters: { unused: ['true'] }, empty: ['No unused documents', 'Documents not cited in the last 90 days appear here.'] },
+  { id: 'unowned', label: 'Unowned', filters: { unowned: ['true'] }, empty: ['No unowned documents', 'Documents whose owner has left appear here.'] },
+  { id: 'stale', label: 'Stale', filters: { freshness: ['stale'] }, empty: ['No stale documents', 'Documents past their sync or review date appear here.'] },
+  { id: 'needs_check', label: 'Needs my check', filters: { needsCheck: ['true'] }, empty: ['Nothing needs your check', 'Documents you own that are flagged or due for review appear here.'] },
+  { id: 'retired', label: 'Retired', filters: { state: ['retired'] }, empty: ['No retired documents', 'A retired document leaves search and answers, and can be restored from here.'] },
+];
 
 /**
  * The base's one data sources table: every document with its type, source, status, pieces, freshness, collection and
@@ -60,7 +82,26 @@ export function KbDocumentsTab({ kb, canBuild }: { kb: KnowledgeBaseDetail; canB
     [],
   );
   const list = useListParams<DocumentFilters>('title', 20, undefined, SORT_COLUMNS);
-  const query = useKbDocuments(kb.id, list.params, !!kb.indexing);
+  const canEdit = useCan('knowledge', 'edit') === true;
+  const [viewId, setViewId] = React.useState('all');
+  const view = VIEWS.find((v) => v.id === viewId) ?? VIEWS[0];
+  const views = canEdit ? VIEWS : VIEWS.filter((v) => v.id !== 'needs_check');
+  const params2 = { ...list.params, filters: { ...list.params.filters, ...view.filters } };
+  const query = useKbDocuments(kb.id, params2, !!kb.indexing);
+  const exportCsv = useExportDocuments(kb.id);
+  const [ask, setAsk] = React.useState<BulkAsk | null>(null);
+  const [resetKey, setResetKey] = React.useState(0);
+  const download = () =>
+    exportCsv.mutate(params2, {
+      onSuccess: ({ url, name }) => {
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = name;
+        link.click();
+        URL.revokeObjectURL(url);
+      },
+      onError: (e) => toast.error('Couldn’t export the documents', { description: e.message }),
+    });
   const docId = params.get('doc');
   const setDoc = (id: string | null) => {
     const next = new URLSearchParams(params.toString());
@@ -77,12 +118,13 @@ export function KbDocumentsTab({ kb, canBuild }: { kb: KnowledgeBaseDetail; canB
   const refresh = React.useCallback(
     (d: DocumentRow) =>
       // A document is refreshed by syncing the source it came from; kb-service has no per-document refresh.
-      sync.mutate({ id: d.sourceId }, { onSuccess: () => toast.success(`Refreshing ${d.sourceName}`, { description: `${d.title} is read again with the rest of its source.` }), onError: (e) => toast.error(`Couldn’t refresh ${d.title}`, { description: e.message }) }),
+      toastSync(sync.mutateAsync({ id: d.sourceId }), `Refreshing ${d.sourceName}, the source of ${d.title}…`, `Couldn’t refresh ${d.title}`),
     [sync],
   );
 
   const columns = React.useMemo<ColumnDef<Row>[]>(
     () => [
+      ...(canBuild ? [selectColumn<Row>((d) => d.title)] : []),
       {
         accessorKey: 'title',
         header: ({ column }) => <DataTableColumnHeader column={column} title="Title" />,
@@ -93,7 +135,11 @@ export function KbDocumentsTab({ kb, canBuild }: { kb: KnowledgeBaseDetail; canB
               <div className="truncate font-medium">{row.original.title}</div>
               <div className="truncate text-xs text-muted-foreground">{origin(row.original)}</div>
               {/* On a phone the Status column sits behind the table's sideways scroll, so the reason shows here. */}
-              {row.original.status === 'failed' && <ItemStatusReason status="failed" reason={row.original.error ?? ''} className="mt-1 sm:hidden" testId={`doc-failed-note-${row.original.id}`} />}
+              {row.original.status === 'failed' ? (
+                <ItemStatusReason status="failed" reason={row.original.error ?? ''} note={answersNote(row.original)} className="mt-1 sm:hidden" testId={`doc-failed-note-${row.original.id}`} />
+              ) : (
+                row.original.answeringVersion && <ItemStatusReason status={row.original.status} note={answersNote(row.original)} className="mt-1 sm:hidden" testId={`doc-answering-note-${row.original.id}`} />
+              )}
             </div>
           </div>
         ),
@@ -109,17 +155,25 @@ export function KbDocumentsTab({ kb, canBuild }: { kb: KnowledgeBaseDetail; canB
         cell: ({ row }) =>
           row.original.status === 'failed' ? (
             // The reason shows in the row, so a document that never indexed says why without a hover.
-            <ItemStatusReason status="failed" reason={row.original.error ?? ''} className="min-w-48 max-w-64" testId={`doc-failed-${row.original.id}`} />
+            <ItemStatusReason status="failed" reason={row.original.error ?? ''} note={answersNote(row.original)} className="min-w-48 max-w-64" testId={`doc-failed-${row.original.id}`} />
           ) : row.original.warning ? (
             // Indexed, but some pages could not be read; they say so in the row as a failure's reason does.
-            <ItemStatusReason status={row.original.status} reason={row.original.warning} className="min-w-48 max-w-64" testId={`doc-warning-${row.original.id}`} />
+            <ItemStatusReason status={row.original.status} reason={row.original.warning} note={answersNote(row.original)} className="min-w-48 max-w-64" testId={`doc-warning-${row.original.id}`} />
+          ) : row.original.state === 'retired' ? (
+            <TrustBadges item={{ state: 'retired', verified: false }} />
+          ) : row.original.answeringVersion ? (
+            <ItemStatusReason status={row.original.status} note={answersNote(row.original)} className="min-w-48 max-w-64" testId={`doc-answering-${row.original.id}`} />
           ) : (
-            <ItemStatusBadge status={row.original.status} />
+            <div className="flex flex-wrap items-center gap-1">
+              <ItemStatusBadge status={row.original.status} />
+              {(row.original.state === 'check_requested' || row.original.state === 'outdated') && <TrustBadges item={{ state: row.original.state, verified: false }} />}
+            </div>
           ),
         filterFn: facetFilterFn,
       },
       { accessorKey: 'chunkCount', header: ({ column }) => <DataTableColumnHeader column={column} title="Passages" />, cell: ({ row }) => (row.original.status === 'held' ? <span className="text-muted-foreground">Not indexed</span> : <span className="tabular-nums">{count(row.original.chunkCount)}</span>), meta: { label: 'Passages' } },
-      { accessorKey: 'freshness', header: 'Freshness', cell: ({ row }) => <FreshnessBadge reviewBy={row.original.reviewBy} freshness={row.original.freshness} />, filterFn: facetFilterFn },
+      { accessorKey: 'freshness', header: 'Freshness', cell: ({ row }) => (row.original.staleReason === 'Review overdue' ? <TrustBadges item={{ state: 'unverified', verified: false, staleReason: 'Review overdue' }} /> : <FreshnessBadge reviewBy={row.original.reviewBy} freshness={row.original.freshness} />), filterFn: facetFilterFn },
+      { id: 'staleReason', accessorFn: (r) => r.staleReason ?? '', header: 'Stale reason', cell: ({ row }) => <span className="whitespace-nowrap text-muted-foreground">{row.original.staleReason}</span>, filterFn: () => true },
       {
         accessorKey: 'collection',
         header: 'Collection',
@@ -182,7 +236,35 @@ export function KbDocumentsTab({ kb, canBuild }: { kb: KnowledgeBaseDetail; canB
   return (
     <PageDropTarget onFiles={add.addFiles} label={`Drop to add to ${kb.name}`} disabled={!canBuild} className="flex flex-col gap-3">
       {canBuild && <DropZone title="Drop files or a folder here to add them" rule={rule} scanning={limits.data?.scanning} onChoose={() => add.show('files')} onFiles={add.addFiles} testId="kb-documents-drop" />}
+      <SavedViewTabs
+        ariaLabel="Document views"
+        presets={views.map((v) => ({ id: v.id, label: v.label }))}
+        savedViews={[]}
+        activePresetId={viewId}
+        activeSavedViewId={null}
+        onSelectPreset={(id) => {
+          setViewId(id);
+          list.reset();
+          setResetKey((k) => k + 1);
+        }}
+        onSelectSavedView={() => undefined}
+        onSaveView={() => undefined}
+        onDeleteView={() => undefined}
+        canSave={false}
+      />
       <DataTableWithViews
+        selectionResetKey={resetKey}
+        bulkActions={
+          canBuild
+            ? [
+                { label: 'Verify documents', icon: BadgeCheck, onClick: (rows: Row[]) => setAsk({ action: 'verify', rows }) },
+                { label: 'Set document owner', icon: UserRound, onClick: (rows: Row[]) => setAsk({ action: 'owner', rows }) },
+                { label: 'Set review dates', icon: CalendarClock, onClick: (rows: Row[]) => setAsk({ action: 'review', rows }) },
+                { label: 'Retire documents', icon: Archive, onClick: (rows: Row[]) => setAsk({ action: 'retire', rows }) },
+                { label: 'Restore documents', icon: ArchiveRestore, onClick: (rows: Row[]) => setAsk({ action: 'restore', rows }) },
+              ]
+            : undefined
+        }
         columns={columns}
         data={rows}
         getRowId={(r) => r.id}
@@ -191,28 +273,42 @@ export function KbDocumentsTab({ kb, canBuild }: { kb: KnowledgeBaseDetail; canB
         searchPlaceholder="Search documents…"
         hideViewSwitcher
         rowNoun="document"
-        toolbarExtra={canBuild && add.menu}
+        toolbarExtra={
+          <>
+            <Button variant="outline" size="sm" data-testid="documents-export" disabled={exportCsv.isPending} onClick={download}>
+              <Download className="size-4" /> Export CSV
+            </Button>
+            {canBuild && add.menu}
+          </>
+        }
         initialColumnFilters={initialFilters}
-        initialColumnVisibility={{ docType: true, sourceId: true, status: true, chunkCount: true, freshness: true, collection: true, refreshed: true, sensitivity: false, tags: false }}
+        initialColumnVisibility={{ docType: true, sourceId: true, status: true, chunkCount: true, freshness: true, staleReason: false, collection: true, refreshed: true, sensitivity: false, tags: false }}
         filters={[
           { column: 'docType', title: 'Type', options: types.map((t) => ({ label: DOC_TYPE_LABEL[t] ?? t, value: t, count: facet('docType', t) })) },
           { column: 'status', title: 'Status', options: (['indexed', 'pending', 'processing', 'failed', 'partial'] as ItemStatus[]).map((s) => ({ label: ITEM_STATUS_LABEL[s], value: s, count: facet('status', s) })) },
           { column: 'sourceId', title: 'Source', options: kb.attached.map((a) => ({ label: a.source.name, value: a.sourceId, count: facet('sourceId', a.sourceId) })) },
           { column: 'collection', title: 'Collection', options: Object.keys(facets.collection ?? {}).sort().map((c) => ({ label: c, value: c, count: facet('collection', c) })) },
           { column: 'freshness', title: 'Freshness', options: [{ label: 'Fresh', value: 'fresh', count: facet('freshness', 'fresh') }, { label: 'Stale', value: 'stale', count: facet('freshness', 'stale') }, { label: 'No schedule', value: 'no_schedule', count: facet('freshness', 'no_schedule') }] },
+          { column: 'staleReason', title: 'Stale reason', options: [{ label: 'Sync overdue', value: 'sync_overdue', count: facet('staleReason', 'sync_overdue') }, { label: 'Review overdue', value: 'review_overdue', count: facet('staleReason', 'review_overdue') }] },
         ]}
         onColumnFiltersChange={list.onColumnFiltersChange}
         serverPagination={serverPagination(list, query)}
         serverSorting={list.serverSort}
         emptyState={
+          view.empty && !list.isFiltered ? (
+            <EmptyState icon={FileText} title={view.empty[0]} description={view.empty[1]} action={{ label: 'Show all documents', onClick: () => setViewId('all') }} />
+          ) : (
           <ListEmpty
             icon={FileText}
             noun="documents"
             filtered={list.isFiltered}
             description={canBuild ? 'Drop files or a folder above, or choose Add data source to add a website, an app or typed text.' : 'A document is one item a source produced: a file, a page or a set of rows.'}
           />
+          )
         }
       />
+      {canBuild && query.data?.bulkMax ? <p className="text-xs text-muted-foreground">Up to {query.data.bulkMax} documents at a time.</p> : null}
+      <DocumentsBulk ask={ask} onClose={() => setAsk(null)} onDone={() => setResetKey((k) => k + 1)} />
 
       <DocumentPanel
         itemId={docId}

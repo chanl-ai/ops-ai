@@ -82,6 +82,7 @@ from ...store.chat_list import ChatListQuery, ChatPage, chat_facets, chat_page
 from ...store.events import EventLog
 from ...store.graphs import StoredThread
 from ...store.leases import LeaseHeldError
+from ...store.outbox import REPORTED
 from ...store.team_defaults import TeamDefaults
 from ...store.tenancy import current_tenant
 from .. import chat_frames, chat_turns, hitl_facade
@@ -1269,9 +1270,9 @@ async def _renew(queue: WorkQueue, turn: Work) -> None:
 @router.put("/threads/{thread_id}/messages/{message_id}/feedback")
 async def feedback(rt: Rt, me: Me, thread_id: str, message_id: str, body: FeedbackInput, _: Tx) -> JSONResponse:
     row = await changeable_thread(rt, me, thread_id, "edit")
-    if not any(
-        m.id == message_id for m in (await messages_of(rt, [thread_id], reader=person_of(me), me=me))[thread_id]
-    ):
+    messages = (await messages_of(rt, [thread_id], reader=person_of(me), me=me))[thread_id]
+    at = next((n for n, m in enumerate(messages) if m.id == message_id), None)
+    if at is None:
         raise NotFound("Message")
     fb = body.feedback.model_dump(mode="json", exclude_none=True) if body.feedback else None
     await EventLog(graph_store(rt).engine).append(
@@ -1281,6 +1282,17 @@ async def feedback(rt: Rt, me: Me, thread_id: str, message_id: str, body: Feedba
         type_="feedback",
         data={"messageId": message_id, "feedback": fb},
     )
+    asked = next((m.content for m in reversed(messages[:at]) if m.role == "user"), "")
+    # Knowledge documents only: a file attached to the conversation belongs to no base.
+    cited = [{"itemId": one.document_id} for one in messages[at].citations or [] if not one.file_id]
+    if body.feedback is not None and body.feedback.rating == "down" and asked and cited:
+        await EventLog(graph_store(rt).engine).append(
+            thread_id=thread_id,
+            team_id=row.team_id,
+            run_id=None,
+            type_=REPORTED,
+            data={"question": asked, "reason": body.feedback.reason or "", "cited": cited},
+        )
     return ok(None)
 
 

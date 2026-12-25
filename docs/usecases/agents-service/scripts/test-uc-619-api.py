@@ -20,6 +20,7 @@ from typing import Any
 import httpx
 from steps import required
 from usecase_harness import (
+    sync_now,
     in_team,
     AGENTS_PORT,
     agents,
@@ -113,7 +114,7 @@ def main() -> None:
                 mime="text/markdown", purpose="knowledge_source",
             )  # fmt: skip
             k.post(f"/v1/sources/{source['id']}/files", json={"fileIds": [doc]})
-            synced = data(k.post(f"/v1/sources/{source['id']}/sync")) or {}
+            synced = sync_now(k, source['id'])
         upload(knowledge.files_url, team, "handover.txt", NOTE.encode(), mime="text/plain", purpose="case_attachment")
         check(
             "3 the team's knowledge base holds the rules",

@@ -179,7 +179,7 @@ def render_pdf(html: Path, out: Path) -> bytes:
 
 def ensure_guide(who: Any, base: dict[str, Any], run_dir: Path) -> str:
     """The knowledge base and its documents (a PDF rendered from HTML, or Markdown), uploaded as the console does."""
-    from sample_team import data, items, say, upload  # noqa: PLC0415
+    from sample_team import data, items, say, synced, upload  # noqa: PLC0415
 
     kb = who("kb")
     listed = items(data(kb.get("/v1/knowledge-bases", params={"search": base["name"], "pageSize": 100})))
@@ -218,7 +218,7 @@ def ensure_guide(who: Any, base: dict[str, Any], run_dir: Path) -> str:
             body, mime = doc["text"].encode(), "text/markdown"
         ids.append(upload(who, doc["name"], body, mime, "knowledge_source"))
     data(kb.post(f"/v1/sources/{source['id']}/files", json={"fileIds": ids}))
-    run = data(kb.post(f"/v1/sources/{source['id']}/sync"))
+    run = synced(kb, source["id"])
     say(
         "MADE",
         f"knowledge base {base['name']}",

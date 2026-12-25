@@ -11,7 +11,7 @@ export const retrievalPresets: Record<"balanced" | "precise" | "raw", Partial<Re
 }
 
 export const defaultAnswer: AnswerSettings = { shape: "answer_with_citations", withholdUncited: true, declineOtherSubjects: true, noAnswerMessage: NO_ANSWER }
-export const defaultSync: SyncSettings = { changes: "apply", removedAtSource: "remove", staleAfterDays: 90, notifyOnFailure: true }
+export const defaultSync: SyncSettings = { changes: "apply", removedAtSource: "remove", staleAfterDays: 90, notifyOnFailure: true, leaveOutOutdated: true, keepUnansweredQuestions: true }
 export const defaultSourceDefaults: BaseSourceDefaults = { strategies: [...FILE_SOURCE_STEPS], size: 400, overlap: 40, childSize: 120 }
 
 export const defaultRetrieval: RetrievalSettings = {

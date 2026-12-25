@@ -10,20 +10,27 @@ from tempfile import mkdtemp
 from typing import Any
 
 import httpx
+import pytest
+import sqlalchemy as sa
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from ops_identity.fastapi import DEV_TEAM
 from ops_ingest.models import IngestApproval
 from ops_kb import source_settings
 from ops_kb.files import KnowledgeFiles
 from ops_kb.source_settings import EFFECTS, SourceSettings, defaults, index_key, merged, rebuild_for, wire
+from ops_kb.store import KnowledgeStore
+from ops_kb.store.knowledge import kb_sources
+from ops_store.team_scope import acting_as
 
-from .conftest import kb_client
+from .conftest import kb_client, sync_run
 from .pdfs import HARDSHIP, RATES, policy_pdf
 from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
 from .test_rebuild import finished
 from .test_sync import file_source, upload
+from .test_table_rows_default import _written  # pyright: ignore[reportPrivateUsage] - the one way tests plant a row
 
 LONG = policy_pdf(
     "Mortgage servicing manual",
@@ -42,14 +49,15 @@ async def test_a_new_file_source_answers_the_settings_a_sync_applies(client: htt
     assert src["parsing"] == {"ocr": "auto", "tables": True, "vision": False}
     steps = ["structure", "context_headers", "card"]
     assert src["ingest"]["strategies"] == steps and src["ingest"]["size"] == 400
-    assert src["cleaning"] == {"furniture": False, "mainContent": False, "siteRepeats": False, "duplicates": "flag"}
+    # A new file source is cleaned as Add source offers: an uploaded page loses its menus, banner and footer.
+    assert src["cleaning"] == {"furniture": True, "mainContent": True, "siteRepeats": False, "duplicates": "flag"}
     assert src["rules"] == [] and src["metadataMapping"] == []
 
 
 async def test_a_split_change_is_applied_and_no_rebuild_is_needed_after(client: httpx.AsyncClient) -> None:
     src = await file_source(client)
     await upload(client, src["id"], "manual.pdf", LONG)
-    data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    await sync_run(client, src["id"])
     before = await chunks_of(client, src["id"])
     patch = {"ingest": {"strategies": ["fixed"], "size": 120, "overlap": 10}}
     saved = data(await client.patch(f"/v1/sources/{src['id']}", json=patch))
@@ -74,6 +82,33 @@ async def test_an_invalid_setting_is_refused_and_nothing_is_saved(client: httpx.
     assert data(await client.get(f"/v1/sources/{src['id']}"))["ingest"]["overlap"] == 40
 
 
+async def test_a_rule_whose_value_cannot_be_read_is_refused_and_no_rule_is_saved(client: httpx.AsyncClient) -> None:
+    """A date or a size nobody can read fails every later sync when the rule is applied, and an exclude rule on an
+    empty title matches every document; each is refused at the save, naming the rule's field."""
+    src = await file_source(client)
+    for field, value in (("modifiedAfter", "next week"), ("sizeUnder", "big"), ("title", "")):
+        rule = {"id": "r1", "kind": "exclude", "field": field, "value": value}
+        bad = await client.patch(f"/v1/sources/{src['id']}", json={"rules": [rule]})
+        assert bad.status_code == 400 and bad.json()["error"]["code"] == "invalid_settings", (field, bad.text)
+        message = bad.json()["error"]["message"]
+        assert "rules" in message and field in message, message
+    assert data(await client.get(f"/v1/sources/{src['id']}"))["rules"] == []
+
+
+async def test_a_save_that_sends_no_rules_leaves_the_saved_rules_as_they_are(client: httpx.AsyncClient) -> None:
+    """Rules are replaced only by a save that names them: a save of another setting neither drops nor rewrites them."""
+    src = await file_source(client)
+    rules = [
+        {"id": "r1", "kind": "exclude", "field": "title", "value": "draft"},
+        {"id": "r2", "kind": "include", "field": "sizeUnder", "value": "10 MB"},
+    ]
+    saved = data(await client.patch(f"/v1/sources/{src['id']}", json={"rules": rules}))["rules"]
+    assert [(r["id"], r["value"]) for r in saved] == [("r1", "draft"), ("r2", "10 MB")], saved
+    data(await client.patch(f"/v1/sources/{src['id']}", json={"aiCeiling": 9.0}))
+    shown = data(await client.get(f"/v1/sources/{src['id']}"))
+    assert (shown["rules"], shown["aiCeiling"]) == (saved, 9.0), shown
+
+
 async def test_the_sources_ocr_mode_and_sensitivity_reach_its_reading(engine: AsyncEngine, tenant: str) -> None:
     intake = KnowledgeFiles(Path(mkdtemp(prefix="kb-files-")))
     readings = LocalReadings(intake)
@@ -94,13 +129,41 @@ async def test_the_sources_ocr_mode_and_sensitivity_reach_its_reading(engine: As
             == "off"
         )
         await upload(client, src["id"], "hardship.pdf", HARDSHIP)
-        data(await client.post(f"/v1/sources/{src['id']}/sync"))
+        await sync_run(client, src["id"])
         assert asked == [("off", "internal")], "page pictures go at the source's sensitivity"
         saved = data(await client.patch(f"/v1/sources/{src['id']}", json={"parsing": {"ocr": "always"}}))
         await finished(client, saved["rebuild"]["id"])
         assert [o for o, _ in asked] == ["off", "always"]
 
 
+async def test_a_stored_include_rule_with_no_value_removes_no_document(
+    client: httpx.AsyncClient, engine: AsyncEngine, tenant: str
+) -> None:
+    """A save refuses an include rule with an empty value, but one stored before that check is still read at every
+    sync. It matches no title, so read as a rule it leaves every document matching no include rule and the sync
+    removes them all; a blank rule says nothing and is skipped."""
+    src = await file_source(client)
+    await upload(client, src["id"], "hardship.pdf", HARDSHIP)
+    await upload(client, src["id"], "rates.pdf", RATES)
+    data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    held = data(await client.get(f"/v1/sources/{src['id']}"))
+    blank = {"id": "r1", "kind": "include", "field": "title", "value": ""}
+    stored = {k: held[k] for k in ("parsing", "cleaning", "ingest", "metadataMapping")} | {"rules": [blank]}
+    await _written(
+        engine,
+        tenant,
+        "test: a rule stored before its value was checked",
+        sa.update(kb_sources)
+        .where(kb_sources.c.tenant_id == tenant, kb_sources.c.id == src["id"])
+        .values(settings=stored),
+    )
+    assert [r["value"] for r in data(await client.get(f"/v1/sources/{src['id']}"))["rules"]] == [""]
+    run = data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    paths = sorted(i["path"] for i in data(await client.get(f"/v1/sources/{src['id']}/items"))["data"])
+    assert (run["counts"]["excluded"], run["counts"]["deleted"], paths) == (0, 0, ["hardship.pdf", "rates.pdf"]), run
+
+
+@pytest.mark.postgresql_only("asks the keyword lane, which SQL Server does not have")
 async def test_an_exclude_rule_keeps_an_item_out_and_takes_an_indexed_one_out_of_search(
     client: httpx.AsyncClient,
 ) -> None:
@@ -114,10 +177,10 @@ async def test_an_exclude_rule_keeps_an_item_out_and_takes_an_indexed_one_out_of
     )
     await upload(client, src["id"], "hardship.pdf", HARDSHIP)
     await upload(client, src["id"], "rates.pdf", RATES)
-    data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    await sync_run(client, src["id"])
     rule = {"id": "r1", "kind": "exclude", "field": "path", "value": "rates.*"}
     data(await client.patch(f"/v1/sources/{src['id']}", json={"rules": [rule]}))
-    run = data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    run = await sync_run(client, src["id"])
     assert (run["counts"]["excluded"], run["counts"]["deleted"]) == (1, 1), run
     assert any("Exclude rule: path matches rates.*" in line for line in run["log"]), run["log"]
     paths = [i["path"] for i in data(await client.get(f"/v1/sources/{src['id']}/items"))["data"]]
@@ -130,6 +193,74 @@ async def test_an_exclude_rule_keeps_an_item_out_and_takes_an_indexed_one_out_of
     assert all(p["title"] != "rates.pdf" for p in found["passages"]), found
 
 
+async def test_a_rewrite_of_passage_details_leaves_another_teams_passages_alone(
+    client: httpx.AsyncClient, engine: AsyncEngine, tenant: str
+) -> None:
+    """The rewrite reads passages and documents of the caller's team only: asked as another team of the same tenant
+    for this team's source, it changes nothing."""
+    src = data(
+        await client.post("/v1/sources", json={"type": "push", "name": "Handbooks", "collection": "claims"}), 201
+    )
+    handbook = {"name": "Claims handbook", "text": "A windscreen claim is paid within five working days."}
+    item_id = data(await client.post(f"/v1/sources/{src['id']}/items", json=handbook))["item"]["id"]
+    store = KnowledgeStore(engine)
+    moved = {item_id: {"department": "underwriting", "sensitivity": "confidential"}}
+    with acting_as("team_lending"):
+        by_another_team = await store.set_passage_details(tenant, src["id"], moved)
+    with acting_as(DEV_TEAM):
+        kept = [str((c.metadata or {}).get("department")) for c in await store.chunks(tenant, item_id)]
+        assert kept and (by_another_team, set(kept)) == (0, {"claims"}), (by_another_team, kept)
+        assert await store.set_passage_details(tenant, src["id"], moved) == len(kept)
+        after = [str((c.metadata or {}).get("department")) for c in await store.chunks(tenant, item_id)]
+        assert set(after) == {"underwriting"}, after
+
+
+@pytest.mark.postgresql_only("asks the keyword lane, which SQL Server does not have")
+async def test_a_changed_collection_or_sensitivity_reaches_the_passages_already_indexed(
+    client: httpx.AsyncClient,
+) -> None:
+    """A passage keeps the department and sensitivity written when it was indexed, so after the source moves a search
+    narrowed to its new department finds nothing and one narrowed to the old still answers."""
+    kb = data(
+        await client.post(
+            "/v1/knowledge-bases",
+            json={"name": "Claims", "owner": "james@harborpine.example", "retrieval": {"searchMode": "keyword"}},
+        ),
+        201,
+    )
+    body = {"type": "push", "name": "Handbooks", "collection": "claims", "sensitivity": "internal", "kbIds": [kb["id"]]}
+    src = data(await client.post("/v1/sources", json=body), 201)
+    handbook = {
+        "name": "Claims handbook",
+        "title": "Claims handbook",
+        "text": "A windscreen claim is paid within five working days of the repair invoice.",
+    }
+    put = data(await client.post(f"/v1/sources/{src['id']}/items", json=handbook))
+    assert put["item"]["status"] == "indexed", put
+
+    async def found(key: str, value: str) -> set[str]:
+        ask = {
+            "kbIds": [kb["id"]],
+            "question": "windscreen claim repair invoice",
+            "filters": {"match": "all", "conditions": [{"key": key, "op": "is", "value": value}]},
+        }
+        return {p["title"] for p in data(await client.post("/v1/knowledge-bases/search", json=ask))["passages"]}
+
+    async def saved(patch: dict[str, Any]) -> None:
+        rebuild = data(await client.patch(f"/v1/sources/{src['id']}", json=patch))["rebuild"]
+        if rebuild is not None:
+            await finished(client, rebuild["id"])
+
+    assert await found("department", "claims") == {"Claims handbook"}
+    assert await found("sensitivity", "internal") == {"Claims handbook"}
+    await saved({"collection": "underwriting"})
+    assert await found("department", "underwriting") == {"Claims handbook"}
+    assert await found("department", "claims") == set()
+    await saved({"sensitivity": "confidential"})
+    assert await found("sensitivity", "confidential") == {"Claims handbook"}
+    assert await found("sensitivity", "internal") == set()
+
+
 async def test_a_settings_save_never_approves_an_ai_step(client: httpx.AsyncClient) -> None:
     src = await file_source(client)
     patch = {
@@ -137,6 +268,31 @@ async def test_a_settings_save_never_approves_an_ai_step(client: httpx.AsyncClie
     }
     saved = data(await client.patch(f"/v1/sources/{src['id']}", json=patch))
     assert saved["ingest"]["approval"]["status"] == "pending" and saved["ingest"]["approval"]["approvedSteps"] == []
+
+
+async def test_a_plain_headings_split_is_never_named_email_templates(
+    engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two presets with the same steps cannot both be read back from them: a source split at its headings, new or
+    saved so, shows as Email templates, while a preset whose steps are its own still reads back by name."""
+    switch = "OPS_KB_TABLE_ROWS_DEFAULT"
+
+    async def preset_after(client: httpx.AsyncClient, source_id: str, steps: list[str]) -> str:
+        saved = data(await client.patch(f"/v1/sources/{source_id}", json={"ingest": {"strategies": steps}}))
+        if saved["rebuild"] is not None:
+            await finished(client, saved["rebuild"]["id"])
+        return str(data(await client.get(f"/v1/sources/{source_id}"))["ingest"]["preset"])
+
+    monkeypatch.setenv(switch, "false")
+    async with kb_client(engine, tenant) as client:
+        src = await file_source(client)
+        shown = data(await client.get(f"/v1/sources/{src['id']}"))["ingest"]
+        assert (shown["strategies"], shown["preset"]) == (["structure", "context_headers", "card"], "documents"), shown
+    monkeypatch.setenv(switch, "true")
+    async with kb_client(engine, tenant) as client:
+        manual = ["structure", "context_headers", "parent_child"]
+        assert await preset_after(client, src["id"], manual) == "policy_manual"
+        assert await preset_after(client, src["id"], ["structure", "context_headers"]) == "custom"
 
 
 def test_the_card_step_changes_no_piece_and_no_preset() -> None:

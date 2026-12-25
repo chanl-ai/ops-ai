@@ -1,0 +1,1 @@
+{"date":"2026-12-25","title":"Cleaning keeps real sentences and comparisons","description":"Sentences that open like boilerplate, comparisons such as rate < 5 and placeholders in angle brackets are kept. Split website sources again to restore them.","tag":"fix"}

@@ -18,7 +18,7 @@ from pydantic import Field
 from ops_identity.fastapi import Tx
 from ops_plugin_sdk import Plugin
 from ops_plugin_sdk.knowledge import source_hosts
-from ops_plugin_sdk.manifest import Setting
+from ops_plugin_sdk.manifest import KnowledgeSource, Manifest, Setting
 from ops_plugin_sdk.versions import declarations, diff, digest, tools_of
 from ops_service_kit.errors import Conflict, NotFound, ServiceUnavailable, Unprocessable, ValidationFailed
 from ops_service_kit.http import Envelope, In, Json, JsonValue, Out, ok
@@ -199,6 +199,8 @@ class KnowledgeSourceView(Out):
     sign_in: str | None
     # healthy, needs_reconnect, error, ...: a source paused for a reconnect resumes once Test connection passes.
     connection_status: str | None
+    # The app card's appState, on a source listed because its app is off for the team; absent while it is on.
+    app_state: str | None = None
 
 
 def _split(plugin: Plugin, given: Json) -> tuple[Json, Json]:
@@ -745,6 +747,41 @@ class PluginAccounts:
         return readable(plugin.manifest, self.host.settings(plugin, dict(b.settings) if b else {}, own))[0]
 
 
+def knowledge_source_view(
+    m: Manifest,
+    s: KnowledgeSource,
+    connection_id: str | None,
+    conn: Account | None,
+    *,
+    app_state: str | None = None,
+) -> KnowledgeSourceView:
+    """One knowledge source as declared for a team, with the account it would read through."""
+    return KnowledgeSourceView(
+        plugin=m.id,
+        source=s.name,
+        title=s.title,
+        list_tool=m.operation(s.list),
+        get_tool=m.operation(s.get),
+        deleted_tool=m.operation(s.deleted) if s.deleted else None,
+        changes_tool=m.operation(s.changes) if s.changes else None,
+        scopes_tool=m.operation(s.scopes) if s.scopes else None,
+        preview_tool=m.operation(s.preview) if s.preview else None,
+        lists_whole=s.lists_whole,
+        fetch_at_once=s.fetch_at_once,
+        site=s.site,
+        files=s.files,
+        inputs={k: f.model_dump(exclude_none=True) for k, f in s.inputs.items()},
+        egress_from=s.egress_from,
+        get_takes_tag=(getter := m.tool(s.get)) is not None and "tag" in getter.input,
+        needs_connection=m.connection.kinds != ["none"],
+        schedule=s.schedule.model_dump(),
+        connection_id=connection_id,
+        sign_in=(conn.sign_in if conn else None),
+        connection_status=(conn.status if conn else None),
+        app_state=app_state,
+    )
+
+
 def plugins_router(
     accounts: PluginAccounts,
     directory: Directory,
@@ -883,31 +920,7 @@ def plugins_router(
             if b and b.connection_id:
                 conn = await accounts.connections.store.get(who.tenant_id, b.connection_id)
             for s in m.knowledge_sources:
-                out.append(
-                    KnowledgeSourceView(
-                        plugin=m.id,
-                        source=s.name,
-                        title=s.title,
-                        list_tool=m.operation(s.list),
-                        get_tool=m.operation(s.get),
-                        deleted_tool=m.operation(s.deleted) if s.deleted else None,
-                        changes_tool=m.operation(s.changes) if s.changes else None,
-                        scopes_tool=m.operation(s.scopes) if s.scopes else None,
-                        preview_tool=m.operation(s.preview) if s.preview else None,
-                        lists_whole=s.lists_whole,
-                        fetch_at_once=s.fetch_at_once,
-                        site=s.site,
-                        files=s.files,
-                        inputs={k: f.model_dump(exclude_none=True) for k, f in s.inputs.items()},
-                        egress_from=s.egress_from,
-                        get_takes_tag=(getter := m.tool(s.get)) is not None and "tag" in getter.input,
-                        needs_connection=m.connection.kinds != ["none"],
-                        schedule=s.schedule.model_dump(),
-                        connection_id=b.connection_id if b else None,
-                        sign_in=(conn.sign_in if conn else None),
-                        connection_status=(conn.status if conn else None),
-                    ).model_dump(by_alias=True)
-                )
+                out.append(knowledge_source_view(m, s, b.connection_id if b else None, conn).model_dump(by_alias=True))
         return ok(out)
 
     return r

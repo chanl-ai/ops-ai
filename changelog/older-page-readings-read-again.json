@@ -1,0 +1,1 @@
+{"date": "2026-12-25", "title": "Pages read before cleaning improved are read again", "description": "A web page, Markdown or text file read earlier is read again when added to a new source. Documents keep showing their text meanwhile.", "tag": "fix"}

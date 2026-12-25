@@ -11,13 +11,14 @@ from sqlalchemy.exc import IntegrityError
 
 from ops_service_kit.http import Json, Out
 from ops_service_kit.ids import new_id, now_iso
-from ops_store import Guarantee
+from ops_store import Guarantee, outbox
 from ops_store.rows import rows
 from ops_store.schema import TEAM_OWNED, TENANT_SCOPED
 from ops_store.team_scope import team_visible
 
 from .base import metadata
 from .leases import check_fence
+from .outbox import REPORTED, WITHHELD, agents_outbox
 from .tenancy import RuntimeStore, current_tenant
 
 thread_events = sa.Table(
@@ -113,6 +114,16 @@ class EventLog(RuntimeStore):
                     await check_fence(c, thread_id, generation)
                     async with self.attempt(c):
                         seq = int((await c.execute(stmt)).scalar_one())
+                    if type_ in (WITHHELD, REPORTED):
+                        await outbox.add(
+                            c,
+                            agents_outbox,
+                            tenant_id=current_tenant(),
+                            team_id=team_id,
+                            name=type_,
+                            key=str(values["id"]),
+                            payload=data,
+                        )
             except IntegrityError:
                 continue
             return EventOut.model_validate({k: v for k, v in values.items() if k != "team_id"} | {"seq": seq})

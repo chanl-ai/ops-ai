@@ -1,7 +1,7 @@
 'use client';
 
 import type { ColumnDef } from '@tanstack/react-table';
-import { PencilLine, XCircle } from 'lucide-react';
+import { CheckCircle2, PencilLine, XCircle } from 'lucide-react';
 
 import { DataTableColumnHeader } from '@/components/data-table-column-header';
 import { DataTableRowActions } from '@/components/data-table-row-actions';
@@ -12,14 +12,12 @@ import { relativeTime } from '@/lib/format';
 import type { KnowledgeChange } from '@/lib/types/knowledge-changes';
 
 import { FaqCheck, OriginChip, statusWord, TrustChip } from './change-chips';
+import { decidable, editable } from './change-decisions';
 
 export type ChangeRow = KnowledgeChange & { onRowClick: (c: KnowledgeChange) => void; rowTestId: string };
 
-/** An FAQ draft a person may still approve, reject or edit: the only kind of change the service decides. */
-export const decidable = (c: KnowledgeChange) => c.origin === 'generated_faq' && c.canDecide && (c.status === 'pending' || c.status === 'source_changed');
-
 /** The Changes queue's columns: the draft pair, its passage, where it came from, its check, status and when. */
-export function changeColumns({ onEdit, onReject }: { onEdit: (c: KnowledgeChange) => void; onReject: (c: KnowledgeChange) => void }): ColumnDef<ChangeRow>[] {
+export function changeColumns({ onEdit, onApprove, onReject }: { onEdit: (c: KnowledgeChange) => void; onApprove: (c: KnowledgeChange) => void; onReject: (c: KnowledgeChange) => void }): ColumnDef<ChangeRow>[] {
   return [
     selectColumn<ChangeRow>((c) => c.summary, decidable),
     {
@@ -88,7 +86,9 @@ export function changeColumns({ onEdit, onReject }: { onEdit: (c: KnowledgeChang
             <DataTableRowActions
               row={row}
               actions={[
-                { label: 'Edit', icon: PencilLine, onClick: (r) => onEdit(r.original) },
+                editable(row.original)
+                  ? { label: 'Edit', icon: PencilLine, onClick: (r) => onEdit(r.original) }
+                  : { label: 'Approve', icon: CheckCircle2, onClick: (r) => onApprove(r.original) },
                 { label: 'Reject', icon: XCircle, variant: 'destructive', onClick: (r) => onReject(r.original) },
               ]}
             />

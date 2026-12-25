@@ -45,6 +45,8 @@ class Answer:
     output: JsonValue = None
     code: str = ""
     message: str = ""
+    # Not called: the run was asked to stop first.
+    stopped: bool = False
 
 
 class ToolNames(TypedDict, total=False):
@@ -105,6 +107,7 @@ class Declared(BaseModel):
     needsConnection: bool = True  # noqa: N815 - the wire names follow
     connectionId: str | None = None  # noqa: N815
     connectionStatus: str | None = None  # noqa: N815
+    appState: str | None = None  # noqa: N815 - set only on a source of an app that is off
     signIn: str | None = None  # noqa: N815
     listTool: str | None = None  # noqa: N815
     getTool: str | None = None  # noqa: N815

@@ -1,7 +1,7 @@
 """Questions over indexed knowledge, by failure mode: the answering passage not ranked first or missing
 its page and section, a question nothing answers returning a weak passage that shares a few of its words, a
-never-indexed knowledge base answering as if empty, and agents-service's search reaching another tenant's knowledge
-or a knowledge base that does not exist."""
+never-indexed knowledge base answering as if empty, a long question scoring a passage above 1 in the keyword lane,
+and agents-service's search reaching another tenant's knowledge or a knowledge base that does not exist."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from ops_identity import dev_service_signer, mint_service_token
 from ops_identity.testing import TEST_TOKEN_TTL_S
 
-from .conftest import kb_client
+from .conftest import kb_client, sync_run
 from .pdfs import HARDSHIP, RATES
 from .test_bases_and_sources import data
 from .test_sync import file_source, upload
@@ -37,7 +37,7 @@ async def indexed_kb(client: httpx.AsyncClient) -> dict[str, Any]:
     kb = data(await client.post("/v1/knowledge-bases", json=body), 201)
     await upload(client, src["id"], "hardship.pdf", HARDSHIP)
     await upload(client, src["id"], "rates.pdf", RATES)
-    data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    await sync_run(client, src["id"])
     return kb
 
 
@@ -76,6 +76,38 @@ async def test_a_knowledge_base_that_never_indexed_says_so(client: httpx.AsyncCl
     kb = data(await client.post("/v1/knowledge-bases", json={"name": "Empty", "owner": "maya@x.com"}), 201)
     r = await client.post(f"/v1/knowledge-bases/{kb['id']}/query", json={"question": "fixed rate"})
     assert r.status_code == 409 and r.json()["error"]["code"] == "not_indexed", r.text
+
+
+async def test_a_long_question_scores_a_passage_holding_all_its_words_at_most_1(client: httpx.AsyncClient) -> None:
+    """The keyword score is a share of the question's terms: nine terms, all held by one passage, are not 1.5."""
+    body = {"name": "Deliveries", "owner": "maya@harborpine.example"}
+    kb = data(await client.post("/v1/knowledge-bases", json=body), 201)
+    settings = {"retrieval": {"searchMode": "keyword", "rerank": False}}
+    data(await client.patch(f"/v1/knowledge-bases/{kb['id']}", json=settings))
+    window = "The driver brings each vaccine pallet in a chilled crate to the depot dock gate before Tuesday dawn."
+    page = {"title": "Cold-chain delivery windows", "text": f"## Windows\n\n{window}"}
+    data(await client.post(f"/v1/knowledge-bases/{kb['id']}/pages", json=page), 201)
+    question = "driver vaccine pallet chilled crate depot dock gate dawn"
+    answer = await ask(client, kb["id"], question)
+    scores = [float(p["lanes"]["keyword"]) for p in [*answer["chunks"], *answer["passages"]]]
+    assert len(scores) == 2 and min(scores) > 0, answer
+    assert max(scores) <= 1, f"keyword scores {scores}"
+
+
+async def test_a_base_given_an_indexed_source_is_indexed_and_answers_at_once(client: httpx.AsyncClient) -> None:
+    first = await indexed_kb(client)
+    src = data(await client.get(f"/v1/knowledge-bases/{first['id']}"))["attached"][0]["sourceId"]
+    body = {"name": "Rates desk", "owner": "maya@harborpine.example"}
+    desk = data(await client.post("/v1/knowledge-bases", json=body), 201)
+    data(await client.post(f"/v1/knowledge-bases/{desk['id']}/sources", json={"sourceIds": [src]}))
+    question = "five-year fixed mortgage rate for insured borrowers"
+    search = {"kbIds": [desk["id"]], "question": question}
+    found = data(await client.post("/v1/knowledge-bases/search", json=search))["passages"]
+    asked = await client.post(f"/v1/knowledge-bases/{desk['id']}/query", json={"question": question})
+    detail = data(await client.get(f"/v1/knowledge-bases/{desk['id']}"))
+    row = next(r for r in data(await client.get("/v1/knowledge-bases"))["data"] if r["id"] == desk["id"])
+    seen = ([p["title"] for p in found][:1], asked.status_code, detail["health"], row["health"])
+    assert seen == (["Rate Sheet"], 200, "healthy", "healthy"), (seen, asked.text)
 
 
 async def test_agents_search_stays_in_the_tokens_tenant(client: httpx.AsyncClient, tenant: str) -> None:

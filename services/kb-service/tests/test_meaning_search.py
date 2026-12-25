@@ -32,7 +32,7 @@ from ops_service_kit.model_calls import ModelCalls
 from ops_store import isolation
 from ops_store.dialect import vector_index_ddl
 
-from .conftest import kb_client
+from .conftest import kb_client, sync_run
 from .pdfs import policy_pdf
 from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
@@ -67,7 +67,7 @@ class Stack:
         if retrieval:
             data(await self.client.patch(f"/v1/knowledge-bases/{kb['id']}", json={"retrieval": retrieval}))
         await upload(self.client, src["id"], "help.pdf", HELP)
-        assert data(await self.client.post(f"/v1/sources/{src['id']}/sync"))["status"] == "success"
+        assert (await sync_run(self.client, src["id"]))["status"] == "success"
         return src, kb
 
     async def search(self, kb_id: str, question: str, **extra: Any) -> dict[str, Any]:
@@ -189,7 +189,7 @@ async def test_a_changed_document_keeps_the_ids_and_vectors_of_its_unchanged_pie
     embedded = stack.embedder.texts
     changed = [*SECTIONS[:2], ("Late fees", "A late fee of five percent applies when a payment is past due.")]
     await upload(stack.client, src["id"], "help.pdf", policy_pdf("Customer help", changed))
-    data(await stack.client.post(f"/v1/sources/{src['id']}/sync"))
+    await sync_run(stack.client, src["id"])
     after = await pieces()
     kept = set(before) & set(after)
     assert len(kept) == len(before) - 1 and len(after) == len(before), (before, after)
@@ -221,7 +221,7 @@ async def test_a_small_base_beside_a_large_one_still_gets_its_nearest_piece(
     body = {"name": "Crowd", "owner": "james@harborpine.example", "sourceIds": [src["id"]]}
     data(await stack.client.post("/v1/knowledge-bases", json=body), 201)
     await upload(stack.client, src["id"], "crowd.pdf", policy_pdf("Crowd", crowd))
-    assert data(await stack.client.post(f"/v1/sources/{src['id']}/sync"))["status"] == "success"
+    assert (await sync_run(stack.client, src["id"]))["status"] == "success"
     # The HNSW index for the test model's width (the chain makes the environment's), and a planner made to use it with
     # few candidates, as it does on a large table.
     async with engine.begin() as c:

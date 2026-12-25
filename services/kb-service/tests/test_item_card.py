@@ -28,7 +28,7 @@ from ops_service_kit.narrow import json_object
 from ops_service_kit.settings import CardLimits, Endpoint
 from ops_store.team_scope import acting_as
 
-from .conftest import kb_client
+from .conftest import kb_client, sync_run
 from .pdfs import policy_pdf
 from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
@@ -114,7 +114,7 @@ async def test_a_failed_document_has_no_card_and_says_why(client: httpx.AsyncCli
     src = await file_source(client)
     data(await client.patch(f"/v1/sources/{src['id']}", json={"ingest": {"strategies": ["structure", "faq"]}}))
     await upload(client, src["id"], "broken.pdf", b"not a pdf at all")
-    data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    await sync_run(client, src["id"])
     card = data(await client.get(f"/v1/items/{await only_item(client, src)}/card"))
     assert card["status"] == "none" and "could not be read" in card["reason"], card
     assert "card" not in ai.asked, ai.asked
@@ -146,7 +146,7 @@ async def test_an_unchanged_resync_makes_no_card_call(client: httpx.AsyncClient,
     approved = data(await client.post(f"/v1/sources/{src['id']}/ai-approval", json={"decision": "approve"}))
     await finished(client, approved["rebuild"]["id"])
     cards = ai.asked.count("card")
-    data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    await sync_run(client, src["id"])
     assert cards == 1 and ai.asked.count("card") == 1, ai.asked
     assert data(await client.get(f"/v1/items/{await only_item(client, src)}/card"))["status"] == "done"
 
@@ -160,7 +160,7 @@ async def test_a_card_of_an_earlier_version_is_not_served_as_the_current_one(cli
     assert data(await client.get(f"/v1/items/{item}/card"))["status"] == "done"
     CardAi.fail_cards = True  # the second version's card cannot be written, so version 1's card is all the store holds
     await upload(client, src["id"], "wires.pdf", policy_pdf("Wire handbook", [*SECTIONS, ("Fees", "A wire costs 25.")]))
-    run = data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    run = await sync_run(client, src["id"])
     await finished(client, run["id"])
     card = data(await client.get(f"/v1/items/{item}/card"))
     assert card["status"] == "none" and card["claims"] == [] and "this version" in card["reason"], card
@@ -191,7 +191,7 @@ async def test_a_claims_piece_is_still_live_after_a_new_version_keeps_that_piece
     item = await only_item(client, src)
     # A second version that leaves the wire cut-off piece as it was and adds one: the kept piece keeps its row.
     await upload(client, src["id"], "wires.pdf", policy_pdf("Wire handbook", [*SECTIONS, ("Fees", "A wire costs 25.")]))
-    await finished(client, data(await client.post(f"/v1/sources/{src['id']}/sync"))["id"])
+    await finished(client, (await sync_run(client, src["id"]))["id"])
     card = data(await client.get(f"/v1/items/{item}/card"))
     with acting_as(DEV_TEAM):
         live = {c.id for c in await KnowledgeStore(engine).chunks(tenant, item)}
@@ -219,8 +219,9 @@ async def test_a_rebuild_of_unchanged_content_does_not_pay_for_the_card_again(
     approved = data(await client.post(f"/v1/sources/{src['id']}/ai-approval", json={"decision": "approve"}))
     await finished(client, approved["rebuild"]["id"])
     assert ai.asked.count("card") == 1, ai.asked
-    # Cleaning that finds nothing to clean in this document rebuilds it to the same pieces.
-    changed = data(await client.patch(f"/v1/sources/{src['id']}", json={"cleaning": {"furniture": True}}))
+    # A cleaning change that changes nothing in this document rebuilds it to the same pieces. A new source starts
+    # with page furniture removed, so the change is to keep it.
+    changed = data(await client.patch(f"/v1/sources/{src['id']}", json={"cleaning": {"furniture": False}}))
     assert changed["rebuild"], changed
     await finished(client, changed["rebuild"]["id"])
     assert ai.asked.count("card") == 1, ai.asked
@@ -401,7 +402,7 @@ async def test_a_card_written_when_a_late_reading_ends_counts_on_the_run_that_le
         await upload(client, src["id"], "wires.pdf", policy_pdf("Wire handbook", changed))
         (fid,) = set(data(await client.get(f"/v1/sources/{src['id']}"))["config"]["fileIds"]) - before
         readings.pending[fid] = 1
-        run = data(await client.post(f"/v1/sources/{src['id']}/sync"))
+        run = await sync_run(client, src["id"])
         event = {"name": "reading.finished", "key": f"reading.finished:{fid}", "teamId": DEV_TEAM}
         done = await client.post("/v1/events", json={**event, "payload": {"fileId": fid}}, headers=documents(tenant))
         after = data(await client.get(f"/v1/sync-runs/{run['id']}"))

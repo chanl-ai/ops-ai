@@ -762,6 +762,11 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/platform-service/one-caller-cannot-spend-everyone-s.md` | uc-967: One caller cannot spend everyone's limits |
 | `usecases/kb-service/a-knowledge-base-writes-a-cited.md` | uc-985: A knowledge base writes a cited answer in its test |
 | `usecases/kb-service/delete-one-document-from-a-knowledge.md` | uc-986: Delete one document from a knowledge base |
+| `usecases/kb-service/a-sync-survives-a-stopped-worker.md` | uc-kb-1: A knowledge sync survives a stopped server |
+| `usecases/kb-service/keep-a-document-trusted.md` | uc-kb-2: Keep a document's trust current |
+| `usecases/kb-service/clean-up-a-bases-documents.md` | uc-kb-3: Clean up a knowledge base's documents |
+| `usecases/kb-service/search-several-bases-at-once.md` | uc-kb-4: Search several knowledge bases in one call |
+| `usecases/kb-service/work-a-bases-unanswered-questions.md` | uc-kb-5: Work a knowledge base's unanswered questions |
 | `usecases/platform-service/a-person-of-another-team-cannot.md` | uc-987: A person of another team cannot read this team's knowledge or tools |
 | `usecases/kb-service/delete-a-knowledge-base-and-free.md` | uc-990: Delete a knowledge base and free its documents |
 | `usecases/platform-service/the-second-line-reads-the-risk.md` | uc-991: The second line reads the risk portfolio, a project hub and a draft |
@@ -785,3 +790,18 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/platform-service/a-risk-admin-keeps-a-risk.md` | uc-1010: A risk admin keeps a risk register |
 | `usecases/kb-service/add-word-forms-and-macro-enabled.md` | uc-1011: Add Word forms and macro-enabled Office files |
 | `usecases/agents-service/fair-run-turns.md` | uc-1012: Fair run turns |
+| `usecases/knowledge/search-says-when-nothing-answers.md` | uc-1240: Search says when nothing answers |
+| `usecases/knowledge/an-agent-on-all-team-knowledge.md` | uc-1241: An agent on all team knowledge bases declines an uncited answer |
+| `usecases/knowledge/an-agent-narrows-its-knowledge-search.md` | uc-1242: An agent narrows its knowledge search to one collection |
+| `usecases/knowledge/twelve-awkward-documents-keep-their-text.md` | uc-1200: Twelve awkward documents keep their text |
+| `usecases/knowledge/a-website-page-inside-one-form.md` | uc-1201: A website page inside one form is indexed with its text |
+| `usecases/knowledge/a-page-with-a-small-article.md` | uc-1202: A page with a small article keeps its body text |
+| `usecases/knowledge/an-html-table-with-merged-cells.md` | uc-1203: An HTML table with merged cells answers with the right column |
+| `usecases/knowledge/a-cleaned-page-keeps-a-sentence.md` | uc-1204: A cleaned page keeps a sentence that starts like boilerplate |
+| `usecases/knowledge/a-document-emptied-by-cleaning-says.md` | uc-1205: A document emptied by cleaning says why |
+| `usecases/knowledge/a-numbered-procedure-answers-with-its.md` | uc-1206: A numbered procedure answers with its step numbers |
+| `usecases/knowledge/a-base-with-table-rows-on.md` | uc-1221: A base with Table rows on answers a fee question from one row |
+| `usecases/knowledge/a-fixed-size-source-answers-a.md` | uc-1222: A fixed-size source answers a question worded like a heading |
+| `usecases/knowledge/a-bad-source-rule-is-refused.md` | uc-1220: A bad source rule is refused and the source still syncs |
+| `usecases/knowledge/a-source-moved-to-another-collection.md` | uc-1223: A source moved to another collection is found by a condition on it |
+| `usecases/knowledge/a-condition-on-a-mapped-detail.md` | uc-1224: A condition on a mapped detail field narrows a search |

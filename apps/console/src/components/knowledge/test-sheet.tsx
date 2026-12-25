@@ -16,6 +16,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { follow, isLive, keepOpen as markOpen, useKeptTurns } from '@/components/knowledge/ask-memory';
 import { documentHref } from '@/components/knowledge/document-sheet';
+import { type PassageScore, passageScore } from '@/components/knowledge/passage-score';
 import { noAnswerReason } from '@/components/knowledge/no-answer-reason';
 import { plainFailure } from '@/components/knowledge/plain-failure';
 import { sameAnswer } from '@/components/knowledge/same-answer';
@@ -50,7 +51,7 @@ const ALL = 'all';
  * route; the answer from one test turn of an agent citing this base, so what is shown is what that agent would say.
  * With nothing found, the base's own no-answer message is shown. Nothing is saved.
  */
-export function TestSheet({ kb, open, onOpenChange }: { kb: KnowledgeBaseDetail; open: boolean; onOpenChange: (o: boolean) => void }) {
+export function TestSheet({ kb, open, onOpenChange, initial }: { kb: KnowledgeBaseDetail; open: boolean; onOpenChange: (o: boolean) => void; initial?: string }) {
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent className="w-full gap-0 sm:max-w-2xl" data-testid="kb-test-sheet">
@@ -60,13 +61,13 @@ export function TestSheet({ kb, open, onOpenChange }: { kb: KnowledgeBaseDetail;
           </SheetTitle>
           <SheetDescription>Searches the index the same way an agent would. Nothing is saved.</SheetDescription>
         </SheetHeader>
-        <div className="min-h-0 flex-1 overflow-y-auto p-4">{open && <TestPanel kb={kb} />}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto p-4">{open && <TestPanel kb={kb} initial={initial} />}</div>
       </SheetContent>
     </Sheet>
   );
 }
 
-function TestPanel({ kb }: { kb: KnowledgeBaseDetail }) {
+function TestPanel({ kb, initial = '' }: { kb: KnowledgeBaseDetail; initial?: string }) {
   const query = useKbQuery(kb.id);
   const turn = useAgentTurn();
   // A test turn is an agent edit at agents-service (Builder or Admin); anyone else sees the search only.
@@ -77,7 +78,7 @@ function TestPanel({ kb }: { kb: KnowledgeBaseDetail }) {
   // The base's scope, or with none, the collections its sources write, both on its detail.
   const collections = kb.collections.length ? kb.collections : [...new Set(kb.attached.map((a) => a.source.collection).filter(Boolean))].sort();
   const [turns, setTurns, key] = useKeptTurns<Turn>(`kb-test-turns:${kb.id}`);
-  const [input, setInput] = React.useState('');
+  const [input, setInput] = React.useState(initial);
   const endRef = React.useRef<HTMLDivElement>(null);
   const citing = canTest ? (agents.data ?? []) : [];
   React.useEffect(() => {
@@ -350,16 +351,24 @@ function AgentAnswer({ answer: a }: { answer: AgentTestTurn }) {
   );
 }
 
+/** The score that set a passage's place, with what it is: a rerank score of 10, or the passage's rank. */
+function Decided({ shown }: { shown: PassageScore }) {
+  return (
+    <span className="text-xs whitespace-nowrap text-muted-foreground" title={shown.detail || undefined} data-testid="pg-piece-score">
+      {shown.label} <span className="font-mono text-foreground tabular-nums">{shown.value}</span>
+    </span>
+  );
+}
+
 /**
  * The pieces the search returned, best first, each with its document, place and score; Copy as JSON gives them all. The
- * score shown is the piece's best lane score (0 to 1), since the fused rank score is only for ordering.
+ * score shown is the one that set the piece's place (`passageScore`), since the fused rank score is only for ordering;
+ * the link opens the document at the passage.
  */
 function PiecesUsed({ result }: { result: PlaygroundAnswer }) {
   const pieces = result.chunks ?? [];
-  const best = (n: number, fallback: number) => {
-    const lanes = Object.values(result.passages?.[n]?.lanes ?? {});
-    return lanes.length ? Math.max(...lanes) : fallback;
-  };
+  // The reply lists the same passages twice, in the same order: `passages` holds each one's page, number and scores.
+  const found = (n: number) => result.passages?.[n];
   const lanes = result.lanes?.ran.length ? ` · ${result.lanes.ran.join(' and ')}` : '';
   return (
     <Section
@@ -388,12 +397,12 @@ function PiecesUsed({ result }: { result: PlaygroundAnswer }) {
               key={c.chunkId}
               leading={<FileText className="size-4 text-muted-foreground" />}
               title={
-                <Link href={documentHref(c.documentId)} onClick={keepOpen} className="underline underline-offset-4" data-testid="pg-piece-link">
+                <Link href={documentHref(c.documentId, found(n)?.page ?? undefined, found(n)?.pieceNumber ?? undefined)} onClick={keepOpen} className="underline underline-offset-4" data-testid="pg-piece-link">
                   {c.documentTitle} <span className="text-muted-foreground">· {c.version}{c.location ? ` · ${c.location}` : ''}{c.readBy && c.readBy !== 'text' ? ` · ${readByWords(c.readBy)}` : ''}</span>
                 </Link>
               }
               description={<Quote text={c.text} source={c.sourceName} />}
-              trailing={<span className="font-mono text-xs tabular-nums">{best(n, c.score).toFixed(2)}</span>}
+              trailing={<Decided shown={passageScore(found(n) ?? c, n + 1)} />}
             />
           ))}
         </Rows>

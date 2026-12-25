@@ -1,6 +1,6 @@
 # A website source keeps a knowledge base current, and answers cite it
 
-Status: current. Id: `uc-675`. Service: `kb-service`. Layers: api, sdk.
+Status: current. Id: `uc-675`. Service: `kb-service`. Layers: api, sdk, cli.
 
 ## Stories
 
@@ -13,6 +13,7 @@ Status: current. Id: `uc-675`. Service: `kb-service`. Layers: api, sdk.
 | S5 | With likely questions and FAQ drafts approved, an approved pair answers its question and cites the passage it came from | api | 11-13 | 13 |
 | S6 | The repo's own docs site, which has no sitemap, is crawled by its links and answers a question (when `OPS_DOCS_SITE_URL` names it running) | api | 14 | 14 |
 | S7 | A developer drives the new knowledge routes from the Python and TypeScript SDKs | sdk | 15-20 | 20 |
+| S8 | A developer makes a website source with `opsai kb add-source`, and its yes/no and number inputs keep their types | cli | 21-23 | 21 |
 
 ## Preconditions
 
@@ -52,6 +53,9 @@ Run: `OPS_PLUGINS_REPO=<path> make usecase-test UC=uc-675 LAYER=api`.
 | 18 | Python SDK: search the base | Keyword and meaning ran; a passage matched by the approved pair |
 | 19 | Python SDK: list the source's tombstones | An empty list |
 | 20 | TypeScript SDK (built from `sdk/typescript`): source kinds, a search, the decided drafts | The same answers through the other SDK |
+| 21 | `opsai kb add-source "Help site" --kb <base> --plugin opsai.web --source site --value start=<site> --value follow_links=true --value max_pages=2 --value rate=20`, then `opsai kb source` | The source is made; its values hold `follow_links` true, `max_pages` 2 and `rate` 20 as a yes/no and numbers, and `start` as a list |
+| 22 | `opsai kb sync <source>`, then `opsai kb items <source>` | The sync follows the site's links and stops at two pages |
+| 23 | The same `add-source` with `--value max_pages=many` | Exits non-zero naming `max_pages`; `opsai kb sources` lists no new source |
 
 ## Acceptance layers
 
@@ -59,6 +63,7 @@ Run: `OPS_PLUGINS_REPO=<path> make usecase-test UC=uc-675 LAYER=api`.
 |---|---|---|
 | api | `kb-service/scripts/test-uc-675-api.py` | passing |
 | sdk | `kb-service/scripts/test-uc-675-sdk.py` | passing |
+| cli | `kb-service/scripts/test-uc-675-cli.py` | passing |
 
 ## Non-vacuous check
 

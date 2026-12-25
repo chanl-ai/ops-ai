@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { AGENTS_PORT, FILES_PORT, KB_PORT, PLATFORM_PORT, ROOT, check, chromium, finish, withUiStack, replyDone } from '@ops-ai/usecase-runner/harness';
+import { syncEnded } from '../../lib/sync_runs.mjs';
 
 const agents = `http://127.0.0.1:${AGENTS_PORT}`;
 const kb = `http://127.0.0.1:${KB_PORT}`;
@@ -98,7 +99,7 @@ await withUiStack(
       await fetch(new URL(ticket.uploadUrl, files), { method: 'PUT', headers: { ...P, ...ticket.headers }, body: pdf });
       const stored = (await json(await fetch(`${files}/v1/files/uploads/${ticket.fileId}/complete`, { method: 'POST', headers: P }))).file;
       await json(await fetch(`${kb}/v1/sources/${fee.id}/files`, { method: 'POST', headers: { ...P, 'Content-Type': 'application/json' }, body: JSON.stringify({ fileIds: [stored.id] }) }));
-      await json(await fetch(`${kb}/v1/sources/${fee.id}/sync`, { method: 'POST', headers: { ...P, 'Content-Type': 'application/json' }, body: '{}' }));
+      await syncEnded(kb, await fetch(`${kb}/v1/sources/${fee.id}/sync`, { method: 'POST', headers: { ...P, 'Content-Type': 'application/json' }, body: '{}' }), P);
       await send('What is the fee for an outgoing wire transfer now?');
       await page.getByText(/costs 30\.00/).last().waitFor({ timeout: 60_000 }).catch(() => undefined);
       const feeV2 = await cited('Fee Schedule');

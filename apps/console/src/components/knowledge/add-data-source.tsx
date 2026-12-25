@@ -11,6 +11,7 @@ import { AddMenu } from '@/components/shared/add-menu';
 import { AddDocumentsDialog } from '@/components/shared/add-documents-dialog';
 import { AddSourceWizard } from '@/components/sources/add-source-wizard';
 import { useAddDocuments, useAddPage } from '@/hooks/knowledge-queries';
+import { addedSummary } from '@/lib/added-files';
 import { plural } from '@/lib/format';
 import type { DocumentRow, KnowledgeBaseDetail, Source } from '@/lib/types/knowledge';
 
@@ -71,10 +72,12 @@ export function useAddDataSource(kb: KnowledgeBaseDetail, on?: { pageAdded?: (d:
         initialFiles={dropped}
         startWith={open === 'folder' ? 'folder' : undefined}
         isPending={addDocuments.isPending}
-        onSubmit={async (fileIds) => {
-          const r = await addDocuments.mutateAsync(fileIds);
+        onSubmit={async (fileIds, names) => {
+          const r = await addDocuments.mutateAsync({ fileIds, names });
           const failed = r.run.counts.failed ?? 0;
-          toast.success(`Added ${plural(r.files.length, 'file')} to ${kb.name}`, { description: failed ? `${plural(failed, 'file')} could not be read; the Documents tab says why.` : 'Indexed; agents can cite them now.' });
+          const said = addedSummary(r.files, kb.name);
+          const read = failed ? `${plural(failed, 'file')} could not be read; the Documents tab says why.` : r.run.status === 'failed' || r.run.status === 'cancelled' ? 'The sync did not finish; the Sources tab says why.' : r.run.status === 'queued' || r.run.status === 'running' ? 'Indexing now; the Documents tab shows each file.' : 'Indexed; agents can cite them now.';
+          toast.success(said.title, { description: [said.replaced, said.beside, read].filter(Boolean).join(' ') });
           setOpen(null);
         }}
       />
@@ -84,6 +87,7 @@ export function useAddDataSource(kb: KnowledgeBaseDetail, on?: { pageAdded?: (d:
         saving={addPage.isPending}
         onSubmit={(input) =>
           addPage.mutateAsync(input).then((d) => {
+            if ('outcome' in d) return void toast.success(`Added ${input.title}`, { description: 'It is indexed once the rebuild of this knowledge base ends.' });
             on?.pageAdded?.(d);
             toast.success(`Added ${d.title}`, { description: d.status === 'indexed' ? 'Indexed; agents can cite it now.' : d.error });
           })
@@ -93,7 +97,7 @@ export function useAddDataSource(kb: KnowledgeBaseDetail, on?: { pageAdded?: (d:
         open={open === 'website' || open === 'apps' || open === 'push'}
         onOpenChange={close}
         kb={kb}
-        initialKind={open === 'website' ? 'site' : open === 'push' ? 'push' : undefined}
+        initialKind={open === 'website' ? 'site' : open === 'push' || open === 'apps' ? open : undefined}
         onCreated={(s, approval) => {
           on?.sourceCreated?.(s);
           toast.success(`${s.name} created`, {

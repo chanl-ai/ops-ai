@@ -8,9 +8,12 @@ read, since a piece keeps only its page."""
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 
-from ops_ingest.reading.models import NOT_DESCRIBED
+from ops_ingest.reading.models import NOT_DESCRIBED, Cell
+from ops_ingest.reading.parsed import cleaned_out, table_rows
+from ops_ingest.strategies.clean import dropped_line
+from ops_kb.repeats import kept_lines
 from ops_kb.source_settings import Cleaning
 from ops_service_kit import narrow
 from ops_service_kit.http import Json, JsonList
@@ -26,16 +29,26 @@ NO_READING = "The file's reading could not be had just now; try again in a minut
 _FINISHED = re.compile(r"[.!?:;][\"'\u201d\u2019)\]]*$")
 
 
-def dropped_by(cleaning: Cleaning, pages: list[Json]) -> Callable[[Json], bool]:
-    """The cleaning rule as a test on a block: page furniture when the source drops it, and anything outside the main
-    element when the source keeps only the main content and the file has one."""
+def dropped_by(
+    cleaning: Cleaning, pages: list[Json], *, repeats: Collection[str] = (), boilerplate: bool = False
+) -> Callable[[Json], bool]:
+    """Every cleaning step as a test on a block, so the count and the text shown match what was indexed: page
+    furniture when the source drops it, anything outside the main element when the source keeps only the main content
+    and the file has one, a paragraph that is one of the source's `repeats` (the digests of the lines repeated across
+    its pages) when it drops those, and with `boilerplate` (the split's clean step runs) a paragraph that step drops."""
     blocks = [json_object(b) for p in pages for b in json_list(p.get("blocks"))]
     has_main = cleaning.main_content and any(b.get("main") for b in blocks)
+    lines = set(repeats) if cleaning.site_repeats else set[str]()
 
     def dropped(b: Json) -> bool:
-        if cleaning.furniture and b.get("furniture"):
+        kind = str(b.get("kind"))
+        marks = {"in_furniture": bool(b.get("furniture")), "in_main": bool(b.get("main"))}
+        if cleaned_out(kind=kind, furniture=cleaning.furniture, only_main=has_main, **marks):
             return True
-        return has_main and not b.get("main") and b.get("kind") != "title"
+        if kind != "paragraph":
+            return False
+        text = str(b.get("text") or "")
+        return not kept_lines(text, lines) or (boilerplate and dropped_line(text))
 
     return dropped
 
@@ -91,14 +104,23 @@ def _notes(pages: list[Json]) -> list[str]:
 
 
 def _rows_text(block: Json) -> str:
-    """A table's text as one line per row, cells joined by ' | ' (the form its pieces are searched in); the block's own
-    text lists one cell per line, which cannot be read across to match a value to its measure."""
-    rows: dict[int, dict[int, str]] = {}
-    for c in (json_object(x) for x in json_list(block.get("cells"))):
-        rows.setdefault(narrow.field(c, "row", int, 0), {})[narrow.field(c, "col", int, 0)] = str(c.get("text") or "")
+    """A table's text as one line per row, cells joined by ' | ' (the form its pieces are searched in), by the
+    reader's own rows; the block's own text lists one cell per line, which cannot be read across to match a value to
+    its measure."""
+    cells = [
+        Cell(
+            id=str(c.get("id") or ""),
+            row=narrow.field(c, "row", int, 0),
+            col=narrow.field(c, "col", int, 0),
+            col_span=narrow.field(c, "colSpan", int, 1),
+            text=str(c.get("text") or ""),
+        )
+        for c in (json_object(x) for x in json_list(block.get("cells")))
+    ]
+    rows = table_rows(cells)
     if not rows:
         return str(block.get("text") or "")
-    return "\n".join(" | ".join(rows[r][c] for c in sorted(rows[r])) for r in sorted(rows))
+    return "\n".join(" | ".join(row) for row in rows)
 
 
 def item_text(
@@ -110,11 +132,14 @@ def item_text(
     *,
     page: int | None = None,
     every_page: bool = False,
+    repeats: Collection[str] = (),
+    boilerplate: bool = False,
 ) -> Json:
     """The `ItemText` reply for an item whose file's reading answered `answer` (None: no file, or no answer now). A
     paged file answers one page's sections at a time (`page`, clamped to the file's pages; the first when left out),
     with headings carried from the pages before it; a file without pages answers all of its sections. `every_page`
-    answers a paged file's sections on every page at once, for a reader of the whole document (a card's claims)."""
+    answers a paged file's sections on every page at once, for a reader of the whole document (a card's claims).
+    `repeats` and `boilerplate` are the cleaning steps beyond the reading's marks, as `dropped_by` takes them."""
     head: Json = {
         "itemId": item_id, "fileId": file_id, "mimeType": mime, "readerVersion": None, "page": None,
         "renditionId": None,
@@ -133,7 +158,7 @@ def item_text(
     facts = json_object(answer.get("facts"))
     # A reading that does not say is paged only when it counts pages, as documents-service decides it (parsed.py).
     paged = bool(facts["paged"]) if "paged" in facts else bool(facts.get("pageCount"))
-    dropped = dropped_by(cleaning, pages)
+    dropped = dropped_by(cleaning, pages, repeats=repeats, boilerplate=boilerplate)
     sections: JsonList = []
     stack: list[tuple[int, str]] = []
     current: Json | None = None
@@ -148,6 +173,9 @@ def item_text(
             if dropped(b):
                 continue
             kind, text = b.get("kind"), str(b.get("text") or "")
+            if kind == "paragraph" and cleaning.site_repeats:
+                # A list is one paragraph: its lines repeated across the site were not indexed, so are not shown.
+                text = kept_lines(text, repeats)
             if kind in ("title", "heading"):
                 level = narrow.field(b, "level", int, 1)
                 while stack and stack[-1][0] >= level:

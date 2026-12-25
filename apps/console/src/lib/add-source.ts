@@ -1,5 +1,6 @@
+import { DEFAULT_SOURCE_STEPS, DEFAULT_SPLIT_SIZES } from './split-steps.ts';
 import type { IngestStrategy } from './types/knowledge-ingest';
-import type { Schedule, SourceInput, SourceKindOption } from './types/knowledge';
+import type { BaseSourceDefaults, Schedule, SourceInput, SourceKindOption } from './types/knowledge';
 
 /** The two steps that call a model at each sync: likely questions (`faq`) and FAQ drafts (`faq_pairs`). */
 export interface AiSwitches {
@@ -33,16 +34,29 @@ export function firstSyncCalls(units: number, ai: AiSwitches): { low: number; hi
   return { low: units * PIECES_LOW * steps, high: units * PIECES_HIGH * steps };
 }
 
+/**
+ * How a new source of the base splits: what the base sets apart from the defaults, else the kind's own. It is
+ * kb-service's rule for the sizes of a new source of a base; the steps are sent with the create, so they follow it here.
+ */
+export function splitFor(kind: SourceKindOption, base?: BaseSourceDefaults) {
+  const own = kind.defaults.ingest;
+  const chosen = !!base && base.strategies.join() !== DEFAULT_SOURCE_STEPS.join();
+  const sized = (k: keyof typeof DEFAULT_SPLIT_SIZES) => (base && base[k] !== DEFAULT_SPLIT_SIZES[k] ? base[k] : own[k]);
+  return { strategies: chosen ? (base.strategies as IngestStrategy[]) : own.strategies, size: sized('size'), overlap: sized('overlap') };
+}
+
 /** What Add source sends to `POST /v1/sources` (the caller adds `kbIds` and `sync`): the kind, its values, schedule and steps. */
-export function createInput(p: { kind: SourceKindOption; name: string; values: Record<string, unknown>; schedule: Schedule; ai: AiSwitches; fileIds: string[] }): SourceInput {
+export function createInput(p: { kind: SourceKindOption; name: string; values: Record<string, unknown>; schedule: Schedule; ai: AiSwitches; fileIds: string[]; names?: Record<string, string>; base?: BaseSourceDefaults }): SourceInput {
   const tool = p.kind.type === 'tool';
+  // A name is sent only for a file that is added: a failed upload has a folder path too.
+  const names = Object.fromEntries(Object.entries(p.names ?? {}).filter(([id]) => p.fileIds.includes(id)));
   return {
     type: p.kind.type,
     name: p.name.trim(),
     config: tool ? { plugin: p.kind.plugin, source: p.kind.source, values: p.values } : {},
     schedule: p.schedule,
-    ingest: { strategies: strategiesWith(p.kind.defaults.ingest.strategies, p.ai) },
-    ...(tool ? {} : { fileIds: p.fileIds }),
+    ingest: { strategies: strategiesWith(splitFor(p.kind, p.base).strategies, p.ai) },
+    ...(tool ? {} : { fileIds: p.fileIds, ...(Object.keys(names).length ? { names } : {}) }),
   };
 }
 
@@ -50,8 +64,33 @@ export function createInput(p: { kind: SourceKindOption; name: string; values: R
 export const kindUnavailable = (k: Pick<SourceKindOption, 'needsConnection' | 'connected' | 'canCreate'>): boolean =>
   (!!k.needsConnection && !k.connected) || k.canCreate === false;
 
-/** The kinds that get a "Connect it on its app page" link: an app that is on but has no working connection. A kind
- *  refused because its connection signs in each person is not fixed by connecting, so it gets no link. */
-export function kindsToConnect<T extends Pick<SourceKindOption, 'needsConnection' | 'connected' | 'cannotCreateCode' | 'plugin'>>(options: T[]): T[] {
-  return options.filter((k) => k.needsConnection && !k.connected && k.cannotCreateCode !== 'sign_in_not_team' && !!k.plugin);
+/** What keeps an app's kind from being added, said beside it; null for one that is ready. */
+export function appNotReady(k: Pick<SourceKindOption, 'state' | 'needsConnection' | 'connected'>): string | null {
+  if (k.state === 'off') return 'Off for this team';
+  if (k.state === 'needs_sign_in_setup') return 'Needs a sign-in setup';
+  return k.needsConnection && !k.connected ? 'Not connected' : null;
+}
+
+/** The kinds that get a link to their app's page: the app is off, needs setting up, or has no working connection. A kind
+ *  refused because its connection signs in each person is not fixed there, so it gets no link. */
+export function kindsToConnect<T extends Pick<SourceKindOption, 'state' | 'needsConnection' | 'connected' | 'cannotCreateCode' | 'plugin'>>(options: T[]): T[] {
+  return options.filter((k) => !!appNotReady(k) && k.cannotCreateCode !== 'sign_in_not_team' && !!k.plugin);
+}
+
+const switchedOff = (k: SourceKindOption) => k.state === 'off' || k.state === 'needs_sign_in_setup';
+
+/** Where "Website or sitemap" leads: the website's kind, or what to say when its app is off and what the caller can do. */
+export function sitePreset(kinds: SourceKindOption[], who: { mayManageApps: boolean }): { kind?: SourceKindOption; off?: { message: string; action: 'turn_on' | 'ask_admin'; plugin?: string } } {
+  const site = kinds.find((k) => k.type === 'tool' && !!k.site);
+  if (site && !switchedOff(site)) return site.canCreate === false ? {} : { kind: site };
+  const plugin = site?.plugin ?? undefined;
+  return who.mayManageApps
+    ? { off: { message: 'Website is off for this team. Turn it on to add the pages of a site.', action: 'turn_on', plugin } }
+    : { off: { message: 'Website is off for this team. Ask a team admin to turn it on.', action: 'ask_admin', plugin } };
+}
+
+/** What "From your apps" lists: the apps' kinds, ready or not, or where to go when the team has none. */
+export function appKinds(kinds: SourceKindOption[]): { kinds: SourceKindOption[]; empty?: { href: string } } {
+  const apps = kinds.filter((k) => k.group === 'apps');
+  return apps.length ? { kinds: apps } : { kinds: apps, empty: { href: '/data/connectors' } };
 }

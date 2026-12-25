@@ -25,7 +25,7 @@ import { heldPersonOptions } from '@/hooks/options-queries';
 import { embeddingRefusal } from '@/lib/embedding-refusal';
 import { count } from '@/lib/format';
 import { GIVES_BACK, TABLE_ROWS } from '@/lib/knowledge-words';
-import { DEFAULT_SOURCE_STEPS, splitFieldsOf, stepsOfSplitFields } from '@/lib/split-steps';
+import { DEFAULT_SOURCE_STEPS, DEFAULT_SPLIT_SIZES, splitFieldsOf, stepsOfSplitFields } from '@/lib/split-steps';
 import type { KnowledgeBaseDetail, KnowledgeBasePatch, BaseSourceDefaults } from '@/lib/types/knowledge';
 
 const MODES = [
@@ -85,6 +85,8 @@ const schema = z
       removedAtSource: z.enum(['remove', 'keep']),
       staleAfterDays: whole(1, 3650, 'A whole number of days from 1 to 3,650.'),
       notifyOnFailure: z.boolean(),
+      leaveOutOutdated: z.boolean(),
+      keepUnansweredQuestions: z.boolean(),
     }),
     access: z.object({
       owner: z.string().min(1, 'Choose the owner.'),
@@ -100,7 +102,7 @@ type Values = z.infer<typeof schema>;
 /** The stored sections as the form's values. */
 function valuesOf(kb: KnowledgeBaseDetail): Values {
   const r = kb.retrieval;
-  const sd: BaseSourceDefaults = kb.sourceDefaults ?? { strategies: [...DEFAULT_SOURCE_STEPS], size: 400, overlap: 40, childSize: 120 };
+  const sd: BaseSourceDefaults = kb.sourceDefaults ?? { strategies: [...DEFAULT_SOURCE_STEPS], ...DEFAULT_SPLIT_SIZES };
   const first = r.filters?.conditions?.[0];
   return {
     chunking: { ...splitFieldsOf(sd.strategies), size: sd.size, overlap: sd.overlap, childSize: sd.childSize },
@@ -123,7 +125,7 @@ function valuesOf(kb: KnowledgeBaseDetail): Values {
       queryModel: r.queryModel ?? '',
     },
     answer: kb.answer ?? { shape: 'answer_with_citations', withholdUncited: true, declineOtherSubjects: true, noAnswerMessage: 'I could not find that in the knowledge base.' },
-    sync: kb.sync ?? { changes: 'apply', removedAtSource: 'remove', staleAfterDays: 365, notifyOnFailure: true },
+    sync: kb.sync ?? { changes: 'apply', removedAtSource: 'remove', staleAfterDays: 365, notifyOnFailure: true, leaveOutOutdated: true, keepUnansweredQuestions: true },
     access: { owner: kb.owner ?? '', mcpEnabled: !!kb.access.mcp?.enabled, toolName: kb.access.mcp?.toolName ?? '' },
   };
 }
@@ -254,7 +256,7 @@ export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
           </p>
         </SettingsSection>
 
-        <SettingsSection title="Search" description="Applied to every search of this base: by agents, the query route, MCP and the Playground.">
+        <SettingsSection title="Search" description="Applied to every search of this base: by agents, the query route, MCP and Test.">
           <div className="flex flex-col gap-5">
             <FormField id="set-mode" label="Mode" hint={MODES.find((m) => m.value === v.search.searchMode)?.hint}>
               <Controller control={control} name="search.searchMode" render={({ field }) => (
@@ -320,7 +322,7 @@ export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
               )}
             </div>
             <SwitchField control={control} name="search.rerank" id="set-rerank" label="Rerank" description="A model scores the best 20 passages from 0 to 10 for how well they answer the question, and the passages returned follow its order." />
-            <SwitchField control={control} name="search.rewrite" id="set-rewrite" label="Rewrite the question" description="A model rewrites the question with your instruction before it is searched. The Playground shows the question as asked and as searched." />
+            <SwitchField control={control} name="search.rewrite" id="set-rewrite" label="Rewrite the question" description="A model rewrites the question with your instruction before it is searched. Test shows the question as asked and as searched." />
             {v.search.rewrite && (
               <FormField id="set-instruction" label="Rewrite instruction" hint="For example: name the product the customer asks about, and use the bank’s terms for it." error={err('search.rewriteInstructions')?.message}>
                 <Controller control={control} name="search.rewriteInstructions" render={({ field }) => <Textarea id="set-instruction" rows={3} {...field} />} />
@@ -384,8 +386,19 @@ export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
                 </Select>
               )} />
             </FormField>
-            {/* Stale after (sync.staleAfterDays) is kept and saved but not shown: freshness does not read it yet. */}
             <SwitchField control={control} name="sync.notifyOnFailure" id="set-notify" label="Tell the owner when a sync fails" description="An email and a Human Tasks item to the base’s owner after a failing sync." />
+          </div>
+        </SettingsSection>
+
+        <SettingsSection title="Trust and upkeep" description="Verified and outdated documents, and what is kept about questions.">
+          <div className="flex flex-col gap-5">
+            <NumberInput control={control} name="sync.staleAfterDays" id="set-review-period" label="Review period (days)" hint={`Verified documents are due for review after ${v.sync.staleAfterDays} days.`} error={err('sync.staleAfterDays')?.message} />
+            <SwitchField control={control} name="sync.leaveOutOutdated" id="set-leave-outdated" label="Leave out outdated documents" description={v.sync.leaveOutOutdated ? 'On: outdated documents are left out of search and answers. They stay in the Documents list.' : 'Off: outdated documents are still used in search and answers.'} />
+            <SwitchField control={control} name="sync.keepUnansweredQuestions" id="set-keep-unanswered" label="Keep unanswered questions" description={v.sync.keepUnansweredQuestions ? 'On: questions this base could not answer are listed in Changes, with personal data removed.' : 'Off: questions this base could not answer are not kept.'} />
+            <div className="flex flex-col gap-1 text-xs text-muted-foreground">
+              <p>Documents past their review date are still used, and marked stale.</p>
+              <p>Verified documents rank higher, and owners are told about flags and review dates.</p>
+            </div>
           </div>
         </SettingsSection>
 

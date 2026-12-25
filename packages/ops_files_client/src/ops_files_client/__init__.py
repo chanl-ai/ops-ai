@@ -10,6 +10,7 @@ are generated from each service's openapi.json (service host and deployment, ope
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+from datetime import datetime
 from typing import Any, Literal, cast
 
 import httpx
@@ -80,6 +81,8 @@ class FileInfo(_In):
     purpose: str
     team: str
     uploaded_by: str
+    # When the newest version was uploaded.
+    uploaded_at: datetime | None = None
     scan: FileScan
     reference_count: int = 0
     # public, internal, confidential or restricted (files-service's label); internal when an older service sends none.

@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-24",
+  "title": "Website setup starts with an address field",
+  "description": "The start address has a field to type in, and says so when empty.",
+  "tag": "fix"
+}

@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-24",
+  "title": "Rules now work on app sources",
+  "description": "Include and exclude rules apply when a website or app source syncs.",
+  "tag": "fix"
+}

@@ -74,3 +74,19 @@ async def test_a_preset_fills_every_section_and_a_later_patch_wins(client: httpx
     assert (patched["answer"]["shape"], patched["retrieval"]["chunkLimit"]) == ("answer_with_citations", 3)
     listed = {b["id"]: b for b in data(await client.get("/v1/knowledge-bases"))["data"]}
     assert listed[raw["id"]]["answer"]["shape"] == "answer_with_citations"
+
+
+async def test_a_base_lists_the_details_its_sources_map_sorted_and_once(client: httpx.AsyncClient) -> None:
+    """A filter on the base is built from these names; an empty list offers no detail to filter on though every
+    passage carries them."""
+    mapped, plain = await base(client, name="Fleet manuals"), await base(client, name="Depot notices")
+    mappings = (
+        [{"key": "region", "from": "static:north"}, {"key": "product_line", "from": "static:buses"}],
+        [{"key": "region", "from": "field:area"}],
+    )
+    for n, mapping in enumerate(mappings):
+        source = {"type": "push", "name": f"Manuals feed {n}", "kbIds": [mapped["id"]], "metadataMapping": mapping}
+        data(await client.post("/v1/sources", json=source), 201)
+    data(await client.post("/v1/sources", json={"type": "push", "name": "Notices feed", "kbIds": [plain["id"]]}), 201)
+    assert data(await client.get(f"/v1/knowledge-bases/{mapped['id']}"))["metadataKeys"] == ["product_line", "region"]
+    assert data(await client.get(f"/v1/knowledge-bases/{plain['id']}"))["metadataKeys"] == []

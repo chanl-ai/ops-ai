@@ -68,6 +68,9 @@ caller = "service"
 ["GET /v1/knowledge-sources"]
 queries = 4
 
+["GET /v1/knowledge-sources/off"]
+queries = 1
+
 # The count, the page and the teamId facet.
 ["GET /v1/mcp-links"]
 queries = 3

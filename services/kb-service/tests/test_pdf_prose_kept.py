@@ -12,6 +12,7 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.platypus import Flowable, PageBreak, Paragraph, SimpleDocTemplate, Table, TableStyle
 
+from .conftest import sync_run
 from .test_bases_and_sources import data
 from .test_readings import base_with
 
@@ -62,7 +63,7 @@ def guide_pdf() -> bytes:
 
 async def test_a_pdf_guides_prose_is_kept_under_its_numbered_sections(client: httpx.AsyncClient) -> None:
     src, _ = await base_with(client, ("house-view.pdf", guide_pdf()))
-    data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    await sync_run(client, src["id"])
     item = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"][0]
     chunks = data(await client.get(f"/v1/items/{item['id']}"))["detail"]["chunks"]
     kept = {c["location"]: c["text"] for c in chunks}

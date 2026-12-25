@@ -35,6 +35,28 @@ console from the base's **Test** button under **Knowledge bases**.
 To let an agent use the base, open the agent, add the base under **Knowledge** and publish the agent. From then on, its
 answers cite the base.
 
+### Narrow one search
+
+A search can be kept to part of a base for one question, as the **Test** sheet's filters do:
+
+```bash
+opsai kb search <kb-id> "How much notice ends a lease?" --collection leases
+opsai kb search <kb-id> "Who covers the night shift?" --filter site=hull-depot --filter region=north --match any
+opsai kb search <kb-id> "What does a missed visit cost?" --keyword-floor 0.7 --meaning-floor 0.5
+```
+
+| Option | What it does |
+|---|---|
+| `--collection <name>` | Returns only passages from sources in that collection |
+| `--filter <key>=<value>` | Returns only passages whose document detail `key` is exactly `value`. Repeat it for several conditions |
+| `--match all` or `--match any` | With several filters, a passage must pass all of them (the default) or any one |
+| `--keyword-floor <0 to 1>` | Raises the keyword floor for this question |
+| `--meaning-floor <0 to 1>` | Raises the meaning floor for this question |
+
+These options only narrow. They apply on top of the base's own scope and filters, and a floor under the base's own
+changes nothing. A filter written without `=` is refused before anything is searched. The command has no option for
+the number of passages: the base's **Search** setting decides it.
+
 ## Keep answers current
 
 ```mermaid caption="How a knowledge base keeps answers current: sources are read and indexed, and an agent answers with a citation or says it has nothing"
@@ -59,6 +81,26 @@ keywords alone, and the base's **Settings** tab says why under **Search uses key
 In the **Answers with sources** and **Fewer, safer answers** starting points, an answer without a citation is withheld by
 default. An agent searches only the bases it has been given, unless its **All team knowledge bases** option is turned on. Each base belongs to a team, so
 people and agents outside that team cannot search it.
+
+### Keep documents trusted
+
+| Task | What happens |
+|---|---|
+| Verify a document | It is marked **Verified** and gets a review date: the day you choose, or the base's review period from today |
+| Set or clear a review date | Past the date the document reads **Review overdue** and its owner is told once. It still answers |
+| Flag a document | Anyone who can read the base can say it looks outdated or needs a check. Its owner is told, and answers do not change until a builder or admin acts |
+| Mark a document outdated | Search and answers leave it out until the mark is cleared. A base can turn that off in **Settings** |
+| Retire a document | It leaves search, answers and the default list, with its attachments, until you restore it. A sync keeps it retired |
+| Find unused documents | The **Unused** filter lists documents no search has returned in 90 days. It stays empty until the team has been counted that long |
+
+The document list also runs these on several documents at once.
+
+### Questions to fix
+
+A base lists the questions it could not answer and the answers marked wrong, on its **Changes** tab under **Questions to
+fix**. Personal data is removed, no asker is kept, and a question nobody asks again for 90 days is dropped. A builder or
+admin of the base's team assigns a question, marks it solved or discards it; viewers do not see the list. Turn **Keep
+unanswered questions** off in a base's **Settings** to stop listing them.
 
 ## Read an answer and its passages
 
@@ -178,6 +220,7 @@ A file that cannot be read stops processing and shows the reason on the document
 | The file is locked with a password. This covers a PDF that needs a password to open and a Word, Excel or PowerPoint file saved with one | Upload a copy saved without a password |
 | A number of pages have no text that could be read (the document is labelled "No readable text", where a locked or damaged file is labelled "Parse") | Upload a PDF with selectable text, or the original document. A scan on a server without OCR gets the same message without a page count |
 | The document has no text to index | Check that the file is the right one |
+| Cleaning removed all of this document's text, with the number of characters removed | Turn off Remove page furniture, Main content only or Lines repeated across the site in the source's settings |
 
 A file made only of pictures (a floor plan, a photograph) is not a failure. Every page was looked at and none holds
 words, so the document is indexed with no passages and a note that no text was found in its pictures. Nothing needs
@@ -303,6 +346,89 @@ command line, run `opsai kb delete-document <id>` with the id `opsai kb document
 | Push | Items another system sends one at a time with `opsai kb push`, each with an optional link that search cites | built |
 | Website, SharePoint, Confluence | Pages read through an installed plugin, picked in **Add source** | built, not yet run against a customer's own tenant |
 
+### Add files and folders
+
+`opsai kb add-file` uploads files from disk into a base and syncs them. A folder stands for every file in it:
+
+```bash
+opsai kb add-file <kb-id> lease-unit-4.pdf shift-rota.md
+opsai kb add-file <kb-id> ./handbook
+```
+
+| What you add | What the base keeps |
+|---|---|
+| A file named by itself | A document under the file's name |
+| A folder | One document for each file in it, named by its path from the folder, such as `handbook/leases/unit-4.md`, so two files of one name in different subfolders stay two documents |
+| Two folders with the same name, such as `north/docs` and `south/docs` | Each folder's documents, named with as many parent folders as it takes to tell the two apart: `north/docs/fees.md` and `south/docs/fees.md`. A folder added alone keeps the short name, `docs/fees.md` |
+| A hidden file or folder, whose name starts with a dot | Nothing. It is left out |
+| A link that leads out of the folder | Nothing. The command never reads or sends anything outside the folder you named, and prints one line for each link it left out, with the code `outside_folder` |
+| A link to a file or folder inside the same folder | Nothing more. The file it points at is sent once, under its own path |
+
+The lines about what was left out go to the error stream, so `--json` still prints the service's reply alone.
+
+### Push an item with its link
+
+A push source takes one item at a time from another system. `--url` stores the address of the page the item came
+from, and a passage of the item carries it, so an answer that cites the passage links back to that page:
+
+```bash
+opsai kb add-source "Depot notices" --kb <kb-id>
+opsai kb push <source-id> --name notices/gate-hours --title "Gate hours" \
+  --text "The Hull depot gate is open from 06:00 to 20:00." --url https://intranet.example/depots/hull/gate-hours
+```
+
+The same name with the same text again answers `unchanged`, and new text under the same name is the item's next
+version. An item pushed without `--url` has no link until it is pushed again with one. From code, pass `url` to
+`ops.knowledge.push` ([Python SDK](../sdk/python.md#knowledge-templates-and-connectors),
+[TypeScript SDK](../sdk/typescript.md#knowledge-templates-and-connectors)).
+
+### Add a website source
+
+A source read through an installed app is made with `--plugin`, `--source` and one `--value` for each of its inputs:
+
+```bash
+opsai kb add-source "Clinic help pages" --kb <kb-id> --plugin opsai.web --source site \
+  --value start=https://help.clinic.example/ --value follow_links=true --value max_pages=200 --value rate=2
+```
+
+Each value is sent in the type the source declares for that input, as **Add source** in the console sends it:
+
+| The input is | Write it as | Example |
+|---|---|---|
+| A yes or no | `true` or `false` | `--value follow_links=true` |
+| A whole number or a number | The number | `--value max_pages=200`, `--value rate=0.5` |
+| A list, such as start pages, include rules or picked sites | The items with commas between them | `--value include=/fees/**,/opening-hours/**` |
+
+A value that does not fit its input's type, such as `max_pages=many`, is refused with the input named, and no source
+is made. An input the source does not declare is sent as a list and the service decides. `opsai kb scopes` lists
+what a picker offers, such as a SharePoint site's libraries.
+
+### Change a source's settings
+
+`opsai kb source <source-id>` prints a source with its settings, and `opsai kb set-source` changes them. It saves only
+the options you name. `opsai kb add-source` takes the same options when it makes a source.
+
+```bash
+opsai kb set-source <source-id> --collection leases --sensitivity confidential --tags depot,north
+opsai kb set-source <source-id> --ocr always
+opsai kb set-source <source-id> --furniture on --split structure,context_headers,table_rows
+opsai kb set-source <source-id> --settings @source-settings.json
+opsai kb add-source "Shift rotas" --kb <kb-id> --collection rotas --ocr off
+```
+
+| Option | What it sets | After a change |
+|---|---|---|
+| `--collection`, `--owner`, `--sensitivity` | The collection a search can be kept to, the person who answers for the source, and how sensitive its documents are | |
+| `--tags a,b` | The source's tags, replacing the ones it has. `--tags ""` removes them all | |
+| `--ocr off`, `auto` or `always` | Whether text is read from page pictures: never, when a page needs it, or always | Every file of the source is read again |
+| `--furniture`, `--main-content`, `--site-repeats`, each `on` or `off` | What is removed before splitting: page headers, footers and page numbers; everything but a page's main content; lines repeated across a website's pages | The stored readings are split again. No file is read |
+| `--duplicates flag` or `skip` | What happens to a document whose text another document already holds | The stored readings are split again. No file is read |
+| `--split <step>,<step>` | The steps documents are split by, such as `structure,context_headers,table_rows`. The list replaces the one the source has, so name every step to keep. The reply's `ingest.preset` names the preset those steps match | The stored readings are split again. No file is read |
+| `--settings @file.json` | Settings with many parts, written as the source update of the API takes them: `rules`, `metadataMapping`, `schedule`, `ingest`, `aiCeiling`. A named option wins over the same setting in the file. A file that names the source itself, such as its `name` or `type`, is refused | A change to `metadataMapping` splits the stored readings again. Rules apply at the next sync |
+
+Reading again and splitting again run in the background. The command with no option is refused, because it would save
+nothing. AI steps are approved in the console ([Add AI steps to a source](#add-ai-steps-to-a-source)).
+
 ## Settings
 
 A base's **Settings** tab has six sections:
@@ -329,6 +455,30 @@ base also starts with **Rerank** and **Decline a question about a subject no pas
 | Fewer, safer answers | Up to 5 passages with higher floors, an answer with citations, an uncited answer withheld |
 | Passages only | Up to 10 passages with lower floors, returned as passages; nothing withheld |
 
+`opsai kb set <kb-id>` changes the **Search** settings from the command line. It saves only the options you name and
+leaves the rest as they are:
+
+```bash
+opsai kb set <kb-id> --keyword-floor 0.6 --passages 5
+opsai kb set <kb-id> --rerank on --query-model default
+opsai kb set <kb-id> --rewrite rewrite --rewrite-instructions "Use the terms of the tenancy handbook."
+```
+
+| Option | Search setting | Takes |
+|---|---|---|
+| `--mode` | Keywords, meaning or both | `keyword`, `meaning` or `hybrid` |
+| `--meaning-weight` | The mix of keywords and meaning in a hybrid search | 0 (all keywords) to 1 (all meaning) |
+| `--keyword-floor` | **Keyword floor** | 0 to 1 |
+| `--meaning-floor` | **Meaning floor** | 0 to 1 |
+| `--passages` | How many passages come back | 1 to 50 |
+| `--rerank` | **Rerank** | `on` or `off` |
+| `--query-model` | The model alias rerank and rewrite call | An alias name |
+| `--rewrite` | Rewriting the question before it is searched | `rewrite` or `off` |
+| `--rewrite-instructions` | What the rewrite is told | Up to 1,000 characters |
+
+The command with no option is refused, because it would save nothing. A value out of range is refused by the service,
+and the command prints its reason. Filters, and the **Answer**, **Sync** and **Access** sections, are set in the console.
+
 The **Answer** section holds four settings:
 
 | Answer setting | What it does |
@@ -345,6 +495,11 @@ The **Sync** section holds three settings:
 | Changes from syncs | **Wait in Changes for review** holds a changed item until a person accepts it, and the version before it stays searchable. **Apply at once** puts it in search when it is indexed |
 | Removed at its source | **Keep and flag it** leaves the last version searchable, marked Removed at source. **Remove it from search** takes it out |
 | Tell the owner when a sync fails | An email and a Human Tasks item go to the base's owner. Can be turned off |
+
+`opsai kb changes` lists the changes that wait for review. Each line shows the change's id, where it came from (`source_sync` for a
+sync, `generated_faq` for an FAQ draft), its status, the document's title and a summary of what changed. `--view` takes `open` (the default),
+`mine`, `resolved` or `all`, and `--kb <kb-id>` keeps the changes to one base's documents. `opsai kb change <id>`
+prints one change in full.
 
 ## Tables in a file
 
@@ -377,7 +532,7 @@ default for every source on the install, which starts the move below.
 
 - Per-item visibility, which sets who may see a single document, is stored but not enforced. Until it is, anyone who
   may search a base sees every item in it. Enforcement is planned.
-- Drafting and then publishing knowledge content, a query log and a list of unanswered questions are all planned.
+- Drafting and then publishing knowledge content and a query log are both planned.
 - Search runs on PostgreSQL only. It is not built for SQL Server yet, so a search there returns no passages and reports
   that both kinds of search were skipped.
 - Pages that need a browser to render, such as pages built with heavy JavaScript, are not read yet. Support is planned.

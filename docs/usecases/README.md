@@ -346,7 +346,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-672 | documents-service | A scan, a half scan and a filled form are each read once by documents-service and cited from a knowledge base by the OCR'd page | api, sdk | passing |
 | uc-673 | agents-service | A scanned file attached in chat is read with OCR and reaches the agent whole | api, ui | passing |
 | uc-674 | tools-service | An app's page shows one state and its next action | ui | current |
-| uc-675 | kb-service | A website source keeps a knowledge base current, and answers cite it | api, sdk | passing |
+| uc-675 | kb-service | A website source keeps a knowledge base current, and answers cite it | api, sdk, cli | passing |
 | uc-676 | kb-service | Push knowledge from another system | api, sdk, cli, ui | passing | safe: api |
 | uc-677 | kb-service | Turn on rerank and query rewrite | api, sdk, cli, ui | passing |
 | uc-678 | kb-service | Take in SharePoint libraries and Confluence spaces | api, sdk, cli, ui | passing |
@@ -477,3 +477,23 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-1010 | platform-service | A risk admin keeps a risk register | api, sdk, cli | draft |
 | uc-1011 | kb-service | Add Word forms and macro-enabled Office files | sdk | current |
 | uc-1012 | agents-service | Fair run turns | api | draft |
+| uc-kb-1 | kb-service | A knowledge sync survives a stopped server | api, ui | draft | |
+| uc-kb-2 | kb-service | Keep a document's trust current | api, cli, ui | draft | |
+| uc-kb-3 | kb-service | Clean up a knowledge base's documents | api, cli, ui | draft | |
+| uc-kb-4 | kb-service | Search several knowledge bases in one call | api, sdk, cli, ui | draft | |
+| uc-kb-5 | kb-service | Work a knowledge base's unanswered questions | api, sdk, cli, ui | draft | |
+| uc-1240 | kb-service | Search says when nothing answers | api | draft |
+| uc-1241 | kb-service | An agent on all team knowledge bases declines an uncited answer | api | passing |
+| uc-1242 | kb-service | An agent narrows its knowledge search to one collection | api | passing |
+| uc-1200 | kb-service | Twelve awkward documents keep their text | api | failing |
+| uc-1201 | kb-service | A website page inside one form is indexed with its text | api | passing |
+| uc-1202 | kb-service | A page with a small article keeps its body text | api | passing |
+| uc-1203 | kb-service | An HTML table with merged cells answers with the right column | api | passing |
+| uc-1204 | kb-service | A cleaned page keeps a sentence that starts like boilerplate | api | passing |
+| uc-1205 | kb-service | A document emptied by cleaning says why | api | passing |
+| uc-1206 | kb-service | A numbered procedure answers with its step numbers | api | passing |
+| uc-1220 | kb-service | A bad source rule is refused and the source still syncs | api | draft |
+| uc-1221 | kb-service | A base with Table rows on answers a fee question from one row | api | draft |
+| uc-1222 | kb-service | A fixed-size source answers a question worded like a heading | api | draft |
+| uc-1223 | kb-service | A source moved to another collection is found by a condition on it | api | draft |
+| uc-1224 | kb-service | A condition on a mapped detail field narrows a search | api | draft |

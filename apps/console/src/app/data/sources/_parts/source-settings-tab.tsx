@@ -10,7 +10,8 @@ import { PageSaveActions } from '@/components/shared/page-save-actions';
 import { MetadataMappingEditor } from '@/components/sources/metadata-mapping-editor';
 import { PRESET_LABEL } from '@/components/sources/ingest-meta';
 import { SchedulePicker } from '@/components/sources/schedule-picker';
-import { SourceValuesForm, valueErrors } from '@/components/sources/source-values-form';
+import { valueErrors } from '@/components/sources/source-values';
+import { SourceValuesForm } from '@/components/sources/source-values-form';
 import { DangerZone } from '@/components/shared/danger-zone';
 import { FieldRow } from '@/components/shared/field-row';
 import { FormField } from '@/components/shared/form-field';
@@ -166,7 +167,7 @@ export function SourceSettingsTab({ source, onDelete }: { source: SourceDetail; 
   // Named from the saved settings: the approval covers what is saved, not unsaved edits.
   const aiSteps = AI_STEPS.filter((s) => saved.ingest.strategies.includes(s.value)).map((s) => s.label);
   const aiStepNames = aiSteps.length ? new Intl.ListFormat('en', { type: 'conjunction' }).format(aiSteps).replace(/^./, (c) => c.toUpperCase()) : 'AI steps';
-  const shownRebuild = rebuild ??(source.rebuild?.status === 'running' ? source.rebuild : null);
+  const shownRebuild = rebuild ??(source.rebuild?.status === 'queued' || source.rebuild?.status === 'running' ? source.rebuild : null);
 
   return (
     <div className="flex max-w-4xl flex-col gap-4">

@@ -107,6 +107,15 @@ def data(r: httpx.Response) -> Any:
     return body.get("data") if isinstance(body, dict) and "data" in body else body
 
 
+def synced(kb: httpx.Client, source_id: Any) -> Any:
+    """The source's sync run once it has ended: the route answers 200 with it, or 202 `queued` while it still runs."""
+    run = data(kb.post(f"/v1/sources/{source_id}/sync"))
+    while run["status"] in ("queued", "running"):
+        time.sleep(1)
+        run = data(kb.get(f"/v1/sync-runs/{run['id']}"))
+    return run
+
+
 def save_agent(api: httpx.Client, agent_id: Any, fields: dict[str, Any]) -> httpx.Response:
     """Save spec keys on an agent: its spec is read, each key of `fields` replaces its part, and the document goes back
     by PUT naming the copy it read (baseVersion, baseDigest) as the API requires; returns the PUT."""
@@ -427,7 +436,7 @@ def ensure_knowledge(who: Session, bases: list[dict[str, Any]]) -> dict[str, str
             for doc in base["documents"]
         ]
         data(kb.post(f"/v1/sources/{source['id']}/files", json={"fileIds": file_ids}))
-        run = data(kb.post(f"/v1/sources/{source['id']}/sync"))
+        run = synced(kb, source["id"])
         say(
             "MADE",
             f"knowledge base {base['name']}",

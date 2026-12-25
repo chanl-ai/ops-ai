@@ -1,0 +1,1 @@
+{"date": "2026-12-25", "title": "Long passages survive a low rerank score", "description": "A passage longer than the reranker reads is kept, because its answer may sit past the part that was scored.", "tag": "fix"}

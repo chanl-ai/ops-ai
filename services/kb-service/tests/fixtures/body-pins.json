@@ -5,20 +5,14 @@
         "files": [
           {
             "fileId": "fil_0002",
-            "name": "hardship.pdf"
+            "name": "hardship.pdf",
+            "replaced": false
           }
         ],
         "run": {
-          "counts": {
-            "deleted": 0,
-            "excluded": 0,
-            "failed": 0,
-            "listed": 1,
-            "reading": 0,
-            "skipped": 0,
-            "unchanged": 0,
-            "upserted": 1
-          },
+          "attempt": 0,
+          "attempts": 3,
+          "counts": {},
           "durationSec": "<durationSec>",
           "errors": [],
           "id": "<run>",
@@ -26,21 +20,22 @@
           "phases": [],
           "sourceId": "<src>",
           "startedAt": "<time+00:00>",
-          "status": "success",
+          "status": "queued",
           "trigger": "manual"
         },
         "sourceId": "<src>"
       },
       "success": true
     },
-    "status": 200
+    "status": 202
   },
   "addFiles": {
     "body": {
       "data": [
         {
           "fileId": "fil_0001",
-          "name": "rates.pdf"
+          "name": "rates.pdf",
+          "replaced": false
         }
       ],
       "success": true
@@ -52,7 +47,8 @@
       "data": [
         {
           "fileId": "fil_0001",
-          "name": "rates.pdf"
+          "name": "rates.pdf",
+          "replaced": false
         }
       ],
       "success": true
@@ -75,15 +71,19 @@
         "metadata": {},
         "mimeType": "text/markdown",
         "modifiedAt": "<time+00:00>",
+        "openFlags": [],
         "owner": "maya@harborpine.example",
         "ownerName": "maya@harborpine.example",
         "path": "fees.md",
         "processedAt": "<time+00:00>",
         "queries30d": 0,
         "reviewBy": "",
+        "reviewDue": "",
         "sensitivity": "internal",
         "sizeBytes": 25,
         "sourceId": "<src>",
+        "staleReason": "",
+        "state": "unverified",
         "status": "indexed",
         "tags": [],
         "title": "Fees",
@@ -103,8 +103,8 @@
         "aiStepsWaiting": [],
         "cleaning": {
           "duplicates": "flag",
-          "furniture": false,
-          "mainContent": false,
+          "furniture": true,
+          "mainContent": true,
           "siteRepeats": false
         },
         "collection": "",
@@ -119,8 +119,7 @@
           "daysFailing": 0,
           "degraded": false,
           "failedRuns": 0,
-          "lastGoodSyncAt": "<time+00:00>",
-          "state": "healthy",
+          "state": "never",
           "tombstoned": 0
         },
         "id": "<src>",
@@ -148,12 +147,10 @@
           ]
         },
         "itemsFailed": 0,
-        "itemsIndexed": 1,
-        "itemsPending": 0,
+        "itemsIndexed": 0,
+        "itemsPending": 1,
         "kind": "file",
         "kindLabel": "Files",
-        "lastRunStatus": "success",
-        "lastSyncAt": "<time+00:00>",
         "metadataMapping": [],
         "name": "Policies",
         "notifyOnFailure": true,
@@ -166,25 +163,7 @@
         "permissions": {
           "mode": "workspace"
         },
-        "rebuild": {
-          "counts": {
-            "checked": 0,
-            "failed": 0,
-            "reading": 0,
-            "rebuilt": 0,
-            "skipped": 0,
-            "total": 1
-          },
-          "durationSec": "<durationSec>",
-          "errors": [],
-          "id": "<run>",
-          "log": [],
-          "phases": [],
-          "sourceId": "<src>",
-          "startedAt": "<time+00:00>",
-          "status": "running",
-          "trigger": "settings"
-        },
+        "rebuild": null,
         "rules": [],
         "schedule": {
           "kind": "manual"
@@ -314,6 +293,8 @@
         },
         "sync": {
           "changes": "apply",
+          "keepUnansweredQuestions": true,
+          "leaveOutOutdated": true,
           "notifyOnFailure": true,
           "removedAtSource": "remove",
           "staleAfterDays": 365
@@ -433,6 +414,8 @@
         },
         "sync": {
           "changes": "apply",
+          "keepUnansweredQuestions": true,
+          "leaveOutOutdated": true,
           "notifyOnFailure": true,
           "removedAtSource": "remove",
           "staleAfterDays": 365
@@ -467,8 +450,8 @@
         ],
         "cleaning": {
           "duplicates": "flag",
-          "furniture": false,
-          "mainContent": false,
+          "furniture": true,
+          "mainContent": true,
           "siteRepeats": false
         },
         "collection": "",
@@ -477,6 +460,7 @@
         },
         "createdAt": "<time+00:00>",
         "deletedAtSource": "remove",
+        "files": [],
         "health": {
           "daysFailing": 0,
           "degraded": false,
@@ -553,8 +537,8 @@
         ],
         "cleaning": {
           "duplicates": "flag",
-          "furniture": false,
-          "mainContent": false,
+          "furniture": true,
+          "mainContent": true,
           "siteRepeats": false
         },
         "collection": "",
@@ -563,6 +547,7 @@
         },
         "createdAt": "<time+00:00>",
         "deletedAtSource": "remove",
+        "files": [],
         "health": {
           "daysFailing": 0,
           "degraded": false,
@@ -699,20 +684,25 @@
         "metadata": {},
         "mimeType": "text/markdown",
         "modifiedAt": "<time+00:00>",
+        "openFlags": [],
         "owner": "maya@harborpine.example",
         "ownerName": "maya@harborpine.example",
         "path": "fees.md",
         "processedAt": "<time+00:00>",
         "queries30d": 0,
         "reviewBy": "",
+        "reviewDue": "<date>",
         "sensitivity": "internal",
         "sizeBytes": 7,
         "sourceId": "<src>",
+        "staleReason": "",
+        "state": "verified",
         "status": "failed",
         "tags": [],
         "title": "Fees",
         "url": "https://x.example/f",
         "verified": true,
+        "verifiedAt": "<time+00:00>",
         "version": "v1",
         "versionStatus": "current"
       },
@@ -838,6 +828,8 @@
         },
         "sync": {
           "changes": "apply",
+          "keepUnansweredQuestions": true,
+          "leaveOutOutdated": true,
           "notifyOnFailure": true,
           "removedAtSource": "remove",
           "staleAfterDays": 365
@@ -952,6 +944,8 @@
         },
         "sync": {
           "changes": "apply",
+          "keepUnansweredQuestions": true,
+          "leaveOutOutdated": true,
           "notifyOnFailure": true,
           "removedAtSource": "remove",
           "staleAfterDays": 365
@@ -972,8 +966,8 @@
         ],
         "cleaning": {
           "duplicates": "flag",
-          "furniture": false,
-          "mainContent": false,
+          "furniture": true,
+          "mainContent": true,
           "siteRepeats": false
         },
         "collection": "",
@@ -988,8 +982,7 @@
           "daysFailing": 0,
           "degraded": false,
           "failedRuns": 0,
-          "lastGoodSyncAt": "<time+00:00>",
-          "state": "healthy",
+          "state": "never",
           "tombstoned": 0
         },
         "id": "<src>",
@@ -1015,12 +1008,10 @@
           ]
         },
         "itemsFailed": 0,
-        "itemsIndexed": 1,
-        "itemsPending": 0,
+        "itemsIndexed": 0,
+        "itemsPending": 1,
         "kind": "file",
         "kindLabel": "Files",
-        "lastRunStatus": "success",
-        "lastSyncAt": "<time+00:00>",
         "metadataMapping": [],
         "name": "Policies",
         "notifyOnFailure": true,
@@ -1064,8 +1055,8 @@
         ],
         "cleaning": {
           "duplicates": "flag",
-          "furniture": false,
-          "mainContent": false,
+          "furniture": true,
+          "mainContent": true,
           "siteRepeats": false
         },
         "collection": "",
@@ -1080,8 +1071,7 @@
           "daysFailing": 0,
           "degraded": false,
           "failedRuns": 0,
-          "lastGoodSyncAt": "<time+00:00>",
-          "state": "healthy",
+          "state": "never",
           "tombstoned": 0
         },
         "id": "<src>",
@@ -1107,12 +1097,10 @@
           ]
         },
         "itemsFailed": 0,
-        "itemsIndexed": 1,
-        "itemsPending": 0,
+        "itemsIndexed": 0,
+        "itemsPending": 1,
         "kind": "file",
         "kindLabel": "Files",
-        "lastRunStatus": "success",
-        "lastSyncAt": "<time+00:00>",
         "metadataMapping": [],
         "name": "Policies",
         "notifyOnFailure": true,
@@ -1179,15 +1167,19 @@
           "metadata": {},
           "mimeType": "text/markdown",
           "modifiedAt": "<time+00:00>",
+          "openFlags": [],
           "owner": "james@harborpine.example",
           "ownerName": "james@harborpine.example",
           "path": "fees.md",
           "processedAt": "<time+00:00>",
           "queries30d": 0,
           "reviewBy": "",
+          "reviewDue": "",
           "sensitivity": "internal",
           "sizeBytes": 7,
           "sourceId": "<src>",
+          "staleReason": "",
+          "state": "unverified",
           "status": "failed",
           "tags": [],
           "title": "Fees",
@@ -1204,46 +1196,17 @@
   },
   "queryCollection": {
     "body": {
-      "data": {
-        "answer": "I could not find that in the knowledge base.",
-        "chunks": [],
-        "citations": [],
-        "cost": {
-          "embeddingTokens": 0
-        },
-        "id": "<qry>",
-        "lanes": {
-          "asked": [
-            "keyword",
-            "meaning"
-          ],
-          "ran": [
-            "keyword"
-          ],
-          "skipped": [
-            {
-              "lane": "meaning",
-              "reason": "no_embedding_model"
-            }
-          ]
-        },
-        "matchers": [],
-        "noAnswer": true,
-        "passages": [],
-        "question": "fee",
-        "rerank": {
-          "model": "bank-standard",
-          "ms": 0,
-          "ran": false,
-          "scored": 0
-        },
-        "retrievalMs": "<retrievalMs>",
-        "shape": "chunks",
-        "synthesisMs": "<synthesisMs>"
+      "error": {
+        "code": "not_indexed",
+        "kind": "input",
+        "message": "This knowledge base has not indexed anything yet; sync a source first.",
+        "requestId": "<req>",
+        "retryable": false,
+        "status": 409
       },
-      "success": true
+      "success": false
     },
-    "status": 200
+    "status": 409
   },
   "scopes": {
     "body": {
@@ -1262,16 +1225,9 @@
   "sync": {
     "body": {
       "data": {
-        "counts": {
-          "deleted": 0,
-          "excluded": 0,
-          "failed": 0,
-          "listed": 1,
-          "reading": 0,
-          "skipped": 0,
-          "unchanged": 0,
-          "upserted": 1
-        },
+        "attempt": 0,
+        "attempts": 3,
+        "counts": {},
         "durationSec": "<durationSec>",
         "errors": [],
         "id": "<run>",
@@ -1279,12 +1235,12 @@
         "phases": [],
         "sourceId": "<src>",
         "startedAt": "<time+00:00>",
-        "status": "success",
+        "status": "queued",
         "trigger": "full"
       },
       "success": true
     },
-    "status": 200
+    "status": 202
   },
   "verifyItem": {
     "body": {
@@ -1304,20 +1260,25 @@
         "metadata": {},
         "mimeType": "text/markdown",
         "modifiedAt": "<time+00:00>",
+        "openFlags": [],
         "owner": "james@harborpine.example",
         "ownerName": "james@harborpine.example",
         "path": "fees.md",
         "processedAt": "<time+00:00>",
         "queries30d": 0,
         "reviewBy": "",
+        "reviewDue": "<date>",
         "sensitivity": "internal",
         "sizeBytes": 7,
         "sourceId": "<src>",
+        "staleReason": "",
+        "state": "verified",
         "status": "failed",
         "tags": [],
         "title": "Fees",
         "url": "https://x.example/f",
         "verified": true,
+        "verifiedAt": "<time+00:00>",
         "version": "v1",
         "versionStatus": "current"
       },

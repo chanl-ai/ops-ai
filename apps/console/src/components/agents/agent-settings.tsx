@@ -264,7 +264,9 @@ export function KnowledgeSection({ collections, onChange }: { collections: strin
       add={<KnowledgeAdd collections={collections} onAdd={(id) => onChange({ add: [id], remove: [] })} />}
       rows={collections.map((id) => ({ id, title: labels.get(id)?.label ?? id, description: labels.get(id)?.hint ?? undefined, remove: { label: `Remove ${labels.get(id)?.label ?? id}`, onClick: () => onChange({ add: [], remove: [id] }) } }))}
       empty="No knowledge bases. The agent cannot cite policy or product documents."
-    />
+    >
+      <p className="border-t px-4 py-3 text-xs text-muted-foreground" data-testid="agent-knowledge-per-call">Up to 10 knowledge bases are searched in one call.</p>
+    </ListSection>
   );
 }
 

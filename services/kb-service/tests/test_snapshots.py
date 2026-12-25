@@ -19,6 +19,7 @@ from ops_kb.app import create_kb_app
 from ops_kb.files import KnowledgeFiles, Stored
 from ops_service_kit.settings import Settings
 
+from .conftest import Serving
 from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
 from .test_rebuild import finished
@@ -69,9 +70,8 @@ async def kb(
         agents=StaticAgents(),
         tools=tools,  # type: ignore[arg-type]
         readings=LocalReadings(snapshots),
-        schedule=False,
     )
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://kb") as c:
+    async with Serving(app, base_url="http://kb") as c:
         yield c
 
 

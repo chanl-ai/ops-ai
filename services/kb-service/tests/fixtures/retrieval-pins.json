@@ -260,6 +260,7 @@
   ],
   "hits:keyword": [
     {
+      "boosted": false,
       "chunk_id": "<chk>",
       "file_id": "<fil>",
       "item_id": "<itm>",
@@ -268,6 +269,7 @@
       "page": 1,
       "position": 0,
       "rank": 6.2,
+      "review_overdue": false,
       "section": "1 Fixed rates",
       "shared": 6,
       "text": "The five-year fixed mortgage rate is 4.89 percent for insured borrowers.",
@@ -280,6 +282,7 @@
       "version": 1
     },
     {
+      "boosted": false,
       "chunk_id": "<chk>",
       "file_id": "<fil>",
       "item_id": "<itm>",
@@ -288,6 +291,7 @@
       "page": 1,
       "position": 0,
       "rank": 2.2,
+      "review_overdue": false,
       "section": "1 Eligibility",
       "shared": 2,
       "text": "A borrower who lost their job may defer up to three mortgage payments in a year.",
@@ -302,6 +306,7 @@
   ],
   "hits:mixed": [
     {
+      "boosted": false,
       "chunk_id": "<chk>",
       "file_id": "<fil>",
       "item_id": "<itm>",
@@ -310,6 +315,7 @@
       "page": 3,
       "position": 2,
       "rank": 3.6,
+      "review_overdue": false,
       "section": "Late fees",
       "shared": 2,
       "text": "A late fee of four percent applies when a payment is more than fifteen days past due.",
@@ -322,6 +328,7 @@
       "version": 1
     },
     {
+      "boosted": false,
       "chunk_id": "<chk>",
       "file_id": "<fil>",
       "item_id": "<itm>",
@@ -330,6 +337,7 @@
       "page": 1,
       "position": 0,
       "rank": 3.2,
+      "review_overdue": false,
       "section": "Reporting a claim late",
       "shared": 2,
       "text": "If you tell us about a claim after the notification window has closed, we can still accept it when you explain the delay.",
@@ -342,6 +350,7 @@
       "version": 1
     },
     {
+      "boosted": false,
       "chunk_id": "<chk>",
       "file_id": "<fil>",
       "item_id": "<itm>",
@@ -350,6 +359,7 @@
       "page": 2,
       "position": 1,
       "rank": 2.6,
+      "review_overdue": false,
       "section": "Early repayment",
       "shared": 2,
       "text": "You can repay all or part of your loan at any time; an early repayment charge may apply.",
@@ -362,6 +372,7 @@
       "version": 1
     },
     {
+      "boosted": false,
       "chunk_id": "<chk>",
       "file_id": "<fil>",
       "item_id": "<itm>",
@@ -370,6 +381,7 @@
       "page": 2,
       "position": 1,
       "rank": 1.8,
+      "review_overdue": false,
       "section": "2 Interest",
       "shared": 2,
       "text": "Deferred interest is capitalised into the loan balance at the end of the deferral.",
@@ -384,12 +396,14 @@
   ],
   "nearest": [
     {
+      "boosted": false,
       "chunk_id": "<chk>",
       "file_id": "<fil>",
       "item_id": "<itm>",
       "kb_id": "<kb>",
       "page": 2,
       "position": 1,
+      "review_overdue": false,
       "section": "Early repayment",
       "similarity": 0.864788,
       "text": "You can repay all or part of your loan at any time; an early repayment charge may apply.",
@@ -401,12 +415,14 @@
       "version": 1
     },
     {
+      "boosted": false,
       "chunk_id": "<chk>",
       "file_id": "<fil>",
       "item_id": "<itm>",
       "kb_id": "<kb>",
       "page": 1,
       "position": 0,
+      "review_overdue": false,
       "section": "1 Eligibility",
       "similarity": 0.492612,
       "text": "A borrower who lost their job may defer up to three mortgage payments in a year.",
@@ -418,12 +434,14 @@
       "version": 1
     },
     {
+      "boosted": false,
       "chunk_id": "<chk>",
       "file_id": "<fil>",
       "item_id": "<itm>",
       "kb_id": "<kb>",
       "page": 2,
       "position": 1,
+      "review_overdue": false,
       "section": "2 Interest",
       "similarity": 0.492162,
       "text": "Deferred interest is capitalised into the loan balance at the end of the deferral.",
@@ -435,12 +453,14 @@
       "version": 1
     },
     {
+      "boosted": false,
       "chunk_id": "<chk>",
       "file_id": "<fil>",
       "item_id": "<itm>",
       "kb_id": "<kb>",
       "page": 1,
       "position": 0,
+      "review_overdue": false,
       "section": "1 Fixed rates",
       "similarity": 0.475938,
       "text": "The five-year fixed mortgage rate is 4.89 percent for insured borrowers.",
@@ -452,12 +472,14 @@
       "version": 1
     },
     {
+      "boosted": false,
       "chunk_id": "<chk>",
       "file_id": "<fil>",
       "item_id": "<itm>",
       "kb_id": "<kb>",
       "page": 3,
       "position": 2,
+      "review_overdue": false,
       "section": "Late fees",
       "similarity": 0.371814,
       "text": "A late fee of four percent applies when a payment is more than fifteen days past due.",
@@ -469,12 +491,14 @@
       "version": 1
     },
     {
+      "boosted": false,
       "chunk_id": "<chk>",
       "file_id": "<fil>",
       "item_id": "<itm>",
       "kb_id": "<kb>",
       "page": 1,
       "position": 0,
+      "review_overdue": false,
       "section": "Opening hours",
       "similarity": 0.176405,
       "text": "Branches open at nine and close at five on weekdays.",
@@ -486,12 +510,14 @@
       "version": 1
     },
     {
+      "boosted": false,
       "chunk_id": "<chk>",
       "file_id": "<fil>",
       "item_id": "<itm>",
       "kb_id": "<kb>",
       "page": 1,
       "position": 0,
+      "review_overdue": false,
       "section": "Reporting a claim late",
       "similarity": 0.014394,
       "text": "If you tell us about a claim after the notification window has closed, we can still accept it when you explain the delay.",

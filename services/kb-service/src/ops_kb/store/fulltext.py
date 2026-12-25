@@ -38,6 +38,9 @@ class NarrowedScope(Protocol):
     @property
     def conditions(self) -> Sequence[tuple[str, str, str]]: ...
 
+    @property
+    def use_outdated(self) -> bool: ...
+
     def narrows(self) -> bool: ...
 
 
@@ -52,6 +55,9 @@ class Narrowing(Protocol):
     def collection(self) -> str | None: ...
 
     @property
+    def verified_only(self) -> bool: ...
+
+    @property
     def match(self) -> str: ...
 
     @property
@@ -62,9 +68,22 @@ class Narrowing(Protocol):
 # brokers selling travel insurance" shares two of five terms with a rate sheet and is not answered by it. With at least
 # two terms in the question, a passage must also share two, so one common word ("mortgage") never carries a passage on
 # its own. A long prompt (a workflow agent step with its instructions) is scored against a bounded term set, or the
-# answering passage falls under the floor because the extra words drown it.
+# answering passage falls under the floor because the extra words drown it. A passage that shares more of a long
+# question's terms than the bound holds them all for the score's purpose: the share never reads above 1.
 MIN_SHARED_TERMS = 2
 TERM_CAP = 6
+# A unit's score in SQL, the same number `share` gives a returned row. The order is by the terms shared, so of two
+# units at 1 the one holding more of a long question still comes first.
+_SHARE = "LEAST(1.0, CAST(shared AS FLOAT) / LEAST(total, :term_cap))"
+
+
+def share(shared: int, total: int) -> float:
+    """The keyword score: the share of the question's terms a unit holds, of at most TERM_CAP terms, from 0 to 1."""
+    return min(1.0, float(shared) / float(min(total, TERM_CAP)))
+
+
+# A verification that has not expired: a verified document past its review date no longer counts.
+CURRENTLY_VERIFIED = "(i.verified AND (i.review_by IS NULL OR i.review_by >= CURRENT_DATE))"
 
 
 def scope_sql(kb_ids: list[str], how: Narrowing | None) -> tuple[str, dict[str, str]]:
@@ -92,6 +111,8 @@ def scope_sql(kb_ids: list[str], how: Narrowing | None) -> tuple[str, dict[str, 
     for kb_id in kb_ids:
         sc = how.scopes.get(kb_id) if how is not None else None
         rule = [f"l.kb_id = {bind(kb_id)}"]
+        if sc is None or not sc.use_outdated:
+            rule.append("i.outdated_at IS NULL")
         if sc is not None and sc.narrows():
             if sc.collections:
                 rule.append(f"s.collection IN ({listed(sc.collections)})")
@@ -112,6 +133,8 @@ def scope_sql(kb_ids: list[str], how: Narrowing | None) -> tuple[str, dict[str, 
         clause += f" AND s.collection = {bind(how.collection)}"
     if how is not None and how.conditions:
         clause += f" AND {held(how.match, how.conditions)}"
+    if how is not None and how.verified_only:
+        clause += f" AND {CURRENTLY_VERIFIED}"
     return clause, params
 
 
@@ -128,7 +151,8 @@ def _condition(field: str, op: str, value: str, bind: Callable[[str], str], list
     return f"{field} = {bind(value)}"
 
 
-# Every index unit of a live piece of an indexed item in a source the knowledge base reads, scored against the
+# Every index unit of a live piece in a source the knowledge base reads (an item's status describes its newest file,
+# so one being read or failed still answers from its live pieces; a skipped one does not), scored against the
 # question's lexemes. A piece is returned by its best unit (its own text, a child, a question).
 _SEARCH = """
     WITH q AS (
@@ -136,7 +160,11 @@ _SEARCH = """
     ),
     hits AS (
         SELECT l.kb_id, c.id AS chunk_id, c.item_id, c.version, c.title, c.section, c.page, c.position, c.text,
-               u.kind AS unit_kind, u.text AS unit_text, i.file_id, i.url, i.verified,
+               u.kind AS unit_kind, u.text AS unit_text, i.url, i.verified,
+               CASE WHEN cv.file_id = '' THEN NULL WHEN i.status = 'indexed' THEN i.file_id ELSE cv.file_id END
+                   AS file_id,
+               (i.verified AND (i.review_by IS NULL OR i.review_by >= CURRENT_DATE)) AS boosted,
+               (i.review_by IS NOT NULL AND i.review_by < CURRENT_DATE) AS review_overdue,
                (SELECT count(*) FROM unnest(q.terms) t WHERE u.tsv @@ to_tsquery('english', quote_literal(t)))
                    AS shared,
                cardinality(q.terms) AS total,
@@ -144,8 +172,10 @@ _SEARCH = """
                    array(SELECT quote_literal(t) FROM unnest(q.terms) t), ' | '))) AS rank
         FROM q, kb_units u
         JOIN kb_chunks c ON c.tenant_id = u.tenant_id AND c.id = u.chunk_id AND c.withdrawn_at IS NULL
-        JOIN kb_items i ON i.tenant_id = c.tenant_id AND i.id = c.item_id AND i.status = 'indexed'
-             AND i.duplicate_of IS NULL
+        JOIN kb_items i ON i.tenant_id = c.tenant_id AND i.id = c.item_id
+             AND i.status IN ('indexed', 'reading', 'failed')
+             AND i.duplicate_of IS NULL AND i.retired_at IS NULL
+        LEFT JOIN kb_item_versions cv ON cv.tenant_id = i.tenant_id AND cv.item_id = i.id AND cv.status = 'current'
         JOIN kb_base_sources l ON l.tenant_id = i.tenant_id AND l.source_id = i.source_id
         JOIN kb_sources s ON s.tenant_id = i.tenant_id AND s.id = i.source_id
         WHERE u.tenant_id = :tenant AND l.kb_id IN :kb_ids AND {scope}
@@ -155,10 +185,10 @@ _SEARCH = """
     )
     SELECT * FROM hits
     WHERE shared >= LEAST(:min_shared, total)
-      AND CAST(shared AS FLOAT) / LEAST(total, :term_cap) >= :floor
-    ORDER BY CAST(shared AS FLOAT) / LEAST(total, :term_cap) DESC, rank DESC
+      AND {share} >= :floor
+    ORDER BY shared DESC, rank DESC
     LIMIT :limit
-    """
+    """.replace("{share}", _SHARE)
 # Units read per piece asked for: a piece's own text, a child and a question can all match, and each piece is
 # returned once.
 OVERFETCH = 4
@@ -182,6 +212,9 @@ class PieceHit(TypedDict):
     file_id: str | None
     url: str | None
     verified: bool
+    # Verified and not past its review date: what ranks it higher.
+    boosted: bool
+    review_overdue: bool
 
 
 class KeywordHit(PieceHit):
@@ -211,6 +244,8 @@ def piece_of(r: RowMapping) -> PieceHit:
         file_id=r["file_id"],
         url=r["url"],
         verified=r["verified"],
+        boosted=r["boosted"],
+        review_overdue=r["review_overdue"],
     )
 
 
@@ -256,7 +291,7 @@ class KeywordLane(Store):
                 shared=r["shared"],
                 total=r["total"],
                 rank=r["rank"],
-                lane_score=float(r["shared"]) / float(min(r["total"], TERM_CAP)),
+                lane_score=share(r["shared"], r["total"]),
             )
             for r in rows
         ]

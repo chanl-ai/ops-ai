@@ -21,7 +21,7 @@ from ops_kb.ai import AiClient, models_clients
 from ops_kb.files import KnowledgeFiles
 from ops_service_kit.settings import Endpoint
 
-from .conftest import kb_client
+from .conftest import kb_client, sync_run
 from .pdfs import policy_pdf
 from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
@@ -97,7 +97,7 @@ async def questions_on(client: httpx.AsyncClient, src: dict[str, Any]) -> tuple[
         201,
     )
     await upload(client, src["id"], "wires.pdf", policy_pdf("Wire handbook", SECTIONS))
-    run = data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    run = await sync_run(client, src["id"])
     return kb, run
 
 
@@ -133,7 +133,7 @@ async def test_a_new_version_asks_only_for_the_piece_that_changed(client: httpx.
     ai.asked.clear()
     changed = [*SECTIONS[:2], ("International wires", "Wires abroad now also need the purpose of the payment.")]
     await upload(client, src["id"], "wires.pdf", policy_pdf("Wire handbook", changed))
-    run = data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    run = await sync_run(client, src["id"])
     assert ai.asked == ["International wires"] and run["counts"]["modelCalls"] == 1, (ai.asked, run["counts"])
 
 
@@ -154,7 +154,7 @@ async def test_a_down_model_indexes_the_document_without_questions_and_says_why(
 async def finished(client: httpx.AsyncClient, run_id: str) -> dict[str, Any]:
     for _ in range(200):
         run = data(await client.get(f"/v1/sync-runs/{run_id}"))
-        if run["status"] != "running":
+        if run["status"] not in ("queued", "running"):
             return run
         await asyncio.sleep(0.02)
     raise AssertionError(f"run {run_id} did not finish")

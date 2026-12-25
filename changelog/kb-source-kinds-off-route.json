@@ -1,0 +1,1 @@
+{"date": "2026-12-24", "title": "Add source opens while app states cannot be read", "description": "Files and the other source kinds are listed even when apps that are off cannot be looked up.", "tag": "fix"}

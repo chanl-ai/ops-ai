@@ -3,7 +3,7 @@
 import * as React from 'react';
 import Link from 'next/link';
 import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { BadgeCheck, Folder, Sparkles, Type } from 'lucide-react';
+import { Folder, Sparkles, Type } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { Badge } from '@/components/ui/badge';
@@ -20,6 +20,8 @@ import { ApiError } from '@/lib/api/contract';
 import { documentCore } from '@/components/knowledge/document-core';
 import { drawnAsPages, noPreviewReason, previewKind } from '@/components/shared/document-preview';
 import { DocumentBadges, DocumentNotices } from '@/components/knowledge/document-notices';
+import { DocumentTrustActions } from '@/components/knowledge/document-trust';
+import { DocumentPanel } from '@/components/knowledge/document-panel';
 import { FileDownloadButton } from '@/components/files/file-actions';
 import { FileViewer } from '@/components/files/file-viewer';
 import { READ_BY } from '@/components/knowledge/document-sheet';
@@ -27,8 +29,7 @@ import { blockById, DocumentText, textBoxes } from '@/components/knowledge/docum
 import { MimeIcon } from '@/components/knowledge/knowledge-meta';
 import { PageStepper } from '@/components/knowledge/page-stepper';
 import { useFile } from '@/hooks/file-queries';
-import { useItem, useItemText, useVerifyItem } from '@/hooks/knowledge-queries';
-import { useCan } from '@/hooks/me-queries';
+import { useItem, useItemText } from '@/hooks/knowledge-queries';
 import { mimeLabel, plural, shortDate } from '@/lib/format';
 import type { ItemText, ItemTextBlock } from '@/lib/types/knowledge';
 
@@ -51,11 +52,15 @@ function Original({ fileId, text, page, onPage, selected, onSelect, stepper }: {
 /**
  * One knowledge document: the original on the left, what was read from it on the right, section by section.
  * Choosing a paragraph turns to its page and highlights its lines; choosing a highlight selects its paragraph.
- * `?page=` opens at a cited page.
+ * `?page=` opens at a cited page, and `?piece=` opens the document sheet at that passage of the current version.
  */
 export default function KnowledgeDocumentPage() {
   const { itemId } = useParams<{ itemId: string }>();
-  const asked = Math.max(1, Math.floor(Number(useSearchParams().get('page'))) || 1);
+  const address = useSearchParams();
+  const asked = Math.max(1, Math.floor(Number(address.get('page'))) || 1);
+  // A found passage's link names it (`?piece=`): the document sheet opens over the page at that passage, marked.
+  const askedPiece = Math.floor(Number(address.get('piece'))) || 0;
+  const [pieceClosed, setPieceClosed] = React.useState<number | null>(null);
   const item = useItem(itemId);
   const [page, setPage] = React.useState(asked);
   const router = useRouter();
@@ -71,8 +76,6 @@ export default function KnowledgeDocumentPage() {
   // The text is asked for only once the item answers, so a document the person cannot see makes one request, not two.
   const text = useItemText(itemId, page, !!item.data);
   const [wanted, setWanted] = React.useState<string | null>(null);
-  const verify = useVerifyItem();
-  const canVerify = useCan('knowledge', 'edit') === true;
   const [selected, setSelected] = React.useState<string | null>(null);
   React.useEffect(() => {
     // Select the paragraph a card's claim quotes once the page it is on has been read (not the page before it).
@@ -197,23 +200,15 @@ export default function KnowledgeDocumentPage() {
         </span>
       }
       actions={
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           {it.fileId && <FileDownloadButton fileId={it.fileId} name={it.path.split('/').pop() ?? it.title} label="Download original" />}
-          {canVerify && (
-            <Button
-              variant="outline"
-              disabled={verify.isPending}
-              data-testid="document-verify"
-              onClick={() =>
-                verify.mutate({ id: it.id, verified: !it.verified }, { onSuccess: () => toast.success(it.verified ? 'Verification removed' : 'Marked verified'), onError: (e) => toast.error('Couldn’t update verification', { description: e.message }) })
-              }
-            >
-              <BadgeCheck className="size-4" /> {it.verified ? 'Remove verification' : 'Mark verified'}
-            </Button>
-          )}
+          <DocumentTrustActions item={it} />
         </div>
       }
     >
+      {askedPiece > 0 && pieceClosed !== askedPiece && (
+        <DocumentPanel itemId={itemId} page={address.get('page') ? asked : undefined} piece={{ number: askedPiece, version: it.version }} onClose={() => setPieceClosed(askedPiece)} />
+      )}
       <DocumentNotices item={it} />
       <DocumentCard itemId={itemId} onOpen={openClaim} />
       {!wide && it.fileId && kind === 'none' && view === 'text' && (

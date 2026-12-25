@@ -13,9 +13,16 @@ class AccessMembers(TypedDict, closed=True):
     principals: list[str]
 
 
+class AddDocumentsIn(TypedDict, closed=True):
+    fileIds: list[str]
+    names: NotRequired[dict[str, str] | None]
+
+
 class AddedFile(TypedDict, closed=True):
+    beside: NotRequired[str | None]
     fileId: str
     name: str
+    replaced: bool
 
 
 class AiApprovalIn(TypedDict, closed=True):
@@ -60,10 +67,28 @@ class BasesCitation(TypedDict, closed=True):
     n: int
     page: NotRequired[int | None]
     pieceNumber: NotRequired[int | None]
+    reviewOverdue: NotRequired[bool | None]
     section: str
     snippet: str
     title: str
+    verified: NotRequired[bool | None]
     version: str
+
+
+class BulkIn(TypedDict, closed=True):
+    action: Literal["verify", "owner", "review", "retire", "restore"]
+    ids: list[str]
+    owner: NotRequired[str | None]
+    reviewDue: NotRequired[str | None]
+    until: NotRequired[str | None]
+
+
+class BulkResult(TypedDict, closed=True):
+    code: NotRequired[str | None]
+    id: str
+    message: NotRequired[str | None]
+    ok: bool
+    title: NotRequired[str | None]
 
 
 class CardClaim(TypedDict, closed=True):
@@ -85,6 +110,11 @@ class ChangeViewCounts(TypedDict, closed=True):
     mine: int
     open: int
     resolved: int
+
+
+class CitedDocument(TypedDict, closed=True):
+    id: str
+    title: str
 
 
 class DecideIn(TypedDict, closed=True):
@@ -153,6 +183,7 @@ class FaqDraft(TypedDict, closed=True):
 
 class FileIdsIn(TypedDict, closed=True):
     fileIds: list[str]
+    names: NotRequired[dict[str, str] | None]
 
 
 class FileSourceConfig(TypedDict, closed=True):
@@ -169,6 +200,15 @@ class FilterCondition(TypedDict, closed=True):
 class FilterGroup(TypedDict, closed=True):
     conditions: NotRequired[list[FilterCondition]]
     match: NotRequired[Literal["all", "any"]]
+
+
+class FlagIn(TypedDict, closed=True):
+    kind: Literal["outdated", "check"]
+    note: NotRequired[str]
+
+
+class FlagStatusIn(TypedDict, closed=True):
+    status: Literal["resolved", "dismissed"]
 
 
 class Governance(TypedDict, closed=True):
@@ -214,45 +254,6 @@ class IngestColumn(TypedDict, closed=True):
     role: Literal["searchable", "metadata", "ignored"]
 
 
-class Item(TypedDict, closed=True):
-    acl: list[str]
-    chunkCount: int
-    collection: str
-    digest: str
-    duplicateCopy: NotRequired[DuplicateCopy | None]
-    duplicateOf: NotRequired[str | None]
-    effectiveDate: str
-    error: NotRequired[str | None]
-    errorClass: NotRequired[str | None]
-    externalId: str
-    family: str
-    fileId: NotRequired[str | None]
-    folder: NotRequired[str | None]
-    freshness: str
-    id: str
-    metadata: dict[str, str]
-    mimeType: str
-    modifiedAt: str
-    owner: str
-    ownerName: str
-    pageCount: NotRequired[int | None]
-    path: str
-    processedAt: NotRequired[str | None]
-    queries30d: int
-    reviewBy: str
-    sensitivity: str
-    sizeBytes: int
-    sourceId: str
-    status: str
-    tags: list[str]
-    title: str
-    url: NotRequired[str | None]
-    verified: bool
-    version: str
-    versionStatus: str
-    warning: NotRequired[str | None]
-
-
 class ItemCard(TypedDict, closed=True):
     author: str
     claims: list[CardClaim]
@@ -262,6 +263,17 @@ class ItemCard(TypedDict, closed=True):
     status: Literal["done", "none"]
     summary: str
     type: str
+
+
+class ItemFlag(TypedDict, closed=True):
+    id: str
+    itemId: str
+    kind: str
+    note: str
+    raisedAt: str
+    raisedBy: str
+    raisedByName: str
+    status: str
 
 
 class ItemRevision(TypedDict, closed=True):
@@ -365,6 +377,10 @@ class OptionsPage(TypedDict, closed=True):
     nextCursor: NotRequired[str | None]
 
 
+class OutdatedIn(TypedDict, closed=True):
+    note: NotRequired[str]
+
+
 class OwnerIn(TypedDict, closed=True):
     owner: str
 
@@ -394,6 +410,7 @@ class PassageOut(TypedDict, closed=True):
     page: NotRequired[int | None]
     pieceNumber: NotRequired[int | None]
     reranked: NotRequired[float | None]
+    reviewOverdue: NotRequired[bool | None]
     score: float
     section: str
     snippet: str
@@ -424,9 +441,11 @@ class PlaygroundCitation(TypedDict, closed=True):
     page: NotRequired[int | None]
     pieceNumber: NotRequired[int | None]
     readBy: NotRequired[str | None]
+    reviewOverdue: NotRequired[bool | None]
     section: str
     snippet: str
     title: str
+    verified: NotRequired[bool | None]
     version: str
 
 
@@ -464,12 +483,38 @@ class PublicLink(TypedDict, closed=True):
 
 
 class QueryIn(TypedDict, closed=True):
+    agentLimits: NotRequired[bool]
     alsoKbIds: NotRequired[list[str] | None]
     collection: NotRequired[str | None]
     filters: NotRequired[FilterGroup | None]
     meaningThreshold: NotRequired[float | None]
     question: str
     threshold: NotRequired[float | None]
+    verifiedOnly: NotRequired[bool]
+
+
+class Question(TypedDict, closed=True):
+    assignee: str | None
+    cited: list[CitedDocument]
+    count: int
+    firstAsked: str
+    fixed: CitedDocument | None
+    id: str
+    kbId: str
+    kind: Literal["unanswered", "reported"]
+    lastAsked: str
+    origin: Literal["search", "withheld", "thumbs_down"]
+    question: str
+    reasons: list[str]
+    solvedAt: str | None
+    solvedBy: str | None
+    status: Literal["open", "solved", "discarded"]
+
+
+class QuestionIn(TypedDict, closed=True):
+    assignee: NotRequired[str | None]
+    fixedItemId: NotRequired[str | None]
+    status: NotRequired[Literal["open", "solved", "discarded"] | None]
 
 
 class Reader(TypedDict, closed=True):
@@ -489,11 +534,17 @@ class ReadingPage(TypedDict, closed=True):
 
 
 class RerankOut(TypedDict, closed=True):
+    dropped: NotRequired[int]
+    limits: NotRequired[Literal["agent", "query"] | None]
     model: str
     ms: NotRequired[int]
     ran: bool
     scored: NotRequired[int]
     skipped: NotRequired[str | None]
+
+
+class RetireIn(TypedDict, closed=True):
+    reason: NotRequired[str]
 
 
 class RetrievalSettings(TypedDict, closed=True):
@@ -512,6 +563,10 @@ class RetrievalSettings(TypedDict, closed=True):
     tagsExclude: list[str]
     tagsInclude: list[str]
     threshold: float
+
+
+class ReviewByIn(TypedDict, closed=True):
+    reviewDue: str | None
 
 
 class RewriteOut(TypedDict, closed=True):
@@ -591,6 +646,7 @@ class SearchIn(TypedDict, closed=True):
     meaningThreshold: NotRequired[float | None]
     question: str
     threshold: NotRequired[float | None]
+    verifiedOnly: NotRequired[bool]
 
 
 class SkippedLane(TypedDict, closed=True):
@@ -642,6 +698,7 @@ class SourceIn(TypedDict, closed=True):
     kbIds: NotRequired[list[str]]
     metadataMapping: NotRequired[list[dict[str, JsonValue]] | None]
     name: str
+    names: NotRequired[dict[str, str] | None]
     owner: NotRequired[str | None]
     parsing: NotRequired[dict[str, JsonValue] | None]
     rules: NotRequired[list[dict[str, JsonValue]] | None]
@@ -721,6 +778,8 @@ class SyncIn(TypedDict, closed=True):
 
 
 class SyncRun(TypedDict, closed=True):
+    attempt: NotRequired[int | None]
+    attempts: NotRequired[int | None]
     cancelledBy: NotRequired[str | None]
     counts: dict[str, int]
     durationSec: float
@@ -728,15 +787,20 @@ class SyncRun(TypedDict, closed=True):
     finishedAt: NotRequired[str | None]
     id: str
     log: list[str]
+    nextTryAt: NotRequired[str | None]
     phases: list[RunPhase]
+    retryReason: NotRequired[str | None]
     sourceId: str
     startedAt: str
     status: str
     trigger: str
+    waiting: NotRequired[Literal["worker", "run"] | None]
 
 
 class SyncSettings(TypedDict, closed=True):
     changes: Literal["apply", "review"]
+    keepUnansweredQuestions: bool
+    leaveOutOutdated: bool
     notifyOnFailure: bool
     removedAtSource: Literal["remove", "keep"]
     staleAfterDays: int
@@ -784,26 +848,14 @@ class ToolSourceConfig(TypedDict, closed=True):
     values: dict[str, JsonValue] | None
 
 
-class ValidationError(TypedDict):
-    ctx: NotRequired[dict[str, Any]]
-    input: NotRequired[Any]
-    loc: list[str | int]
-    msg: str
-    type: str
-
-
 class VerifyIn(TypedDict, closed=True):
+    until: NotRequired[str | None]
     verified: bool
 
 
 class WaitingHost(TypedDict, closed=True):
     host: str
     runKey: str | None
-
-
-class WrittenItem(TypedDict, closed=True):
-    item: Item
-    outcome: Literal["created", "updated", "unchanged"]
 
 
 class WrittenItemIn(TypedDict, closed=True):
@@ -849,8 +901,56 @@ class BasesAnswer(TypedDict, closed=True):
     synthesisMs: int
 
 
+class BulkOut(TypedDict, closed=True):
+    done: int
+    results: list[BulkResult]
+    skipped: int
+
+
+class CreatedSource(TypedDict, closed=True):
+    access: str
+    aiCeiling: NotRequired[float]
+    aiStepsWaiting: list[str]
+    cleaning: SourceCleaning
+    collection: str
+    config: ToolSourceConfig | FileSourceConfig
+    createdAt: str
+    deletedAtSource: str
+    files: NotRequired[list[AddedFile]]
+    health: SourceHealth
+    id: str
+    ingest: SourceIngest
+    itemsFailed: int
+    itemsIndexed: int
+    itemsPending: int
+    kind: str
+    kindLabel: str
+    lastRunStatus: NotRequired[str | None]
+    lastSyncAt: NotRequired[str | None]
+    metadataMapping: list[SourceMetadataMapping]
+    name: str
+    nextSyncAt: NotRequired[str | None]
+    notifyOnFailure: bool
+    owner: str
+    parsing: SourceParsing
+    permissions: SourcePermissions
+    rebuild: NotRequired[SyncRun | None]
+    rules: list[SourceRule]
+    schedule: ScheduleManual | ScheduleHourly | ScheduleDaily | ScheduleWeekly
+    scopeSummary: str
+    sensitivity: str
+    staleAfterDays: int
+    status: str
+    tags: list[str]
+    titleFrom: str
+    type: str
+    usedByKbIds: list[str]
+    waitingHosts: list[WaitingHost]
+
+
 class DocumentRow(TypedDict, closed=True):
     acl: list[str]
+    answeringVersion: NotRequired[str | None]
     chunkCount: int
     collection: str
     digest: str
@@ -869,22 +969,31 @@ class DocumentRow(TypedDict, closed=True):
     metadata: dict[str, str]
     mimeType: str
     modifiedAt: str
+    openFlags: list[ItemFlag]
+    outdatedStillUsed: NotRequired[bool | None]
     owner: str
     ownerName: str
     pageCount: NotRequired[int | None]
     path: str
     processedAt: NotRequired[str | None]
     queries30d: int
+    retiredAt: NotRequired[str | None]
+    retiredBy: NotRequired[str | None]
+    retiredByName: NotRequired[str | None]
     reviewBy: str
+    reviewDue: str
     sensitivity: str
     sizeBytes: int
     sourceId: str
     sourceName: str
+    staleReason: str
+    state: str
     status: str
     tags: list[str]
     title: str
     url: NotRequired[str | None]
     verified: bool
+    verifiedAt: NotRequired[str | None]
     version: str
     versionStatus: str
     warning: NotRequired[str | None]
@@ -905,6 +1014,16 @@ class EnvelopeBasesAnswer(TypedDict, closed=True):
     success: Literal[True]
 
 
+class EnvelopeBulkOut(TypedDict, closed=True):
+    data: BulkOut
+    success: Literal[True]
+
+
+class EnvelopeCreatedSource(TypedDict, closed=True):
+    data: CreatedSource
+    success: Literal[True]
+
+
 class EnvelopeEventOut(TypedDict, closed=True):
     data: EventOut
     success: Literal[True]
@@ -915,8 +1034,8 @@ class EnvelopeItemCard(TypedDict, closed=True):
     success: Literal[True]
 
 
-class EnvelopeItem(TypedDict, closed=True):
-    data: Item
+class EnvelopeItemFlag(TypedDict, closed=True):
+    data: ItemFlag
     success: Literal[True]
 
 
@@ -927,6 +1046,11 @@ class EnvelopeLookups(TypedDict, closed=True):
 
 class EnvelopeOptionsPage(TypedDict, closed=True):
     data: OptionsPage
+    success: Literal[True]
+
+
+class EnvelopeQuestion(TypedDict, closed=True):
+    data: Question
     success: Literal[True]
 
 
@@ -945,11 +1069,6 @@ class EnvelopeSyncRun(TypedDict, closed=True):
     success: Literal[True]
 
 
-class EnvelopeWrittenItem(TypedDict, closed=True):
-    data: WrittenItem
-    success: Literal[True]
-
-
 class EnvelopeListNamedRef(TypedDict, closed=True):
     data: list[NamedRef]
     success: Literal[True]
@@ -957,6 +1076,11 @@ class EnvelopeListNamedRef(TypedDict, closed=True):
 
 class EnvelopeListPluginSource(TypedDict, closed=True):
     data: list[PluginSource]
+    success: Literal[True]
+
+
+class EnvelopeListSyncRun(TypedDict, closed=True):
+    data: list[SyncRun]
     success: Literal[True]
 
 
@@ -973,8 +1097,53 @@ class EventIn(TypedDict, closed=True):
     teamId: str
 
 
-class HTTPValidationError(TypedDict):
-    detail: NotRequired[list[ValidationError]]
+class Item(TypedDict, closed=True):
+    acl: list[str]
+    answeringVersion: NotRequired[str | None]
+    chunkCount: int
+    collection: str
+    digest: str
+    duplicateCopy: NotRequired[DuplicateCopy | None]
+    duplicateOf: NotRequired[str | None]
+    effectiveDate: str
+    error: NotRequired[str | None]
+    errorClass: NotRequired[str | None]
+    externalId: str
+    family: str
+    fileId: NotRequired[str | None]
+    folder: NotRequired[str | None]
+    freshness: str
+    id: str
+    metadata: dict[str, str]
+    mimeType: str
+    modifiedAt: str
+    openFlags: list[ItemFlag]
+    outdatedStillUsed: NotRequired[bool | None]
+    owner: str
+    ownerName: str
+    pageCount: NotRequired[int | None]
+    path: str
+    processedAt: NotRequired[str | None]
+    queries30d: int
+    retiredAt: NotRequired[str | None]
+    retiredBy: NotRequired[str | None]
+    retiredByName: NotRequired[str | None]
+    reviewBy: str
+    reviewDue: str
+    sensitivity: str
+    sizeBytes: int
+    sourceId: str
+    staleReason: str
+    state: str
+    status: str
+    tags: list[str]
+    title: str
+    url: NotRequired[str | None]
+    verified: bool
+    verifiedAt: NotRequired[str | None]
+    version: str
+    versionStatus: str
+    warning: NotRequired[str | None]
 
 
 class ItemChunk(TypedDict, closed=True):
@@ -1120,12 +1289,6 @@ class Lanes(TypedDict, closed=True):
     skipped: list[SkippedLane]
 
 
-class ListResultDocumentRow(TypedDict, closed=True):
-    data: list[DocumentRow]
-    facets: dict[str, dict[str, int]]
-    pagination: Pagination
-
-
 class ListResultItemChunk(TypedDict, closed=True):
     data: list[ItemChunk]
     facets: dict[str, dict[str, int]]
@@ -1140,6 +1303,12 @@ class ListResultItem(TypedDict, closed=True):
 
 class ListResultKnowledgeBaseRow(TypedDict, closed=True):
     data: list[KnowledgeBaseRow]
+    facets: dict[str, dict[str, int]]
+    pagination: Pagination
+
+
+class ListResultQuestion(TypedDict, closed=True):
+    data: list[Question]
     facets: dict[str, dict[str, int]]
     pagination: Pagination
 
@@ -1338,6 +1507,12 @@ class TextSection(TypedDict, closed=True):
     page: int | None
 
 
+class WrittenItem(TypedDict, closed=True):
+    item: Item | None
+    outcome: Literal["created", "updated", "unchanged", "queued"]
+    run: NotRequired[SyncRun | None]
+
+
 class ChangeList(TypedDict, closed=True):
     data: list[KnowledgeChange]
     facets: dict[str, dict[str, int]]
@@ -1345,8 +1520,25 @@ class ChangeList(TypedDict, closed=True):
     viewCounts: ChangeViewCounts
 
 
+class DocumentList(TypedDict, closed=True):
+    bulkMax: int
+    data: list[DocumentRow]
+    facets: dict[str, dict[str, int]]
+    pagination: Pagination
+
+
 class EnvelopeChangeList(TypedDict, closed=True):
     data: ChangeList
+    success: Literal[True]
+
+
+class EnvelopeDocumentList(TypedDict, closed=True):
+    data: DocumentList
+    success: Literal[True]
+
+
+class EnvelopeItem(TypedDict, closed=True):
+    data: Item
     success: Literal[True]
 
 
@@ -1357,11 +1549,6 @@ class EnvelopeKnowledgeBase(TypedDict, closed=True):
 
 class EnvelopeKnowledgeChange(TypedDict, closed=True):
     data: KnowledgeChange
-    success: Literal[True]
-
-
-class EnvelopeListResultDocumentRow(TypedDict, closed=True):
-    data: ListResultDocumentRow
     success: Literal[True]
 
 
@@ -1377,6 +1564,11 @@ class EnvelopeListResultItem(TypedDict, closed=True):
 
 class EnvelopeListResultKnowledgeBaseRow(TypedDict, closed=True):
     data: ListResultKnowledgeBaseRow
+    success: Literal[True]
+
+
+class EnvelopeListResultQuestion(TypedDict, closed=True):
+    data: ListResultQuestion
     success: Literal[True]
 
 
@@ -1402,6 +1594,11 @@ class EnvelopeSourceDetail(TypedDict, closed=True):
 
 class EnvelopeSource(TypedDict, closed=True):
     data: Source
+    success: Literal[True]
+
+
+class EnvelopeWrittenItem(TypedDict, closed=True):
+    data: WrittenItem
     success: Literal[True]
 
 
@@ -1433,6 +1630,7 @@ class ItemText(TypedDict, closed=True):
 
 class ItemWithDetail(TypedDict, closed=True):
     acl: list[str]
+    answeringVersion: NotRequired[str | None]
     chunkCount: int
     collection: str
     detail: ItemDetail
@@ -1451,6 +1649,8 @@ class ItemWithDetail(TypedDict, closed=True):
     metadata: dict[str, str]
     mimeType: str
     modifiedAt: str
+    openFlags: list[ItemFlag]
+    outdatedStillUsed: NotRequired[bool | None]
     owner: str
     ownerName: str
     pageCount: NotRequired[int | None]
@@ -1458,18 +1658,25 @@ class ItemWithDetail(TypedDict, closed=True):
     processedAt: NotRequired[str | None]
     queries30d: int
     reading: NotRequired[ItemReading | None]
+    retiredAt: NotRequired[str | None]
+    retiredBy: NotRequired[str | None]
+    retiredByName: NotRequired[str | None]
     reviewBy: str
+    reviewDue: str
     sensitivity: str
     settingsUsed: NotRequired[ItemSettingsUsed | None]
     sizeBytes: int
     sourceId: str
     sourceName: str
     sourceType: str
+    staleReason: str
+    state: str
     status: str
     tags: list[str]
     title: str
     url: NotRequired[str | None]
     verified: bool
+    verifiedAt: NotRequired[str | None]
     version: str
     versionStatus: str
     warning: NotRequired[str | None]
@@ -1542,12 +1749,14 @@ class SourceKind(TypedDict, closed=True):
     group: Literal["built_in", "apps"]
     inputs: NotRequired[dict[str, JsonValue]]
     kind: str
+    mayManage: NotRequired[bool | None]
     needsConnection: NotRequired[bool]
     pickers: NotRequired[bool]
     plugin: NotRequired[str | None]
     previews: NotRequired[bool]
     site: NotRequired[bool]
     source: NotRequired[str | None]
+    state: NotRequired[Literal["off", "needs_sign_in_setup", "not_connected", "ready"] | None]
     title: str
     type: str
 

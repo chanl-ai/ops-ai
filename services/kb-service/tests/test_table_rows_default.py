@@ -14,7 +14,7 @@ import re
 from datetime import datetime
 from pathlib import Path
 from tempfile import mkdtemp
-from typing import Any
+from typing import Any, cast
 
 import httpx
 import pytest
@@ -22,21 +22,31 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_identity.fastapi import DEV_TEAM
-from ops_kb import schedule
+from ops_kb import jobs, schedule
 from ops_kb.agents import StaticAgents
 from ops_kb.files import KnowledgeFiles
 from ops_kb.search import HybridRetriever
 from ops_kb.service import KnowledgeService, Who
 from ops_kb.store import KnowledgeStore
-from ops_kb.store.knowledge import CardWrite, ChunkRow, kb_bases, kb_items, kb_sources, outbox_relay
+from ops_kb.store.knowledge import (
+    CardWrite,
+    ChunkRow,
+    heartbeats,
+    kb_bases,
+    kb_items,
+    kb_jobs,
+    kb_sources,
+    outbox_relay,
+)
 from ops_kb.store.vectors import PgVectorStore
 from ops_service_kit.http import JsonValue
 from ops_service_kit.narrow import json_object
 from ops_service_kit.settings import Settings
-from ops_store import isolation
+from ops_store import background, isolation
+from ops_store.job_runner import JobRunner
 from ops_store.team_scope import acting_as
 
-from .conftest import kb_client
+from .conftest import kb_client, sync_run
 from .pdfs import HARDSHIP
 from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
@@ -165,21 +175,7 @@ def beat_service(
         embedder=embedder,
         vectors=PgVectorStore(engine) if embedder is not None else None,
     )
-    service.rebuilds = Started()
     return service
-
-
-class Started(set[asyncio.Task[None]]):
-    """The service's running rebuilds, also keeping each one until `settled` reads it: one that ended before then
-    has left the set, and its error would go unread."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.unread: list[asyncio.Task[None]] = []
-
-    def add(self, element: asyncio.Task[None]) -> None:
-        self.unread.append(element)
-        super().add(element)
 
 
 async def one_pass(service: KnowledgeService, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -201,13 +197,27 @@ async def one_pass(service: KnowledgeService, monkeypatch: pytest.MonkeyPatch) -
         monkeypatch.setattr(schedule, "purge_scores", last)
 
 
+def job_worker(service: KnowledgeService) -> JobRunner:
+    """The job runner a server runs, over this service."""
+    return jobs.worker(service, beats=heartbeats(service.store.engine))
+
+
 async def settled(service: KnowledgeService) -> None:
-    """The rebuilds a pass started, and any they started in turn, run to their end; one that raised fails the test."""
-    rebuilds = service.rebuilds
-    assert isinstance(rebuilds, Started)
-    while rebuilds.unread:
-        batch, rebuilds.unread = rebuilds.unread, []
-        await asyncio.gather(*batch)
+    """The rebuilds a pass queued, and any they queued in turn, run to their end."""
+    tenant = cast(OneTenantStore, service.store).only
+    left = sa.select(sa.func.count()).select_from(kb_jobs)
+    left = left.where(kb_jobs.c.tenant_id == tenant, kb_jobs.c.status.in_(("queued", "claimed")))
+    async with background.supervisor():
+        worker = job_worker(service)
+        for _ in range(1500):
+            await worker.pump()
+            await worker.drain()
+            with isolation.tenant_wide("test: the jobs left", tenant_id=tenant):
+                async with isolation.isolated_tx(service.store.engine) as c:
+                    if not (await c.execute(left)).scalar_one():
+                        return
+            await asyncio.sleep(0.02)
+    raise AssertionError("the queued rebuilds never ended")
 
 
 async def settings_runs(client: httpx.AsyncClient, source_id: str) -> list[dict[str, Any]]:
@@ -225,13 +235,13 @@ async def test_items_with_no_recorded_settings_are_rebuilt_once_the_default_gain
     async with kb_client(engine, tenant, files=intake) as before:
         src = await file_source(before)
         await upload(before, src["id"], "hardship.pdf", HARDSHIP)
-        data(await before.post(f"/v1/sources/{src['id']}/sync"))
+        await sync_run(before, src["id"])
         await _as_first_built(engine, tenant, src["id"])
         assert data(await before.get(f"/v1/sources/{src['id']}"))["reindexNeeded"] is False
     monkeypatch.setenv(SWITCH, "true")
     async with kb_client(engine, tenant, files=intake) as after:
         assert data(await after.get(f"/v1/sources/{src['id']}"))["reindexNeeded"] is True
-        data(await after.post(f"/v1/sources/{src['id']}/sync"))
+        await sync_run(after, src["id"])
         assert data(await after.get(f"/v1/sources/{src['id']}"))["reindexNeeded"] is False
 
 
@@ -349,9 +359,10 @@ async def test_a_source_whose_items_cannot_be_rebuilt_starts_no_run_on_the_passe
     readings = BrokenReadings(intake)
     readings.broken = frozenset({file_id})
     service = beat_service(engine, tenant, intake, readings)
+    # The queue tries a crashed rebuild again: at once here, not after the backoff's minutes.
+    monkeypatch.setattr(jobs, "BACKOFF_S", (0.0, 0.0, 0.0))
     await one_pass(service, monkeypatch)
-    with pytest.raises(RuntimeError, match="cannot be split"):
-        await settled(service)
+    await settled(service)
     for _ in range(2):
         await one_pass(service, monkeypatch)
         await settled(service)
@@ -390,20 +401,17 @@ async def test_the_schedule_never_runs_more_than_two_rebuilds_at_once(
 
         monkeypatch.setattr(KnowledgeService, "embed_now", held_embed)
         service = beat_service(engine, tenant, intake)
-        running: list[int] = []
-        for _ in range(2):
-            await one_pass(service, monkeypatch)
-            running.append(len(service.rebuilds))
-        stale = [s["id"] for s in mine if data(await client.get(f"/v1/sources/{s['id']}"))["reindexNeeded"]]
-        gate.set()
+        await one_pass(service, monkeypatch)
+        async with background.supervisor():
+            worker = job_worker(service)
+            claimed = [await worker.pump(), await worker.pump()]
+            stale = [s["id"] for s in mine if data(await client.get(f"/v1/sources/{s['id']}"))["reindexNeeded"]]
+            gate.set()
+            await worker.drain()
         await settled(service)
-        for _ in range(3):
-            await one_pass(service, monkeypatch)
-            running.append(len(service.rebuilds))
-            await settled(service)
         left = [s["id"] for s in mine if data(await client.get(f"/v1/sources/{s['id']}"))["reindexNeeded"]]
         runs = {i: data(await client.get(f"/v1/sources/{i}/runs"))["data"] for i in left}
-    assert running[:2] == [2, 2] and len(stale) >= 1 and max(running) <= 2, (running, stale)
+    assert claimed == [2, 0] and len(stale) >= 1, (claimed, stale)
     assert left == [], f"the rebuilds that waited were started by a later pass; runs of those left: {runs}"
 
 
@@ -765,7 +773,7 @@ async def test_the_pieces_a_rebuild_writes_are_those_a_new_source_writes(
 async def test_a_question_asked_while_a_moved_source_waits_for_its_vectors_is_answered_by_the_row(
     engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A rebuild withdraws the table's piece and writes its rows, and the rows are embedded after the run ends. In
+    """A rebuild withdraws the table's piece and writes its rows, and the rows are embedded after that. In
     between the rows have no meaning vector, so the keyword lane has to answer, and never with the withdrawn piece;
     afterwards every unit of the base is embedded."""
     with isolation.tenant_wide("test: whether the database has pgvector", tenant_id=tenant):
@@ -794,19 +802,19 @@ async def test_a_question_asked_while_a_moved_source_waits_for_its_vectors_is_an
     await one_pass(service, monkeypatch)
     try:
         async with kb_client(engine, tenant, files=intake, embedder=embedder) as client:
-            for _ in range(200):
+            working = asyncio.create_task(settled(service))
+            for _ in range(500):
                 runs = await settings_runs(client, src["id"])
-                if runs and runs[0]["status"] != "running":
-                    break
+                if runs and runs[0]["counts"].get("rebuilt"):
+                    break  # the rows are written and their embedding is held
                 await asyncio.sleep(0.02)
             else:
                 raise AssertionError("the rebuild never reached its embedding")
-            assert service.rebuilds, "the rebuild is held before the rows are embedded"
             body = {"kbIds": [kb_id], "question": ASK}
             found = data(await client.post("/v1/knowledge-bases/search", json=body))
             waiting = data(await client.get(f"/v1/knowledge-bases/{kb_id}"))["embedding"]
             gate.set()
-            await settled(service)
+            await working
             done = data(await client.get(f"/v1/knowledge-bases/{kb_id}"))["embedding"]
     finally:
         # A failed check above must not leave the held rebuild holding the source's lease.
@@ -817,3 +825,50 @@ async def test_a_question_asked_while_a_moved_source_waits_for_its_vectors_is_an
     assert not any("fee 21 dollars" in t and "fee 51 dollars" in t for t in shown), "the withdrawn table piece answered"
     assert waiting["embedded"] < waiting["units"], waiting
     assert done["embedded"] == done["units"] > 0, done
+
+
+async def test_table_rows_a_person_turns_on_for_a_base_read_back_on_while_the_switch_is_off(
+    engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An install with the switch off still shows Table rows on a base's settings. The person who turns it on and
+    saves reads it back on, and the base's next source splits tables by row."""
+    monkeypatch.setenv(SWITCH, "false")
+    intake = KnowledgeFiles(Path(mkdtemp(prefix="kb-files-")))
+    async with kb_client(engine, tenant, files=intake) as client:
+        kb_id = await base(client, "Fee schedules")
+        data(await client.patch(f"/v1/knowledge-bases/{kb_id}", json={"sourceDefaults": {"strategies": WITH_ROWS}}))
+        shown = data(await client.get(f"/v1/knowledge-bases/{kb_id}"))["sourceDefaults"]["strategies"]
+        body = {"type": "push", "name": "Fee sheets", "kbIds": [kb_id]}
+        src = data(await client.post("/v1/sources", json=body), 201)
+    seen = (shown, "table_rows" in src["ingest"]["strategies"])
+    assert seen == (WITH_ROWS, True), f"the base's steps read back, and whether its new source splits by row: {seen}"
+
+
+async def test_a_base_that_holds_rows_only_as_the_default_follows_the_switch_when_it_goes_off(
+    engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A base made while rows are the default saves them with the rest of its settings. Nobody chose them, so with the
+    switch off it reads the old steps and its new source gets them, while a base a person then turns on keeps rows."""
+    async with kb_client(engine, tenant) as client:
+        kb_id = await base(client, "Fee schedules")
+    monkeypatch.setenv(SWITCH, "false")
+    async with kb_client(engine, tenant) as client:
+        shown = data(await client.get(f"/v1/knowledge-bases/{kb_id}"))["sourceDefaults"]["strategies"]
+        src = data(await client.post("/v1/sources", json={"type": "push", "name": "Fee sheets", "kbIds": [kb_id]}), 201)
+        assert (shown, "table_rows" in src["ingest"]["strategies"]) == (LEGACY, False), (shown, src["ingest"])
+        data(await client.patch(f"/v1/knowledge-bases/{kb_id}", json={"sourceDefaults": {"strategies": WITH_ROWS}}))
+        assert data(await client.get(f"/v1/knowledge-bases/{kb_id}"))["sourceDefaults"]["strategies"] == WITH_ROWS
+
+
+async def test_table_rows_a_person_turned_on_stay_on_when_another_setting_of_the_base_is_saved(
+    engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A save that names no steps keeps what the base had: with the switch off, a save of the passage size alone
+    must not drop the record that a person turned Table rows on, or the base reads back off."""
+    monkeypatch.setenv(SWITCH, "false")
+    async with kb_client(engine, tenant) as client:
+        kb_id = await base(client, "Fee schedules")
+        data(await client.patch(f"/v1/knowledge-bases/{kb_id}", json={"sourceDefaults": {"strategies": WITH_ROWS}}))
+        data(await client.patch(f"/v1/knowledge-bases/{kb_id}", json={"sourceDefaults": {"size": 500}}))
+        shown = data(await client.get(f"/v1/knowledge-bases/{kb_id}"))["sourceDefaults"]
+    assert (shown["strategies"], shown["size"]) == (WITH_ROWS, 500), shown

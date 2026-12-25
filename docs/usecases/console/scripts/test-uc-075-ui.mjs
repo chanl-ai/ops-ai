@@ -9,6 +9,7 @@ import { join } from 'node:path';
 
 import { AGENTS_PORT, FILES_PORT, KB_PORT, PLATFORM_PORT, ROOT, check, chromium, evidenceDir, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
 import { saveAgent } from '../../lib/agent_save.mjs';
+import { syncEnded } from '../../lib/sync_runs.mjs';
 
 // A failing check leaves a screenshot to look at.
 const EVIDENCE = evidenceDir('uc-075');
@@ -161,6 +162,7 @@ await withUiStack(
       const v2file = (await (await fetch(`${files}/v1/files/uploads/${v2ticket.fileId}/complete`, { method: 'POST', headers: H })).json()).data.file;
       const v2 = await fetch(`${kb}/v1/sources/${sid}/files`, { method: 'POST', headers: { ...H, 'Content-Type': 'application/json' }, body: JSON.stringify({ fileIds: [v2file.id] }) });
       const synced = await fetch(`${kb}/v1/sources/${sid}/sync`, { method: 'POST', headers: { ...H, 'Content-Type': 'application/json' }, body: '{}' });
+      if (synced.status === 202) await syncEnded(kb, synced.clone(), H);
       // A sync's replacement is recorded as already decided (origin source_sync), so it lists under Decided.
       await page.goto(`${consoleUrl}/knowledge/changes`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       let listed = false;

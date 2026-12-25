@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-24",
+  "title": "Web pages and workbooks read directly",
+  "description": "Sheet names and page menus are recognised again when files are drawn for viewing.",
+  "tag": "fix"
+}

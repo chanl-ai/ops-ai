@@ -95,13 +95,21 @@ class ParsedFile:
         return None
 
 
-def _rows(cells: list[Cell]) -> list[list[str]]:
-    """A table's cells as rows of text, a merged cell's covered columns left empty."""
+def table_rows(cells: list[Cell]) -> list[list[str]]:
+    """A table's cells as rows of text, a merged cell's covered columns left empty and a row with no text left out.
+    The one reading of a table block's rows: the split and the document view both show a table by it."""
     width = max((c.col + c.col_span for c in cells), default=0)
     rows: dict[int, list[str]] = {}
     for cell in cells:
         rows.setdefault(cell.row, [""] * width)[cell.col] = cell.text
-    return [rows[r] for r in sorted(rows)]
+    return [rows[r] for r in sorted(rows) if any(t.strip() for t in rows[r])]
+
+
+def cleaned_out(*, kind: str, in_furniture: bool, in_main: bool, furniture: bool, only_main: bool) -> bool:
+    """Whether a source's cleaning drops a block of a reading: page furniture when `furniture` is on, and with
+    `only_main` (main content only, on a file that has main content) anything outside it except the title. The one
+    test of it: the split and the document view both ask here, so what is shown is what was indexed."""
+    return (furniture and in_furniture) or (only_main and not in_main and kind != "title")
 
 
 def to_parsed_document(
@@ -127,7 +135,13 @@ def to_parsed_document(
             # folded into the author's text of the page before it.
             builder.break_at(at)
         for block in page.blocks:
-            if (furniture and block.furniture) or (has_main and not block.main and block.kind != "title"):
+            if cleaned_out(
+                kind=block.kind,
+                in_furniture=block.furniture,
+                in_main=block.main,
+                furniture=furniture,
+                only_main=has_main,
+            ):
                 dropped += len(block.text)
                 continue
             match block.kind:
@@ -136,7 +150,7 @@ def to_parsed_document(
                 case "paragraph":
                     builder.paragraph(block.text, at, furniture=paged and block.furniture)
                 case "table":
-                    rows = [r for r in _rows(block.cells) if any(t.strip() for t in r)]
+                    rows = table_rows(block.cells)
                     if rows:
                         builder.table(
                             rows[0],

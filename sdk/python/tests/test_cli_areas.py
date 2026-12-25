@@ -255,6 +255,37 @@ def test_kb_add_file_uploads_for_knowledge_and_adds_it_to_the_base(
     assert json.loads(seen[-1].content) == {"fileIds": ["fil_1"]}
 
 
+def test_kb_add_file_given_a_folder_names_each_file_by_its_path_inside_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Two files of one name in different subfolders are two documents only when each is sent under its path."""
+    issued: list[str] = []
+
+    def answer(r: httpx.Request) -> httpx.Response:
+        if r.url.path.endswith("/uploads"):
+            issued.append(f"fil_{len(issued) + 1}")
+            return _ok({"fileId": issued[-1]}, 201)
+        if r.url.path.endswith("/complete"):
+            return _ok({"file": {"id": issued[-1]}})
+        return _ok({"sourceId": "src_1", "files": [{"fileId": i} for i in issued]})
+
+    seen: list[httpx.Request] = []
+    _use(monkeypatch, "kb", _client(seen, answer))
+    for branch, text in (("east", "The Hull depot charges 42.00 a pallet."), ("west", "The Leeds clinic waives fees.")):
+        (tmp_path / "branches" / branch).mkdir(parents=True)
+        (tmp_path / "branches" / branch / "fees.md").write_text(text)
+    code = main(["kb", "add-file", "kb_1", str(tmp_path / "branches"), "--json"])
+    sent: dict[str, Any] = json.loads(seen[-1].content) if seen else {}
+    names: dict[str, str] = sent.get("names") or {}
+    kept = sorted(n.removeprefix("branches/") for n in names.values())
+    assert (code, sorted(sent.get("fileIds") or []), sorted(names), kept) == (
+        0,
+        ["fil_1", "fil_2"],
+        ["fil_1", "fil_2"],
+        ["east/fees.md", "west/fees.md"],
+    ), f"the exit code, the files added, the files named, and their names: {sent}"
+
+
 def test_kb_add_source_sends_the_access_asked_for_and_prints_the_refusal(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -301,6 +332,31 @@ def test_kb_search_plain_view_prints_each_passages_piece_number_and_place(
     for passage, text in zip(passages, texts, strict=True):
         line = next(line for line in lines if text in line)
         assert f" #{passage['pieceNumber']} {passage['location']}: " in line, lines
+
+
+def test_kb_doc_verify_and_flag_send_the_date_and_the_note_to_the_items_routes(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[httpx.Request] = []
+    _use(monkeypatch, "kb", _client(seen, lambda _r: _ok({"id": "itm_1"})))
+
+    assert main(["kb", "doc", "verify", "itm_1", "--until", "2027-01-31", "--json"]) == 0
+    assert seen[-1].url.path == "/api/kb/v1/items/itm_1/verify"
+    assert json.loads(seen[-1].content) == {"verified": True, "until": "2027-01-31"}
+    assert main(["kb", "doc", "flag", "itm_1", "--kind", "outdated", "--note", "old fee", "--json"]) == 0
+    assert seen[-1].url.path == "/api/kb/v1/items/itm_1/flags"
+    assert json.loads(seen[-1].content) == {"kind": "outdated", "note": "old fee"}
+
+
+def test_kb_doc_retire_restore_and_bulk_retire_call_the_items_routes(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[httpx.Request] = []
+    _use(monkeypatch, "kb", _client(seen, lambda _r: _ok({"id": "itm_1"})))
+
+    assert main(["kb", "doc", "retire", "itm_1", "--json"]) == 0
+    assert main(["kb", "doc", "restore", "itm_1", "--json"]) == 0
+    sent = [(r.method, r.url.path) for r in seen]
+    assert sent == [("PUT", "/api/kb/v1/items/itm_1/retired"), ("DELETE", "/api/kb/v1/items/itm_1/retired")]
+    assert main(["kb", "bulk", "retire", "itm_1", "itm_2", "--json"]) == 0
+    assert seen[-1].url.path == "/api/kb/v1/items/bulk"
+    assert json.loads(seen[-1].content) == {"ids": ["itm_1", "itm_2"], "action": "retire"}
 
 
 def test_skills_apply_saves_the_named_skill_as_a_draft_and_an_export_applies_again(

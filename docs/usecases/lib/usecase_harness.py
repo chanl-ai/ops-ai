@@ -634,6 +634,24 @@ def documents(
         yield c
 
 
+def sync_now(kb: httpx.Client, source_id: str, *, timeout: float = 600, **request: Any) -> dict[str, Any]:
+    """Sync now, then the run once it has ended. kb-service answers 200 when it ended within its wait and 202 with the
+    run still queued otherwise; a try that may pass is queued again after a wait, so the timeout covers the retries."""
+    asked = kb.post(f"/v1/sources/{source_id}/sync", **request)
+    if asked.status_code not in (200, 202):
+        raise RuntimeError(f"sync of {source_id} answered {asked.status_code} {asked.text[:300]}")
+    run_id, headers = data(asked)["id"], request.get("headers")
+
+    def ended() -> dict[str, Any] | None:
+        run = data(kb.get(f"/v1/sync-runs/{run_id}", headers=headers))
+        return run if run and run["status"] not in ("queued", "running") else None
+
+    run = until(ended, timeout)
+    if run is None:
+        raise RuntimeError(f"sync of {source_id}: run {run_id} has not ended after {timeout:.0f}s")
+    return run
+
+
 def put_in_files(
     files: str | httpx.Client, name: str, body: bytes, *, mime: str = "application/pdf", headers: Any = None, purpose: str = "knowledge_source"
 ) -> str:

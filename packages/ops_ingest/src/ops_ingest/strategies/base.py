@@ -103,6 +103,15 @@ def section_words(section: Section, *, include_tables: bool) -> list[tuple[str, 
     return words
 
 
+def headings_over(sections: list[Section], seen: list[str] | None = None) -> list[str]:
+    """The headings of `sections` in reading order, each once, without those in `seen`: what a piece that holds text
+    of several sections must carry besides its one label, or a question in a heading's words cannot find it."""
+    out: dict[str, None] = {}
+    for section in sections:
+        out.update(dict.fromkeys(h for h in section.heading_path if h not in (seen or [])))
+    return list(out)
+
+
 def pack_with_pages(words: list[tuple[str, int | None]], text: str, ctx: SplitContext) -> list[tuple[str, int | None]]:
     """`text` packed into pieces, each with the page of its first word. A section is not cut at page breaks, so a
     piece that runs over one is labelled where its text starts. `words` is `text.split()` with pages, and the packer

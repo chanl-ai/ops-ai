@@ -78,7 +78,7 @@ class Auth:
         signer = service_signer(settings)
         internal = settings.endpoint("platform_internal").base
         services = ServiceAuth(
-            audience=audience, verifiers=service_verifiers(settings, audience), scopes=settings.service_scopes
+            audience=audience, verifiers=service_verifiers(settings, audience), scopes=settings.scopes_at(audience)
         )
         identity = Identity(
             audience=audience,
@@ -123,7 +123,7 @@ class Auth:
         # A person's bearer token in dev finds no key and is refused; dev callers send no token. A service token is
         # verified and capped as in platform mode.
         services = ServiceAuth(
-            audience=audience, verifiers=service_verifiers(settings, audience), scopes=settings.service_scopes
+            audience=audience, verifiers=service_verifiers(settings, audience), scopes=settings.scopes_at(audience)
         )
         identity = Identity(
             audience=audience, jwks=_no_keys, introspect=_no_api_keys, dev_user=dev_user, services=services

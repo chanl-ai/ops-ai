@@ -70,6 +70,8 @@ export type UploadPhase = 'hashing' | 'uploading' | 'scanning' | 'ready' | 'bloc
 export interface UploadItem {
   key: string;
   name: string;
+  /** The path inside the folder it came with, for a file added with its folder. */
+  path?: string;
   size: number;
   phase: UploadPhase;
   /** 0..1 while uploading. */
@@ -161,7 +163,8 @@ export function useFileUpload({ purpose, team, retentionClass, multiple, upload 
         const sizeOk = !limit || file.size <= limit.maxSizeMb * 1024 * 1024;
         const accepted = limit?.allowedTypes.map((t) => t.toUpperCase()).join(', ');
         const error = !typeOk ? `${ext(file.name).toUpperCase() || 'This type'} is not accepted here. Accepted: ${accepted}.` : !sizeOk ? `Over the ${limit!.maxSizeMb} MB limit` : file.size === 0 ? 'The file is empty' : undefined;
-        next.push({ key, name: file.name, size: file.size, phase: error ? 'error' : 'hashing', progress: 0, error, retryable: !error });
+        const path = file.webkitRelativePath?.includes('/') ? file.webkitRelativePath : undefined;
+        next.push({ key, name: file.name, path, size: file.size, phase: error ? 'error' : 'hashing', progress: 0, error, retryable: !error });
         if (!error) sources.current.set(key, file);
       }
       setItems((xs) => (multiple ? [...xs, ...next] : next));

@@ -2695,6 +2695,16 @@
             ],
             "title": "Pagestotal"
           },
+          "readAgain": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReadAgain"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "readerVersion": {
             "title": "Readerversion",
             "type": "string"
@@ -3333,6 +3343,37 @@
           "samples"
         ],
         "title": "Purged",
+        "type": "object"
+      },
+      "ReadAgain": {
+        "additionalProperties": false,
+        "description": "Where the file's reading by today's reader stands, on a reading an older reader kept: never asked for, waiting,\nor failed with the reason.",
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReadingError"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "enum": [
+              "none",
+              "queued",
+              "reading",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "ReadAgain",
         "type": "object"
       },
       "ReadingBlock": {

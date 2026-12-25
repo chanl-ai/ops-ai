@@ -20,7 +20,7 @@ export type Sensitivity = 'internal' | 'confidential' | 'restricted';
 export type SourceType = 'file' | 'url' | 'crawl' | 'text' | 'push' | 'sharepoint' | 'confluence' | 'gdrive' | 'github' | 'notion' | 'zendesk' | 'salesforce' | 'tool';
 
 export type SourceStatus = 'active' | 'paused' | 'draft' | 'revoked';
-export type RunStatus = 'running' | 'success' | 'partial' | 'failed' | 'cancelled' | 'skipped';
+export type RunStatus = 'queued' | 'running' | 'success' | 'partial' | 'failed' | 'cancelled' | 'skipped';
 /** What started a run: a person (manual, full, retry), the schedule, or a settings save that rebuilds items. */
 export type RunTrigger = 'manual' | 'schedule' | 'full' | 'retry' | 'settings';
 export type Weekday = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun';
@@ -120,7 +120,8 @@ type SourceViewOnly = {
   cursor?: string;
 };
 
-export type Source = Narrow<Reply<'sources_create'>, SourceNarrow> & SourceViewOnly;
+// `files` comes back from the create alone.
+export type Source = Narrow<Omit<Reply<'sources_create'>, 'files'>, SourceNarrow> & SourceViewOnly & Partial<Pick<Reply<'sources_create'>, 'files'>>;
 
 /** A source row as lists show it: knowledge base names and the running flag come joined from the API. */
 export type SourceRow = Narrow<Reply<'sources_list'>['data'][number], SourceNarrow> & SourceViewOnly;
@@ -188,7 +189,7 @@ type ItemViewOnly = {
 };
 
 /** kb-service answers `duplicateOf` as the id of the item whose content this one repeats. */
-export type Item = Narrow<Reply<'sources_put_item'>['item'], ItemNarrow> & ItemViewOnly;
+export type Item = Narrow<NonNullable<Reply<'sources_put_item'>['item']>, ItemNarrow> & ItemViewOnly;
 
 /** A document as the knowledge base's Documents tab lists it. */
 /** What a document is, as kb-service names it for the Documents table's Type column and filter. */
@@ -207,6 +208,7 @@ export interface ItemDetail {
 
 /** What was read from an item's file, by section, each block with its places on the page (GET /v1/items/{id}/text). */
 export type ItemCard = Reply<'items_get_card'>;
+export type ItemFlag = NonNullable<Reply<'items_get'>['openFlags']>[number];
 export type ItemText = Reply<'items_get_text'>;
 export type ItemTextBlock = ItemText['sections'][number]['blocks'][number];
 
@@ -307,6 +309,8 @@ export interface SyncSettings {
   removedAtSource: 'remove' | 'keep';
   staleAfterDays: number;
   notifyOnFailure: boolean;
+  leaveOutOutdated: boolean;
+  keepUnansweredQuestions: boolean;
 }
 
 /** How a new source of the base splits; each source keeps its own copy (kb-service `sourceDefaults`). */
@@ -416,6 +420,10 @@ export interface Citation {
   fileId?: string;
   url?: string;
   precedenceNote?: string;
+  /** The cited document is verified and within its review date. */
+  verified?: boolean;
+  /** The cited document's review date has passed. */
+  reviewOverdue?: boolean;
   /** Past its review-by date; still served, flagged wherever the citation shows. */
   stale?: boolean;
   /** The source's connection was revoked, so this passage no longer updates from the source. */
@@ -520,6 +528,8 @@ export type SourceInput = Pick<Source, 'type' | 'name'> &
     ingest?: Partial<IngestSettings>;
     /** File sources: ids from the Files API. The source never receives bytes; it reads each file from storage. */
     fileIds?: string[];
+    /** The name to keep a file's document under, by file id: its path inside an added folder. */
+    names?: Record<string, string>;
   };
 
 /** What a save may change. `values` are a website or app source's own settings, checked against what its plugin declares. */
@@ -573,7 +583,7 @@ export type SourceKindOption = Narrow<
   {
     type: 'file' | 'text' | 'push' | 'tool';
     kind: SourceKind;
-    cannotCreateCode?: 'connection_missing' | 'sign_in_not_team' | null;
+    cannotCreateCode?: 'connection_missing' | 'sign_in_not_team' | 'app_off' | null;
     inputs?: Record<string, SourceInputField>;
     defaults: SourceDefaults;
   }
@@ -613,7 +623,10 @@ export interface RetrieveInput extends Omit<QueryInput, 'alsoKbIds'> {
 
 export type KbFilters = { health?: string[]; access?: string[] };
 export type SourceFilters = { type?: string[]; status?: string[]; schedule?: string[]; usedBy?: string[]; connectionId?: string[] };
-export type DocumentFilters = { sourceId?: string[]; status?: string[]; collection?: string[]; docType?: string[]; freshness?: string[]; sensitivity?: string[]; tags?: string[] };
+export type DocumentFilters = { sourceId?: string[]; status?: string[]; collection?: string[]; docType?: string[]; freshness?: string[]; sensitivity?: string[]; tags?: string[]; state?: string[]; owner?: string[]; empty?: string[]; unowned?: string[]; needsCheck?: string[]; staleReason?: string[]; unused?: string[] };
+
+export type BulkDocumentsInput = { ids: string[]; action: 'verify' | 'owner' | 'review' | 'retire' | 'restore'; owner?: string; reviewDue?: string };
+export type BulkDocumentsResult = Reply<'items_bulk'>;
 export type ItemFilters = { status?: string[]; mime?: string[]; errorClass?: string[] };
 
 export type { HeldReason, IngestSettings, ItemVersionRow, VersionStatus } from './knowledge-ingest';
@@ -630,4 +643,26 @@ export interface WrittenItemInput {
   mime?: string;
 }
 
-export type WrittenItem = Narrow<Reply<'sources_put_item'>, { item: Item }>;
+export type WrittenItem = Narrow<Reply<'sources_put_item'>, { item: Item | null }>;
+
+export interface UnansweredQuestion {
+  id: string;
+  kbId: string;
+  question: string;
+  kind: 'unanswered' | 'reported';
+  origin: 'search' | 'withheld' | 'thumbs_down';
+  status: 'open' | 'solved' | 'discarded';
+  reasons: string[];
+  cited: { id: string; title: string }[];
+  count: number;
+  firstAsked: string;
+  lastAsked: string;
+  assignee: string | null;
+  solvedBy: string | null;
+  solvedAt: string | null;
+  fixed: { id: string; title: string } | null;
+}
+
+export type UnansweredFilters = { status?: UnansweredQuestion['status'][]; kind?: UnansweredQuestion['kind'][]; assignee?: string[] };
+
+export type UnansweredQuestionInput = { status?: UnansweredQuestion['status']; assignee?: string; fixedItemId?: string };

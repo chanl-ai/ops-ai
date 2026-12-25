@@ -11,7 +11,7 @@ import { LoadingButton } from '@/components/shared/loading-button';
 import { Stepper } from '@/components/shared/stepper';
 import { KeyValues, Section } from '@/components/shared/surface';
 import { SourceScopeStep, useSourceScopePreview } from '@/components/sources/source-scope-step';
-import { initialValues, valueErrors } from '@/components/sources/source-values-form';
+import { initialValues, valueErrors } from '@/components/sources/source-values';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Button, buttonVariants } from '@/components/ui/button';
@@ -26,7 +26,8 @@ import type { SourceKindOption } from '@/lib/types/knowledge';
 const STEPS = ['Source', 'What to include', 'Review'] as const;
 
 /** The app sources whose items are files, as their plugin's manifest marks them; a watch copies each item's bytes. */
-const watchable = (k: SourceKindOption) => k.type === 'tool' && !!k.files && !!k.pickers && !!k.source;
+// An app that is off or not set up is left out, as it was before Add source listed it.
+const watchable = (k: SourceKindOption) => k.type === 'tool' && !!k.files && !!k.pickers && !!k.source && k.state !== 'off' && k.state !== 'needs_sign_in_setup';
 const kindKey = (k: SourceKindOption) => `${k.plugin}/${k.source}`;
 
 /** A watch's named folders as the dialog keeps them: per input, each id's name. */

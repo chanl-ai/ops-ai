@@ -89,7 +89,7 @@ that Python takes as keywords go in an object.
 | Workflow batches | `workflows.batches(workflowId, { sortOrder })`, `workflows.getBatch(batchId)`, `workflows.retryBatch(batchId)`, `workflows.batchCsv(batchId)` |
 | Agents | `agents.grantTools(id, toolIds)`, `agents.references(search, forAgent)`, `agents.addReference(id, kind, refId)`, `agents.publishCheck(id)`, `agents.spec(id)`, `agents.validateSpec(spec)`, `agents.diff(id, spec, against)`, `agents.saveSpec(id, spec, base)` (throws `StaleBase`), `agents.applySpec(spec)`, `agents.export(id)`, `agents.draft(description)`, `agents.trySpec(spec, say)`, `agents.loops()`, `agents.eval(id, cases)` |
 | Tasks and runs | `tasks.approve(task, { password })`, `runs.redrive(runId)` (on the version the run started on), `runs.bulk(action, filter)` |
-| Files | `files.upload(name, content, { mime, purpose })` |
+| Files | `files.upload(name, content, { mime, purpose, idempotencyKey })`. The same name, bytes, type and purpose again answer with the file already stored, as in Python; another name, type or purpose makes another file. `idempotencyKey` is optional: name your own when a script deletes its files after each run |
 
 The TypeScript client has a few gaps compared with the Python one. It has no `models` attribute, no `apps.giveAssistant`
 and no `usage.every`. `workflows` has no `resume`, `batch`, `schedule` or `test`, and `agents` has no `resume`,
@@ -99,7 +99,7 @@ and no `usage.every`. `workflows` has no `resume`, `batch`, `schedule` or `test`
 |---|---|
 | `agents` | `apply` of a plain definition creates a new agent each time in TypeScript, so call it once and keep the id, then change a draft with `update(id, fields)`. A `brief` in `fields` with one field per heading (`purpose`, `goal`, `howToAnswer`, `handOff`, `examples`, `never`, `success`) is saved as the spec's sections. A definition with `apiVersion: ops.ai/v2` is created, or saved on the agent with the same id or name |
 | `caseTypes`, `taskTypes` | The Python names are `case_types` and `task_types` |
-| `knowledge.push(sourceId, name, { title, text })` | The item goes in as an object |
+| `knowledge.push(sourceId, name, { title, text, url })` | The item goes in as an object. `url` is optional: the page the item came from, which an answer that cites it links to |
 | `knowledge.text(itemId, page?)`, `knowledge.card(itemId)` | An item's text one page at a time, and its document card. The page is a positional argument, as in `text(itemId, 3)`, not a keyword ([Read the text from code](../guide/knowledge.md#read-the-text-from-code)) |
 | `workflows.run(id, { input, mode, wait })` | Defaults to a test run; `wait: true` waits for the run |
 
@@ -109,6 +109,10 @@ The shared query is `page`, `pageSize` (at most 50), `search`, `sortBy`, `sortOr
 list's own filters, which take an array. The nouns' `list` passes them on and follows every page. A `raw` operation
 returns one page with `data`, `pagination` and `facets`, and you read `pagination.hasNext` to go on. The
 [HTTP API](../reference/http-api.md#how-a-call-is-shaped) page describes the query and the reply, including `facets`, the counts per filter value.
+
+A list's own filters are the ones its operation declares, and the knowledge lists declare none yet.
+`ops.knowledge.list(...)` and `ops.raw.kb.sources_list(...)` take the shared query only, so to keep the bases made from
+one template, or the sources of one type or status, list them and filter the rows in your code.
 
 ```ts
 const page = await ops.raw.agents.agents_list({ query: { page: 1, pageSize: 20, sortBy: 'name', sortOrder: 'asc', search: 'claims' } });
@@ -125,7 +129,11 @@ The same words as the [Python SDK](python.md#knowledge-templates-and-connectors)
 ```ts
 const base = await ops.knowledge.addBase('Branch procedures', { owner: 'branch.ops@harborpine.example' });
 const source = await ops.knowledge.addSource('Policies', [base.id]);
-await ops.knowledge.push(source.id, 'fees/overdraft', { title: 'Overdraft fees', text: 'Fees are waived on the first day.' });
+await ops.knowledge.push(source.id, 'fees/overdraft', {
+  title: 'Overdraft fees',
+  text: 'Fees are waived on the first day.',
+  url: 'https://intranet.harborpine.example/fees/overdraft',
+});
 
 const made = await ops.templates.install('plugin:opsai.starters:doc-coauthoring');
 

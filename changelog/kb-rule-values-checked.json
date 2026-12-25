@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-25",
+  "title": "A source rule with a bad value is refused",
+  "description": "A rule with an empty value or an unreadable date or size is refused on save. Correct older rules that fail a sync by hand.",
+  "tag": "fix"
+}

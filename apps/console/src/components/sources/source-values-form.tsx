@@ -4,54 +4,12 @@ import { Plus, Trash2 } from 'lucide-react';
 
 import { FormField } from '@/components/shared/form-field';
 import { ScopePicker } from '@/components/sources/scope-picker';
+import { KNOWN, label, PATTERNS } from '@/components/sources/source-values';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import type { SourceInputField } from '@/lib/types/knowledge';
-
-/** Labels and hints for a website source's settings; any other input shows its own name and description. */
-const KNOWN: Record<string, { label: string; hint?: string; placeholder?: string }> = {
-  start: { label: 'Start', hint: 'A page, a list of pages, or a sitemap. A site’s sitemap is also found from robots.txt.', placeholder: 'e.g. https://help.example.com/sitemap.xml' },
-  follow_links: { label: 'Follow links', hint: 'Same site only.' },
-  depth: { label: 'Depth', hint: 'How many links deep to follow from the start.' },
-  max_pages: { label: 'Max pages' },
-  include: { label: 'Include', hint: 'Rules match the address of each page, starting with /.', placeholder: 'e.g. /claims/**' },
-  exclude: { label: 'Exclude', hint: 'Exclude wins. Rules match where each page is kept, starting with /.', placeholder: 'e.g. /claims/archive/**' },
-  rate: { label: 'Speed', hint: 'Pages per second for this site. robots.txt can only make it slower.' },
-  render: { label: 'Render JavaScript', hint: 'Loads pages in a browser first. 5 to 10 times slower.' },
-};
-const PATTERNS = new Set(['include', 'exclude']);
-
-const label = (name: string) => KNOWN[name]?.label ?? name.replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
-
-/** A start address is a full https address; a rule pattern starts with `/`. Keyed by input name. */
-export function valueErrors(inputs: Record<string, SourceInputField>, values: Record<string, unknown>): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const [name, field] of Object.entries(inputs)) {
-    const v = values[name];
-    const empty = v === undefined || v === null || v === '' || (Array.isArray(v) && v.every((x) => !String(x).trim()));
-    if (empty) {
-      if (field.required !== false) out[name] = `Enter ${label(name).toLowerCase()}.`;
-      continue;
-    }
-    if (name === 'start') {
-      const list = Array.isArray(v) ? v.map(String) : [String(v)];
-      if (list.filter((x) => x.trim()).some((x) => !/^https:\/\/[^\s/]+\.[^\s]+$/.test(x.trim())))
-        out[name] = 'Enter a full address that starts with https://, such as https://help.example.com/sitemap.xml.';
-    }
-    if (PATTERNS.has(name) && Array.isArray(v) && v.some((x) => String(x).trim() && !String(x).trim().startsWith('/')))
-      out[name] = 'A pattern starts with /, for example /claims/**.';
-  }
-  return out;
-}
-
-/** The value an input starts with: what was saved, else the plugin's default, else empty for its type. */
-export function initialValues(inputs: Record<string, SourceInputField>, saved: Record<string, unknown> = {}): Record<string, unknown> {
-  return Object.fromEntries(
-    Object.entries(inputs).map(([name, f]) => [name, saved[name] ?? f.default ?? (f.type === 'array' ? [] : f.type === 'boolean' ? false : f.type === 'integer' || f.type === 'number' ? undefined : '')]),
-  );
-}
 
 /**
  * A website's or an app source's own settings, drawn from the inputs its plugin declares: text, numbers, switches,

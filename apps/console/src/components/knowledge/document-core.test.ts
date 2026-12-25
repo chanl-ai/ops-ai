@@ -25,12 +25,22 @@ test('a document that read fine has no notice and no retry', () => {
   assert.deepEqual(documentCore(base).notices, []);
 });
 
+test('a document whose newest version is not indexed names the version that still answers, after the failure if there is one', () => {
+  const kinds = (item: Parameters<typeof documentCore>[0]) => documentCore(item).notices.map((n) => [n.kind, n.title]);
+  assert.deepEqual(kinds({ ...base, status: 'processing', answeringVersion: 'v1' }), [['answering', 'Version 1 still answers']]);
+  const failed = { ...base, status: 'failed', error: 'The file is password protected.', errorClass: 'parse' } as const;
+  assert.deepEqual(kinds({ ...failed, answeringVersion: 'v1' }), [['failed', 'The file is password protected.'], ['answering', 'Version 1 still answers']]);
+  // No earlier version answers: a first version still being read, or one that failed.
+  assert.deepEqual(kinds({ ...base, status: 'processing' }), []);
+  assert.deepEqual(kinds(failed), [['failed', 'The file is password protected.']]);
+});
+
 test('a document that is gone, not yours or failed to load says one plain sentence each, never the server text', () => {
   const gone = documentCore.refusal(404);
   const denied = documentCore.refusal(403);
   const failed = documentCore.refusal(500);
   assert.equal(new Set([gone, denied, failed]).size, 3);
-  assert.match(gone, /not found.*deleted/);
+  assert.match(gone, /not found.*deleted.*another team/);
   assert.match(denied, /do not have access.*switch to that team/);
   assert.match(failed, /Try again/);
   for (const said of [gone, denied, failed]) assert.doesNotMatch(said, /\bitem\b|Traceback/i);

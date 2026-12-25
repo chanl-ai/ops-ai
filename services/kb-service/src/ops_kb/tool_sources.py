@@ -14,14 +14,17 @@ from __future__ import annotations
 
 import base64
 from collections.abc import Callable
+from contextvars import ContextVar
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, TypedDict, cast
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, TypeAdapter
 
+from ops_ingest.rules import ItemFacts, Rule, evaluate_rules
 from ops_service_kit.errors import ValidationFailed
 from ops_service_kit.http import Json, JsonList, JsonValue
-from ops_service_kit.ids import new_id
 from ops_service_kit.narrow import a_list, an_object, as_json, json_object
 from ops_sources import (
     AT_ONCE,
@@ -47,7 +50,7 @@ from .files import FileNotScanned, Stored
 from .origin import Origin, source_team
 from .schemas import PreviewPage, Scope, ScopesPage, SourcePreview
 from .settled import parse_error
-from .store.knowledge import ItemFetched, ItemRow, RunError, RunWrite, SourceRow
+from .store.knowledge import ItemFetched, ItemRow, RunError, RunWrite, SourceRow, next_run_id
 
 if TYPE_CHECKING:
     from .service import KnowledgeService, Who
@@ -55,6 +58,31 @@ if TYPE_CHECKING:
 # The listing, its pacing and gone-twice live in ops_sources; kb-service reads them through its knowledge state.
 # MAX_PAGES and FULL_EVERY are named here and read at each sync, so a test can shorten them for this service.
 __all__ = ["FULL_EVERY", "MAX_PAGES", "Answer", "Declared", "ToolReader", "refusal_of", "source_values"]
+
+
+@dataclass
+class Tries:
+    """What a job's run has indexed and removed: `indexed` and `deleted` by its earlier tries, `new`, `read` and
+    `removed` by this one. Held in memory and kept on the run only when a try fails, so a killed process loses that
+    try's and the next one counts its items as unchanged."""
+
+    indexed: set[str] = field(default_factory=set[str])
+    deleted: int = 0
+    new: set[str] = field(default_factory=set[str])
+    read: set[str] = field(default_factory=set[str])
+    removed: int = 0
+
+    def count(self, counts: dict[str, int]) -> None:
+        """Adds what earlier tries did: what they indexed and this try did not read, it found unchanged."""
+        self.removed = counts["deleted"]
+        again = len(self.indexed - self.read)
+        counts["upserted"] += again
+        counts["unchanged"] = max(0, counts["unchanged"] - again)
+        counts["deleted"] += self.deleted
+
+
+# The tries of the run this task syncs; unset outside a job.
+TRIES_KEPT: ContextVar[Tries | None] = ContextVar("kb_tries", default=None)
 
 
 class Host(BaseModel):
@@ -276,6 +304,51 @@ def _keep(cfg: SourceConfig, place: Place) -> None:
             cfg[key] = value  # pyright: ignore[reportGeneralTypeIssues] - each key's value is its own declared type
 
 
+def _excluded_by(
+    rules: list[Rule],
+    cfg: SourceConfig,
+    *,
+    ref: str,
+    title: str,
+    url: str | None,
+    folder: str | None,
+    mime: str,
+    size: int,
+    updated: str | None,
+) -> str | None:
+    """The rule that keeps an app's item out, or None. A website's path rule reads the address's path, any other app's
+    the folder and name. An item whose system gives no date is not judged by a date rule."""
+    name = _filename({"id": ref, "title": title, "mime": mime})
+    path = urlsplit(url).path if cfg.get("site") and url else "/".join(p for p in (folder, name) if p)
+    try:
+        modified = datetime.fromisoformat(updated or "")
+    except ValueError:
+        modified = None
+        # An include rule that cannot be judged might have let the item in, so then no include rule is judged.
+        unknown = any(r.kind == "include" and r.field == "modified_after" for r in rules)
+        rules = [r for r in rules if r.field != "modified_after" and not (unknown and r.kind == "include")]
+    facts = ItemFacts(
+        path=path, title=title, mime=mime, modified=modified or datetime.min.replace(tzinfo=UTC), size=size
+    )
+    decision = evaluate_rules(rules, facts)
+    return None if decision.included else decision.excluded_by
+
+
+async def _exclude(
+    service: KnowledgeService, who: Who, s: SourceRow, known: dict[str, ItemRow], out: list[ItemRow]
+) -> int:
+    """Takes the items a rule leaves out, and their attachments, out of the source."""
+    ids = {i.id for i in out}
+    gone = [*out, *(i for i in known.values() if i.parent_id in ids and i.id not in ids)]
+    if not gone:
+        return 0
+    removed = await service.store.remove_items(who.tenant_id, [i.id for i in gone])
+    for i in gone:
+        known.pop(i.path, None)
+    await release_snapshots(service, who, s, gone)
+    return removed
+
+
 class _KnowledgeState:
     """ops_sources' state port on a knowledge source: the place in the source's config, saved whole, and the held
     items as the source's knowledge items, read live so an item written earlier in the run answers as written."""
@@ -317,12 +390,14 @@ async def sync_tool_source(
     tenant, team, source_id = who.tenant_id, str(s.team_id), str(s.id)
     act = f"kb-sync:{source_id}"
     # Named now, so an item this run leaves reading keeps it and its late outcome is counted on this run.
-    run_id = new_id("run")
+    run_id = next_run_id()
     place = _place(cfg)
     known = {i.path: i for i in await service.store.items(tenant, source_ids=[source_id])}
     state = _KnowledgeState(service, tenant, source_id, cfg, known)
     tools = SourceTools.of(cfg)
-    counts = {"listed": 0, "unchanged": 0, "upserted": 0, "deleted": 0, "failed": 0, "skipped": 0}
+    counts = {"listed": 0, "unchanged": 0, "upserted": 0, "deleted": 0, "failed": 0, "skipped": 0, "excluded": 0}
+    rules = service.settings_of(s).rules
+    tries = TRIES_KEPT.get() or Tries()
     listing = await read_changes(
         reader,
         state,
@@ -347,9 +422,22 @@ async def sync_tool_source(
     tombstones = place.tombstones
     gone = [i.path for i in known.values() if not i.parent_id] if full and listing.whole else []
     if status == "success" or listing.resumes:
-        fetcher = Fetcher(reader, state, tools, listing, tenant=tenant, team=team, act=act)
+
+        async def cancelled() -> bool:
+            return bool(await service.cancelled_by(tenant, run_id))
+
+        fetcher = Fetcher(reader, state, tools, listing, tenant=tenant, team=team, act=act, stop=cancelled)
+        taken = 0
+
+        async def stops() -> bool:
+            # Asked to stop, the run still keeps the item in hand, then takes no other.
+            nonlocal taken
+            taken += 1
+            return taken > 1 and await cancelled()
 
         async def listed(r: Json, item: Json) -> None:
+            if await stops():
+                return
             # An item the listing already read (a crawl following links) is not fetched again.
             await _put(
                 service,
@@ -362,10 +450,14 @@ async def sync_tool_source(
                 counts=counts,
                 errors=errors,
                 run_id=run_id,
+                log=log,
+                tries=tries,
             )
 
         async def fetched(r: Json, item: Json) -> None:
-            await _put(
+            if await stops():
+                return
+            kept = await _put(
                 service,
                 who,
                 s,
@@ -376,7 +468,12 @@ async def sync_tool_source(
                 counts=counts,
                 errors=errors,
                 run_id=run_id,
+                log=log,
+                tries=tries,
             )
+            if not kept:
+                # Its attachments go with it.
+                return
             children = item.get("children")
             for child in (an_object(c, "child item") for c in (a_list(children, "children") if children else [])):
                 kid_id = str(child["id"])
@@ -388,6 +485,8 @@ async def sync_tool_source(
                     counts["unchanged"] += 1
                     continue
                 kid = await fetcher.fetch(kid_id)
+                if kid.stopped:
+                    break
                 if kid.ok:
                     await _put(
                         service,
@@ -400,6 +499,8 @@ async def sync_tool_source(
                         counts=counts,
                         errors=errors,
                         run_id=run_id,
+                        log=log,
+                        tries=tries,
                     )
                 else:
                     counts["failed"] += 1
@@ -411,6 +512,9 @@ async def sync_tool_source(
             # The watermark stays, so the next sync lists the items whose fetch failed and tries them again.
             status = "partial"
             stopped = stopped or "Some items could not be fetched; the next sync tries them again."
+        stopped_by = await service.cancelled_by(tenant, run_id)
+        # A run asked to stop saw only part of the source, so it removes nothing it merely did not see. What answered
+        # gone twice is tombstoned already and leaves search as in any run.
         gone_now = done.gone_now
         # A base this source feeds may keep what its source removed: then it stays searchable and says so.
         keep = (await service.sync_rules(tenant, str(s.id)))["removedAtSource"] == "keep"
@@ -425,7 +529,7 @@ async def sync_tool_source(
                 await release_snapshots(service, who, s, [known[p] for p in gone_now])
             done_with = "kept and flagged" if keep else "removed and tombstoned"
             log += [f"{known[p].title}: gone at the source twice, {done_with}" for p in gone_now]
-        if removed_at_source:
+        if removed_at_source and not stopped_by:
             # Items the system says it deleted (in a changes listing) leave search at once, with their attachments.
             out_ids = [known[p].id for p in removed_at_source if p in known]
             out_ids += [i.id for i in known.values() if i.parent_id in set(out_ids)]
@@ -436,7 +540,7 @@ async def sync_tool_source(
                 await release_snapshots(service, who, s, [i for i in known.values() if i.id in set(out_ids)])
             done_with = "kept and flagged" if keep else "removed"
             log += [f"{known[p].title}: deleted at the source, {done_with}" for p in removed_at_source if p in known]
-        if full and not listing.resumes:
+        if full and not listing.resumes and not stopped_by:
             dropped = [p for p in gone if p not in seen]
             removed_ids = [known[p].id for p in dropped]
             # Attachments go with their parent (parent_id holds the parent document's id).
@@ -450,16 +554,40 @@ async def sync_tool_source(
                 log.append(
                     f"{known[p].title}: no longer listed by the system, {'kept and flagged' if keep else 'removed'}"
                 )
-        listing.settle(place, status)
+        listing.settle(place, "cancelled" if stopped_by else status)
+    # Items held from earlier runs are judged too: an unchanged one is never fetched again, so a new rule would
+    # otherwise not reach it.
+    removed_by_rule = 0
+    if rules:
+        held = {i.path: i for i in await service.store.items(tenant, source_ids=[source_id])}
+        out: list[ItemRow] = []
+        for i in held.values():
+            why = _excluded_by(
+                rules, cfg, ref=i.path, title=i.title, url=i.url, folder=i.folder, mime=i.mime, size=i.size,
+                updated=i.marker,
+            )  # fmt: skip
+            if why is not None:
+                out.append(i)
+                log.append(f"{i.title}: {why}")
+        counts["excluded"] += len(out)
+        removed_by_rule = await _exclude(service, who, s, held, out)
     if stopped:
         log.append(stopped)
+    if by := await service.cancelled_by(tenant, run_id):
+        # The next run lists from the start: a saved page would skip what this one left unfetched.
+        place.cursor = place.seen_so_far = None
+        log.append(f"Cancelled by {by}.")
+    tries.count(counts)
     await state.save(place)
     run_status = "partial" if status == "partial" else "failed" if status == "failed" else "success"
     if status == "skipped":
         run_status = "skipped"
+    if by:
+        run_status = "cancelled"
     indexed = counts["upserted"] > 0 or counts["unchanged"] > 0
+    service.or_retry(run_status, errors, log)
     await service.settle_run(who, s, run_status, activate=indexed)
-    if counts["upserted"] or counts["deleted"]:
+    if counts["upserted"] or counts["deleted"] or removed_by_rule:
         _, by_source = await service._joined(tenant)  # pyright: ignore[reportPrivateUsage]
         await service.store.refreshed(tenant, by_source.get(source_id, []))
     spent_on(counts, log)
@@ -491,16 +619,37 @@ async def _put(
     counts: dict[str, int],
     errors: list[RunError],
     run_id: str,
-) -> None:
+    log: list[str],
+    tries: Tries,
+) -> bool:
     """One fetched item, kept as a knowledge snapshot in files-service before it is read, so a rebuild never fetches
     it again and a citation opens the copy used. Unchanged when files-service's digest of its bytes is the stored one
     (its marker updated); else read through the shared reading step and indexed as a new document or the next version
-    of the one stored under the system's id. The snapshot an older version used is let go."""
+    of the one stored under the system's id. The snapshot an older version used is let go. False when a rule of the
+    source leaves the item out: nothing of it is stored, and a version held before is removed."""
     data = _content(item)
     item_id = str(item["id"])
     ex = known.get(item_id)
     tenant, team, source_id = who.tenant_id, source_team(s), str(s.id)
     name, mime = _filename(item), str(item.get("mime") or "text/plain")
+    title = str(item.get("title") or item_id)
+    why = _excluded_by(
+        service.settings_of(s).rules,
+        SOURCE_CONFIG(s.config or {}),
+        ref=item_id,
+        title=title,
+        url=_as_given(item.get("url")),
+        folder=str(item["folder"]) if item.get("folder") else None,
+        mime=mime,
+        size=len(data),
+        updated=marker,
+    )
+    if why is not None:
+        counts["excluded"] += 1
+        log.append(f"{title}: {why}")
+        if ex is not None:
+            await _exclude(service, who, s, known, [ex])
+        return False
     try:
         stored = await service.files.put(
             tenant, team, data, name=name, mime=mime, actor=f"kb-sync:{source_id}", purpose="knowledge_snapshot"
@@ -511,11 +660,11 @@ async def _put(
         errors.append(
             {"itemTitle": _as_given(item.get("title")), "phase": "store", "errorClass": "snapshot", "message": str(e)}
         )
-        return
+        return True
     if ex is not None and ex.digest == stored.digest and ex.status == "indexed":
         await service.store.update_item(tenant, ex.id, {"marker": marker})
         counts["unchanged"] += 1
-        return
+        return True
     extra: ItemFetched = {
         "marker": marker,
         "parent_id": None,
@@ -539,6 +688,10 @@ async def _put(
     known[item_id] = (await service.store.items(tenant, item_id=done.id))[0]
     if ex is not None and ex.file_id and ex.file_id != stored.file_id:
         await release_snapshots(service, who, s, [ex])
+    if done.status != "indexed" or not done.unchanged:
+        tries.read.add(item_id)
+    if done.status == "indexed" and not done.unchanged:
+        tries.new.add(item_id)
     if done.status == "failed":
         counts["failed"] += 1
         errors.append(parse_error(done))
@@ -549,13 +702,14 @@ async def _put(
         counts["unchanged"] += 1
     else:
         counts["upserted"] += 1
+    return True
 
 
 async def release_snapshots(service: KnowledgeService, who: Who, s: SourceRow, gone: list[ItemRow]) -> None:
     """Lets go of the snapshots, and the PDFs they were drawn into, that no item of the source uses any more;
     files-service keeps each for its retention days. A refused release is logged and the sync carries on: its items
     were already written."""
-    drawn = [f for i in gone for f in (i.file_id, i.rendition_id)]
+    drawn = [f for i in gone for f in (i.file_id, i.answering_file_id, i.rendition_id)]
     await service._let_go_unused(who, s, drawn)  # pyright: ignore[reportPrivateUsage]
 
 

@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from ops_kb.files import KnowledgeFiles
 from ops_kb.store.knowledge import kb_chunks
 
-from .conftest import kb_client
+from .conftest import kb_client, sync_run
 from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
 from .test_readings import base_with
@@ -60,7 +60,7 @@ async def test_a_passage_from_page_6_is_cited_at_page_6(engine: AsyncEngine, ten
     intake = KnowledgeFiles(tmp_path)
     async with kb_client(engine, tenant, files=intake, readings=LocalReadings(intake)) as client:
         src, kb = await base_with(client, ("manual.pdf", six_page_pdf()))
-        data(await client.post(f"/v1/sources/{src['id']}/sync"))
+        await sync_run(client, src["id"])
         answer = await ask(client, kb["id"], QUESTION)
         citation = cited(answer)
         page_6 = data(await client.get(f"/v1/items/{citation['documentId']}/text", params={"page": 6}))
@@ -76,12 +76,12 @@ async def test_a_full_resync_corrects_the_page_of_an_existing_passage(
     intake = KnowledgeFiles(tmp_path)
     async with kb_client(engine, tenant, files=intake, readings=LocalReadings(intake)) as client:
         src, kb = await base_with(client, ("manual.pdf", six_page_pdf()))
-        data(await client.post(f"/v1/sources/{src['id']}/sync"))
+        await sync_run(client, src["id"])
         item = cited(await ask(client, kb["id"], QUESTION))["documentId"]
         # As an older index labelled it: every passage at its section's page.
         async with engine.begin() as conn:
             await conn.execute(sa.update(kb_chunks).where(kb_chunks.c.item_id == item).values(page=1))
         before = cited(await ask(client, kb["id"], QUESTION))["page"]
-        data(await client.post(f"/v1/sources/{src['id']}/sync", json={"full": True}))
+        await sync_run(client, src["id"], json={"full": True})
         after = cited(await ask(client, kb["id"], QUESTION))["page"]
     assert (before, after) == (1, 6)

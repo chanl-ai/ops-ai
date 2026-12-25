@@ -9,9 +9,12 @@ from __future__ import annotations
 from ops_identity import ServiceCallError, ServiceClient, ServiceUnreachable
 from ops_service_kit.http import JsonValue
 from ops_service_kit.ids import new_id
+from ops_service_kit.logging import get_logger
 from ops_service_kit.narrow import json_object
 
 from .contract import Answer
+
+log = get_logger(__name__)
 
 
 class ToolReader:
@@ -24,6 +27,27 @@ class ToolReader:
 
     async def declared(self, tenant_id: str, team_id: str) -> list[dict[str, JsonValue]]:
         return list(await self.tools.get("/v1/knowledge-sources", tenant=tenant_id, team=team_id) or [])
+
+    async def declared_off(
+        self, tenant_id: str, team_id: str, credentials: dict[str, str]
+    ) -> list[dict[str, JsonValue]]:
+        """The sources of the team's apps that are off, each with its appState: listed to be offered, never read.
+        Asked as the person (`credentials`), since this service may not read app states; a person who may not
+        either is shown none. They are an extra beside the sources a team can read, so a tools-service that refuses,
+        fails or does not answer here costs these rows alone."""
+        try:
+            found = await self.tools.get(
+                "/v1/knowledge-sources/off",
+                tenant=tenant_id,
+                team=team_id,
+                headers=credentials,
+                token_header="X-Service-Authorization",
+            )
+        except (ServiceCallError, ServiceUnreachable) as e:
+            if getattr(e, "status", None) != 403:
+                log.warning("source_kinds_off_unread", team_id=team_id, error=str(e))
+            return []
+        return list(found or [])
 
     async def source_hosts(
         self,

@@ -403,3 +403,12 @@ def test_words_read_from_a_second_page_by_ocr_are_cited_at_that_page() -> None:
         (1, ["Reviewed by two people."]),
         (2, ["Smart meters Head-end system Billing store"]),
     ]
+
+
+def test_bytes_that_are_not_text_under_a_text_name_fail_the_reading_with_a_code() -> None:
+    """A picture saved as `notes.txt` is not text in any character set: the reading fails as an unreadable file, so
+    its caller records the reason, where an error of another kind left the file without one."""
+    not_text = b"\x89PNG\r\n\x1a\n" + bytes(range(256)) * 8
+    with pytest.raises(ReadingError) as caught:
+        read(not_text, filename="notes.txt", settings=ReadingSettings(ocr="off"))
+    assert caught.value.code == "unreadable_file" and "notes.txt" in str(caught.value)
