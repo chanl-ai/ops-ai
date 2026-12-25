@@ -71,6 +71,12 @@ def dependants(member: str, root: Path = ROOT) -> set[str]:
     return found
 
 
+# A member with at most this many test files is run whole when one of its modules changes: the tests that reach the
+# module through the app cannot be told apart, and that many files cost minutes. Above it only the tests that import
+# or are named for the module run, and the pick says how many were left out.
+WHOLE_MEMBER_MAX = 100
+
+
 class UnknownBaseError(Exception):
     """The base ref is not in the repository, so no side of the history can be called the base's."""
 

@@ -5,11 +5,15 @@ on one worker; a merge of develop into the branch, or a pull request's merge che
 the change and picks nearly every suite; a base the repository does not have is replaced by a guess, so the run picks
 what develop brought and skips the branch's own files; a file the pick cannot place runs nothing; one edit on a
 branch just cut from the base's merge commit counts everything that merge brought in; a moved file counts only where
-it went, so the tests of where it came from never run; a base with no history in common ends in a traceback."""
+it went, so the tests of where it came from never run; a base with no history in common ends in a traceback; a
+changed page or docs file that a test reads runs no test; a module one test imports runs that test alone and the
+service's other tests, which reach it through the app, are left out without a word; a console test that was moved or
+deleted is handed to the runner at the place it left."""
 
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -18,6 +22,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import impacted_tests  # pyright: ignore[reportMissingImports]
 from impacted_tests import changed_files, commands, pick, python_tests  # pyright: ignore[reportMissingImports]
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -241,3 +246,132 @@ def test_a_file_the_pick_cannot_place_picks_every_python_test_and_says_it_is_uns
     py, _, notes = pick(["tools/unknown.bin"])
     assert sorted(py) == python_tests()
     assert [n for n in notes if n.startswith("unsure: tools/unknown.bin ")]
+
+
+def tree(root: Path, files: dict[str, str]) -> Path:
+    """A throwaway checkout holding only `files` (path: text)."""
+    for path, body in files.items():
+        (root / path).parent.mkdir(parents=True, exist_ok=True)
+        (root / path).write_text(body)
+    return root
+
+
+READS_THE_ROLES_PAGE = "scripts/tests/test_roles_page.py"
+READS_THE_GUARD = "services/kb-service/tests/test_guard.py"
+DOCS_TREE = {
+    READS_THE_ROLES_PAGE: 'PAGE = ROOT / "docs/architecture/roles-and-permissions.md"\n',
+    READS_THE_GUARD: 'GUARD = USECASES / "lib/deployed_guard.py"\n',
+    "docs/architecture/roles-and-permissions.md": "# Roles\n",
+    "docs/usecases/lib/deployed_guard.py": "x = 1\n",
+    "docs/usecases/lib/x.py": "x = 1\n",
+    "docs/guide/intro.md": "# Intro\n",
+    "README.md": "# Readme\n",
+    "services/kb-service/README.md": "# Knowledge\n",
+    "services/kb-service/CLAUDE.md": "# Guide\n",
+    "services/kb-service/seed/welcome.md": "Welcome\n",
+}
+
+
+@pytest.mark.parametrize(
+    ("changed", "reader"),
+    [
+        ("docs/architecture/roles-and-permissions.md", READS_THE_ROLES_PAGE),
+        ("docs/usecases/lib/deployed_guard.py", READS_THE_GUARD),
+    ],
+    ids=["a page a test names by its repository path", "a docs file a test names by its file name"],
+)
+def test_a_changed_docs_file_that_a_test_reads_picks_that_test_and_says_which_file(
+    tmp_path: Path, changed: str, reader: str
+) -> None:
+    py, _, _ = pick([changed], tree(tmp_path, DOCS_TREE))
+    assert sorted(py) == [reader], "the tests that name the file, and no other"
+    assert any(changed in why for why in py[reader]), py[reader]
+
+
+@pytest.mark.parametrize(
+    "changed",
+    ["docs/usecases/lib/x.py", "services/kb-service/seed/welcome.md"],
+    ids=["code under docs", "a Markdown file of a service that is not a guide"],
+)
+def test_a_changed_docs_or_markdown_file_that_is_not_prose_and_no_test_reads_is_an_unsure_note(
+    tmp_path: Path, changed: str
+) -> None:
+    _, _, notes = pick([changed], tree(tmp_path, DOCS_TREE))
+    assert [n for n in notes if n.startswith("unsure:") and changed in n], notes
+
+
+def test_prose_pages_and_guides_that_no_test_reads_pick_nothing_and_print_no_note(tmp_path: Path) -> None:
+    prose = ["docs/guide/intro.md", "README.md", "services/kb-service/README.md", "services/kb-service/CLAUDE.md"]
+    assert pick(prose, tree(tmp_path, DOCS_TREE)) == ({}, [], [])
+
+
+SERVICE = "services/a-service"
+MODULE = f"{SERVICE}/src/ops_a/api/chat_turns.py"
+IMPORTER = f"{SERVICE}/tests/test_turns_directly.py"
+
+
+def service_tree(root: Path, test_files: int) -> Path:
+    """A service whose `api/chat_turns.py` one test file imports; its other test files reach it through the app."""
+    files = {
+        MODULE: "def turn() -> None: ...\n",
+        f"{SERVICE}/src/ops_a/main.py": "from ops_a.api import chat_turns\n",
+        IMPORTER: "from ops_a.api import chat_turns\n",
+    }
+    for n in range(test_files - 1):
+        files[f"{SERVICE}/tests/test_through_the_app_{n}.py"] = "from ops_a.main import app\n"
+    return tree(root, files)
+
+
+def test_a_module_one_test_imports_in_a_service_with_few_test_files_picks_every_test_file_of_the_service(
+    tmp_path: Path,
+) -> None:
+    root = service_tree(tmp_path, test_files=5)
+    py, _, _ = pick([MODULE], root)
+    assert sorted(py) == python_tests(root), "the tests that reach the module through the app are picked too"
+    assert any(why.startswith("imports ops_a.api.chat_turns") for why in py[IMPORTER]), py[IMPORTER]
+
+
+def test_a_module_one_test_imports_in_a_service_with_many_test_files_picks_the_importer_and_counts_the_rest(
+    tmp_path: Path,
+) -> None:
+    left_out = impacted_tests.WHOLE_MEMBER_MAX + 1
+    py, _, notes = pick([MODULE], service_tree(tmp_path, test_files=left_out + 1))
+    assert sorted(py) == [IMPORTER]
+    unsure = [n for n in notes if n.startswith("unsure:") and MODULE in n]
+    assert len(unsure) == 1, notes
+    assert re.search(rf"\b{left_out}\b", unsure[0]), f"the note says {left_out} test files were not picked: {unsure[0]}"
+    assert f"make test PKG={SERVICE}" in unsure[0], unsure[0]
+
+
+def test_the_command_line_ends_an_unsure_pick_by_saying_it_is_not_proof_and_how_many_test_files_were_not_run(
+    tmp_path: Path,
+) -> None:
+    left_out = impacted_tests.WHOLE_MEMBER_MAX + 1
+    root = service_tree(tmp_path, test_files=left_out + 1)
+    script = tree(root, {"scripts/impacted_tests.py": (ROOT / "scripts" / "impacted_tests.py").read_text()})
+    out = subprocess.run(
+        [sys.executable, str(script / "scripts" / "impacted_tests.py"), "--list", "--files", MODULE],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    last = out.strip().splitlines()[-1]
+    assert f"pick {IMPORTER}" in out and "note unsure:" in out, out
+    assert "not proof" in last and re.search(rf"\b{left_out}\b", last), out
+
+
+def test_a_console_test_file_that_was_moved_is_picked_where_it_went_and_noted_as_gone_where_it_was(
+    tmp_path: Path,
+) -> None:
+    repo = branched_repo(tmp_path)
+    was, now = "apps/console/src/x/old.test.ts", "apps/console/src/y/new.test.ts"
+    for path in (was, now):
+        (repo / path).parent.mkdir(parents=True)
+    commit(repo, was)
+    git(repo, "branch", "before-the-move")
+    git(repo, "mv", was, now)
+    git(repo, "commit", "-q", "-m", "move the test")
+    _, node, notes = pick(changed_files("before-the-move", root=repo), repo)
+    assert ("apps/console", "src/y/new.test.ts") in node
+    assert ("apps/console", "src/x/old.test.ts") not in node, "a file that is not there cannot be run"
+    assert [n for n in notes if was in n and "no longer exists" in n], notes
