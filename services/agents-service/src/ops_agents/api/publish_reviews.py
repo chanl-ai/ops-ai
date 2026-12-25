@@ -289,7 +289,7 @@ async def decide(
     if decision != "approved" and reason is None:
         raise ValidationFailed("A reason is required to reject or return.", code="reason_required")
     if req.kind == "agent" and decision == "approved":
-        await _require_evals_pass(rt, req)
+        await _require_publishable(rt, req)
     if not await reg.decide_request(request_id, decision, approver.email, reason):
         raise Conflict(f"{request_id} was decided by someone else first.", code="already_decided")
     # The reviewer holds reviews.decide in the owning team, which need not be the team they act in: the publish reads
@@ -306,7 +306,7 @@ async def decide(
         return (await view(rt, await reg.request(request_id))).copy()
 
 
-async def _require_evals_pass(rt: Runtime, req: PublishRequestRow) -> None:
+async def _require_publishable(rt: Runtime, req: PublishRequestRow) -> None:
     """A run that failed after the request opened stops the approval with the refusal the publish request gives:
     422 `cannot_publish`, the same `PublishBlocker` list in `details.problems`, and the request stays pending. Read as
     the agent's team, as the publish itself is. The agent's owner is checked again too, since they may have been
