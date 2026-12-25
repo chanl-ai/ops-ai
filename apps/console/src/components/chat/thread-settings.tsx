@@ -39,13 +39,6 @@ function toPatch(d: Draft, limits: ThreadLimits): ChatOverridesPatch {
   };
 }
 
-/**
- * A thread's settings within its agent's limits: each control offers only what the agent allows, so a banker
- * never builds a request the server refuses. The model picker is hidden when there is one model, the temperature when
- * the agent sets no range, tools can only be switched off, and added instructions show only when the agent allows them.
- * Knowledge is chosen with the chips beside the thread title (in the chat actions menu on a phone or a narrow bar), so
- * the thread has one place for it.
- */
 /** The bar's button for the panel. The page holds the panel and whether it is open, so a change of layout keeps both. */
 export function ThreadSettingsButton({ ref, onClick }: { ref?: React.Ref<HTMLButtonElement>; onClick: () => void }) {
   return (
@@ -60,6 +53,13 @@ export function ThreadSettingsButton({ ref, onClick }: { ref?: React.Ref<HTMLBut
   );
 }
 
+/**
+ * A thread's settings within its agent's limits: each control offers only what the agent allows, so a banker
+ * never builds a request the server refuses. The model picker is hidden when there is one model, the temperature when
+ * the agent sets no range, tools can only be switched off, and added instructions show only when the agent allows them.
+ * Knowledge is chosen with the chips beside the thread title (in the chat actions menu on a phone or a narrow bar), so
+ * the thread has one place for it.
+ */
 export function ThreadSettingsSheet({ threadId, open, onOpenChange, onClosedFocus }: { threadId: string; open: boolean; onOpenChange: (o: boolean) => void; onClosedFocus?: () => void }) {
   const settings = useThreadSettings(threadId, open);
   const save = useSaveThreadSettings(threadId);

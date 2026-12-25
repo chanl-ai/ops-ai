@@ -263,6 +263,10 @@ function ThreadView({
   const compact = useIsMobile() || squeezed;
   const [settingsOpen, setSettingsOpen] = React.useState(false);
   const [knowledgeOpen, setKnowledgeOpen] = React.useState(false);
+  // A chat archived elsewhere takes the panel away; restoring it must not bring the panel back.
+  React.useEffect(() => {
+    if (readOnly) setSettingsOpen(false);
+  }, [readOnly]);
   // These panels have no trigger of their own, so focus would fall to the page: it goes to the bar's button, or to the
   // more menu where the layout has none.
   const actionsButton = React.useRef<HTMLButtonElement>(null);
@@ -469,7 +473,7 @@ function ThreadView({
       </ChatBar>
       {t && owner && <MemorySheet agentId={t.agentId} agentName={t.agentName} open={memoryOpen} onOpenChange={setMemoryOpen} onClosedFocus={() => (memoryButton.current ?? actionsButton.current)?.focus()} />}
       {t && owner && !t.archived && (
-        <ThreadSettingsSheet threadId={t.id} open={settingsOpen} onOpenChange={setSettingsOpen} onClosedFocus={() => (settingsButton.current ?? actionsButton.current)?.focus()} />
+        <ThreadSettingsSheet key={t.id} threadId={t.id} open={settingsOpen} onOpenChange={setSettingsOpen} onClosedFocus={() => (settingsButton.current ?? actionsButton.current)?.focus()} />
       )}
       {t && (
         <DialogShell
