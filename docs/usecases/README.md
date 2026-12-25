@@ -476,3 +476,4 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-1010 | platform-service | A risk admin keeps a risk register | api, sdk, cli | draft |
 | uc-1011 | kb-service | Add Word forms and macro-enabled Office files | sdk | current |
 | uc-1012 | agents-service | Fair run turns | api | draft |
+| uc-1310 | knowledge | See a failed job and try it again from one page | api, sdk, cli, ui | draft |
