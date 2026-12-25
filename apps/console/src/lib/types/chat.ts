@@ -258,6 +258,8 @@ export interface ChatMessage {
   canRetry?: boolean;
   /** True only on the reply still being written; the page follows its run (`runId`) to the end. */
   running?: boolean | null;
+  /** True on the running reply a stop was already asked for: the page shows it as stopping, not as stoppable. */
+  stopping?: boolean | null;
   /** The pinned guardrail that refused the question (`before`), replaced the answer with its message (`after`) or had it rewritten once (`corrected`). */
   guardrail?: { guardrailId: string; version: number; name: string; topic: string; when: 'before' | 'after' | 'corrected' };
   /** What a guardrail kept back (`withheld`, never shown) or took back after it was shown (`retracted`). Present only

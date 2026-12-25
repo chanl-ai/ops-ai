@@ -244,16 +244,18 @@ async function rejoin(qc: QueryClient, threadId: string, running: ChatMessage) {
   controllers[threadId] = ctrl;
   let stored = running;
   let from = { after: 0 };
-  const joined = (m: ChatMessage): LiveTurn => ({ threadId, assistant: { id: m.id, role: 'assistant', content: '', at: m.at }, phase: 'thinking', streaming: true, runId: m.runId });
+  const joined = (m: ChatMessage): LiveTurn => ({ threadId, assistant: { id: m.id, role: 'assistant', content: '', at: m.at }, phase: 'thinking', streaming: true, runId: m.runId, stopping: m.stopping || undefined });
   let draft = joined(stored);
   // The replay starts empty: the stored text stays until the replayed text is as long, so nothing shrinks or doubles.
   const shown = () => (draft.assistant.content.length >= stored.content.length ? draft.assistant : stored);
   const show = (more: Partial<LiveTurn> = {}) => {
     draft = { ...draft, ...more };
-    turns = { ...turns, [threadId]: { ...draft, assistant: shown(), stopping: turns[threadId]?.stopping } };
+    turns = { ...turns, [threadId]: { ...draft, assistant: shown(), stopping: turns[threadId]?.stopping ?? draft.stopping } };
     emit();
   };
   show();
+  // A message sent meanwhile takes the thread's turn and its controller: this reply's ending must not wipe that turn.
+  const mine = () => controllers[threadId] === ctrl;
   let ended = false;
   let tries = 0;
   try {
@@ -279,7 +281,7 @@ async function rejoin(qc: QueryClient, threadId: string, running: ChatMessage) {
       } finally {
         ctrl.signal.removeEventListener('abort', leave);
       }
-      if (ctrl.signal.aborted) return clear(threadId);
+      if (ctrl.signal.aborted) return mine() ? clear(threadId) : undefined;
       if (ended) break;
       if (dropped) {
         if (tries >= REJOIN_TRIES) {
@@ -290,19 +292,22 @@ async function rejoin(qc: QueryClient, threadId: string, running: ChatMessage) {
         }
         tries += 1;
         await pause(1_000 * 2 ** (tries - 1), ctrl.signal);
-        if (ctrl.signal.aborted) return clear(threadId);
+        if (ctrl.signal.aborted) return mine() ? clear(threadId) : undefined;
         continue;
       }
       // Closed with no last frame, or quiet: that says nothing about the reply, so the thread is read again.
       await qc.invalidateQueries({ queryKey: ['chat'] });
       const now = runningReply(qc.getQueryData<ChatThread>(teamKey(ck.thread(threadId))));
-      if (!now) return clear(threadId);
+      if (!now) return mine() ? clear(threadId) : undefined;
       if (now.runId !== draft.runId) {
         // Another run took the reply over: it is followed from its own first frame.
+        const stopping = turns[threadId]?.stopping;
         stored = now;
         from = { after: 0 };
-        draft = joined(now);
+        draft = { ...joined(now), stopping: stopping || now.stopping || undefined };
         show();
+        // Stop was pressed on the run that died: the run that took the reply over is stopped too, unless it already is.
+        if (stopping && !now.stopping && now.runId) cancelRun(threadId, now.runId);
       } else if (!read) await pause(1_000, ctrl.signal);
     }
   } finally {
@@ -331,9 +336,15 @@ export function useStreamingThreadIds() {
   return React.useMemo(() => new Set(ids ? ids.split(',') : []), [ids]);
 }
 
-/** Asks the server to cancel the reply's run; when the run already ended (409) or the call fails, the stream is closed. */
+/** Asks the server to cancel the reply's run. When the run already ended (409) the stream is closed; any other failure is told to the person. */
 function cancelRun(threadId: string, runId: string) {
-  api.chat.stop(threadId, runId).catch(() => controllers[threadId]?.abort());
+  api.chat.stop(threadId, runId).catch((e: unknown) => {
+    // The run already ended (409): the stream closes by itself, or is closed here.
+    if (e instanceof ApiError && e.status === 409) return controllers[threadId]?.abort();
+    // The stop did not reach the run, which goes on: say so and let the person press Stop again.
+    toast.error('The reply could not be stopped. Try again.');
+    patch(threadId, (t) => ({ ...t, stopping: false }));
+  });
 }
 
 /**
