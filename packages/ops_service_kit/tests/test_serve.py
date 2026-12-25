@@ -1212,8 +1212,10 @@ async def cancelled(_=None):
 async def build(_):
     if HOW == "build":
         await cancelled()
-    listeners = () if HOW == "work" else (Listener(FastAPI(), PORT),)
-    yield Parts(listeners=listeners, run=cancelled if HOW == "work" else None)
+    listeners = () if HOW in ("work", "returns") else (Listener(FastAPI(), PORT),)
+    async def returns(_):
+        await asyncio.sleep(0.3)
+    yield Parts(listeners=listeners, run={"work": cancelled, "returns": returns}.get(HOW))
 
 service = Service(name="ending-service", build=build, seed=cancelled if HOW == "seed" else None)
 if MODE == "one":
@@ -1224,7 +1226,7 @@ else:
 
 
 @pytest.mark.parametrize("mode", ["one", "all"])
-@pytest.mark.parametrize("how", ["server", "work", "seed", "build"])
+@pytest.mark.parametrize("how", ["server", "work", "returns", "seed", "build"])
 def test_a_service_in_which_a_part_ends_without_a_stop_exits_non_zero_and_is_named(
     tmp_path: Path, how: str, mode: str
 ) -> None:
