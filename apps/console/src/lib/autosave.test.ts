@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { carriedAfterSave, canSend, type AutosaveState } from './autosave.ts';
+import { carriedAfterSave, canSend, sameValue, type AutosaveState } from './autosave.ts';
 
 const idle: AutosaveState = { waiting: '{"text":"b"}', enabled: true, paused: false, saving: false, stale: null, failed: null };
 
@@ -27,4 +27,31 @@ test('a change refused as stale is sent again after the reload, and not before',
 test('a change that failed is not retried until it changes', () => {
   assert.equal(canSend({ ...idle, failed: idle.waiting }), false);
   assert.equal(canSend({ ...idle, failed: '{"text":"a"}' }), true);
+});
+
+const UNTIL_A_RANGE_EQUALS_ITSELF_WITH_A_DEFAULT = 'until a temperature range with no default is the same value as that range with one';
+
+// The service answers every saved temperature range with a default beside it; a draft whose Default is empty holds none.
+test('a temperature range with no default is the same value as that range with any default', { todo: UNTIL_A_RANGE_EQUALS_ITSELF_WITH_A_DEFAULT }, () => {
+  assert.equal(sameValue({ min: 0, max: 1 }, { min: 0, max: 1, default: 0 }), true);
+  assert.equal(sameValue({ min: 0.2, max: 0.9, default: 0.7 }, { min: 0.2, max: 0.9 }), true);
+  // The range sits inside the caller limits, which the page compares whole.
+  const limits = { allowedModels: ['fast'], callersMayAddInstructions: true };
+  assert.equal(sameValue({ ...limits, temperature: { min: 0, max: 1 } }, { ...limits, temperature: { max: 1, default: 0.7, min: 0 } }), true);
+  assert.equal(sameValue({ limits: { ...limits, temperature: { min: 0, max: 1, default: 0 } } }, { limits: { ...limits, temperature: { min: 0, max: 1 } } }), true);
+});
+
+test('two defaults, two ranges, and any other object with a key missing still differ', () => {
+  assert.equal(sameValue({ min: 0, max: 1, default: 0 }, { min: 0, max: 1, default: 0.4 }), false);
+  assert.equal(sameValue({ limits: { temperature: { min: 0, max: 1, default: 0 } } }, { limits: { temperature: { min: 0, max: 1, default: 0.4 } } }), false);
+  assert.equal(sameValue({ min: 0, max: 1 }, { min: 0.2, max: 1, default: 0.2 }), false);
+  assert.equal(sameValue({ min: 0, max: 1 }, { min: 0, max: 0.9, default: 0 }), false);
+  assert.equal(sameValue({ limits: { temperature: { min: 0, max: 1 } } }, { limits: {} }), false);
+  // Not a range: a missing key is a difference.
+  assert.equal(sameValue({ a: 1 }, { a: 1, b: 2 }), false);
+  assert.equal(sameValue({ ceilingUsd: 5 }, { ceilingUsd: 5, defaultUsd: 5 }), false);
+  assert.equal(sameValue({ min: 0, max: 1 }, { min: 0, max: 1, step: 0.1 }), false);
+  assert.equal(sameValue({ min: 'a', max: 'z' }, { min: 'a', max: 'z', default: 'm' }), false);
+  // Key order aside, the same range is the same value.
+  assert.equal(sameValue({ min: 0, max: 1, default: 0.4 }, { default: 0.4, max: 1, min: 0 }), true);
 });

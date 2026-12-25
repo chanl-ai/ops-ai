@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import type { AgentSpec } from '@chanl-ai/ops-ai';
@@ -185,4 +186,29 @@ test("a default typed over the agent's own temperature is stored", () => {
   const out = specWithFields(longOn, { limits: { ...limitsOff, temperature: { min: 0.2, max: 0.9, default: 0.4 } } }) as unknown as Obj;
   assert.deepEqual(out.modelSettings, { fallback: 'chat-fallback', temperature: 0.4 });
   assert.deepEqual((out.limits as Obj).temperature, { min: 0.2, max: 0.9 });
+});
+
+const UNTIL_THE_SWITCH_STARTS_AT_A_RANGE_HOLDING_THE_AGENT = "until the switch starts with a range that holds the agent's own temperature";
+type StartingRange = (own: unknown) => { min: number; max: number };
+const startingRange = async (): Promise<StartingRange> => {
+  const mod = (await import('./agent-spec-fields.ts')) as unknown as { startingTemperatureRange?: StartingRange };
+  assert.equal(typeof mod.startingTemperatureRange, 'function', 'agent-spec-fields.ts exports startingTemperatureRange');
+  return mod.startingTemperatureRange as StartingRange;
+};
+
+test('the switch starts from 0 to 1 for an agent with no temperature of its own, or one inside that', { todo: UNTIL_THE_SWITCH_STARTS_AT_A_RANGE_HOLDING_THE_AGENT }, async () => {
+  const startingTemperatureRange = await startingRange();
+  for (const own of [undefined, null, Number.NaN, '0.7', 0, 0.7, 1]) assert.deepEqual(startingTemperatureRange(own), { min: 0, max: 1 }, `own temperature ${String(own)}`);
+});
+
+test("the switch starts with a range reaching the agent's own temperature when it is above 1", { todo: UNTIL_THE_SWITCH_STARTS_AT_A_RANGE_HOLDING_THE_AGENT }, async () => {
+  const startingTemperatureRange = await startingRange();
+  assert.deepEqual(startingTemperatureRange(1.3), { min: 0, max: 1.3 });
+  assert.deepEqual(startingTemperatureRange(2), { min: 0, max: 2 });
+});
+
+test('the Caller limits card switches the temperature limit on with the starting range', { todo: UNTIL_THE_SWITCH_STARTS_AT_A_RANGE_HOLDING_THE_AGENT }, () => {
+  const card = readFileSync(new URL('../components/agents/agent-settings.tsx', import.meta.url), 'utf8');
+  assert.ok(card.includes('startingTemperatureRange('), 'the switch calls startingTemperatureRange');
+  assert.ok(!card.includes('{ min: 0, max: 1 }'), 'the card holds no range of its own');
 });
