@@ -202,13 +202,25 @@ def _ruled_rows(canvas: Canvas, rows: list[list[str]], top: float) -> None:
             canvas.drawString(x + 6, edge - 15, text)
 
 
+# The bottom margin of a page, in points: a table that fills its page stops here.
+PAGE_FOOT = 72
+
+
 def tariff_continued_pdf() -> None:
-    """A table continued on page two without its heading row: the same columns, and nothing else on that page."""
+    """A table continued on page two without its heading row: it starts under the tariff's conditions, runs down to
+    the foot of page one, and goes on at the top of page two with the same columns and nothing else on that page."""
     canvas = Canvas(str(HERE / "tariff_continued.pdf"), pagesize=LETTER)
     _, height = LETTER
     canvas.setFont("Helvetica", 10)
     canvas.drawString(72, height - 80, "Fees per consignment from 1 January 2026, by lane and weight band.")
-    _ruled_rows(canvas, [TARIFF_HEADINGS, *TARIFF_PAGE_ONE], height - 110)
+    y = height - 110
+    for condition in TARIFF_CONDITIONS:
+        for line in cast(list[str], simpleSplit(condition, "Helvetica", 10, 450)):
+            canvas.drawString(72, y, line)
+            y -= 14
+        y -= 10
+    rows = [TARIFF_HEADINGS, *TARIFF_PAGE_ONE]
+    _ruled_rows(canvas, rows, PAGE_FOOT + len(rows) * TARIFF_ROW_HEIGHT)
     canvas.showPage()
     _ruled_rows(canvas, TARIFF_PAGE_TWO, height - 72)
     canvas.showPage()

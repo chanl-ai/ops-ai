@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import io
 
+import pytest
 from reportlab.lib.pagesizes import LETTER
 from reportlab.pdfgen.canvas import Canvas
 
@@ -38,6 +39,71 @@ def test_a_pdf_table_continued_on_the_next_page_keeps_its_headings() -> None:
     # Page two starts with a fee row, not the heading row: read on its own, "Hull to Hamburg" names the lane column.
     assert continued and all(t.headers == TARIFF_HEADINGS for t in continued)
     assert [row for t in continued for row in t.rows] == TARIFF_PAGE_TWO
+
+
+# Two tables that only look alike: a list of depots on page one, then a list of fees that opens page two with the
+# same column edges and a heading row of its own.
+DEPOTS = [["Depot", "Opening hours"], ["Leeds", "06:00 to 22:00"], ["Hull", "05:00 to 23:00"]]
+FEES = [["Fee", "Amount"], ["Customs entry", "EUR 40"], ["Tail lift", "EUR 25"]]
+LIST_COLUMNS = [72, 320, 522]
+LIST_ROW_HEIGHT = 22
+PAGE_FOOT = 72
+
+
+def _ruled_list(canvas: Canvas, rows: list[list[str]], top: float, *, headings: bool) -> None:
+    """Rows drawn as a ruled grid, its top edge at `top`; with `headings` the first row is set in bold."""
+    edges = [top - i * LIST_ROW_HEIGHT for i in range(len(rows) + 1)]
+    canvas.grid(LIST_COLUMNS, edges)  # pyright: ignore[reportUnknownMemberType]
+    for number, (row, edge) in enumerate(zip(rows, edges, strict=False)):
+        canvas.setFont("Helvetica-Bold" if headings and number == 0 else "Helvetica", 10)
+        for text, x in zip(row, LIST_COLUMNS, strict=False):
+            canvas.drawString(x + 6, edge - 15, text)
+    canvas.setFont("Helvetica", 10)
+
+
+def _depots_then(second: list[list[str]], *, depots_end: str, after: str = "") -> bytes:
+    """The depots table on page one, ending in the middle of the page ("middle") or at its foot ("foot") with `after`
+    printed under it, then `second` at the top of page two; its first row is a heading row when it is `FEES`."""
+    out = io.BytesIO()
+    canvas = Canvas(out, pagesize=LETTER)
+    _, height = LETTER
+    canvas.setFont("Helvetica", 10)
+    canvas.drawString(72, height - 80, "Depots open to hauliers in 2026.")
+    top = height - 110 if depots_end == "middle" else PAGE_FOOT + len(DEPOTS) * LIST_ROW_HEIGHT
+    _ruled_list(canvas, DEPOTS, top, headings=True)
+    if after:
+        canvas.drawString(72, top - len(DEPOTS) * LIST_ROW_HEIGHT - 30, after)
+    canvas.showPage()
+    _ruled_list(canvas, second, height - 72, headings=second is FEES)
+    canvas.showPage()
+    canvas.save()
+    return out.getvalue()
+
+
+@pytest.mark.parametrize(
+    ("depots_end", "after"),
+    [("middle", "Depots close on public holidays."), ("middle", ""), ("foot", "")],
+    ids=["first ends mid-page before a sentence", "first ends mid-page", "first runs to the foot"],
+)
+def test_a_pdf_table_with_its_own_headings_is_not_read_as_the_table_before_it_continued(
+    depots_end: str, after: str
+) -> None:
+    reading = read(_depots_then(FEES, depots_end=depots_end, after=after), filename="depots-and-fees.pdf", settings=OFF)
+    tables = to_parsed_document(reading).tables
+    [depots] = [t for t in tables if t.page == 1]
+    [fees] = [t for t in tables if t.page == 2]
+    assert [depots.headers, *depots.rows] == DEPOTS
+    # Read as a continuation, "Fee" and "Amount" become a row of values under "Depot" and "Opening hours".
+    assert fees.headers == FEES[0], fees.headers
+    assert fees.rows == FEES[1:], fees.rows
+
+
+def test_a_pdf_table_that_ended_mid_page_is_not_continued_by_the_next_pages_table() -> None:
+    # Page two opens with rows and no heading row, as a continued table does, but the depots table stopped high on
+    # page one with room left under it: a table that goes on to the next page fills its page first.
+    reading = read(_depots_then(FEES[1:], depots_end="middle"), filename="depots-and-fees.pdf", settings=OFF)
+    [fees] = [t for t in to_parsed_document(reading).tables if t.page == 2]
+    assert [fees.headers, *fees.rows] == FEES[1:], (fees.headers, fees.rows)
 
 
 # Columns of prose and running headers.
