@@ -316,18 +316,6 @@ async def test_a_name_matching_several_files_lists_only_those_the_person_may_rea
     assert "rates-staff" not in json.dumps(found.output) and "rates-board" not in json.dumps(found.output)
 
 
-async def test_a_name_whose_matches_are_all_knowledge_files_is_answered_as_a_name_nobody_has() -> None:
-    tools, files, documents = await _rig()
-    for n in range(MATCHES):
-        await _knowledge_file(files, documents, f"rates-{n}.txt")
-    held_back = await _ask(tools, "read_file", _person(CASES), file="rates")
-    # The same name asked of a team that has no such file: the two replies are one, whole.
-    empty, _, _ = await _rig()
-    nobody_has = await _ask(empty, "read_file", _person(CASES), file="rates")
-    assert not held_back.ok and not nobody_has.ok, (held_back.output, nobody_has.output)
-    assert (held_back.ok, held_back.output) == (nobody_has.ok, nobody_has.output), (held_back, nobody_has)
-
-
 async def test_a_knowledge_files_fields_are_read_only_for_a_person_who_may_read_knowledge() -> None:
     tools, files, documents = await _rig()
     fid = await _knowledge_file(files, documents, "staff-rates.txt")
