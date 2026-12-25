@@ -100,7 +100,8 @@ export function DetailSheet({
       const target = e.target as HTMLElement | null;
       if (
         target &&
-        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
+        // `nokey` is React Flow's own mark for an element whose keys are not commands.
+        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable || target.closest?.('.nokey'))
       ) {
         return;
       }
