@@ -113,3 +113,18 @@ def test_an_export_of_the_pushed_commit_is_checked_from_its_file_list(tmp_path: 
     assert out.returncode == 1 and "failed: known-traps (run alone: make checks CHECKS=known-traps)" in out.stdout, (
         out.stdout + out.stderr
     )
+
+
+def test_a_stale_page_found_in_a_copy_names_the_check_and_how_to_write_it(tmp_path: Path) -> None:
+    """The page was rewritten only in the copy, so the person's own tree has nothing to commit yet."""
+    (tmp_path / "docs/architecture").mkdir(parents=True)
+    (tmp_path / "docs/architecture/data.md").write_text("old\n")
+    (tmp_path / "Makefile").write_text(MAKEFILE)
+    (tmp_path / "changed").write_text("new.py\n")
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("MAKE", "GIT_"))}
+    env |= {"CHECKS_PUSH_FILES": str(tmp_path / "changed"), "FRESH": "new", "RUFF": f"{sys.executable} -m ruff"}
+    out = subprocess.run(
+        [sys.executable, str(SCRIPT)], cwd=tmp_path, env=env, capture_output=True, text=True, check=False
+    )
+    wanted = 'make checks CHECKS="store-inventory" CHECKS_WRITE=1'
+    assert wanted in out.stdout and "docs/architecture/data.md" in out.stdout, out.stdout + out.stderr

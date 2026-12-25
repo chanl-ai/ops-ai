@@ -3,7 +3,10 @@ must not block a push of clean commits, and a lint error in a pushed commit must
 
 from __future__ import annotations
 
+import os
+import signal
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -488,3 +491,89 @@ def test_a_branch_cut_before_the_quick_checks_still_pushes(tmp_path: Path) -> No
     repo, base = checks_repo(tmp_path, "an older one")
     done = push_note(repo, base, "PLANTED\n", "a note")
     assert done.returncode == 0 and "no make checks-push that reads" in done.stdout, done.stdout + done.stderr
+
+
+def committed(repo: Path, name: str, text: str, message: str) -> str:
+    (repo / name).parent.mkdir(parents=True, exist_ok=True)
+    (repo / name).write_text(text)
+    git(repo, "add", name)
+    git(repo, "commit", "-qm", message)
+    return git(repo, "rev-parse", "HEAD")
+
+
+def with_checks(tmp_path: Path, recipe: str) -> tuple[Path, str]:
+    """checks_repo with another stand-in target, on origin/develop."""
+    repo, _ = checks_repo(tmp_path)
+    base = committed(repo, "make/checks.mk", f"checks-push:\n\t{recipe}\n", "other checks")
+    git(repo, "update-ref", "refs/remotes/origin/develop", base)
+    return repo, base
+
+
+def test_an_interrupted_push_leaves_no_copy_of_the_commit_behind(tmp_path: Path) -> None:
+    repo, base = with_checks(tmp_path, "@touch $(HOME)/running; sleep 30")
+    head = committed(repo, "note.md", "fine\n", "a note")
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    env = {**tools(repo), "OPS_RUFF": RUFF, "HOME": str(repo), "TMPDIR": str(scratch)}
+    # A test run started in the background ignores SIGINT, and a shell cannot trap an ignored signal. A signal this
+    # process handles is back at its default in the child.
+    before = signal.signal(signal.SIGINT, signal.default_int_handler)
+    try:
+        hook = subprocess.Popen(
+            ["sh", str(repo / ".githooks/pre-push")],
+            cwd=repo,
+            env=env,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            start_new_session=True,
+        )
+    finally:
+        signal.signal(signal.SIGINT, before)
+    assert hook.stdin
+    hook.stdin.write(f"refs/heads/main {head} refs/heads/main {base}\n")
+    hook.stdin.close()
+    deadline = time.monotonic() + 60
+    while not (repo / "running").exists() and time.monotonic() < deadline:
+        time.sleep(0.1)
+    assert (repo / "running").exists(), "the checks never started"
+    os.killpg(hook.pid, signal.SIGINT)
+    assert hook.wait(timeout=60) != 0
+    assert list(scratch.glob("ops-pre-push.*")) == []
+
+
+def test_history_checks_read_the_pushed_commit_not_the_one_checked_out(tmp_path: Path) -> None:
+    repo, base = with_checks(tmp_path, '@echo "checks-push: ran head=$$(git rev-parse HEAD)"')
+    git(repo, "switch", "-qc", "other")
+    pushed = committed(repo, "note.md", "fine\n", "a note")
+    git(repo, "switch", "-q", "-")
+    committed(repo, "elsewhere.md", "x\n", "not pushed")
+    done = push(repo, base, pushed, tools(repo))
+    assert done.returncode == 0 and f"ran head={pushed}" in done.stdout, done.stdout + done.stderr
+
+
+def test_a_red_that_a_checkpoint_push_let_through_is_reported_by_the_next_push(tmp_path: Path) -> None:
+    """The checks cover what the branch changed since it left develop, not only what this push adds."""
+    repo, base = checks_repo(tmp_path)
+    assert push_note(repo, base, "PLANTED\n", "wip [skip ci]").returncode == 0
+    there = git(repo, "rev-parse", "HEAD")
+    head = committed(repo, "more.md", "fine\n", "more work")
+    done = push(repo, there, head, tools(repo))
+    assert done.returncode != 0 and "known-traps" in done.stdout, done.stdout + done.stderr
+
+
+def test_a_check_that_did_not_run_says_so_and_a_failed_copy_refuses(tmp_path: Path) -> None:
+    repo, base = checks_repo(tmp_path)
+    head = committed(repo, "note.md", "fine\n", "a note")
+    env = tools(repo)
+    shim = repo.parent / "tools/git"
+    shim.write_text('#!/bin/sh\n[ "$1" = archive ] && exit 1\nexec /usr/bin/git "$@"\n')
+    shim.chmod(0o755)
+    done = push(repo, base, head, env)
+    assert done.returncode != 0 and "could not copy the pushed commit" in done.stdout, done.stdout + done.stderr
+    shim.unlink()
+    git(repo, "rm", "-q", "make/checks.mk")
+    git(repo, "commit", "-qm", "no list")
+    done = push(repo, base, git(repo, "rev-parse", "HEAD"), env)
+    assert done.returncode == 0 and "SKIPPED the quick checks" in done.stdout, done.stdout + done.stderr
