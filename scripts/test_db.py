@@ -69,6 +69,13 @@ def template_name(chains: tuple[str, ...]) -> str:
     return f"ops_tpl_{label}_{digest.hexdigest()[:12]}"
 
 
+def may_drop(name: str) -> None:
+    """A stack's own database reaches this script when OPS_DATABASE_URL names it, under any name, so only a name made
+    for tests is dropped."""
+    if not name.startswith("ops_test"):
+        raise SystemExit(f"test_db: not dropping {name}; only a database named ops_test* is dropped. Drop it yourself")
+
+
 async def create(url: str) -> None:
     parsed = make_url(url)
     if parsed.database is None or parsed.database.startswith("ops_runtime"):
@@ -82,6 +89,7 @@ async def create(url: str) -> None:
     admin = create_async_engine(parsed.set(database="postgres"), isolation_level="AUTOCOMMIT")
     async with admin.connect() as c:
         if stale:
+            may_drop(parsed.database)
             print(f"test_db: rebuilding {parsed.database}: {'; '.join(stale)}", file=sys.stderr)
             await c.execute(text(f'drop database if exists "{parsed.database}" with (force)'))
         found = (await c.execute(text("select 1 from pg_database where datname = :n"), {"n": parsed.database})).first()
@@ -136,11 +144,12 @@ async def reuse_or_drop(url: str) -> None:
             if (await c.execute(found, {"n": parsed.database})).first() is None:
                 return
             if os.environ.get("OPS_TEST_FRESH") == "1":
+                may_drop(parsed.database)
                 await c.execute(text(f'drop database if exists "{parsed.database}" with (force)'))
                 return
             print(
-                # One `make verify` gives every suite the same database, so the rows may be another suite's of this run.
-                f"test_db: reusing {parsed.database}; it may hold rows (OPS_TEST_FRESH=1 drops it first)",
+                f"test_db: reusing {parsed.database}; it may hold rows"
+                + (" (OPS_TEST_FRESH=1 drops it first)" if parsed.database.startswith("ops_test") else ""),
                 file=sys.stderr,
             )
     finally:
