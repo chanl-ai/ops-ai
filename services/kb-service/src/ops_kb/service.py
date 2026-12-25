@@ -1019,10 +1019,9 @@ class KnowledgeService:
             "protection": i.get("protection"),
         }
         await self.store.create_base(row, source_ids)
-        made = BaseRow.model_validate(
-            {k: v for k, v in row.items() if k != "tenant_id"}
-            | {"documents_source_id": None, "pages_source_id": None, "revision": 0}
-        )
+        # Read back: linking an indexed source marks the new base refreshed.
+        made = await self.store.base(who.tenant_id, row["id"])
+        assert made is not None
         return self._base(
             made, source_ids, await self._counts(who.tenant_id), named=await self._owner_names(who, [made.owner])
         )
@@ -1116,6 +1115,7 @@ class KnowledgeService:
         b = await self._changeable(who, kb_id)
         await self._known_sources(who, source_ids)
         await self.store.attach(who.tenant_id, kb_id, source_ids)
+        b = await self.store.base(who.tenant_id, kb_id) or b
         by_kb, _ = await self._joined(who.tenant_id)
         return self._base(
             b, by_kb.get(kb_id, []), await self._counts(who.tenant_id), named=await self._owner_names(who, [b.owner])

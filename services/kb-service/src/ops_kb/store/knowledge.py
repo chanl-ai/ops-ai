@@ -1486,6 +1486,13 @@ class KnowledgeStore(Store):
         for s in dict.fromkeys(source_ids):
             link = {"tenant_id": tenant, "team_id": team, "kb_id": kb_id, "source_id": s}
             await c.execute(insert_ignore(c, kb_base_sources, link, keys=("tenant_id", "kb_id", "source_id")))
+        # Documents are indexed per source, so a base given an indexed source can be searched at once, with no sync.
+        indexed = sa.select(kb_items.c.id).where(
+            kb_items.c.tenant_id == tenant, kb_items.c.source_id.in_(source_ids), kb_items.c.status == "indexed"
+        )
+        if (await c.execute(indexed.limit(1))).first() is not None:
+            key = (kb_bases.c.tenant_id == tenant, kb_bases.c.id == kb_id)
+            await c.execute(sa.update(kb_bases).where(*key).values(last_refreshed_at=db_now()))
 
     async def create_source(self, row: NewSource, kb_ids: list[str]) -> None:
         async with self.tx() as c:
