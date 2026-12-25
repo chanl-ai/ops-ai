@@ -334,13 +334,17 @@ def test_every_office_and_text_format_is_drawn_and_bytes_not_of_their_format_are
     with running_worker(tmp_path) as worker:
         worker.gate.touch()
         zipped = b"PK\x03\x04 a zip"
+        ole = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1 an old Word file"
         drawn = {
             name: convert_named(worker.address, name, body)
             for name, body in (
                 ("claim.odt", zipped), ("budget.xlsx", zipped), ("contract.rtf", b"{\\rtf1 a contract}"),
-                ("invoice.html", b"<!doctype html><p>An invoice</p>"),
+                ("invoice.html", b"<!doctype html><p>An invoice</p>"), ("Card-Decline.DOC", ole),
             )
         }  # fmt: skip
-        assert drawn == {"claim.odt": 200, "budget.xlsx": 200, "contract.rtf": 200, "invoice.html": 200}, drawn
+        assert drawn == {
+            "claim.odt": 200, "budget.xlsx": 200, "contract.rtf": 200, "invoice.html": 200, "Card-Decline.DOC": 200,
+        }, drawn  # fmt: skip
         assert convert_named(worker.address, "contract.rtf", zipped) == 422
+        assert convert_named(worker.address, "intake.doc", zipped) == 422
         assert convert_named(worker.address, "claim.odt", b"{\\rtf1 not a zip}") == 422

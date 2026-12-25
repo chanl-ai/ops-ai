@@ -1,0 +1,1 @@
+{"date": "2026-12-21", "title": "Old Word files are read where the document converter runs", "description": "Where your install runs the document converter, old .doc Word files are now read into your knowledge base; without it they are still refused.", "tag": "fix"}

@@ -50,6 +50,7 @@ from ops_ingest.reading.models import (
     ReadingError,
     ReadingSettings,
     Word,
+    page_number_line,
     page_text,
 )
 
@@ -489,11 +490,13 @@ class PdfFile:
                     max(s.x1 for s in paragraph),
                     max(s.bottom for s in paragraph),
                 )
+                box = _frac(rect, width, height)
                 add(
                     kind="paragraph",
                     text=" ".join(s.text for s in paragraph),
-                    box=_frac(rect, width, height),
+                    box=box,
                     lines=lines,
+                    furniture=page_number_line(box, lines),
                 )
                 paragraph.clear()
 
