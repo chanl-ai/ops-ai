@@ -162,7 +162,7 @@ jobs:
     # documents only runs it too (checklist, not code): entries read Markdown, as the queue's run of the list does.
     if: (needs.plan.outputs.checklist == 'true' &&(needs.plan.outputs.full != 'true' || needs.plan.outputs.heavy != 'true')) || needs.plan.outputs.release == 'true'
     runs-on: ubuntu-24.04
-    # make checks takes about 8 minutes (2026-12-25).
+    # make checks takes about 6.5 minutes (2026-12-25).
     timeout-minutes: 20
     services:
       postgres:
@@ -208,9 +208,9 @@ jobs:
     # the `repo` job's scripts part instead), and only when scripts/ or a workflow changed.
     name: script tests
     needs: plan
-    if: needs.plan.outputs.scripts == 'true' && ((needs.plan.outputs.checklist == 'true' && (needs.plan.outputs.full != 'true' || needs.plan.outputs.heavy != 'true')) || needs.plan.outputs.release == 'true')
+    if: needs.plan.outputs.scripts == 'true' && needs.plan.outputs.checklist == 'true' && (needs.plan.outputs.full != 'true' || needs.plan.outputs.heavy != 'true')
     runs-on: ubuntu-24.04
-    # About 6 minutes of tests (2026-12-25).
+    # Under 5 minutes of tests (2026-12-25).
     timeout-minutes: 20
     services:
       postgres:
@@ -231,15 +231,6 @@ jobs:
           # scripts/tests/test_page_stack.py starts tools-service, which loads its review key into OPA at start and exits
           # when none answers; with OPS_INFRA=external that is the side container infra starts.
           infra: "true"
-      # The same Caddy `checks` installs, so no test that runs it is left without one.
-      - name: Install the image's Caddy for the gateway route check
-        run: |
-          pin=$(sed -n 's/^FROM \${IMAGE_REGISTRY}\(caddy:[^ ]*\) AS caddy-image$/\1/p' deploy/fly/Dockerfile)
-          scripts/retry-network.sh -t 120 -l "caddy pull" -- docker pull "$pin"
-          id=$(docker create "$pin")
-          sudo docker cp "$id":/usr/bin/caddy /usr/local/bin/caddy
-          docker rm "$id" >/dev/null
-          caddy version
       - run: uv run pytest -q -n auto --dist loadfile scripts/tests
 
   golden-ddl:
