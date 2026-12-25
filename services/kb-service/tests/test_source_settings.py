@@ -88,6 +88,20 @@ async def test_a_rule_whose_value_cannot_be_read_is_refused_and_no_rule_is_saved
     assert data(await client.get(f"/v1/sources/{src['id']}"))["rules"] == []
 
 
+async def test_a_save_that_sends_no_rules_leaves_the_saved_rules_as_they_are(client: httpx.AsyncClient) -> None:
+    """Rules are replaced only by a save that names them: a save of another setting neither drops nor rewrites them."""
+    src = await file_source(client)
+    rules = [
+        {"id": "r1", "kind": "exclude", "field": "title", "value": "draft"},
+        {"id": "r2", "kind": "include", "field": "sizeUnder", "value": "10 MB"},
+    ]
+    saved = data(await client.patch(f"/v1/sources/{src['id']}", json={"rules": rules}))["rules"]
+    assert [(r["id"], r["value"]) for r in saved] == [("r1", "draft"), ("r2", "10 MB")], saved
+    data(await client.patch(f"/v1/sources/{src['id']}", json={"aiCeiling": 9.0}))
+    shown = data(await client.get(f"/v1/sources/{src['id']}"))
+    assert (shown["rules"], shown["aiCeiling"]) == (saved, 9.0), shown
+
+
 async def test_the_sources_ocr_mode_and_sensitivity_reach_its_reading(engine: AsyncEngine, tenant: str) -> None:
     intake = KnowledgeFiles(Path(mkdtemp(prefix="kb-files-")))
     readings = LocalReadings(intake)
