@@ -20,6 +20,16 @@ in [workflow nodes](../design/workflows/workflow-nodes.md) §3; edit classes, re
 
 An agent follows the same path: publish compiles a one-node plan (`ag_x@7`), and deployments name its pointer.
 
+### An agent's owner, sponsor and data class
+
+These belong to the agent, not to a version. `PUT /v1/agents/{id}/governance` changes them with no draft, and each
+changed field is one entry in the audit log. An exported agent file shows them to read; a save ignores them.
+
+With the team's `ownerRequired` policy on, an agent publishes only while its owner is an active member of its team.
+The publish check, the publish request and the approval each read this live, and refuse when it cannot be read
+(`services/agents-service/src/ops_agents/api/owner_gate.py`). A seed update or an app turned on is the platform's own
+change and is not held to it.
+
 ### A workflow's working copy
 
 The workflow editor (`/build/workflows/definitions/<id>`) edits a working copy, not a version. Each change saves the

@@ -474,6 +474,13 @@ The check can also report these eval problems:
 - `eval_not_run`: the same setting is on, and there is no run on the version.
 - `eval_setting_unread`: the setting cannot be read.
 
+While the team's "Require an owner to publish" setting (`ownerRequired`) is on, it can report these owner problems, and
+an approval is refused for them too:
+
+- `owner_missing`: the agent has no owner.
+- `owner_left`: the owner is no longer in the agent's team.
+- `owner_setting_unread`: the setting or the team's people cannot be read.
+
 `opsai agents eval` runs the saved cases on the newest version and keeps the run. It prints one line per case, with
 the judge's reason when a judge check failed, followed by the pass rate, the regressions, the cost and each step of the
 publish gate. Its exit code is meant for CI:
