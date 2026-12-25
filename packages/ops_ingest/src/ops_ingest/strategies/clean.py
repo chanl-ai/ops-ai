@@ -45,6 +45,12 @@ def without_tags(text: str) -> str:
     return " ".join(_TAG.sub(" ", text).split())
 
 
+def dropped_line(text: str) -> bool:
+    """Whether the clean step drops a paragraph of this text: nothing but markup, or a short boilerplate line."""
+    stripped = without_tags(text)
+    return not stripped or is_boilerplate(stripped)
+
+
 def clean_document(document: ParsedDocument) -> tuple[ParsedDocument, int]:
     """Return the cleaned document and the number of characters removed."""
     removed = 0
@@ -53,10 +59,10 @@ def clean_document(document: ParsedDocument) -> tuple[ParsedDocument, int]:
         blocks: list[Block] = []
         for block in section.blocks:
             if isinstance(block, Paragraph):
-                stripped = without_tags(block.text)
-                if not stripped or is_boilerplate(stripped):
+                if dropped_line(block.text):
                     removed += len(block.text)
                     continue
+                stripped = without_tags(block.text)
                 removed += len(block.text) - len(stripped)
                 blocks.append(block.model_copy(update={"text": stripped}))
             else:

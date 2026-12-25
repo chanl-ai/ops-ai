@@ -4040,7 +4040,9 @@ class KnowledgeService:
             return None
         pages = [json_object(p) for p in json_list(answer.get("pages"))]
         blocks_of = [[json_object(b) for b in json_list(p.get("blocks"))] for p in pages]
-        dropped = dropped_by(settings.cleaning, pages)
+        # The lines repeated across the source and the split's boilerplate lines are cleaning too.
+        cleans = "clean" in split_settings(settings).strategies
+        dropped = dropped_by(settings.cleaning, pages, repeats=repeats_of(s), boilerplate=cleans)
 
         out: list[ReadingPage] = []
         for page, blocks in zip(pages, blocks_of, strict=True):
@@ -4087,7 +4089,16 @@ class KnowledgeService:
                 )
             except (DocumentsRefused, ServiceUnreachable):
                 answer = None
-        return item_text(item_id, i.answering_file_id or None, i.mime or None, answer, settings.cleaning, page=page)
+        return item_text(
+            item_id,
+            i.answering_file_id or None,
+            i.mime or None,
+            answer,
+            settings.cleaning,
+            page=page,
+            repeats=repeats_of(s),
+            boilerplate="clean" in split_settings(settings).strategies,
+        )
 
     async def item_card(self, who: Who, item_id: str) -> Json:
         """The item's card, or why it has none. Another team's item is not found, as for the item itself."""
