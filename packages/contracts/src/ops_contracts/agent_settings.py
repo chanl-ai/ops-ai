@@ -1,7 +1,7 @@
 """The settings a stored agent version holds, as two versions are compared: what the change list names and what the
 review policy weighs. Each setting left at its default is left out, so a version that spells a default out equals one
-that never named it. The spec that writes a version is `ops_agents.domain.agent_spec`; the registry's store, which may
-not import it, reads the same keys from here.
+that never named it; `evals` alone is kept however empty (`settings_of`). The spec that writes a version is
+`ops_agents.domain.agent_spec`; the registry's store, which may not import it, reads the same keys from here.
 """
 
 from __future__ import annotations
@@ -56,12 +56,28 @@ _LOOP_PARTS: Final[Mapping[str, Mapping[str, JsonValue]]] = {
 }
 _MEMORY_KINDS: Final = {"fact", "preference", "episode"}
 _PUBLIC_KEY_MAY: Final = {"tools", "knowledge", "budget", "outputSchema", "variables"}
+# The caller limits `_limits_unset` weighs.
+_LIMITS: Final = frozenset(
+    {
+        "allowedModels",
+        "defaultModel",
+        "temperature",
+        "budget",
+        "allowedKnowledgeBaseIds",
+        "switchableToolIds",
+        "switchableWidgetIds",
+        "callersMayAddInstructions",
+        "publicKeyMay",
+    }
+)
 
 
 def settings_of(stored: Mapping[str, JsonValue]) -> _Object:
     """Every setting `stored` holds that is not at its default: each stored key, so a new one is compared without being
     named here, and what only the document holds as `specDocument.<field>`. The document repeats the version's own
-    keys, so it is left out itself, as are a seed's fragments, which split its instructions."""
+    keys, so it is left out itself, as are a seed's fragments, which split its instructions. `evals` is kept whenever
+    the document names it: even an empty one replaces the agent's saved cases in the publish check
+    (`agent_spec.eval_set`)."""
     out: _Object = {}
     for key, value in stored.items():
         if key in (DOCUMENT_KEY, "fragments") or (key in _ABSENT and value == _ABSENT[key]):
@@ -76,7 +92,7 @@ def settings_of(stored: Mapping[str, JsonValue]) -> _Object:
     doc = _object(_object(stored.get(DOCUMENT_KEY)).get("written"))
     for key in DOCUMENT_ONLY:
         kept = _without(doc.get(key), _DOCUMENT_PARTS.get(key, {}))
-        if kept:
+        if kept or (key == "evals" and isinstance(kept, dict)):
             out[f"{DOCUMENT_KEY}.{key}"] = kept
     loop = {k: v for k, v in _object(doc.get("loop")).items() if k not in _LOOP_STORED}
     loop = _without(loop, _LOOP_PARTS.get(str(loop.get("kind")), {}))
@@ -103,10 +119,10 @@ def _without(value: JsonValue, defaults: Mapping[str, JsonValue]) -> JsonValue:
 def _limits_unset(limits: JsonValue, stored: Mapping[str, JsonValue]) -> bool:
     """Whether `limits` lets a caller do exactly what a version with none lets them (activities/agent_limits.py
     `default_limits`): the agent's own model and knowledge bases, and every granted tool and pinned widget may be
-    switched off."""
+    switched off. A limit not in `_LIMITS` is a set one."""
     if not limits:
         return True
-    if not isinstance(limits, dict):
+    if not isinstance(limits, dict) or limits.keys() - _LIMITS:
         return False
     model = str(stored.get("model") or "")
     pins = cast(list[JsonValue], stored.get("widgetPins") or [])
