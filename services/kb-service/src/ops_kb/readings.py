@@ -76,6 +76,17 @@ def never_read_again(raw: Mapping[str, object] | None) -> bool:
     return isinstance(again, Mapping) and cast("Mapping[str, object]", again).get("status") == "none"
 
 
+def todays(raw: Mapping[str, JsonValue]) -> Mapping[str, JsonValue]:
+    """A reading looked at, as today's reader left the file: an older reader's reading shown while the new one waits
+    or after it failed answers the new one's state and reason, never the older pages, so nothing is indexed from
+    them."""
+    again = raw.get("readAgain")
+    if not isinstance(again, Mapping):
+        return raw
+    kept = {k: v for k, v in raw.items() if k in ("fileId", "digest", "settings")}
+    return {**kept, "status": again.get("status"), "error": again.get("error")}
+
+
 def read_with(answer: ReadingAnswer) -> str:
     """How an item was read: the reader version and its settings, so a change to either reads it again."""
     settings = answer.settings

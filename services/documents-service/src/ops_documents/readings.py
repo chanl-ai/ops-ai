@@ -393,7 +393,8 @@ class Readings:
         # looks before it asks would otherwise take the older reading for today's.
         current, older = await self.store.shown(who.team, digest, version, key)
         current = await self._carried(current)
-        row = current or older
+        # Today's reading once it is done, or when no older one stands in for it while it waits or after it failed.
+        row = current if current is not None and (current.status == "done" or older is None) else older
         if row is None:
             mode, language = settings.ocr, settings.language
             return {"fileId": file_id, "digest": digest, "status": "none", "readerVersion": version,
@@ -401,7 +402,10 @@ class Readings:
         pages = await self.store.pages(who.team, digest, row.version, key, page=page) if row.status == "done" else None
         out = answer_of(row, file_id, pages)
         if row is not current:
-            out["readAgain"] = {"status": "none"}
+            again: Json = {"status": "none" if current is None else current.status}
+            if current is not None and current.status == "failed":
+                again["error"] = {"code": current.error_code or "failed", "message": current.error or ""}
+            out["readAgain"] = again
         if pages is not None:
             await self._with_markdown(who.team, digest, settings, out, pages, page=page, withhold=withhold)
         return out

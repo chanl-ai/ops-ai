@@ -90,6 +90,7 @@ from .readings import (
     page_readers,
     parsed_of,
     read_with,
+    todays,
 )
 from .repeats import lines_of, repeated, without
 from .retrieval import BaseRule, Found, Lane, Passage, Retriever, Scope, Search, kept
@@ -2720,7 +2721,7 @@ class KnowledgeService:
             )
             if raw is None or raw.get("status") == "none" or never_read_again(raw):
                 raw = await self.readings.reading(who.tenant_id, team, found.file_id, ocr=ocr, pictures=s.sensitivity)
-            answer = ReadingAnswer.model_validate(raw)
+            answer = ReadingAnswer.model_validate(todays(raw) if settle else raw)
         except (DocumentsRefused, ValidationError) as e:
             if isinstance(e, ValidationError):
                 # documents-service sent a reading this build does not know, such as during an upgrade.
