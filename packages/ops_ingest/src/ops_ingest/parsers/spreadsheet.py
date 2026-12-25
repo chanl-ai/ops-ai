@@ -2,8 +2,11 @@
 # Copyright 2026 chanl-ai
 """XLSX workbooks and CSV files. Each sheet becomes a section holding one table.
 
-The first non-empty row is the header row. Cell values are kept as the source shows them: a whole
-number stored as a float is written without `.0`, and dates as ISO strings.
+The first non-empty row is the header row. A workbook's cells read as a person sees them, by each cell's number format:
+0.05 formatted as a percent is "5.0%", a currency format keeps its sign, thousands separators and decimals, a formula
+gives its computed value, a whole number stored as a float is written without `.0`, and dates are ISO strings. Hidden
+sheets are left out: they hold workings nobody meant to publish. `workbook_sheets` is the one reader of a workbook, for
+knowledge, for a batch's rows and for the Markdown an extraction reads.
 """
 
 from __future__ import annotations
@@ -11,6 +14,8 @@ from __future__ import annotations
 import csv
 import datetime as dt
 import io
+import re
+from typing import Any
 
 from openpyxl import load_workbook
 
@@ -22,18 +27,66 @@ XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 MAX_ROWS_PER_SHEET = 50_000
 
 
-def _cell(value: object) -> str:
+_QUOTED = re.compile(r'"[^"]*"|\\.|\[[^\]]*\]|_.|\*.')
+_CURRENCY = re.compile(r"[$£€¥]")
+_PLACES = re.compile(r"\.([0#?]+)")
+
+
+def _number(value: float, number_format: str) -> str:
+    """A number as its cell shows it. Only the format's first part (positive numbers) is read, and of it the percent
+    sign, a currency sign and which side of the number it stands on, thousands separators and the decimal places."""
+    first = number_format.split(";", maxsplit=1)[0]
+    digits = _QUOTED.sub("", first)
+    if digits in ("", "General", "@") or not re.search(r"[0#?]", digits):
+        whole = isinstance(value, int) or value.is_integer()
+        return str(int(value)) if whole else format(value, ".15g")
+    places = len(found.group(1)) if (found := _PLACES.search(digits)) else 0
+    if "%" in digits:
+        return f"{value * 100:.{places}f}%"
+    if "E+" in digits.upper() or "E-" in digits.upper():
+        return f"{value:.{places}E}"
+    text = f"{value:,.{places}f}" if "," in digits else f"{value:.{places}f}"
+    sign = _CURRENCY.search(first)
+    if sign is None:
+        return text
+    before = sign.start() < (re.search(r"[0#?]", first) or sign).start()
+    if before:
+        return f"-{sign.group()}{text[1:]}" if text.startswith("-") else f"{sign.group()}{text}"
+    return f"{text} {sign.group()}"
+
+
+def _cell(cell: Any) -> str:
+    """One workbook cell as a person sees it."""
+    value: object = cell.value
     if value is None:
         return ""
     if isinstance(value, bool):
         return "TRUE" if value else "FALSE"
-    if isinstance(value, float) and value.is_integer():
-        return str(int(value))
+    if isinstance(value, int | float):
+        return _number(value, str(getattr(cell, "number_format", None) or "General"))
     if isinstance(value, dt.datetime):
         return value.date().isoformat() if value.time() == dt.time(0) else value.isoformat()
-    if isinstance(value, dt.date):
+    if isinstance(value, dt.date | dt.time):
         return value.isoformat()
     return str(value).strip()
+
+
+def _sheets(workbook: Any) -> list[tuple[str, list[list[str]]]]:
+    return [
+        (sheet.title, [[_cell(c) for c in row] for row in sheet.iter_rows()])
+        for sheet in workbook.worksheets
+        if sheet.sheet_state == "visible"
+    ]
+
+
+def workbook_sheets(data: bytes) -> list[tuple[str, list[list[str]]]]:
+    """Each visible sheet of a workbook as its name and its rows of cells as shown, in sheet order. A formula reads as
+    the value the workbook last computed for it."""
+    workbook = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+    try:
+        return _sheets(workbook)
+    finally:
+        workbook.close()
 
 
 def _add_sheet(builder: DocumentBuilder, name: str, rows: list[list[str]], keep: bool) -> None:
@@ -61,16 +114,12 @@ def _csv_rows(data: bytes) -> list[list[str]]:
 
 
 def spreadsheet_rows(data: bytes, *, filename: str) -> tuple[list[str], list[dict[str, str]]]:
-    """A CSV or the first sheet of an Excel workbook as its header row and one dict per row after it, keyed by the
-    header (a batch starts one run per row). Blank rows are left out; the dialect of a CSV is sniffed as
-    `parse_csv` does, so a quoted comma stays inside its value."""
+    """A CSV or the first visible sheet of an Excel workbook as its header row and one dict per row after it, keyed by
+    the header (a batch starts one run per row). Blank rows are left out; the dialect of a CSV is sniffed as `parse_csv`
+    does, so a quoted comma stays inside its value."""
     if filename.lower().endswith((".xlsx", ".xlsm")):
-        workbook = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
-        try:
-            sheet = workbook.worksheets[0]
-            rows = [[_cell(v) for v in row] for row in sheet.iter_rows(values_only=True)]
-        finally:
-            workbook.close()
+        sheets = workbook_sheets(data)
+        rows = sheets[0][1] if sheets else []
     else:
         rows = _csv_rows(data)
     rows = [r for r in rows if any(c for c in r)]
@@ -91,9 +140,8 @@ def parse_xlsx(
     workbook = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
     builder = DocumentBuilder()
     try:
-        for sheet in workbook.worksheets:
-            rows = [[_cell(v) for v in row] for row in sheet.iter_rows(values_only=True)]
-            _add_sheet(builder, sheet.title, rows, parsing.tables)
+        for name, rows in _sheets(workbook):
+            _add_sheet(builder, name, rows, parsing.tables)
         props = workbook.properties
         title = props.title or None
         source = SourceMetadata(

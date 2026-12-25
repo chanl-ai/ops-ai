@@ -20,7 +20,6 @@ import shutil
 import subprocess
 import tempfile
 from collections.abc import Awaitable, Callable, Sequence
-from datetime import date
 from email import policy
 from html.parser import HTMLParser
 from pathlib import Path
@@ -28,6 +27,7 @@ from typing import Any, Protocol, cast
 
 from ops_extract.page_images import PageImage
 from ops_ingest.parsers.docx import page_furniture
+from ops_ingest.parsers.spreadsheet import workbook_sheets
 from ops_service_kit.http import Json, JsonValue
 from ops_service_kit.logging import get_logger
 from ops_service_kit.model_calls import ModelCallError
@@ -36,7 +36,7 @@ log = get_logger("ops_documents.markdown")
 
 STEP = "read:markdown"
 # Part of a stored Markdown reading's key: a change to the prompt or the converters reads files again.
-VERSION = "md2"
+VERSION = "md3"
 VISION_TRIES = 3
 # A failure worth another try; any other refusal (images not cleared, budget spent) keeps the text layer at once.
 PASSING = {"provider_error", "provider_timeout", "models_timeout", "rate_limited", "unreachable", "reply_empty"}
@@ -240,41 +240,17 @@ def html_furniture(data: bytes) -> list[str]:
     return p.out
 
 
-def shown(cell: Any) -> str:
-    """A cell as a person sees it: 0.05 formatted as a percent is 5.0%, a currency format keeps its symbol."""
-    v: Any = cell.value
-    f = str(cell.number_format or "General")
-    if v is None:
-        return ""
-    if isinstance(v, int | float) and not isinstance(v, bool):
-        places = f.split(".")[1] if "." in f else ""
-        dec = len(places.split(";")[0].rstrip("%);_- ").rstrip("%")) if places else 0
-        if "%" in f:
-            return f"{v * 100:.{dec}f}%"
-        symbol = next((s for s in ("$", "£", "€") if s in f), "")
-        if symbol or "," in f:
-            return f"{symbol}{v:,.{dec}f}"
-        return f"{v:.{dec}f}" if places else str(v)
-    if isinstance(v, date):
-        return v.strftime("%Y-%m-%d") if "y" in f.lower() else str(v)
-    return str(v)
-
-
 def sheets(data: bytes) -> dict[int, str]:
-    """Visible sheets only, each cell's computed value as displayed; a hidden sheet's workings are never read."""
-    import openpyxl  # noqa: PLC0415
-
-    wb = openpyxl.load_workbook(io.BytesIO(data), data_only=True)
+    """A workbook's visible sheets, one unit each, as the workbook reader gives them (each cell as shown, a formula's
+    computed value): the same rows a knowledge base indexes."""
     units: dict[int, str] = {}
-    visible = [w for w in wb.worksheets if w.sheet_state == "visible"]
-    for n, ws in enumerate(visible, 1):
-        rows = [[shown(c) for c in r] for r in ws.iter_rows()]
-        rows = [r for r in rows if any(c.strip() for c in r)]
+    for n, (title, read) in enumerate(workbook_sheets(data), 1):
+        rows = [r for r in read if any(c.strip() for c in r)]
         if not rows:
             continue
         width = max(len(r) for r in rows)
         rows = [r + [""] * (width - len(r)) for r in rows]
-        md = [f"<!-- region: sheet {ws.title} -->", "| " + " | ".join(rows[0]) + " |", "|" + "---|" * width]
+        md = [f"<!-- region: sheet {title} -->", "| " + " | ".join(rows[0]) + " |", "|" + "---|" * width]
         md += ["| " + " | ".join(r) + " |" for r in rows[1:]]
         units[n] = "\n".join(md)
     return units or {1: ""}
