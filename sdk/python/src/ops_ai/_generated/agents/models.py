@@ -6913,7 +6913,7 @@ class ThreadReview(TypedDict, closed=True):
     error: NotRequired[dict[str, JsonValue] | None]
     evidence: list[Evidence]
     id: str
-    kind: Literal["approval", "connect_account"]
+    kind: Literal["approval", "connect_account", "question"]
     option: NotRequired[str | None]
     options: NotRequired[list[ReviewOption] | None]
     optionsError: NotRequired[str | None]

@@ -34646,7 +34646,8 @@
           "kind": {
             "enum": [
               "approval",
-              "connect_account"
+              "connect_account",
+              "question"
             ],
             "title": "Kind",
             "type": "string"
