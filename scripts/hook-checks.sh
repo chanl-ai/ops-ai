@@ -18,6 +18,15 @@ root=${1:?checkout} export_dir=${2:?export folder} list=${3:?file of changed pat
 export UV_NO_SYNC=1
 src=$(ls -d "$export_dir"/packages/*/src "$export_dir"/services/*/src 2>/dev/null | tr '\n' ':')
 log=$(mktemp "${TMPDIR:-/tmp}/ops-hook-checks.XXXXXX") || exit 1
+# Pyright ignores PYTHONPATH and follows the venv's installs to the working tree, and then reads first-party code as a
+# library ("x is not exported"). extraPaths come before installs, so the export's copy of the config names its sources.
+if [ -f "$export_dir/pyproject.toml" ]; then
+  first=$(cd "$export_dir" && ls -d packages/*/src services/*/src 2>/dev/null | sed 's/.*/"&", /' | tr -d '\n')
+  if [ -n "$first" ]; then
+    sed -e "s|extraPaths = \[|extraPaths = [$first|" -e "s|{ root = \"\.\" }|{ root = \".\", extraPaths = [$first] }|" \
+      "$export_dir/pyproject.toml" >"$log" && cat "$log" >"$export_dir/pyproject.toml"
+  fi
+fi
 trap 'rm -f "$log"' EXIT
 # `make push` runs git, and so this script, inside a make recipe: the outer make's flags (-i, or a CHECKS= override) would
 # otherwise reach the inner make and let a red check pass or narrow the list.
