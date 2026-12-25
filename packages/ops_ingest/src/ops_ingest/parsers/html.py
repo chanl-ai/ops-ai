@@ -10,9 +10,10 @@ with `class="lead"` would vanish.
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 
 from bs4 import BeautifulSoup
-from bs4.element import NavigableString, Tag
+from bs4.element import NavigableString, PreformattedString, Tag
 
 from ops_ingest.models import ParsedDocument, ParsingSettings, SourceMetadata
 from ops_ingest.parsers.builder import DocumentBuilder
@@ -54,6 +55,9 @@ _FURNITURE_TOKENS = {
 _TOKEN_SPLIT = re.compile(r"[\s\-_]+")
 _HEADINGS = {"h1": 1, "h2": 2, "h3": 3, "h4": 4, "h5": 5, "h6": 6}
 _BLOCK_TEXT = {"p", "li", "pre", "blockquote", "dt", "dd", "figcaption", "address"}
+_LISTS = ("ul", "ol")
+# What a sub-item's line starts with for each list it is inside.
+_INDENT = "  "
 _SECTION_TEXT = ["p", "li", "dd", "td", "pre", "blockquote"]
 # Set on a form that holds the page instead of a few fields, so it is walked as layout.
 _PAGE_FORM = "data-ops-page-form"
@@ -206,13 +210,103 @@ def _table(tag: Tag, builder: DocumentBuilder, keep: bool, *, furniture: bool = 
     builder.table(headers, rows, caption=caption, keep_as_table=keep, furniture=furniture, main=main)
 
 
+def _flags(node: Tag, mark: bool) -> dict[str, bool]:
+    """Whether what `node` holds sits in page furniture and in the main content, when the reading marks them."""
+    if not mark:
+        return {}
+    around = (node, *node.parents)
+    return {"furniture": any(_is_furniture(t) for t in around), "main": any(_MAIN in t.attrs for t in around)}
+
+
+def _any_table(tag: Tag, builder: DocumentBuilder, keep_tables: bool, *, mark: bool, flags: dict[str, bool]) -> None:
+    if tag.find("table") is None:
+        _table(tag, builder, keep_tables, **flags)
+        return
+    # A table that holds a table lays the page out: its cells are walked, so the inner table is read once, as its own
+    # rows, and the text beside it stays text.
+    for cell in _own(tag, ["th", "td", "caption"]):
+        _walk(cell, builder, keep_tables, mark=mark)
+
+
+def _words(node: NavigableString) -> str:
+    """A text node's words; a comment is not the page's text."""
+    return "" if isinstance(node, PreformattedString) else " ".join(str(node).split())
+
+
+def _item_parts(node: Tag) -> Iterator[str | Tag]:
+    """A list item's own text in order, with each list and table it holds given as itself."""
+    for child in node.children:
+        if isinstance(child, NavigableString):
+            if text := _words(child):
+                yield text
+        elif isinstance(child, Tag):
+            if child.name in _LISTS or child.name == "table":
+                yield child
+            elif child.find([*_LISTS, "table"]) is not None:
+                yield from _item_parts(child)
+            elif text := _text(child):
+                yield text
+
+
+def _list(node: Tag, builder: DocumentBuilder, keep_tables: bool, *, mark: bool) -> None:
+    """A list as one paragraph with a line per item: a numbered item keeps its number, a sub-item sits on its own
+    line under its parent, and a table in an item stays a table."""
+    flags = _flags(node, mark)
+    lines: list[str] = []
+
+    def flush() -> None:
+        if lines:
+            builder.paragraph("\n".join(lines), **flags)
+            lines.clear()
+
+    def line(words: list[str], lead: str) -> None:
+        if words:
+            lines.append(f"{lead}{' '.join(words)}")
+            words.clear()
+
+    def items(of: Tag, depth: int) -> None:
+        number = _start(of)
+        indent = _INDENT * depth
+        for child in of.children:
+            if not isinstance(child, Tag):
+                continue
+            marker = ""
+            if child.name == "li":
+                marker = f"{number}. " if of.name == "ol" else "- "
+                number += 1
+            words: list[str] = []
+            lead = f"{indent}{marker}"
+            for part in _item_parts(child):
+                if isinstance(part, str):
+                    words.append(part)
+                    continue
+                if words:
+                    line(words, lead)
+                    lead = f"{indent}{' ' * len(marker)}"
+                if part.name == "table":
+                    flush()
+                    _any_table(part, builder, keep_tables, mark=mark, flags=flags)
+                else:
+                    items(part, depth + 1)
+            line(words, lead)
+
+    items(node, 0)
+    flush()
+
+
+def _start(of: Tag) -> int:
+    try:
+        return int(str(of.get("start")))
+    except ValueError:
+        return 1
+
+
 def _walk(node: Tag, builder: DocumentBuilder, keep_tables: bool, *, mark: bool = False) -> None:
     """Content in reading order. With `mark`, page furniture is kept and each block says whether it sits in furniture
     or in the main element, so cleaning can decide later without reading the page again."""
     loose: list[str] = []
-    furniture = mark and any(_is_furniture(t) for t in (node, *node.parents))
-    main = mark and any(_MAIN in t.attrs for t in (node, *node.parents))
-    flags = {"furniture": furniture, "main": main} if mark else {}
+    flags = _flags(node, mark)
+    furniture = flags.get("furniture", False)
 
     def flush() -> None:
         if loose:
@@ -221,13 +315,15 @@ def _walk(node: Tag, builder: DocumentBuilder, keep_tables: bool, *, mark: bool 
 
     for child in node.children:
         if isinstance(child, NavigableString):
-            text = " ".join(str(child).split())
-            if text:
+            if text := _words(child):
                 loose.append(text)
             continue
         if not isinstance(child, Tag):
             continue
-        if mark and child.name not in _HEADINGS and child.name != "table" and _is_furniture(child) and not furniture:
+        if child.name in _LISTS:
+            flush()
+            _list(child, builder, keep_tables, mark=mark)
+        elif mark and child.name not in _HEADINGS and child.name != "table" and _is_furniture(child) and not furniture:
             flush()
             _walk(child, builder, keep_tables, mark=mark)
         elif child.name in _HEADINGS:
@@ -235,18 +331,12 @@ def _walk(node: Tag, builder: DocumentBuilder, keep_tables: bool, *, mark: bool 
             builder.heading(_text(child), _HEADINGS[child.name], **flags)
         elif child.name == "table":
             flush()
-            if child.find("table") is None:
-                _table(child, builder, keep_tables, **flags)
-                continue
-            # A table that holds a table lays the page out: its cells are walked, so the inner table is read once,
-            # as its own rows, and the text beside it stays text.
-            for cell in _own(child, ["th", "td", "caption"]):
-                _walk(cell, builder, keep_tables, mark=mark)
+            _any_table(child, builder, keep_tables, mark=mark, flags=flags)
         elif child.name in _BLOCK_TEXT:
             flush()
             builder.paragraph(_text(child), **flags)
         elif child.name in (
-            "ul", "ol", "dl", "div", "section", "article", "main", "header", "body", "figure",
+            "dl", "div", "section", "article", "main", "header", "body", "figure",
             *_FURNITURE_TAGS,
         ):  # fmt: skip
             flush()

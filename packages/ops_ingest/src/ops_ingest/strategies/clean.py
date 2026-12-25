@@ -41,8 +41,9 @@ def is_boilerplate(line: str) -> bool:
 
 
 def without_tags(text: str) -> str:
-    """`text` with leftover markup removed and its spaces joined."""
-    return " ".join(_TAG.sub(" ", text).split())
+    """`text` with leftover markup removed and its spaces joined; a list's lines stay lines."""
+    lines = (" ".join(line.split()) for line in _TAG.sub(" ", text).split("\n"))
+    return "\n".join(line for line in lines if line)
 
 
 def dropped_line(text: str) -> bool:
