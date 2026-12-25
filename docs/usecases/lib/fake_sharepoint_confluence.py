@@ -16,7 +16,9 @@ stack loads.
 Run as a script for a Node ui use case: it prints one JSON line (the settings, hosts, range and the fakes' ids; with
 --oversize also the file add_oversize puts in), then for each JSON line on stdin naming a tools-service and the headers
 to act with (`{"tools": url, "admin": {...}, "security": {...}}`) it connects both apps there and prints the outcome as
-one line. It serves until stdin closes."""
+one line; `"apps": ["zendesk"]` in that line names the apps to connect instead, the Zendesk help centre among them. A
+line naming a change (`{"app": "zendesk", "do": "edit"}`, with `page` for one page) makes it, as `make fake-apps` does,
+and prints what the fakes said. It serves until stdin closes."""
 
 from __future__ import annotations
 
@@ -44,7 +46,7 @@ from fake_apps import sample, setup  # noqa: E402, F401 - a script folder, not a
 from fake_apps.confluence import FakeConfluence  # noqa: E402
 from fake_apps.graph import FakeGraph  # noqa: E402
 from fake_apps.setup import CONFLUENCE_APP, SHAREPOINT_APP  # noqa: E402, F401 - read by the use cases
-from fake_apps.systems import FAILING_QUERY, HOSTS, LOGIN_HOST, Systems, systems  # noqa: E402, F401
+from fake_apps.systems import FAILING_QUERY, HOSTS, LOGIN_HOST, Refused, Systems, systems  # noqa: E402, F401
 
 # The sites and libraries these use cases read, by the ids Graph gives them.
 IDS = SimpleNamespace(
@@ -155,21 +157,36 @@ def connect(
     running: Systems,
     admin: dict[str, str],
     security: dict[str, str],
+    apps: tuple[str, ...] = ("sharepoint", "confluence"),
 ) -> dict[str, Any]:
     """As a team sets both apps up (fake_apps.setup): Security allows the systems' hosts and private range; a team
     admin adds the team's Microsoft app, turns SharePoint on with it and signs the team in through Microsoft, then
-    turns Confluence on with an account's email and API token and tests it. Answers each step's status and each app's
-    account id; no credential, state or code is in the answer."""
+    turns Confluence on with an account's email and API token and tests it. `apps` names the ones to connect; with
+    "zendesk" in it the admin adds the team's Zendesk client and signs the team in on the help centre's own page.
+    Answers each step's status and each app's account id; no credential, state or code is in the answer."""
     info = running.info()
     out: dict[str, Any] = {"allowed": setup.allow(gw, info, security)}
-    out["sharepoint"] = {
-        **setup.sharepoint(gw, info, admin),
-        "tokenRequests": [
-            {k: r.get(k) for k in ("grant", "accepted", "refused")} for r in running.login.token_requests
-        ],
-    }
-    out["confluence"] = setup.confluence(gw, info, admin)
+    if "sharepoint" in apps:
+        out["sharepoint"] = {
+            **setup.sharepoint(gw, info, admin),
+            "tokenRequests": [
+                {k: r.get(k) for k in ("grant", "accepted", "refused")} for r in running.login.token_requests
+            ],
+        }
+    if "confluence" in apps:
+        out["confluence"] = setup.confluence(gw, info, admin)
+    if "zendesk" in apps:
+        out["zendesk"] = setup.zendesk(gw, info, admin)
     return out
+
+
+def change(running: Systems, app: str, do: str, page: str | None = None) -> dict[str, str]:
+    """One change at an app between two syncs, as `make fake-apps APP= DO=` makes it: what the fakes said, or why they
+    refused."""
+    try:
+        return {"said": running.control(app, do, page)}
+    except Refused as e:
+        return {"error": str(e)}
 
 
 def add_oversize(running: Systems) -> str:
@@ -200,6 +217,7 @@ if __name__ == "__main__":
             "sites": {"hr": g.SITE_HR, "ops": g.SITE_OPS},
             "libraries": {"policies": g.LIB_POLICIES, "handbook": g.LIB_HANDBOOK, "runbooks": g.LIB_RUNBOOKS},
             "failingQuery": FAILING_QUERY,
+            "zendesk": {"siteUrl": running.zendesk.site_url},
             **({"oversize": {"name": OVERSIZE_NAME, "size": OVERSIZE_BYTES}} if "--oversize" in sys.argv[1:] else {}),
         }
         print(json.dumps(shown), flush=True)
@@ -207,5 +225,9 @@ if __name__ == "__main__":
             if not line.strip():
                 continue
             asked = json.loads(line)
+            if "do" in asked:
+                print(json.dumps(change(running, asked.get("app", ""), asked["do"], asked.get("page"))), flush=True)
+                continue
+            named = tuple(asked.get("apps") or ("sharepoint", "confluence"))
             with httpx.Client(base_url=asked["tools"], timeout=60) as client:
-                print(json.dumps(connect(client, running, asked["admin"], asked["security"])), flush=True)
+                print(json.dumps(connect(client, running, asked["admin"], asked["security"], named)), flush=True)

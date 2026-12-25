@@ -11,8 +11,8 @@ that reads it is the real one.
 |---|---|
 | Id | `uc-1313` |
 | Area | Knowledge |
-| Runs | an API script; the console steps have no script yet |
-| Run it | `make usecase-test UC=uc-1313 LAYER=api` |
+| Runs | an API script for every step, and a console script for steps 1 to 4 |
+| Run it | `make usecase-test UC=uc-1313 LAYER=api`, `make usecase-test UC=uc-1313 LAYER=ui` |
 
 ## Who is in it
 
@@ -61,4 +61,5 @@ before the edit and 30 after it, with one article fetched.
 |---|---|
 | Services the run starts | the fake apps as the stack runs them (`python -m fake_apps`), tools service with the built-in plugins, and the knowledge, files and documents services; no model is called |
 | API script | `docs/usecases/kb-service/scripts/test-uc-1313-api.py` |
+| Console script | `docs/usecases/kb-service/scripts/test-uc-1313-ui.mjs`: steps 1 to 4 as a builder, in a headless browser at 1440 and 390 wide. The app's page says Connected, Add source's picker offers and saves the one category, the Items tab lists what the sync indexed, the Playground quotes the fee before and after the edit, and the document opened from the Documents tab links to the article at the help centre |
 | The fakes | `services/tools-service/scripts/fake_apps/`; the script changes them through their control route, as `make fake-apps` does |
