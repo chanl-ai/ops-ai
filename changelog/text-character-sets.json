@@ -1,1 +1,1 @@
-{"date":"2026-12-25","title":"Pages and text files in other character sets read correctly","description":"Text and HTML files that are not UTF-8 are read in their own character set. Sync affected files once.","tag":"fix"}
+{"date":"2026-12-25","title":"Pages and text files in other character sets read correctly","description":"Text and HTML files that are not UTF-8 are read in their own character set. The fix applies to files read from now on.","tag":"fix"}
