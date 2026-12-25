@@ -1,6 +1,6 @@
 {
   "date": "2026-12-25",
-  "title": "Agents open knowledge files only for people with knowledge access",
-  "description": "An agent, assistant or function opens a knowledge file only when the person behind it may view knowledge. Scheduled runs work as before.",
-  "tag": "improved"
+  "title": "Agents open files with your access",
+  "description": "When you ask an agent to work with a file, your own access decides whether it can read it.",
+  "tag": "fix"
 }

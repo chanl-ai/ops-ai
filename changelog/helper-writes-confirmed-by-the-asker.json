@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-25",
+  "title": "You confirm what a helper agent changes after a review",
+  "description": "In an app set to \"the person confirms\", a change a helper agent makes after a review is confirmed by the person who asked, as in an ordinary message.",
+  "tag": "fix"
+}
