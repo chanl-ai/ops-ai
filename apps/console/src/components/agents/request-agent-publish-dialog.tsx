@@ -29,7 +29,7 @@ function immediately(p: PublishPreview, owner: string): string {
 function reviewed(p: PublishPreview, owner: string): string {
   if (p.reviewReason === 'policy_always') return `${owner} reviews every agent publish.`;
   if (p.reviewReason === 'security_change') return 'It changes guardrails, approvals, access or egress, which is always reviewed.';
-  if (p.reviewReason === 'policy_unread') return 'The workspace’s review setting could not be read just now, so this publish waits for a review to be safe.';
+  if (p.reviewReason === 'policy_unread') return 'One of the workspace’s publish settings could not be read just now, so this publish waits for a review to be safe.';
   return 'It changes what the agent can do: its tools, instructions, knowledge or limits.';
 }
 /** A problem from a refused publish in the check's `Blocker` shape. */

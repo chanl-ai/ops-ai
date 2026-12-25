@@ -749,7 +749,15 @@ class PublishDecisionFields(Out):
     policy: Literal["always", "major", "never"] | None = None
     major_change: bool | None = None
     review_reason: (
-        Literal["policy_always", "security_change", "policy_never", "major_change", "dev_auto_approve", "minor_change"]
+        Literal[
+            "policy_always",
+            "security_change",
+            "policy_never",
+            "major_change",
+            "dev_auto_approve",
+            "minor_change",
+            "policy_unread",
+        ]
         | None
     ) = None
 

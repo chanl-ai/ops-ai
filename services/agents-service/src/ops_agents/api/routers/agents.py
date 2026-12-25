@@ -774,18 +774,32 @@ async def _publish_decision(
 
 @router.get("/{agent_id}/publish-preview", response_model=Envelope[PublishDecisionFields])
 async def publish_preview(rt: Rt, me: Me, agent_id: str, version: Annotated[int, Query()]) -> JSONResponse:
-    """Whether publishing the newest draft would wait for review, and why; nothing is opened or changed."""
+    """Whether publishing the newest draft would wait for review, and why; nothing is opened or changed. It waits
+    (`policy_unread`) while the team's review, eval or owner rule cannot be read, as the request then does."""
     # The team's publish policy is read from platform-service first, with nothing open.
     document = await team_document(rt)
     async with isolation.request_transaction():
         row = await changeable(rt, me, agent_id, "publish")
         require_newest_draft(row, version)
         decision = await _publish_decision(rt, agent_id, row, version, document)
+        # An eval or owner rule nobody could read holds the request (request_publish); the dialog says so first.
+        decision = _held(decision, any(p["kind"] in HELD for p in await _rule_problems(rt, row, version)))
     return ok(decision.record())
 
 
 # The problems that hold a publish request for a reviewer instead of refusing it: a rule that could not be read.
 HELD: Final = frozenset({eval_gate.SETTING_UNREAD, *owner_gate.UNREAD_KINDS})
+
+
+def _held(decision: Decision, unread: bool) -> Decision:
+    """`decision`, waiting for a reviewer whatever the policy when a rule could not be read (`policy_unread`)."""
+    return replace(decision, review_required=True, reason="policy_unread") if unread else decision
+
+
+async def _rule_problems(rt: Runtime, row: AgentRow, version: int) -> list[Json]:
+    """What the team's eval rule (`eval_gate`) and owner rule (`owner_gate`) say of a version, unread rules among
+    them."""
+    return [*await eval_gate.problems(rt, row, version), *await owner_gate.problems(rt, row)]
 
 
 async def _publish_problems(rt: Runtime, row: AgentRow, version: int, spec: Json) -> list[Json]:
@@ -801,8 +815,7 @@ async def _publish_problems(rt: Runtime, row: AgentRow, version: int, spec: Json
         {"kind": "spec_invalid", "message": f"{p.message} ({p.path or '/'}, {p.code})"}
         for p in await spec_problems(rt, row, spec)
     ]
-    evals, owner = await eval_gate.problems(rt, row, version), await owner_gate.problems(rt, row)
-    return [*brief, *pins, *broken, *evals, *owner]
+    return [*brief, *pins, *broken, *await _rule_problems(rt, row, version)]
 
 
 @router.get("/{agent_id}/prompt", name="prompt", tags=["agents"], response_model=Envelope[AgentPrompt])
@@ -861,9 +874,7 @@ async def request_publish(rt: Rt, me: Me, agent_id: str, body: PublishRequestInp
     await check_temperature_range(rt.model_aliases, spec, rt.settings.model_alias, at_publish=True)
     named = cast(dict[str, str], spec.get("accounts") or {})
     await require_team_accounts(rt, str(row.team_id or ""), [("The agent", a, n) for a, n in named.items()])
-    decision = await _publish_decision(rt, agent_id, row, body.version)
-    if unread:
-        decision = replace(decision, review_required=True, reason="policy_unread")
+    decision = _held(await _publish_decision(rt, agent_id, row, body.version), unread)
     approved = not decision.review_required
     review_body = {
         **agent_review_body(agent_id, spec, row, v, note=body.note, by=me.email),

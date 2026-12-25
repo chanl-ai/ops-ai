@@ -1961,6 +1961,7 @@ class PublishDecisionFields(TypedDict, closed=True):
             "major_change",
             "dev_auto_approve",
             "minor_change",
+            "policy_unread",
         ]
         | None
     ]
@@ -3849,6 +3850,7 @@ class AgentPublishRequest(TypedDict, closed=True):
             "major_change",
             "dev_auto_approve",
             "minor_change",
+            "policy_unread",
         ]
         | None
     ]
@@ -5147,6 +5149,7 @@ class PublishRequestInfo(TypedDict, closed=True):
             "major_change",
             "dev_auto_approve",
             "minor_change",
+            "policy_unread",
         ]
         | None
     ]
@@ -6243,6 +6246,7 @@ class PublishPreview(TypedDict, closed=True):
             "major_change",
             "dev_auto_approve",
             "minor_change",
+            "policy_unread",
         ]
         | None
     ]

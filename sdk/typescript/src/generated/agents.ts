@@ -716,7 +716,8 @@ export interface paths {
         };
         /**
          * Publish Preview
-         * @description Whether publishing the newest draft would wait for review, and why; nothing is opened or changed.
+         * @description Whether publishing the newest draft would wait for review, and why; nothing is opened or changed. It waits
+         *     (`policy_unread`) while the team's review, eval or owner rule cannot be read, as the request then does.
          */
         get: operations["agents_publish_preview"];
         put?: never;
@@ -5185,7 +5186,7 @@ export interface components {
             /** Requestedby */
             requestedBy: string;
             /** Reviewreason */
-            reviewReason?: ("policy_always" | "security_change" | "policy_never" | "major_change" | "dev_auto_approve" | "minor_change") | null;
+            reviewReason?: ("policy_always" | "security_change" | "policy_never" | "major_change" | "dev_auto_approve" | "minor_change" | "policy_unread") | null;
             /** Reviewrequired */
             reviewRequired?: boolean | null;
             /** Savedby */
@@ -12718,7 +12719,7 @@ export interface components {
             /** Policy */
             policy?: ("always" | "major" | "never") | null;
             /** Reviewreason */
-            reviewReason?: ("policy_always" | "security_change" | "policy_never" | "major_change" | "dev_auto_approve" | "minor_change") | null;
+            reviewReason?: ("policy_always" | "security_change" | "policy_never" | "major_change" | "dev_auto_approve" | "minor_change" | "policy_unread") | null;
             /** Reviewrequired */
             reviewRequired?: boolean | null;
         };
@@ -12759,7 +12760,7 @@ export interface components {
             /** Policy */
             policy?: ("always" | "major" | "never") | null;
             /** Reviewreason */
-            reviewReason?: ("policy_always" | "security_change" | "policy_never" | "major_change" | "dev_auto_approve" | "minor_change") | null;
+            reviewReason?: ("policy_always" | "security_change" | "policy_never" | "major_change" | "dev_auto_approve" | "minor_change" | "policy_unread") | null;
             /** Reviewrequired */
             reviewRequired?: boolean | null;
         };
@@ -12780,7 +12781,7 @@ export interface components {
             /** Requestedby */
             requestedBy: string;
             /** Reviewreason */
-            reviewReason?: ("policy_always" | "security_change" | "policy_never" | "major_change" | "dev_auto_approve" | "minor_change") | null;
+            reviewReason?: ("policy_always" | "security_change" | "policy_never" | "major_change" | "dev_auto_approve" | "minor_change" | "policy_unread") | null;
             /** Reviewrequired */
             reviewRequired?: boolean | null;
             /** Toversion */

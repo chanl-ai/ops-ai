@@ -100,6 +100,9 @@ async def test_a_publish_waits_for_a_reviewer_while_the_owner_rule_cannot_be_rea
         checked = await check(r, agent_id)
         assert (checked["canRequest"], [p["kind"] for p in checked["problems"]]) == (True, unread), checked
         assert [b["level"] for b in checked["blockers"]] == ["warning"] * len(unread), checked
+        # The dialog asks the preview before anyone presses Publish: it must not promise a publish that will wait.
+        told = _ok(await r.client.get(f"/v1/agents/{agent_id}/publish-preview", params={"version": 1}, headers=ADMIN))
+        assert (told["reviewRequired"], told["reviewReason"]) == (True, "policy_unread"), told
         waiting = _ok(await ask(r, agent_id), 201)
         assert (waiting["status"], waiting["agentPublish"]["reviewReason"]) == ("pending", "policy_unread"), waiting
         refused = await approve(r, waiting["id"])

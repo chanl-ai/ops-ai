@@ -1354,7 +1354,8 @@
                   "policy_never",
                   "major_change",
                   "dev_auto_approve",
-                  "minor_change"
+                  "minor_change",
+                  "policy_unread"
                 ],
                 "type": "string"
               },
@@ -22982,7 +22983,8 @@
                   "policy_never",
                   "major_change",
                   "dev_auto_approve",
-                  "minor_change"
+                  "minor_change",
+                  "policy_unread"
                 ],
                 "type": "string"
               },
@@ -23122,7 +23124,8 @@
                   "policy_never",
                   "major_change",
                   "dev_auto_approve",
-                  "minor_change"
+                  "minor_change",
+                  "policy_unread"
                 ],
                 "type": "string"
               },
@@ -23214,7 +23217,8 @@
                   "policy_never",
                   "major_change",
                   "dev_auto_approve",
-                  "minor_change"
+                  "minor_change",
+                  "policy_unread"
                 ],
                 "type": "string"
               },
@@ -47423,7 +47427,7 @@
     },
     "/v1/agents/{agent_id}/publish-preview": {
       "get": {
-        "description": "Whether publishing the newest draft would wait for review, and why; nothing is opened or changed.",
+        "description": "Whether publishing the newest draft would wait for review, and why; nothing is opened or changed. It waits\n(`policy_unread`) while the team's review, eval or owner rule cannot be read, as the request then does.",
         "operationId": "agents_publish_preview",
         "parameters": [
           {
