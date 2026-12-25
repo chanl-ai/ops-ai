@@ -118,7 +118,19 @@ async def _run(service: KnowledgeService, jobs: Jobs, job: Job, run: JobRun, s: 
     return True
 
 
+async def _ended(service: KnowledgeService, job: Job, error: str) -> bool:
+    """Whether the job's run has already ended: what fails after that is logged, and the run is never put back to
+    queued or failed, which would leave it waiting with no job to run it."""
+    found = await service.store.job_run(job.tenant_id, job.key)
+    if found is None or found.status in WAITING:
+        return False
+    log.error("kb_job_failed_after_run", job=job.id, kind=job.kind, run_status=found.status, error=error)
+    return True
+
+
 async def _again(service: KnowledgeService, jobs: Jobs, job: Job, run: JobRun, e: Retry) -> None:
+    if await _ended(service, job, e.name):
+        return
     wait = BACKOFF_S[min(job.attempts, len(BACKOFF_S)) - 1]
     await service.store.update_run(
         job.tenant_id,
@@ -143,6 +155,8 @@ async def _failed(  # noqa: PLR0917 - the job, its run and why it failed
     name: str,
     message: str,
 ) -> None:
+    if await _ended(service, job, name):
+        return
     await service.settle_run(who, s, "failed", activate=False)
     await service.store.update_run(
         job.tenant_id,
