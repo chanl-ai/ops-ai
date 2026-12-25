@@ -382,6 +382,14 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-1010 | platform-service | A risk admin keeps a risk register | api, sdk, cli | `platform-service/a-risk-admin-keeps-a-risk.md` |
 | uc-1011 | kb-service | Add Word forms and macro-enabled Office files | sdk | `kb-service/add-word-forms-and-macro-enabled.md` |
 | uc-1012 | agents-service | Fair run turns | api | `agents-service/fair-run-turns.md` |
+| uc-1307 | kb-service | Try a search with other options before saving them | api, ui | `knowledge/try-a-search-with-other-options.md` |
+| uc-1306 | kb-service | Add data in four ways without leaving the page | api, ui | `knowledge/add-data-in-four-ways.md` |
+| uc-1400 | kb-service | See how far a sync is, what failed and try it again | api, ui | `knowledge/sync-progress-and-failures.md` |
+| uc-kb-1 | kb-service | A sync survives a stopped server | api, ui | `kb-service/a-sync-survives-a-stopped-worker.md` |
+| uc-kb-2 | kb-service | Verify, flag and outdate a document | api, cli, ui | `kb-service/keep-a-document-trusted.md` |
+| uc-kb-3 | kb-service | Retire, restore and export documents | api, cli, ui | `kb-service/clean-up-a-bases-documents.md` |
+| uc-kb-4 | kb-service | One search over several bases | api, sdk, cli, ui | `kb-service/search-several-bases-at-once.md` |
+| uc-kb-5 | kb-service | Fix what a base could not answer | api, sdk, cli, ui | `kb-service/work-a-bases-unanswered-questions.md` |
 | uc-1240 | kb-service | Search says when nothing answers | api | `knowledge/search-says-when-nothing-answers.md` |
 | uc-1241 | kb-service | An agent on all team knowledge bases declines an uncited answer | api | `knowledge/an-agent-on-all-team-knowledge.md` |
 | uc-1242 | kb-service | An agent narrows its knowledge search to one collection | api | `knowledge/an-agent-narrows-its-knowledge-search.md` |
@@ -397,18 +405,10 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-1222 | kb-service | A fixed-size source answers a question worded like a heading | api | `knowledge/a-fixed-size-source-answers-a.md` |
 | uc-1223 | kb-service | A source moved to another collection is found by a condition on it | api | `knowledge/a-source-moved-to-another-collection.md` |
 | uc-1224 | kb-service | A condition on a mapped detail field narrows a search | api | `knowledge/a-condition-on-a-mapped-detail.md` |
-| uc-1307 | kb-service | Try a search with other options before saving them | api | `knowledge/try-a-search-with-other-options.md` |
 | uc-1260 | kb-service | A row on page two of a long PDF table answers under its column heading | api | `knowledge/pdf-table-continued-on-page-two.md` |
 | uc-1261 | kb-service | A percent in a workbook answers as a percent | api | `knowledge/workbook-percent-and-hidden-sheet.md` |
 | uc-1262 | kb-service | A filled PDF form is found by a condition on one of its fields | api | `knowledge/form-field-as-a-search-condition.md` |
 | uc-1263 | kb-service | An email with an attached price list answers from the attachment and cites the email | api | `knowledge/email-with-an-attached-price-list.md` |
-| uc-1306 | kb-service | Add data in four ways without leaving the page | api, ui | `knowledge/add-data-in-four-ways.md` |
-| uc-1400 | kb-service | See how far a sync is, what failed and try it again | api | `knowledge/sync-progress-and-failures.md` |
-| uc-kb-1 | kb-service | A knowledge sync survives a stopped server | api, ui | `(no doc)` |
-| uc-kb-2 | kb-service | Keep a document's trust current | api, cli, ui | `(no doc)` |
-| uc-kb-3 | kb-service | Clean up a knowledge base's documents | api, cli, ui | `(no doc)` |
-| uc-kb-4 | kb-service | Search several knowledge bases in one call | api, sdk, cli, ui | `(no doc)` |
-| uc-kb-5 | kb-service | Work a knowledge base's unanswered questions | api, sdk, cli, ui | `(no doc)` |
 | uc-1310 | knowledge | See a failed job and try it again from one page | api, sdk, cli, ui | `knowledge/see-a-failed-job-and-try-it-again.md` |
 | uc-1014 | agents-service | A person reads more of a chat at once, and on a phone finds its controls in the more menu | ui | `agents-service/chat-gives-the-conversation-the-screen.md` |
 | uc-agents-8 | agents-service | An agent names its owner | api, ui | `agents-service/an-agent-names-its-owner.md` |
