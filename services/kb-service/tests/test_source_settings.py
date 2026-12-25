@@ -11,6 +11,7 @@ from typing import Any
 
 import httpx
 import pytest
+import sqlalchemy as sa
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -20,6 +21,7 @@ from ops_kb import source_settings
 from ops_kb.files import KnowledgeFiles
 from ops_kb.source_settings import EFFECTS, SourceSettings, defaults, index_key, merged, rebuild_for, wire
 from ops_kb.store import KnowledgeStore
+from ops_kb.store.knowledge import kb_sources
 from ops_store.team_scope import acting_as
 
 from .conftest import kb_client
@@ -28,6 +30,7 @@ from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
 from .test_rebuild import finished
 from .test_sync import file_source, upload
+from .test_table_rows_default import _written  # pyright: ignore[reportPrivateUsage] - the one way tests plant a row
 
 LONG = policy_pdf(
     "Mortgage servicing manual",
@@ -130,6 +133,33 @@ async def test_the_sources_ocr_mode_and_sensitivity_reach_its_reading(engine: As
         saved = data(await client.patch(f"/v1/sources/{src['id']}", json={"parsing": {"ocr": "always"}}))
         await finished(client, saved["rebuild"]["id"])
         assert [o for o, _ in asked] == ["off", "always"]
+
+
+async def test_a_stored_include_rule_with_no_value_removes_no_document(
+    client: httpx.AsyncClient, engine: AsyncEngine, tenant: str
+) -> None:
+    """A save refuses an include rule with an empty value, but one stored before that check is still read at every
+    sync. It matches no title, so read as a rule it leaves every document matching no include rule and the sync
+    removes them all; a blank rule says nothing and is skipped."""
+    src = await file_source(client)
+    await upload(client, src["id"], "hardship.pdf", HARDSHIP)
+    await upload(client, src["id"], "rates.pdf", RATES)
+    data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    held = data(await client.get(f"/v1/sources/{src['id']}"))
+    blank = {"id": "r1", "kind": "include", "field": "title", "value": ""}
+    stored = {k: held[k] for k in ("parsing", "cleaning", "ingest", "metadataMapping")} | {"rules": [blank]}
+    await _written(
+        engine,
+        tenant,
+        "test: a rule stored before its value was checked",
+        sa.update(kb_sources)
+        .where(kb_sources.c.tenant_id == tenant, kb_sources.c.id == src["id"])
+        .values(settings=stored),
+    )
+    assert [r["value"] for r in data(await client.get(f"/v1/sources/{src['id']}"))["rules"]] == [""]
+    run = data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    paths = sorted(i["path"] for i in data(await client.get(f"/v1/sources/{src['id']}/items"))["data"])
+    assert (run["counts"]["excluded"], run["counts"]["deleted"], paths) == (0, 0, ["hardship.pdf", "rates.pdf"]), run
 
 
 @pytest.mark.postgresql_only("asks the keyword lane, which SQL Server does not have")
