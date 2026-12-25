@@ -122,6 +122,12 @@ def test_a_conflict_with_the_base_and_uncommitted_files_are_named_in_a_line_each
     lines = out.stdout.splitlines()
     assert any("conflicts with develop" in line and "shared.txt" in line for line in lines), out.stdout + out.stderr
     assert any("uncommitted" in line and "new.py" in line for line in lines), out.stdout + out.stderr
+    # The push hook hands the changed paths in a file: it must not spend time asking version control for either.
+    (tmp_path / "changed").write_text("new.py\n")
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("MAKE", "GIT_"))}
+    env |= {"BASE": "develop", "CHECKS_PUSH_FILES": str(tmp_path / "changed"), "RUFF": f"{sys.executable} -m ruff"}
+    out = subprocess.run([sys.executable, str(SCRIPT)], cwd=repo, env=env, capture_output=True, text=True, check=False)
+    assert "checks-push: ran" in out.stdout and "warning:" not in out.stdout, out.stdout + out.stderr
 
 
 def test_a_ruff_that_is_killed_is_red_when_the_caller_names_it(tmp_path: Path) -> None:
