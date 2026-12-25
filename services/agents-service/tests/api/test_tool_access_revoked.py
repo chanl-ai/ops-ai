@@ -27,6 +27,7 @@ from ops_agents.api.worker import enter_run
 from ops_agents.store.engine import EngineTransactions
 from ops_agents.store.events import EventLog
 from ops_agents.store.leases import Leases
+from ops_agents.store.reviews import ReviewStore
 from ops_agents.store.service_events import ServiceEvents
 from ops_agents.store.tenancy import current_team, tenant_scope
 from ops_engine import default_registry
@@ -243,6 +244,10 @@ async def test_a_refused_decision_leaves_no_approval_on_record(stack: Stack, mon
     assert (await stack.approve(run_id)).status_code == 409
     r = await stack.client.get(f"/reviews/{run_id}", headers=DECIDER)
     assert r.status_code == 404, f"the review still reads: {r.text[:300]}"
+    with tenant_scope("local"):
+        approvals = await ReviewStore(stack.engine).approvals_by_step(run_id)
+        held = [w["payload"] for w in await stack.runs.work(run_id) if "resume" in (w["payload"] or {})]
+    assert (approvals, [p["resume"] for p in held if p["resume"].get("by")]) == ({}, [])
 
 
 async def test_the_run_says_it_was_cancelled_because_the_request_was_revoked(stack: Stack) -> None:
