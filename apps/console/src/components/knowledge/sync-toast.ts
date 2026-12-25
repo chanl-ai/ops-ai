@@ -28,7 +28,7 @@ type FilesRun = { status: string; counts: SyncRun['counts']; errors?: { itemTitl
 
 /** What an add did, as the route answered it: a new base with its files, files into a base or a source, one page, or a new source. */
 export type Added =
-  | { what: 'files'; into: string; added: number; notAdded: string[]; run: FilesRun }
+  | { what: 'files'; into: string; added: number; notAdded: string[]; run: FilesRun | null }
   | { what: 'base'; name: string; files?: { added: number; notAdded: string[]; run: FilesRun }; addError?: string }
   | { what: 'page'; title: string; outcome: 'created' | 'updated' | 'unchanged' | 'queued'; status?: ItemStatus; error?: string | null }
   | { what: 'source'; name: string; pushed: boolean; syncing: boolean; approval: { state: 'approved' } | { state: 'waiting'; reason: string } | { state: 'none' } };
@@ -69,6 +69,8 @@ export function addMessage(a: Added): AddMessage {
   }
   const notAdded = a.notAdded.length ? `Not added: ${a.notAdded.join(', ')}.` : '';
   if (!a.added) return { tone: 'error', title: `No file was added to ${a.into}`, description: notAdded };
+  // Null: the files are in the source and no sync could start, so they wait for the next one.
+  if (!a.run) return { tone: a.notAdded.length ? 'warning' : 'info', title: `Added ${plural(a.added, 'file')} to ${a.into}`, description: [`${count(a.added)} waiting for the next sync.`, notAdded].filter(Boolean).join(' ') };
   const c = a.run.counts;
   const failed = c.failed ?? 0;
   const names = (a.run.errors ?? []).flatMap((e) => (e.itemTitle ? [e.itemTitle] : []));

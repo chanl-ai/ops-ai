@@ -56,3 +56,8 @@ test('a new base: created is said first, then what became of its files; files th
   assert.deepEqual(addMessage({ what: 'base', name: 'Fees', addError: 'broken.pdf is not a PDF.' }), { tone: 'warning', title: 'Created Fees', description: 'Its files were not added: broken.pdf is not a PDF. Add them again on the Documents tab.' });
   assert.deepEqual(addMessage({ what: 'base', name: 'Fees' }), { tone: 'success', title: 'Created Fees', description: 'Add documents or a source; the first index build starts then.' });
 });
+
+test('files added to a source whose sync could not start wait for the next one; no sync is said to run', () => {
+  const said = addMessage({ what: 'files', into: 'Branch files', added: 2, notAdded: [], run: null });
+  assert.deepEqual(said, { tone: 'info', title: 'Added 2 files to Branch files', description: '2 waiting for the next sync.' });
+});
