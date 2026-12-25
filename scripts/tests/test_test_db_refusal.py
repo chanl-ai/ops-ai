@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import subprocess
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -31,6 +32,31 @@ def test_no_stack_database_is_taken_for_a_test_database() -> None:
         for call in (test_db.create(url), test_db.clone(url, None), test_db.reuse_or_drop(url)):
             with pytest.raises(SystemExit, match="refusing"):
                 asyncio.run(call)
+
+
+def test_a_run_of_the_script_asked_for_a_fresh_database_drops_the_one_it_was_given() -> None:
+    server = f"ops:ops@localhost:{os.environ.get('OPS_PG_PORT', '5477')}"
+    name = f"ops_test_fresh_{os.getpid()}"
+    url = f"postgresql+asyncpg://{server}/{name}"
+
+    async def sql(database: str, query: str) -> object:
+        c = await asyncpg.connect(f"postgresql://{server}/{database}")  # pyright: ignore[reportUnknownMemberType]
+        try:
+            return await c.fetchval(query)  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+        finally:
+            await c.close()
+
+    asyncio.run(sql("postgres", f'CREATE DATABASE "{name}"'))
+    try:
+        asyncio.run(sql(name, "CREATE TABLE left_by_an_earlier_run (id int)"))
+        env = {**os.environ, "OPS_TEST_FRESH": "1"}
+        run = subprocess.run(
+            [sys.executable, str(SCRIPTS / "test_db.py"), url], env=env, capture_output=True, text=True, check=False
+        )
+        assert run.returncode == 0, run.stderr[-2000:]
+        assert asyncio.run(sql(name, "SELECT to_regclass('left_by_an_earlier_run')")) is None
+    finally:
+        asyncio.run(sql("postgres", f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
 
 
 def test_an_existing_test_database_is_said_to_be_reused_and_is_dropped_only_when_asked(

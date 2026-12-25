@@ -237,6 +237,14 @@ def test_a_red_run_whose_jobs_cannot_be_read_still_opens_the_issue() -> None:
     assert "could not be read" in text and [a[1] for a in asked] == ["list", "create"], (text, asked)
 
 
+def test_a_green_run_whose_newer_runs_cannot_be_read_closes_nothing() -> None:
+    def down(path: str) -> dict[str, Any]:
+        raise OSError("api.github.com: timed out")
+
+    _, asked = develop_report("success", read=down, open_issue="7")
+    assert [a[1] for a in asked] == ["list", "comment"], asked
+
+
 def test_the_report_job_runs_for_every_full_run_and_tracks_the_issue() -> None:
     job = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]["develop-report"]
     assert job["if"] == "${{ always() && needs.plan.outputs.clock == 'true' }}", job["if"]

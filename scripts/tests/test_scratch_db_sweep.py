@@ -144,13 +144,14 @@ def test_prune_picks_only_an_old_idle_database_named_as_ours(made: list[str]) ->
     old = make(made, f"ops_test_pick{tag}_old")
     busy = make(made, f"ops_test_pick{tag}_busy")
     lookalikes = [make(made, f"ops_testing_pick{tag}"), make(made, f"my_ops_test_pick{tag}")]
-    time.sleep(8)
+    time.sleep(5)
+    now = time.time()
     young = make(made, f"ops_test_pick{tag}_young")
 
     async def run() -> list[str]:
         held = await asyncpg.connect(ADMIN.replace("/postgres", f"/{busy}"))
         try:
-            names, _ = await sweep.prune(ADMIN, hours=7 / 3600, dry_run=True)
+            names, _ = await sweep.prune(ADMIN, hours=3 / 3600, dry_run=True, now=now)
             return names
         finally:
             await held.close()
