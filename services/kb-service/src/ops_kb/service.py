@@ -3619,16 +3619,19 @@ class KnowledgeService:
 
     # ── Items and documents ──────────────────────────────────────────────
 
-    async def _copies(self, who: Who, items: list[ItemRow], *, source_id: str | None = None) -> dict[str, Shown]:
+    async def _copies(
+        self, who: Who, items: list[ItemRow], *, source_id: str | None = None, kb_id: str | None = None
+    ) -> dict[str, Shown]:
         """What each of `items` says about copies of its text, agreeing with what search returns, read in one statement.
-        `source_id` says they are all of that source's. An item with no text to compare (not indexed, or no digest)
-        keeps what is stored on it, and a copy the caller's team cannot see is not named."""
+        `source_id` says they are all of that source's. `kb_id` judges them as that base's search does; without it an
+        item is left out only when every base that reads it leaves it out. An item with no text to compare (not
+        indexed, or no digest) keeps what is stored on it, and a copy the caller's team cannot see is not named."""
         judged = {i.id for i in items if i.status == "indexed" and i.content_digest and i.duplicate_of != ""}
         found: list[TextCopy] = []
         if judged:
             ids = None if source_id else sorted(judged)
             found = await self.store.text_copies(who.tenant_id, item_ids=ids, source_id=source_id)
-        left_out, leaves_out = _standing(found)
+        left_out, leaves_out = _standing([c for c in found if kb_id is None or c.kb_id == kb_id])
         marked = sorted({i.duplicate_of for i in items if i.duplicate_of and i.id not in judged})
         named = {c.id: c for c in await self.store.copy_names(who.tenant_id, marked)} if marked else {}
         shown: dict[str, Shown] = {}
@@ -3862,7 +3865,7 @@ class KnowledgeService:
             freshness = {sid: self.freshness_of(s) for sid, s in sources.items()}
             tags = {sid: s.tags for sid, s in sources.items()}
             page, items = await document_page(self.store, who.tenant_id, kb_id, q, freshness=freshness, tags=tags)
-            copies = await self._copies(who, items)
+            copies = await self._copies(who, items, kb_id=kb_id)
         named = await self._owner_names(who, (i.owner for i in items))
         page["data"] = [
             {
