@@ -27,12 +27,13 @@ from typing import Any, Protocol, cast
 from ops_extract.page_images import PageImage
 from ops_ingest.models import Paragraph, ParsedDocument
 from ops_ingest.parsers.docx import page_furniture
-from ops_ingest.parsers.email import read_email
+from ops_ingest.parsers.email import Attachment, read_email
 from ops_ingest.parsers.pptx import NOTES_HEADING, parse_pptx
 from ops_ingest.parsers.spreadsheet import workbook_sheets
 from ops_service_kit.http import Json, JsonValue
 from ops_service_kit.logging import get_logger
 from ops_service_kit.model_calls import ModelCallError
+from ops_service_kit.settings import Settings
 
 log = get_logger("ops_documents.markdown")
 
@@ -77,6 +78,8 @@ PAGED = {"application/pdf", "image/png", "image/jpeg", "image/tiff", "image/webp
 WORD = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 SHEET = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 DECK = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+#: The converter's time limit when a caller names none: the setting's default.
+PANDOC_TIMEOUT_S_DEFAULT: float = Settings.model_fields["documents_pandoc_timeout_s"].default
 PANDOC_INPUT = {".odt": "odt", ".rtf": "rtf", ".docx": "docx", ".html": "html", ".htm": "html"}
 
 
@@ -174,7 +177,7 @@ def native(data: bytes, name: str, mime: str, *, timeout_s: float) -> dict[int, 
     if ext == ".pptx" or mime == DECK:
         return {1: deck(data)}
     if ext == ".eml" or mime == "message/rfc822":
-        return {1: mail(data)}
+        return {1: mail(data, timeout_s=timeout_s)}
     if ext in (".txt", ".md", ".csv") or mime in ("text/plain", "text/markdown", "text/csv"):
         return {1: data.decode("utf-8", errors="replace")}
     if ext == ".docx" or mime == WORD:
@@ -184,6 +187,17 @@ def native(data: bytes, name: str, mime: str, *, timeout_s: float) -> dict[int, 
     if ext in PANDOC_INPUT:
         return {1: pandoc(data, PANDOC_INPUT[ext], timeout_s=timeout_s)}
     return None
+
+
+def _converted(attachment: Attachment, timeout_s: float) -> str | None:
+    """An attachment the email reader has no reader for, read by the converter; None when it reads none of it."""
+    fmt = PANDOC_INPUT.get(Path(attachment.name).suffix.lower())
+    if attachment.data is None or fmt is None:
+        return None
+    try:
+        return pandoc(attachment.data, fmt, timeout_s=timeout_s)
+    except (RuntimeError, subprocess.SubprocessError):
+        return None
 
 
 def pandoc(data: bytes, fmt: str, *, timeout_s: float) -> str:
@@ -305,16 +319,19 @@ def as_markdown(doc: ParsedDocument) -> str:
     return "\n\n".join(out)
 
 
-def mail(data: bytes) -> str:
+def mail(data: bytes, *, timeout_s: float = PANDOC_TIMEOUT_S_DEFAULT) -> str:
     """A saved email as the email reader gives it: its header lines and body, then each attachment as its own
-    format's reader read it. An attachment that was not read is named with the reason."""
+    format's reader read it. An attachment the email reader has no reader for is read by the converter when it is one
+    of the converter's formats. An attachment that was not read is named with the reason."""
     message = read_email(data, filename="message.eml")
     head = "\n".join([*message.headers, f"Subject: {message.subject}"])
     body = as_markdown(message.body) if message.body is not None else ""
     out = [f"<!-- region: email -->\n{head}\n\n{body}"]
     for attachment in message.attachments:
-        if attachment.read is None:
+        text = as_markdown(attachment.read) if attachment.read is not None else _converted(attachment, timeout_s)
+        if text is None:
             out.append(f"<!-- region: attachment {attachment.name} (not read: {attachment.reason}) -->")
         else:
-            out.append(f"<!-- region: attachment {attachment.name} -->\n{as_markdown(attachment.read)}")
+            out.append(f"<!-- region: attachment {attachment.name} -->\n{text}")
+    out.extend(f"<!-- {warning} -->" for warning in message.warnings)
     return "\n\n".join(out)
