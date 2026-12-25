@@ -326,3 +326,6 @@ async def test_a_person_with_knowledge_an_ordinary_file_and_a_call_with_nobody_b
     assert may.ok and may.output["text"] == RATES, may.output
     assert ordinary.ok and ordinary.output["text"].startswith("Levy of"), ordinary.output
     assert scheduled.ok and scheduled.output["text"].startswith("Levy of"), scheduled.output
+    # A schedule has nobody behind it: the team acts, and it reads its knowledge base's file.
+    as_team = await _ask(tools, "read_file", None, file=rates)
+    assert as_team.ok and as_team.output["text"] == RATES, as_team.output
