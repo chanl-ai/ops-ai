@@ -1,6 +1,8 @@
 """Which reply the thread read calls running, by failure mode: a reply whose process died goes on reading as running
-for good once the person has sent the next message, and a page reloaded in the instant a reply ends is shown no
-reply, or a stopped one, because the read saw the reply's frames before it ended and its run after."""
+for good once the person has sent the next message or answered a spent budget, a page reloaded in the instant a
+reply ends is shown no reply, or a stopped one, because the read saw the reply's frames before it ended and its run
+after, a page reloaded in the instant a message is edited is shown an empty conversation, and a reply stopped after
+its process died goes on when it is recovered."""
 
 from __future__ import annotations
 
@@ -11,13 +13,16 @@ import pytest
 from httpx import AsyncClient
 
 from ops_agents.api.deps import Runtime
+from ops_agents.api.sweeper import recover
+from ops_agents.api.tenant_tasks import as_thread_tenant
+from ops_agents.api.turn_stop import stop_of
 from ops_agents.store.events import EventLog
 from ops_agents.store.graphs import GraphStore
 from ops_agents.store.leases import thread_leases
 from ops_agents.store.tenancy import tenant_scope
 from ops_service_kit.ids import now_iso
-from tests.api.test_chat_budget import OWNER
-from tests.api.test_chat_route_pins import ANSWER
+from tests.api.test_chat_budget import OWNER, paused
+from tests.api.test_chat_route_pins import ANSWER, HeldModel
 from tests.api.test_chat_turn_stream import (
     QUESTION,
     _held_reply,  # pyright: ignore[reportPrivateUsage]
@@ -103,3 +108,92 @@ async def test_a_thread_read_in_the_instant_a_reply_ends_shows_the_finished_repl
         assert last["content"] == ANSWER and not last.get("stopped") and not last.get("running"), last
         # What the next read shows: the instant changed nothing about the reply.
         assert last == (await _messages(client, tid))[-1]
+
+
+EDITED = "What is the daily wire limit for a business account?"
+
+
+async def test_a_thread_read_in_the_instant_a_message_is_edited_shows_the_edited_conversation(
+    database_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    held = HeldModel()
+    held.go.set()
+    async with platform_through_gateway(database_url, held.answer) as client:
+        tid = await _start(client, OWNER)
+        await _turn(client, tid, OWNER, {"message": {"content": QUESTION}})
+        asked = (await _messages(client, tid))[0]["id"]
+        held.go.clear()
+        held.asked.clear()
+        edit = {"runId": "run_edited", "message": {"content": EDITED, "edit": asked}}
+        page: asyncio.Task[Any] | None = None
+
+        def edited_after(read: Any) -> Any:
+            """`read`, and once the first of the thread read's two reads has returned, the question is edited: its
+            old turn is superseded and the new reply is at its model call before the other read starts."""
+
+            async def then_edits(*args: Any, **kw: Any) -> Any:
+                nonlocal page
+                got = await read(*args, **kw)
+                if page is None:
+                    page = asyncio.create_task(_turn(client, tid, OWNER, edit))
+                    await asyncio.wait_for(held.asked.wait(), 60)
+                return got
+
+            return then_edits
+
+        try:
+            monkeypatch.setattr(EventLog, "for_threads", edited_after(EventLog.for_threads))
+            monkeypatch.setattr(GraphStore, "runs", edited_after(GraphStore.runs))
+            read = await asyncio.wait_for(_messages(client, tid), 90)
+            monkeypatch.undo()
+            assert page is not None, "the thread read made neither of its two reads"
+            assert [(m["role"], m["content"]) for m in read[:1]] == [("user", EDITED)], (
+                f"the edited question is not shown: {read}"
+            )
+            assert [m.get("runId") for m in read if m.get("running")] == ["run_edited"], read
+            # What the next read shows: the instant changed nothing about the conversation.
+            assert read == await _messages(client, tid)
+        finally:
+            held.go.set()
+            if page is not None:
+                await asyncio.wait([page], timeout=60)
+
+
+async def test_a_reply_whose_process_died_stops_reading_as_running_once_a_spent_budget_is_answered(
+    database_url: str,
+) -> None:
+    async with platform_through_gateway(database_url) as client:
+        tid, _ = await paused(client)
+        rt = _runtime(client)
+        store, leases = rt.graph_store, rt.leases
+        assert store is not None and leases is not None
+        # Continue was pressed and its process died: the resume run still running under a lapsed lease never let go.
+        generation = await leases.acquire(tid, DEAD)
+        resume = {"resume": {"decision": "approved"}}
+        with tenant_scope("local"):
+            assert await store.start_run(DEAD, tid, "resume", now_iso(), resume, generation=generation)
+        async with rt.db.begin() as c:
+            await c.execute(thread_leases.update().where(thread_leases.c.thread_id == tid).values(expires_at=1.0))
+        before = await _messages(client, tid)
+        assert [m.get("runId") for m in before if m.get("running")] == [DEAD], before
+        again = await client.post(f"/chat/threads/{tid}/budget", json={"action": "continue"}, headers=OWNER)
+        assert again.status_code == 200, again.text
+        after = await _messages(client, tid)
+        assert [m.get("runId") for m in after if m.get("running")] == [], "the dead reply still reads as running"
+
+
+async def test_a_stop_asked_for_after_a_reply_died_stops_the_run_that_recovers_it(database_url: str) -> None:
+    async with platform_through_gateway(database_url) as client:
+        tid = await _start(client, OWNER)
+        await _turn(client, tid, OWNER, {"message": {"content": QUESTION}})
+        rt = _runtime(client)
+        await _die_mid_reply(rt, tid)
+        stopping = await client.post(f"/v1/threads/{tid}/runs/{DEAD}/cancel", headers=OWNER)
+        assert stopping.status_code == 200 and stopping.json()["data"]["status"] == "stopping", stopping.text
+        recovery = await as_thread_tenant(rt, tid, lambda: recover(rt, tid, DEAD))
+        assert recovery is not None, "the dead reply was not recovered"
+        store = rt.graph_store
+        assert store is not None
+        with tenant_scope("local"):
+            meta = await store.meta(tid)
+        assert stop_of(meta, recovery) is not None, f"the stop does not name the recovery run {recovery}: {meta}"
