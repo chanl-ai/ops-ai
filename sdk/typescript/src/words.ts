@@ -475,8 +475,8 @@ export class Usage {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
- * Documents written section by section (a client letter), stored in Files. A signed-in person writes one, or an
- * API key with its own grants. The Python SDK has the same noun (`ops.files.written`).
+ * Documents written section by section (a client letter), stored in Files. Only a signed-in person writes one; an
+ * API key and a service token are refused. The Python SDK has the same noun (`ops.files.written`).
  */
 export class Written {
   constructor(private readonly raw: Raw) {}

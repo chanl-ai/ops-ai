@@ -929,8 +929,8 @@ def _change_body(name: str | None, values: dict[str, Any] | None) -> dict[str, A
 
 
 class Written:
-    """Documents written section by section (a client letter), stored in Files. A person writes one,
-    or an API key with its own grants."""
+    """Documents written section by section (a client letter), stored in Files. Only a signed-in person
+    writes one; an API key and a service token are refused."""
 
     def __init__(self, raw: Any) -> None:
         self._raw = raw
