@@ -5,9 +5,11 @@ tools-service are HTTP stand-ins answering the routes this service calls."""
 
 from __future__ import annotations
 
+import ast
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -69,10 +71,23 @@ def person(email: str, role: str, team: str = TEAM, *, acting: str | None = None
 BUILDER, ADMIN = person(BEA, "builder"), person(ADA, "admin")
 
 
+def draft_agent_cells() -> tuple[str, ...]:
+    """The cells tools-service sends with draft_agent, read from its table of Workspace routes as text: a service's
+    tests never import another service, and a list kept here would pass while the real call is refused."""
+    source = Path(__file__).resolve().parents[3] / "tools-service/src/ops_tools/mcp_tools.py"
+    for node in ast.walk(ast.parse(source.read_text())):
+        if isinstance(node, ast.AnnAssign) and getattr(node.target, "id", "") == "_WORKSPACE_ROUTES":
+            assert isinstance(node.value, ast.Dict)
+            for key, row in zip(node.value.keys, node.value.values, strict=True):
+                if isinstance(key, ast.Constant) and key.value == "draft_agent" and isinstance(row, ast.Tuple):
+                    return tuple(ast.literal_eval(row.elts[-1]))
+    raise AssertionError(f"draft_agent is not in _WORKSPACE_ROUTES of {source}")
+
+
 async def tools_service(acting_for: str | None = None) -> dict[str, str]:
     """tools-service's token in `TEAM`, with the token platform-service signs for the person its call acts for (the
     Ops assistant's draft_agent and an MCP link both call so)."""
-    scopes = ["agents:view", "agents:create"]
+    scopes = list(draft_agent_cells())
     token = mint_service_token(
         dev_service_signer(), service="tools", audience="agents", tenant_id=TENANT, scopes=scopes, team_id=TEAM
     )
