@@ -42,6 +42,9 @@ def _yaml_only(folder: Path) -> bool:
 
 
 def main() -> None:
+    # A first setup: the bindings an earlier run left in a folder would make setup print FOUND.
+    for folder in (CHAT, KNOWLEDGE, TOOLS):
+        (folder / ".bindings.json").unlink(missing_ok=True)
     chat_first = _setup(CHAT)
     check(
         "1 first chat setup prints READY and not MADE",
