@@ -441,18 +441,19 @@ jobs:
     # the pull request carries ci:full: a develop push runs it with its full plan, and an rc or hotfix branch too, so a
     # SQL Server failure first shows on the develop push, before staging deploys it.
     # One job per unit, side by side, each with its own SQL Server: the shared packages and every service in
-    # scripts/mssql-store-tests.json (the plan prints them as mssql_jobs). Run in turn they took 30 minutes.
+    # scripts/mssql-store-tests.json (the plan prints them as mssql_jobs), platform-service's split in three shards
+    # (scripts/mssql_store_tests.py SHARDS). Run in turn they took 30 minutes.
     needs: plan
     if: needs.plan.outputs.mssql == 'true' && needs.plan.outputs.heavy == 'true'
     strategy:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.mssql_jobs) }}
-    name: store-mssql ${{ matrix.unit }}
+    name: store-mssql ${{ matrix.unit }} ${{ matrix.shard }}
     runs-on: ubuntu-24.04
     # The three retried steps (scripts/retry-network.sh header) take up to 1120 s when an outage clears late; the job's
-    # limit must stay past that, or the cancel prints no ::error:: line. platform-service's tests alone take about
-    # 20 minutes.
+    # limit must stay past that, or the cancel prints no ::error:: line. A third of platform-service's tests take about
+    # 10 minutes.
     timeout-minutes: 45
     services:
       postgres:
@@ -500,6 +501,7 @@ jobs:
         shell: bash
         env:
           SERVICE: ${{ matrix.unit }}
+          SHARD: ${{ matrix.shard }}
         run: |
           # The service's database_url runs on PostgreSQL and on a scratch SQL Server database holding its golden DDL
           # (ops_store.testing.sql_server_schema). The files that exercise stores, isolation and migrations only
@@ -507,7 +509,7 @@ jobs:
           uv run python scripts/test_db.py "$OPS_TEST_DATABASE_URL"
           printf '| service | PostgreSQL passed | SQL Server passed | result |\n|---|---|---|---|\n' >> "$GITHUB_STEP_SUMMARY"
           log="$RUNNER_TEMP/mssql-$SERVICE.log"
-          read -ra picked <<<"$(python3 scripts/mssql_store_tests.py files "$SERVICE")"
+          read -ra picked <<<"$(python3 scripts/mssql_store_tests.py files "$SERVICE" $SHARD)"
           failed=0
           (cd "services/$SERVICE" && OPS_DATABASE_URL=$OPS_TEST_DATABASE_URL uv run pytest -vv -rs -p no:cacheprovider "${picked[@]}") > "$log" 2>&1 || failed=1
           grep -E " (FAILED|ERROR)|^(FAILED|ERROR|SKIPPED)|^E  " "$log" | head -60 || true
