@@ -21,6 +21,7 @@ what nobody stands behind.
 | 6 | Admin restores it and asks again | The agent cites it; it is verified as before |
 | 7 | Admin exports the list with a filter on | The file holds the filtered rows only |
 | 8 | Viewer opens the same views at 1440 and 390 wide | The lists read the same; no control to select, retire or restore |
+| 9 | Admin opens Documents at 390 wide | The search box is at least 200 wide and the buttons sit on their own line, covering no filter |
 
 ## Acceptance layers
 
@@ -28,4 +29,4 @@ what nobody stands behind.
 |---|---|---|
 | api | `kb-service/scripts/test-uc-kb-3-api.py` | passes on a local stack |
 | cli | `kb-service/scripts/test-uc-kb-3-cli.py` | steps 2 to 6; passes on a local stack |
-| ui | `kb-service/scripts/test-uc-kb-3-ui.mjs` | steps 2, 3 and 6 to 8; passes on a local stack |
+| ui | `kb-service/scripts/test-uc-kb-3-ui.mjs` | steps 2, 3 and 6 to 9; step 9 **unverified** |

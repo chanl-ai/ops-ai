@@ -68,6 +68,20 @@ await withUiStack(
       const csv = readFileSync(await download.path(), 'utf8');
       check('7 the export from the Retired view holds those rows only', csv.includes('Wire fees') && csv.includes('Card limits') && !csv.includes('Branch hours'), csv.slice(0, 400));
 
+      const before = admin.viewportSize();
+      await admin.setViewportSize({ width: 390, height: 844 });
+      await view(admin, 'all');
+      await drawn(admin.getByTestId('data-table-search'));
+      const boxes = async (locator) => (await Promise.all((await locator.all()).map((one) => one.boundingBox()))).filter(Boolean);
+      const [search] = await boxes(admin.getByTestId('data-table-search'));
+      const list = admin.getByTestId('data-table-container');
+      const filters = await boxes(list.getByRole('button', { name: /^(Type|Status|Source|Collection)/ }));
+      const buttons = await boxes(admin.getByTestId('documents-export'));
+      const over = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+      const covered = buttons.some((b) => filters.some((f) => over(b, f)));
+      check('9 at 390 the search box is at least 200 wide and no button covers a filter', (search?.width ?? 0) >= 200 && filters.length > 0 && buttons.length > 0 && !covered, { search: search?.width, filters: filters.length, buttons: buttons.length, covered });
+      await admin.setViewportSize(before);
+
       const viewer = await consoleSignIn(browser, consoleUrl, RAVI, PASSWORD, errors);
       await view(viewer, 'retired');
       await shootBothWidths(viewer, 'kb-service', 'uc-kb-3-viewer-retired', async () => {
