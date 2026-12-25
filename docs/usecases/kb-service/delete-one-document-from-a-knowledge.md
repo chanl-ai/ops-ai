@@ -67,7 +67,7 @@ Step 2 runs on a local stack only: the staging role accounts all sit in one team
 | Layer | Script | State |
 |---|---|---|
 | api | `kb-service/scripts/test-uc-986-api.py` | written |
-| cli | `kb-service/scripts/test-uc-986-cli.py` | written; fails at step 8 until `opsai kb delete-document` exists |
+| cli | `kb-service/scripts/test-uc-986-cli.py` | passing |
 
 ## Skipped steps
 
@@ -96,3 +96,7 @@ Seen red on box-1 at 2fa8cae0c with only `answer.get("passages") or` taken out o
 Limits: ...` with no `#1`. With `kb.py` put back to develop's version the same step fails too (run 20261213-212743, with
 steps 8 to 10 failing on the missing verb). With the file as it is, the run at the same commit passed all 6 cli checks
 (run 20261213-211128).
+
+Step 12 fails when `opsai kb search` drops `--keyword-floor`, `--collection` or `--filter`: the narrowed searches then
+return the Card limits passage the plain search finds. Seen red with the command made to send the question alone: steps
+6 to 11 passed, step 12 failed with the passage in each narrowed reply, and step 13 failed with exit 0.

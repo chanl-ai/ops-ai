@@ -379,7 +379,9 @@ extracts these tabs and runs them (`make usecase-extract`), so the registry keep
 > Step 9 fails if `opsai kb push` drops `--url`: the passage's `url` is empty.
 >
 > Step 8 fails if `opsai kb set-source` sends a setting that was not named, or if `opsai kb search` drops
-> `--collection`: the source's name changes, or the search kept to `motor` returns the claims page.
+> `--collection`: the source's name changes, or the search kept to `motor` returns the claims page. Step 12 of the cli
+> script of uc-957 (`kb-service/scripts/test-uc-957-cli.py`) runs the same set and read-back against a real kb-service
+> reply, and was seen failing with the command made to send a `name` with every save.
 
 ## In the console
 
