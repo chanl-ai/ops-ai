@@ -796,24 +796,26 @@ def _held(decision: Decision, unread: bool) -> Decision:
     return replace(decision, review_required=True, reason="policy_unread") if unread else decision
 
 
+async def _rules_asked(rt: Runtime, row: AgentRow) -> tuple[bool | None, list[Json]]:
+    """The team's eval rule and owner rule as platform-service answers them: whether evals are required (None when it
+    cannot be read) and the owner problems (`owner_gate`). Neither touches the database, so a route asks with no
+    connection held."""
+    return await eval_gate.evals_required(rt, row.team_id), await owner_gate.problems(rt, row)
+
+
 async def _rules_unread(rt: Runtime, row: AgentRow) -> bool:
-    """Whether the team's eval rule or owner rule cannot be read now. Neither read touches the database: the eval
-    cases and runs, which the preview does not show, are left to the check and the publish."""
-    if await eval_gate.evals_required(rt, row.team_id) is None:
-        return True
-    return any(p["kind"] in owner_gate.UNREAD_KINDS for p in await owner_gate.problems(rt, row))
+    """Whether the team's eval rule or owner rule cannot be read now. The eval cases and runs, which the preview does
+    not show, are left to the check and the publish."""
+    evals, owner = await _rules_asked(rt, row)
+    return evals is None or any(p["kind"] in owner_gate.UNREAD_KINDS for p in owner)
 
 
-async def _rule_problems(rt: Runtime, row: AgentRow, version: int) -> list[Json]:
-    """What the team's eval rule (`eval_gate`) and owner rule (`owner_gate`) say of a version, unread rules among
-    them."""
-    return [*await eval_gate.problems(rt, row, version), *await owner_gate.problems(rt, row)]
-
-
-async def _publish_problems(rt: Runtime, row: AgentRow, version: int, spec: Json) -> list[Json]:
+async def _publish_problems(
+    rt: Runtime, row: AgentRow, version: int, spec: Json, asked: tuple[bool | None, list[Json]] | None = None
+) -> list[Json]:
     """What stops a version's publish: what its brief names and the agent lacks, what in the skills it pins must not
     run as stored, its evals (`eval_gate`) and its owner (`owner_gate`). The check and the publish both read this
-    list."""
+    list. `asked` is the two rules when the caller asked them itself (`_rules_asked`)."""
     brief = cast(list[Json], agent_brief.publish_problems(spec))
     pins = cast(list[Json], await skill_pin_problems(rt, spec))
     # The spec file's rules, read again now: a helper, skill or tool the draft named at its save may have gone since.
@@ -823,7 +825,8 @@ async def _publish_problems(rt: Runtime, row: AgentRow, version: int, spec: Json
         {"kind": "spec_invalid", "message": f"{p.message} ({p.path or '/'}, {p.code})"}
         for p in await spec_problems(rt, row, spec)
     ]
-    return [*brief, *pins, *broken, *await _rule_problems(rt, row, version)]
+    evals, owner = asked if asked is not None else await _rules_asked(rt, row)
+    return [*brief, *pins, *broken, *(await eval_gate.gate_with(rt, row, version, evals))[0], *owner]
 
 
 @router.get("/{agent_id}/prompt", name="prompt", tags=["agents"], response_model=Envelope[AgentPrompt])
@@ -838,15 +841,20 @@ async def agent_prompt(
 
 
 @router.get("/{agent_id}/publish-check", response_model=Envelope[AgentPublishCheck])
-async def publish_check(rt: Rt, me: Me, _: Tx, agent_id: str, version: Annotated[int, Query()]) -> JSONResponse:
+async def publish_check(rt: Rt, me: Me, agent_id: str, version: Annotated[int, Query()]) -> JSONResponse:
     """What stops the newest draft from being published, each with the field it is in (`position`): a reference the
     brief names that the agent does not hold, or no owner while the team requires one. Nothing is
     opened or changed; the publish refuses the same list (422 `cannot_publish`). A rule that could not be read
     (`eval_setting_unread`, `owner_setting_unread`, `owner_unread`) is a warning: `canRequest` stays true and the
     request waits for a reviewer. 422 `not_newest_draft` for any other version."""
-    row = await changeable(rt, me, agent_id, "publish")
-    require_newest_draft(row, version)
-    problems = await _publish_problems(rt, row, version, (await registry(rt).version(agent_id, version)).spec)
+    async with isolation.request_transaction():
+        row = await changeable(rt, me, agent_id, "publish")
+        require_newest_draft(row, version)
+    # The team's rules are asked of platform-service between the two reads, with no connection held.
+    asked = await _rules_asked(rt, row)
+    async with isolation.request_transaction():
+        spec = (await registry(rt).version(agent_id, version)).spec
+        problems = await _publish_problems(rt, row, version, spec, asked)
     # An unread rule (HELD) is listed but does not stop the request: it holds it for a reviewer (request_publish).
     blockers = [blocker_of(cast(Problem, p)) for p in problems]
     for b in blockers:

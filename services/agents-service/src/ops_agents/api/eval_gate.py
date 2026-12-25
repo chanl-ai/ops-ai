@@ -119,7 +119,14 @@ async def gate(rt: Runtime, row: AgentRow, version: int) -> tuple[list[Json], li
     Read in the acting team; an approval reads it in the agent's own team (`publish_reviews`). Without evalsRequired,
     no cases and no run add nothing; a setting that cannot be read is `SETTING_UNREAD`, which holds a request for a
     reviewer and refuses an approval."""
-    required = await evals_required(rt, row.team_id)
+    return await gate_with(rt, row, version, await evals_required(rt, row.team_id))
+
+
+async def gate_with(
+    rt: Runtime, row: AgentRow, version: int, required: bool | None
+) -> tuple[list[Json], list[GateStep]]:
+    """`gate` for a caller that asked `evals_required` itself (`required`, None when unread), so that it asks
+    platform-service with no connection held and reads the eval rows after."""
     if required is None:
         return [_problem(SETTING_UNREAD, f"{UNREAD}; try the publish again in a moment.", [])], []
     checks = checks_of(rt, required=required)
