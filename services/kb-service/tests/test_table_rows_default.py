@@ -971,3 +971,34 @@ async def test_a_rebuild_sends_its_withdrawals_to_sql_server_together(engine: As
     finally:
         event.remove(engine.sync_engine, "after_cursor_execute", seen)
     assert sent == [(True, engine.dialect.name == "mssql")]
+
+
+async def test_withdrawals_and_deletes_take_their_row_locks_in_key_order(engine: AsyncEngine, tenant: str) -> None:
+    """Two writers that take the same rows in one order wait in turn. A rebuild reads the pieces it withdraws in
+    whatever order the database gives, and a delete is handed its documents in any order."""
+    store = KnowledgeStore(engine)
+    async with kb_client(engine, tenant) as client:
+        src = await fee_source(client, await base(client, "Wire fees"))
+        item_id = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"][0]["id"]
+    with acting_as(DEV_TEAM):
+        first = [f"drops piece {k}" for k in range(DROPPED)]
+        await store.reindex(tenant, item_id, {"chunk_count": len(first)}, _split(tenant, item_id, first))
+
+    ran: dict[str, list[str]] = {}
+
+    def seen(_c: object, _cur: object, statement: str, parameters: Any, _x: object, many: bool) -> None:
+        found = re.match(r"UPDATE (kb_chunks|kb_items)\b.*SET (withdrawn_at|title)", statement, re.DOTALL)
+        if found and many:
+            # Positional on both drivers: one sequence of values for each set.
+            ran[found[1]] = [next(str(v) for v in each if str(v).startswith(("chk_", "item_"))) for each in parameters]
+
+    handed = ["item_c", "item_a", "item_d", "item_b"]
+    event.listen(engine.sync_engine, "before_cursor_execute", seen)
+    try:
+        with acting_as(DEV_TEAM):
+            await store.reindex(tenant, item_id, {"chunk_count": 1}, _split(tenant, item_id, ["gains this"]))
+            await store.remove_items(tenant, handed)
+    finally:
+        event.remove(engine.sync_engine, "before_cursor_execute", seen)
+    assert len(ran["kb_chunks"]) == DROPPED
+    assert ran == {"kb_chunks": sorted(ran["kb_chunks"]), "kb_items": sorted(handed)}

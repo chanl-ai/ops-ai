@@ -2006,7 +2006,7 @@ class KnowledgeStore(Store):
             hold = (
                 sa.update(i).where(i.c.tenant_id == tenant, i.c.id == sa.bindparam("held_id")).values(title=i.c.title)
             )
-            await c.execute(hold, [{"held_id": x} for x in sorted(item_ids)])
+            await c.execute(in_one_trip(hold), [{"held_id": x} for x in sorted(item_ids)])
             for table, column in (
                 (kb_units, kb_units.c.item_id),
                 (kb_chunks, kb_chunks.c.item_id),

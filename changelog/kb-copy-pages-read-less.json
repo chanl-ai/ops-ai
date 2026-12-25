@@ -1,6 +1,6 @@
 {
   "date": "2026-12-25",
   "title": "Faster document pages, matching filters",
-  "description": "Document pages load faster for sources many bases share, and search now reads before, after and one-of filters as those pages do.",
+  "description": "Document pages and deletes are faster for large sources, and search now reads before, after and one-of filters as those pages do.",
   "tag": "fix"
 }
