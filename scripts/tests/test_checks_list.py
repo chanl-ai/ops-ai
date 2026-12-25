@@ -109,6 +109,20 @@ def test_every_job_that_runs_the_list_has_the_browser_the_list_needs() -> None:
         assert browser == "true" or "'checks'" in browser, f"job {name} runs the check list with browser {browser}"
 
 
+def test_every_run_of_the_documents_suite_installs_its_reading_tools_the_same_way() -> None:
+    """documents-service's tests fail, rather than skip, without pandoc and Tesseract, so every job that runs them asks
+    the setup action for both."""
+    full = yaml.safe_load((ROOT / ".github/workflows/verify-full.yml").read_text())
+    for name, job in (("verify-full", full["jobs"]["verify"]), ("ci service", CI["jobs"]["service"])):
+        setup = next(s for s in job["steps"] if s.get("uses") == "./.github/actions/setup")
+        asked = str(setup.get("with", {}).get("document_tools", "false"))
+        assert asked == "true" or "documents-service" in asked, f"job {name} installs no reading tools: {asked}"
+    for workflow in sorted((ROOT / ".github/workflows").glob("*.yml")):
+        assert "tesseract-ocr" not in workflow.read_text(), (
+            f"{workflow.name} installs them itself: use the setup action"
+        )
+
+
 def staged_names(tmp_path: Path, *paths: str) -> list[str]:
     """The checks `make checks STAGED=1` starts for these staged paths, with every tool replaced by `echo`."""
     staged = tmp_path / "staged.txt"
