@@ -6,14 +6,14 @@ import { addChoices, CONNECT_APP_SHOWN, emptyDocumentsHint, emptySources, offers
 const values = (connectApp?: boolean) => addChoices(connectApp).map((c) => c.value);
 
 test('Connect an app is absent from Add data source while its switch is off, and nothing else moves', () => {
-  assert.deepEqual(values(false), ['files', 'text', 'attach']);
+  assert.deepEqual(values(false), ['files', 'text', 'website', 'attach']);
   assert.equal(offers('apps', false), false);
-  for (const kept of ['files', 'text', 'attach'] as const) assert.equal(offers(kept, false), true);
+  for (const kept of ['files', 'text', 'website', 'attach'] as const) assert.equal(offers(kept, false), true);
 });
 
-test('Connect an app is present, third, when its switch is on', () => {
-  assert.deepEqual(values(true), ['files', 'text', 'apps', 'attach']);
-  assert.equal(addChoices(true)[2].label, 'Connect an app');
+test('Connect an app is present, after Website, when its switch is on', () => {
+  assert.deepEqual(values(true), ['files', 'text', 'website', 'apps', 'attach']);
+  assert.equal(addChoices(true)[3].label, 'Connect an app');
   assert.equal(offers('apps', true), true);
 });
 
@@ -29,9 +29,9 @@ test('the empty Sources and Documents tabs name a website or an app only when Co
   assert.doesNotMatch(emptyDocumentsHint(false), /website|app\b/);
 });
 
-test('Website is offered with the switch off, after Write a page, and only the apps follow the switch', { todo: 'red until Website has its own menu item' }, () => {
+test('Website is offered with the switch off, after Write a page, and only the apps follow the switch', () => {
   assert.deepEqual(values(false), ['files', 'text', 'website', 'attach']);
   assert.deepEqual(values(true), ['files', 'text', 'website', 'apps', 'attach']);
-  assert.equal(offers('website' as Parameters<typeof offers>[0], false), true);
-  assert.equal(addChoices(false).find((c) => c.value === ('website' as string))?.label, 'Website or sitemap');
+  assert.equal(offers('website', false), true);
+  assert.equal(addChoices(false).find((c) => c.value === 'website')?.label, 'Website or sitemap');
 });

@@ -3,7 +3,7 @@
 import * as React from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Link2, PenLine, Plug, Upload } from 'lucide-react';
+import { Globe, Link2, PenLine, Plug, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { appliesLine } from '@/components/knowledge/add-applies';
@@ -19,7 +19,7 @@ import { useAddDocuments, useAddPage, useFindDocumentsTitled } from '@/hooks/kno
 import { addedSummary } from '@/lib/added-files';
 import type { DocumentRow, KnowledgeBaseDetail, Source } from '@/lib/types/knowledge';
 
-const ICON: Record<Choice, React.ReactNode> = { files: <Upload />, text: <PenLine />, apps: <Plug />, attach: <Link2 /> };
+const ICON: Record<Choice, React.ReactNode> = { files: <Upload />, text: <PenLine />, website: <Globe />, apps: <Plug />, attach: <Link2 /> };
 const LABEL = CHOICE_LABEL;
 
 /** What applies to data added here, and where to change it: an add dialog holds no reading, cleaning or split setting. */
@@ -106,6 +106,18 @@ export function useAddDataSource(kb: KnowledgeBaseDetail, on?: { pageAdded?: (d:
             toastAdded({ what: 'page', title: d.title, outcome: replaces ? 'updated' : 'created', status: d.status, error: d.error });
           })
         }
+      />
+      {/* A website through the same form, opened on the website itself: it reads no list of apps, so it follows no switch. */}
+      <AddSourceWizard
+        open={open === 'website'}
+        website
+        onOpenChange={close}
+        kb={kb}
+        onOpenSource={(s) => router.push(`/data/sources/${s.id}`)}
+        onCreated={(s, approval, syncing) => {
+          on?.sourceCreated?.(s);
+          toastAdded({ what: 'source', name: s.name, pushed: false, syncing, approval }, { label: 'View source', onClick: () => router.push(`/data/sources/${s.id}`) });
+        }}
       />
       {offers('apps') && (
         <AddSourceWizard

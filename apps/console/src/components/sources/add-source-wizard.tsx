@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import Link from 'next/link';
 import { CheckCircle2, ChevronDown, ChevronRight } from 'lucide-react';
 
 import { scheduleLabel } from '@/components/knowledge/knowledge-meta';
@@ -19,9 +20,10 @@ import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
-import { useApproveAiSteps, useCreateSource } from '@/hooks/knowledge-queries';
-import { type AiSwitches, aiDefaults, createInput, firstSyncCalls, PIECES_HIGH, PIECES_LOW } from '@/lib/add-source';
+import { useApproveAiSteps, useCreateSource, useSourceKinds } from '@/hooks/knowledge-queries';
+import { type AiSwitches, aiDefaults, createInput, firstSyncCalls, PIECES_HIGH, PIECES_LOW, sitePreset } from '@/lib/add-source';
 import { connectSummary } from '@/lib/connect-app';
+import { appPageHref } from '@/lib/app-links';
 import { count, plural } from '@/lib/format';
 import type { BaseSourceDefaults, Schedule, Source, SourceKindOption } from '@/lib/types/knowledge';
 
@@ -60,7 +62,10 @@ export function AddSourceWizard({
   kb,
   onCreated,
   onOpenSource,
+  website = false,
 }: {
+  /** Opens on the website's own form with no list of apps before it: Add data source's Website or sitemap. */
+  website?: boolean;
   open: boolean;
   onOpenChange: (o: boolean) => void;
   kb: { id: string; name: string; sourceDefaults?: BaseSourceDefaults };
@@ -71,6 +76,7 @@ export function AddSourceWizard({
 }) {
   const create = useCreateSource();
   const approve = useApproveAiSteps();
+  const kinds = useSourceKinds(open && website);
   const [step, setStep] = React.useState(1);
   const [kind, setKind] = React.useState<SourceKindOption | null>(null);
   const [values, setValues] = React.useState<Record<string, unknown>>({});
@@ -138,6 +144,18 @@ export function AddSourceWizard({
     },
     [],
   );
+
+  // The website's form opens at once, with its kind chosen, once per opening; a site that is off is said instead.
+  const site = website && kinds.data ? sitePreset(kinds.data, { mayManageApps: !!kinds.data.find((k) => k.site)?.mayManage }) : undefined;
+  const preset = React.useRef(false);
+  React.useEffect(() => {
+    if (!open) preset.current = false;
+  }, [open]);
+  React.useEffect(() => {
+    if (!open || preset.current || !site?.kind) return;
+    preset.current = true;
+    choose(site.kind);
+  }, [open, site?.kind, choose]);
 
   const submit = async () => {
     if (!kind) return;
@@ -209,9 +227,11 @@ export function AddSourceWizard({
       </Button>
       {step === 2 && (
         <>
-          <Button variant="outline" onClick={() => setStep(1)} disabled={busy}>
-            Back
-          </Button>
+          {!website && (
+            <Button variant="outline" onClick={() => setStep(1)} disabled={busy}>
+              Back
+            </Button>
+          )}
           <LoadingButton isLoading={busy} loadingText="Creating…" onClick={submit} data-testid="add-source-create">
             {pushed ? 'Create source' : 'Create and sync'}
           </LoadingButton>
@@ -226,15 +246,35 @@ export function AddSourceWizard({
         open={open}
         onOpenChange={close}
         size="lg"
-        title="Connect an app"
-        description={`A website, an app your team uses, or your own systems, feeding ${kb.name}.`}
-        headerExtra={<Stepper steps={STEPS} current={step} className="pt-3" testId="add-source-stepper" />}
+        title={website ? 'Website or sitemap' : 'Connect an app'}
+        description={website ? `The pages of a site, read into ${kb.name}.` : `A website, an app your team uses, or your own systems, feeding ${kb.name}.`}
+        headerExtra={website ? undefined : <Stepper steps={STEPS} current={step} className="pt-3" testId="add-source-stepper" />}
         footer={footer}
         bodyRef={bodyRef}
         panelClassName="sm:h-[min(44rem,90vh)]"
         data-testid="add-source-wizard"
       >
-        {step === 1 && <ConnectAppList open={open} onChoose={choose} />}
+        {step === 1 && !website && <ConnectAppList open={open} onChoose={choose} />}
+        {step === 1 && website && kinds.isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
+        {step === 1 && website && kinds.error && (
+          <Alert variant="destructive" data-testid="add-source-site-error">
+            <AlertTitle>Couldn’t load the website form</AlertTitle>
+            <AlertDescription>{kinds.error.message}</AlertDescription>
+          </Alert>
+        )}
+        {step === 1 && website && kinds.data && !site?.kind && (
+          <Alert data-testid="add-source-site-off">
+            <AlertTitle>Website is not available</AlertTitle>
+            <AlertDescription>
+              {site?.off?.message ?? 'This team may not add a website source.'}{' '}
+              {site?.off?.action === 'turn_on' && site.off.plugin && (
+                <Link href={appPageHref(`plugin:${site.off.plugin}`)} className="underline underline-offset-2">
+                  Open its app
+                </Link>
+              )}
+            </AlertDescription>
+          </Alert>
+        )}
 
         {step === 2 && kind && (
           <div className="flex flex-col gap-5">
