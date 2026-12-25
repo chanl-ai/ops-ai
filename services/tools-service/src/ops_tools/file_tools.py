@@ -44,10 +44,12 @@ MATCHES = 10
 # What an agent is told when the files service refuses: fixed sentences, never the refusal's own text.
 FILES_NOT_REACHED = "The team's files cannot be reached right now. Try again in a moment."
 FILES_NOT_SEARCHED = "The team's files cannot be searched right now. Try again in a moment."
-# What a person who names a file is told when none they may open was found, whatever the cause.
+# What a person who names a file is told when none they may open is among the newest matches, in one sentence that
+# holds whatever the cause: no such name, a knowledge file they may not read, or a file older than the matches read.
 NO_FILE_TO_OPEN = (
-    "No file named {name} that the person asking may open was found: none has that name, or it belongs to a "
-    "knowledge base and the person asking may not read knowledge. Give the file's id."
+    "No file named {name} that the person asking may open is among the newest files of that name, because none has "
+    "that name, or it belongs to a knowledge base and the person asking may not read knowledge, or it is an older "
+    "file, so give the file's id."
 )
 
 
@@ -143,8 +145,9 @@ class FileTools:
         if not picks:
             if person is None:
                 return ToolOutcome(False, {"error": f"The team has no file named {ref}."})
-            # One answer, whole, whether nothing matched or every match was held back, so it is no hint that a
-            # file of that name exists; it names the reason that may apply, and only the name as it was typed.
+            # One answer, whole, whether nothing matched, every match was held back, or a file they may open is
+            # older than the matches read, so it is no hint that a file of that name exists; it names the reasons
+            # that may apply, and only the name as it was typed.
             return ToolOutcome(False, {"error": NO_FILE_TO_OPEN.format(name=ref)})
         listed = [{"fileId": f.id, "name": f.name, "type": f.mime} for f in picks]
         return ToolOutcome(
