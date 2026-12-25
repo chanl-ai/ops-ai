@@ -116,3 +116,59 @@ def test_kb_items_prints_each_items_mime_type(
     lines = capsys.readouterr().out.splitlines()
     printed = {i["id"]: next((line for line in lines if i["id"] in line), "") for i in items}
     assert all(i["mimeType"] in printed[i["id"]] for i in items), printed
+
+
+# Search
+
+
+def test_kb_search_sends_collection_filters_and_floors(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[httpx.Request] = []
+    _use(monkeypatch, _client(seen, lambda _r: _ok({"answer": "Sixty days.", "passages": []})))
+    question = "How much notice ends a lease?"
+
+    assert _run("search", "kb_1", question) == 0
+    assert _bodies(seen, "POST") == [{"question": question}], "a search that names nothing narrows nothing"
+    seen.clear()
+
+    narrowed = _run(
+        "search",
+        "kb_1",
+        question,
+        *("--collection", "leases"),
+        *("--filter", "region=north"),
+        *("--filter", "site=hull-depot"),
+        *("--match", "any"),
+        *("--keyword-floor", "0.3"),
+        *("--meaning-floor", "0.5"),
+    )
+    sent: dict[str, Any] = (_bodies(seen, "POST") or [{}])[-1]
+    filters: dict[str, Any] = sent.pop("filters", None) or {}
+    conditions = [(c.get("key"), c.get("op"), c.get("value")) for c in filters.pop("conditions", [])]
+    assert (narrowed, [r.url.path for r in seen]) == (0, [f"{KB}/knowledge-bases/kb_1/query"])
+    assert sent == {"question": question, "collection": "leases", "threshold": 0.3, "meaningThreshold": 0.5}
+    assert filters == {"match": "any"}
+    assert conditions == [("region", "is", "north"), ("site", "is", "hull-depot")]
+
+
+def test_kb_search_refuses_a_filter_without_a_value(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    seen: list[httpx.Request] = []
+    _use(monkeypatch, _client(seen, lambda _r: _ok({"answer": "", "passages": []})))
+
+    code = _run("search", "kb_1", "Who covers the night shift?", "--filter", "region")
+
+    said = capsys.readouterr().err
+    assert code in (1, 2) and seen == [], f"exit {code} after {len(seen)} requests"
+    # The refusal is of the filter's value, not of an option the command does not know.
+    assert "region" in said and "unrecognized arguments" not in said, said
+
+
+@pytest.mark.xfail(strict=True, reason="the query route's body takes no limit")
+def test_kb_search_limit_reaches_the_service(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[httpx.Request] = []
+    _use(monkeypatch, _client(seen, lambda _r: _ok({"answer": "", "passages": []})))
+
+    code = _run("search", "kb_1", "What does the clinic charge for a missed visit?", "--limit", "3")
+
+    assert (code, [b.get("limit") for b in _bodies(seen, "POST")]) == (0, [3])
