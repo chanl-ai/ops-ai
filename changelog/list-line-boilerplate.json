@@ -1,0 +1,1 @@
+{"date":"2026-12-25","title":"A share or subscribe line inside a list is removed","description":"Cleaning now checks each line of a list, so a share or subscribe item is removed and the other items stay.","tag":"fix"}

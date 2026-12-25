@@ -1,0 +1,1 @@
+{"date":"2026-12-25","title":"Sections named menu or cookie inside a page are kept","description":"A section of a page's main content is no longer removed for its name. The fix applies to pages read from now on.","tag":"fix"}

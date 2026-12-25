@@ -385,3 +385,10 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-1240 | kb-service | Search says when nothing answers | api | `knowledge/search-says-when-nothing-answers.md` |
 | uc-1241 | kb-service | An agent on all team knowledge bases declines an uncited answer | api | `knowledge/an-agent-on-all-team-knowledge.md` |
 | uc-1242 | kb-service | An agent narrows its knowledge search to one collection | api | `knowledge/an-agent-narrows-its-knowledge-search.md` |
+| uc-1200 | kb-service | Twelve awkward documents keep their text | api | `knowledge/twelve-awkward-documents-keep-their-text.md` |
+| uc-1201 | kb-service | A website page inside one form is indexed with its text | api | `knowledge/a-website-page-inside-one-form.md` |
+| uc-1202 | kb-service | A page with a small article keeps its body text | api | `knowledge/a-page-with-a-small-article.md` |
+| uc-1203 | kb-service | An HTML table with merged cells answers with the right column | api | `knowledge/an-html-table-with-merged-cells.md` |
+| uc-1204 | kb-service | A cleaned page keeps a sentence that starts like boilerplate | api | `knowledge/a-cleaned-page-keeps-a-sentence.md` |
+| uc-1205 | kb-service | A document emptied by cleaning says why | api | `knowledge/a-document-emptied-by-cleaning-says.md` |
+| uc-1206 | kb-service | A numbered procedure answers with its step numbers | api | `knowledge/a-numbered-procedure-answers-with-its.md` |

@@ -793,3 +793,10 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/knowledge/search-says-when-nothing-answers.md` | uc-1240: Search says when nothing answers |
 | `usecases/knowledge/an-agent-on-all-team-knowledge.md` | uc-1241: An agent on all team knowledge bases declines an uncited answer |
 | `usecases/knowledge/an-agent-narrows-its-knowledge-search.md` | uc-1242: An agent narrows its knowledge search to one collection |
+| `usecases/knowledge/twelve-awkward-documents-keep-their-text.md` | uc-1200: Twelve awkward documents keep their text |
+| `usecases/knowledge/a-website-page-inside-one-form.md` | uc-1201: A website page inside one form is indexed with its text |
+| `usecases/knowledge/a-page-with-a-small-article.md` | uc-1202: A page with a small article keeps its body text |
+| `usecases/knowledge/an-html-table-with-merged-cells.md` | uc-1203: An HTML table with merged cells answers with the right column |
+| `usecases/knowledge/a-cleaned-page-keeps-a-sentence.md` | uc-1204: A cleaned page keeps a sentence that starts like boilerplate |
+| `usecases/knowledge/a-document-emptied-by-cleaning-says.md` | uc-1205: A document emptied by cleaning says why |
+| `usecases/knowledge/a-numbered-procedure-answers-with-its.md` | uc-1206: A numbered procedure answers with its step numbers |

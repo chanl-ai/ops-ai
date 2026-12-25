@@ -12,7 +12,7 @@ const files = `http://127.0.0.1:${FILES_PORT}`;
 const JAMES = 'j.richardson@harborpine.example';
 const TAG = Math.random().toString(36).slice(2, 6);
 const PDFS = join(ROOT, 'services/kb-service/seed/pdfs');
-const GONE = 'This document was not found. It may have been deleted. Go back and choose another.';
+const GONE = 'This document was not found. It may have been deleted, or belong to another team. Go back and choose another.';
 const tokenFor = async (email) => (await (await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/auth/sign-in`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: 'northfield-demo' }) })).json()).data.token;
 
 async function putInFiles(H, name, bytes) {

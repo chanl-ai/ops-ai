@@ -84,6 +84,8 @@ def preset_of(strategies: list[IngestStrategy], *, table_rows: bool = True) -> s
 # Kinds whose content is pages of a site or an app, where menus, footers and banners are noise.
 WEB_KINDS = ("web",)
 CONNECTOR_KINDS = ("tool",)
+# Kinds a person adds files, pushed items or typed text to.
+ADDED_KINDS = ("file", "push", "text")
 
 
 def defaults(kind: str, *, ocr: str = "auto", model: str = "bank-standard", table_rows: bool = True) -> SourceSettings:
@@ -109,11 +111,21 @@ def defaults(kind: str, *, ocr: str = "auto", model: str = "bank-standard", tabl
 
 
 def offered(kind: str, *, ocr: str = "auto", table_rows: bool = True) -> SourceSettings:
-    """What Add source starts a new source of `kind` with: its defaults with the document card chosen. A source saved
-    without settings reads `defaults`, so its steps do not change under it."""
+    """What Add source starts a new source of `kind` with: its defaults with the document card chosen and, for the
+    kinds a person adds files or text to, page furniture removed and main content only. A source saved without
+    settings reads `defaults`, so neither its steps nor its cleaning change under it."""
     base = defaults(kind, ocr=ocr, table_rows=table_rows)
+    cleaning = base.cleaning
+    if kind in ADDED_KINDS:
+        # An HTML file someone uploads or pushes is a page of some site: it is cleaned as a website's page is. Only
+        # HTML readings carry the marks these two act on. The split's clean step follows the furniture switch
+        # (`split_settings`), so short boilerplate lines go from every file of the source, whatever its type.
+        cleaning = cleaning.model_copy(update={"furniture": True, "main_content": True})
     return base.model_copy(
-        update={"ingest": base.ingest.model_copy(update={"strategies": [*base.ingest.strategies, "card"]})}
+        update={
+            "cleaning": cleaning,
+            "ingest": base.ingest.model_copy(update={"strategies": [*base.ingest.strategies, "card"]}),
+        }
     )
 
 
@@ -186,9 +198,13 @@ def merged(current: SourceSettings, patch: dict[str, JsonValue], *, table_rows: 
 
 
 def split_settings(s: SourceSettings) -> IngestSettings:
-    """The split as it runs: with page furniture cleaned, the boilerplate lines (`clean`) go too."""
-    if s.cleaning.furniture and "clean" not in s.ingest.strategies:
-        return s.ingest.model_copy(update={"strategies": ["clean", *s.ingest.strategies]})
+    """The split as it runs. The boilerplate lines (`clean`) follow the page furniture switch: cleaned with it, and
+    kept when it is off, whatever the steps name, so the switch never says a page is indexed whole when it is not."""
+    steps = s.ingest.strategies
+    if s.cleaning.furniture and "clean" not in steps:
+        return s.ingest.model_copy(update={"strategies": ["clean", *steps]})
+    if not s.cleaning.furniture and "clean" in steps:
+        return s.ingest.model_copy(update={"strategies": [x for x in steps if x != "clean"]})
     return s.ingest
 
 

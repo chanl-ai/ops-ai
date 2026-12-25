@@ -95,3 +95,58 @@ def test_main_content_only_keeps_the_page_when_its_one_article_is_a_small_part_o
     for the page dropped everything else without a word."""
     cleaned = _text(furniture=True, main_content=True, page=SMALL_ARTICLE)
     assert "3.1 percent" in cleaned and "4.4 percent" in cleaned and "last working day" in cleaned, cleaned
+
+
+DINNER_MENU = b"""<html><body>
+<nav class="menu"><a href="/">Home</a> <a href="/book">Book a table</a> <a href="/gift-cards">Gift cards</a></nav>
+<main><h1>Dinner</h1>
+<section class="menu-item"><h2>Braised lamb shoulder</h2>
+<p>Cooked for six hours and served with white beans. Contains celery.</p></section>
+<div class="menu-list"><h2>Desserts</h2>
+<p>The almond tart contains nuts and is baked without gluten.</p></div>
+</main></body></html>"""
+
+POLICY_PAGE = b"""<html><body>
+<nav class="menu"><a href="/">Home</a> <a href="/quote">Get a quote</a></nav>
+<main><h1>How we use your data</h1>
+<section id="cookie-policy"><h2>Cookie policy</h2>
+<p>The quote form stores your postcode for 30 days so you can come back to an unfinished quote.</p>
+<p>You can withdraw your agreement at any time from your account page.</p></section>
+</main></body></html>"""
+
+
+def test_a_section_of_the_main_content_named_menu_or_cookie_keeps_its_text() -> None:
+    """A restaurant's dishes sit in "menu-item" sections and an insurer's cookie policy in a "cookie-policy" section,
+    each with its own heading and paragraphs: one word of the name read as furniture, so the dishes and the policy
+    were dropped from the page."""
+    dinner = _text(furniture=True, main_content=True, page=DINNER_MENU)
+    assert "Braised lamb shoulder" in dinner and "Contains celery" in dinner, dinner
+    assert "almond tart contains nuts" in dinner, dinner
+    policy = _text(furniture=True, main_content=True, page=POLICY_PAGE)
+    assert "stores your postcode for 30 days" in policy and "withdraw your agreement" in policy, policy
+    for page in (DINNER_MENU, POLICY_PAGE):
+        links_dropped = _text(furniture=True, main_content=False, page=page)
+        assert "Book a table" not in links_dropped and "Get a quote" not in links_dropped, links_dropped
+
+
+LIST_WITH_A_BANNER_ITEM = b"""<html><body>
+<main><h1>Collecting your parcel</h1><p>Come to the counter during opening hours.</p>
+<ul><li>Bring your card.</li>
+<li class="cookie-banner">We use cookies to improve this site.</li>
+<li>Bring photo ID.</li></ul>
+</main></body></html>"""
+
+
+def test_a_list_item_that_is_page_furniture_is_marked_alone() -> None:
+    """A list was read as one block carrying the list's own marks, so a cookie notice sitting as one item among the
+    things to bring was never marked as furniture and stayed in the cleaned page."""
+    reading = read(
+        LIST_WITH_A_BANNER_ITEM, filename="page.html", mime_type="text/html", settings=ReadingSettings(ocr="off")
+    )
+    blocks = [b for p in reading.pages for b in p.blocks]
+    furniture = "\n".join(b.text for b in blocks if b.furniture)
+    content = "\n".join(b.text for b in blocks if not b.furniture)
+    assert "We use cookies to improve this site." in furniture, furniture
+    assert "Bring your card." not in furniture and "Bring photo ID." not in furniture, furniture
+    assert "Bring your card." in content and "Bring photo ID." in content, content
+    assert "We use cookies" not in content, content
