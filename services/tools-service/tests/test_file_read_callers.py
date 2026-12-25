@@ -21,6 +21,7 @@ from mcp_types import Implementation
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_access.catalogue import Grant, encode_grid
+from ops_files_client import Purpose
 from ops_files_client.testing import FakeFilesService
 from ops_identity import ActingForPerson, Auth, Identity, Principal
 from ops_identity.acting_for import HeldAccess
@@ -52,6 +53,7 @@ def _held(who: str) -> HeldAccess:
 
 def _signed_in(who: str, tenant: str) -> Principal:
     email = f"{who}@bank.test"
+    held = _held(who)
     return Principal(
         kind="person",
         sub=email,
@@ -62,7 +64,9 @@ def _signed_in(who: str, tenant: str) -> Principal:
         team_ids=[TEAM],
         scopes=[],
         auth_method="session",
-        **_held(who),
+        roles=held.get("roles", {}),
+        access=held.get("access", {}),
+        grids=held.get("grids", {}),
     )
 
 
@@ -141,7 +145,11 @@ async def rig(
     await load(ModuleStore(engine), seed, tenant_id=tenant, now=datetime.now(UTC), catalog=catalog_tools)
     files, documents = FakeFilesService(clean_on_write=("knowledge_source", "case_attachment")), FakeDocuments()
     ids: dict[str, str] = {}
-    for name, text, purpose in ((STAFF_RATES, RATES, "knowledge_source"), (LETTER, LEVY, "case_attachment")):
+    held_files: tuple[tuple[str, str, Purpose], ...] = (
+        (STAFF_RATES, RATES, "knowledge_source"),
+        (LETTER, LEVY, "case_attachment"),
+    )
+    for name, text, purpose in held_files:
         stored = await files.client().write(
             tenant, TEAM, name.encode(), name=name, mime="text/plain", purpose=purpose, uploaded_by="maya"
         )
@@ -152,9 +160,13 @@ async def rig(
     yield Rig(engine, seed, tenant, documents, ids[STAFF_RATES], ids[LETTER])
 
 
+def _content(result: Any) -> dict[str, Any]:
+    return result.structured_content or {}
+
+
 def _answer(result: Any, name: str) -> str:
     """What a tool result says, apart from its own call id and the name asked for."""
-    said = {k: v for k, v in (result.structured_content or {}).items() if k != "callId"}
+    said = {k: v for k, v in _content(result).items() if k != "callId"}
     return json.dumps([result.is_error, said], sort_keys=True).replace(name, "<name>")
 
 
@@ -168,8 +180,8 @@ async def test_a_knowledge_file_is_read_over_mcp_only_for_a_person_who_may_read_
                 by_id = await c.call_tool("read_file", {"file": rig.rates})
                 by_name = await c.call_tool("read_file", {"file": STAFF_RATES})
                 nobody_has = await c.call_tool("read_file", {"file": "no-such-file.txt"})
-    assert may.is_error is False and (may.structured_content or {}).get("text") == RATES, may
-    assert by_id.is_error is True and (by_id.structured_content or {}).get("code") == "role_required", by_id
+    assert may.is_error is False and _content(may).get("text") == RATES, may
+    assert by_id.is_error is True and _content(by_id).get("code") == "role_required", by_id
     assert RATES not in str(by_id) and RATES not in str(by_name), (by_id, by_name)
     # By name the file is not found, in the words a name nobody has is answered with.
     assert _answer(by_name, STAFF_RATES) == _answer(nobody_has, "no-such-file.txt"), (by_name, nobody_has)
@@ -182,8 +194,8 @@ async def test_a_knowledge_file_is_not_read_over_mcp_for_an_api_key(rig: Rig) ->
             letter = await c.call_tool("read_file", {"file": rig.letter})
             by_id = await c.call_tool("read_file", {"file": rig.rates})
             by_name = await c.call_tool("read_file", {"file": STAFF_RATES})
-    assert letter.is_error is False and (letter.structured_content or {}).get("text") == LEVY, letter
-    assert by_id.is_error is True and (by_id.structured_content or {}).get("code") == "role_required", by_id
+    assert letter.is_error is False and _content(letter).get("text") == LEVY, letter
+    assert by_id.is_error is True and _content(by_id).get("code") == "role_required", by_id
     assert by_name.is_error is True and RATES not in str(by_id) + str(by_name), (by_id, by_name)
 
 

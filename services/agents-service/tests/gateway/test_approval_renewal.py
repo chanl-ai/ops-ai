@@ -121,7 +121,7 @@ async def test_a_renewal_for_a_person_who_left_the_team_needs_a_fresh_review(
     client, app = renewing
     rt = app.state.runtime
     thread = await new_thread(client, "complex_workflow")
-    reply = {"to": "maria.lopez@example.com", "body": "Your refund is on its way."}
+    reply: dict[str, Any] = {"to": "maria.lopez@example.com", "body": "Your refund is on its way."}
     with tenant_scope("local"):
         await ReviewStore(rt.graph_store.engine).approve(
             thread, "s1", "m.okafor@bank.test", input_hash(reply), distinct=False

@@ -281,7 +281,7 @@ async def test_a_workflow_test_acts_for_the_person_who_ran_it_before_and_after_i
             {"id": "5", "source": "after", "target": "done"},
         ],
     }
-    email = {"sender": "ana@example.com", "subject": "Payee", "body": "Is the new payee fine?", "attachments": []}
+    email: Json = {"sender": "ana@example.com", "subject": "Payee", "body": "Is the new payee fine?", "attachments": []}
     url = f"/v1/workflows/{made.json()['data']['id']}/test"
     res = await c.post(url, json={"graph": graph, "email": email}, headers=BUILDER)
     assert res.status_code == 200, res.text
@@ -319,7 +319,7 @@ async def test_a_workflow_test_shows_why_a_step_gave_no_result(desk: Desk, answe
         ],
         "edges": [{"id": "1", "source": "t", "target": "before"}, {"id": "2", "source": "before", "target": "done"}],
     }
-    email = {"sender": "ana@example.com", "subject": "Payee", "body": "Is the new payee fine?", "attachments": []}
+    email: Json = {"sender": "ana@example.com", "subject": "Payee", "body": "Is the new payee fine?", "attachments": []}
     url = f"/v1/workflows/{made.json()['data']['id']}/test"
     res = await c.post(url, json={"graph": graph, "email": email}, headers=BUILDER)
     assert res.status_code == 200, res.text
