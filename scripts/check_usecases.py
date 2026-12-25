@@ -708,6 +708,9 @@ def self_test() -> int:
         "target:header": {"script": GOOD_SCRIPT + 'api.get("/x", headers=TEAM)\n'},
         "target:cleanup": {"script": GOOD_SCRIPT + 'api.post("/v1/agents", json={})\n'},
         "check:true": {"script": 'from usecase_harness import check, finish\ncheck("1 ok", True)\nfinish()\n'},
+        "check:stub": {
+            "script": 'from usecase_harness import check, finish\ncheck("1 script written", False, "no steps yet")\nfinish()\n'
+        },
         "check:status": {
             "script": 'from usecase_harness import check, finish\ncheck("1 ok", r.status_code == 200, "")\nfinish()\n'
         },

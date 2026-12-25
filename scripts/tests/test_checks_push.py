@@ -99,3 +99,35 @@ def test_every_name_it_runs_has_a_command_and_a_store_change_reads_for_team_filt
     finally:
         staged.unlink()
     assert "test_team_reads.py" in out, out
+
+
+def test_a_conflict_with_the_base_and_uncommitted_files_are_named_in_a_line_each(tmp_path: Path) -> None:
+    repo = checkout(tmp_path)
+
+    def git(*args: str) -> None:
+        subprocess.run(["git", "-C", str(repo), "-c", "user.email=a@b.c", "-c", "user.name=a", *args], check=True)
+
+    def change(text: str) -> None:
+        (repo / "shared.txt").write_text(text)
+        git("add", "shared.txt")
+        git("commit", "-qm", text)
+
+    change("one\n")
+    git("switch", "-qc", "work")
+    change("mine\n")
+    git("switch", "-q", "develop")
+    change("theirs\n")
+    git("switch", "-q", "work")
+    out = run(repo, "old")
+    lines = out.stdout.splitlines()
+    assert any("conflicts with develop" in line and "shared.txt" in line for line in lines), out.stdout + out.stderr
+    assert any("uncommitted" in line and "new.py" in line for line in lines), out.stdout + out.stderr
+
+
+def test_a_ruff_that_is_killed_is_red_when_the_caller_names_it(tmp_path: Path) -> None:
+    repo = checkout(tmp_path)
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("MAKE", "GIT_"))}
+    # Only the format run is killed; the check run after it passes.
+    env |= {"BASE": "develop", "FRESH": "old", "RUFF": """sh -c 'if [ "$1" = format ]; then kill -9 $$; fi' ruff"""}
+    out = subprocess.run([sys.executable, str(SCRIPT)], cwd=repo, env=env, capture_output=True, text=True, check=False)
+    assert "python-lint" in out.stdout.split("failed: ")[-1], out.stdout + out.stderr
