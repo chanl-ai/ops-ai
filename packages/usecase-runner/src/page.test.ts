@@ -259,3 +259,28 @@ test('the settings file of a page is gone after it passes, after it fails and wh
   await exited;
   assert.deepEqual(settingsLeft(root), []);
 });
+
+// cli.ts is what hears the signals, so this run goes through its `test` and not through runPage.
+test('closing the terminal during a run leaves no settings file', async () => {
+  const root = pageRoot({});
+  mkdirSync(join(root, 'packages/ops_plugins'), { recursive: true }); // what makes the CLI layer available
+  writeFileSync(join(root, 'docs/usecases/area/closed.md'), `# T\n\n| Use case | |\n|---|---|\n| Id | \`uc-900\` |\n\n## Steps\n\n### 1. Go\n\n${fence}bash tab="CLI"\ntouch started\nsleep 5\n${fence}\n`);
+  const url = (file: string) => JSON.stringify(new URL(file, import.meta.url).href);
+  const program = [
+    `const { test } = await import(${url('./cli.ts')});`,
+    `const { parseRegistry } = await import(${url('./registry.ts')});`,
+    "const registry = parseRegistry('| Id | Service | Title | Layers | Status |\\n|---|---|---|---|---|\\n| uc-900 | area | T | cli | passing |\\n');",
+    `await test(${JSON.stringify(root)}, registry, 'uc-900', 'cli', { parent: { ...process.env, OPS_USECASE_DB: 'unused' }, drop: async () => true });`,
+  ].join('\n');
+  const child = spawn(process.execPath, ['--input-type=module', '-e', program], { stdio: 'ignore' });
+  const exited = new Promise((r) => child.on('exit', r));
+  const until = Date.now() + 60_000;
+  while (!readdirSync(root, { recursive: true, encoding: 'utf8' }).some((f) => f.endsWith('started'))) {
+    assert.ok(Date.now() < until && child.exitCode === null, 'the page never reached its step');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  assert.equal(settingsLeft(root).length, 1);
+  child.kill('SIGHUP');
+  await exited;
+  assert.deepEqual(settingsLeft(root), []);
+});

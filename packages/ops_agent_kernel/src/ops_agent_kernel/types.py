@@ -446,6 +446,8 @@ class TurnRequest:
     # The person in the conversation who may be asked a question (ask.py); None for a run nobody is in (a schedule,
     # a workflow step, a helper another agent asked), which is offered no question tool.
     asker: str | None = None
+    # The line that tells the model the date, last in the system prompt; None says nothing about it.
+    today: str | None = None
 
 
 @dataclass
