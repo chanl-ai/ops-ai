@@ -4,7 +4,8 @@ stopped part way never finishes, or runs twice; looking at a reading spends a mo
 again while it is looked at is marked as refused for good, so Retry never reads it again.
 
 The seam is the readings route. The old reading is made by this service, with `not_described` writing what it wrote
-before pages carried a code, under the reader version that was current then."""
+before pages carried a code, under the reader version the service reads with now: a reading stored under an older
+version is read again whatever it holds."""
 
 from __future__ import annotations
 
@@ -20,7 +21,6 @@ import sqlalchemy as sa
 from PIL import Image
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-import ops_documents.readings as readings_module
 from ops_documents import picture_reading
 from ops_documents.store.extractions import service_outbox
 from ops_documents.store.readings import FINISHED_EVENT
@@ -54,7 +54,6 @@ def as_before() -> Iterator[pytest.MonkeyPatch]:
 
     patch = pytest.MonkeyPatch()
     patch.setattr(picture_reading, "not_described", old)
-    patch.setattr(readings_module, "READER_VERSION", "reading-7")
     yield patch
     patch.undo()
 
