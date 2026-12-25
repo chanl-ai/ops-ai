@@ -207,6 +207,10 @@ const KIND_LABEL: Record<Kind, string> = { text: 'Text', number: 'Number', boole
 const isPath = (v: unknown): v is string => typeof v === 'string' && v.startsWith('$.');
 const kindOf = (v: unknown): Kind => (typeof v === 'number' ? 'number' : typeof v === 'boolean' ? 'boolean' : 'text');
 
+/** A saved list or object to read: `name: Harbor, tags: vip, new`. */
+const inWords = (v: unknown): string =>
+  Array.isArray(v) ? v.map(inWords).join(', ') : v && typeof v === 'object' ? Object.entries(v).map(([k, x]) => `${k}: ${inWords(x)}`).join(', ') : String(v);
+
 /**
  * One mapped value: a field of an earlier step, picked by name and stored as the path the runner resolves
  * (`$.input…` or `$.nodes.<step>.out…`), or a value typed here: text, a number or yes/no. The kind is stored in the
@@ -232,7 +236,8 @@ export function MappingInput({ id, value, onChange, kind: fixed, choices, struct
   if (structured || (typeof value === 'object' && value !== null))
     return (
       <div className="flex min-w-0 flex-col gap-1.5" data-mapping={id}>
-        <p className="text-sm text-muted-foreground">{!empty ? 'A fixed value is saved. Edit it under All settings.' : source.readOnly ? 'Not set' : 'Pick it from an earlier step.'}</p>
+        {!empty && <p className="text-sm break-words">{inWords(value)}</p>}
+        {(empty || !source.readOnly) && <p className="text-sm text-muted-foreground">{!empty ? 'A fixed value. Edit it under All settings.' : source.readOnly ? 'Not set' : 'Pick it from an earlier step.'}</p>}
         {picker}
       </div>
     );
