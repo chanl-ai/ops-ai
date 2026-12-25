@@ -422,7 +422,7 @@ function ThreadView({
           />
         ) : t ? (
           // The title takes only the room the rest of the bar leaves, so it is cut before a knowledge base's name is.
-          <div className="flex max-w-max min-w-12 flex-1">
+          <div className="flex max-w-max min-w-12 flex-1 basis-32">
             <FullTitle
               text={t.title}
               className="max-w-md"
@@ -444,9 +444,17 @@ function ThreadView({
         )}
         {t && !phone && !editingTitle && (
           <>
-            <Link href={`/build/agents/${t.agentId}`} title={newerVersion ?? undefined} className="inline-flex min-h-6 max-w-56 min-w-6 items-center gap-1 text-xs text-muted-foreground hover:text-foreground hover:underline">
-              <Bot className="size-3.5 shrink-0" /> <span className="truncate">{t.agentName} · v{t.agentVersion}</span>
-            </Link>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Link href={`/build/agents/${t.agentId}`} className="inline-flex min-h-6 max-w-56 min-w-6 items-center gap-1 text-xs text-muted-foreground hover:text-foreground hover:underline">
+                  <Bot className="size-3.5 shrink-0" /> <span className="truncate">{t.agentName} · v{t.agentVersion}</span>
+                </Link>
+              </TooltipTrigger>
+              <TooltipContent className="max-w-80 break-words">
+                {t.agentName} · v{t.agentVersion}
+                {newerVersion && <span className="block">{newerVersion}</span>}
+              </TooltipContent>
+            </Tooltip>
             {newerVersion && <span className="hidden shrink-0 text-[11px] text-muted-foreground @min-[1000px]/chat-bar:inline">({newerVersion})</span>}
             {picksKnowledge && <KbChips kbs={kbs} within={within} value={t.kbIds} onChange={changeKnowledge} disabled={readOnly} agentName={agent?.name} oneLine />}
           </>
@@ -465,12 +473,13 @@ function ThreadView({
           size="sm" title="Knowledge"
           description={within && agent ? `${agent.name} can answer from` : 'Answer from these knowledge bases'}
         >
+          <KbMenu within={within} agentName={agent?.name} value={t.kbIds} onChange={changeKnowledge} />
+          {/* After the search, so the dialog opens on it and not on a remove button. */}
           {t.kbIds.length > 0 && (
-            <div className="mb-3">
+            <div className="mt-3">
               <KbChips kbs={kbs} value={t.kbIds} onChange={changeKnowledge} picker={false} />
             </div>
           )}
-          <KbMenu within={within} agentName={agent?.name} value={t.kbIds} onChange={changeKnowledge} />
         </DialogShell>
       )}
 

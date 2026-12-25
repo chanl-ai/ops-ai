@@ -53,22 +53,40 @@ export function KbChips({ kbs, within, value, onChange, disabled, agentName, one
   const folds = oneLine && !disabled && picker && selected.length > 0;
   const strip = React.useRef<HTMLDivElement>(null);
   const [folded, setFolded] = React.useState(false);
-  const chips = selected.map((k) => (
-    <Badge key={k.id} variant="outline" className={cn('h-7 gap-1.5 rounded-full bg-background pr-0 pl-2 font-normal', oneLine && 'min-w-14 shrink')}>
-      <KbDot color={k.color} className="size-2 shrink-0" />
-      <span className="max-w-40 min-w-0 truncate">{k.name}</span>
-      {!disabled && (
-        <Button type="button" variant="ghost" size="icon" className="size-6 shrink-0 rounded-full" onClick={() => onChange(value.filter((v) => v !== k.id))} aria-label={`Remove ${k.name}`}>
-          <X className="size-3" />
-        </Button>
-      )}
-    </Badge>
-  ));
+  // A squeezed chip may show no name, so its remove button says which base it drops; a reader's chip has no button and is the stop itself.
+  const chips = selected.map((k) => {
+    const chip = (
+      <Badge key={k.id} variant="outline" tabIndex={disabled ? 0 : undefined} className={cn('h-7 gap-1.5 rounded-full bg-background pr-0 pl-2 font-normal', oneLine && 'min-w-14 shrink', disabled && 'pr-2 focus-visible:ring-inset')}>
+        <KbDot color={k.color} className="size-2 shrink-0" />
+        <span className="max-w-40 min-w-0 truncate">{k.name}</span>
+        {!disabled && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button type="button" variant="ghost" size="icon" className="size-6 shrink-0 rounded-full" onClick={() => onChange(value.filter((v) => v !== k.id))} aria-label={`Remove ${k.name}`}>
+                <X className="size-3" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Remove {k.name}</TooltipContent>
+          </Tooltip>
+        )}
+      </Badge>
+    );
+    return disabled ? (
+      <Tooltip key={k.id}>
+        <TooltipTrigger asChild>{chip}</TooltipTrigger>
+        <TooltipContent>{k.name}</TooltipContent>
+      </Tooltip>
+    ) : (
+      chip
+    );
+  });
+  // Three or more chips need a wider bar than one or two before every remove button fits.
+  const several = selected.length > 2;
   // The least room the bar leaves this control: one chip down to its dot and remove button, beside the Knowledge button.
-  const room = disabled ? 'min-w-0' : folds ? 'min-w-12 @xl/chat-bar:min-w-24 @min-[1000px]/chat-bar:min-w-41' : 'min-w-8 @min-[1000px]/chat-bar:min-w-30';
+  const room = disabled ? 'min-w-0' : folds ? cn('min-w-12 @min-[1000px]/chat-bar:min-w-41', several ? '@3xl/chat-bar:min-w-24' : '@xl/chat-bar:min-w-24') : 'min-w-8 @min-[1000px]/chat-bar:min-w-30';
   return (
     <div className={cn('flex items-center gap-1.5', oneLine ? cn('[&>button]:shrink-0', room) : 'flex-wrap')}>
-      <div ref={strip} className={oneLine ? cn('flex min-w-0 items-center gap-1.5 overflow-x-auto [scrollbar-width:none]', !selected.length && 'hidden', folds && '@max-xl/chat-bar:hidden') : 'contents'}>
+      <div ref={strip} className={oneLine ? cn('flex min-w-0 items-center gap-1.5 overflow-x-auto [scrollbar-width:none]', !selected.length && 'hidden', folds && (several ? '@max-3xl/chat-bar:hidden' : '@max-xl/chat-bar:hidden')) : 'contents'}>
         {chips}
       </div>
       {!disabled && picker && (
@@ -78,9 +96,9 @@ export function KbChips({ kbs, within, value, onChange, disabled, agentName, one
             <PopoverTrigger asChild>
               <TooltipTrigger asChild>
                 <Button variant="outline" size="sm" className="h-6 gap-1 rounded-full px-2 text-xs" aria-label={value.length ? 'Knowledge' : 'Add knowledge'}>
-                  {value.length ? <Plus className={cn('size-3', folds && '@max-xl/chat-bar:hidden')} /> : <Database className="size-3" />}
+                  {value.length ? <Plus className={cn('size-3', folds && (several ? '@max-3xl/chat-bar:hidden' : '@max-xl/chat-bar:hidden'))} /> : <Database className="size-3" />}
                   {folds && (
-                    <span className="flex items-center gap-1 tabular-nums @xl/chat-bar:hidden">
+                    <span className={cn('flex items-center gap-1 tabular-nums', several ? '@3xl/chat-bar:hidden' : '@xl/chat-bar:hidden')}>
                       <Database className="size-3" />
                       {selected.length}
                     </span>
@@ -93,8 +111,9 @@ export function KbChips({ kbs, within, value, onChange, disabled, agentName, one
           </Tooltip>
           <PopoverContent align="start" className="w-72 p-0">
             <div className="border-b px-3 py-2 text-xs font-medium">{within && agentName ? `${agentName} can answer from` : 'Answer from these knowledge bases'}</div>
-            {folded && selected.length > 0 && <div className="flex flex-wrap gap-1.5 border-b p-2">{chips}</div>}
             <KbMenu within={within} agentName={agentName} value={value} onChange={onChange} />
+            {/* After the search, so opening the list lands there and not on a remove button. */}
+            {folded && selected.length > 0 && <div className="flex flex-wrap gap-1.5 border-t p-2">{chips}</div>}
           </PopoverContent>
         </Popover>
       )}
