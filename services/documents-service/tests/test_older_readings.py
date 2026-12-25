@@ -80,3 +80,16 @@ async def test_a_document_shows_its_older_reading_until_it_is_read_again(make: M
     assert shown["status"] == "done" and shown["readerVersion"] == BEFORE, shown
     assert "4.4 percent" in shown["pages"][0]["text"], shown
     assert after["status"] == "done" and after["readerVersion"] != BEFORE, after
+
+
+async def test_an_older_reading_says_the_file_has_not_been_read_again(make: Make, engine: AsyncEngine) -> None:
+    """A caller that looks before it asks is told the reading it sees is an older reader's, so it asks."""
+    s = make(Models(), Floor())
+    async with s.client as c:
+        fid = await s.stored(RATES, name="rates.html", mime="text/html")
+        await read_before(s, engine, fid)
+        shown = (await c.get(f"/v1/documents/readings/{fid}", headers=OPS)).json()["data"]
+        await c.post("/v1/documents/readings", json={"fileId": fid}, headers=OPS)
+        after = (await c.get(f"/v1/documents/readings/{fid}", headers=OPS)).json()["data"]
+    assert shown["readerVersion"] == BEFORE and shown.get("readAgain") == {"status": "none"}, shown
+    assert "readAgain" not in after, after
