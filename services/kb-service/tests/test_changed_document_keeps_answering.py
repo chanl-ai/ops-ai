@@ -42,6 +42,7 @@ from .test_files_service_intake import (
 from .test_meaning_search import HELP, PARAPHRASE, SECTIONS, Stack
 from .test_meaning_search import stack as stack  # noqa: PLC0414 - the fixture
 from .test_readings import documents
+from .test_rebuild import finished
 from .test_sync import upload
 
 OWNER = "james@harborpine.example"
@@ -525,3 +526,23 @@ async def test_a_document_indexed_with_no_version_recorded_keeps_answering_until
         waiting = data(await client.get("/v1/knowledge-changes", params={"view": "open"}))["data"]
     seen = (_rates(found), [p.get("fileId") for p in found], len(waiting))
     assert seen == (["4.89"], [first], 1 if review else 0), f"what answers, the file cited, changes waiting: {seen}"
+
+
+async def test_a_document_whose_own_file_fails_a_settings_rebuild_names_no_other_answering_version(
+    engine: AsyncEngine, tenant: str, tmp_path: Path
+) -> None:
+    """An indexed document whose unchanged file cannot be read when a settings change rebuilds it shows as failed and
+    names no version that still answers: the version that failed and the version that answers are the same one."""
+    intake = KnowledgeFiles(tmp_path)
+    readings = _ReaderThatCanBreak(intake)
+    async with kb_client(engine, tenant, files=intake, readings=readings) as client:
+        kb = data(await client.post("/v1/knowledge-bases", json={"name": "Claims", "owner": OWNER}), 201)
+        src = await source_in(client, [kb["id"]], "Help centre")
+        await html_file(client, src["id"], "late.html", PAGE)
+        data(await client.post(f"/v1/sources/{src['id']}/sync"))
+        readings.broken = True
+        saved = data(await client.patch(f"/v1/sources/{src['id']}", json={"ingest": {"size": 300}}))
+        await finished(client, saved["rebuild"]["id"])
+        item = await only_item(client, src["id"])
+    seen = (item["status"], item["version"], item.get("answeringVersion"))
+    assert seen == ("failed", "v1", None), f"status, version, the version named as still answering: {seen}"
