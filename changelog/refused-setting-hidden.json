@@ -1,0 +1,1 @@
+{"date": "2026-12-25", "title": "A refused model address is never printed", "description": "When a model connection setting is refused at start, the message names the setting and no longer shows what it held.", "tag": "fix"}
