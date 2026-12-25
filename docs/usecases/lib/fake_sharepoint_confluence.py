@@ -21,7 +21,9 @@ one line. It serves until stdin closes."""
 from __future__ import annotations
 
 import json
+import os
 import signal
+import subprocess
 import sys
 import tempfile
 from collections.abc import Generator
@@ -36,8 +38,9 @@ from fake_help_site import _certificate as certificate  # pyright: ignore[report
 from fake_salesforce import _serve as serve_https  # pyright: ignore[reportPrivateUsage]
 from fake_token_endpoint import TokenEndpoint
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "services" / "tools-service" / "scripts"))
-from fake_apps import setup  # noqa: E402 - a script folder, not a package on the path
+FAKE_APPS = Path(__file__).resolve().parents[3] / "services" / "tools-service" / "scripts" / "fake_apps"
+sys.path.insert(0, str(FAKE_APPS.parent))
+from fake_apps import sample, setup  # noqa: E402, F401 - a script folder, not a package on the path
 from fake_apps.confluence import FakeConfluence  # noqa: E402
 from fake_apps.graph import FakeGraph  # noqa: E402
 from fake_apps.setup import CONFLUENCE_APP, SHAREPOINT_APP  # noqa: E402, F401 - read by the use cases
@@ -112,6 +115,39 @@ def stack(folder: Path) -> Generator[tuple[Any, httpx.Client, Systems]]:
         kb_env = {"OPS_TOOLS_URL": f"http://127.0.0.1:{TOOLS_PORT}"}
         with tools(settings=reach) as gw, kb(folder / "files", env=kb_env) as k:
             yield k, gw, running
+
+
+@contextmanager
+def stack_fakes(folder: Path) -> Generator[tuple[Any, httpx.Client, httpx.Client, dict[str, Any]]]:
+    """The fake apps as a dev stack runs them (`python -m fake_apps`, holding the sample space), with tools-service and
+    kb-service on the use case's ports and database. Yields kb-service, tools-service, the fakes' control route and
+    what it says of them (`/info`); `fake_apps.setup` connects a team from there, as `make fake-apps` does."""
+    from usecase_harness import TOOLS_PORT, free_port, kb, tools, until
+
+    port, control_port = free_port(), free_port()
+    env = {**os.environ, "FAKE_APPS_PORT": str(port), "FAKE_APPS_CONTROL_PORT": str(control_port)}
+    served = subprocess.Popen(
+        [sys.executable, "-m", "fake_apps", str(folder / "fake-apps")], cwd=FAKE_APPS.parent, env=env
+    )
+    try:
+        with httpx.Client(base_url=f"http://127.0.0.1:{control_port}", timeout=30) as control:
+
+            def up() -> bool:
+                try:
+                    return control.get("/health").status_code == 200
+                except httpx.HTTPError:
+                    return False
+
+            if not until(up, 60):
+                raise SystemExit("FAIL the fake apps did not start")
+            info = control.get("/info").json()
+            reach = {**info["settings"], "OPS_CONSOLE_URL": "https://console.harborpine.test"}
+            kb_env = {"OPS_TOOLS_URL": f"http://127.0.0.1:{TOOLS_PORT}"}
+            with tools(settings=reach) as gw, kb(folder / "files", env=kb_env) as k:
+                yield k, gw, control, info
+    finally:
+        served.terminate()
+        served.wait(timeout=20)
 
 
 def connect(
