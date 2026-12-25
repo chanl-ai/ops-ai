@@ -2,11 +2,12 @@
 decided instead of what waits; a list prints a dash where the reply holds a value; a search that was asked to narrow
 searches everything; a save with nothing named, or with a value the service does not take, still reaches the service;
 a source's settings cannot be set, or are sent along with ones nobody named; a plugin source's values arrive as lists
-of text whatever their type; a pushed item loses its address; and a command the guide shows does not parse."""
+of text whatever their type; and a pushed item loses its address."""
 
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -255,6 +256,40 @@ def test_kb_add_source_carries_the_same_settings(monkeypatch: pytest.MonkeyPatch
             "sensitivity": "confidential",
         }
     ]
+
+
+def test_kb_set_source_settings_file_is_merged_under_the_named_options(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    seen: list[httpx.Request] = []
+    _use(monkeypatch, _client(seen, lambda _r: _ok({"id": "src_1"})))
+    rule = {"id": "r1", "kind": "exclude", "field": "path", "value": "/archive/**"}
+    file = tmp_path / "depot-settings.json"
+    file.write_text(json.dumps({"rules": [rule], "parsing": {"ocr": "always"}, "collection": "old-leases"}))
+
+    code = _run("set-source", "src_1", "--settings", f"@{file}", "--ocr", "off", "--collection", "leases")
+
+    # What the file alone names is sent as it is; where an option names the same setting, the option wins.
+    assert (code, _bodies(seen, "PATCH")) == (0, [{"rules": [rule], "parsing": {"ocr": "off"}, "collection": "leases"}])
+
+
+def test_kb_settings_file_that_names_the_source_itself_is_refused(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    seen: list[httpx.Request] = []
+    _use(monkeypatch, _client(seen, lambda _r: _ok({"id": "src_1"}, 201)))
+    file = tmp_path / "rota-settings.json"
+    file.write_text(json.dumps({"name": "Ward rotas", "type": "file", "rules": []}))
+
+    codes = [
+        _run("add-source", "Shift rotas", "--kb", "kb_1", "--settings", f"@{file}"),
+        _run("set-source", "src_1", "--settings", f"@{file}"),
+    ]
+
+    said = capsys.readouterr().err
+    assert all(codes) and seen == [], f"exits {codes}; sent {[(r.method, r.url.path) for r in seen]}"
+    # The refusal names the keys the file may not hold, in the command's words and not Python's.
+    assert "name" in said and "type" in said and "keyword argument" not in said, said
 
 
 # A plugin source's values
