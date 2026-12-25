@@ -117,8 +117,9 @@ def offered(kind: str, *, ocr: str = "auto", table_rows: bool = True) -> SourceS
     base = defaults(kind, ocr=ocr, table_rows=table_rows)
     cleaning = base.cleaning
     if kind in ADDED_KINDS:
-        # An HTML file someone uploads or pushes is a page of some site: it is cleaned as a website's page is. The
-        # marks cleaning acts on exist only in HTML readings, so other files of the source lose no block to it.
+        # An HTML file someone uploads or pushes is a page of some site: it is cleaned as a website's page is. Only
+        # HTML readings carry the marks these two act on. The split's clean step follows the furniture switch
+        # (`split_settings`), so short boilerplate lines go from every file of the source, whatever its type.
         cleaning = cleaning.model_copy(update={"furniture": True, "main_content": True})
     return base.model_copy(
         update={
