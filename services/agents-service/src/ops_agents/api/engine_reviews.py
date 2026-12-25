@@ -43,7 +43,7 @@ from .auth import (
     workspace_step_up,
 )
 from .deps import Runtime
-from .engine_resume import REQUEST_REVOKED, enqueue_resume, resumed
+from .engine_resume import REQUEST_REVOKED, enqueue_resume, resumed, withdraw_resume
 from .engine_runs import starters_of
 from .legacy_tasks import NOT_READ, legacy_task
 from .option_inputs import held_calls
@@ -1513,7 +1513,10 @@ async def decide(
         return await view(rt, run, row["payload"])
     await runs.update(run_id, status="queued", waiting=None)
     # A revoke that landed since the run was read: a cancelled run is never written again, so nothing follows.
-    _refuse_revoked(await _visible(rt, run_id))
+    after = await _visible(rt, run_id)
+    if after.get("outcome") == REQUEST_REVOKED:
+        await withdraw_resume(rt.db, run_id, dict(waiting))
+    _refuse_revoked(after)
     await EventLog(rt.db).append(
         thread_id=run_id,
         team_id=cast(str, run["team_id"]),

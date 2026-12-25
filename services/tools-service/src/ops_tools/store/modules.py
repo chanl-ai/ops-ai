@@ -1606,7 +1606,8 @@ class ModuleStore(Store):
                 return False
         return True
 
-    async def delete(self, tenant_id: str, module_id: str) -> bool:
+    async def delete(self, tenant_id: str, module_id: str, *, events: Sequence[ServiceEvent] = ()) -> bool:
+        """`events` are service events written in the same transaction."""
         t = tool_modules.c
         async with self.tx() as c:
             found = await self._held(c, tenant_id, module_id)
@@ -1614,6 +1615,8 @@ class ModuleStore(Store):
                 return False
             done = await c.execute(tool_modules.delete().where(t.tenant_id == tenant_id, t.id == module_id))
             await forget_cards(c, tenant_id, _team_of(found["team_id"]))
+            for event in events:
+                await add_event(c, service_outbox, **event)
             # One past the last write, as a copy takes a delete only over a lower revision.
             await report_module(c, found, found, int(found["revision"]) + 1, deleted=True, titles=self.titles)
             return done.rowcount > 0
