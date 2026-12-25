@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import time
 from typing import Any
 
 from usecase_harness import check, client, data, finish, person, scratch
@@ -20,6 +21,17 @@ def search(k: Any, kb_id: str, question: str, conditions: list[dict[str, str]] |
 def new_base(k: Any, run: Any, name: str) -> str:
     made = k.post("/v1/knowledge-bases", json={"name": run.name(name), "owner": person("builder")})
     return data(made)["id"]
+
+
+def ended(k: Any, run_id: str) -> dict[str, Any]:
+    """The sync run once it is over: a run still queued or running proves nothing about the sync."""
+    run: dict[str, Any] = {}
+    for _ in range(120):
+        run = data(k.get(f"/v1/sync-runs/{run_id}"))
+        if run.get("status") not in ("queued", "running"):
+            break
+        time.sleep(0.5)
+    return run
 
 
 BAD = (("modifiedAfter", "next week"), ("sizeUnder", "big"), ("title", ""))
@@ -45,11 +57,11 @@ def main() -> None:
         rules = data(k.get(f"/v1/sources/{src['id']}"))["rules"]
         check("2 no rule is saved", rules == [], rules)
         # 3 The next sync runs and the document still answers.
-        synced = data(k.post(f"/v1/sources/{src['id']}/sync"))
+        synced = ended(k, data(k.post(f"/v1/sources/{src['id']}/sync"))["id"])
         found = search(k, kb, "north gate opens")
         check(
-            "3 the source still syncs and its document still answers",
-            synced.get("status") != "failed" and any("north gate" in p["text"] for p in found),
+            "3 the sync run ends in success and the document still answers",
+            synced.get("status") == "success" and any("north gate" in p["text"] for p in found),
             {"sync": synced.get("status"), "found": [p["text"][:80] for p in found[:2]]},
         )
         # 4 A rule that can be applied is saved.

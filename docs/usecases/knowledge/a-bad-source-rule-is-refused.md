@@ -49,7 +49,7 @@ exclude rule with an empty title, then sync the source and save a rule that work
 |---|---|---|
 | 1 | Save an exclude rule with "next week" as a date, then "big" as a size, then an empty title | Each is refused with `invalid_settings`, and the message names the field |
 | 2 | Read the source | It holds no rule |
-| 3 | Sync the source, then search the base | The sync does not fail and the document is found |
+| 3 | Sync the source, wait for the run to end, then search the base | The run ends in success and the document is found |
 | 4 | Save an exclude rule on titles containing "draft" | The rule is saved |
 
 ## Acceptance layers
