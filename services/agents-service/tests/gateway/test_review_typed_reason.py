@@ -1,7 +1,10 @@
 """A review whose Reject option asks for a reason is rejected as the console sends it: the text as the decision's
 `reason`, not among the option's inputs. By failure mode: the decision is refused, so the review cannot be rejected
 from the console at all. Over the shipped tool access request and a workflow whose typed review's Reject calls a
-tool that requires a `reason`."""
+tool that requires a `reason`. A reason of only spaces is no reason, however it is sent. And the typed reason fills
+only an input that is required and has no value yet: a reason the option's call already holds is kept, and an
+optional input named reason is left alone. Those two are read from the option's call (`option_call`), since no
+shipped workflow has such an option to decide through the route."""
 
 from __future__ import annotations
 
@@ -13,6 +16,7 @@ from uuid import uuid4
 import httpx
 import pytest
 
+from ops_agents.api.hitl_facade import option_call
 from ops_engine.worker import Worker
 
 from . import test_tool_access_workflow as tool_access
@@ -130,3 +134,39 @@ async def test_a_rejection_with_the_reason_typed_in_the_console_reaches_the_serv
     assert both.status_code == 200, both.text
     assert (await finish(worker, client, other))["outcome"] == "refused"
     assert reached(gateway, calls) == "Named as the option's input"
+
+
+@pytest.mark.parametrize("sent_as", ["the_decisions_reason", "the_options_input"])
+async def test_a_rejection_whose_reason_is_only_spaces_is_refused(
+    stack: tuple[httpx.AsyncClient, Worker],  # noqa: F811
+    gateway: Gateway,
+    sent_as: str,
+) -> None:
+    client, worker = stack
+    run_id, _ = await tool_access.requested(client, worker)
+    reason = {"reason": "   "} if sent_as == "the_decisions_reason" else {"inputs": {"reason": "   "}}
+    r = await client.post(f"/reviews/{run_id}/decision", json={"decision": "reject", **reason}, headers=REVIEWER | TEAM)
+    assert r.status_code == 400, f"a reason of only spaces answered {r.status_code}: {r.text[:200]}"
+    assert gateway.decisions.applied == [], gateway.decisions.applied
+
+
+def _option(declared: dict[str, Any], **held: Any) -> dict[str, Any]:
+    """An option whose call holds `held` and which declares one input, `reason`, as `declared`."""
+    call = {"tool": "void_payment", "input": {"paymentId": "pay_1", **held}}
+    return {"name": "approve", "call": call, "inputs": [{"name": "reason", **declared}]}
+
+
+def test_a_reason_the_options_call_already_holds_is_not_replaced_by_the_typed_one() -> None:
+    option = _option({"type": "string", "required": True}, reason="Customer asked to void")
+    sent: Any = option_call(option, None, None, "Looks fine to me")["input"]
+    assert sent["reason"] == "Customer asked to void", sent
+
+
+@pytest.mark.parametrize(
+    "declared",
+    [{"type": "string"}, {"type": "number"}, {"type": "string", "enum": ["duplicate", "fraud"]}],
+    ids=["text", "number", "fixed_list"],
+)
+def test_an_optional_input_named_reason_is_left_alone_by_the_typed_one(declared: dict[str, Any]) -> None:
+    sent: Any = option_call(_option(declared), None, None, "Looks fine to me")["input"]
+    assert "reason" not in sent, sent
