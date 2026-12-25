@@ -204,18 +204,32 @@ def _inferred_heading(paragraph: DocxParagraph) -> bool:
 
 
 def _table_rows(table: DocxTable) -> list[list[str]]:
+    """The table's rows, each with one text per column of the grid. Word gives a merged cell once for every column or
+    row it covers: across, its text stays under its first column and the columns it covers are left empty, so the
+    values after it keep their headings; down, it is repeated on each row, so every row says which group it is in."""
     rows: list[list[str]] = []
     for row in table.rows:
         cells: list[str] = []
         previous: object = None
         for cell in row.cells:
-            # Horizontally merged cells are returned once per grid column; keep one copy.
-            if cell._tc is previous:  # pyright: ignore[reportPrivateUsage]
-                continue
+            cells.append("" if cell._tc is previous else cell.text.strip())  # pyright: ignore[reportPrivateUsage]
             previous = cell._tc  # pyright: ignore[reportPrivateUsage]
-            cells.append(cell.text.strip())
         rows.append(cells)
     return rows
+
+
+def _inner_tables(table: DocxTable) -> Iterator[DocxTable]:
+    """The tables inside the table's cells, and the tables inside those, each once: a cell's own text does not hold
+    them, and a merged cell is given once per column or row it covers."""
+    seen: list[object] = []
+    for row in table.rows:
+        for cell in row.cells:
+            for inner in cell.tables:
+                if any(inner._tbl is known for known in seen):  # pyright: ignore[reportPrivateUsage]
+                    continue
+                seen.append(inner._tbl)  # pyright: ignore[reportPrivateUsage]
+                yield inner
+                yield from _inner_tables(inner)
 
 
 def parse_docx(
@@ -248,9 +262,10 @@ def parse_docx(
                 builder.paragraph(f"{marker} {block.text.strip()}" if marker else block.text)
             furniture(_boxes(block._p))  # pyright: ignore[reportPrivateUsage]
         else:
-            rows = _table_rows(block)
-            if rows:
-                builder.table(rows[0], rows[1:], keep_as_table=parsing.tables)
+            for table in (block, *_inner_tables(block)):
+                rows = _table_rows(table)
+                if rows:
+                    builder.table(rows[0], rows[1:], keep_as_table=parsing.tables)
             furniture(_boxes(block._tbl))  # pyright: ignore[reportPrivateUsage]
     furniture(_edges(document, "footer"))
 
