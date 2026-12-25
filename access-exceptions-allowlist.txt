@@ -201,6 +201,7 @@ packages/ops_access/src/ops_access/policies.py policy-default confirmNeedsRequir
 * conflict role_set_by_rule 0 state
 * conflict run_active 0 state
 * conflict run_finished 0 state
+* conflict run_not_failed 0 state
 * conflict run_not_redrivable 0 state
 * conflict sample_source 0 state
 * conflict step_not_in_version 0 state

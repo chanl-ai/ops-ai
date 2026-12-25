@@ -157,7 +157,7 @@ class JobsParams(BaseModel):
             return None
         try:
             at = datetime.fromisoformat(since)
-            return _iso(at if at.tzinfo else at.replace(tzinfo=UTC))
+            return iso_time(at if at.tzinfo else at.replace(tzinfo=UTC))
         except (ValueError, OverflowError) as e:
             # Not a ValueError: the query is read in a dependency, where pydantic's own error would answer 500.
             raise ValidationFailed("`since` must be an ISO time, such as 2026-03-01T00:00:00Z.") from e
@@ -242,10 +242,10 @@ def split_job_id(job_id: str) -> tuple[str, str]:
 
 def shown_since(now_iso: str) -> str:
     """The finish time from which finished jobs are listed: `FINISHED_DAYS` before now, written as `now_iso` is."""
-    return _iso(datetime.fromisoformat(now_iso) - timedelta(days=FINISHED_DAYS))
+    return iso_time(datetime.fromisoformat(now_iso) - timedelta(days=FINISHED_DAYS))
 
 
-def _iso(at: datetime) -> str:
+def iso_time(at: datetime) -> str:
     """`at` as `ops_service_kit.ids.now_iso` writes a time, so the two compare as text."""
     return at.astimezone(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
@@ -272,6 +272,7 @@ __all__ = [
     "JobsParams",
     "JobsQuery",
     "add_counts",
+    "iso_time",
     "job_error",
     "job_id",
     "jobs_params",

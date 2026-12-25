@@ -25,6 +25,13 @@ queries = 4
 ["GET /v1/items/{item_id}/chunks"]
 queries = 4
 
+# The counts by status and trigger, and the page, in one transaction; names are asked with none open.
+["GET /v1/jobs"]
+queries = 2
+
+["GET /v1/jobs/{job_id}"]
+not_budgeted = "the budget seed names no job id yet; one run is one statement, whatever the team holds"
+
 # The page, its count, the health GROUP BY, the page's links, and its sources with their item counts.
 ["GET /v1/knowledge-bases"]
 queries = 6

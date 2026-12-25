@@ -39,6 +39,8 @@ ROUTES: dict[str, tuple[str, str]] = {
     "runs": ("GET", "/v1/sources/{source}/runs"),
     "source documents": ("GET", "/v1/sources/{source}/items"),
     "run": ("GET", "/v1/sync-runs/{run}"),
+    "jobs": ("GET", "/v1/jobs"),
+    "job": ("GET", "/v1/jobs/kb:{run}"),
     "source kinds": ("GET", "/v1/knowledge/source-kinds"),
     "lookups": ("GET", "/v1/knowledge/lookups"),
 }

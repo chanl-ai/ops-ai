@@ -104,7 +104,10 @@ WIDENINGS: dict[str, set[str]] = {
     # The agent and workflow live places list every team the caller may view, each step with its saved schedule.
     "SCHEDULE_VIEWS": {"services/agents-service/src/ops_agents/store/schedules.py"},
     # The jobs list with team=all, once activity.view in every team is checked, reads every team's runs.
-    "JOBS_EVERY_TEAM": {"services/agents-service/src/ops_agents/store/jobs.py"},
+    "JOBS_EVERY_TEAM": {
+        "services/agents-service/src/ops_agents/store/jobs.py",
+        "services/kb-service/src/ops_kb/store/jobs.py",
+    },
     "ASSISTANT_TEAMS": {"services/agents-service/src/ops_agents/store/team_defaults.py"},
     "ASSISTANT_CATCH_UP": {"services/agents-service/src/ops_agents/api/ops_tools.py"},
     # The tool catalogue copy's resync applies one tenant's catalogue, every team's grants, as that tenant.

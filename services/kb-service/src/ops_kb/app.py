@@ -56,6 +56,7 @@ from .agents import AgentDirectory, AgentsUsage
 from .ai import AiClients, models_clients
 from .embedding import Backlog, Embedder, ModelsEmbedder, keep_embedding
 from .files import FileIntake, file_intake
+from .jobs_routes import jobs_router
 from .people import PeopleDirectory, PlatformPeople
 from .query_steps import ModelsQuery, QueryModel
 from .readings import DocumentsReadings, Readings
@@ -781,6 +782,7 @@ def create_kb_app(
     async def lookups(who: Person, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         return ok(await service.lookups(who))
 
+    app.include_router(jobs_router(service, person=person, who=who, knowledge_reader=knowledge_reader))
     app.include_router(runs)
     app.include_router(changes)
     app.include_router(kbs)
