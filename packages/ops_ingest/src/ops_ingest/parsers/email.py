@@ -7,21 +7,27 @@ heading that is its file name.
 The body is read by the text reader, or by the HTML reader when the message has no plain part, so a message reads as a
 page of the same words would. An attachment no reader can read is named in a warning with the reason, never left out
 without a word. Pictures placed inside the body (a logo in a signature) are not attachments and are skipped.
-`read_email` gives the parts on their own, for a caller that lays them out another way."""
+`read_email` gives the parts on their own, for a caller that lays them out another way.
+
+A file is read up to `MAX_ATTACHMENTS` attachments, counted over the messages attached inside it too, and messages
+inside messages are opened `MAX_DEPTH` deep; what is past either limit is named as not read. A part that cannot be read
+as it is written (an encoding nobody knows, broken XML) is named the same way and the rest of the email still reads."""
 
 from __future__ import annotations
 
+import codecs
 import email
 import zipfile
 from dataclasses import dataclass, field
 from email import policy
-from email.message import EmailMessage
+from email.message import EmailMessage, MIMEPart
 from pathlib import PurePosixPath
+from typing import cast
 
 from ops_ingest.models import ParsedDocument, ParsingSettings, SourceMetadata, Table
 from ops_ingest.parsers.builder import DocumentBuilder
 from ops_ingest.parsers.html import parse_html
-from ops_ingest.parsers.text import parse_text
+from ops_ingest.parsers.text import decode, parse_text
 
 EMAIL_MIME = "message/rfc822"
 #: The header lines read under the subject, in this order.
@@ -30,6 +36,12 @@ NO_READER = "there is no reader for this kind of file"
 NOT_OPENED = "it could not be opened"
 OLDER_FORMAT = "it is in an older format; save it in the current format and attach it again"
 NO_NAME = "attachment"
+#: How many attachments one file is read for, the attachments of messages attached inside it counted too.
+MAX_ATTACHMENTS = 100
+#: How deep a message attached to a message is opened: 1 is the file itself.
+MAX_DEPTH = 5
+TOO_DEEP = f"it is a message inside {MAX_DEPTH} others, and messages are opened {MAX_DEPTH} deep"
+PAST_LIMIT = f"an email is read up to {MAX_ATTACHMENTS} attachments"
 
 
 @dataclass
@@ -50,18 +62,56 @@ class Email:
     attachments: list[Attachment] = field(default_factory=list[Attachment])
     sender: str | None = None
     sent: str | None = None
+    #: What could not be read as written, in words for a person.
+    warnings: list[str] = field(default_factory=list[str])
+
+
+@dataclass
+class _Limits:
+    """What is left to open in one file, shared by every message inside it."""
+
+    attachments: int = MAX_ATTACHMENTS
+    depth: int = 1
+
+
+def _unknown_charset(part: MIMEPart) -> str | None:
+    """The encoding the part names when no decoder knows it."""
+    charset = part.get_content_charset()
+    if charset is None:
+        return None
+    try:
+        codecs.lookup(charset)
+    except LookupError:
+        return charset
+    return None
+
+
+def _as_text(part: MIMEPart) -> str:
+    """The part's bytes read as text without the encoding it names."""
+    payload = part.get_payload(decode=True)
+    return decode(payload) if isinstance(payload, bytes) else ""
 
 
 def _body(message: EmailMessage, *, filename: str, parsing: ParsingSettings, clean: bool, mark: bool) -> ParsedDocument:
     part = message.get_body(preferencelist=("plain", "html"))
-    content = part.get_content() if part is not None else ""
-    text = content if isinstance(content, str) else ""
+    unknown = _unknown_charset(part) if part is not None else None
+    if part is None:
+        text = ""
+    elif unknown:
+        text = _as_text(part)
+    else:
+        content = part.get_content()
+        text = content if isinstance(content, str) else ""
     if part is not None and part.get_content_subtype() == "html":
-        return parse_html(text.encode(), filename=filename, clean=clean, parsing=parsing, mark=mark)
-    return parse_text(text.encode(), filename=filename, mime_type="text/plain", parsing=parsing)
+        body = parse_html(text.encode(), filename=filename, clean=clean, parsing=parsing, mark=mark)
+    else:
+        body = parse_text(text.encode(), filename=filename, mime_type="text/plain", parsing=parsing)
+    if unknown:
+        body.warnings.append(f"The body names the encoding {unknown}, which is not known; it was read as plain text.")
+    return body
 
 
-def _attachment(part: EmailMessage, parsing: ParsingSettings) -> Attachment:
+def _attachment(part: EmailMessage, parsing: ParsingSettings, limits: _Limits) -> Attachment:
     # Imported here: `parse` reads an email through this module, so its module imports this one.
     from ops_ingest.parsers import (  # noqa: PLC0415
         LegacyFormatError,
@@ -74,21 +124,33 @@ def _attachment(part: EmailMessage, parsing: ParsingSettings) -> Attachment:
     from ops_ingest.reading.models import ReadingError  # noqa: PLC0415
 
     name = PurePosixPath(part.get_filename() or NO_NAME).name or NO_NAME
-    content = part.get_content()
-    if isinstance(content, EmailMessage):
-        # A message attached to a message is a message file of its own.
-        data, mime = content.as_bytes(), EMAIL_MIME
-    else:
+    try:
+        if part.get_content_type() == EMAIL_MIME:
+            # A message attached to a message is a message file of its own, read within the same limits.
+            if limits.depth >= MAX_DEPTH:
+                return Attachment(name, reason=TOO_DEEP)
+            inner: object = part.get_content()
+            if not isinstance(inner, EmailMessage):
+                return Attachment(name, reason=NOT_OPENED)
+            inner = cast("EmailMessage", inner)
+            limits.depth += 1
+            try:
+                # Read as the message it already is: writing a long chain out as bytes again would not end.
+                return Attachment(name, _parse(inner, filename=name, parsing=parsing, limits=limits))
+            finally:
+                limits.depth -= 1
         payload = part.get_payload(decode=True)
         data, mime = (payload if isinstance(payload, bytes) else b""), part.get_content_type()
-    try:
         try:
-            return Attachment(name, parse(data, filename=name, mime_type=mime, parsing=parsing))
+            read = parse(data, filename=name, mime_type=mime, parsing=parsing)
         except LegacyFormatError:
             raise
         except UnsupportedFormatError:
             # Mail programs label attachments loosely; the file name may still say what it is.
-            return Attachment(name, parse(data, filename=name, parsing=parsing))
+            read = parse(data, filename=name, parsing=parsing)
+        if unknown := _unknown_charset(part):
+            read.warnings.append(f"it names the encoding {unknown}, which is not known; it was read as plain text")
+        return Attachment(name, read)
     except LegacyFormatError:
         return Attachment(name, reason=OLDER_FORMAT)
     except UnsupportedFormatError:
@@ -99,7 +161,10 @@ def _attachment(part: EmailMessage, parsing: ParsingSettings) -> Attachment:
         return Attachment(name, reason="it is a scan and OCR is not installed")
     except ReadingError as e:
         return Attachment(name, reason="it needs a password to open" if e.code == "locked_file" else NOT_OPENED)
-    except (UnreadableDeckError, zipfile.BadZipFile, KeyError, ValueError, OSError):
+    except RecursionError:
+        return Attachment(name, reason=TOO_DEEP)
+    except (UnreadableDeckError, zipfile.BadZipFile, LookupError, ValueError, OSError, SyntaxError):
+        # SyntaxError is what the XML readers raise for a part that is not well formed.
         return Attachment(name, reason=NOT_OPENED)
 
 
@@ -107,15 +172,33 @@ def read_email(
     data: bytes, *, filename: str, parsing: ParsingSettings | None = None, clean: bool = False, mark: bool = False
 ) -> Email:
     """The message's parts, each read: its subject and header lines, its body, and every attachment."""
-    parsing = parsing or ParsingSettings()
-    message = email.message_from_bytes(data, policy=policy.default)
+    return _read(
+        _opened(data), filename=filename, parsing=parsing or ParsingSettings(), clean=clean, mark=mark, limits=_Limits()
+    )
+
+
+def _opened(data: bytes) -> EmailMessage:
+    return email.message_from_bytes(data, policy=policy.default)
+
+
+def _read(
+    message: EmailMessage, *, filename: str, parsing: ParsingSettings, clean: bool, mark: bool, limits: _Limits
+) -> Email:
     subject = " ".join(str(message["Subject"] or "").split()) or PurePosixPath(filename).stem
     headers = [f"{name}: {message[name]}" for name in HEADER_LINES if message[name]]
-    attachments = [
-        _attachment(part, parsing)
-        for part in message.iter_attachments()
-        if not (part.get_content_disposition() == "inline" and part.get_content_maintype() == "image")
-    ]
+    attachments: list[Attachment] = []
+    warnings: list[str] = []
+    past = 0
+    for part in message.iter_attachments():
+        if part.get_content_disposition() == "inline" and part.get_content_maintype() == "image":
+            continue
+        if limits.attachments <= 0:
+            past += 1
+            continue
+        limits.attachments -= 1
+        attachments.append(_attachment(part, parsing, limits))
+    if past:
+        warnings.append(f"{past} more attachments were not read: {PAST_LIMIT}.")
     try:
         sent = message["Date"].datetime.isoformat() if message["Date"] else None
     except (AttributeError, TypeError, ValueError):
@@ -127,6 +210,7 @@ def read_email(
         attachments=attachments,
         sender=str(message["From"]) if message["From"] else None,
         sent=sent,
+        warnings=warnings,
     )
 
 
@@ -164,8 +248,29 @@ def parse_email(
     clean: bool = False,
     mark: bool = False,
 ) -> ParsedDocument:
-    parsing = parsing or ParsingSettings()
-    message = read_email(data, filename=filename, parsing=parsing, clean=clean, mark=mark)
+    return _parse(
+        _opened(data),
+        filename=filename,
+        size=len(data),
+        parsing=parsing or ParsingSettings(),
+        fields=fields,
+        clean=clean,
+        mark=mark,
+    )
+
+
+def _parse(
+    opened: EmailMessage,
+    *,
+    filename: str,
+    parsing: ParsingSettings,
+    size: int = 0,
+    fields: dict[str, str] | None = None,
+    clean: bool = False,
+    mark: bool = False,
+    limits: _Limits | None = None,
+) -> ParsedDocument:
+    message = _read(opened, filename=filename, parsing=parsing, clean=clean, mark=mark, limits=limits or _Limits())
     builder = DocumentBuilder()
     builder.heading(message.subject, 1)
     builder.paragraph("\n".join(message.headers))
@@ -179,10 +284,11 @@ def parse_email(
         builder.heading(attachment.name, 2)
         _under(builder, attachment.read, 2, parsing.tables, attachment.name)
         builder.warnings.extend(f"Attachment {attachment.name}: {w}" for w in attachment.read.warnings)
+    builder.warnings.extend(message.warnings)
     source = SourceMetadata(
         filename=filename,
         mime_type=EMAIL_MIME,
-        size_bytes=len(data),
+        size_bytes=size,
         title=message.subject,
         author=message.sender,
         created=message.sent,
