@@ -73,9 +73,10 @@ Rule: a service checks every setting it needs when it starts and exits naming th
 found by the first request.
 Why: a half-configured service in production serves wrong answers; one that refuses to start is noticed at deploy.
 
-Today: every service process names the endpoints it cannot run without in its `__main__` (the worker calls
-`settings.require` first in its own); an address a process reads only when a feature is on (`settings.files_url` in
-agents-service) is not yet checked at start.
+Today: every service process names the endpoints it cannot run without as its `Service.endpoints`, which the shared
+start requires (the worker's are in `api/worker.py`, and it takes the tools and knowledge clients it was given as it
+builds); an address a process reads only when a feature is on (`settings.files_url` in agents-service) is not yet
+checked at start.
 
 Pattern (`services/kb-service/src/ops_kb/__main__.py`, `SERVICE`; `prepare` in
 `packages/ops_service_kit/src/ops_service_kit/serve.py`): the service declares what it needs, and the shared start
