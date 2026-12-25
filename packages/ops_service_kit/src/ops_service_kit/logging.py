@@ -22,6 +22,7 @@ import re
 import sys
 from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any, TextIO
 
 import structlog
@@ -59,6 +60,8 @@ _UNMASKED = frozenset({"ts", "level", "logger", SERVICE, *IDS, "trace_id", "span
 
 
 _service: dict[str, str | None] = {SERVICE: None}
+# The service a context's lines name when several services share one process (name_service); unset, the process's.
+_named: ContextVar[str | None] = ContextVar("ops_log_service", default=None)
 _sources: list[Callable[[], Mapping[str, str | None]]] = []
 
 try:
@@ -76,7 +79,7 @@ def add_context(source: Callable[[], Mapping[str, str | None]]) -> Callable[[], 
 
 
 def _add_service(_: WrappedLogger, __: str, event: EventDict) -> EventDict:
-    event.setdefault(SERVICE, _service[SERVICE])
+    event.setdefault(SERVICE, _named.get() or _service[SERVICE])
     return event
 
 
@@ -186,8 +189,9 @@ def quiet_request_logs() -> None:
 
 
 def name_service(service: str) -> None:
-    """For the current context, every line carries this service's name in place of the process's."""
-    raise NotImplementedError
+    """For the current context, every line carries this service's name in place of the process's: this code's lines
+    and every library's, in each task and thread started from the context."""
+    _named.set(service)
 
 
 def configure_logging(service: str, *, level: int = _logging.INFO, stream: TextIO | None = None) -> None:

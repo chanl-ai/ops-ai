@@ -3,7 +3,11 @@ check its schema, seed, build, listen, and on a stop signal drain the servers, e
 what the build opened. A service's `__main__` describes itself as a `Service` and calls `main`.
 
 `prepare` is the synchronous part and `serve` the part that runs in an event loop. `serve` installs no signal handler
-and ends when `stop` is set, so one caller can run several services in one loop."""
+and ends when `stop` is set, so one caller can run several services in one loop.
+
+A process that runs several services describes each as a `Member` and calls `main_all`. Each member runs in its own
+`scope`: a context that holds the environment its settings are read from and the name on its log lines, so nothing
+one member reads or writes is another's."""
 
 from __future__ import annotations
 
@@ -21,8 +25,8 @@ from fastapi import FastAPI
 from pydantic import ValidationError
 from uvicorn.config import STARTUP_FAILURE
 
-from .logging import configure_logging, get_logger
-from .settings import Settings, require_keys
+from .logging import configure_logging, get_logger, name_service
+from .settings import Settings, enter_scope, require_keys
 
 log = get_logger(__name__)
 
@@ -106,9 +110,12 @@ async def serve(service: Service, settings: Settings, stop: asyncio.Event) -> No
         async with asyncio.TaskGroup() as group:
             jobs = [group.create_task(_kept(service.name, job, jobs_stop)) for job in parts.jobs]
             try:
-                started = await _listen(parts.listeners, settings.bind_host, stop)
+                started, failed = await _work(parts, settings.bind_host, stop)
             finally:
                 await _end(jobs, jobs_stop, settings.stop_wait_s)
+        if failed is not None:
+            # Raised outside the group, so it reaches the caller as itself and not inside an ExceptionGroup.
+            raise failed
     if not started:
         raise StartFailed(f"{service.name}: a server could not start")
 
@@ -137,8 +144,12 @@ async def _unless_stopped(work: Awaitable[None], stop: asyncio.Event) -> bool:
 
 
 def scope(name: str, environment: Mapping[str, str]) -> contextvars.Context:
-    """A context in which the process is the service `name` alone: its settings and the name on its log lines."""
-    raise NotImplementedError
+    """A context in which the process is the service `name` alone: its settings are read from `environment` and its
+    log lines carry its name. What runs in it, and every task and thread started from there, stays in it."""
+    made = contextvars.copy_context()
+    made.run(enter_scope, name, environment)
+    made.run(name_service, name)
+    return made
 
 
 @dataclass(frozen=True)
@@ -147,7 +158,7 @@ class Member:
 
     service: Service
     environment: Mapping[str, str]
-    # Awaited before the member starts.
+    # Awaited in the member's scope before it starts: a member that must wait for a go-ahead.
     hold: Callable[[], Awaitable[None]] | None = None
 
 
@@ -161,15 +172,64 @@ class Ready:
     hold: Callable[[], Awaitable[None]] | None = None
 
 
+def _named(name: str, text: object) -> str:
+    said = str(text)
+    return said if said.startswith(f"{name}: ") else f"{name}: {said}"
+
+
 def prepare_all(members: Sequence[Member]) -> list[Ready]:
-    """`prepare` of each member in its own scope, before any loop runs; exits naming the member that cannot start."""
-    raise NotImplementedError
+    """`prepare` of each member in its own scope, in order, before any loop runs (the schema check runs a loop of its
+    own); exits naming the member that cannot start, with nothing started."""
+    ready: list[Ready] = []
+    for member in members:
+        name = member.service.name
+        context = scope(name, member.environment)
+        try:
+            settings = context.run(prepare, member.service)
+        except SystemExit as e:
+            raise SystemExit(_named(name, e.code)) from e
+        except Exception as e:
+            context.run(log.exception, "service_not_prepared")
+            raise SystemExit(_named(name, f"{type(e).__name__}: {e}")) from e
+        ready.append(Ready(member.service, settings, context, member.hold))
+    return ready
 
 
 async def serve_all(ready: Sequence[Ready], stop: asyncio.Event) -> None:
-    """Every member at once, each in its scope, until `stop` is set; raises StartFailed naming the member that failed
-    or ended by itself, once the others have stopped."""
-    raise NotImplementedError
+    """Every member at once, each in its scope, until `stop` is set: none waits for another to start, so a seed that
+    waits for another member's port gets it. Raises StartFailed naming the member that failed or ended by itself,
+    once the others have stopped."""
+    ending = asyncio.Event()
+    failed: list[StartFailed] = []
+
+    async def one(each: Ready) -> None:
+        name = each.service.name
+        try:
+            if each.hold is not None and not await _unless_stopped(each.hold(), ending):
+                return
+            await serve(each.service, each.settings, ending)
+            if not ending.is_set():
+                failed.append(StartFailed(f"{name}: ended by itself"))
+        except StartFailed as e:
+            failed.append(StartFailed(_named(name, e)))
+        except Exception as e:
+            log.exception("service_failed")
+            failed.append(StartFailed(f"{name}: {type(e).__name__}: {e}"))
+        finally:
+            ending.set()
+
+    async def when_stopped() -> None:
+        await stop.wait()
+        ending.set()
+
+    async with asyncio.TaskGroup() as group:
+        watching = group.create_task(when_stopped())
+        async with asyncio.TaskGroup() as serving:
+            for each in ready:
+                serving.create_task(one(each), context=each.context, name=each.service.name)
+        watching.cancel()
+    if failed:
+        raise failed[0]
 
 
 class _Server(uvicorn.Server):
@@ -224,6 +284,45 @@ async def _listen(listeners: Sequence[Listener], host: str, stop: asyncio.Event)
     return all(server.started for server in servers)
 
 
+async def _work(parts: Parts, host: str, stop: asyncio.Event) -> tuple[bool, Exception | None]:
+    """The servers, and beside them the work that is the service itself: when either ends the other is told to.
+    Answers whether every server started, and the error the work ended with."""
+    work = parts.run
+    if work is None:
+        return await _listen(parts.listeners, host, stop), None
+    ending = asyncio.Event()
+    failed: list[Exception] = []
+
+    async def run() -> None:
+        try:
+            await work(ending)
+        except Exception as e:
+            failed.append(e)
+        finally:
+            ending.set()
+
+    async def listen() -> bool:
+        try:
+            if not parts.listeners:
+                await ending.wait()
+                return True
+            return await _listen(parts.listeners, host, ending)
+        finally:
+            ending.set()
+
+    async def when_stopped() -> None:
+        await stop.wait()
+        ending.set()
+
+    async with asyncio.TaskGroup() as group:
+        watching = group.create_task(when_stopped())
+        async with asyncio.TaskGroup() as both:
+            both.create_task(run())
+            listening = both.create_task(listen())
+        watching.cancel()
+    return listening.result(), failed[0] if failed else None
+
+
 async def _kept(name: str, job: Job, stop: asyncio.Event) -> None:
     # A job reports its own failed passes; one that still escapes is logged, and the servers go on.
     try:
@@ -244,7 +343,7 @@ async def _end(jobs: Sequence[asyncio.Task[None]], stop: asyncio.Event, wait_s: 
         await asyncio.wait(late)
 
 
-async def _until_signalled(service: Service, settings: Settings) -> None:
+async def _until_signalled(work: Callable[[asyncio.Event], Awaitable[None]]) -> None:
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
 
@@ -256,18 +355,43 @@ async def _until_signalled(service: Service, settings: Settings) -> None:
 
     for signum in (signal.SIGINT, signal.SIGTERM):
         signal.signal(signum, ask)
-    await serve(service, settings, stop)
+    await work(stop)
+
+
+def _run(work: Callable[[asyncio.Event], Awaitable[None]]) -> None:
+    # The loop uvicorn picks for its own `run` (uvloop where it is installed).
+    loop_factory = uvicorn.Config(app="").get_loop_factory()
+    with contextlib.suppress(KeyboardInterrupt):
+        asyncio.run(_until_signalled(work), loop_factory=loop_factory)
 
 
 def main(service: Service) -> None:
     """The whole start of one service's process: logging, `prepare`, then `serve` until SIGINT or SIGTERM."""
     configure_logging(service=service.name)
     settings = prepare(service)
-    # The loop uvicorn picks for its own `run` (uvloop where it is installed).
-    loop_factory = uvicorn.Config(app="").get_loop_factory()
     try:
-        asyncio.run(_until_signalled(service, settings), loop_factory=loop_factory)
+        _run(lambda stop: serve(service, settings, stop))
     except StartFailed as e:
         raise SystemExit(STARTUP_FAILURE) from e
-    except KeyboardInterrupt:
-        pass
+
+
+def main_all(
+    name: str,
+    members: Sequence[Member],
+    *,
+    within: Callable[[], AbstractAsyncContextManager[None]] | None = None,
+) -> None:
+    """The whole start of a process that runs several services: logging under the process's `name` for the lines no
+    member writes, `prepare_all`, then `serve_all` until SIGINT or SIGTERM, inside `within` when one is given. A member
+    that cannot start ends the process, and the exit message names it."""
+    configure_logging(service=name)
+    ready = prepare_all(members)
+
+    async def work(stop: asyncio.Event) -> None:
+        async with within() if within is not None else contextlib.nullcontext():
+            await serve_all(ready, stop)
+
+    try:
+        _run(work)
+    except StartFailed as e:
+        raise SystemExit(str(e)) from e

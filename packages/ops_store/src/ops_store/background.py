@@ -40,7 +40,7 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from ops_service_kit.logging import get_logger
-from ops_service_kit.settings import Settings
+from ops_service_kit.settings import Settings, scope
 
 from . import isolation
 from .schema import system
@@ -641,9 +641,26 @@ async def run(
             await asyncio.wait_for(stop.wait(), timeout=pause)
 
 
+class ScopedHeartbeats:
+    """One MemoryHeartbeats per service of the process: where several services share a process, each reads and writes
+    only its own (`ops_service_kit.settings.scope`), so one's /health/background never answers with another's loops."""
+
+    def __init__(self) -> None:
+        self._held: dict[str | None, MemoryHeartbeats] = {}
+
+    def _mine(self) -> MemoryHeartbeats:
+        return self._held.setdefault(scope(), MemoryHeartbeats())
+
+    async def write(self, beat: Heartbeat) -> None:
+        await self._mine().write(beat)
+
+    async def read(self) -> list[Heartbeat]:
+        return await self._mine().read()
+
+
 # The heartbeats of loops running inside this one process (files, documents and tools run theirs beside their web
 # server); `/health/background` answers from it.
-LOCAL = MemoryHeartbeats()
+LOCAL = ScopedHeartbeats()
 
 
 class NoSupervisor(RuntimeError):
@@ -659,8 +676,10 @@ class _Group:
     beats: dict[tuple[str, int], Beat] = field(default_factory=dict[tuple[str, int], Beat])
 
 
-# The TaskGroups of the lifespans running in this process, innermost last; `start` puts a task on the last.
-_GROUPS: list[_Group] = []
+# The TaskGroups of the lifespans running in this process, innermost last; `start` puts a task on the last. Kept per
+# service where several share the process: a request's task is not the lifespan's, so the key is the scope's name, and
+# one service's task never lands on a lifespan that ends with another service.
+_GROUPS: dict[str | None, list[_Group]] = {}
 
 
 @asynccontextmanager
@@ -669,11 +688,12 @@ async def supervisor() -> AsyncGenerator[None]:
     the tasks still running and waits for them, so nothing a request started outlives the process's shutdown."""
     async with asyncio.TaskGroup() as group:
         held = _Group(group)
-        _GROUPS.append(held)
+        mine = _GROUPS.setdefault(scope(), [])
+        mine.append(held)
         try:
             yield
         finally:
-            _GROUPS.remove(held)
+            mine.remove(held)
             for task in held.tasks:
                 task.cancel()
 
@@ -685,10 +705,11 @@ async def start(coro: Coroutine[Any, Any, None], *, key: str, store: HeartbeatSt
     A failure is caught and recorded rather than raised, so one failed task never cancels the group's others. Every
     task under one key shares the lifespan's one heartbeat for it: a later task's success does not write over an
     earlier one's failure, and doneHour counts them all."""
-    if not _GROUPS:
+    mine = _GROUPS.get(scope())
+    if not mine:
         coro.close()
         raise NoSupervisor("background.start needs the lifespan to hold background.supervisor()")
-    held = _GROUPS[-1]
+    held = mine[-1]
     beat = held.beats.get((key, id(store)))
     if beat is None:
         beat = held.beats[(key, id(store))] = Beat(key, store)

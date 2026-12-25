@@ -11,6 +11,7 @@ import json
 import os
 from collections.abc import Generator, Mapping
 from contextlib import contextmanager
+from contextvars import ContextVar
 from functools import cache
 from importlib.metadata import entry_points
 from pathlib import Path
@@ -18,7 +19,8 @@ from typing import Annotated, Any, Literal, cast
 from urllib.parse import urlsplit, urlunsplit
 
 from pydantic import AliasChoices, BaseModel, Field, HttpUrl, SecretStr, field_validator, model_validator
-from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+from pydantic_settings import BaseSettings, EnvSettingsSource, NoDecode, PydanticBaseSettingsSource, SettingsConfigDict
+from pydantic_settings.sources.utils import parse_env_vars
 
 from .flags import Flags
 from .flags import check as check_flags
@@ -155,6 +157,21 @@ ENDPOINTS = (
 )
 
 
+# The service this context runs as and the environment its settings are read from, when several services share one
+# process (enter_scope). Unset in a process of one service, which reads its own environment.
+_SCOPE: ContextVar[tuple[str, Mapping[str, str]] | None] = ContextVar("ops_service_scope", default=None)
+
+
+class _Environment(EnvSettingsSource):
+    """The environment Settings reads: the scope's when the context is one service of several, else the process's."""
+
+    def _load_env_vars(self) -> Mapping[str, str | None]:
+        held = _SCOPE.get()
+        if held is None:
+            return super()._load_env_vars()
+        return parse_env_vars(held[1], self.case_sensitive, self.env_ignore_empty, self.env_parse_none_str)
+
+
 class Settings(BaseSettings):
     # An empty value is unset, so a compose file can name every setting and leave the ones a site does not use blank.
     model_config = SettingsConfigDict(
@@ -164,6 +181,17 @@ class Settings(BaseSettings):
         secrets_dir=_secrets_dir(),
         env_ignore_empty=True,
     )
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        return init_settings, _Environment(settings_cls), dotenv_settings, file_secret_settings
 
     environment: Literal["dev", "test", "production"] = "dev"
     # dev: a fixed user, no sign-in, and only when a development stack or a test names it. platform: every caller is
@@ -1004,19 +1032,24 @@ def endpoint_env(name: str) -> str:
 
 def enter_scope(name: str, environment: Mapping[str, str]) -> None:
     """For the current context, the process is the service `name` and Settings() reads `environment` in place of the
-    process's own, so several services in one process each keep their own values."""
-    raise NotImplementedError
+    process's own, so several services in one process each keep their own values. Every task and thread started
+    from the context inherits it (asyncio.create_task, asyncio.to_thread)."""
+    _SCOPE.set((name, dict(environment)))
 
 
 def scope() -> str | None:
-    """The service the current context runs as when several share the process; None in a process of one service."""
-    raise NotImplementedError
+    """The service the current context runs as when several share the process; None in a process of one service.
+    What a module keeps once per process (a registry, a cached setting) it keeps once per scope."""
+    held = _SCOPE.get()
+    return held[0] if held is not None else None
 
 
 def named_env_value(name: str | None) -> str | None:
     """The trimmed value of the environment variable another setting names (a secret whose name varies by deploy, as
     OPS_PROVIDER_KEY_ENV names OPENAI_API_KEY); None when no name is given or the variable is unset or blank."""
-    return os.environ.get(name, "").strip() or None if name else None
+    held = _SCOPE.get()
+    values = held[1] if held is not None else os.environ
+    return values.get(name, "").strip() or None if name else None
 
 
 SESSION_TOKEN_KEY_MIN = 32
