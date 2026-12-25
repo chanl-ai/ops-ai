@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import base64
 from collections.abc import Callable
+from contextvars import ContextVar
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, TypedDict, cast
 
@@ -57,12 +59,29 @@ if TYPE_CHECKING:
 __all__ = ["FULL_EVERY", "MAX_PAGES", "Answer", "Declared", "ToolReader", "refusal_of", "source_values"]
 
 
-def count_earlier_tries(counts: dict[str, int], indexed: set[str], deleted: int) -> None:
-    """Counts what earlier tries of the run did: `indexed` are the names they indexed and this try did not read, so it
-    found them unchanged."""
-    counts["upserted"] += len(indexed)
-    counts["unchanged"] = max(0, counts["unchanged"] - len(indexed))
-    counts["deleted"] += deleted
+@dataclass
+class Tries:
+    """What a job's run has indexed and removed: `indexed` and `deleted` by its earlier tries, `new`, `read` and
+    `removed` by this one. Held in memory and kept on the run only when a try fails, so a killed process loses that
+    try's and the next one counts its items as unchanged."""
+
+    indexed: set[str] = field(default_factory=set[str])
+    deleted: int = 0
+    new: set[str] = field(default_factory=set[str])
+    read: set[str] = field(default_factory=set[str])
+    removed: int = 0
+
+    def count(self, counts: dict[str, int]) -> None:
+        """Adds what earlier tries did: what they indexed and this try did not read, it found unchanged."""
+        self.removed = counts["deleted"]
+        again = len(self.indexed - self.read)
+        counts["upserted"] += again
+        counts["unchanged"] = max(0, counts["unchanged"] - again)
+        counts["deleted"] += self.deleted
+
+
+# The tries of the run this task syncs; unset outside a job.
+TRIES_KEPT: ContextVar[Tries | None] = ContextVar("kb_tries", default=None)
 
 
 class Host(BaseModel):
@@ -331,9 +350,7 @@ async def sync_tool_source(
     state = _KnowledgeState(service, tenant, source_id, cfg, known)
     tools = SourceTools.of(cfg)
     counts = {"listed": 0, "unchanged": 0, "upserted": 0, "deleted": 0, "failed": 0, "skipped": 0}
-    earlier, removed_earlier = await service.tried(tenant, run_id)
-    # The items this try counted as read, so one an earlier try indexed is not counted again.
-    read_now: set[str] = set()
+    tries = TRIES_KEPT.get() or Tries()
     listing = await read_changes(
         reader,
         state,
@@ -386,7 +403,7 @@ async def sync_tool_source(
                 counts=counts,
                 errors=errors,
                 run_id=run_id,
-                read_now=read_now,
+                tries=tries,
             )
 
         async def fetched(r: Json, item: Json) -> None:
@@ -403,7 +420,7 @@ async def sync_tool_source(
                 counts=counts,
                 errors=errors,
                 run_id=run_id,
-                read_now=read_now,
+                tries=tries,
             )
             children = item.get("children")
             for child in (an_object(c, "child item") for c in (a_list(children, "children") if children else [])):
@@ -430,7 +447,7 @@ async def sync_tool_source(
                         counts=counts,
                         errors=errors,
                         run_id=run_id,
-                        read_now=read_now,
+                        tries=tries,
                     )
                 else:
                     counts["failed"] += 1
@@ -491,8 +508,7 @@ async def sync_tool_source(
         # The next run lists from the start: a saved page would skip what this one left unfetched.
         place.cursor = place.seen_so_far = None
         log.append(f"Cancelled by {by}.")
-    await service.tried(tenant, run_id, deleted=counts["deleted"])
-    count_earlier_tries(counts, earlier - read_now, removed_earlier)
+    tries.count(counts)
     await state.save(place)
     run_status = "partial" if status == "partial" else "failed" if status == "failed" else "success"
     if status == "skipped":
@@ -534,7 +550,7 @@ async def _put(
     counts: dict[str, int],
     errors: list[RunError],
     run_id: str,
-    read_now: set[str],
+    tries: Tries,
 ) -> None:
     """One fetched item, kept as a knowledge snapshot in files-service before it is read, so a rebuild never fetches
     it again and a citation opens the copy used. Unchanged when files-service's digest of its bytes is the stored one
@@ -584,9 +600,9 @@ async def _put(
     if ex is not None and ex.file_id and ex.file_id != stored.file_id:
         await release_snapshots(service, who, s, [ex])
     if done.status != "indexed" or not done.unchanged:
-        read_now.add(item_id)
+        tries.read.add(item_id)
     if done.status == "indexed" and not done.unchanged:
-        await service.tried(tenant, run_id, indexed=item_id)
+        tries.new.add(item_id)
     if done.status == "failed":
         counts["failed"] += 1
         errors.append(parse_error(done))

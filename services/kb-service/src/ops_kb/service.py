@@ -16,7 +16,7 @@ import dataclasses
 import hashlib
 import re
 import time
-from collections.abc import Iterable, Mapping
+from collections.abc import AsyncGenerator, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import (
     UTC,
@@ -48,7 +48,7 @@ from ops_service_kit.ids import new_id
 from ops_service_kit.listing import ListParams
 from ops_service_kit.logging import get_logger
 from ops_service_kit.names import slugify
-from ops_service_kit.narrow import a_list, json_list, json_object
+from ops_service_kit.narrow import a_list, as_json, json_list, json_object
 from ops_service_kit.settings import CardLimits, Settings
 from ops_sources import find_places, refuse_while_disconnected
 from ops_store import documents, isolation
@@ -159,8 +159,9 @@ from .store.knowledge import (
 from .store.vectors import PgVectorStore
 from .tool_sources import (
     HOSTS,
+    TRIES_KEPT,
     ToolReader,
-    count_earlier_tries,
+    Tries,
     declared_source,
     declared_sources,
     preview_of,
@@ -1728,24 +1729,35 @@ class KnowledgeService:
         if not any(message in line for line in log):
             log.append(message)
 
-    async def tried(
-        self, tenant: str, run_id: str, *, indexed: str | None = None, deleted: int = 0
-    ) -> tuple[set[str], int]:
-        """The names the run's tries have indexed and how many items they removed, kept on the run as they go so a
-        later try still counts them; `indexed` and `deleted` are added first. Nothing outside the run's own job."""
+    @contextlib.asynccontextmanager
+    async def kept_tries(self, tenant: str) -> AsyncGenerator[None]:
+        """Holds what a job's run does across its tries: what earlier tries kept on the run is read once, and what this
+        one did is written only if it fails or is cancelled, so an item costs no write."""
         held = HELD.get()
-        if held is None or held[1].key != run_id or (run := await self.store.job_run(tenant, run_id)) is None:
-            return set(), 0
-        options = dict(run.job_options or {})
-        kept = json_object(options.get("tried"))
-        names = {str(n) for n in a_list(kept.get("indexed") or [], "indexed")}
-        total = int(str(kept.get("deleted") or 0)) + deleted
-        if indexed is not None:
-            names.add(indexed)
-        if indexed is not None or deleted:
-            options["tried"] = {"indexed": [*sorted(names)], "deleted": total}
-            await self.store.update_run(tenant, run_id, {"job_options": options})
-        return names, total
+        run = await self.store.job_run(tenant, held[1].key) if held else None
+        if held is None or run is None:
+            yield
+            return
+        kept = json_object((run.job_options or {}).get("tried"))
+        tries = Tries(
+            {str(n) for n in a_list(kept.get("indexed") or [], "indexed")}, int(str(kept.get("deleted") or 0))
+        )
+        token = TRIES_KEPT.set(tries)
+        try:
+            yield
+        except BaseException:
+            # A run that has ended holds its counts already.
+            if HELD.get() is not None and (tries.new or tries.removed):
+                done = {"indexed": [*sorted(tries.indexed | tries.new)], "deleted": tries.deleted + tries.removed}
+                try:
+                    now = await self.store.job_run(tenant, held[1].key)
+                    options = {**((now.job_options if now else None) or {}), "tried": as_json(done)}
+                    await self.store.update_run(tenant, held[1].key, {"job_options": options})
+                except Exception as error:
+                    logger.warning("kb_tries_not_kept", run=held[1].key, error=type(error).__name__)
+            raise
+        finally:
+            TRIES_KEPT.reset(token)
 
     async def take_lease(self, tenant: str, source_id: str) -> Lease | None:
         """The source's lease, renewed in the background until released; None when another run holds it."""
@@ -1832,7 +1844,8 @@ class KnowledgeService:
 
     async def sync_files(self, who: Who, s: SourceRow, *, trigger: str) -> RunView:
         """A file source's queued sync, as its job runs it."""
-        return await self._held_sync(who, s, full=trigger == "full", retry=trigger == "retry", trigger=trigger)
+        async with self.kept_tries(who.tenant_id):
+            return await self._held_sync(who, s, full=trigger == "full", retry=trigger == "retry", trigger=trigger)
 
     async def sync_tool(self, who: Who, s: SourceRow, *, full: bool, trigger: str) -> RunView:
         """A tool source's sync under its lease, so a manual sync and the schedule never run it at once."""
@@ -1853,7 +1866,9 @@ class KnowledgeService:
             s = await self.hosts_approved(who, await self._source_row(who, str(s.id)))
             await self.began(who.tenant_id)
             with ai_run(self.ai_clients, who.tenant_id, ceiling=self.settings_of(s).ai_ceiling):
-                run = _run(run_row(await sync_tool_source(self, self.tools, who, s, full=full, trigger=trigger)))
+                async with self.kept_tries(who.tenant_id):
+                    done = await sync_tool_source(self, self.tools, who, s, full=full, trigger=trigger)
+                run = _run(run_row(done))
         finally:
             await lease.release()
         await self.settle_repeats(who, str(s.id))
@@ -2120,9 +2135,7 @@ class KnowledgeService:
             latest[name] = found
             refused.pop(name, None)
         excluded: list[str] = []
-        earlier, removed_earlier = await self.tried(who.tenant_id, run_id)
-        # The names this try counted as read, so one an earlier try indexed is not counted again.
-        read_now: set[str] = set()
+        tries = TRIES_KEPT.get() or Tries()
         # The names whose newest version is indexed, so their earlier files are let go after the loop.
         settled: set[str] = set()
         for name, found in latest.items():
@@ -2188,9 +2201,9 @@ class KnowledgeService:
                 # finds this version unchanged.
                 settled.add(name)
             digests[name] = item.digest
-            read_now.add(name)
+            tries.read.add(name)
             if item.status == "indexed":
-                await self.tried(who.tenant_id, run_id, indexed=name)
+                tries.new.add(name)
             if item.status == "failed":
                 counts["failed"] += 1
                 errors.append(parse_error(item))
@@ -2207,8 +2220,7 @@ class KnowledgeService:
             )  # fmt: skip
         # An item a rule now excludes leaves search with its pieces; the file stays in the source.
         counts["deleted"] += await self.store.remove_items(who.tenant_id, excluded)
-        await self.tried(who.tenant_id, run_id, deleted=counts["deleted"])
-        count_earlier_tries(counts, earlier - read_now, removed_earlier)
+        tries.count(counts)
         # A file replaced by a version this run read is no longer read by anything: out of the source, out of Files.
         # Dropped under the source's row lock, and only while this run still holds the lease and each name's newest
         # file is still the one it read: a write during the run (earlier content sent again) leaves its file be.
