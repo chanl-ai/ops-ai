@@ -28,6 +28,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import pr_flow
 import pr_status
 
+# Read before `_no_git_env` drops them: the push hook's export is no checkout, and they alone lead to its file list.
+HOOK_GIT = {k: v for k, v in os.environ.items() if k.startswith("GIT_")}
 APP = "".join(f"line{n} = {n}\n" for n in range(1, 9))
 # The path list the gate reads from develop's tip; the tests plant their own so they do not depend on the real one.
 LEVELS = "# a path that matches a strong line needs a strong review\nstrong ^secure/\n"
@@ -543,7 +545,8 @@ STANDARD_PATHS = [
 
 
 def tracked_files() -> list[str]:
-    out = subprocess.run(["git", "ls-files"], cwd=REPO, capture_output=True, text=True, check=True).stdout
+    env = os.environ | HOOK_GIT
+    out = subprocess.run(["git", "ls-files"], cwd=REPO, env=env, capture_output=True, text=True, check=True).stdout
     return out.splitlines()
 
 
