@@ -17,6 +17,8 @@ import { StepList } from '@/components/shared/step-list';
 import { Section } from '@/components/shared/surface';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { NumberBox } from '@/components/shared/number-box';
+import { heldWhole } from '@/components/shared/typed-share';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -411,7 +413,7 @@ export default function StorageSettingsPage() {
                         </TableCell>
                         <TableCell>
                           <div className="flex items-center gap-1.5">
-                            <Input aria-label={`Max size for ${PURPOSE_LABEL[p]} in MB`} type="number" min={1} value={l?.maxSizeMb ?? ''} placeholder="100" disabled={!admin} onChange={(e) => put({ maxSizeMb: Number(e.target.value) })} className="h-8 w-20 tabular-nums" />
+                            <NumberBox aria-label={`Max size for ${PURPOSE_LABEL[p]} in MB`} value={l?.maxSizeMb} held={(text, from) => heldWhole(text, from, { min: 1 })} placeholder="100" disabled={!admin} onChange={(maxSizeMb) => put({ maxSizeMb })} className="h-8 w-20 tabular-nums" />
                             <span className="text-xs text-muted-foreground">MB</span>
                           </div>
                         </TableCell>
@@ -465,7 +467,7 @@ export default function StorageSettingsPage() {
           <Section title="Download links">
             <FormField id="link-minutes" label="Signed link lifetime" hint="Each download is a new link for one file. 1 to 60 minutes.">
               <div className="flex items-center gap-1.5">
-                <Input id="link-minutes" type="number" min={1} max={60} value={Math.round(draft.downloadLinkSeconds / 60)} disabled={!admin} onChange={(e) => set({ downloadLinkSeconds: Math.max(1, Number(e.target.value)) * 60 })} className="w-24 tabular-nums" />
+                <NumberBox id="link-minutes" value={Math.round(draft.downloadLinkSeconds / 60)} held={(text, from) => heldWhole(text, from, { min: 1, max: 60 })} disabled={!admin} onChange={(minutes) => set({ downloadLinkSeconds: minutes * 60 })} className="w-24 tabular-nums" />
                 <span className="text-sm text-muted-foreground">minutes</span>
               </div>
             </FormField>

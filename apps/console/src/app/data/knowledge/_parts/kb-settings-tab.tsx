@@ -15,8 +15,10 @@ import { FormField } from '@/components/shared/form-field';
 import { NumberSlider } from '@/components/shared/number-slider';
 import { PageSaveActions } from '@/components/shared/page-save-actions';
 import { SettingsField, SettingsSection } from '@/components/shared/settings-section';
+import { NumberBox } from '@/components/shared/number-box';
 import { TagInput } from '@/components/shared/tag-input';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { heldShare } from '@/components/shared/typed-share';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
@@ -436,7 +438,7 @@ function NumberInput({ control, name, id, label, hint, error }: { control: Contr
   return (
     <FormField id={id} label={label} hint={hint} error={error}>
       <Controller control={control} name={name} render={({ field }) => (
-        <Input id={id} type="number" className="w-28 bg-background tabular-nums" value={field.value as number} onChange={(e) => field.onChange(e.target.value === '' ? Number.NaN : Number(e.target.value))} onBlur={field.onBlur} aria-invalid={!!error} />
+        <NumberBox id={id} className="w-28 bg-background tabular-nums" value={field.value as number} held={heldShare} onChange={field.onChange} onBlur={field.onBlur} aria-invalid={!!error} />
       )} />
     </FormField>
   );

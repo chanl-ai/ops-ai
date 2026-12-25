@@ -10,6 +10,16 @@ export function typedShare(text: string): number | null {
 }
 
 /** The number a form holds while its box shows `text`: the typed number, or with none, the one the box had when typing began. */
-export function heldShare(text: string, from: number): number {
+export function heldShare<F extends number | undefined>(text: string, from: F): number | F {
   return typedShare(text) ?? from;
+}
+
+/**
+ * The number a form holds while a whole-number box shows `text`: the typed whole number brought into `range`, or with
+ * none typed, the one the box had when typing began, as it was (unset stays unset, never 0).
+ */
+export function heldWhole(text: string, from: number | undefined, range: { min?: number; max?: number } = {}): number | undefined {
+  const typed = text.trim();
+  if (!/^\d+$/.test(typed)) return from;
+  return Math.min(Math.max(Number(typed), range.min ?? -Infinity), range.max ?? Infinity);
 }
