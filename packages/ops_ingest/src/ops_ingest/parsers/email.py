@@ -58,6 +58,7 @@ class Attachment:
 
 @dataclass
 class Email:
+    #: The subject as the message wrote it; empty when it has none.
     subject: str
     #: "From: ..." and the other header lines, as the message wrote them.
     headers: list[str]
@@ -192,7 +193,7 @@ def _opened(data: bytes) -> EmailMessage:
 def _read(
     message: EmailMessage, *, filename: str, parsing: ParsingSettings, clean: bool, mark: bool, limits: _Limits
 ) -> Email:
-    subject = " ".join(str(message["Subject"] or "").split()) or PurePosixPath(filename).stem
+    subject = " ".join(str(message["Subject"] or "").split())
     headers = [f"{name}: {message[name]}" for name in HEADER_LINES if message[name]]
     attachments: list[Attachment] = []
     warnings: list[str] = []
@@ -280,7 +281,9 @@ def _parse(
 ) -> ParsedDocument:
     message = _read(opened, filename=filename, parsing=parsing, clean=clean, mark=mark, limits=limits or _Limits())
     builder = DocumentBuilder()
-    builder.heading(message.subject, 1)
+    # A message without a subject is titled by its file, and no subject is made up for it.
+    title = message.subject or PurePosixPath(filename).stem
+    builder.heading(title, 1)
     builder.paragraph("\n".join(message.headers))
     if message.body is not None:
         _under(builder, message.body, 1, parsing.tables)
@@ -293,13 +296,16 @@ def _parse(
         _under(builder, attachment.read, 2, parsing.tables, attachment.name)
         builder.warnings.extend(f"Attachment {attachment.name}: {w}" for w in attachment.read.warnings)
     builder.warnings.extend(message.warnings)
+    written = message.body is not None and any(section.blocks for section in message.body.sections)
+    if not (message.headers or message.subject or message.attachments or written):
+        builder.warnings.append(f"{filename} is empty: it holds no message.")
     source = SourceMetadata(
         filename=filename,
         mime_type=EMAIL_MIME,
         size_bytes=size,
-        title=message.subject,
+        title=title,
         author=message.sender,
         created=message.sent,
         fields=fields or {},
     )
-    return builder.build(title=message.subject, source=source)
+    return builder.build(title=title, source=source)

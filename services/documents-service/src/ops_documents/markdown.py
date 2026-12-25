@@ -324,7 +324,7 @@ def mail(data: bytes, *, timeout_s: float = PANDOC_TIMEOUT_S_DEFAULT) -> str:
     format's reader read it. An attachment the email reader has no reader for is read by the converter when it is one
     of the converter's formats. An attachment that was not read is named with the reason."""
     message = read_email(data, filename="message.eml")
-    head = "\n".join([*message.headers, f"Subject: {message.subject}"])
+    head = "\n".join([*message.headers, *([f"Subject: {message.subject}"] if message.subject else [])])
     body = as_markdown(message.body) if message.body is not None else ""
     out = [f"<!-- region: email -->\n{head}\n\n{body}"]
     for attachment in message.attachments:
