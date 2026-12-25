@@ -98,6 +98,8 @@ class Tools:
     """tools-service as agents-service reaches it: each call and approval it was sent, as (what, person)."""
 
     seen: list[tuple[str, str | None]] = field(default_factory=list[tuple[str, str | None]])
+    # When set, every call is answered as failed with this output.
+    refusal: dict[str, str] | None = None
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         method, path = request.method, request.url.path
@@ -116,6 +118,8 @@ class Tools:
                 self.seen.append((f"decision on {body['tool']}", _person(request)))
                 return _data({"verdict": "needs_review", "inputHash": "h"})
             self.seen.append((str(body["tool"]), _person(request)))
+            if self.refusal:
+                return _data({"ok": False, "output": self.refusal})
             output = {"reference": "DOC-1"} if body["tool"] in WRITES else {"customer": "Maria Lopez"}
             return _data({"ok": True, "output": output})
         return httpx.Response(404, json={"success": False, "error": {"code": "not_found", "message": "No route."}})
@@ -287,6 +291,46 @@ async def test_a_workflow_test_acts_for_the_person_who_ran_it_before_and_after_i
         ["t", "before", "review", "review__decide", "after", "done"],
     ), ran
     assert tools.seen == [("lookup_customer", JAMES), ("lookup_customer", JAMES)], tools.seen
+
+
+# What a file tool answers when it gives no result: the sentence itself under "error", a code beside it or none.
+FILE_TOOL_ANSWERS: dict[str, dict[str, str]] = {
+    "a refusal": {
+        "error": "This file belongs to a knowledge base, and the person asking may not read knowledge.",
+        "code": "role_required",
+    },
+    "a missing file": {
+        "error": "No file named payee.pdf that the person asking may read is among the newest matches. Give its id."
+    },
+}
+
+
+@pytest.mark.parametrize("answer", list(FILE_TOOL_ANSWERS))
+async def test_a_workflow_test_shows_why_a_step_gave_no_result(desk: Desk, answer: str) -> None:
+    c, tools, _ = desk
+    tools.refusal = FILE_TOOL_ANSWERS[answer]
+    made = await c.post("/v1/workflows", json={"name": "Customer check", "trigger": "Email"}, headers=BUILDER)
+    assert made.status_code == 201, made.text
+    graph = {
+        "nodes": [
+            {"id": "t", "type": "trigger", "data": {"label": "t"}},
+            _lookup_step("before"),
+            {"id": "done", "type": "end", "data": {"label": "done"}},
+        ],
+        "edges": [{"id": "1", "source": "t", "target": "before"}, {"id": "2", "source": "before", "target": "done"}],
+    }
+    email = {"sender": "ana@example.com", "subject": "Payee", "body": "Is the new payee fine?", "attachments": []}
+    url = f"/v1/workflows/{made.json()['data']['id']}/test"
+    res = await c.post(url, json={"graph": graph, "email": email}, headers=BUILDER)
+    assert res.status_code == 200, res.text
+    ran = res.json()["data"]
+    assert "before" in ran["visited"], ran
+    assert ran["toolError"] == {
+        "tool": "lookup_customer",
+        "status": None,
+        "code": tools.refusal.get("code"),
+        "message": tools.refusal["error"],
+    }, ran
 
 
 async def test_a_thread_an_api_key_started_acts_for_nobody_before_and_after_its_review(desk: Desk) -> None:
