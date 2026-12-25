@@ -128,7 +128,7 @@ restart: ## Restart the services `make up` started (SVC=agents|worker|tools|kb|f
 	@# have no database; the worker uses agents-service's.
 	@$(call files_only_refuse,box-dev)
 	@if [ -n "$(SVC)" ]; then \
-		$(STACK) stop $(SVC) && \
+		$(STACK) restart-scope $(SVC) && $(STACK) stop $(SVC) && \
 		{ case "$(SVC)" in console|worker|embed|apidocs|runner|fakeai|fakebank) ;; *) $(BEGIN_REVISIONS) && { $(call MIGRATE_NOTING,-s,$(SVC_DIR_$(SVC))); };; esac; } && \
 		$(STACK) start $(SVC); \
 	else \

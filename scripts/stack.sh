@@ -3,7 +3,7 @@
 # console with chat on the agents service.
 # Each runs in the background with its log in $OPS_LOG_DIR/<svc>.log and its pid in $OPS_RUN_DIR/<svc>.pid. Ports and
 # directories come from make/env.mk; run through make, under your secrets manager.
-# Usage: scripts/stack.sh up|down|restart|health|start <svc>|stop <svc>|logs <svc>|stop-stale|check-fresh|head-fresh|note-migrations|stop-for-reset|mono-env
+# Usage: scripts/stack.sh up|down|restart|restart-scope <svc>|health|start <svc>|stop <svc>|logs <svc>|stop-stale|check-fresh|head-fresh|note-migrations|stop-for-reset|mono-env
 set -euo pipefail
 # Job control puts each background service in its own process group, so `down` stops its children (uv, node) too.
 set -m
@@ -271,6 +271,9 @@ mono_env() {
   set +f
 }
 
+restart_scope() {
+  if [[ "$(unit_of "$1")" == mono ]]; then echo "$1: runs in the one process (MONO=1) with ${MONO_SERVICES[*]}; restarting it restarts all of them"; fi
+}
 known() { [[ " ${SERVICES[*]} ${WORKERS[*]} ${FAKES[*]} $([[ "$MONO" == 1 ]] && echo mono) " == *" ${1:-} "* ]] || { echo "unknown service '${1:-}'; one of: ${SERVICES[*]} ${WORKERS[*]} ${FAKES[*]}" >&2; exit 2; }; }
 pidfile() { echo "$RUN_DIR/$(unit_of "$1").pid"; }
 # Running, and the process this script started: a pid file outlives its process when that dies without `stop` (a
@@ -935,8 +938,10 @@ case "${1:-}" in
     for svc in "${MONO_SERVICES[@]}"; do RAW_UNITS=1 stop "$svc"; done
     rm -f "$MONO_GO"
     ;;
+  # One line when restarting the named service restarts more than it: under MONO=1 its process is everyone's.
+  restart-scope) known "${2:-}"; restart_scope "$2" ;;
   restart)
-    if [[ -n "${2:-}" ]]; then known "$2"; stop "$2"; start "$2"; else for svc in "${SERVICES[@]}"; do stop "$svc"; done; for svc in "${SERVICES[@]}"; do start "$svc"; done; fi
+    if [[ -n "${2:-}" ]]; then known "$2"; restart_scope "$2"; stop "$2"; start "$2"; else for svc in "${SERVICES[@]}"; do stop "$svc"; done; for svc in "${SERVICES[@]}"; do start "$svc"; done; fi
     wait_ready
     ;;
   start) known "${2:-}"; start "$2"; wait_ready ;;
