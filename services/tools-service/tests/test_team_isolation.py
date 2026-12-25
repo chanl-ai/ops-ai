@@ -220,7 +220,7 @@ async def test_a_team_holding_only_a_workflow_grant_changes_nothing_of_the_modul
     table["POST bulk-delete"] = bulk.json()["data"]
     seen = await c.get(base, headers=grantee)
     assert seen.status_code == 200, seen.text
-    table.update({k: seen.json()["data"][k] for k in ("canEdit", "canDelete", "canPublish")})
+    table.update({k: seen.json()["data"][k] for k in ("canEdit", "canDelete", "canPublish", "canRevoke")})
     # The list row follows the detail's flag, and the owning team's row still offers the edit.
     for who, h in (("list canEdit", grantee), ("owner's list canEdit", owner)):
         rows = (await c.get("/v1/tool-modules", params={"ids": "mod_core_banking"}, headers=h)).json()["data"]["data"]
@@ -231,6 +231,7 @@ async def test_a_team_holding_only_a_workflow_grant_changes_nothing_of_the_modul
         "canEdit": False,
         "canDelete": False,
         "canPublish": False,
+        "canRevoke": False,
         "list canEdit": [False],
         "owner's list canEdit": [True],
     }, caller
