@@ -8,16 +8,22 @@ branch just cut from the base's merge commit counts everything that merge brough
 it went, so the tests of where it came from never run; a base with no history in common ends in a traceback; a
 changed page or docs file that a test reads runs no test; a module one test imports runs that test alone and the
 service's other tests, which reach it through the app, are left out without a word; a console test that was moved or
-deleted is handed to the runner at the place it left."""
+deleted is handed to the runner at the place it left; two changed modules of one service count its unpicked test
+files twice; a note says test files were not run when another changed file of the service picked them all; a page
+that was deleted or moved away runs none of the tests that read it; a seed file of a service runs none of that
+service's tests; a test that names `mylib/x.py` is taken for a reader of `lib/x.py`; a run that did run tests ends on
+green and not on what it left out."""
 
 from __future__ import annotations
 
+import importlib.util
 import os
 import re
 import shutil
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -56,7 +62,7 @@ def test_a_root_build_file_is_reported_and_not_guessed_at() -> None:
 
 
 def test_docs_alone_pick_nothing() -> None:
-    assert pick(["docs/guide/x.md", "services/kb-service/README.md"]) == ({}, [], [])
+    assert pick(["docs/guide/no-test-names-this-page.md", "services/kb-service/README.md"]) == ({}, [], [])
 
 
 def test_python_picks_run_through_make_test_with_t_so_one_file_runs_one_file() -> None:
@@ -375,3 +381,160 @@ def test_a_console_test_file_that_was_moved_is_picked_where_it_went_and_noted_as
     assert ("apps/console", "src/y/new.test.ts") in node
     assert ("apps/console", "src/x/old.test.ts") not in node, "a file that is not there cannot be run"
     assert [n for n in notes if was in n and "no longer exists" in n], notes
+
+
+def picker_in(root: Path) -> Any:
+    """The picker loaded from a copy inside `root`, so its command line reads that tree and never this one."""
+    copy = tree(root, {"scripts/impacted_tests.py": (ROOT / "scripts" / "impacted_tests.py").read_text()})
+    spec = importlib.util.spec_from_file_location("impacted_tests_in_a_tree", copy / "scripts" / "impacted_tests.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def printed(picker: Any, capsys: pytest.CaptureFixture[str], *args: str) -> tuple[int, list[str]]:
+    """(exit code, lines printed) of the picker's command line."""
+    capsys.readouterr()
+    code = picker.main(list(args))
+    return code, capsys.readouterr().out.strip().splitlines()
+
+
+def unsure_notes(notes: list[str]) -> list[str]:
+    return [n for n in notes if n.startswith("unsure:")]
+
+
+OTHER_MODULE = f"{SERVICE}/src/ops_a/api/chat_files.py"
+OTHER_IMPORTER = f"{SERVICE}/tests/test_files_directly.py"
+MIGRATION = f"{SERVICE}/migrations/x.sql"
+
+
+def service_tree_with_two_modules(root: Path, test_files: int) -> Path:
+    """`service_tree` with a second module, `api/chat_files.py`, that one more test file imports."""
+    service_tree(root, test_files - 1)
+    return tree(
+        root,
+        {OTHER_MODULE: "def files() -> None: ...\n", OTHER_IMPORTER: "from ops_a.api import chat_files\n"},
+    )
+
+
+def test_two_changed_modules_of_one_large_service_count_its_unpicked_test_files_once(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    total = impacted_tests.WHOLE_MEMBER_MAX + 3
+    not_run = total - 2
+    picker = picker_in(service_tree_with_two_modules(tmp_path, test_files=total))
+    py, _, notes = picker.pick([MODULE, OTHER_MODULE])
+    assert sorted(py) == sorted([IMPORTER, OTHER_IMPORTER])
+    about_the_service = [n for n in unsure_notes(notes) if SERVICE in n]
+    assert len(about_the_service) == 1, f"one note for the service, not one per changed file: {notes}"
+    assert MODULE in about_the_service[0] and OTHER_MODULE in about_the_service[0], about_the_service[0]
+    assert re.search(rf"\b{not_run}\b", about_the_service[0]), f"{not_run} test files were not picked: {notes}"
+    _, lines = printed(picker, capsys, "--list", "--files", MODULE, OTHER_MODULE)
+    assert "not proof" in lines[-1] and re.search(rf"\b{not_run}\b", lines[-1]), lines[-1]
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [[MODULE, MIGRATION], [MIGRATION, MODULE]],
+    ids=["the module first", "the migration first"],
+)
+def test_a_module_changed_with_a_file_that_picks_the_whole_service_leaves_no_note_that_tests_were_not_run(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], changed: list[str]
+) -> None:
+    root = tree(service_tree(tmp_path, test_files=impacted_tests.WHOLE_MEMBER_MAX + 2), {MIGRATION: "select 1;\n"})
+    picker = picker_in(root)
+    py, _, notes = picker.pick(changed)
+    assert sorted(py) == python_tests(root), "the migration picks every test file of the service"
+    assert not unsure_notes(notes), f"every test file is picked, so none was left out: {notes}"
+    _, lines = printed(picker, capsys, "--list", "--files", *changed)
+    assert not [line for line in lines if "not proof" in line or "unsure:" in line], lines
+
+
+def test_a_service_with_exactly_the_most_test_files_run_whole_is_picked_whole_with_no_note(tmp_path: Path) -> None:
+    root = service_tree(tmp_path, test_files=impacted_tests.WHOLE_MEMBER_MAX)
+    py, _, notes = pick([MODULE], root)
+    assert sorted(py) == python_tests(root)
+    assert not unsure_notes(notes), notes
+
+
+def test_a_service_with_one_test_file_more_than_is_run_whole_picks_the_importer_and_counts_the_rest(
+    tmp_path: Path,
+) -> None:
+    most = impacted_tests.WHOLE_MEMBER_MAX
+    py, _, notes = pick([MODULE], service_tree(tmp_path, test_files=most + 1))
+    assert sorted(py) == [IMPORTER]
+    unsure = unsure_notes(notes)
+    assert len(unsure) == 1 and re.search(rf"\b{most}\b", unsure[0]), notes
+
+
+GONE_PAGE = "docs/architecture/roles-and-permissions.md"
+READS_THE_GONE_PAGE = "packages/ops_access/tests/test_grid.py"
+
+
+def test_a_page_that_is_gone_picks_the_tests_that_name_its_path_but_never_the_pickers_own_tests(
+    tmp_path: Path,
+) -> None:
+    # The picker's own tests hold paths as data: they name pages without reading them.
+    root = tree(
+        tmp_path,
+        {
+            READS_THE_GONE_PAGE: f'PAGE = ROOT / "{GONE_PAGE}"\n',
+            "scripts/tests/test_impacted_tests.py": f'pick(["{GONE_PAGE}"])\n',
+            "scripts/tests/test_ci_local_impacted.py": f'apply_impacted(planned(), ["{GONE_PAGE}"], "develop")\n',
+        },
+    )
+    py, _, _ = pick([GONE_PAGE], root)
+    assert sorted(py) == [READS_THE_GONE_PAGE], "the test that reads the page that was deleted or moved, and no other"
+    assert any(GONE_PAGE in why for why in py[READS_THE_GONE_PAGE]), py[READS_THE_GONE_PAGE]
+
+
+def test_a_markdown_file_of_a_service_that_is_not_a_guide_picks_the_services_own_tests(tmp_path: Path) -> None:
+    py, _, _ = pick(["services/kb-service/seed/welcome.md"], tree(tmp_path, DOCS_TREE))
+    assert sorted(py) == [READS_THE_GUARD], "the service's own test files, as for any other file of a service"
+
+
+def test_a_file_name_matches_a_reader_on_whole_path_parts_only(tmp_path: Path) -> None:
+    beside = "packages/ops_a/tests/test_reads_it_from_beside.py"
+    in_words = "packages/ops_a/tests/test_reads_it_in_a_sentence.py"
+    root = tree(
+        tmp_path,
+        {
+            "docs/usecases/lib/x.py": "x = 1\n",
+            "packages/ops_a/tests/test_reads_another_folder.py": 'OTHER = HERE / "mylib/x.py"\n',
+            beside: 'HELPER = HERE / "../lib/x.py"\n',
+            in_words: "# runs lib/x.py as a person would\n",
+        },
+    )
+    py, _, _ = pick(["docs/usecases/lib/x.py"], root)
+    assert sorted(py) == sorted([beside, in_words]), "`mylib/x.py` is another folder's file, not `lib/x.py`"
+
+
+@pytest.mark.parametrize(
+    ("command", "result"),
+    [("pass", "test-impacted: green"), ("raise SystemExit(1)", "test-impacted: FAILED")],
+    ids=["the picked tests pass", "a picked test fails"],
+)
+def test_a_run_of_an_unsure_pick_ends_after_its_result_by_saying_it_is_not_proof_and_how_many_were_not_run(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, command: str, result: str
+) -> None:
+    left_out = impacted_tests.WHOLE_MEMBER_MAX + 1
+    root = service_tree(tmp_path, test_files=left_out + 1)
+    picker = picker_in(root)
+
+    def one_command(*_: Any, **__: Any) -> list[tuple[list[str], Path]]:
+        return [([sys.executable, "-c", command], root)]
+
+    monkeypatch.setattr(picker, "commands", one_command)
+    returned, lines = printed(picker, capsys, "--files", MODULE)
+    assert returned == int(result.endswith("FAILED")) and lines[-2] == result, lines
+    assert "not proof" in lines[-1] and re.search(rf"\b{left_out}\b", lines[-1]), lines[-1]
+
+
+def test_a_run_that_picks_nothing_but_is_unsure_ends_by_saying_it_is_not_proof(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    picker = picker_in(tree(tmp_path, DOCS_TREE))
+    returned, lines = printed(picker, capsys, "--files", "docs/usecases/lib/x.py")
+    assert returned == 0 and "test-impacted: nothing to run" in lines, lines
+    assert "not proof" in lines[-1] and "1 unsure note" in lines[-1], lines[-1]

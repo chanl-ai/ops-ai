@@ -1,6 +1,7 @@
 """ci-local runs only what the change touches: a one-service change selects that service's tests and no other's; a
 change that selects nothing says so and keeps only the policy checks; an unsure pick says so in the note; ci-local
-keeps its own list of changed files, so a moved store file is seen only where it went and uncommitted work is missed."""
+keeps its own list of changed files, so a moved store file is seen only where it went and uncommitted work is missed;
+a base the repository does not have ends in a traceback."""
 
 from __future__ import annotations
 
@@ -94,3 +95,27 @@ def test_ci_local_takes_its_changed_files_from_the_pick_so_a_moved_store_file_co
     assert given == [moved], "the pick's own list of changed files reaches the choice of tests"
     assert "[store-mssql]" in capsys.readouterr().out, "the place the file left is a store path"
     assert not [cmd for cmd in ran if cmd[:2] == ["git", "diff"]], "ci-local keeps no second list of changed files"
+
+
+def test_a_base_the_repository_does_not_have_stops_ci_local_with_one_line_naming_it_and_exit_code_2(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def run(cmd: list[str], **options: Any) -> subprocess.CompletedProcess[str]:
+        if "merge-base" in cmd and "no-such-ref" in cmd:
+            if options.get("check"):
+                raise subprocess.CalledProcessError(128, cmd, output="", stderr="fatal: Not a valid object name")
+            return subprocess.CompletedProcess(cmd, 128, stdout="", stderr="fatal: Not a valid object name")
+        return subprocess.CompletedProcess(cmd, 0, stdout=PLAN if "scripts/ci-plan.sh" in cmd else "", stderr="")
+
+    def changed_files(base: str, *_: Any, **__: Any) -> list[str]:
+        raise ci_local.impacted_tests.UnknownBaseError(base)
+
+    monkeypatch.setattr(ci_local.subprocess, "run", run)
+    monkeypatch.setattr(ci_local.impacted_tests, "changed_files", changed_files)
+    try:
+        code = ci_local.main(["--plan", "--base", "no-such-ref"])
+    except SystemExit as stop:
+        code = stop.code
+    said = capsys.readouterr().err.strip().splitlines()
+    assert code == 2, said
+    assert len(said) == 1 and "no-such-ref" in said[0], said
