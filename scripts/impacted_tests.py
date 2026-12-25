@@ -71,15 +71,34 @@ def dependants(member: str, root: Path = ROOT) -> set[str]:
     return found
 
 
-def changed_files(base: str) -> list[str]:
-    """Files changed since the merge base with `base`, working tree included, plus untracked files."""
-    mb = subprocess.run(["git", "merge-base", base, "HEAD"], cwd=ROOT, capture_output=True, text=True, check=True)
-    tracked = _git("diff", "--name-only", mb.stdout.strip())
-    return sorted({*tracked, *_git("ls-files", "--others", "--exclude-standard")})
+def changed_files(base: str, root: Path = ROOT) -> list[str]:
+    """Files the branch changed against `base`'s side, working tree included, plus untracked files. On a merge commit
+    that side is the parent `base` holds (develop merged into the branch, or a pull request's merge checkout, whose
+    first parent is the base's tip), so what the merge brought in from the base is never counted; when `base` is not
+    in the repository, the first parent. Otherwise it is the merge base with `base`."""
+    parents = _git("rev-list", "--parents", "-n", "1", "HEAD", root=root)[0].split()[1:]
+    side: str | None = None
+    if len(parents) > 1:
+        known = subprocess.run(
+            ["git", "rev-parse", "--verify", "--quiet", f"{base}^{{commit}}"],
+            cwd=root,
+            capture_output=True,
+            check=False,
+        )
+        held = [p for p in parents if known.returncode == 0 and _is_ancestor(p, base, root)]
+        side = held[0] if held else (parents[0] if known.returncode else None)
+    if side is None:
+        side = _git("merge-base", base, "HEAD", root=root)[0]
+    tracked = _git("diff", "--name-only", side, root=root)
+    return sorted({*tracked, *_git("ls-files", "--others", "--exclude-standard", root=root)})
 
 
-def _git(*args: str) -> list[str]:
-    out = subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, check=True).stdout
+def _is_ancestor(commit: str, of: str, root: Path) -> bool:
+    return subprocess.run(["git", "merge-base", "--is-ancestor", commit, of], cwd=root, check=False).returncode == 0
+
+
+def _git(*args: str, root: Path = ROOT) -> list[str]:
+    out = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, check=True).stdout
     return [line for line in out.splitlines() if line]
 
 
@@ -249,7 +268,10 @@ def commands(py: dict[str, list[str]], node: list[tuple[str, str]]) -> list[tupl
             out.append((["uv", "run", "pytest", "-q", *files], ROOT))
         else:
             rel = " ".join(f.removeprefix(member + "/") for f in files)
-            out.append((["make", "-s", "test", f"PKG={member}", f"T={rel}"], ROOT))
+            # Several files of a service: make gives it that many workers, up to its cap, when the suite is on
+            # its list of suites proven safe in parallel (PAR_AUTO, make/env.mk), and one worker otherwise.
+            workers = [f"PAR_AUTO={len(files)}"] if member.startswith("services/") and len(files) > 1 else []
+            out.append((["make", "-s", "test", f"PKG={member}", f"T={rel}", *workers], ROOT))
     grouped: dict[str, list[str]] = {}
     for cwd, f in node:
         if is_script(f):
