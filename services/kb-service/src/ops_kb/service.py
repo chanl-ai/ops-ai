@@ -1421,6 +1421,11 @@ class KnowledgeService:
             item_counts={},
         )
         given = {k: v for k in SETTINGS_KEYS if (v := i.get(k)) is not None}
+        # A new source is cleaned as Add source offers for its kind, so a page someone uploads or pushes loses its menus
+        # and footer whichever way the source is made; what the create sends wins. A source saved with no settings
+        # keeps reading `defaults`, so its cleaning does not change under it.
+        start = wire(offered(kind_of(row), ocr=self.ocr, table_rows=self.table_rows))["cleaning"]
+        given["cleaning"] = {**json_object(start), **json_object(given.get("cleaning") or {})}
         if kb_ids and (split := await self._base_split(who.tenant_id, kb_ids[0])):
             # A new source of a base splits as the base says, where it says something other than the default; the
             # source keeps its own copy, and what the create sends wins.
