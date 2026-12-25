@@ -2602,6 +2602,20 @@ class KnowledgeStore(Store):
                     ended.append(str(row.source_id))
         return ended
 
+    async def copies_of(self, tenant: str, item_id: str, digest: str | None) -> list[ItemRow]:
+        """The documents left out of search for `item_id`, and the live ones never indexed because another document
+        held the cleaned content `digest`."""
+        i = kb_items
+        left_out = i.c.duplicate_of == item_id
+        if digest:
+            skipped = sa.and_(i.c.status == "skipped", i.c.content_digest == digest, i.c.retired_at.is_(None))
+            left_out = sa.or_(left_out, skipped)
+        q = sa.select(*ITEM_COLUMNS, _has_flags(tenant)).where(
+            i.c.tenant_id == tenant, i.c.id != item_id, left_out, team_visible(i)
+        )
+        async with self.tx() as c:
+            return await rows(c, q.order_by(i.c.created_at, i.c.id), ItemRow)
+
     async def same_content(self, tenant: str, item_id: str, digest: str) -> list[SameText]:
         """Indexed items other than `item_id` with the same cleaned content, in a source read by any knowledge base
         that reads the item's source."""

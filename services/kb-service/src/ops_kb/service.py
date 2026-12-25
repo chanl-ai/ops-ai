@@ -601,6 +601,11 @@ SCAN_NOTE = "A newer version was not read:"
 # `duplicate_of` on a skipped copy while its newer file is read or has failed: search leaves out any item with a value
 # there, and an empty one names no other document. The next indexed version clears it.
 SKIPPED_COPY = ""
+# `indexed_with` on a skipped copy once the document that held its text is retired: no settings key equals it, so the
+# next rebuild or sync of its source reads the copy and gives it pieces of its own.
+READ_AGAIN = "read-again"
+# How the warning starts on the copy kept while others with its text are left out of search.
+KEPT_NOTE = "Same text as"
 
 
 def _without_scan_note(warning: str | None) -> str | None:
@@ -2635,7 +2640,7 @@ class KnowledgeService:
                 who, s, existing.id, version=existing.version, digest=values["content_digest"], title=title,
                 chunks=chunks,
             )  # fmt: skip
-        return await self._duplicates(who, s, settled_row(existing, values))
+        return await self._duplicates(who, s, settled_row(existing, values), retired=existing.retired_at is not None)
 
     @staticmethod
     def titled_by_placeholder(s: SourceRow, item: ItemRow, name: str) -> bool:
@@ -2665,7 +2670,7 @@ class KnowledgeService:
         legacy = legacy_key(kind_of(s), ocr=self.ocr)
         stale: list[ItemRow] = []
         for item in items:
-            if item.status != "indexed":
+            if item.status != "indexed" and not (item.status == "skipped" and item.indexed_with == READ_AGAIN):
                 continue
             read_ocr = (item.read_with or "").split(":")
             other_ocr = reread and s.type != "tool" and len(read_ocr) > 1 and read_ocr[1] != settings.parsing.ocr
@@ -3049,7 +3054,8 @@ class KnowledgeService:
             await self._write_card(
                 who, s, item_id, version=version, digest=item["content_digest"], title=title, chunks=chunks
             )
-        return await self._duplicates(who, s, settled_new(item))
+        retired = existing is not None and existing.retired_at is not None
+        return await self._duplicates(who, s, settled_new(item), retired=retired)
 
     async def _write_card(
         self,
@@ -3228,13 +3234,13 @@ class KnowledgeService:
             return None
         return ReadingAnswer.model_validate(answer).renditionId if answer.get("status") == "done" else None
 
-    async def _duplicates(self, who: Who, s: SourceRow, item: Settled) -> Settled:
+    async def _duplicates(self, who: Who, s: SourceRow, item: Settled, *, retired: bool = False) -> Settled:
         """An item whose cleaned text another indexed item already holds. A copy leaves search only when every base
         that reads it also reads the copy kept, so no base loses the text. Flagged (the default): the newer is kept
         where both can go, and both say so. Skipped: the newer one is kept out of search and says which item holds the
-        text."""
+        text. A `retired` item answers nothing, so it is never the copy kept and nothing is left out for it."""
         digest = item.content_digest
-        if item.status != "indexed" or not digest:
+        if retired or item.status != "indexed" or not digest:
             return item
         same = await self.store.same_content(who.tenant_id, item.id, digest)
         if not same:
@@ -3267,9 +3273,31 @@ class KnowledgeService:
             )
         names = ", ".join(sorted(title for other_id, title in left_out if other_id != item.id))
         if names:
-            flagged: ItemChanges = {"warning": f"Same text as {names}, which search now leaves out."}
+            flagged: ItemChanges = {"warning": f"{KEPT_NOTE} {names}, which search now leaves out."}
             await self.store.update_item(who.tenant_id, keep_id, flagged)
         return item
+
+    async def free_copies(self, who: Who, kept: ItemRow) -> bool:
+        """After `kept` is retired: the documents left out of search for it answer again from their own pieces, and
+        one never indexed because `kept` held its text (a skipped copy has no pieces) is read again by a rebuild of
+        its source, unless another live document still holds the text for every base that reads it. Whether `kept`
+        says it is the copy kept, which is no longer so."""
+        tenant = who.tenant_id
+        copies = await self.store.copies_of(tenant, str(kept.id), kept.content_digest)
+        for copy in copies:
+            if copy.status != "skipped":
+                await self.store.update_item(tenant, str(copy.id), {"duplicate_of": None, "warning": None})
+                continue
+            if not copy.file_id:
+                continue  # nothing of it is held to read from: its next fetch reads it
+            same = await self.store.same_content(tenant, str(copy.id), str(kept.content_digest))
+            held = [d for d in same if d.duplicate_of is None]
+            readers = await self.store.bases_reading(tenant, [copy.source_id, *(d.source_id for d in held)])
+            if held and readers[copy.source_id] <= set().union(*(readers[d.source_id] for d in held)):
+                continue
+            await self.store.update_item(tenant, str(copy.id), {"indexed_with": READ_AGAIN})
+            await self.start_rebuild(who, await self._source_row(who, copy.source_id), reread=False)
+        return bool(copies) and (kept.warning or "").startswith(KEPT_NOTE)
 
     # ── Retrieval ────────────────────────────────────────────────────────
 

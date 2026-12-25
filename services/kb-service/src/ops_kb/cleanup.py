@@ -106,7 +106,11 @@ async def retire(svc: KnowledgeService, who: Who, item_id: str, *, reason: str =
         values: ItemChanges = {"retired_at": datetime.now(UTC), "retired_by": who.email, "retired_reason": reason}
         # One already retired on its own keeps its own retirement, so restoring this document leaves it retired.
         await _attachments(svc, who, i, values, lambda child: child.retired_at is None)
-        return await svc._changed_item(who, i, s, values)
+        view = await svc._changed_item(who, i, s, values)
+        # A retired document is never the copy kept: what was left out for it answers again.
+        if await svc.free_copies(who, i):
+            view = await svc._changed_item(who, i, s, {**values, "warning": None})
+        return view
     finally:
         await lease.release()
 
