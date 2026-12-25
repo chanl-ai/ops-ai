@@ -1,6 +1,14 @@
 # A base with Table rows on answers a fee question from one row
 
-Status: draft. Id: `uc-1013`. Service: `kb-service`. Layers: api.
+Status: draft.
+
+| Use case | |
+|---|---|
+| Id | `uc-1221` |
+| Area | Knowledge |
+| Service | `kb-service` |
+| Layers | api |
+| Run it | `make usecase-test UC=uc-1221 LAYER=api` |
 
 Short title: A base with Table rows on answers a fee question from one row
 
@@ -49,7 +57,7 @@ end.
 
 | Layer | Script | State |
 |---|---|---|
-| api | `kb-service/scripts/test-uc-1013-api.py` | written |
+| api | `kb-service/scripts/test-uc-1221-api.py` | written |
 
 ## Non-vacuous check
 

@@ -1,6 +1,14 @@
 # A bad source rule is refused and the source still syncs
 
-Status: draft. Id: `uc-1015`. Service: `kb-service`. Layers: api.
+Status: draft.
+
+| Use case | |
+|---|---|
+| Id | `uc-1220` |
+| Area | Knowledge |
+| Service | `kb-service` |
+| Layers | api |
+| Run it | `make usecase-test UC=uc-1220 LAYER=api` |
 
 Short title: A bad source rule is refused and the source still syncs
 
@@ -48,7 +56,7 @@ exclude rule with an empty title, then sync the source and save a rule that work
 
 | Layer | Script | State |
 |---|---|---|
-| api | `kb-service/scripts/test-uc-1015-api.py` | written |
+| api | `kb-service/scripts/test-uc-1220-api.py` | written |
 
 ## Non-vacuous check
 

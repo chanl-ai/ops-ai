@@ -1,6 +1,14 @@
 # A fixed-size source answers a question worded like a heading
 
-Status: draft. Id: `uc-1014`. Service: `kb-service`. Layers: api.
+Status: draft.
+
+| Use case | |
+|---|---|
+| Id | `uc-1222` |
+| Area | Knowledge |
+| Service | `kb-service` |
+| Layers | api |
+| Run it | `make usecase-test UC=uc-1222 LAYER=api` |
 
 Short title: A fixed-size source answers a question worded like a heading
 
@@ -47,7 +55,7 @@ question that uses only the words of a heading. It assumes a local stack. Everyt
 
 | Layer | Script | State |
 |---|---|---|
-| api | `kb-service/scripts/test-uc-1014-api.py` | written |
+| api | `kb-service/scripts/test-uc-1222-api.py` | written |
 
 ## Non-vacuous check
 

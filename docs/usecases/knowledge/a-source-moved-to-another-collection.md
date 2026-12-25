@@ -1,6 +1,14 @@
 # A source moved to another collection is found by a condition on it
 
-Status: draft. Id: `uc-1016`. Service: `kb-service`. Layers: api.
+Status: draft.
+
+| Use case | |
+|---|---|
+| Id | `uc-1223` |
+| Area | Knowledge |
+| Service | `kb-service` |
+| Layers | api |
+| Run it | `make usecase-test UC=uc-1223 LAYER=api` |
 
 Short title: A source moved to another collection is found by a condition on it
 
@@ -47,7 +55,7 @@ underwriting and mark it confidential, and search with a condition on each detai
 
 | Layer | Script | State |
 |---|---|---|
-| api | `kb-service/scripts/test-uc-1016-api.py` | written |
+| api | `kb-service/scripts/test-uc-1223-api.py` | written |
 
 ## Non-vacuous check
 

@@ -381,8 +381,8 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-1008 | kb-service | A source whose document failed to read says Degraded with the count | api | `kb-service/a-source-whose-document-failed-to.md` |
 | uc-1010 | platform-service | A risk admin keeps a risk register | api, sdk, cli | `platform-service/a-risk-admin-keeps-a-risk.md` |
 | uc-1012 | agents-service | Fair run turns | api | `agents-service/fair-run-turns.md` |
-| uc-1013 | kb-service | A base with Table rows on answers a fee question from one row | api | `kb-service/a-base-with-table-rows-on.md` |
-| uc-1014 | kb-service | A fixed-size source answers a question worded like a heading | api | `kb-service/a-fixed-size-source-answers-a.md` |
-| uc-1015 | kb-service | A bad source rule is refused and the source still syncs | api | `kb-service/a-bad-source-rule-is-refused.md` |
-| uc-1016 | kb-service | A source moved to another collection is found by a condition on it | api | `kb-service/a-source-moved-to-another-collection.md` |
-| uc-1017 | kb-service | A condition on a mapped detail field narrows a search | api | `kb-service/a-condition-on-a-mapped-detail.md` |
+| uc-1220 | kb-service | A bad source rule is refused and the source still syncs | api | `knowledge/a-bad-source-rule-is-refused.md` |
+| uc-1221 | kb-service | A base with Table rows on answers a fee question from one row | api | `knowledge/a-base-with-table-rows-on.md` |
+| uc-1222 | kb-service | A fixed-size source answers a question worded like a heading | api | `knowledge/a-fixed-size-source-answers-a.md` |
+| uc-1223 | kb-service | A source moved to another collection is found by a condition on it | api | `knowledge/a-source-moved-to-another-collection.md` |
+| uc-1224 | kb-service | A condition on a mapped detail field narrows a search | api | `knowledge/a-condition-on-a-mapped-detail.md` |

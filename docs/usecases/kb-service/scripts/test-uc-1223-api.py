@@ -1,6 +1,6 @@
 # The use case runner puts docs/usecases/lib (usecase_harness) on the path; pyright alone cannot see it.
 # pyright: basic, reportMissingImports=false
-"""uc-1016, api layer: docs/usecases/kb-service/a-source-moved-to-another-collection.md. The knowledge service of the
+"""uc-1223, api layer: docs/usecases/knowledge/a-source-moved-to-another-collection.md. The knowledge service of the
 stack `make up` started, as the builder; no model is called. `scratch()` deletes what the run makes."""
 
 from __future__ import annotations

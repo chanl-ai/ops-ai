@@ -1,6 +1,14 @@
 # A condition on a mapped detail field narrows a search
 
-Status: draft. Id: `uc-1017`. Service: `kb-service`. Layers: api.
+Status: draft.
+
+| Use case | |
+|---|---|
+| Id | `uc-1224` |
+| Area | Knowledge |
+| Service | `kb-service` |
+| Layers | api |
+| Run it | `make usecase-test UC=uc-1224 LAYER=api` |
 
 Short title: A condition on a mapped detail field narrows a search
 
@@ -46,7 +54,7 @@ each mapping a region and a product line, read the fields the base offers, and s
 
 | Layer | Script | State |
 |---|---|---|
-| api | `kb-service/scripts/test-uc-1017-api.py` | written |
+| api | `kb-service/scripts/test-uc-1224-api.py` | written |
 
 ## Non-vacuous check
 

@@ -784,8 +784,8 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/kb-service/a-source-whose-document-failed-to.md` | uc-1008: A source whose document failed to read says Degraded with the count |
 | `usecases/platform-service/a-risk-admin-keeps-a-risk.md` | uc-1010: A risk admin keeps a risk register |
 | `usecases/agents-service/fair-run-turns.md` | uc-1012: Fair run turns |
-| `usecases/kb-service/a-base-with-table-rows-on.md` | uc-1013: A base with Table rows on answers a fee question from one row |
-| `usecases/kb-service/a-fixed-size-source-answers-a.md` | uc-1014: A fixed-size source answers a question worded like a heading |
-| `usecases/kb-service/a-bad-source-rule-is-refused.md` | uc-1015: A bad source rule is refused and the source still syncs |
-| `usecases/kb-service/a-source-moved-to-another-collection.md` | uc-1016: A source moved to another collection is found by a condition on it |
-| `usecases/kb-service/a-condition-on-a-mapped-detail.md` | uc-1017: A condition on a mapped detail field narrows a search |
+| `usecases/knowledge/a-base-with-table-rows-on.md` | uc-1221: A base with Table rows on answers a fee question from one row |
+| `usecases/knowledge/a-fixed-size-source-answers-a.md` | uc-1222: A fixed-size source answers a question worded like a heading |
+| `usecases/knowledge/a-bad-source-rule-is-refused.md` | uc-1220: A bad source rule is refused and the source still syncs |
+| `usecases/knowledge/a-source-moved-to-another-collection.md` | uc-1223: A source moved to another collection is found by a condition on it |
+| `usecases/knowledge/a-condition-on-a-mapped-detail.md` | uc-1224: A condition on a mapped detail field narrows a search |

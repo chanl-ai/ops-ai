@@ -1,6 +1,6 @@
 # The use case runner puts docs/usecases/lib (usecase_harness) on the path; pyright alone cannot see it.
 # pyright: basic, reportMissingImports=false
-"""uc-1013, api layer: docs/usecases/kb-service/a-base-with-table-rows-on.md. The knowledge service of the stack
+"""uc-1221, api layer: docs/usecases/knowledge/a-base-with-table-rows-on.md. The knowledge service of the stack
 `make up` started, as the builder; no model is called. The run makes a base and a source under its own name and
 `scratch()` deletes them at the end."""
 
