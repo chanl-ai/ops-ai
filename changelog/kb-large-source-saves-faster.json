@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-25",
+  "title": "Saving a large source is faster",
+  "description": "On SQL Server, a change of sensitivity or collection holds documents briefly.",
+  "tag": "fix"
+}

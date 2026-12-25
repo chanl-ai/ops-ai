@@ -808,7 +808,8 @@ async def _write_passage_details(c: AsyncConnection, tenant: str, source_id: str
         .order_by(ch.c.id)
     )
     documents = sa.select(i.c.id).where(i.c.tenant_id == tenant, i.c.source_id == source_id, team_visible(i))
-    hold = sa.update(i).where(i.c.tenant_id == tenant, i.c.id == sa.bindparam("held_id")).values(title=i.c.title)
+    hold = sa.update(i).where(i.c.tenant_id == tenant, i.c.id == sa.bindparam("held_id"))
+    hold = in_one_trip(hold.values(title=i.c.title))
     write = sa.update(ch).where(ch.c.tenant_id == tenant, ch.c.id == sa.bindparam("piece_id"))
     write = in_one_trip(write.values(metadata=sa.bindparam("details")))
     # The document rows first, in id order, as every write of a document takes them, then each passage by its own key

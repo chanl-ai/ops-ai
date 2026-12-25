@@ -13,6 +13,7 @@ import httpx
 import pytest
 import sqlalchemy as sa
 from pydantic import BaseModel
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_identity.fastapi import DEV_TEAM
@@ -415,3 +416,24 @@ async def test_a_sensitivity_saved_while_documents_are_written_reaches_those_wri
             for i in items
         }
     assert written == 3 and set(map(frozenset, held.values())) == {frozenset({"confidential"})}, (written, held)
+
+
+async def test_a_save_holds_the_sources_documents_in_one_trip(client: httpx.AsyncClient, engine: AsyncEngine) -> None:
+    """The save holds the source's row while it holds its documents. One trip each, a large source on SQL Server
+    keeps a sync waiting for minutes."""
+    src = (await file_source(client))["id"]
+    for name, body in (("hardship.pdf", HARDSHIP), ("rates.pdf", RATES)):
+        await upload(client, src, name, body)
+    await sync_run(client, src)
+    sent: list[tuple[int, bool]] = []
+
+    def seen(_c: object, _cursor: object, statement: str, parameters: Any, context: Any, many: bool) -> None:
+        if re.match(r"UPDATE kb_items SET title=", statement):
+            sent.append((len(parameters) if many else 1, bool(context.execution_options.get("ops_in_one_trip"))))
+
+    event.listen(engine.sync_engine, "before_cursor_execute", seen)
+    try:
+        data(await client.patch(f"/v1/sources/{src}", json={"sensitivity": "confidential"}))
+    finally:
+        event.remove(engine.sync_engine, "before_cursor_execute", seen)
+    assert sent == [(2, True)], sent
