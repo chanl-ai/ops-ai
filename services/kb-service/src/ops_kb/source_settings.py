@@ -186,9 +186,13 @@ def merged(current: SourceSettings, patch: dict[str, JsonValue], *, table_rows: 
 
 
 def split_settings(s: SourceSettings) -> IngestSettings:
-    """The split as it runs: with page furniture cleaned, the boilerplate lines (`clean`) go too."""
-    if s.cleaning.furniture and "clean" not in s.ingest.strategies:
-        return s.ingest.model_copy(update={"strategies": ["clean", *s.ingest.strategies]})
+    """The split as it runs. The boilerplate lines (`clean`) follow the page furniture switch: cleaned with it, and
+    kept when it is off, whatever the steps name, so the switch never says a page is indexed whole when it is not."""
+    steps = s.ingest.strategies
+    if s.cleaning.furniture and "clean" not in steps:
+        return s.ingest.model_copy(update={"strategies": ["clean", *steps]})
+    if not s.cleaning.furniture and "clean" in steps:
+        return s.ingest.model_copy(update={"strategies": [x for x in steps if x != "clean"]})
     return s.ingest
 
 
