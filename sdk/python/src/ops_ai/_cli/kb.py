@@ -320,7 +320,7 @@ def _dispatch(ns: argparse.Namespace, ops: OpsAI) -> int:
         return emit(ns, kb.knowledge_bases_change(ns.question, {"status": "solved", **fixed}))
     if ns.verb == "search":
         if ns.also:
-            found = kb.knowledge_bases_search({"kbIds": [ns.kb, *ns.also], "question": ns.question})
+            found = kb.knowledge_bases_search({"kbIds": [ns.kb, *ns.also], "question": ns.question, **_narrowed(ns)})
             return emit(ns, found, text=_answer(found))
         answer = kb.knowledge_bases_query(ns.kb, {"question": ns.question, **_narrowed(ns)})
         return emit(ns, answer, text=_answer(answer))
