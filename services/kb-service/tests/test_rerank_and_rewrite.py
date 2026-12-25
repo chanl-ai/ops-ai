@@ -1,7 +1,8 @@
 """Rerank and query rewrite, by failure mode: a step that calls a model while off, a rerank whose scores do not decide
-the order or the limit, a reranker that fails taking the search down with it, a rewritten question that is not the
-one searched or not shown, the agents' search route skipping the steps the Playground runs, and a rewrite mode that is
-not built being saved."""
+the order or the limit, passages the reranker scored 0 filling the list given to the answer model, a passage longer
+than the reranker reads dropped for a score made on its opening alone, a reranker that fails taking the search down
+with it, a rewritten question that is not the one searched or not shown, the agents' search route skipping the steps
+the Playground runs, and a rewrite mode that is not built being saved."""
 
 from __future__ import annotations
 
@@ -18,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from ops_contracts.knowledge_answer import BlockPassage
 from ops_identity.fastapi import DEV_TEAM
 from ops_kb.files import KnowledgeFiles
-from ops_kb.query_steps import QueryStepFailed, names_absent
+from ops_kb.query_steps import RERANK_CHARS, QueryStepFailed, names_absent
 from ops_kb.service import order_by_band
 from ops_kb.store.knowledge import KnowledgeStore, kb_rerank_scores
 from ops_service_kit.settings import Endpoint, Settings
@@ -26,6 +27,7 @@ from ops_store import isolation
 
 from .conftest import kb_client
 from .test_bases_and_sources import data
+from .test_search_filters import pushed
 
 PAGES = [
     ("Wire cutoff", "## Cutoff\n\nA domestic wire sent after 5 pm goes out the next business day."),
@@ -144,6 +146,74 @@ async def test_rerank_scores_decide_the_order_and_the_limit_of_an_answer(
     assert both["rerank"]["ran"] and both["rerank"]["scored"] == 2 and both["rerank"]["model"] == "bank-standard"
     assert [c["documentTitle"] for c in one["chunks"]] == ["Wire fees"], one["chunks"]
     assert reranked(fake)[0] == ("domestic wire", 2, "bank-standard"), fake.asked
+
+
+async def base_of_six_wire_pages(client: httpx.AsyncClient, no_answer: str) -> str:
+    """A base that reranks, writes its answers and holds six documents matching "domestic wire"."""
+    kb_id = await base_with_pages(client, {"rerank": True, "chunkLimit": 4})
+    answer = {"shape": "answer_with_citations", "noAnswerMessage": no_answer}
+    data(await client.patch(f"/v1/knowledge-bases/{kb_id}", json={"answer": answer}))
+    for title, rule in (
+        ("Wire limits", "over the daily limit is held"),
+        ("Wire recalls", "is recalled through the branch"),
+        ("Wire forms", "needs a signed form"),
+        ("Wire hours", "is taken at the counter on weekdays"),
+    ):
+        page = {"title": title, "text": f"## {title}\n\nA domestic wire {rule}."}
+        data(await client.post(f"/v1/knowledge-bases/{kb_id}/pages", json=page), 201)
+    return kb_id
+
+
+async def test_passages_the_reranker_scored_0_are_dropped_and_never_reach_the_answer_model(
+    engine: AsyncEngine, tenant: str, tmp_path: Path
+) -> None:
+    """Four places and six matches: the one scored 9 and the one the reranker left out stay, in that order; the four
+    scored 0 do not fill the other places."""
+    fake = FakeQuery({"25 dollars": 9})
+    fake.left_out = {"5 pm"}
+    async with kb_client(engine, tenant, files=KnowledgeFiles(tmp_path), query_model=fake) as client:
+        found = await query(client, await base_of_six_wire_pages(client, "Ask the payments desk."), "domestic wire")
+    assert reranked(fake) == [("domestic wire", 6, "bank-standard")], fake.asked
+    assert [p["title"] for p in found["passages"]] == ["Wire fees", "Wire cutoff"], found["passages"]
+    assert [p.get("reranked") for p in found["passages"]] == [9, None], found["passages"]
+    assert found["rerank"].get("dropped") == 4, found["rerank"]
+    assert [a[1] for a in fake.asked if a[0] == "answer"] == [("domestic wire", 2, "bank-standard")], fake.asked
+
+
+async def test_a_passage_longer_than_the_reranker_reads_is_kept_though_scored_0(
+    engine: AsyncEngine, tenant: str, tmp_path: Path
+) -> None:
+    """The reranker reads the opening of a long passage and scores it 0; the answer sits past where it stopped
+    reading. The passage stays, after the one scored 9, and is not counted as dropped; a short one scored 0 goes."""
+    steps = " ".join(
+        f"Step {n} of a returned domestic wire is logged by the payments desk before the next one starts."
+        for n in range(1, 16)
+    )
+    answer = "A returned domestic wire is refunded within 3 business days."
+    fake = FakeQuery({"25 dollars": 9})
+    async with kb_client(engine, tenant, files=KnowledgeFiles(tmp_path), query_model=fake) as client:
+        kb_id = await base_with_pages(client, {"rerank": True})
+        # The default split cuts a piece near 1,200 characters; a source with a larger size keeps the page whole.
+        await pushed(client, [kb_id], "Wire returns", f"{steps} {answer}", ingest={"size": 800})
+        found = await query(client, kb_id, "domestic wire")
+    longest = max(fake.pieces, key=len)
+    assert longest.find(answer) > RERANK_CHARS, (
+        f"the long page is not one piece with its answer past the cut: {[len(p) for p in fake.pieces]}"
+    )
+    assert [p["title"] for p in found["passages"]] == ["Wire fees", "Wire returns"], found["passages"]
+    assert found["rerank"].get("dropped") == 1, found["rerank"]
+
+
+async def test_a_question_whose_every_passage_scored_0_gets_the_bases_no_answer_message_and_no_answer_call(
+    engine: AsyncEngine, tenant: str, tmp_path: Path
+) -> None:
+    fake = FakeQuery()
+    async with kb_client(engine, tenant, files=KnowledgeFiles(tmp_path), query_model=fake) as client:
+        found = await query(client, await base_of_six_wire_pages(client, "Ask the payments desk."), "domestic wire")
+    assert reranked(fake) == [("domestic wire", 6, "bank-standard")], fake.asked
+    assert (found["answer"], found.get("noAnswer")) == ("Ask the payments desk.", True), found
+    assert (found["passages"], found["citations"]) == ([], []), found
+    assert [a for a in fake.asked if a[0] == "answer"] == [], fake.asked
 
 
 def test_scores_8_9_and_9_1_swapped_give_the_same_order() -> None:

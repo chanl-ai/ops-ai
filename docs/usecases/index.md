@@ -382,3 +382,6 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-1010 | platform-service | A risk admin keeps a risk register | api, sdk, cli | `platform-service/a-risk-admin-keeps-a-risk.md` |
 | uc-1011 | kb-service | Add Word forms and macro-enabled Office files | sdk | `kb-service/add-word-forms-and-macro-enabled.md` |
 | uc-1012 | agents-service | Fair run turns | api | `agents-service/fair-run-turns.md` |
+| uc-1240 | kb-service | Search says when nothing answers | api | `knowledge/search-says-when-nothing-answers.md` |
+| uc-1241 | kb-service | An agent on all team knowledge bases declines an uncited answer | api | `knowledge/an-agent-on-all-team-knowledge.md` |
+| uc-1242 | kb-service | An agent narrows its knowledge search to one collection | api | `knowledge/an-agent-narrows-its-knowledge-search.md` |

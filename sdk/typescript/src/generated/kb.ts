@@ -3305,6 +3305,11 @@ export interface components {
         };
         /** QueryIn */
         QueryIn: {
+            /**
+             * Agentlimits
+             * @default false
+             */
+            agentLimits: boolean;
             /** Alsokbids */
             alsoKbIds?: string[] | null;
             /** Collection */
@@ -3418,6 +3423,13 @@ export interface components {
          * @description Present when a base reranks: whether it ran, on which alias, how many pieces it scored, or why it was skipped.
          */
         RerankOut: {
+            /**
+             * Dropped
+             * @default 0
+             */
+            dropped: number;
+            /** Limits */
+            limits?: ("agent" | "query") | null;
             /** Model */
             model: string;
             /**

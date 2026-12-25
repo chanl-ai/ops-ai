@@ -1,6 +1,8 @@
 """The built-in Knowledge bases tool, `search_knowledge`, by failure mode: it searches another team's
 knowledge bases; a knowledge base named by its name is not found; kb-service's outage reaches the agent as a crash or
-as no results; and an install does not serve it. kb-service is faked on the two routes the tool calls."""
+as no results; the bases' answer settings kb-service sent are dropped; a call's collection, conditions and
+count never reach kb-service, or a count kb-service refuses is sent on; and an install does not serve it. kb-service
+is faked on the two routes the tool calls."""
 
 from __future__ import annotations
 
@@ -17,8 +19,12 @@ from ops_service_kit.http import Json
 from ops_tools.knowledge_tools import KnowledgeSearch
 from ops_tools.registry import ToolRegistry
 
-TENANT, OPS, RETAIL = "t_bank", "team_ops", "team_retail"
-BASES = {OPS: [{"id": "kb_policies", "name": "Card policies"}], RETAIL: [{"id": "kb_retail", "name": "Retail"}]}
+TENANT, OPS, RETAIL, DESK = "t_bank", "team_ops", "team_retail", "team_desk"
+BASES = {
+    OPS: [{"id": "kb_policies", "name": "Card policies"}],
+    RETAIL: [{"id": "kb_retail", "name": "Retail"}],
+    DESK: [{"id": "kb_fees", "name": "Fees"}, {"id": "kb_limits", "name": "Limits"}],
+}
 
 
 def _team(request: httpx.Request) -> str:
@@ -30,6 +36,8 @@ def _team(request: httpx.Request) -> str:
 class FakeKb:
     down: bool = False
     asked: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])
+    # Each searched base's answer settings, as kb-service sends them beside the passages.
+    answers: dict[str, dict[str, Any]] = field(default_factory=dict[str, dict[str, Any]])
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         if self.down:
@@ -49,7 +57,8 @@ class FakeKb:
             "pieceNumber": 4,
         }
         passages = [{**found, "text": "File within 120 days.", "kbId": k} for k in body["kbIds"] if k in owned]
-        return httpx.Response(200, json={"success": True, "data": {"passages": passages}})
+        answers = {"answers": {k: v for k, v in self.answers.items() if k in body["kbIds"]}} if self.answers else {}
+        return httpx.Response(200, json={"success": True, "data": {"passages": passages, **answers}})
 
     def tool(self) -> KnowledgeSearch:
         http = httpx.AsyncClient(transport=httpx.MockTransport(self.handle), base_url="http://kb")
@@ -124,6 +133,40 @@ async def test_a_search_tells_kb_service_how_long_it_will_wait() -> None:
     assert out.ok, out.output
     wait = kb.asked[-1].get("deadlineMs")
     assert isinstance(wait, int) and 0 < wait <= 5000, kb.asked[-1]
+
+
+async def test_a_search_of_all_the_teams_bases_passes_on_each_bases_answer_settings() -> None:
+    """An agent told nothing of a base's answer settings cannot decline or cite as the base asks."""
+    rule = {"shape": "answer_with_citations", "withholdUncited": True, "declineOtherSubjects": True}
+    answers = {
+        "kb_fees": {**rule, "noAnswerMessage": "Ask the payments desk."},
+        "kb_limits": {**rule, "shape": "chunks", "noAnswerMessage": "Ask the branch."},
+    }
+    kb = FakeKb(answers=answers)
+    out = await kb.tool().run({"query": "q", "allTeamKnowledgeBases": True}, tenant=TENANT, team=DESK)
+    assert out.ok and kb.asked[-1]["kbIds"] == ["kb_fees", "kb_limits"], (out.output, kb.asked)
+    assert out.output.get("answers") == answers, out.output
+
+
+async def test_a_search_passes_on_its_collection_conditions_and_count() -> None:
+    """The tool sent the bases, the question and its wait alone, so a call narrowed to one collection, to matching
+    metadata or to a few passages searched everything and returned as many as the bases' settings say."""
+    kb = FakeKb()
+    filters: Json = {"match": "all", "conditions": [{"key": "region", "op": "is", "value": "emea"}]}
+    asked: Json = {"query": "q", "collections": ["Card policies"], "collection": "warranty", "limit": 3}
+    out = await kb.tool().run({**asked, "filters": filters}, tenant=TENANT, team=OPS)
+    assert out.ok and len(kb.asked) == 1, (out.output, kb.asked)
+    sent = {k: kb.asked[-1].get(k) for k in ("kbIds", "collection", "filters", "limit")}
+    assert sent == {"kbIds": ["kb_policies"], "collection": "warranty", "filters": filters, "limit": 3}, kb.asked[-1]
+
+
+@pytest.mark.parametrize("limit", [0, 21])
+async def test_a_count_outside_1_to_20_is_refused_before_kb_service_is_asked(limit: int) -> None:
+    kb = FakeKb()
+    asked: Json = {"query": "q", "collections": ["Card policies"], "limit": limit}
+    out = await kb.tool().run(asked, tenant=TENANT, team=OPS)
+    assert not out.ok and "limit" in str(out.output.get("error")), f"a limit of {limit} gave {out.output}"
+    assert kb.asked == [], f"a limit of {limit} was sent to kb-service: {kb.asked}"
 
 
 async def test_every_install_serves_it(local_catalog: Any, store: Any, tenant: str) -> None:

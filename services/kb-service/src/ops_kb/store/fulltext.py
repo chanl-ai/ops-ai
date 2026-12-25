@@ -68,9 +68,18 @@ class Narrowing(Protocol):
 # brokers selling travel insurance" shares two of five terms with a rate sheet and is not answered by it. With at least
 # two terms in the question, a passage must also share two, so one common word ("mortgage") never carries a passage on
 # its own. A long prompt (a workflow agent step with its instructions) is scored against a bounded term set, or the
-# answering passage falls under the floor because the extra words drown it.
+# answering passage falls under the floor because the extra words drown it. A passage that shares more of a long
+# question's terms than the bound holds them all for the score's purpose: the share never reads above 1.
 MIN_SHARED_TERMS = 2
 TERM_CAP = 6
+# A unit's score in SQL, the same number `share` gives a returned row. The order is by the terms shared, so of two
+# units at 1 the one holding more of a long question still comes first.
+_SHARE = "LEAST(1.0, CAST(shared AS FLOAT) / LEAST(total, :term_cap))"
+
+
+def share(shared: int, total: int) -> float:
+    """The keyword score: the share of the question's terms a unit holds, of at most TERM_CAP terms, from 0 to 1."""
+    return min(1.0, float(shared) / float(min(total, TERM_CAP)))
 
 
 # A verification that has not expired: a verified document past its review date no longer counts.
@@ -176,10 +185,10 @@ _SEARCH = """
     )
     SELECT * FROM hits
     WHERE shared >= LEAST(:min_shared, total)
-      AND CAST(shared AS FLOAT) / LEAST(total, :term_cap) >= :floor
-    ORDER BY CAST(shared AS FLOAT) / LEAST(total, :term_cap) DESC, rank DESC
+      AND {share} >= :floor
+    ORDER BY shared DESC, rank DESC
     LIMIT :limit
-    """
+    """.replace("{share}", _SHARE)
 # Units read per piece asked for: a piece's own text, a child and a question can all match, and each piece is
 # returned once.
 OVERFETCH = 4
@@ -282,7 +291,7 @@ class KeywordLane(Store):
                 shared=r["shared"],
                 total=r["total"],
                 rank=r["rank"],
-                lane_score=float(r["shared"]) / float(min(r["total"], TERM_CAP)),
+                lane_score=share(r["shared"], r["total"]),
             )
             for r in rows
         ]

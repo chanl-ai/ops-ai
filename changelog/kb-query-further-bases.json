@@ -1,0 +1,1 @@
+{"date": "2026-12-25", "title": "A query searches the further bases it names", "description": "A query that names further knowledge bases now returns their passages too, each naming its base. A base you may not read is skipped.", "tag": "fix"}

@@ -642,7 +642,11 @@ def create_kb_app(
 
     @kbs.post("/{kb_id}/query", name="query", response_model=Envelope[PlaygroundAnswer], dependencies=SEARCHERS)
     async def query_knowledge_base(kb_id: str, body: QueryIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
-        return ok(await service.query(who, kb_id, body.question, asked=body))
+        return ok(
+            await service.query(
+                who, kb_id, body.question, asked=body, agent_limits=body.agent_limits, also=body.also_kb_ids or []
+            )
+        )
 
     @kbs.delete("/{kb_id}/sources/{source_id}", response_model=Envelope[KnowledgeBase])
     async def detach_source(kb_id: str, source_id: str, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]

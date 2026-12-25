@@ -209,21 +209,45 @@ KNOWLEDGE_TOOLS: list[ToolDeclaration] = [
                 "collections": {
                     "type": "array",
                     "items": {"type": "string"},
-                    "description": "The team's knowledge bases to search, by id or name",
+                    "description": "The team's knowledge bases to search, by id or name. Not a collection of "
+                    "sources inside them: that is `collection`",
                 },
                 "allTeamKnowledgeBases": {
                     "type": "boolean",
                     "description": "Search every knowledge base of the team instead of naming them",
                 },
+                "collection": {
+                    "type": "string",
+                    "description": "Only passages from sources in this collection, a label a source carries inside "
+                    "a knowledge base. Not a knowledge base: those are named in `collections`",
+                },
+                "filters": {
+                    "type": "object",
+                    "description": "Only passages whose metadata passes these conditions",
+                    "properties": {
+                        "match": {"type": "string", "enum": ["all", "any"]},
+                        "conditions": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "required": ["key", "op"],
+                                "properties": {
+                                    "key": {"type": "string"},
+                                    "op": {
+                                        "type": "string",
+                                        "enum": ["is", "is_not", "one_of", "before", "after", "exists"],
+                                    },
+                                    "value": {"type": "string"},
+                                },
+                            },
+                        },
+                    },
+                },
                 "limit": {
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 20,
-                    "description": "At most this many passages; empty uses each knowledge base's Chunks returned",
-                },
-                "filters": {
-                    "type": "object",
-                    "description": "Metadata passages must pass: match (all or any) and conditions of key, op, value",
+                    "description": "At most this many passages; left out, the knowledge bases' own limit",
                 },
                 "verifiedOnly": {"type": "boolean", "description": "Only documents a person verified"},
             },

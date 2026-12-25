@@ -10,7 +10,6 @@ from pydantic import JsonValue
 from ops_service_kit.errors import ValidationFailed
 from ops_service_kit.settings import Settings
 
-from .retrieval import Passage, Search
 from .store.knowledge import BaseRow
 
 # At most this many rewrites in one search: each is a model call inside the caller's wait.
@@ -34,16 +33,3 @@ def rewrite_groups(
         key = (str(settings.get("queryModel") or default_alias), str(settings.get("rewriteInstructions") or ""))
         groups.setdefault(key, []).append(base.id)
     return [(alias, instruction, ids) for (alias, instruction), ids in groups.items()]
-
-
-def within_caps(passages: Sequence[Passage], how: Search) -> list[Passage]:
-    """The best pieces up to the call's limit, none of the bases giving more than its own."""
-    taken: dict[str, int] = {}
-    out: list[Passage] = []
-    for p in passages:
-        if len(out) == how.limit:
-            break
-        if taken.get(p.kb_id, 0) < how.rule(p.kb_id).limit:
-            taken[p.kb_id] = taken.get(p.kb_id, 0) + 1
-            out.append(p)
-    return out

@@ -16,7 +16,7 @@ import dataclasses
 import hashlib
 import re
 import time
-from collections.abc import AsyncGenerator, Iterable, Mapping
+from collections.abc import AsyncGenerator, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import (
     UTC,
@@ -66,6 +66,8 @@ from .files import FileIntake, FileMissing, FileNotScanned, FileRejected, Stored
 from .origin import Origin, source_team
 from .people import FORMER_MEMBER, PeopleDirectory, is_person_key
 from .query_steps import (
+    RERANK_CHARS,
+    RERANK_FLOOR,
     RERANK_MARGIN_S,
     RERANK_POOL,
     RERANK_SYSTEM,
@@ -81,7 +83,7 @@ from .query_steps import (
 )
 from .readings import READING_PENDING, ReadingAnswer, Readings, page_readers, parsed_of, read_with
 from .repeats import lines_of, repeated, without
-from .retrieval import BaseRule, Found, Lane, Passage, Retriever, Scope, Search
+from .retrieval import BaseRule, Found, Lane, Passage, Retriever, Scope, Search, kept
 from .schemas import (
     AccessSettings,
     AnswerSettings,
@@ -3305,13 +3307,18 @@ class KnowledgeService:
         sent = {questions.get(b.id, question) for b in bases}
         judged = sent.pop() if len(sent) == 1 else question
         scored = max(how.limit, RERANK_POOL) if within_s is None else 2 * how.limit
-        pool = dataclasses.replace(how, limit=scored, capped=False) if steps.rerank_alias else how
+        # A reranked search is fused with a wider per-document cap and without the bases' limits: the reranker sees a
+        # long document's later matches beside other documents' pieces, and the caps are applied to its order
+        # (`_reranked`).
+        pool = how.pool(scored) if steps.rerank_alias else how
         pool = dataclasses.replace(pool, questions=questions)
         found = await self.retriever.search(tenant, [b.id for b in bases], question, pool, deadline=deadline)
         found = dataclasses.replace(found, rewrite=rewrite)
         if steps.rerank_alias is not None:
             by = None if within_s is None else deadline - RERANK_MARGIN_S
             found = await self._reranked(tenant, found, judged, steps.rerank_alias, how, by=by)
+            if found.rerank is not None and found.rerank["ran"]:
+                found.rerank["limits"] = "query" if within_s is None else "agent"
         await usage.record(self.store, tenant, [p.item_id for p in found.passages])
         if not found.passages:
             from . import questions  # noqa: PLC0415 - questions.py builds on this module
@@ -3356,10 +3363,11 @@ class KnowledgeService:
 
     async def _scores(
         self, tenant: str, question: str, texts: list[str], alias: str, *, deadline: float | None = None
-    ) -> list[float]:
+    ) -> list[float | None]:
         """The rerank score of each text, asking the model only for texts this question and model have not scored: the
-        same question over the same piece keeps its score, so the order cannot move between asks. `deadline` is the
-        time on the event loop's clock the rerank stops waiting."""
+        same question over the same piece keeps its score, so the order cannot move between asks. None for a text the
+        model's reply left out, which is not a score of 0. `deadline` is the time on the event loop's clock the rerank
+        stops waiting."""
         if self.query_model is None:
             raise QueryStepFailed("no_query_model")
         q = hashlib.sha256(question.encode()).hexdigest()
@@ -3376,21 +3384,24 @@ class KnowledgeService:
                 question, [first[d] for d in missing], alias=alias, tenant=tenant, deadline=deadline
             )
             fresh = {d: v for d, v in zip(missing, asked, strict=True) if v is not None}
-            # A piece the reply left out is stored with no score, so a later ask scores it; this ask ranks it last.
+            # A piece the reply left out is stored with no score, so a later ask scores it; this ask has none for it.
             await self.store.save_scores(tenant, q, scorer, fresh)
             have = {**have, **fresh}
-        return [have.get(d, 0.0) for d in digests]
+        return [have.get(d) for d in digests]
 
     async def _reranked(
         self, tenant: str, found: Found, question: str, alias: str, how: Search, *, by: float | None = None
     ) -> Found:
-        """The fused pieces in the order the reranker scores them, cut to the bases' limit; the fused order cut to it
-        when the reranker cannot answer. `by` is the time on the event loop's clock a waiting caller's rerank ends;
-        with none left, no call is made."""
+        """The fused pieces in the order the reranker scores them, cut to the call's limit with at most two of one
+        document and each base's own limit of its pieces. A piece scored under RERANK_FLOOR is dropped and counted in
+        the trace, so it never fills a place, unless its text was longer than the model was shown; a
+        piece the reranker's reply left out has no score and follows the scored ones. When the reranker cannot answer
+        the fused order stands, cut the same way, and nothing is dropped. `by` is the time on the event loop's clock a
+        waiting caller's rerank ends; with none left, no call is made."""
         started = time.monotonic()
         pool = found.passages
         rerank: RerankTrace = {"ran": False, "model": alias, "scored": 0}
-        passages = multi_base.within_caps(pool, how)
+        passages = kept(pool, limit=how.limit, per_base=how.base_limit)
         if pool:
             try:
                 if self.query_model is None:
@@ -3405,9 +3416,19 @@ class KnowledgeService:
                     )
                 # Scores within one point are a tie (the model's decimals differ run to run for the same fit); a tie is
                 # ordered by the fused score, then the piece id, so the same question returns the same first piece.
-                ranked = order_by_band(list(zip(pool, scores, strict=True)), tie=self.rerank_tie)
-                passages = multi_base.within_caps([dataclasses.replace(p, reranked=s) for p, s in ranked], how)
+                judged = list(zip(pool, scores, strict=True))
+                ranked = order_by_band([(p, s) for p, s in judged if s is not None], tie=self.rerank_tie)
+                # A piece longer than the model was shown may hold its answer past the cut: its low score is of the
+                # part read, so it keeps its place in the order and is never dropped for it.
+                answering = [
+                    dataclasses.replace(p, reranked=s)
+                    for p, s in ranked
+                    if s >= RERANK_FLOOR or len(_judged_text(p)) > RERANK_CHARS
+                ]
+                unscored = [p for p, s in judged if s is None]
+                passages = kept([*answering, *unscored], limit=how.limit, per_base=how.base_limit)
                 rerank["ran"], rerank["scored"] = True, len(pool)
+                rerank["dropped"] = len(ranked) - len(answering)
             except QueryStepFailed as e:
                 rerank["skipped"] = e.reason
             except TimeoutError:
@@ -3415,18 +3436,33 @@ class KnowledgeService:
         rerank["ms"] = ms_since(started)
         return dataclasses.replace(found, passages=passages, rerank=rerank)
 
-    async def query(self, who: Who, kb_id: str, question: str, *, asked: Narrowed | None = None) -> QueryView:
+    async def query(
+        self,
+        who: Who,
+        kb_id: str,
+        question: str,
+        *,
+        asked: Narrowed | None = None,
+        agent_limits: bool = False,
+        also: Sequence[str] = (),
+    ) -> QueryView:
         """The query route and the console's Playground: the passages one knowledge base returns for a question, with
         each lane's score, which lanes ran, and the embedding tokens the question cost. A base whose answer shape is
         answer_with_citations also gets an answer written from the passages (`_written`); when no model can write one,
-        the passages come back as chunks with the reason in answerSkipped."""
+        the passages come back as chunks with the reason in answerSkipped. `agent_limits` reranks as an agent's search
+        does: twice the piece limit, inside the search's whole wait. `also` names further bases to search with it, each
+        by its own settings; one the caller may not read is left out, as `answer_over` leaves it, and the first base's
+        answer settings write the answer."""
         b = await self.store.base(who.tenant_id, kb_id)
         if b is None:
             raise NotFound("No knowledge base with that id.")
         if b.last_refreshed_at is None:
             raise Conflict("This knowledge base has not indexed anything yet; sync a source first.", code="not_indexed")
         started = datetime.now(UTC)
-        found = await self._retrieve(who.tenant_id, [b], question, asked=asked)
+        within_s = self.search_wait_s if agent_limits else None
+        readable = {r.id: r for r in await self.readable_bases(who)} if also else {}
+        further = [readable[k] for k in dict.fromkeys(also) if k in readable and k != b.id]
+        found = await self._retrieve(who.tenant_id, [b, *further], question, asked=asked, within_s=within_s)
         passages = found.passages
         sources = {s.id: s for s in await self.store.sources(who.tenant_id)}
         items = {i.id: i for i in await self.store.items(who.tenant_id)}

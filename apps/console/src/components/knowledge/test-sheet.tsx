@@ -16,6 +16,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { follow, isLive, keepOpen as markOpen, useKeptTurns } from '@/components/knowledge/ask-memory';
 import { documentHref } from '@/components/knowledge/document-sheet';
+import { type PassageScore, passageScore } from '@/components/knowledge/passage-score';
 import { noAnswerReason } from '@/components/knowledge/no-answer-reason';
 import { plainFailure } from '@/components/knowledge/plain-failure';
 import { sameAnswer } from '@/components/knowledge/same-answer';
@@ -350,16 +351,24 @@ function AgentAnswer({ answer: a }: { answer: AgentTestTurn }) {
   );
 }
 
+/** The score that set a passage's place, with what it is: a rerank score of 10, or the passage's rank. */
+function Decided({ shown }: { shown: PassageScore }) {
+  return (
+    <span className="text-xs whitespace-nowrap text-muted-foreground" title={shown.detail || undefined} data-testid="pg-piece-score">
+      {shown.label} <span className="font-mono text-foreground tabular-nums">{shown.value}</span>
+    </span>
+  );
+}
+
 /**
  * The pieces the search returned, best first, each with its document, place and score; Copy as JSON gives them all. The
- * score shown is the piece's best lane score (0 to 1), since the fused rank score is only for ordering.
+ * score shown is the one that set the piece's place (`passageScore`), since the fused rank score is only for ordering;
+ * the link opens the document at the passage.
  */
 function PiecesUsed({ result }: { result: PlaygroundAnswer }) {
   const pieces = result.chunks ?? [];
-  const best = (n: number, fallback: number) => {
-    const lanes = Object.values(result.passages?.[n]?.lanes ?? {});
-    return lanes.length ? Math.max(...lanes) : fallback;
-  };
+  // The reply lists the same passages twice, in the same order: `passages` holds each one's page, number and scores.
+  const found = (n: number) => result.passages?.[n];
   const lanes = result.lanes?.ran.length ? ` · ${result.lanes.ran.join(' and ')}` : '';
   return (
     <Section
@@ -388,12 +397,12 @@ function PiecesUsed({ result }: { result: PlaygroundAnswer }) {
               key={c.chunkId}
               leading={<FileText className="size-4 text-muted-foreground" />}
               title={
-                <Link href={documentHref(c.documentId)} onClick={keepOpen} className="underline underline-offset-4" data-testid="pg-piece-link">
+                <Link href={documentHref(c.documentId, found(n)?.page ?? undefined, found(n)?.pieceNumber ?? undefined)} onClick={keepOpen} className="underline underline-offset-4" data-testid="pg-piece-link">
                   {c.documentTitle} <span className="text-muted-foreground">· {c.version}{c.location ? ` · ${c.location}` : ''}{c.readBy && c.readBy !== 'text' ? ` · ${readByWords(c.readBy)}` : ''}</span>
                 </Link>
               }
               description={<Quote text={c.text} source={c.sourceName} />}
-              trailing={<span className="font-mono text-xs tabular-nums">{best(n, c.score).toFixed(2)}</span>}
+              trailing={<Decided shown={passageScore(found(n) ?? c, n + 1)} />}
             />
           ))}
         </Rows>

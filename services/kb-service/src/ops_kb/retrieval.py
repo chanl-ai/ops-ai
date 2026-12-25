@@ -6,13 +6,15 @@ it holds; the meaning lane (store/vectors.py) by the cosine similarity of the qu
 lane drops what falls below the bases' threshold, so a question nothing answers gets no passage rather than a weak
 one. The rest are fused by reciprocal rank (k = 60), weighted toward meaning by the bases' hybrid weight; a piece found
 by one lane only keeps that lane's part. A child, question or FAQ unit returns the piece it points at, each piece once
-by its best unit, at most two from one item. Every result says which lanes were asked, which ran and why one did not
-(no vectors yet, the embedding model down, no embedding model in this stack)."""
+by its best unit, at most two from one item: counted in the final order, so a search that reranks is fused with a
+wider cap (POOL_PER_ITEM) and its caller applies the two to the ranked list (`kept`). Every result says which lanes
+were asked, which ran and why one did not (no vectors yet, the embedding model down, no embedding model in this
+stack)."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from typing import Literal, Protocol, TypedDict
 
 from .query_steps import RerankTrace, RewriteTrace
@@ -26,8 +28,11 @@ LANES: tuple[Lane, ...] = ("keyword", "meaning")
 RRF_K = 60
 # The reciprocal-rank score one rank at the top is worth.
 RANK_STEP = 1 / ((RRF_K + 1) * (RRF_K + 2))
-# At most this many pieces from one document, so one long document never fills every passage.
+# At most this many pieces from one document in what a search returns, so one long document never fills every passage.
 PER_ITEM = 2
+# At most this many pieces of one document in a pool fused for a reranker: enough that a long document's later match is
+# scored, few enough that other documents' pieces are scored beside it and the list is not two pieces of one document.
+POOL_PER_ITEM = 5
 
 
 @dataclass(frozen=True)
@@ -121,6 +126,9 @@ class Search:
     # The request's own metadata conditions for every base, all or any of them by `match`.
     match: str = "all"
     conditions: tuple[tuple[str, str, str], ...] = ()
+    # The most pieces of one document `fuse` returns; None is no cap. A pool fused for a reranker takes POOL_PER_ITEM,
+    # and the caller cuts the ranked list to PER_ITEM with `kept`.
+    per_item: int | None = PER_ITEM
     # Only pieces of documents whose verification has not expired.
     verified_only: bool = False
     # Each base's own rules by its id; a base not named takes the values above.
@@ -133,6 +141,15 @@ class Search:
     def rule(self, kb_id: str) -> BaseRule:
         own = self.rules.get(kb_id)
         return own or BaseRule(self.lanes, self.threshold, self.meaning_threshold, self.weight, self.limit)
+
+    def base_limit(self, kb_id: str) -> int:
+        """The most pieces base `kb_id` gives to one search."""
+        return self.rule(kb_id).limit
+
+    def pool(self, size: int) -> Search:
+        """These settings fused for a reranker: `size` pieces, at most POOL_PER_ITEM of one document, with the bases'
+        own limits left for the ranked list (`kept`)."""
+        return replace(self, limit=size, per_item=POOL_PER_ITEM, capped=False)
 
 
 class LaneSkipped(TypedDict):
@@ -229,18 +246,10 @@ def fuse(
     # Two scores closer than one rank step at the top (1/(k+1) - 1/(k+2)) are one position, and the lanes' own scores
     # order them; a bigger gap keeps the weighted order, so the hybrid weight still decides what it should.
     order = sorted(scores, key=lambda k: (int(scores[k] / RANK_STEP), sum(lane_scores[k].values())), reverse=True)
-    per_item: dict[str, int] = {}
     out: list[Passage] = []
-    per_base: dict[str, int] = {}
     for piece in order:
         r = best[piece][1]
         kb_id = cited[piece]
-        if how.capped and per_base.get(kb_id, 0) >= how.rule(kb_id).limit:
-            continue
-        if per_item.get(r["item_id"], 0) >= PER_ITEM:
-            continue
-        per_item[r["item_id"]] = per_item.get(r["item_id"], 0) + 1
-        per_base[kb_id] = per_base.get(kb_id, 0) + 1
         out.append(
             Passage(
                 kb_id=kb_id,
@@ -264,6 +273,29 @@ def fuse(
                 review_overdue=bool(r["review_overdue"]),
             )
         )
-        if len(out) == how.limit:
+    return kept(out, limit=how.limit, per_item=how.per_item, per_base=how.base_limit if how.capped else None)
+
+
+def kept(
+    passages: Sequence[Passage],
+    *,
+    limit: int,
+    per_item: int | None = PER_ITEM,
+    per_base: Callable[[str], int] | None = None,
+) -> list[Passage]:
+    """The first `limit` of `passages` in their order, passing over a document's pieces after its first `per_item` and
+    a base's pieces after its own limit (`per_base`, by base id)."""
+    held: dict[str, int] = {}
+    given: dict[str, int] = {}
+    out: list[Passage] = []
+    for p in passages:
+        if len(out) == limit:
             break
+        if per_base is not None and given.get(p.kb_id, 0) >= per_base(p.kb_id):
+            continue
+        if per_item is not None and held.get(p.item_id, 0) >= per_item:
+            continue
+        held[p.item_id] = held.get(p.item_id, 0) + 1
+        given[p.kb_id] = given.get(p.kb_id, 0) + 1
+        out.append(p)
     return out
