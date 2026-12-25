@@ -18,6 +18,29 @@ from pydantic.alias_generators import to_camel
 #: Part of every stored reading's key. Raised whenever the output for the same bytes and settings changes, so an old
 #: reading is read again rather than served.
 READER_VERSION = "reading-7"
+#: The version in which the reading of some file types last changed, with those types. A reading of one of them is
+#: stored under that version when it is later than READER_VERSION, so only files of those types are read again and a
+#: scan, whose reading did not change and costs money, keeps the reading it has.
+CHANGED_IN: dict[str, frozenset[str]] = {
+    "reading-8": frozenset({"text/html", "application/xhtml+xml", "text/markdown", "text/plain"}),
+}
+
+
+def version_number(version: str) -> int | None:
+    """The count at the end of a reader version; None for a version that carries none."""
+    _, _, count = version.rpartition("-")
+    return int(count) if count.isdecimal() else None
+
+
+def version_of(mime_type: str | None, newest: str = READER_VERSION) -> str:
+    """The reader version a file of this type is read and stored under: `newest`, or the later version that last
+    changed how the type is read (CHANGED_IN)."""
+    base = version_number(newest)
+    if base is None:
+        return newest
+    later = [(n, v) for v, types in CHANGED_IN.items() if mime_type in types and (n := version_number(v)) and n > base]
+    return max(later)[1] if later else newest
+
 
 OcrMode = Literal["off", "auto", "always"]
 #: How a page was read: its text layer, OCR of the whole page, its text layer plus OCR of its picture areas, a model

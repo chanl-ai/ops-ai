@@ -25,6 +25,7 @@ from ops_ingest.parsers.ocr import WordOcr
 from ops_ingest.parsers.text import UndecodableError
 from ops_ingest.reading.images import IMAGE_MIMES, LOW_CONFIDENCE, Engines, ImageFile
 from ops_ingest.reading.models import (
+    CHANGED_IN,
     READER_VERSION,
     Block,
     Cell,
@@ -40,6 +41,8 @@ from ops_ingest.reading.models import (
     UnreadPage,
     Word,
     page_text,
+    version_number,
+    version_of,
 )
 from ops_ingest.reading.parsed import FORM_FIELDS_HEADING, ParsedFile, to_parsed_document
 from ops_ingest.reading.pdf import MAX_PAGES, MAX_RENDER_PIXELS, MIXED_IMAGE_SHARE, PdfFile
@@ -53,6 +56,14 @@ class FileReader(Protocol):
     def page(self, number: int) -> Page: ...
 
     def close(self) -> None: ...
+
+
+def version_for(filename: str, mime_type: str | None = None, *, newest: str = READER_VERSION) -> str:
+    """`version_of` for a file as a caller names it, before it is opened; `newest` for a type nobody reads."""
+    try:
+        return version_of(_mime(filename, mime_type), newest)
+    except ReadingError:
+        return newest
 
 
 def _mime(filename: str, mime_type: str | None) -> str:
@@ -115,7 +126,11 @@ def read(
         pages = [reader.page(n) for n in range(1, reader.facts.page_count + 1)]
         facts = reader.facts
     return Reading(
-        settings=settings, facts=facts, pages=pages, duration_ms=round((time.perf_counter() - started) * 1000)
+        reader_version=version_of(facts.mime_type),
+        settings=settings,
+        facts=facts,
+        pages=pages,
+        duration_ms=round((time.perf_counter() - started) * 1000),
     )
 
 
@@ -125,6 +140,7 @@ def ocr_installed() -> bool:
 
 
 __all__ = [
+    "CHANGED_IN",
     "FORM_FIELDS_HEADING",
     "LOW_CONFIDENCE",
     "MAX_PAGES",
@@ -151,4 +167,7 @@ __all__ = [
     "page_text",
     "read",
     "to_parsed_document",
+    "version_for",
+    "version_number",
+    "version_of",
 ]

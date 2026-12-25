@@ -29,7 +29,7 @@ from ops_documents.store.columns import JSON_TEXT
 from ops_documents.store.extractions import service_outbox
 from ops_documents.store.jobs import READING, Held, documents_jobs, drop_jobs, job_state, jobs_for, queue_job
 from ops_documents.store.metadata import RECOVER_PENDING, ROLE, SYSTEM_ROLE, metadata
-from ops_ingest.reading import Page
+from ops_ingest.reading import Page, version_number
 from ops_service_kit.http import Json, Out
 from ops_service_kit.narrow import Malformed
 from ops_store import isolation
@@ -235,6 +235,31 @@ class ReadingsStore(Store):
         async with self.tx() as c:
             query = sa.select(*ROW).where(self._where(t, team, digest, version, key), team_visible(t))
             return await one(c, query, ReadingRow)
+
+    async def shown(self, team: str, digest: str, version: str | None, key: str) -> ReadingRow | None:
+        """The reading under `version` when there is one, in any state; else the newest finished reading an older
+        reader kept of the same bytes and settings. With no version, for a caller that holds the bytes' digest and
+        not their file: the newest finished reading of any version. One statement."""
+        t = documents_readings
+        same = sa.and_(
+            t.c.tenant_id == isolation.tenant(), t.c.team == team, t.c.file_digest == digest,
+            t.c.settings_key == stored_key(key),
+        )  # fmt: skip
+        wanted = (
+            t.c.status == "done" if version is None else sa.or_(t.c.reader_version == version, t.c.status == "done")
+        )
+        async with self.tx() as c:
+            found = await rows(c, sa.select(*ROW).where(same, wanted, team_visible(t)), ReadingRow)
+        current = [r for r in found if r.version == version]
+        if current:
+            return current[0]
+        before = None if version is None else version_number(version)
+        older = [
+            (n, r)
+            for r in found
+            if r.status == "done" and (n := version_number(r.version)) is not None and (before is None or n < before)
+        ]
+        return max(older, key=lambda kept: kept[0])[1] if older else None
 
     async def first_done(self, team: str, digest: str, version: str, keys: list[str]) -> str | None:
         """The first of `keys`, in their order, holding a finished reading of these bytes; one statement, no write."""
