@@ -30,6 +30,7 @@ from ...store.review_assignments import ReviewAssignments
 from ...store.reviews import ReviewStore
 from ...store.service_events import attempts_of
 from .. import engine_reviews, hitl_facade, service_events
+from ..acting_for import thread_person
 from ..auth import (
     Principal,
     principal,
@@ -115,11 +116,11 @@ async def record_approval(
     if len(approvers) >= needed and rt.approvals is not None:
         # The gateway holds the only key that signs approvals: it decides the call again and refuses one it would
         # not run (the asker approving their own write, a step that sent another write), with its own status.
-        # The person the interrupt names, else the thread's owner: the person the gateway holds the two-person rule
-        # to, and the one its record of the thread names.
-        requested = hitl_facade.requester_of(row, payload)
-        owner = row.get("owner")
-        asker = requested if not requested.startswith("workflow:") else (str(owner) if owner else None)
+        # The person the interrupt names, else the one the waiting turn acts for: the person the gateway holds the
+        # two-person rule to, read as its own record of the thread is (routers/tool_uses.py).
+        requested, store = hitl_facade.requester_of(row, payload), graph_store(rt)
+        named = not requested.startswith("workflow:")
+        asker = requested if named else await thread_person(store.engine, store, thread_id)
         ask = ApprovalAsk(
             thread_id,
             step,

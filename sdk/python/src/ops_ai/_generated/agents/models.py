@@ -3135,6 +3135,13 @@ class TestStepView(TypedDict, closed=True):
     title: str
 
 
+class TestToolError(TypedDict, closed=True):
+    code: str | None
+    message: str
+    status: int | None
+    tool: str
+
+
 class TestView(TypedDict, closed=True):
     error: NotRequired[str | None]
     newest: NotRequired[dict[str, str] | None]
@@ -3563,6 +3570,7 @@ class WorkflowTestRun(TypedDict, closed=True):
     output: str | None
     pausesApproved: int
     status: Literal["completed", "stopped"]
+    toolError: NotRequired[TestToolError | None]
     visited: list[str]
 
 
