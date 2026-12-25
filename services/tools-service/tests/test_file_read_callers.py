@@ -203,6 +203,14 @@ async def test_a_functions_read_of_a_knowledge_file_asks_the_person_its_run_acts
         caller = ToolCaller(tenant_id=rig.tenant, team_id=TEAM, sub="service:agents", kind="service", acting_for=person)
         return code.token(operation, function, caller, key, "test", module_team=TEAM)
 
+    def pressed_run(who: str) -> str:
+        """The token of a tool page's Real run: the person who pressed Run is the caller, and the person the call acts
+        for is named without their rights."""
+        me = _signed_in(who, rig.tenant)
+        named = ActingForPerson(sub=me.sub, email=me.email, name=me.name, team_id=TEAM)
+        caller = ToolCaller.of(me, acting_for=named)
+        return code.token(operation, function, caller, f"console-{who}", "test", module_team=TEAM)
+
     async with opa_client() as opa:
         app = rig.app(opa, code=code)
         async with (
@@ -210,20 +218,25 @@ async def test_a_functions_read_of_a_knowledge_file_asks_the_person_its_run_acts
             httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://tools") as client,
         ):
 
-            async def read(who: str | None) -> dict[str, Any]:
+            async def read(who: str | None, run: str | None = None) -> dict[str, Any]:
                 r = await client.post(
                     "/v1/code-runs/calls",
                     json={"tool": "read_file", "input": {"file": rig.rates}},
                     headers={
                         **service_headers(rig.tenant, "runner", ["tools:run"], team=TEAM),
-                        "X-Code-Run": token(f"run-{who}", who),
+                        "X-Code-Run": run or token(f"run-{who}", who),
                     },
                 )
                 assert r.status_code == 200, r.text
                 return r.json()["data"]
 
             as_team, clerk, reader = await read(None), await read("clerk"), await read("reader")
+            console_clerk = await read("clerk", pressed_run("clerk"))
+            console_reader = await read("reader", pressed_run("reader"))
     # A run with nobody behind it, such as a schedule's, reads as its team.
     assert as_team["ok"] is True and as_team["output"]["text"] == RATES, as_team
     assert clerk["ok"] is False and RATES not in json.dumps(clerk), clerk
     assert reader["ok"] is True and reader["output"]["text"] == RATES, reader
+    # A tool page's Real run of the function reads with the rights of the person who pressed Run.
+    assert console_clerk["ok"] is False and RATES not in json.dumps(console_clerk), console_clerk
+    assert console_reader["ok"] is True and console_reader["output"]["text"] == RATES, console_reader
