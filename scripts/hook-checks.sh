@@ -1,6 +1,6 @@
 #!/bin/sh
 # The checks on an export of what a hook is about to let through, with the checkout's own tools first on PATH:
-#   hook-checks.sh <checkout> <export folder> <file of changed paths> <bin folder with the uv stand-in> [push]
+#   hook-checks.sh <checkout> <export folder> <file of changed paths> <bin folder with the uv stand-in> [push <sha>]
 # Without `push`, `make checks STAGED=1` (the commit hook under OPS_FULL_HOOK=1). With it, `make checks-push`, whose own
 # list decides what runs; a branch cut before that target says so and passes. After it, a changed docs page, the nav or
 # the docs path list also runs the docs app's reader-page check when the checkout has the docs app installed. Prints the
@@ -11,8 +11,11 @@ set -u
 if [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = x86_64 ] && [ "$(sysctl -n sysctl.proc_translated 2>/dev/null)" = 1 ] && [ -z "${OPS_GATE_NATIVE:-}" ]; then
   OPS_GATE_NATIVE=1 exec arch -arm64 /bin/sh "$0" "$@"
 fi
-root=${1:?checkout} export_dir=${2:?export folder} list=${3:?file of changed paths} bin=${4:?bin folder} mode=${5:-}
-[ -f "$export_dir/make/checks.mk" ] || exit 0
+root=${1:?checkout} export_dir=${2:?export folder} list=${3:?file of changed paths} bin=${4:?bin folder} mode=${5:-} sha=${6:-}
+if [ ! -f "$export_dir/make/checks.mk" ]; then
+  [ "$mode" != push ] || echo "pre-push: SKIPPED the quick checks: the pushed commit has no make/checks.mk."
+  exit 0
+fi
 # The checks run on the export's own sources first: the shared venv's editable installs read the working tree, where other
 # builders' uncommitted files would decide the result. UV_NO_SYNC stops any uv call made from here installing anything.
 export UV_NO_SYNC=1
@@ -22,12 +25,14 @@ log=$(mktemp "${TMPDIR:-/tmp}/ops-hook-checks.XXXXXX") || exit 1
 # library ("x is not exported"). extraPaths come before installs, so the export's copy of the config names its sources.
 if [ -f "$export_dir/pyproject.toml" ]; then
   first=$(cd "$export_dir" && ls -d packages/*/src services/*/src 2>/dev/null | sed 's/.*/"&", /' | tr -d '\n')
-  if [ -n "$first" ]; then
+  if [ -n "$first" ] && ! grep -qF "extraPaths = [$first" "$export_dir/pyproject.toml"; then
     sed -e "s|extraPaths = \[|extraPaths = [$first|" -e "s|{ root = \"\.\" }|{ root = \".\", extraPaths = [$first] }|" \
       "$export_dir/pyproject.toml" >"$log" && cat "$log" >"$export_dir/pyproject.toml"
   fi
 fi
 trap 'rm -f "$log"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 # `make push` runs git, and so this script, inside a make recipe: the outer make's flags (-i, or a CHECKS= override) would
 # otherwise reach the inner make and let a red check pass or narrow the list.
 make="env -u MAKEFLAGS -u MFLAGS -u MAKEOVERRIDES -u MAKELEVEL make"
@@ -40,9 +45,18 @@ if [ "$mode" = push ]; then
 else
   set -- checks STAGED=1 STAGED_FILES="$list"
 fi
-# GIT_DIR lets the history checks read the commits already made, which the export does not have. The tool commands go in
-# the environment so the `make checks` runs that checks-push starts get them too.
-if ! PATH="$bin:$root/.venv/bin:$PATH" GIT_DIR="$(git -C "$root" rev-parse --absolute-git-dir)" PYTHONPATH="${src}$export_dir/deploy/database:$export_dir" \
+# GIT_DIR lets the history checks read the commits already made, which the export does not have. For a pushed commit it
+# is a history folder of the export alone, sharing the checkout's commits and refs, with HEAD and the index at that commit:
+# the checkout's HEAD may be another branch.
+history=$(git -C "$root" rev-parse --absolute-git-dir)
+if [ -n "$sha" ]; then
+  common=$(cd "$root" && cd "$(git rev-parse --git-common-dir)" && pwd) || exit 1
+  history=$bin/pushed-git
+  mkdir -p "$history" && printf '%s\n' "$sha" >"$history/HEAD" && printf '%s\n' "$common" >"$history/commondir" \
+    && GIT_DIR=$history git read-tree "$sha" || { echo "pre-push: cannot set up the history of $sha"; exit 1; }
+fi
+# The tool commands go in the environment so the `make checks` runs that checks-push starts get them too.
+if ! PATH="$bin:$root/.venv/bin:$PATH" GIT_DIR="$history" PYTHONPATH="${src}$export_dir/deploy/database:$export_dir" \
   PY="$root/.venv/bin/python" PYRIGHT="$root/.venv/bin/pyright" LINT_IMPORTS="$root/.venv/bin/lint-imports --no-logo" \
   $make -s -C "$export_dir" "$@" >"$log" 2>&1; then
   tail -60 "$log"

@@ -147,7 +147,10 @@ printf '%s\n' "$refs" | while read -r local_ref local_sha remote_ref remote_sha;
   [ -n "$since" ] || continue
   files=$(git diff --name-only --diff-filter=ACMR "$since" "$local_sha" -- '*.py')
   console=$(git diff --name-only "$since" "$local_sha" -- apps/console apps/embed package.json pnpm-lock.yaml)
-  changed=$(git diff --name-only "$since" "$local_sha")
+  # The quick checks cover what the branch changed since it left develop: a red that a checkpoint push let through is
+  # checked again, and develop's own files, brought in by a merge, are not.
+  left=$(git merge-base "$local_sha" origin/develop 2>/dev/null || true)
+  changed=$(git diff --name-only "${left:-$since}" "$local_sha")
   [ -n "${OPS_FULL_HOOK:-}" ] || console=  # the console suite runs in CI's merge queue; OPS_FULL_HOOK=1 runs it here
   # Skips only when rev-list succeeds and lists nothing: an unnamed remote, a URL or a failed lookup runs the suite.
   if [ -n "$console" ] && [ -n "$remote" ] && unsent=$(git rev-list -n 1 "$local_sha" --not "--remotes=$remote" 2>/dev/null) && [ -z "$unsent" ]; then
@@ -178,8 +181,16 @@ printf '%s\n' "$refs" | while read -r local_ref local_sha remote_ref remote_sha;
   # The pushed content, not the working tree: another builder's unfinished file must not block this push. The whole
   # commit is exported because ruff tells first-party packages from third-party ones by the folders on disk; only the
   # changed files are linted.
-  tmp=$(mktemp -d "${TMPDIR:-/tmp}/ops-pre-push.XXXXXX")
-  git archive "$local_sha" | tar -x -C "$tmp"
+  tmp=$(mktemp -d "${TMPDIR:-/tmp}/ops-pre-push.XXXXXX") || exit 1
+  # This loop is a subshell, with no traps of its own: an interrupted push would leave the whole copy behind.
+  trap 'rm -rf "$tmp" "$tmp.failed"' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  { git archive "$local_sha" || : >"$tmp.failed"; } | tar -x -C "$tmp" || : >"$tmp.failed"
+  if [ -e "$tmp.failed" ]; then
+    echo "pre-push: could not copy the pushed commit into $tmp (a full disk?), so nothing was checked; push again."
+    exit 1
+  fi
   status=0
   if [ -n "$files" ]; then
     lint_path=$PATH
@@ -199,11 +210,15 @@ printf '%s\n' "$refs" | while read -r local_ref local_sha remote_ref remote_sha;
     fi
   fi
   # The quick checks: `make checks-push` of the pushed commit, so the hook keeps no list of its own. scripts/hook-checks.sh
-  # comes from origin/develop like the gate scripts; a develop or a branch that has no copy skips them.
-  if [ "$status" -eq 0 ] && [ -n "$changed" ] && [ -z "$absent" ] && script_from_develop scripts/hook-checks.sh "$tmp/.hook-checks.sh"; then
-    printf '%s\n' "$changed" >"$tmp/.changed"
-    uv_shim
-    sh "$tmp/.hook-checks.sh" "$root" "$tmp" "$tmp/.changed" "$tmp/.bin" push || red 'a quick check'
+  # comes from origin/develop like the gate scripts.
+  if [ "$status" -eq 0 ] && [ -n "$changed" ] && [ -z "$absent" ]; then
+    if script_from_develop scripts/hook-checks.sh "$tmp/.hook-checks.sh"; then
+      printf '%s\n' "$changed" >"$tmp/.changed"
+      uv_shim
+      sh "$tmp/.hook-checks.sh" "$root" "$tmp" "$tmp/.changed" "$tmp/.bin" push "$local_sha" || red 'a quick check'
+    else
+      echo "pre-push: SKIPPED the quick checks (make checks-push): $script_why. CI runs them."
+    fi
   fi
   rm -rf "$tmp"
   [ "$status" -eq 0 ] || { echo "pre-push: lint or format failed on the pushed files above; run .venv/bin/ruff format <file> and .venv/bin/ruff check --fix <file>, commit, push again"; exit 1; }

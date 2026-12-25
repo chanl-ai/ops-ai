@@ -115,7 +115,14 @@ def main() -> int:
         stale = "\n".join(p for p in pages if Path(p).read_bytes() != before.get(p))
     else:
         stale = git("status", "--porcelain", "--", *pages).rstrip() if pages else ""
-    if stale:
+    if stale and pushed:
+        # Rewritten in the copy only: the person's own tree has nothing to commit yet.
+        names = " ".join(name for name, page in GENERATED.items() if page in stale.split("\n"))
+        print(
+            f"checks-push: out of date in the pushed commit: {', '.join(stale.split())}. In your tree run "
+            f'`make checks CHECKS="{names}" CHECKS_WRITE=1`, commit the result and try again.'
+        )
+    elif stale:
         print(f"checks-push: these were regenerated or left uncommitted; commit these files:\n{stale}")
     if failed:
         alone = "; ".join(
