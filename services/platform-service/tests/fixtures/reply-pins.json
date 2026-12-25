@@ -5802,6 +5802,7 @@
       "extractionFloor": 0.8,
       "mcpConnectionHours": 8,
       "memoryRetentionDays": null,
+      "ownerRequired": {},
       "pageImages": {},
       "publishReview": {},
       "readingTier": {},

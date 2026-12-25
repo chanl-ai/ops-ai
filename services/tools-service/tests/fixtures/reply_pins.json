@@ -1028,6 +1028,7 @@
       "added": true,
       "answer": "reviewer",
       "approvers": 1,
+      "dataClassification": "restricted",
       "description": "Defer one or more loan payments under the hardship program",
       "inputSchema": {
        "additionalProperties": false,
@@ -1072,6 +1073,7 @@
       "added": true,
       "answer": "none",
       "approvers": 1,
+      "dataClassification": "restricted",
       "description": "Name, contact details and products held by a customer",
       "inputSchema": {
        "additionalProperties": false,
@@ -1105,6 +1107,7 @@
       "added": true,
       "answer": "none",
       "approvers": 1,
+      "dataClassification": "restricted",
       "description": "Balance, rate, next payment and arrears for a loan account",
       "inputSchema": {
        "additionalProperties": false,
@@ -1142,6 +1145,7 @@
       "added": true,
       "answer": "none",
       "approvers": 1,
+      "dataClassification": "restricted",
       "description": "Payoff amount and per-diem interest for a loan as of a date",
       "inputSchema": {
        "additionalProperties": false,
@@ -1176,6 +1180,7 @@
       "added": true,
       "answer": "reviewer",
       "approvers": 1,
+      "dataClassification": "restricted",
       "description": "Change a customer\u2019s mailing address",
       "inputSchema": {
        "additionalProperties": false,
@@ -1238,6 +1243,7 @@
       "added": true,
       "answer": "none",
       "approvers": 1,
+      "dataClassification": "confidential",
       "description": "Read a document's fields with one of the team's document types: each field's value, how sure the read is, and whether a person should check it.",
       "inputSchema": {
        "additionalProperties": false,
@@ -1273,6 +1279,7 @@
       "added": true,
       "answer": "none",
       "approvers": 1,
+      "dataClassification": "confidential",
       "description": "Read a file the team uploaded: its name, type and full text. Name it by its id or its name.",
       "inputSchema": {
        "additionalProperties": false,
@@ -1303,6 +1310,7 @@
       "added": true,
       "answer": "none",
       "approvers": 1,
+      "dataClassification": "internal",
       "description": "Semantic search with citations",
       "inputSchema": {
        "additionalProperties": false,
@@ -1341,6 +1349,7 @@
       "added": true,
       "answer": "none",
       "approvers": 1,
+      "dataClassification": "confidential",
       "description": "Email an automatic acknowledgement to the sender of a message; no approval.",
       "inputSchema": {
        "additionalProperties": false,
@@ -1381,6 +1390,7 @@
       "added": true,
       "answer": "none",
       "approvers": 1,
+      "dataClassification": "confidential",
       "description": "Messages in the case\u2019s email thread",
       "inputSchema": {
        "additionalProperties": false,
@@ -1414,6 +1424,7 @@
       "added": true,
       "answer": "reviewer",
       "approvers": 1,
+      "dataClassification": "confidential",
       "description": "Reply to the customer on the case thread",
       "inputSchema": {
        "additionalProperties": false,
@@ -1454,6 +1465,7 @@
       "added": true,
       "answer": "none",
       "approvers": 1,
+      "dataClassification": "restricted",
       "description": "Wire attempts and MFA results for an account",
       "inputSchema": {
        "additionalProperties": false,
@@ -1487,6 +1499,7 @@
       "added": true,
       "answer": "reviewer",
       "approvers": 2,
+      "dataClassification": "restricted",
       "description": "Place or release a hold on an outbound wire",
       "inputSchema": {
        "additionalProperties": false,
@@ -1525,6 +1538,7 @@
       "added": true,
       "answer": "none",
       "approvers": 1,
+      "dataClassification": "confidential",
       "description": "Look up a Harbor & Pine deposit account by account number (e.g. CHQ-2219) or the account holder's name. Returns type, status, balance and wire limits.",
       "inputSchema": {
        "additionalProperties": false,
@@ -1555,6 +1569,7 @@
       "added": true,
       "answer": "none",
       "approvers": 1,
+      "dataClassification": "confidential",
       "description": "Look up a Harbor & Pine customer by name, customer id (e.g. CUS-4471) or email. Returns segment, home branch, status and open items.",
       "inputSchema": {
        "additionalProperties": false,
@@ -1585,6 +1600,7 @@
       "added": true,
       "answer": "none",
       "approvers": 1,
+      "dataClassification": "confidential",
       "description": "Open a case for a customer issue in your team; returns its id. Calling again with the same call key returns the same case.",
       "inputSchema": {
        "additionalProperties": false,
@@ -1631,6 +1647,7 @@
       "added": true,
       "answer": "reviewer",
       "approvers": 1,
+      "dataClassification": "confidential",
       "description": "Ask a customer to provide a document (receipt, statement, proof of address, ID). Writes to the customer: each request is reviewed before it is sent.",
       "inputSchema": {
        "additionalProperties": false,
@@ -1668,6 +1685,7 @@
       "added": true,
       "answer": "none",
       "approvers": 1,
+      "dataClassification": "internal",
       "description": "Read a policy file",
       "inputSchema": {
        "additionalProperties": false,
@@ -1697,6 +1715,7 @@
       "added": true,
       "answer": "none",
       "approvers": 1,
+      "dataClassification": "internal",
       "description": "Search policy pages and files",
       "inputSchema": {
        "additionalProperties": false,
@@ -1726,6 +1745,7 @@
       "added": true,
       "answer": "none",
       "approvers": 1,
+      "dataClassification": "confidential",
       "description": "Make a new agent in this team as a draft, as you: it is not live until its publish review. Refused unless you may create agents.",
       "inputSchema": {
        "additionalProperties": false,
@@ -1765,6 +1785,7 @@
       "added": true,
       "answer": "person",
       "approvers": 1,
+      "dataClassification": "confidential",
       "description": "Invite people to this team by email with one built-in role, as you; the person you are talking with confirms on a card first. Refused unless you may invite people to the team.",
       "inputSchema": {
        "additionalProperties": false,
@@ -5653,6 +5674,7 @@
      "canDelete": true,
      "canEdit": true,
      "canPublish": true,
+     "canRevoke": true,
      "connection": null,
      "dataClassification": "confidential",
      "description": "Fetches signed loan documents for the lending inbox.",

@@ -7,7 +7,7 @@ import { mock, test } from 'node:test';
 import { main } from './cli.ts';
 import { EXIT } from './report.ts';
 import { saveRun } from './stories.ts';
-import { formatList, type IndexRow, type ListScope } from './usecase-index.ts';
+import { buildIndex, formatList, type IndexRow, type ListScope } from './usecase-index.ts';
 
 const NOW = Date.parse('2026-12-09T12:00:00Z');
 const daysAgo = (d: number) => new Date(NOW - d * 86_400_000).toISOString();
@@ -111,4 +111,15 @@ test('list takes the area from the first argument, never from a flag, and refuse
   assert.match(flagFirst.out, /uc-923 /);
   assert.doesNotMatch(flagFirst.out, /uc-922/);
   assert.match(flagFirst.out, /^2 use cases;/m);
+});
+
+test('a page whose id names its area (uc-agents-8) is found, as one with a number is', () => {
+  const root = mkdtempSync(join(tmpdir(), 'ucindex-'));
+  const dir = join(root, 'docs', 'usecases', 'agents-service');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'by-area.md'), '# One\n\n| Id | `uc-agents-8` |\n');
+  writeFileSync(join(dir, 'by-number.md'), '# Two\n\nId: `uc-931`\n');
+  const uc = (id: string) => ({ id, service: 'agents-service', title: id, layers: [], status: 'passing' });
+  const docs = buildIndex(root, [uc('uc-agents-8'), uc('uc-931')] as never).map((r) => r.doc);
+  assert.deepEqual(docs, ['docs/usecases/agents-service/by-area.md', 'docs/usecases/agents-service/by-number.md']);
 });

@@ -20,6 +20,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 
 from ops_access import ANY_TEAM, SECURITY_TEAM_ACTIONS
 from ops_access.catalogue import ADMIN, FIXED_ROLES, Grant, in_catalogue
+from ops_contracts.people import TeamPeople
 from ops_identity import KEY_SCOPES, ServiceAuth, ServiceClient, service_verifiers
 from ops_identity import Principal as Caller
 from ops_identity.acting_for import person_of as acting_person_of
@@ -32,6 +33,7 @@ from ops_service_kit.client_address import client_address, counted_address
 from ops_service_kit.credentials import credential_store
 from ops_service_kit.errors import Conflict, Forbidden, NotFound, Unauthorized, ValidationFailed
 from ops_service_kit.http import (
+    PUBLIC_MARK,
     Envelope,
     ListResult,
     OptionsPage,
@@ -1352,6 +1354,32 @@ def create_public_app(
             await reads_access(actor)
             tenant = actor.tenant_id
         return ok([p.model_dump(by_alias=True) for p in await team_store.people_names(tenant, emails or [], ids)])
+
+    @app.get(
+        "/v1/team-people",
+        name="people",
+        tags=["teams"],
+        response_model=Envelope[TeamPeople],
+        responses=ERRORS,
+        openapi_extra={PUBLIC_MARK: "internal"},
+    )
+    async def team_people(  # pyright: ignore[reportUnusedFunction]
+        _: Tx,
+        token: Annotated[str, Depends(_bearer)],
+        team_id: Annotated[str, Query(alias="teamId", min_length=1, max_length=64)],
+        emails: Annotated[list[str] | None, Query(max_length=IDS_MAX)] = None,
+    ) -> Any:
+        """Which of the people `emails` names (any case) are active members of the team, each with their name, role and
+        whether they are a team admin, and every admin of the team, so a service can say who may be named on a team's
+        record. Service tokens only, with the `settings:view` scope, reading their own tenant's: 403 `scope_required`
+        for any other caller."""
+        svc = await service_of(token) if readers.signs(token) else None
+        if svc is None or "settings:view" not in svc.scopes:
+            raise Forbidden(
+                "Only a service token holding the settings:view scope reads a team's people.", code="scope_required"
+            )
+        found = await team_store.team_people(svc.tenant_id, team_id, emails or [])
+        return ok(found.model_dump(by_alias=True))
 
     @app.put("/v1/policies/{key}", tags=["policies"], response_model=Envelope[PolicyOut], responses=ERRORS)
     async def set_policy(  # pyright: ignore[reportUnusedFunction]

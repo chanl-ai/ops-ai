@@ -5,6 +5,7 @@ import contextlib
 import importlib.util
 import os
 import signal
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -65,6 +66,16 @@ def test_a_run_that_overruns_after_getting_its_slot_times_out_with_the_split():
 def test_a_log_outside_the_checkout_prints_its_absolute_path(tmp_path):
     assert batch.shown(tmp_path / "uc-1-api.log") == str(tmp_path / "uc-1-api.log")
     assert batch.shown(batch.ROOT / ".logs" / "x.log") == ".logs/x.log"
+
+
+def test_the_tree_is_listed_each_parent_before_its_children(monkeypatch):
+    """The order signals go out in. A child stopped first lets its parent go on to its failure path."""
+    parents = {9: 7, 10: 9, 16: 7, 8: 16}  # child: parent; pids whose set order is not their family order
+    table = "".join(f"{pid} {parent}\n" for pid, parent in parents.items())
+    monkeypatch.setattr(batch.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, table, ""))
+    tree = batch.process_tree(7)
+    assert sorted(tree) == [7, 8, 9, 10, 16]
+    assert all(tree.index(parent) < tree.index(child) for child, parent in parents.items()), tree
 
 
 def test_a_cut_ends_a_descendant_that_started_its_own_session(tmp_path):

@@ -58,10 +58,13 @@ with agents() as api:
     applied = api.put(path, json=body, headers=TEAM)
     back: dict[str, Any] = data(api.get(path, headers=TEAM)) or {}
     agent_read: dict[str, Any] = data(api.get(f"/v1/agents/{agent}", headers=TEAM)) or {}
+    # The document read back also carries the read-only `governance` block (owner, sponsor, data class), which no file
+    # sets: it is left out of the comparison (uc-agents-8 checks it).
+    written = {k: v for k, v in (back.get("spec") or {}).items() if k != "governance"}
     check(
         "3 the applied file reads back equal, and the agent's page reads the same version",
         applied.status_code == 200
-        and back.get("spec") == {**spec, "id": agent}
+        and written == {**spec, "id": agent}
         and agent_read.get("digest") == back.get("digest"),
         {"http": applied.status_code, "applied": applied.text[:300], "back": back.get("spec")},
     )

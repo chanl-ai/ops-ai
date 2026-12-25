@@ -17,6 +17,7 @@ from typing import Any, Protocol, TypedDict, cast
 
 from ops_access import tool_waits
 from ops_agent_kernel.types import Access, ToolGrant
+from ops_contracts.data_class import DataClass, is_data_class
 from ops_identity import (
     ACTING_FOR_HEADER,
     ActingForTokens,
@@ -61,6 +62,8 @@ class OperationRef:
     # "reviewer" (someone holding `reviewer_role`). A row that names none is the person.
     answer: str = "person"
     reviewer_role: str | None = None
+    # The class of data its module declares; None when it declares none, which is never read as public.
+    data_class: DataClass | None = None
 
     def grant(self) -> ToolGrant:
         return ToolGrant(
@@ -153,6 +156,7 @@ class ToolsOperations:
                 added=o.get("added") is not False,
                 answer=str(o.get("answer") or "person"),
                 reviewer_role=o.get("reviewerRole"),
+                data_class=held if is_data_class(held := o.get("dataClassification")) else None,
             )
             for o in rows
         ]

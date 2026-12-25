@@ -1,3 +1,4 @@
+import type { OpsAI } from '@chanl-ai/ops-ai';
 import type { ToolUseDraft, ToolUseView } from '@/lib/tool-use';
 import type { EmailWorkflowConfig } from './cases';
 import type { WidgetPin, WidgetSettings } from './widgets';
@@ -24,6 +25,13 @@ export type SkillMenu = 'team' | 'attached' | 'off';
 /** The knobs an agent sets on its model alias, by name; only those the alias's model takes (GET /v1/model-aliases/{name}/knobs). */
 export type ModelSettings = Record<string, number | string>;
 
+/** Who answers for an agent and the class of data it works with: the agent reply's `governance`. */
+export type AgentGovernance = Awaited<ReturnType<OpsAI['raw']['agents']['agents_set_governance']>>['governance'];
+/** A change to it: a field left out stays as it is, and null clears it. */
+export type AgentGovernanceChange = NonNullable<NonNullable<Parameters<OpsAI['raw']['agents']['agents_set_governance']>[0]>['body']>;
+export type GovernancePerson = NonNullable<AgentGovernance['owner']>;
+export type DataClass = NonNullable<AgentGovernance['dataClass']['value']>;
+
 export interface Agent {
   /** What the caller may do with this record, from the same check its write routes run; on the detail response only. */
   canEdit?: boolean;
@@ -33,6 +41,8 @@ export interface Agent {
   teamName?: string | null;
   /** With `version`, the copy a save names as its base (`baseOf`); on the detail response only. */
   digest?: string | null;
+  /** Kept on the agent, not in a version: changed only by `setGovernance`, never by a save of the draft. */
+  governance?: AgentGovernance;
   id: string;
   name: string;
   slug: string;
@@ -404,6 +414,8 @@ export interface WorkflowTestRun {
   visited: string[];
   output?: string | null;
   endStatus?: string | null;
+  /** Why the last tool step gave no result. */
+  toolError?: { tool: string; status: number | null; code: string | null; message: string } | null;
 }
 
 export interface WorkflowDetail extends Workflow {

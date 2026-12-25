@@ -11,6 +11,7 @@ from typing import Any
 import httpx
 
 from ops_access import encode_grid
+from ops_identity.testing import TEST_TOKEN_TTL_S
 from ops_policy import mint
 
 from .test_provisioned_records import tools  # noqa: F401  # pyright: ignore[reportUnusedImport] - a fixture
@@ -31,7 +32,7 @@ def builder(tenant: str, team: str, policies: dict[str, Any] | None = None, role
         "auth_method": "session",
         **({"policies": policies} if policies else {}),
     }
-    return {"Authorization": f"Bearer {mint(claims, PLATFORM, ttl_s=3600)}", "X-Team-Id": team}
+    return {"Authorization": f"Bearer {mint(claims, PLATFORM, ttl_s=TEST_TOKEN_TTL_S)}", "X-Team-Id": team}
 
 
 def _secret(name: str, team: str | None = None) -> dict[str, Any]:
@@ -125,6 +126,6 @@ async def test_the_policy_moves_secret_writes_to_the_workspaces_own_security_tea
         "policies": {"securityTeamAddsSecrets": True},
         "auth_method": "session",
     }
-    noor = {"Authorization": f"Bearer {mint(claims, PLATFORM, ttl_s=3600)}", "X-Team-Id": "team_sec2"}
+    noor = {"Authorization": f"Bearer {mint(claims, PLATFORM, ttl_s=TEST_TOKEN_TTL_S)}", "X-Team-Id": "team_sec2"}
     made = await c.post("/v1/secrets", json=_secret("SEC2_KEY"), headers=noor)
     assert made.status_code == 201 and made.json()["data"]["teamId"] == "team_sec2", made.text

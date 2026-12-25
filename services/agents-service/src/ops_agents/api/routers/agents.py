@@ -3,11 +3,11 @@
 Rows are the console's `Agent`; versions its `AgentVersion`; a publish request answers with its `Review`. Bulk routes
 are not served.
 
-A route that only reads and writes this service's database answers in one request transaction (`Tx`): the versions,
-the recent runs and the delete. The others take none, so no connection is held while another party answers: an
-agent's reply names its stale grants from tools-service's directory (list, create, read, change, restore, pause), the
-read names its team from platform-service, the publish preview and publish read the team's publish policy there and
-ask models-service for the aliases, and the test, eval and job routes run the model.
+A route that only reads and writes this service's database answers in one request transaction (`Tx`): the versions, the
+recent runs and the delete. The others take none, so no connection is held while another party answers: an agent's
+reply names its stale grants from tools-service's directory (list, create, read, change, restore, pause) and its owner
+and sponsor from platform-service, the read names its team there, the publish preview and publish read the team's
+publish policy there and ask models-service for the aliases, and the test, eval and job routes run the model.
 """
 
 from __future__ import annotations
@@ -21,7 +21,6 @@ from pydantic import Field, model_validator
 
 from ops_access import can, require_provisioner
 from ops_agents.activities.agent_limits import limits_of
-from ops_agents.activities.tool_directory import ToolsUnavailable
 from ops_agents.app import agent_brief
 from ops_agents.app.evals import parse_cases, run_eval
 from ops_agents.domain.evals import TRIGGER_CLI, TRIGGER_MANUAL
@@ -39,8 +38,9 @@ from ...store.agent_registry import AgentRow, digest_of, refuse_stale
 from ...store.graphs import StoredThread
 from ...store.template_copies import TemplateCopies
 from ...store.widget_deployments import WidgetDeployments
-from .. import eval_gate, publish_reviews
+from .. import eval_gate, owner_gate, publish_reviews
 from ..account_names import require_team_accounts
+from ..agent_governance import checked_changes, governance_of, governance_view, starting_people
 from ..agent_registry import (
     GUARDRAILS,
     AgentView,
@@ -59,7 +59,17 @@ from ..agent_registry import (
     version_state,
 )
 from ..agent_test import one_test_turn
-from ..auth import Principal, caller, caller_in, caller_of, maker, principal, reader_of, require_builder
+from ..auth import (
+    Principal,
+    caller,
+    caller_in,
+    caller_of,
+    maker,
+    person_email,
+    principal,
+    reader_of,
+    require_builder,
+)
 from ..child_runs import engine_workflows, refusal, team_workflows
 from ..deps import Runtime, runtime
 from ..envelope import ok
@@ -68,6 +78,7 @@ from ..model_aliases import chat_aliases, check_temperature_range
 from ..publish_policy import Decision, decide, team_document
 from ..review_sla import sla_hours
 from ..rights import rights
+from ..run_person import asked_by
 from ..runs import graph_store
 from ..schemas import (
     Agent,
@@ -78,6 +89,7 @@ from ..schemas import (
     AgentTestTurn,
     AgentVersion,
     EvalRunRecord,
+    GovernanceIn,
     PublishDecisionFields,
     PublishReview,
 )
@@ -85,7 +97,8 @@ from ..skills import pin_problems as skill_pin_problems
 from ..team_names import team_name
 from ..timers import arm_job
 from ..workflow_registry import registry as workflow_registry
-from .tool_catalog import ToolRows, directory_tools, known_tools
+from .tool_catalog import ToolRows, known_tools
+from .tool_catalog import directory_if_read as _directory
 
 # The provisioning service reaches list, read, create, change and delete with a team-scoped token; every other
 # route takes a person or an API key (`Me`).
@@ -258,14 +271,6 @@ class JobArmed(Out):
     run_id: str | None = None
 
 
-async def _directory(rt: Runtime) -> ToolRows | None:
-    """What tools-service offers now, asked with nothing open; None when it cannot answer."""
-    try:
-        return await directory_tools(rt)
-    except ToolsUnavailable:
-        return None
-
-
 async def _offered(rt: Runtime, directory: ToolRows | None) -> set[str] | None:
     """The tool ids offered: the directory's rows and the tenant's published workflows and agents (local reads);
     None when `directory` is None (tools-service could not answer)."""
@@ -351,11 +356,17 @@ async def used_in_all(rt: Runtime) -> dict[str, list[WorkflowUse]]:
     return out
 
 
-async def _view(rt: Runtime, agent_id: str, *, directory: ToolRows | Literal["ask"] | None = "ask") -> AgentView:
-    """The agent's reply. A read that holds one transaction passes the `directory` it asked tools-service for first;
-    otherwise it is asked here."""
-    if directory == "ask":
-        directory = await _directory(rt)
+async def _view(rt: Runtime, me: Principal, agent_id: str) -> AgentView:
+    """The agent's reply; tools-service and platform-service are asked here, with nothing open."""
+    directory = await _directory(rt)
+    view, row = await _read(rt, agent_id, directory)
+    view["governance"] = await governance_of(rt, me, row, view["toolIds"], directory)
+    return view
+
+
+async def _read(rt: Runtime, agent_id: str, directory: ToolRows | None) -> tuple[AgentView, AgentRow]:
+    """The agent's reply from this service's rows, without its `governance`, and its row: a read that holds one
+    transaction asks tools-service for `directory` before it and platform-service for the people after."""
     reg = registry(rt)
     row = await reg.row(agent_id)
     spec = (await reg.version(agent_id, row.version)).spec
@@ -367,7 +378,7 @@ async def _view(rt: Runtime, agent_id: str, *, directory: ToolRows | Literal["as
     view["tools"]["discoveryCapDefault"] = rt.catalog.max_builtin_calls
     # What a save names with `version` as the copy it was made on; computed as the registry compares it.
     view["digest"] = digest_of(spec)
-    return view
+    return view, row
 
 
 def _decorated(row: Json, offered: set[str] | None, uses: list[WorkflowUse]) -> AgentView:
@@ -397,7 +408,7 @@ async def require_known_alias(rt: Runtime, alias: str) -> None:
 async def list_agents(
     *,
     rt: Rt,
-    _: Reader,
+    me: Reader,
     q: ListQuery,
     availability: Annotated[list[str] | None, Query()] = None,
     team_id: Annotated[list[str] | None, Query(alias="teamId")] = None,
@@ -412,7 +423,12 @@ async def list_agents(
         listed = await registry(rt).page(q, since=a_day_ago())
         offered = await _offered(rt, directory) if listed["data"] else None
         used = await used_in_all(rt) if listed["data"] else {}
-    views = [_decorated(r, offered, used.get(str(r["id"]), [])) for r in listed["data"]]
+    views: list[AgentView] = []
+    for r in listed["data"]:
+        view = _decorated(r, offered, used.get(str(r["id"]), []))
+        # The people as the row holds them: platform-service is not asked per row.
+        view["governance"] = governance_view(me, r, view["toolIds"], directory, None)
+        views.append(view)
     return ok({**listed, "data": views})
 
 
@@ -434,7 +450,9 @@ async def changeable(rt: Runtime, me: Principal, agent_id: str, action: str) -> 
 @router.post("", name="create", tags=["agents"], response_model=Envelope[Agent], status_code=201)
 async def create_agent(rt: Rt, me: Mk, body: AgentInput) -> JSONResponse:
     """Creates a draft at version 1. With `spec`, the document is checked as a spec save checks it: 422 `spec_invalid`
-    naming each broken rule, 503 `dependency_unavailable` when a lookup cannot answer, and nothing is created."""
+    naming each broken rule, 503 `dependency_unavailable` when a lookup cannot answer, and nothing is created. The
+    person creating it is its owner when they are an active member of the team, and the team's admin its sponsor when
+    the team has exactly one; neither is set when who is in the team cannot be read."""
     if not me.team_id:
         # A dev session naming no team acts across teams; an agent belongs to exactly one.
         raise ValidationFailed(
@@ -447,10 +465,17 @@ async def create_agent(rt: Rt, me: Mk, body: AgentInput) -> JSONResponse:
         from .agent_spec import stored_for_new  # noqa: PLC0415 - agent_spec imports this module's changeable
 
         stored = await stored_for_new(rt, me, me.team_id, body.spec)
+        owner, sponsor = await starting_people(rt, me, me.team_id)
         aid = await registry(rt).create(
-            stored, by=me.email, team_id=me.team_id, template_id=body.template_id, protection=body.protection
+            stored,
+            by=me.email,
+            team_id=me.team_id,
+            template_id=body.template_id,
+            protection=body.protection,
+            owner=owner,
+            sponsor=sponsor,
         )
-        return ok(await _view(rt, aid), status=201)
+        return ok(await _view(rt, me, aid), status=201)
     spec: Json = {
         "name": body.name,
         "role": body.role,
@@ -462,19 +487,27 @@ async def create_agent(rt: Rt, me: Mk, body: AgentInput) -> JSONResponse:
         "suggestions": [],
         "guardrails": GUARDRAILS,
     }
+    owner, sponsor = await starting_people(rt, me, me.team_id)
     aid = await registry(rt).create(
-        spec, by=me.email, team_id=me.team_id, template_id=body.template_id, protection=body.protection
+        spec,
+        by=me.email,
+        team_id=me.team_id,
+        template_id=body.template_id,
+        protection=body.protection,
+        owner=owner,
+        sponsor=sponsor,
     )
-    return ok(await _view(rt, aid), status=201)
+    return ok(await _view(rt, me, aid), status=201)
 
 
 @router.get("/{agent_id}", name="get", tags=["agents"], response_model=Envelope[Agent])
 async def get_agent(rt: Rt, me: Reader, agent_id: str) -> JSONResponse:
     directory = await _directory(rt)
     async with isolation.request_transaction():
-        view = await _view(rt, agent_id, directory=directory)
+        view, row = await _read(rt, agent_id, directory)
         rights_of = await rights(lambda action: changeable(rt, me, agent_id, action))
-    # platform-service names the team with nothing open.
+    # platform-service names the people and the team with nothing open.
+    view["governance"] = await governance_of(rt, me, row, view["toolIds"], directory)
     return ok({**view, **await team_name(rt, cast(str | None, view.get("teamId"))), **rights_of})
 
 
@@ -506,7 +539,23 @@ async def update_agent(rt: Rt, me: Cl, agent_id: str, body: AgentPatch) -> JSONR
         # The spec read next gives this name: export takes a stored key that changed since the document was written.
         await reg.save(agent_id, {**spec, "name": body.name}, by=me.email, note=body.note or "", base=read)
     await reg.set_template(agent_id, template_id=body.template_id, protection=body.protection)
-    return ok(await _view(rt, agent_id))
+    return ok(await _view(rt, me, agent_id))
+
+
+@router.put("/{agent_id}/governance", name="set_governance", tags=["agents"], response_model=Envelope[Agent])
+async def set_governance(rt: Rt, me: Me, agent_id: str, body: GovernanceIn) -> JSONResponse:
+    """Sets the agent's owner, sponsor or declared data class. A field left out stays as it is and null clears it.
+    They belong to the agent, not to a version: no draft is saved, what is live does not change, and each field that
+    changed is one entry in the audit log.
+
+    Needs agents.edit in the agent's team. 422 `not_in_team` when the owner or sponsor is not an active member of that
+    team, 422 `class_below_tools` when the class is lower than the highest its tools declare (`details.minimum`), and
+    503 `dependency_unavailable` when the team's people or the tools' classes cannot be read; nothing is saved in any
+    of them."""
+    row = await changeable(rt, me, agent_id, "edit")
+    changes = await checked_changes(rt, me, row, body)
+    await registry(rt).set_governance(agent_id, changes, by=me.email)
+    return ok(await _view(rt, me, agent_id))
 
 
 async def checked_tools(rt: Runtime, tool_ids: list[str], granted: list[str]) -> list[str]:
@@ -704,7 +753,7 @@ async def discard_draft(rt: Rt, me: Me, agent_id: str) -> JSONResponse:
     a publish request for the draft is pending."""
     await changeable(rt, me, agent_id, "discard the draft of")
     await registry(rt).discard_draft(agent_id, by=me.email)
-    return ok(await _view(rt, agent_id))
+    return ok(await _view(rt, me, agent_id))
 
 
 @router.post("/{agent_id}/versions/{version}/restore", response_model=Envelope[Agent])
@@ -714,7 +763,7 @@ async def restore_version(rt: Rt, me: Me, agent_id: str, version: int) -> JSONRe
     await changeable(rt, me, agent_id, "restore a version of")
     old = await reg.version(agent_id, version)
     await reg.save(agent_id, dict(old.spec), by=me.email, note=f"Restored from v{version}")
-    return ok(await _view(rt, agent_id))
+    return ok(await _view(rt, me, agent_id))
 
 
 async def _publish_decision(
@@ -736,23 +785,48 @@ async def _publish_decision(
 
 @router.get("/{agent_id}/publish-preview", response_model=Envelope[PublishDecisionFields])
 async def publish_preview(rt: Rt, me: Me, agent_id: str, version: Annotated[int, Query()]) -> JSONResponse:
-    """Whether publishing the newest draft would wait for review, and why; nothing is opened or changed."""
+    """Whether publishing the newest draft would wait for review, and why; nothing is opened or changed. It waits
+    (`policy_unread`) while the team's review, eval or owner rule cannot be read, as the request then does."""
     # The team's publish policy is read from platform-service first, with nothing open.
     document = await team_document(rt)
     async with isolation.request_transaction():
         row = await changeable(rt, me, agent_id, "publish")
         require_newest_draft(row, version)
         decision = await _publish_decision(rt, agent_id, row, version, document)
-    return ok(decision.record())
+    # An eval or owner rule nobody could read holds the request (request_publish); the dialog says so first. Asked
+    # with the transaction closed: both rules are read from platform-service and add no statement here.
+    return ok(_held(decision, await _rules_unread(rt, row)).record())
 
 
-# The one eval problem that holds a publish request for a reviewer instead of refusing it.
-HELD = "eval_setting_unread"
+# The problems that hold a publish request for a reviewer instead of refusing it: a rule that could not be read.
+HELD: Final = frozenset({eval_gate.SETTING_UNREAD, *owner_gate.UNREAD_KINDS})
 
 
-async def _publish_problems(rt: Runtime, row: AgentRow, version: int, spec: Json) -> list[Json]:
+def _held(decision: Decision, unread: bool) -> Decision:
+    """`decision`, waiting for a reviewer whatever the policy when a rule could not be read (`policy_unread`)."""
+    return replace(decision, review_required=True, reason="policy_unread") if unread else decision
+
+
+async def _rules_asked(rt: Runtime, row: AgentRow) -> tuple[bool | None, list[Json]]:
+    """The team's eval rule and owner rule as platform-service answers them: whether evals are required (None when it
+    cannot be read) and the owner problems (`owner_gate`). Neither touches the database, so a route asks with no
+    connection held."""
+    return await eval_gate.evals_required(rt, row.team_id), await owner_gate.problems(rt, row)
+
+
+async def _rules_unread(rt: Runtime, row: AgentRow) -> bool:
+    """Whether the team's eval rule or owner rule cannot be read now. The eval cases and runs, which the preview does
+    not show, are left to the check and the publish."""
+    evals, owner = await _rules_asked(rt, row)
+    return evals is None or any(p["kind"] in owner_gate.UNREAD_KINDS for p in owner)
+
+
+async def _publish_problems(
+    rt: Runtime, row: AgentRow, version: int, spec: Json, asked: tuple[bool | None, list[Json]] | None = None
+) -> list[Json]:
     """What stops a version's publish: what its brief names and the agent lacks, what in the skills it pins must not
-    run as stored, and its evals (`eval_gate`). The check and the publish both read this list."""
+    run as stored, its evals (`eval_gate`) and its owner (`owner_gate`). The check and the publish both read this
+    list. `asked` is the two rules when the caller asked them itself (`_rules_asked`)."""
     brief = cast(list[Json], agent_brief.publish_problems(spec))
     pins = cast(list[Json], await skill_pin_problems(rt, spec))
     # The spec file's rules, read again now: a helper, skill or tool the draft named at its save may have gone since.
@@ -762,7 +836,8 @@ async def _publish_problems(rt: Runtime, row: AgentRow, version: int, spec: Json
         {"kind": "spec_invalid", "message": f"{p.message} ({p.path or '/'}, {p.code})"}
         for p in await spec_problems(rt, row, spec)
     ]
-    return [*brief, *pins, *broken, *await eval_gate.problems(rt, row, version)]
+    evals, owner = asked if asked is not None else await _rules_asked(rt, row)
+    return [*brief, *pins, *broken, *(await eval_gate.gate_with(rt, row, version, evals))[0], *owner]
 
 
 @router.get("/{agent_id}/prompt", name="prompt", tags=["agents"], response_model=Envelope[AgentPrompt])
@@ -777,35 +852,43 @@ async def agent_prompt(
 
 
 @router.get("/{agent_id}/publish-check", response_model=Envelope[AgentPublishCheck])
-async def publish_check(rt: Rt, me: Me, _: Tx, agent_id: str, version: Annotated[int, Query()]) -> JSONResponse:
+async def publish_check(rt: Rt, me: Me, agent_id: str, version: Annotated[int, Query()]) -> JSONResponse:
     """What stops the newest draft from being published, each with the field it is in (`position`): a reference the
-    brief names that the agent does not hold. Nothing is opened or changed; the publish refuses the same list
-    (422 `cannot_publish`). 422 `not_newest_draft` for any other version."""
-    row = await changeable(rt, me, agent_id, "publish")
-    require_newest_draft(row, version)
-    problems = await _publish_problems(rt, row, version, (await registry(rt).version(agent_id, version)).spec)
-    # An unread eval setting is listed but does not stop the request: it holds it for a reviewer (request_publish).
+    brief names that the agent does not hold, or no owner while the team requires one. Nothing is
+    opened or changed; the publish refuses the same list (422 `cannot_publish`). A rule that could not be read
+    (`eval_setting_unread`, `owner_setting_unread`, `owner_unread`) is a warning: `canRequest` stays true and the
+    request waits for a reviewer. 422 `not_newest_draft` for any other version."""
+    async with isolation.request_transaction():
+        row = await changeable(rt, me, agent_id, "publish")
+        require_newest_draft(row, version)
+    # The team's rules are asked of platform-service between the two reads, with no connection held.
+    asked = await _rules_asked(rt, row)
+    async with isolation.request_transaction():
+        spec = (await registry(rt).version(agent_id, version)).spec
+        problems = await _publish_problems(rt, row, version, spec, asked)
+    # An unread rule (HELD) is listed but does not stop the request: it holds it for a reviewer (request_publish).
     blockers = [blocker_of(cast(Problem, p)) for p in problems]
     for b in blockers:
-        if b["code"] == HELD:
+        if b["code"] in HELD:
             b["level"] = "warning"
-    return ok({"canRequest": all(p["kind"] == HELD for p in problems), "problems": problems, "blockers": blockers})
+    return ok({"canRequest": all(p["kind"] in HELD for p in problems), "problems": problems, "blockers": blockers})
 
 
 @router.post("/{agent_id}/publish-requests", response_model=Envelope[PublishReview], status_code=201)
 async def request_publish(rt: Rt, me: Me, agent_id: str, body: PublishRequestInput) -> JSONResponse:
     """Opens an `agent_publish` review for the newest draft, or publishes it at once when the team's publish policy
-    needs no review (`publish_preview` says which beforehand): its definition goes live and its graph compiles."""
+    needs no review (`publish_preview` says which beforehand): its definition goes live and its graph compiles. It
+    waits for a reviewer whatever the policy while the team's eval or owner rule cannot be read (`policy_unread`)."""
     reg = registry(rt)
     row = await changeable(rt, me, agent_id, "publish")
     require_newest_draft(row, body.version)
     v = await reg.version(agent_id, body.version)
     spec = v.spec
     problems = await _publish_problems(rt, row, body.version, spec)
-    # An unread eval setting holds the request for a reviewer, as an unread publishReview does; the approval reads the
-    # setting again and refuses while it is still unread (publish_reviews.decide), so nothing publishes unchecked.
-    unread = any(p["kind"] == HELD for p in problems)
-    problems = [p for p in problems if p["kind"] != HELD]
+    # An unread rule holds the request for a reviewer, as an unread publishReview does; the approval reads the rule
+    # again and refuses while it is still unread (publish_reviews.decide), so nothing publishes unchecked.
+    unread = any(p["kind"] in HELD for p in problems)
+    problems = [p for p in problems if p["kind"] not in HELD]
     if problems:
         raise Unprocessable(
             "This version cannot be published yet: " + " ".join(str(p["message"]) for p in problems),
@@ -818,9 +901,7 @@ async def request_publish(rt: Rt, me: Me, agent_id: str, body: PublishRequestInp
     await check_temperature_range(rt.model_aliases, spec, rt.settings.model_alias, at_publish=True)
     named = cast(dict[str, str], spec.get("accounts") or {})
     await require_team_accounts(rt, str(row.team_id or ""), [("The agent", a, n) for a, n in named.items()])
-    decision = await _publish_decision(rt, agent_id, row, body.version)
-    if unread:
-        decision = replace(decision, review_required=True, reason="policy_unread")
+    decision = _held(await _publish_decision(rt, agent_id, row, body.version), unread)
     approved = not decision.review_required
     published = row.published_version
     live = (await reg.version(agent_id, published)).spec if published is not None else None
@@ -865,7 +946,7 @@ async def set_paused(rt: Rt, me: Me, agent_id: str, body: PausedInput) -> JSONRe
         take_down(rt, agent_id)
     elif published is not None:
         go_live(rt, agent_id, int(published), (await reg.version(agent_id, int(published))).spec)
-    return ok(await _view(rt, agent_id))
+    return ok(await _view(rt, me, agent_id))
 
 
 @router.post("/{agent_id}/test", name="test", tags=["agents"], response_model=Envelope[AgentTestTurn])
@@ -875,7 +956,8 @@ async def test_agent(rt: Rt, me: Me, agent_id: str, body: TestInput) -> JSONResp
     acting. The console tests on a real thread instead (POST /chat/threads with test: true); this
     route goes once the use cases that call it move there."""
     row = await changeable(rt, me, agent_id, "test")
-    return ok(await one_test_turn(rt, agent_id, body.message, row=row))
+    with asked_by(person_email(me)):
+        return ok(await one_test_turn(rt, agent_id, body.message, row=row))
 
 
 @router.post("/{agent_id}/eval-runs", response_model=Envelope[EvalRunRecord | AgentEvalRun])
@@ -894,7 +976,8 @@ async def create_eval_run(
         return ok(await run_saved(rt, me, row, trigger=body.trigger or TRIGGER_MANUAL))
     cases = parse_cases([item.model_dump(by_alias=True) for item in body.cases])
     turn = version_turn(rt, row, int(row.version))
-    return ok(await run_eval(agent_id, cases, turn, judge=judge_for(rt), prices=prices_of(rt)))
+    with asked_by(person_email(me)):
+        return ok(await run_eval(agent_id, cases, turn, judge=judge_for(rt), prices=prices_of(rt)))
 
 
 @router.post("/{agent_id}/jobs", response_model=Envelope[JobArmed], response_model_exclude_none=True)
