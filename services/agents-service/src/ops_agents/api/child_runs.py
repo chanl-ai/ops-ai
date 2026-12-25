@@ -4,6 +4,7 @@ turn reaches through `GraphDeps.workflows`.
 A call finds or creates the child thread keyed by the tool call's idempotency key (`external_key`), so a turn
 retried after a crash meets the same child; runs it under the child's own lease, exactly as a route would; and
 returns its result, or a handle when it stopped at a review, which Cases and Reviews then show like any workflow.
+A v2 workflow runs on the runner's queue instead: the call waits `ENGINE_WAIT_SECONDS` and answers with the run's state.
 """
 
 from __future__ import annotations
@@ -13,13 +14,13 @@ import hashlib
 from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from ops_access import can
 from ops_agent_kernel.ports import ToolOutcome
 from ops_agent_kernel.types import ToolGrant
 from ops_contracts.skill_run import called_as
-from ops_engine.store import TERMINAL, DefinitionRow, DefinitionStore, RunStore
+from ops_engine.store import TERMINAL, DefinitionRow, DefinitionStore, RunRow, RunStore
 from ops_service_kit import narrow
 from ops_service_kit.errors import ApiError, Conflict, Forbidden, NotFound, Unprocessable, ValidationFailed
 from ops_service_kit.http import Json, JsonValue
@@ -34,9 +35,13 @@ from ..store.tenancy import NoTenantError, current_team
 from .auth import Principal, caller_of, person_email
 from .deps import Runtime
 from .engine_runs import start_run
+from .event_log import REVIEW_KINDS
 from .run_person import run_email
 from .runs import as_thread_team, config, execute, graph_store, pending, require_graphs, resolve
 from .workflow_registry import registry, thread_pin
+
+if TYPE_CHECKING:
+    from .engine_reviews import ReviewPayload
 
 log = get_logger("ops_agents.api.child_runs")
 
@@ -203,9 +208,62 @@ async def published_workflows(rt: Runtime) -> list[dict[str, Any]]:
     return [r.model_dump() for r in rows if r.status not in ("paused", "deleted") and r.published_version is not None]
 
 
-# How long a turn waits for a v2 workflow it started to end or pause; past it the turn gets the run's handle.
-ENGINE_WAIT_SECONDS = 90.0
+# How long a turn waits for a v2 workflow it started to end or pause; past it the turn gets the run's handle. The
+# reply's own limit (TurnRequest.deadline_seconds) also covers the model calls before and after the tool, so most of it
+# is left for them: a reply stopped at its limit would lose the run's id.
+ENGINE_WAIT_SECONDS = 30.0
 ENGINE_POLL_SECONDS = 0.25
+# Nothing more happens to a run in one of these until time passes or someone acts, so the turn stops waiting.
+ENGINE_AT_REST = (*TERMINAL, "waiting", "stuck")
+
+# What the agent reads with a run that has not ended, by what the run waits for. Kept in the call's output, so a turn
+# resumed from the record reads it as the first one did.
+STILL_GOING = (
+    "The workflow run is still going and there is no result yet. It has not failed and it has not finished: tell the "
+    "person that this call's card shows its state. Do not start it again."
+)
+WAITS_FOR = {
+    None: "It goes on by itself.",
+    "person": "It waits for a person, who answers it in Human Tasks.",
+    "time": "It waits for a set time and then goes on by itself.",
+    "runs": "It waits for other runs it started.",
+    "event": "It waits for something outside the workflow.",
+}
+STUCK = (
+    "The workflow run stopped part-way and there is no result yet. It has not failed and it has not finished: tell the "
+    "person someone can retry it from the run's page. Do not start it again."
+)
+
+
+def waiting_for(payload: Json) -> str:
+    """What a waiting run waits for, by its pause: `person`, `time`, `runs` (ones it started) or `event`."""
+    from .engine_reviews import connect_wait  # noqa: PLC0415 - engine_reviews imports this module's users
+
+    kind = payload.get("kind")
+    if kind in REVIEW_KINDS or connect_wait(cast("ReviewPayload", payload)) is not None:
+        return "person"
+    return {"wait": "time", "children": "runs"}.get(str(kind), "event")
+
+
+def run_outcome(run: RunRow) -> ToolOutcome:
+    """A v2 run as the call that started it answers: its true state, a result only once it has one, and an error only
+    when it failed. A run that has not ended is a call that worked."""
+    out: Json = {"runId": run.id, "workflow": run.workflow_id, "status": run.status}
+    if run.status == "succeeded":
+        return ToolOutcome(ok=True, output=out | {"status": "finished", "outcome": run.output})
+    if run.status == "failed":
+        return ToolOutcome(ok=False, output=out | {"error": run.error or "The workflow run failed."})
+    if run.status == "cancelled":
+        return ToolOutcome(ok=False, output=out | {"error": "The workflow run was cancelled."})
+    waits: str | None = None
+    if run.status == "waiting":
+        payload = narrow.an_object((run.waiting or {}).get("payload") or {}, "a waiting step's payload")
+        waits = waiting_for(payload)
+        out["waitingFor"] = waits
+        if payload.get("kind") in REVIEW_KINDS:
+            out |= {"status": "waiting_review", "reviewId": str(payload.get("step_id") or run.id)}
+    out["note"] = STUCK if run.status == "stuck" else f"{STILL_GOING} {WAITS_FOR[waits]}"
+    return ToolOutcome(ok=True, output=out, for_model=out)
 
 
 async def engine_workflows(rt: Runtime) -> list[dict[str, Any]]:
@@ -419,7 +477,8 @@ class ChildRuns:
         self, stored: DefinitionRow, arguments: Json, *, key: str, parent_thread_id: str
     ) -> ToolOutcome:
         """Starts a v2 workflow through the runner's queue, keyed by the tool call so a retried turn meets the same
-        run, and waits for a worker to end or pause it. The output carries the run id, so the chat links the run."""
+        run, and waits a while for a worker to end or pause it. The output carries the run id, so the chat links the
+        run and follows it from there."""
         parent = await graph_store(self.rt).thread_row(parent_thread_id)
         meta = parent.meta_object() if parent is not None else {}
         runs = RunStore(EngineTransactions(self.rt.db))
@@ -441,22 +500,12 @@ class ChildRuns:
         except Unprocessable as e:
             # The arguments do not match the workflow's input: the agent reads which field and why, and may call again.
             return ToolOutcome(ok=False, output={"error": e.message, "code": e.code, "details": e.details})
-        waited = 0.0
-        while run.status not in (*TERMINAL, "waiting") and waited < ENGINE_WAIT_SECONDS:
+        clock = asyncio.get_running_loop()
+        until = clock.time() + ENGINE_WAIT_SECONDS
+        while run.status not in ENGINE_AT_REST and clock.time() < until:
             await asyncio.sleep(ENGINE_POLL_SECONDS)
-            waited += ENGINE_POLL_SECONDS
             run = await runs.row(run.id) or run
-        status = {"succeeded": "finished", "waiting": "waiting_review"}.get(run.status, run.status)
-        out: Json = {"runId": run.id, "workflow": stored.workflow_id, "status": status}
-        if run.status == "succeeded":
-            out["outcome"] = run.output
-        if run.status == "failed":
-            out["error"] = run.error
-        if run.status not in (*TERMINAL, "waiting"):
-            # Not done within the wait: the run goes on (Cases and the run page show it), but the call did not finish,
-            # so the model must not read it as a success.
-            out["error"] = f"the workflow did not finish within {ENGINE_WAIT_SECONDS:.0f} seconds; it is still {status}"
-        return ToolOutcome(ok=run.status in ("succeeded", "waiting"), output=out)
+        return run_outcome(run)
 
     async def _run(self, thread_id: str, graph_input: Json, *, run_id: str) -> None:
         await run_child(self.rt, thread_id, graph_input, run_id=run_id)

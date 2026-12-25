@@ -14,6 +14,26 @@ page: [runtime.md](runtime.md).
 | Finish | A child that ends returns its final status and outputs as the tool result, and the agent answers from it in the same turn |
 | Pause | A child that stops at a review returns a handle (`threadId`, `status: waiting_review`). The agent's turn ends with that answer; the child's review appears in Cases and Reviews and is decided there like any workflow review |
 
+## A workflow on the runner
+
+A v2 workflow runs on the workflow runner's queue, so a call to it answers with a run (`runId`), not a child thread. The
+call waits 30 seconds (`child_runs.ENGINE_WAIT_SECONDS`), which leaves the reply most of its 120 seconds to answer, and
+then returns the run's state. A run that has not ended is a call that worked, with no result and no error.
+
+| The run | The call's `status` | What else it carries |
+|---|---|---|
+| Queued or running | `queued`, `running` | A `note` telling the agent the run is still going and has no result |
+| Paused at a review | `waiting_review` | `reviewId`, `waitingFor: person` and the note |
+| Paused for anything else | `waiting` | `waitingFor` (`time`, `runs`, `event`, or `person` for an account to connect) and the note |
+| Stopped part-way | `stuck` | A note that someone can retry it |
+| Finished | `finished` | `outcome` |
+| Failed or cancelled | `failed`, `cancelled` | `error`; the call is a failed call |
+
+In the console the call's card reads the run (`GET /v1/runs/{id}`) with the reader's own rights and shows its state from
+then on (`lib/chat-run.ts`, `useChatRun`). It reads only while the tab is in view, less often the longer the card is
+open, and stops when the run ends or after an hour. A reader who may not open the run sees that, with the state it had
+when the reply ended.
+
 ## Rules
 
 | Rule | Why |
@@ -30,4 +50,4 @@ page: [runtime.md](runtime.md).
 ## Open
 
 Telling the parent conversation when a paused child later finishes (a follow-up message, or an event on the
-team stream) is not built; today the person reads the child in Cases.
+team stream) is not built; today the person reads the child in Cases, or a runner workflow's state on the call's card.

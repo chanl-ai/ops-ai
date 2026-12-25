@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-25",
+  "title": "Chat shows a long workflow's real state",
+  "description": "A workflow started from chat no longer reads as failed when it takes long. Its card follows the run until it ends.",
+  "tag": "fix"
+}
