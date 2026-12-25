@@ -22,6 +22,7 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_identity import Auth
+from ops_kb import jobs as kb_job_module
 from ops_kb.agents import StaticAgents
 from ops_kb.app import create_kb_app
 from ops_kb.files import KnowledgeFiles
@@ -32,6 +33,7 @@ from ops_kb.store import KnowledgeStore, knowledge
 from ops_kb.tool_sources import Answer
 from ops_service_kit.settings import Settings
 from ops_store import isolation
+from ops_store.job_runner import JobRunner
 
 from .conftest import intakes
 from .pdfs import HARDSHIP, RATES
@@ -463,3 +465,126 @@ async def test_removing_a_source_removes_its_jobs(engine: AsyncEngine, tenant: s
         assert [j for j in await jobs(engine, tenant) if j.status == "queued"]
         assert (await c.delete(f"/v1/sources/{src}")).status_code == 204
         assert await jobs(engine, tenant) == []
+
+
+async def test_a_fault_after_a_run_ended_leaves_it_ended_and_the_schedule_runs_on(
+    engine: AsyncEngine, tenant: str, tmp_path: Path, monkeypatch: Any
+) -> None:
+    monkeypatch.setenv("OPS_KB_SYNC_WAIT_S", "0")
+    files = _files(tmp_path)
+    faulted, workers = asyncio.Event(), list[JobRunner]()
+    make = kb_job_module.worker
+
+    def kept(service: KnowledgeService, **options: Any) -> JobRunner:
+        workers.append(make(service, **options))
+        return workers[-1]
+
+    async def dropped(*_: Any) -> None:
+        faulted.set()
+        raise ConnectionError("the database dropped the connection")
+
+    monkeypatch.setattr(kb_job_module, "worker", kept)
+    async with server(engine, tenant, files, Gate(files)) as c:
+        src = await two_files(c)
+        data(await c.patch(f"/v1/sources/{src}", json={"schedule": {"kind": "hourly"}}))
+        monkeypatch.setattr(KnowledgeService, "write_urls", dropped)
+        run_id = data(await c.post(f"/v1/sources/{src}/sync"), 202)["id"]
+        await asyncio.wait_for(faulted.wait(), WAIT_S)
+        # The worker has finished with the job, so the run shows what the fault left.
+        await asyncio.wait_for(workers[-1].drain(), WAIT_S)
+        run = await run_of(c, run_id)
+        assert run["status"] == "success", f"a fault after the run ended put it back to {run['status']}"
+        with isolation.tenant_wide("test: the next day's minute pass", tenant_id=tenant):
+            ran = await run_due(_store_client(engine, tenant, files), datetime.now(UTC) + timedelta(hours=30))
+        assert src in ran, "the source's schedule queued nothing"
+        assert (await ended(c, (await runs_of(c, src))[0]["id"]))["status"] == "success"
+
+
+async def test_cancelling_a_running_file_sync_ends_it_after_the_current_file(
+    engine: AsyncEngine, tenant: str, tmp_path: Path, monkeypatch: Any
+) -> None:
+    monkeypatch.setenv("OPS_KB_SYNC_WAIT_S", "0")
+    files = _files(tmp_path)
+    gate = Gate(files)
+    async with server(engine, tenant, files, gate) as c:
+        src = (await file_source(c))["id"]
+        await upload(c, src, "hardship.pdf", HARDSHIP)
+        await upload(c, src, "rates.pdf", RATES)
+        gate.shut()
+        run_id = data(await c.post(f"/v1/sources/{src}/sync"), 202)["id"]
+        await asyncio.wait_for(gate.held.wait(), WAIT_S)
+        data(await c.post(f"/v1/sync-runs/{run_id}/cancel"))
+        gate.opened.set()
+        run = await ended(c, run_id)
+        assert (run["status"], gate.seen) == ("cancelled", 1), run
+
+
+async def test_cancelling_a_running_tool_sync_ends_it_after_the_current_page(
+    engine: AsyncEngine, tenant: str, tmp_path: Path, monkeypatch: Any
+) -> None:
+    monkeypatch.setenv("OPS_KB_SYNC_WAIT_S", "0")
+    files, web = _files(tmp_path), WebPlugin()
+    held, opened, fetched = asyncio.Event(), asyncio.Event(), list[str]()
+    real = web.call
+
+    async def slow(tenant_id: str, team_id: str, tool: str, args: dict[str, Any], *, act: str) -> Answer:
+        if tool.endswith("get_page"):
+            fetched.append(str(args["id"]))
+            held.set()
+            await opened.wait()
+        return await real(tenant_id, team_id, tool, args, act=act)
+
+    web.call = slow  # type: ignore[method-assign]
+    async with server(engine, tenant, files, Gate(files), web) as c:
+        body = {"type": "tool", "name": "Help", "config": {"plugin": "opsai.web", "source": "site",
+                "values": {"start": ["https://help.northbank.test/"]}}}  # fmt: skip
+        src = data(await c.post("/v1/sources", json=body), 201)["id"]
+        run_id = data(await c.post(f"/v1/sources/{src}/sync"), 202)["id"]
+        await asyncio.wait_for(held.wait(), WAIT_S)
+        data(await c.post(f"/v1/sync-runs/{run_id}/cancel"))
+        opened.set()
+        run = await ended(c, run_id)
+        assert (run["status"], len(fetched)) == ("cancelled", 1), run
+
+
+async def test_a_job_waiting_for_a_held_source_keeps_its_tries_and_starts_soon_after(
+    engine: AsyncEngine, tenant: str, tmp_path: Path, monkeypatch: Any
+) -> None:
+    monkeypatch.setenv("OPS_KB_SYNC_WAIT_S", "0")
+    files = _files(tmp_path)
+    async with server(engine, tenant, files, Gate(files)) as c:
+        src = await two_files(c)
+        # Another run's lease, lapsing by itself after the job has found it held.
+        with isolation.tenant_wide("test: another run holds the source", tenant_id=tenant):
+            assert await KnowledgeStore(engine).claim(tenant, src, owner="lease_other", seconds=6)
+        run_id = data(await c.post(f"/v1/sources/{src}/sync"), 202)["id"]
+
+        async def done() -> dict[str, Any] | None:
+            run = await run_of(c, run_id)
+            return run if run["status"] not in ("queued", "running") else None
+
+        run = await until("the run starts soon after the source is free", done, 25)
+        assert (run["status"], run["attempt"]) == ("success", 1), run
+
+
+async def test_what_queued_behind_a_run_starts_when_that_run_ends(
+    engine: AsyncEngine, tenant: str, tmp_path: Path, monkeypatch: Any
+) -> None:
+    monkeypatch.setenv("OPS_KB_SYNC_WAIT_S", "0")
+    # A held job left to its own wait would not come back within this test.
+    monkeypatch.setattr("ops_kb.jobs.HELD_WAIT_S", 600.0)
+    files = _files(tmp_path)
+    gate = Gate(files)
+    async with server(engine, tenant, files, gate) as c:
+        src = await two_files(c)
+        gate.shut()
+        await queued_rebuild(c, src)
+        await asyncio.wait_for(gate.held.wait(), WAIT_S)
+        run_id = data(await c.post(f"/v1/sources/{src}/sync"), 202)["id"]
+
+        async def put_back() -> bool:
+            return any(j.key == run_id and j.status == "queued" and j.generation for j in await jobs(engine, tenant))
+
+        await until("the job finds the source held and waits", put_back)
+        gate.opened.set()
+        assert (await ended(c, run_id))["status"] == "success"
