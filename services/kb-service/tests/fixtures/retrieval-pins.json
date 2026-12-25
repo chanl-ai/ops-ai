@@ -122,6 +122,17 @@
         "version": "v1"
       },
       {
+        "document": "Customer help",
+        "kb": "Help",
+        "lanes": {
+          "meaning": 0.494
+        },
+        "page": 3,
+        "score": 0.00984,
+        "section": "Late fees",
+        "version": "v1"
+      },
+      {
         "document": "Mortgage Hardship Policy",
         "kb": "Lending",
         "lanes": {
@@ -147,21 +158,10 @@
         "document": "Customer help",
         "kb": "Help",
         "lanes": {
-          "meaning": 0.494
-        },
-        "page": 3,
-        "score": 0.00937,
-        "section": "Late fees",
-        "version": "v1"
-      },
-      {
-        "document": "Customer help",
-        "kb": "Help",
-        "lanes": {
           "meaning": 0.474
         },
         "page": 2,
-        "score": 0.00923,
+        "score": 0.00968,
         "section": "Early repayment",
         "version": "v1"
       }
@@ -212,7 +212,7 @@
           "meaning": 0.493
         },
         "page": 1,
-        "score": 0.00968,
+        "score": 0.00984,
         "section": "1 Eligibility",
         "version": "v1"
       },
@@ -223,7 +223,7 @@
           "meaning": 0.492
         },
         "page": 2,
-        "score": 0.00952,
+        "score": 0.00968,
         "section": "2 Interest",
         "version": "v1"
       },
@@ -234,7 +234,7 @@
           "meaning": 0.476
         },
         "page": 1,
-        "score": 0.00937,
+        "score": 0.00952,
         "section": "1 Fixed rates",
         "version": "v1"
       }

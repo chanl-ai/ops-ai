@@ -74,7 +74,7 @@ from .query_steps import (
 )
 from .readings import READING_PENDING, ReadingAnswer, Readings, page_readers, parsed_of, read_with
 from .repeats import lines_of, repeated, without
-from .retrieval import Found, Lane, Passage, Retriever, Scope, Search, kept
+from .retrieval import LANES, Found, Passage, Retriever, Scope, Search, kept
 from .schemas import (
     AccessSettings,
     AnswerSettings,
@@ -3020,13 +3020,15 @@ class KnowledgeService:
         scored = max(how.limit, RERANK_POOL) if within_s is None else 2 * how.limit
         # A reranked search is fused without the per-document cap: the reranker sees every match of a long document,
         # and the cap is applied to its order (`_reranked`).
-        pool = dataclasses.replace(how, limit=scored, per_item=None) if steps.rerank_alias else how
+        pool = how.pool(scored) if steps.rerank_alias else how
         found = await self.retriever.search(tenant, [b.id for b in bases], searched, pool, deadline=deadline)
         found = dataclasses.replace(found, rewrite=rewrite)
         if steps.rerank_alias is None:
             return found
         by = None if within_s is None else deadline - RERANK_MARGIN_S
-        found = await self._reranked(tenant, found, searched, steps.rerank_alias, how.limit, by=by)
+        found = await self._reranked(
+            tenant, found, searched, steps.rerank_alias, how.limit, by=by, per_base=how.base_limits()
+        )
         if found.rerank is not None and found.rerank["ran"]:
             found.rerank["limits"] = "query" if within_s is None else "agent"
         return found
@@ -3060,17 +3062,26 @@ class KnowledgeService:
         return [have.get(d) for d in digests]
 
     async def _reranked(
-        self, tenant: str, found: Found, question: str, alias: str, limit: int, *, by: float | None = None
+        self,
+        tenant: str,
+        found: Found,
+        question: str,
+        alias: str,
+        limit: int,
+        *,
+        by: float | None = None,
+        per_base: Mapping[str, int] | None = None,
     ) -> Found:
         """The fused pieces in the order the reranker scores them, cut to the bases' limit with at most two of one
-        document. A piece scored under RERANK_FLOOR is dropped and counted in the trace, so it never fills a place; a
-        piece the reranker's reply left out has no score and follows the scored ones. When the reranker cannot answer
-        the fused order stands, cut the same way, and nothing is dropped. `by` is the time on the event loop's clock a
-        waiting caller's rerank ends; with none left, no call is made."""
+        document and each base's own limit of its pieces (`per_base`). A piece scored under RERANK_FLOOR is dropped
+        and counted in the trace, so it never fills a place; a piece the reranker's reply left out has no score and
+        follows the scored ones. When the reranker cannot answer the fused order stands, cut the same way, and nothing
+        is dropped. `by` is the time on the event loop's clock a waiting caller's rerank ends; with none left, no call
+        is made."""
         started = time.monotonic()
         pool = found.passages
         rerank: RerankTrace = {"ran": False, "model": alias, "scored": 0}
-        passages = kept(pool, limit=limit)
+        passages = kept(pool, limit=limit, per_base=per_base)
         if pool:
             try:
                 if self.query_model is None:
@@ -3089,7 +3100,7 @@ class KnowledgeService:
                 ranked = order_by_band([(p, s) for p, s in judged if s is not None], tie=self.rerank_tie)
                 answering = [dataclasses.replace(p, reranked=s) for p, s in ranked if s >= RERANK_FLOOR]
                 unscored = [p for p, s in judged if s is None]
-                passages = kept([*answering, *unscored], limit=limit)
+                passages = kept([*answering, *unscored], limit=limit, per_base=per_base)
                 rerank["ran"], rerank["scored"] = True, len(pool)
                 rerank["dropped"] = len(ranked) - len(answering)
             except QueryStepFailed as e:
@@ -4746,27 +4757,41 @@ def scope_of(r: Retrieval) -> Scope:
 
 
 def search_settings(bases: list[BaseRow], *, limit: int | None = None) -> Search:
-    """One search over several bases: the lanes any of them asks for, the lowest threshold, the mean weight toward
-    meaning and the largest piece limit, so no base gets less than it asks; `limit` caps the pieces further. Scopes do
-    not merge: each base keeps its own."""
+    """One search over the bases, each by its own retrieval settings: its lanes, floors, weight toward meaning, piece
+    limit and scope, so a strict base keeps its floors beside a loose one. Over several bases the search asks every
+    lane a base asks for and returns at most the largest base limit; `limit` caps the pieces further, of each base and
+    of the whole."""
     if not bases:
         return Search(limit=limit or int(DEFAULT_RETRIEVAL["chunkLimit"]))
     settings = [RETRIEVAL({**narrow.an_object(DEFAULT_RETRIEVAL, "retrieval"), **b.retrieval}) for b in bases]
-    lanes: tuple[Lane, ...] = tuple(dict.fromkeys(lane for r in settings for lane in lanes_for(str(r["searchMode"]))))
-    most = max(int(r["chunkLimit"]) for r in settings)
+
+    def capped(pieces: int) -> int:
+        return min(pieces, limit) if limit else pieces
+
+    own = {
+        b.id: Search(
+            lanes=lanes_for(str(r["searchMode"])),
+            threshold=float(r["threshold"]),
+            meaning_threshold=float(r["meaningThreshold"]),
+            weight=float(r["hybridWeight"]),
+            limit=capped(int(r["chunkLimit"])),
+            scopes={b.id: scope_of(r)},
+        )
+        for b, r in zip(bases, settings, strict=True)
+    }
+    if len(own) == 1:
+        return next(iter(own.values()))
     return Search(
-        lanes=lanes,
-        threshold=min(float(r["threshold"]) for r in settings),
-        meaning_threshold=min(float(r["meaningThreshold"]) for r in settings),
-        weight=sum(float(r["hybridWeight"]) for r in settings) / len(settings),
-        limit=min(most, limit) if limit else most,
-        scopes={b.id: scope_of(r) for b, r in zip(bases, settings, strict=True)},
+        lanes=tuple(lane for lane in LANES if any(lane in h.lanes for h in own.values())),
+        limit=max(h.limit for h in own.values()),
+        scopes={k: sc for h in own.values() for k, sc in h.scopes.items()},
+        each=own,
     )
 
 
 def narrowed(how: Search, asked: Narrowed) -> Search:
-    """`how` with what the request asks on top: its collection and conditions, and its floors where they are higher
-    than the bases' own, so a request never widens a search."""
+    """`how` with what the request asks on top, for each base searched: its collection and conditions, and its floors
+    where they are higher than the base's own, so a request never widens a search."""
     filters = asked.filters
     return dataclasses.replace(
         how,
@@ -4775,6 +4800,7 @@ def narrowed(how: Search, asked: Narrowed) -> Search:
         conditions=tuple((c.key, c.op, c.value) for c in filters.conditions) if filters else (),
         threshold=max(how.threshold, asked.threshold or 0.0),
         meaning_threshold=max(how.meaning_threshold, asked.meaning_threshold or 0.0),
+        each={k: narrowed(own, asked) for k, own in how.each.items()},
     )
 
 

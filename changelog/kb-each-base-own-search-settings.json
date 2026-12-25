@@ -1,0 +1,1 @@
+{"date": "2026-12-25", "title": "Each knowledge base keeps its own search settings", "description": "When an agent searches several knowledge bases at once, each one keeps its own lowest scores, search mode, weight and passage limit.", "tag": "fix"}

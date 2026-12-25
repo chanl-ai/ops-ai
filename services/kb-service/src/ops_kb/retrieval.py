@@ -1,19 +1,22 @@
 """Finding passages for a question: the `Retriever` port, and `HybridRetriever`, the one search every caller uses
 (grounding, the search_knowledge tool, the Playground and the query route).
 
-Two lanes run and are fused. The keyword lane (store/fulltext.py) scores a unit by the share of the question's terms
-it holds; the meaning lane (store/vectors.py) by the cosine similarity of the question's vector to the unit's. Each
-lane drops what falls below the bases' threshold, so a question nothing answers gets no passage rather than a weak
-one. The rest are fused by reciprocal rank (k = 60), weighted toward meaning by the bases' hybrid weight; a piece found
-by one lane only keeps that lane's part. A child, question or FAQ unit returns the piece it points at, each piece once
-by its best unit, at most two from one item: counted in the final order, so a search that reranks is fused without the
-cap and its caller applies it to the ranked list (`kept`). Every result says which lanes were asked, which ran and why
-one did not (no vectors yet, the embedding model down, no embedding model in this stack)."""
+Two lanes run and are fused, for each base by its own settings: its lanes, its floors, its weight and its limit. A
+search of several bases fuses each base's pieces on their own and merges the lists by fused score (`merged`), so a
+strict base keeps its floors beside a loose one. The keyword lane (store/fulltext.py) scores a unit by the share of
+the question's terms it holds; the meaning lane (store/vectors.py) by the cosine similarity of the question's vector
+to the unit's. Each lane drops what falls below the bases' threshold, so a question nothing answers gets no passage
+rather than a weak one. The rest are fused by reciprocal rank (k = 60), weighted toward meaning by the bases' hybrid
+weight; a piece found by one lane only keeps that lane's part. A child, question or FAQ unit returns the piece it
+points at, each piece once by its best unit, at most two from one item: counted in the final order, so a search that
+reranks is fused without the cap and its caller applies it to the ranked list (`kept`). Every result says which lanes
+were asked, which ran and why one did not (no vectors yet, the embedding model down, no embedding model in this
+stack)."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Literal, Protocol, TypedDict
 
 from .query_steps import RerankTrace, RewriteTrace
@@ -86,10 +89,15 @@ class Scope:
         )
 
 
+def _none_named() -> dict[str, Search]:
+    return {}
+
+
 @dataclass(frozen=True)
 class Search:
-    """What the bases ask for: the lanes, the threshold each lane's score must reach, the weight toward meaning in
-    the fusion, and how many pieces return."""
+    """What one base asks for: the lanes, the threshold each lane's score must reach, the weight toward meaning in
+    the fusion, and how many pieces return. A search of several bases holds each base's own in `each`; its own lanes
+    are then every lane a base asks for and its limit the most pieces the whole search returns."""
 
     lanes: tuple[Lane, ...] = LANES
     # The keyword lane's floor: the share of the question's terms a unit holds.
@@ -110,6 +118,20 @@ class Search:
     # The most pieces of one document `fuse` returns. None fuses a pool for a reranker: the pool holds every match of
     # a long document, and the caller cuts the ranked list with `kept`.
     per_item: int | None = PER_ITEM
+    # Each base's own settings by its id when several are searched; a base not named is searched by these.
+    each: Mapping[str, Search] = field(default_factory=_none_named)
+
+    def of(self, kb_id: str) -> Search:
+        """The settings base `kb_id` is searched by."""
+        return self.each.get(kb_id, self)
+
+    def pool(self, size: int) -> Search:
+        """These settings fused for a reranker: `size` pieces, of each base too, with no cap per document."""
+        return replace(self, limit=size, per_item=None, each={k: h.pool(size) for k, h in self.each.items()})
+
+    def base_limits(self) -> dict[str, int]:
+        """The most pieces each base named in `each` may have in what the search returns."""
+        return {k: h.limit for k, h in self.each.items()}
 
 
 class LaneSkipped(TypedDict):
@@ -212,15 +234,36 @@ def fuse(lanes: Mapping[str, Sequence[KeywordHit] | Sequence[MeaningHit]], how: 
     return kept(out, limit=how.limit, per_item=how.per_item)
 
 
-def kept(passages: Sequence[Passage], *, limit: int, per_item: int | None = PER_ITEM) -> list[Passage]:
-    """The first `limit` of `passages` in their order, passing over a document's pieces after its first `per_item`."""
-    held: dict[str, int] = {}
+def kept(
+    passages: Sequence[Passage],
+    *,
+    limit: int,
+    per_item: int | None = PER_ITEM,
+    per_base: Mapping[str, int] | None = None,
+) -> list[Passage]:
+    """The first `limit` of `passages` in their order, passing over a document's pieces after its first `per_item` and
+    a base's pieces after its own limit in `per_base`."""
+    items: dict[str, int] = {}
+    bases: dict[str, int] = {}
     out: list[Passage] = []
     for p in passages:
         if len(out) == limit:
             break
-        if per_item is not None and held.get(p.item_id, 0) >= per_item:
+        if per_item is not None and items.get(p.item_id, 0) >= per_item:
             continue
-        held[p.item_id] = held.get(p.item_id, 0) + 1
+        if per_base is not None and bases.get(p.kb_id, 0) >= per_base.get(p.kb_id, limit):
+            continue
+        items[p.item_id] = items.get(p.item_id, 0) + 1
+        bases[p.kb_id] = bases.get(p.kb_id, 0) + 1
         out.append(p)
     return out
+
+
+def merged(found: Sequence[Sequence[Passage]], how: Search) -> list[Passage]:
+    """Several bases' fused pieces as one list, best first by fused score with `fuse`'s tie rule (scores within one
+    rank step are one position, ordered by the lanes' own scores), cut to the search's limit with at most each base's
+    own limit of its pieces. Each list was fused by its base's own settings, so no base's floor or weight reaches
+    another's pieces."""
+    every = [p for passages in found for p in passages]
+    every.sort(key=lambda p: (int(p.score / RANK_STEP), sum(p.lanes.values())), reverse=True)
+    return kept(every, limit=how.limit, per_item=None, per_base=how.base_limits())
