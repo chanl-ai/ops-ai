@@ -12,7 +12,8 @@ The pick, by changed file:
   member of at most WHOLE_MEMBER_MAX test files is picked whole; above that an `unsure` note counts the member's test
   files that were not picked;
 - any other file inside a Python member (migrations, seed, openapi.json): that member's whole tests folder;
-- a script in scripts/: scripts/tests/test_<script>.py and the tests that import it;
+- a script in scripts/: scripts/tests/test_<script>.py, the tests that import it, the tests of every script that
+  imports it (straight or through another script), and the tests that name its path;
 - a gate file (config/*.json, changelog/**/*.json, .gitignore, .githooks/*, or any file in scripts/ that is not Python,
   such as a shell or Node gate): every test in scripts/tests, the only pytest that drives them, plus an `unsure` note;
 - a deploy file: the scripts/tests files whose text names its path; when none does, every scripts/tests file plus an
@@ -24,7 +25,12 @@ full check (`make test`); the other picks still run.
 - a file under docs/ or a Markdown file: the test files whose text names it (its path, or its last two path parts);
   prose and folder guides that no test names pick nothing; a docs file that is not prose and that no test names
   prints an `unsure` note, and a member's own Markdown (a seed) picks that member's tests with one.
-A run with an `unsure` note ends with a line saying it is not proof and how many test files were not run.
+- a console file: also the console tests that import it; the console's other tests are then counted in an `unsure`
+  note, since one can still reach it through another module.
+The rule under all of it: when the pick cannot show that every test reaching a changed file is picked, it prints an
+`unsure` note with the count of test files not picked (a shared build file, a large member, the console, and the
+tests under deploy/ and sdk/python/tests, which this script never runs), and the run ends with a line saying it is
+not proof and how many test files were not run.
 A path the pick cannot place (outside every package and service, a script with no test and no importer, a module
 nothing refers to) selects every Python test and prints an `unsure` note: never nothing.
 """
@@ -32,9 +38,11 @@ nothing refers to) selects every Python test and prints an `unsure` note: never 
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import subprocess
 import sys
+from collections.abc import Iterable
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -54,7 +62,8 @@ def needs_full(path: str) -> bool:
 
 
 def dependants(member: str, root: Path = ROOT) -> set[str]:
-    """Members whose src imports `member`'s top-level package, directly or through another member."""
+    """Members whose src or tests import `member`'s top-level package, directly or through another member: a
+    service that uses a package only in its tests still breaks when the package changes."""
     tops: dict[str, str] = {}
     imports: dict[str, set[str]] = {}
     for top in ("packages", "services"):
@@ -63,7 +72,8 @@ def dependants(member: str, root: Path = ROOT) -> set[str]:
             for pkg in src.iterdir():
                 if pkg.is_dir() and not pkg.name.startswith(("_", ".")):
                     tops[pkg.name] = m
-            text = "\n".join(p.read_text(encoding="utf-8", errors="replace") for p in src.rglob("*.py"))
+            code = [*src.rglob("*.py"), *(src.parent / "tests").rglob("*.py")]
+            text = "\n".join(p.read_text(encoding="utf-8", errors="replace") for p in code)
             imports[m] = set(re.findall(r"^\s*(?:from|import)\s+([A-Za-z_]\w*)", text, re.MULTILINE))
     uses = {m: {tops[i] for i in names if i in tops and tops[i] != m} for m, names in imports.items()}
     found: set[str] = set()
@@ -158,14 +168,18 @@ def importers(module: str, tests: dict[str, str]) -> list[str]:
 
 
 class LeftOut(str):
-    """An `unsure:` note that also counts the test files it says were not picked."""
+    """An `unsure:` note that also holds the test files it says were not picked, so a run counts each one once."""
 
-    left: int
+    files: frozenset[str]
 
-    def __new__(cls, text: str, left: int) -> LeftOut:
+    def __new__(cls, text: str, files: Iterable[str]) -> LeftOut:
         note = super().__new__(cls, text)
-        note.left = left
+        note.files = frozenset(files)
         return note
+
+    @property
+    def left(self) -> int:
+        return len(self.files)
 
 
 GUIDES = ("README.md", "CLAUDE.md", "AGENTS.md")
@@ -178,15 +192,63 @@ OWN_TESTS = re.compile(r"^scripts/tests/test_(impacted|ci_local)")
 def reads(f: str, text: dict[str, str], *, gone: bool = False) -> list[str]:
     """Test files whose text names `f`: by its path, or by its last two parts on whole path parts
     (`lib/deployed_guard.py`, never `mylib/deployed_guard.py`), the way a test that reads a file beside it writes the
-    name. A bare file name is not a match: every guide is README.md. A file that is `gone` is matched by its whole
-    path only."""
+    name. A bare file name is not a match: every guide is README.md, and the root README.md is not the one a longer
+    path names. A file that is `gone` is matched by its whole path only."""
     tail = "/".join(f.split("/")[-2:])
+    whole = re.compile(rf"(?<![\w/.-]){re.escape(f)}") if "/" in f else None
     by_tail = None if gone or "/" not in tail else re.compile(rf"(?<![\w-]){re.escape(tail)}")
     return [
         t
         for t, body in text.items()
-        if not OWN_TESTS.match(t) and (f in body or (by_tail is not None and by_tail.search(body)))
+        if not OWN_TESTS.match(t)
+        and ((whole is not None and whole.search(body)) or (by_tail is not None and by_tail.search(body)))
     ]
+
+
+def script_users(stem: str, root: Path = ROOT) -> dict[str, str]:
+    """Scripts that import the script `stem`, straight or through another script: each with the script it imports on
+    the way. A test of one of them reaches `stem` without naming it."""
+    found: dict[str, str] = {}
+    scripts = {
+        p.stem: p.read_text(encoding="utf-8", errors="replace")
+        for p in (root / "scripts").rglob("*.py")
+        if "tests" not in p.parts and not {".venv", "node_modules"} & set(p.parts)
+    }
+    todo = [stem]
+    while todo:
+        cur = todo.pop()
+        uses = re.compile(rf"^\s*(?:from|import)\s+{re.escape(cur)}(?:\s|$|\.|,)", re.MULTILINE)
+        for name, body in scripts.items():
+            if name != stem and name not in found and uses.search(body):
+                found[name] = cur
+                todo.append(name)
+    return found
+
+
+def console_importers(f: str, root: Path = ROOT) -> list[str]:
+    """The console's test files that import the source file `f`, by a relative path or the `@/` alias for `src/`."""
+    src = root / "apps/console/src"
+    target = re.sub(r"\.tsx?$", "", f)
+    found: list[str] = []
+    for test in sorted(src.rglob("*.test.ts")):
+        here = test.parent.relative_to(root)
+        for spec in re.findall(
+            r"""(?:from|import)\s*\(?\s*['"]([^'"]+)['"]""", test.read_text(encoding="utf-8", errors="replace")
+        ):
+            if spec.startswith("@/"):
+                path = f"apps/console/src/{spec[2:]}"
+            elif spec.startswith("."):
+                path = os.path.normpath(str(here / spec))
+            else:
+                continue
+            if re.sub(r"\.tsx?$", "", path) in (target, re.sub(r"/index$", "", target)):
+                found.append(str(test.relative_to(root)))
+                break
+    return found
+
+
+# Python tests the picker never runs, by the folder a change to which they answer for.
+OUTSIDE_TESTS = ("deploy", "sdk/python/tests")
 
 
 def pick(changed: list[str], root: Path = ROOT) -> tuple[dict[str, list[str]], list[tuple[str, str]], list[str]]:
@@ -203,6 +265,11 @@ def pick(changed: list[str], root: Path = ROOT) -> tuple[dict[str, list[str]], l
     script_tests = [t for t in all_tests if t.startswith("scripts/tests/")]
     # Changed modules of a member too large to run whole, by member: counted once, after everything is picked.
     narrow: dict[str, list[tuple[str, str]]] = {}
+    # The other doubts, counted the same way: build files (every test), console files (the console's tests) and
+    # changes whose tests the picker never runs (OUTSIDE_TESTS).
+    build: list[str] = []
+    console: list[str] = []
+    outside: dict[str, list[str]] = {}
 
     def unplaced(f: str) -> None:
         notes.append(f"unsure: {f} has no test and no dependant that selection can find; every Python test is picked")
@@ -210,19 +277,21 @@ def pick(changed: list[str], root: Path = ROOT) -> tuple[dict[str, list[str]], l
             add(t, f"{f} cannot be placed")
 
     for f in changed:
+        for top in OUTSIDE_TESTS:
+            if f.startswith(top.split("/tests")[0] + "/"):
+                outside.setdefault(top, []).append(f)
         if f in BUILD_FILES or f.startswith("make/"):
-            notes.append(f"{f}: shared build file, can affect everything; run `make test` for the full check")
+            build.append(f)
             continue
         if f.endswith(".md") or f.startswith("docs/"):
-            # Prose is tested by nothing, but tests do read some of these: use-case helpers, the roles page, seeds.
-            if Path(f).name in GUIDES:
-                continue
+            # Prose is tested by nothing, but tests do read some of these: use-case helpers, the roles page, seeds,
+            # and now and then a folder's guide.
             gone = not (root / f).is_file()
             named = reads(f, text, gone=gone)
             for t in named:
                 add(t, f"names {f}")
             home = member_of(f)
-            if named or gone or (f.endswith(".md") and home is None):
+            if named or gone or Path(f).name in GUIDES or (f.endswith(".md") and home is None):
                 continue
             if home is None:
                 notes.append(f"unsure: {f} is not prose and no test names it, so nothing is picked for it")
@@ -240,14 +309,22 @@ def pick(changed: list[str], root: Path = ROOT) -> tuple[dict[str, list[str]], l
             add(f, "changed itself")
             continue
         if f.startswith("scripts/") and f.endswith(".py"):
-            stem = Path(f).stem
-            same = f"scripts/tests/test_{stem.replace('-', '_')}.py"
-            if same in text:
-                add(same, f"tests {f}")
-            hits = importers(stem.replace("-", "_"), text)
-            for t in hits:
-                add(t, f"imports {stem}")
-            if same not in text and not hits:
+            # Its own test, the tests that import it, the tests of every script that imports it (a test of the
+            # caller breaks with it), and the tests that run it by path.
+            stem = Path(f).stem.replace("-", "_")
+            before = len(py)
+            via = {stem: "", **dict.fromkeys(script_users(stem, root), f", which reaches {stem}")}
+            for name, how in via.items():
+                same = f"scripts/tests/test_{name}.py"
+                if same in text:
+                    add(same, f"tests {f}" if name == stem else f"tests {name}{how}")
+                for t in importers(name, text):
+                    add(t, f"imports {name}{how}")
+            for t in reads(f, text):
+                add(t, f"names {f}")
+            if len(py) == before and not any(
+                f"tests {f}" in why or f"names {f}" in why for v in py.values() for why in v
+            ):
                 unplaced(f)
             continue
         if GATE_FILE.match(f) or f.startswith("deploy/"):
@@ -276,11 +353,18 @@ def pick(changed: list[str], root: Path = ROOT) -> tuple[dict[str, list[str]], l
                 notes.append(f"{f} no longer exists (moved or deleted), so it is not run")
             elif f.endswith(".test.ts"):
                 node.append(("apps/console", f.removeprefix("apps/console/")))
-            elif (root / beside).is_file():
-                node.append(("apps/console", beside.removeprefix("apps/console/")))
-            elif ("apps/console", "src/**/*.test.ts") not in node:
-                # A console file nothing tests directly still feeds pages and hooks that something does.
-                node.append(("apps/console", "src/**/*.test.ts"))
+            else:
+                near = [beside] if (root / beside).is_file() else []
+                near += [t for t in console_importers(f, root) if t not in near]
+                for t in near:
+                    if ("apps/console", t.removeprefix("apps/console/")) not in node:
+                        node.append(("apps/console", t.removeprefix("apps/console/")))
+                if near:
+                    # Other tests can still reach the file through a page or a hook that imports it.
+                    console.append(f)
+                elif ("apps/console", "src/**/*.test.ts") not in node:
+                    # A console file nothing tests directly still feeds pages and hooks that something does.
+                    node.append(("apps/console", "src/**/*.test.ts"))
             continue
         if f.startswith("packages/usecase-runner/"):
             if (root / "packages/usecase-runner").is_dir() and ("packages/usecase-runner", "src/*.test.ts") not in node:
@@ -332,7 +416,43 @@ def pick(changed: list[str], root: Path = ROOT) -> tuple[dict[str, list[str]], l
                     f"unsure: {', '.join(f for f, _ in files)}: only the tests that import or are named for "
                     f"{', '.join(mod for _, mod in files)} are picked; the other {len(left)} test files of {member} "
                     f"may reach the change through the app and are not run (make test PKG={member} runs them all)",
-                    len(left),
+                    left,
+                )
+            )
+    if console and ("apps/console", "src/**/*.test.ts") not in node:
+        picked = {f"apps/console/{t}" for cwd, t in node if cwd == "apps/console"}
+        every = [str(p.relative_to(root)) for p in sorted((root / "apps/console/src").rglob("*.test.ts"))]
+        left = [t for t in every if t not in picked]
+        if left:
+            notes.append(
+                LeftOut(
+                    f"unsure: {', '.join(console)}: only the tests beside or importing a changed console file are "
+                    f"picked; the other {len(left)} console test files may reach it through another module and are "
+                    "not run (pnpm -C apps/console test runs them all)",
+                    left,
+                )
+            )
+    for top, files in outside.items():
+        never = sorted(
+            str(p.relative_to(root))
+            for p in (root / top).rglob("test_*.py")
+            if not {".venv", "node_modules"} & set(p.parts)
+        )
+        if never:
+            notes.append(
+                LeftOut(
+                    f"unsure: {', '.join(files)}: the {len(never)} test files under {top} are never run by this pick",
+                    never,
+                )
+            )
+    if build:
+        left = [t for t in all_tests if t not in py]
+        if left:
+            notes.append(
+                LeftOut(
+                    f"unsure: {', '.join(build)}: shared build file, can affect everything; the {len(left)} Python "
+                    "test files not picked are not run: `make test` for the full check",
+                    left,
                 )
             )
     return py, node, notes
@@ -400,7 +520,7 @@ def main(argv: list[str]) -> int:
         print(f"  note {n}")
     cmds = commands(py, node)
     unsure = [n for n in notes if n.startswith("unsure:")]
-    left = sum(n.left for n in notes if isinstance(n, LeftOut))
+    left = len({t for n in notes if isinstance(n, LeftOut) for t in n.files})
     # The last line of every run: a green pick with an unsure note has not run everything the change can break.
     caveat = (
         f"test-impacted: not proof: {len(unsure)} unsure note(s) above"

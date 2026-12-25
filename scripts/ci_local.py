@@ -440,9 +440,11 @@ def main(argv: list[str]) -> int:
         if not only:
             print(f"ci-local: nothing failed in {args.rerun}")
     jobs = [] if args.rerun and not only else build_jobs(workflow, listed, plan, only)
+    unsure = 0
     if not (args.full or args.rerun or only):
         jobs, note = apply_impacted(jobs, changed, args.base)
         print(note)
+        unsure = note.count("\nci-local: unsure:")
     store = mssql_job(changed)
     if store and not args.rerun and (not only or store.name in only or store.label in only):
         jobs.append(store)
@@ -460,6 +462,12 @@ def main(argv: list[str]) -> int:
     results = run_all(jobs, args.jobs, logdir, base)
     wall = time.monotonic() - started
     print(table(results, wall))
+    if unsure:
+        # The last word of the table: a green run of a pick that could not place every test proves less than it shows.
+        print(
+            f"ci-local: not proof: the impacted pick has {unsure} unsure note(s) above; "
+            "the tests they count were not run"
+        )
     if args.out:
         everything = results + [carried(e) for e in earlier if e["label"] not in {r.job.label for r in results}]
         head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True, check=True)
