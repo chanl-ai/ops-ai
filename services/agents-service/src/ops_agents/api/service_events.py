@@ -163,6 +163,8 @@ EVENT_OWNERS: dict[str, tuple[str, ...]] = {
     "kb": ("kb.", "knowledge."),
     # The task API records a posted task as its own event, so the task runs as the api_task workflow.
     "agents": ("task.",),
+    # risk_review.requested: an AI Risk project asks for a review, which the risk_review workflow puts in Reviews.
+    "platform": ("risk_review.",),
 }
 
 

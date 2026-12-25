@@ -32,17 +32,25 @@ from pydantic import Field, ValidationError
 
 from ops_identity.client import ServiceCallError, ServiceUnreachable
 from ops_service_kit.errors import Conflict, Forbidden, NotFound, ServiceUnavailable, ValidationFailed
-from ops_service_kit.http import In, Json, Out
+from ops_service_kit.http import In, Json, JsonValue, Out
 from ops_service_kit.ids import new_id, now_iso
 from ops_service_kit.logging import get_logger
 from ops_service_kit.names import Name120
 
 from .as_person import NewBase, Person, PersonCalls
 from .risk import Level, ProjectKind, ProjectStatus
+from .risk_intake import StartLevel
 from .risk_lines import BusinessLines, team_lines
 from .store.members import Actor
 from .store.policies import PolicyStore
-from .store.risk_projects import InventoryRow, ProjectConflict, RiskProjectRecord, RiskProjects
+from .store.risk_projects import (
+    ColumnValue,
+    InventoryRow,
+    ProjectConflict,
+    RiskProjectRecord,
+    RiskProjects,
+    StaleRevision,
+)
 from .teams import Members
 
 log = get_logger(__name__)
@@ -68,7 +76,7 @@ class RiskProjectIn(In):
     uses_ai: bool
     # None: not rated until the project is assessed. Critical only comes from an assessment or from a team admin's
     # level set with a reason (PUT .../risk-level), so a create cannot start there.
-    residual: Literal["high", "medium", "low"] | None = None
+    residual: StartLevel | None = None
     # The AI inventory's fields for the system the project stands for: who makes it (GET /v1/risk/provider-options
     # offers the team's; any other is added by naming it), which of their models or products, and the version in use.
     provider: str | None = Field(default=None, min_length=1, max_length=80)
@@ -153,6 +161,8 @@ class InventoryEntry(Out):
     model: str | None
     version: str | None
     risk_level: Level | None
+    status: ProjectStatus
+    uses_ai: bool
     subject: RiskSubjectRef | None
     created_at: str
 
@@ -230,12 +240,7 @@ class ProjectCreate:
         self, actor: Actor, person: Person, calls_of: Callable[[], PersonCalls], body: RiskProjectIn
     ) -> tuple[int, RiskProject]:
         """The project and 201, or 200 with the project a repeat of the same create already saved."""
-        if not self.stored:
-            raise Conflict(
-                "Projects are not saved while AI Risk shows sample data. Ask whoever runs your install to switch it "
-                "to saved data.",
-                code="sample_source",
-            )
+        self.saved_data()
         # Built here, not by the route: an install on sample data has no kb or agents endpoint to build it from.
         calls = calls_of()
         project_id = body.id or new_id("rp")
@@ -245,7 +250,7 @@ class ProjectCreate:
             return held
         line, new_line = await self._check_body(actor, body)
         subject = (body.subject.kind, body.subject.id) if body.subject else None
-        await self._names_free(actor, person, calls, body.name, body.subject)
+        await self.names_free(actor, person, lambda: calls, body.name, body.subject)
         if new_line:
             # Added before anything is made, so a refusal (the team's limit, or the lines changing under it) leaves no
             # project behind it. A create that fails later keeps the line: it is one the team admin chose.
@@ -297,7 +302,7 @@ class ProjectCreate:
                 # Another team's project holds the id (the key is workspace-wide): the dialog makes a new one.
                 raise Conflict(ID_TAKEN, code="id_taken") from None
             # The project that won the race now holds the name or subject, so the check names which one.
-            await self._names_free(actor, person, calls, body.name, body.subject)
+            await self.names_free(actor, person, lambda: calls, body.name, body.subject)
             raise Conflict(
                 "Another risk project with this name was just saved in this team.",
                 code="name_taken",
@@ -357,13 +362,32 @@ class ProjectCreate:
             ) from None
         return asked, asked
 
-    async def _names_free(
-        self, actor: Actor, person: Person, calls: PersonCalls, name: str, subject: SubjectIn | None
+    def saved_data(self) -> None:
+        """Refuses while AI Risk shows sample data, where no project is saved."""
+        if not self.stored:
+            raise Conflict(
+                "Projects are not saved while AI Risk shows sample data. Ask whoever runs your install to switch it "
+                "to saved data.",
+                code="sample_source",
+            )
+
+    async def names_free(
+        self,
+        actor: Actor,
+        person: Person,
+        calls_of: Callable[[], PersonCalls],
+        name: str | None,
+        subject: SubjectIn | None,
+        *,
+        other_than: str | None = None,
     ) -> None:
-        """The name and subject are free in the team, and the subject is the team's; nothing is asked of kb-service."""
+        """The name and subject are free in the team, and the subject is the team's; nothing is asked of kb-service.
+        A None name or subject is not checked; `other_than` is a project that may hold them (the one being edited)."""
+        if name is None and subject is None:
+            return
         held = (subject.kind, subject.id) if subject else None
-        taken = await self.store.taken(actor.tenant_id, actor.team_id, name, held)
-        if taken.name is not None:
+        taken = await self.store.taken(actor.tenant_id, actor.team_id, name or "", held, other_than=other_than)
+        if name is not None and taken.name is not None:
             raise Conflict(
                 f"This team already has a risk project named {taken.name}.",
                 code="name_taken",
@@ -371,7 +395,7 @@ class ProjectCreate:
             )
         if subject is None:
             return
-        found = await self._subject_in_team(person, calls, subject)
+        found = await self._subject_in_team(person, calls_of(), subject)
         if taken.subject is not None:
             raise Conflict(
                 f"{found.get('name') or subject.id} already has a risk project, {taken.subject}. Open that project "
@@ -456,3 +480,170 @@ class ProjectCreate:
         except (ServiceCallError, ServiceUnreachable) as e:
             # Left in the team's Knowledge list; the same create with this project id saves the row on it.
             log.warning("risk_project_base_left", kb_id=kb_id, project_id=project_id, error=str(e))
+
+
+class RiskProjectEditIn(In):
+    # The revision the form was filled from (RiskProject.revision); a save made since then is refused, not overwritten.
+    revision: int = Field(ge=0)
+    name: Name120 | None = None
+    # Sent as null: Other. Left out: unchanged.
+    kind: ProjectKind | None = None
+    # Sent as null: no agent or workflow. Left out: unchanged.
+    subject: SubjectIn | None = None
+    # Sent as null: no business line. Left out: unchanged.
+    business_line: str | None = Field(default=None, min_length=1, max_length=80)
+    uses_ai: bool | None = None
+    owner_user_id: str | None = Field(default=None, min_length=1, max_length=64)
+
+
+# The fields a person can change, with their names in the API and in the audit entry.
+_EDITABLE = {
+    "name": "name",
+    "kind": "kind",
+    "subject": "subject",
+    "business_line": "businessLine",
+    "uses_ai": "usesAi",
+    "owner_user_id": "ownerUserId",
+}
+
+# One editable field's value: the subject is a pair, every other field a column value.
+FieldValue = SubjectIn | ColumnValue
+
+
+def _subject_of(p: RiskProjectRecord) -> SubjectIn | None:
+    if not (p.subject_kind and p.subject_id):
+        return None
+    return SubjectIn(kind=p.subject_kind, id=p.subject_id)  # pyright: ignore[reportArgumentType]
+
+
+def _shown(value: object) -> JsonValue:
+    if isinstance(value, SubjectIn):
+        return {"kind": value.kind, "id": value.id}
+    return value  # pyright: ignore[reportReturnType] - str, bool or None
+
+
+def _stale(saved: int) -> Conflict:
+    return Conflict(
+        "Someone saved this project since you opened it. Reload it to see their changes, then edit again.",
+        code="stale_revision",
+        details={"revision": saved},
+    )
+
+
+@dataclass
+class ProjectEdit:
+    """Changes a saved project's details. The create's checks run again on the values that change. The project's
+    knowledge base keeps the name it was made with, so Knowledge is never called (decided 2026-12-21); agents-service
+    is asked only whether a new subject is the team's, before the save's transaction opens."""
+
+    creating: ProjectCreate
+
+    async def read(self, actor: Actor, project_id: str) -> RiskProject:
+        self.creating.saved_data()
+        held = await self.creating.store.one(actor.tenant_id, actor.team_id, project_id)
+        if held is None:
+            raise NotFound("Risk project not found.")
+        return project_out(held)
+
+    async def edit(
+        self,
+        actor: Actor,
+        person: Person,
+        calls_of: Callable[[], PersonCalls],
+        project_id: str,
+        body: RiskProjectEditIn,
+    ) -> RiskProject:
+        c = self.creating
+        self.creating.saved_data()
+        held = await c.store.one(actor.tenant_id, actor.team_id, project_id)
+        if held is None:
+            raise NotFound("Risk project not found.")
+        if body.revision != held.revision:
+            raise _stale(held.revision)
+        was: dict[str, FieldValue] = {
+            "name": held.name,
+            "kind": held.kind,
+            "subject": _subject_of(held),
+            "business_line": held.business_line,
+            "uses_ai": held.uses_ai,
+            "owner_user_id": held.owner_user_id,
+        }
+        sent = body.model_fields_set
+        asked = {f: getattr(body, f) if f in sent else was[f] for f in _EDITABLE}
+        for f in ("name", "uses_ai", "owner_user_id"):
+            if asked[f] is None:
+                raise ValidationFailed(f"{_EDITABLE[f]}: this cannot be cleared.", details={"field": _EDITABLE[f]})
+        changed = {
+            f
+            for f in _EDITABLE
+            if (
+                _line_key(asked[f]) != _line_key(was[f])  # pyright: ignore[reportArgumentType]
+                if f == "business_line"
+                else asked[f] != was[f]
+            )
+        }
+        if not changed:
+            return project_out(held)
+        # Naming who answers for a project is a team admin's call; the rest of the edit needs only risk.manage.
+        if "owner_user_id" in changed:
+            await c.people.require_admin(actor, "team", "manage", in_team=True)
+        # The project as it would be saved, through the create's own checks. An unchanged owner or line is not checked
+        # again, so a project whose owner has since left the team can still be renamed.
+        probe = RiskProjectIn(
+            name=asked["name"],  # pyright: ignore[reportArgumentType]
+            kind=asked["kind"],  # pyright: ignore[reportArgumentType]
+            subject=asked["subject"],  # pyright: ignore[reportArgumentType]
+            business_line=asked["business_line"] if "business_line" in changed else None,  # pyright: ignore[reportArgumentType]
+            uses_ai=asked["uses_ai"],  # pyright: ignore[reportArgumentType]
+            owner_user_id=asked["owner_user_id"] if "owner_user_id" in changed else None,  # pyright: ignore[reportArgumentType]
+        )
+        line, new_line = await c._check_body(actor, probe)  # pyright: ignore[reportPrivateUsage]
+        if "business_line" in changed:
+            asked["business_line"] = line
+        new_subject = probe.subject if "subject" in changed else None
+        await c.names_free(
+            actor,
+            person,
+            calls_of,
+            probe.name if "name" in changed else None,
+            new_subject,
+            other_than=project_id,
+        )
+        if new_line:
+            await c.lines.add(actor, new_line)
+        columns: dict[str, ColumnValue] = {}
+        for f in changed:
+            v = asked[f]
+            if isinstance(v, SubjectIn):
+                columns["subject_kind"], columns["subject_id"] = v.kind, v.id
+            elif f == "subject":
+                columns["subject_kind"] = columns["subject_id"] = None
+            else:
+                columns[f] = v
+        detail: dict[str, JsonValue] = {
+            _EDITABLE[f]: {"from": _shown(was[f]), "to": _shown(asked[f])} for f in sorted(changed)
+        }
+        try:
+            saved = await c.store.update(
+                actor.tenant_id,
+                actor.team_id,
+                project_id,
+                columns,
+                revision=body.revision,
+                actor=actor.user_id,
+                request_id=actor.request_id,
+                detail=detail,
+            )
+        except StaleRevision as e:
+            raise _stale(e.saved) from None
+        except ProjectConflict as e:
+            # Another project took the name or subject between the check and the save.
+            field = "subject" if e.held == "subject" else "name"
+            raise Conflict(
+                f"Another risk project with this {field} was just saved in this team.",
+                code=f"{field}_taken",
+                details={"field": field},
+            ) from None
+        if saved is None:
+            raise NotFound("Risk project not found.")
+        return project_out(saved)

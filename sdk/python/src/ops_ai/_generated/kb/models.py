@@ -466,11 +466,10 @@ class PublicLink(TypedDict, closed=True):
 class QueryIn(TypedDict, closed=True):
     alsoKbIds: NotRequired[list[str] | None]
     collection: NotRequired[str | None]
-    overrides: NotRequired[dict[str, JsonValue] | None]
+    filters: NotRequired[FilterGroup | None]
+    meaningThreshold: NotRequired[float | None]
     question: str
-    runAsId: NotRequired[str | None]
-    runtime: NotRequired[dict[str, JsonValue] | None]
-    settings: NotRequired[dict[str, JsonValue] | None]
+    threshold: NotRequired[float | None]
 
 
 class Reader(TypedDict, closed=True):
@@ -585,13 +584,13 @@ class SearchCost(TypedDict, closed=True):
 
 class SearchIn(TypedDict, closed=True):
     collection: NotRequired[str | None]
+    deadlineMs: NotRequired[int | None]
+    filters: NotRequired[FilterGroup | None]
     kbIds: list[str]
     limit: NotRequired[int | None]
-    overrides: NotRequired[dict[str, JsonValue] | None]
+    meaningThreshold: NotRequired[float | None]
     question: str
-    runAsId: NotRequired[str | None]
-    runtime: NotRequired[dict[str, JsonValue] | None]
-    settings: NotRequired[dict[str, JsonValue] | None]
+    threshold: NotRequired[float | None]
 
 
 class SkippedLane(TypedDict, closed=True):
@@ -633,6 +632,7 @@ class SourceHealth(TypedDict, closed=True):
 
 
 class SourceIn(TypedDict, closed=True):
+    access: NotRequired[str | None]
     aiCeiling: NotRequired[float | None]
     cleaning: NotRequired[dict[str, JsonValue] | None]
     collection: NotRequired[str]
@@ -1179,6 +1179,7 @@ class SearchOut(TypedDict, closed=True):
 
 
 class Source(TypedDict, closed=True):
+    access: str
     aiCeiling: NotRequired[float]
     aiStepsWaiting: list[str]
     cleaning: SourceCleaning
@@ -1218,6 +1219,7 @@ class Source(TypedDict, closed=True):
 
 
 class SourceDetail(TypedDict, closed=True):
+    access: str
     aiCeiling: NotRequired[float]
     aiStepsWaiting: list[str]
     canDelete: NotRequired[bool | None]
@@ -1279,6 +1281,7 @@ class SourceKindDefaults(TypedDict, closed=True):
 
 
 class SourceRow(TypedDict, closed=True):
+    access: str
     aiCeiling: NotRequired[float]
     aiStepsWaiting: list[str]
     cleaning: SourceCleaning

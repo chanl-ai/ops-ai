@@ -11,13 +11,16 @@ import sqlalchemy as sa
 from pydantic import SecretStr, ValidationError
 from sqlalchemy.ext.asyncio import create_async_engine
 
+from ops_models import shared_default
 from ops_models.connection_settings import ModelConnectionSettings
 from ops_models.shared_default import SHARED_CONNECTION, install_connection, write_shared_default
-from ops_models.store import ProviderKeyStore, provider_connections
+from ops_models.store import Aliases, ProviderKeyStore, provider_connections
+from ops_models.store.aliases import AliasFields
 from ops_models.store.providers import InstallConnection
 from ops_service_kit.credentials import credential_store
 from ops_service_kit.settings import Settings
 from ops_service_kit.tenancy import SHARED_SCOPE
+from ops_store import isolation
 
 from .conftest import as_account
 
@@ -131,3 +134,38 @@ async def test_a_dev_restart_rewrites_the_shared_default_to_the_azure_resource(
         "openai",
     )
     await engine.dispose()
+
+
+async def test_a_release_that_adds_a_shared_alias_keeps_the_team_s_default_and_adds_the_new_one(
+    database_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    engine = create_async_engine(database_url)
+    settings = Settings().model_copy(
+        update={"environment": "dev", "models_fake_openai_url": "http://127.0.0.1:6199/v1", "model_provider_keys": {}}
+    )
+    keys = ProviderKeyStore(engine, credential_store(settings))
+    aliases = Aliases(engine)
+    # The install as the release before `extract` wrote it.
+    monkeypatch.setattr(shared_default, "SHARED_ALIASES", ("default", "assistant", "builder"))
+    await write_shared_default(engine, settings, _settings(monkeypatch, {}), keys)
+    with isolation.scope(SHARED_SCOPE, None):
+        before = await aliases.current("default")
+        assert before is not None
+        await aliases.delete("extract")
+        edited = AliasFields(
+            provider_id=SHARED_CONNECTION,
+            model_id="claims-tuned",
+            cleared_sensitivity="confidential",
+            input_per_million=before.input_per_million,
+            output_per_million=before.output_per_million,
+        )
+        await aliases.add_version("default", edited)
+    monkeypatch.undo()
+    await write_shared_default(engine, settings, _settings(monkeypatch, {}), keys)
+    with isolation.scope(SHARED_SCOPE, None):
+        kept, added = await aliases.current("default"), await aliases.current("extract")
+        # Back to the model every other test of this database expects.
+        await aliases.add_version("default", {**edited, "model_id": before.model_id})
+    await engine.dispose()
+    assert kept is not None and kept.model_id == "claims-tuned"
+    assert added is not None and added.provider_id == SHARED_CONNECTION

@@ -127,7 +127,7 @@ export type SourceRow = Narrow<Reply<'sources_list'>['data'][number], SourceNarr
 
 /** `held`: missing metadata a reading knowledge base requires, so it is stored but not searchable. */
 export type ItemStatus = 'indexed' | 'pending' | 'processing' | 'failed' | 'partial' | 'excluded' | 'deleted' | 'held';
-export type ErrorClass = 'parse' | 'fetch' | 'permission' | 'too_large' | 'rate_limited' | 'scan';
+export type ErrorClass = 'parse' | 'no_text' | 'fetch' | 'permission' | 'too_large' | 'rate_limited' | 'scan';
 
 export interface Chunk {
   index: number;
@@ -241,6 +241,8 @@ export interface RunCounts {
   modelCalls?: number;
   inputTokens?: number;
   outputTokens?: number;
+  /** Each AI step's share of modelCalls, keyed by step: `modelCalls.card`, `modelCalls.questions`. */
+  [step: `modelCalls.${string}`]: number | undefined;
 }
 
 export type SyncRun = Narrow<Reply<'sources_get_run'>, { trigger: RunTrigger; status: RunStatus; counts: RunCounts; errors: RunError[] }>;

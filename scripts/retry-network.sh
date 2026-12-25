@@ -26,14 +26,14 @@
 # command; if a root-owned process outlives KILL, `sudo -n kill` ends it.
 #
 # One step holds a job for at most TRIES*(LIMIT+3) + STEP*(1+2+...+TRIES-1) seconds. The defaults (4 tries, 15 s, 60 s)
-# are 4*63 + 90 = 342 s. store-mssql has three retried steps and a 30 minute limit; each passes what its fetch needs:
+# are 4*63 + 90 = 342 s. store-mssql has three retried steps and a 45 minute limit; each passes what its fetch needs:
 #   compose pull of OPA and the mail servers  -n 4 -t 40   4*43 + 90  = 262 s
 #   the SQL Server image pull                 defaults              = 342 s
 #   the ODBC driver install                   -n 6 -s 20 -t 40  6*43 + 300 = 558 s
 # 1162 s in all, 19.4 minutes, if every try of all three ran to its limit. An outage answers at once and costs the
-# waits only: 90 + 90 + 300 s. When every try fails, the last ::error:: line comes inside the job's 30 minutes, so the
-# failure is named and not cancelled. The slowest unit's own work is about 13 minutes, so an outage that clears at the
-# last try of all three steps leaves that unit past 30 minutes; the other units take 2 to 7 minutes and fit.
+# waits only: 90 + 90 + 300 s. When every try fails, the last ::error:: line comes inside the job's 45 minutes, so the
+# failure is named and not cancelled. The slowest unit, platform-service, takes about 21 minutes in all, so it fits
+# even when an outage clears at the last try of all three steps; the other units take 2 to 8 minutes.
 set -uo pipefail
 
 tries=4

@@ -13,19 +13,24 @@ from typing import Any
 
 import sqlalchemy as sa
 from httpx import AsyncClient
+from langgraph.checkpoint.memory import InMemorySaver
 
 from ops_agents.api.batches import start_pending
 from ops_agents.api.engine_runs import start_run
-from ops_agents.store.batches import run_key
+from ops_agents.store.batches import Batches, run_key
 from ops_agents.store.engine import EngineTransactions
 from ops_agents.store.tenancy import tenant_scope
-from ops_engine.store import DefinitionStore, RunStore
-from ops_engine.store.tables import engine_runs
+from ops_engine.store import BATCH_PRIORITY, DefinitionStore, RunStore
+from ops_engine.store.tables import engine_runs, engine_work
+from ops_engine.worker import Worker
+from ops_store import isolation
 from tests.api.test_engine_transactions import checkouts
 from tests.api.test_forms import flow, runs_of
 from tests.api.test_team_default_agent import Stack, stack  # noqa: F401  # pyright: ignore[reportUnusedImport]
+from tests.engine.test_chat_turns import Runs, queue_turn, turn_worker
 from tests.engine.test_lifecycle_rights import ADMIN, BUILDER, TENANT, person
 from tests.engine.test_run_starts import Files, files_client
+from tests.engine.test_worker import CountingTools, worker
 
 WID = "claim_follow_up"
 INPUTS = {
@@ -366,3 +371,71 @@ async def test_a_grouped_batch_is_named_by_its_group_and_a_waiting_group_is_list
         ("Batch002", 2)
     ], waiting.text
     assert unknown.status_code == 404, unknown.text
+
+
+async def queued_batch(c: AsyncClient) -> Any:
+    """A 40-row batch of team_ops with every row started: 40 start rows wait in the work queue, none run."""
+    rt, files = wired(c)
+    assert (await batch(c, await ready(c, files, csv(40)))).status_code == 202
+    assert await tick(rt) == 40
+    return rt
+
+
+async def first_taken(w: Worker) -> list[str]:
+    """The runs of the rows a worker takes first: its places, each claimed before any of them ends."""
+    taken = [await w.queue.claim() for _ in range(w.host.concurrency)]
+    return [x.run_id for x in taken if x is not None]
+
+
+async def test_another_teams_single_run_is_not_queued_behind_a_whole_batch(stack: Stack) -> None:  # noqa: F811
+    """Every row is queued alike and a worker takes the oldest first, so a run another team starts after a batch waits
+    for every row of it: it should be among the first rows a worker takes."""
+    c, _ = stack
+    rt = await queued_batch(c)
+    with tenant_scope(TENANT):
+        stored = await DefinitionStore(EngineTransactions(rt.db)).row(WID, 1)
+        assert stored is not None
+        single, _ = await start_run(
+            RunStore(EngineTransactions(rt.db)), stored, team_id="team_cards", mode="live",
+            input={"claim_ref": "HM-9"}, run_key=None, created_by="priya@harborpine.example",
+        )  # fmt: skip
+    first = await first_taken(worker(rt.db, CountingTools(), InMemorySaver()))
+    assert single.id in first, f"the single run waits behind the batch: {len(first)} places went to {first}"
+
+
+async def test_a_chat_reply_queued_behind_a_batch_is_taken_before_the_batchs_rows(stack: Stack) -> None:  # noqa: F811
+    """A reply whose process died is a queued row like any other, so it waited for every row of a batch queued first."""
+    c, _ = stack
+    rt = await queued_batch(c)
+    thread = await queue_turn(rt.db, TENANT, "team_cards")
+    first = await first_taken(turn_worker(rt.db, Runs()))
+    assert thread in first, f"the reply waits behind the batch: {len(first)} places went to {first}"
+
+
+async def test_a_second_teams_batch_starts_beside_a_longer_one_made_first(stack: Stack) -> None:  # noqa: F811
+    c, _ = stack
+    rt, _ = wired(c)
+    store = Batches(rt.db)
+    for team, size in (("team_ops", 30), ("team_cards", 3)):
+        with isolation.scope(TENANT, team):
+            await store.create(
+                team_id=team, workflow_id=WID, version=1, mode="live", file_id="file_1", file_name="claims.csv",
+                created_by="james@harborpine.example", rows=[{"claim_ref": f"HM-{i}"} for i in range(size)],
+            )  # fmt: skip
+    first = await store.pending(6)
+    assert sorted((r.team_id, r.row) for r in first) == [(t, n) for t in ("team_cards", "team_ops") for n in (1, 2, 3)]
+
+
+async def test_the_start_rows_of_a_started_batch_queue_at_the_batch_priority(stack: Stack) -> None:  # noqa: F811
+    c, _ = stack
+    rt = await queued_batch(c)
+    async with rt.db.connect() as conn:
+        found = (
+            await conn.execute(
+                sa.select(engine_work.c.priority)
+                .select_from(engine_work.join(engine_runs, engine_runs.c.id == engine_work.c.run_id))
+                .where(engine_runs.c.workflow_id == WID, engine_work.c.kind == "start")
+                .distinct()
+            )
+        ).scalars().all()  # fmt: skip
+    assert list(found) == [BATCH_PRIORITY], found

@@ -113,6 +113,9 @@ kb_sources = sa.Table(
     sa.Column("collection", sa.String(120), nullable=False),
     sa.Column("owner", sa.String(200), nullable=False),
     sa.Column("sensitivity", sa.String(16), nullable=False),
+    # Who reads the source's documents. `team` is the only value: everyone on the team that uses a base reads all of it.
+    # Search and the item routes do not read this column; the team boundary is the row security on the team column.
+    sa.Column("access", sa.String(16), nullable=False, server_default="team"),
     sa.Column("status", sa.String(16), nullable=False),
     sa.Column("tags", sa.JSON, nullable=False),
     # File ids in files-service; the source never holds bytes.
@@ -747,6 +750,7 @@ class SourceRow(Out):
     collection: str
     owner: str
     sensitivity: str
+    access: str
     status: str
     tags: list[str]
     file_ids: list[str]
@@ -1012,6 +1016,8 @@ class NewSource(TypedDict):
     collection: str
     owner: str
     sensitivity: str
+    # Left out, the column's default (`team`) applies.
+    access: NotRequired[str]
     status: str
     tags: list[str]
     file_ids: list[str]
@@ -1178,6 +1184,11 @@ class RunError(TypedDict, total=False):
     phase: str
     errorClass: str | None
     message: str | None
+
+
+def parse_line(item_id: str, title: str, error_class: str | None, message: str | None) -> RunError:
+    """The run's line for a document that could not be read or indexed."""
+    return {"itemId": item_id, "itemTitle": title, "phase": "parse", "errorClass": error_class, "message": message}
 
 
 class RunWrite(TypedDict):
@@ -1908,6 +1919,25 @@ class KnowledgeStore(Store):
                 await _count_late(c, tenant, item_id, str(values.get("status")))
             return written
 
+    async def add_to_run(self, tenant: str, source_id: str, run_id: str, added: Mapping[str, int]) -> None:
+        """Adds `added` to a run's counts: the model spend of a reading that ended after the run, made on a client of
+        its own. On a run still running, update_run carries it into the run's own later writes."""
+        if not added:
+            return
+        r = kb_runs
+        async with self.tx() as c:
+            await _hold_source(c, tenant, source_id)
+            held_by = any_team(r, "the run's counts, added to by a late reading's spend; never shown")
+            q = sa.select(r.c.counts).where(r.c.tenant_id == tenant, r.c.id == run_id, held_by)
+            row = (await c.execute(locked(q, r))).one_or_none()
+            if row is None:
+                return
+            held = _whole_counts(row.counts)
+            counts = dict(cast(dict[str, int], held)) if isinstance(held, dict) else {}
+            for k, n in added.items():
+                counts[k] = counts.get(k, 0) + n
+            await c.execute(sa.update(r).where(r.c.tenant_id == tenant, r.c.id == run_id).values(counts=counts))
+
     async def update_source(
         self, tenant: str, source_id: str, values: SourceChanges, *, audit: AuditEntry | None = None
     ) -> None:
@@ -1985,7 +2015,8 @@ class KnowledgeStore(Store):
                 await _hold_source(c, tenant, source_id)
                 ended = await _ended_readings(c, tenant, str(row["id"]))
                 counts, status = _recounted(row["counts"], ended, trigger=row["trigger"], status=row["status"])
-                row = {**row, "counts": counts, "status": status}
+                errors = await _with_failed_readings(c, tenant, str(row["id"]), row["errors"])
+                row = {**row, "counts": counts, "status": status, "errors": errors}
             await c.execute(sa.insert(kb_runs).values(**row, team_id=team))
             return row
 
@@ -2033,7 +2064,11 @@ class KnowledgeStore(Store):
         counted by how they ended."""
         r = kb_runs
         async with self.tx() as c:
+            # Row locks are taken source first, then run, by every writer of a run's counts, so none deadlock.
+            if release is not None:
+                await c.execute(_released(tenant, *release))
             open_counts = values.get("counts")
+            run = None
             if open_counts and open_counts.get("reading"):
                 q = sa.select(r.c.source_id, r.c.trigger, r.c.status).where(
                     r.c.tenant_id == tenant,
@@ -2042,6 +2077,13 @@ class KnowledgeStore(Store):
                 )
                 run = (await c.execute(q)).one()
                 await _hold_source(c, tenant, run.source_id)
+            if open_counts is not None:
+                late = await _late_spend(c, tenant, run_id)
+                if late:
+                    open_counts = {**open_counts, **{k: open_counts.get(k, 0) + n for k, n in late.items()}}
+                    values = RunChanges(**values)  # a copy: the caller's dict keeps what it sent
+                    values["counts"] = open_counts
+            if run is not None and open_counts is not None:
                 ended = await _ended_readings(c, tenant, run_id)
                 counts, status = _recounted(
                     open_counts, ended, trigger=run.trigger, status=values.get("status", run.status)
@@ -2050,9 +2092,9 @@ class KnowledgeStore(Store):
                 values["counts"] = counts
                 if "status" in values:
                     values["status"] = status
+                if "errors" in values:
+                    values["errors"] = await _with_failed_readings(c, tenant, run_id, values["errors"])
             await c.execute(sa.update(r).where(r.c.tenant_id == tenant, r.c.id == run_id).values(**values))
-            if release is not None:
-                await c.execute(_released(tenant, *release))
 
     async def cancel_run(self, tenant: str, run_id: str, *, by: str) -> bool:
         """Asks a running run to stop; true when it was running and nobody had asked yet."""
@@ -2321,11 +2363,30 @@ def _recounted(
 
 async def _hold_source(c: AsyncConnection, tenant: str, source_id: str) -> None:
     """Locks the source's row until the transaction ends. A run's counts are read, changed and written back as one
-    JSON value, so every writer of a run's counts takes this lock first (then items, then runs): two readings ending
-    at once each count."""
+    JSON value, so whoever moves a reading in them takes this lock first (then items, then runs): two readings ending
+    at once each count. A run's own write with no reading open locks only the run's row."""
     s = kb_sources
     held = any_team(s, "a row lock on the source by id so two readings count once; reads nothing")
     await c.execute(locked(sa.select(s.c.id).where(s.c.tenant_id == tenant, s.c.id == source_id, held), s))
+
+
+def _is_spend(key: str) -> bool:
+    return key in ("modelCalls", "inputTokens", "outputTokens") or key.startswith("modelCalls.")
+
+
+async def _late_spend(c: AsyncConnection, tenant: str, run_id: str) -> dict[str, int]:
+    """The model spend stored on a run still running. A run writes its own spend only with its end, so what a running
+    row holds came from readings that ended meanwhile (add_to_run), and the run's next write would drop it. The run's
+    row stays locked until that write, which locks it anyway, so spend cannot be added between the two."""
+    r = kb_runs
+    held_by = any_team(r, "the run's own spend, carried into its next write; never shown")
+    q = sa.select(r.c.status, r.c.counts).where(r.c.tenant_id == tenant, r.c.id == run_id, held_by)
+    row = (await c.execute(locked(q, r))).one_or_none()
+    if row is None or row.status != "running":
+        return {}
+    held = _whole_counts(row.counts)
+    stored = cast(dict[str, int], held) if isinstance(held, dict) else {}
+    return {k: n for k, n in stored.items() if _is_spend(k) and n}
 
 
 async def _ended_readings(c: AsyncConnection, tenant: str, run_id: str) -> dict[str, int]:
@@ -2344,6 +2405,25 @@ async def _ended_readings(c: AsyncConnection, tenant: str, run_id: str) -> dict[
     return {str(status): int(n) for status, n in (await c.execute(q)).all()}
 
 
+async def _with_failed_readings(
+    c: AsyncConnection, tenant: str, run_id: str, listed: list[RunError], *, only: str | None = None
+) -> list[RunError]:
+    """`listed` with a line for each document `run_id` left reading whose reading has since failed (`only` that one),
+    once each."""
+    i = kb_items
+    q = sa.select(i.c.id, i.c.title, i.c.error_class, i.c.error).where(
+        i.c.tenant_id == tenant,
+        i.c.reading_run == run_id,
+        i.c.status == "failed",
+        any_team(i, "the run's own failed documents, for the run's errors"),
+    )
+    if only is not None:
+        q = q.where(i.c.id == only)
+    have = {e.get("itemId") for e in listed}
+    found = (await c.execute(q.order_by(i.c.id))).all()
+    return [*listed, *(parse_line(str(r.id), r.title, r.error_class, r.error) for r in found if r.id not in have)]
+
+
 async def _count_late(c: AsyncConnection, tenant: str, item_id: str, outcome: str) -> None:
     """Moves one reading that ended after its run was written from Reading to `outcome` on that run, and on no other:
     a run still running counts it when it writes its counts, and an item no run left waiting moves nothing."""
@@ -2353,13 +2433,15 @@ async def _count_late(c: AsyncConnection, tenant: str, item_id: str, outcome: st
     ).scalar_one_or_none()
     if run_id is None:
         return
-    q = sa.select(r.c.trigger, r.c.status, r.c.counts).where(r.c.tenant_id == tenant, r.c.id == run_id)
+    q = sa.select(r.c.trigger, r.c.status, r.c.counts, r.c.errors).where(r.c.tenant_id == tenant, r.c.id == run_id)
     run = (await c.execute(q)).one_or_none()
     if run is None or run.status == "running":
         return
     stored = cast(dict[str, int], _whole_counts(run.counts))
     counts, status = _recounted(stored, {outcome: 1}, trigger=run.trigger, status=run.status)
-    await c.execute(sa.update(r).where(r.c.tenant_id == tenant, r.c.id == run_id).values(counts=counts, status=status))
+    errors = await _with_failed_readings(c, tenant, run_id, run.errors, only=item_id)
+    q = sa.update(r).where(r.c.tenant_id == tenant, r.c.id == run_id)
+    await c.execute(q.values(counts=counts, status=status, errors=errors))
 
 
 def engine_for(url: str) -> AsyncEngine:

@@ -33,6 +33,7 @@ async def member_of_own_team(signin: SignInRig, email: str, role: str) -> dict[s
 @pytest.fixture
 def risk_on(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("OPS_FLAGS", '["risk_area"]')
+    monkeypatch.setenv("OPS_RISK_SOURCE", "sample")
 
 
 @pytest.fixture

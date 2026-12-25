@@ -258,15 +258,26 @@ cd "$REPO"
 # make/env.mk includes .env on every make run, so a later `make restart`, `make up` or health check on the box uses the
 # production console too. Only these lines are managed (the public address is baked into the console build); anything else in the file stays.
 touch .env
-sed -i '/^OPS_CONSOLE_MODE=/d;/^OPS_READY_TIMEOUT=/d;/^OPS_PUBLIC_ORIGIN=/d;/^OPS_PG_PORT=/d' .env
+# A box left in dev mode (make box-dev) serves the dev console at the local address through a second routing proxy; both go,
+# so the next run's preview is the production one.
+DEV_WAS_ON=0
+grep -q '^OPS_CONSOLE_MODE=dev' .env && DEV_WAS_ON=1
+box_dev_proxy down
+sed -i '/^OPS_CONSOLE_MODE=/d;/^OPS_CONSOLE_POLL=/d;/^OPS_READY_TIMEOUT=/d;/^OPS_PUBLIC_ORIGIN=/d;/^OPS_PG_PORT=/d' .env
 printf 'OPS_CONSOLE_MODE=prod\nOPS_READY_TIMEOUT=900\nOPS_PUBLIC_ORIGIN=%s\n' "$OPS_PUBLIC_ORIGIN" >>.env
 # The box's PostgreSQL listens on 5432, not the laptop's compose port; use cases make their own databases there.
 printf 'OPS_PG_PORT=5432\n' >>.env
+# The install flags the branch asked for (box-stack.sh's box_env_flags); a change needs the stack started again.
+FLAGS_CHANGED=0
+FLAGS_RC=0
+box_env_flags || FLAGS_RC=$?
+[ "$FLAGS_RC" != 2 ] || die "the install flags were refused"
+[ "$FLAGS_RC" != 0 ] || FLAGS_CHANGED=1
 [ "${BOX_RESET:-}" = 1 ] && rm -f apps/console/.next/.ops-built
 # The box runs the production console. Route types left in .next/dev by an earlier dev-mode run name pages that a
 # later branch moved, and `next build` type-checks them and fails.
 rm -rf apps/console/.next/dev
-if [ "${BOX_RESET:-}" = 1 ] || [ "$SERVICES_CHANGED" = 1 ]; then
+if [ "${BOX_RESET:-}" = 1 ] || [ "$SERVICES_CHANGED" = 1 ] || [ "$FLAGS_CHANGED" = 1 ] || [ "$DEV_WAS_ON" = 1 ]; then
   make -s down KEEP_DB=1 >/dev/null 2>&1 || true
 fi
 if [ "${BOX_RESET:-}" = 1 ]; then

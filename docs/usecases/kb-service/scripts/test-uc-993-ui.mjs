@@ -126,6 +126,18 @@ await withUiStack(
       await retry.click();
       const status = await synced;
       check('6 Retry on a failed document syncs its source', status >= 200 && status < 300, status);
+      // 8 the owner dialog and the verify toast promise only what happens: no stale notice, no new review date
+      await sheetOf(okRow.id);
+      await page.getByRole('button', { name: 'Set owner' }).click({ timeout: 30_000 });
+      const ownerDialog = page.getByRole('dialog').filter({ hasText: 'Save owner' });
+      const ownerSays = (await ownerDialog.innerText({ timeout: 30_000 })).replace(/\s+/g, ' ');
+      check('8 the owner dialog says the owner answers for what the document says', ownerSays.includes('The owner answers for what this document says.'), ownerSays);
+      await ownerDialog.getByRole('button', { name: 'Cancel' }).click();
+      await page.getByRole('button', { name: 'Mark verified' }).click({ timeout: 30_000 });
+      const toast = page.locator('[data-sonner-toast]').filter({ hasText: /Marked .+ verified/ });
+      const toastSays = (await toast.innerText({ timeout: 30_000 }).catch(() => '')).replace(/\s+/g, ' ');
+      check('8b the verify toast promises no review date', toastSays !== '' && !/review/i.test(toastSays), toastSays);
+
       // 7 a view-only member sees no Mark verified, Set owner or Delete in the sheet
       const viewerPage = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
       viewerPage.on('pageerror', (e) => errors.push(`viewer: ${e.message}`));
@@ -138,6 +150,23 @@ await withUiStack(
       const opened = await viewerPage.getByRole('link', { name: 'Open document' }).waitFor({ timeout: 30_000 }).then(() => true, () => false);
       const edits = await viewerPage.getByRole('button', { name: /Mark verified|Set owner|^Delete/ }).count();
       check('7 a view-only member sees the sheet without Mark verified, Set owner or Delete', opened && edits === 0, { opened, edits });
+
+      // 8 at 1440 the text and the original sit side by side, for an admin and a member; the member gets the switch at 390
+      const sideBySide = async (p) => {
+        await p.goto(`${consoleUrl}/data/knowledge/documents/${okRow.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await p.getByTestId('viewer-page-1').waitFor({ timeout: 30_000 }).catch(() => undefined);
+        const text = await p.getByTestId('document-text').boundingBox({ timeout: 30_000 }).catch(() => null);
+        const original = await p.getByTestId('document-viewer').boundingBox({ timeout: 30_000 }).catch(() => null);
+        const apart = !!text && !!original && (text.x + text.width <= original.x + 1 || original.x + original.width <= text.x + 1);
+        return { beside: apart && Math.abs(text.y - original.y) < 200, text, original };
+      };
+      const adminSide = await sideBySide(page);
+      const memberSide = await sideBySide(viewerPage);
+      await viewerPage.setViewportSize({ width: 390, height: 844 });
+      await viewerPage.goto(`${consoleUrl}/data/knowledge/documents/${okRow.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      await viewerPage.getByTestId('document-switch').waitFor({ timeout: 30_000 }).catch(() => undefined);
+      const memberSwitch = await viewerPage.getByTestId('document-switch').getByRole('tab').allInnerTexts().catch(() => []);
+      check('8 at 1440 the original sits beside the text for an admin and a member, and a member sees the switch at 390', adminSide.beside && memberSide.beside && memberSwitch.join('|') === 'Text|Original', { adminSide, memberSide, memberSwitch });
       check('no page errors', errors.length === 0, errors);
       await context.close();
     } finally {

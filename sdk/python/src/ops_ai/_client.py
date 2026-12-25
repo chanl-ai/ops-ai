@@ -392,17 +392,31 @@ class Files(Resource):
         super().__init__(raw, noun)
         self.watches = Watches(raw)
 
-    def upload(self, name: str, content: bytes, *, mime: str, purpose: str, transport: Transport) -> Any:
+    def upload(
+        self,
+        name: str,
+        content: bytes,
+        *,
+        mime: str,
+        purpose: str,
+        transport: Transport,
+        idempotency_key: str | None = None,
+    ) -> Any:
         """Uploads bytes the way the console does: a ticket, the bytes, then complete. The same bytes again answer
-        the file already stored."""
+        the file already stored, unless the caller names its own key: a caller that deletes its files after each
+        run names a key per run, so a later run is not answered with a file it deleted."""
         meta, key = _upload_meta(name, content, mime, purpose)
-        ticket = self._raw.files.files_create_upload(meta, idempotency_key=key)
-        if ticket.get("uploadUrl"):
-            headers = {**_headers(transport.config, {}), **(ticket.get("headers") or {})}
-            put = transport.http.put(ticket["uploadUrl"], headers=headers, content=content)
-            if put.status_code != 409:  # 409: an earlier call stored these bytes under the same key
-                _result(put)
-        done = self._raw.files.files_complete_upload(ticket["fileId"])
+        ticket = self._raw.files.files_create_upload(meta, idempotency_key=idempotency_key or key)
+        try:
+            if ticket.get("uploadUrl"):
+                headers = {**_headers(transport.config, {}), **(ticket.get("headers") or {})}
+                put = transport.http.put(ticket["uploadUrl"], headers=headers, content=content)
+                if put.status_code != 409:  # 409: an earlier call stored these bytes under the same key
+                    _result(put)
+            done = self._raw.files.files_complete_upload(ticket["fileId"])
+        except OpsError as e:
+            e.file_id = str(ticket["fileId"])
+            raise
         return done.get("file") or done
 
 
@@ -411,15 +425,28 @@ class AsyncFiles(AsyncResource):
         super().__init__(raw, noun)
         self.watches = AsyncWatches(raw)
 
-    async def upload(self, name: str, content: bytes, *, mime: str, purpose: str, transport: AsyncTransport) -> Any:
+    async def upload(
+        self,
+        name: str,
+        content: bytes,
+        *,
+        mime: str,
+        purpose: str,
+        transport: AsyncTransport,
+        idempotency_key: str | None = None,
+    ) -> Any:
         meta, key = _upload_meta(name, content, mime, purpose)
-        ticket = await self._raw.files.files_create_upload(meta, idempotency_key=key)
-        if ticket.get("uploadUrl"):
-            headers = {**_headers(transport.config, {}), **(ticket.get("headers") or {})}
-            put = await transport.http.put(ticket["uploadUrl"], headers=headers, content=content)
-            if put.status_code != 409:
-                _result(put)
-        done = await self._raw.files.files_complete_upload(ticket["fileId"])
+        ticket = await self._raw.files.files_create_upload(meta, idempotency_key=idempotency_key or key)
+        try:
+            if ticket.get("uploadUrl"):
+                headers = {**_headers(transport.config, {}), **(ticket.get("headers") or {})}
+                put = await transport.http.put(ticket["uploadUrl"], headers=headers, content=content)
+                if put.status_code != 409:
+                    _result(put)
+            done = await self._raw.files.files_complete_upload(ticket["fileId"])
+        except OpsError as e:
+            e.file_id = str(ticket["fileId"])
+            raise
         return done.get("file") or done
 
 
@@ -619,8 +646,10 @@ class OpsAI:
         )
         return cls._from_config(config, http)
 
-    def upload(self, name: str, content: bytes, *, mime: str, purpose: str) -> Any:
-        return self.files.upload(name, content, mime=mime, purpose=purpose, transport=self._t)
+    def upload(self, name: str, content: bytes, *, mime: str, purpose: str, idempotency_key: str | None = None) -> Any:
+        return self.files.upload(
+            name, content, mime=mime, purpose=purpose, transport=self._t, idempotency_key=idempotency_key
+        )
 
     def agent(self, id: str) -> Agent:
         """A handle on one agent: `agent("question")` asks it and keeps the conversation on one thread, and it has
@@ -769,8 +798,12 @@ class AsyncOpsAI:
         )
         return cls._from_config(config, http)
 
-    async def upload(self, name: str, content: bytes, *, mime: str, purpose: str) -> Any:
-        return await self.files.upload(name, content, mime=mime, purpose=purpose, transport=self._t)
+    async def upload(
+        self, name: str, content: bytes, *, mime: str, purpose: str, idempotency_key: str | None = None
+    ) -> Any:
+        return await self.files.upload(
+            name, content, mime=mime, purpose=purpose, transport=self._t, idempotency_key=idempotency_key
+        )
 
     def agent(self, id: str) -> AsyncAgent:
         """As `OpsAI.agent`: `await agent("question")` keeps the conversation on one thread."""

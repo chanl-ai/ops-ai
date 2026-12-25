@@ -15,7 +15,13 @@ import { RiskBadge } from '@/components/status-badges';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useCan } from '@/hooks/me-queries';
-import { readRiskInventoryEntry, type RiskInventoryEntry, type RiskInventoryParams, useRiskInventory } from '@/hooks/risk-queries';
+import {
+  readRiskInventoryEntry,
+  type RiskInventoryEntry,
+  type RiskInventoryParams,
+  useRiskAssessmentForm,
+  useRiskInventory,
+} from '@/hooks/risk-queries';
 import { useCreatedRows } from '@/hooks/use-created-rows';
 import { facetFilterFn, useListParams } from '@/hooks/use-list-params';
 
@@ -35,11 +41,11 @@ export const INVENTORY_KIND_LABEL: Record<Kind, string> = {
 export const INVENTORY_SOURCE_LABEL: Record<RiskInventoryEntry['source'], string> = { built_here: 'Built here', added: 'Added' };
 // Only the name is ordered on the server.
 const SORT_COLUMNS = { name: 'name' };
-const RISK_LABEL: Record<string, string> = { critical: 'Critical', high: 'High', medium: 'Medium', low: 'Low', not_rated: 'Not assessed' };
 
-/** The risk level, or Not assessed until the project is rated. */
+/** The risk level, or the assessment form's words for a project with no level. */
 export function InventoryRisk({ level }: { level: RiskInventoryEntry['riskLevel'] }) {
-  return level ? <RiskBadge risk={level} /> : <Badge variant="outline">Not assessed</Badge>;
+  const form = useRiskAssessmentForm();
+  return level ? <RiskBadge risk={level} /> : <Badge variant="outline">{form.data?.unrated.label ?? '—'}</Badge>;
 }
 
 const columns: ColumnDef<Row>[] = [
@@ -103,7 +109,16 @@ export function InventoryPage() {
   // The filter keys are the route's query keys; the server reads each repeated value as any-of.
   const params = { ...paging, ...filters } as RiskInventoryParams;
   const query = useRiskInventory(params);
-  const canAdd = useCan('access', 'manage') === true;
+  const form = useRiskAssessmentForm();
+  // The levels highest first, then the words and filter value for a project with no level.
+  const riskLabels = React.useMemo(
+    () =>
+      form.data
+        ? Object.fromEntries([...form.data.levels.map((l) => [l.value, l.label]), [form.data.unrated.value, form.data.unrated.label]])
+        : {},
+    [form.data],
+  );
+  const canAdd = useCan('risk', 'manage') === true;
   const [adding, setAdding] = React.useState(false);
   const created = useCreatedRows<Row>();
   const toRow = React.useCallback(
@@ -154,7 +169,7 @@ export function InventoryPage() {
             filters={[
               { column: 'kind', title: 'Kind', options: options(INVENTORY_KIND_LABEL, facets.kind) },
               { column: 'source', title: 'Source', options: options(INVENTORY_SOURCE_LABEL, facets.source) },
-              { column: 'riskLevel', title: 'Risk level', options: options(RISK_LABEL, facets.riskLevel) },
+              { column: 'riskLevel', title: 'Risk level', options: options(riskLabels, facets.riskLevel) },
               { column: 'provider', title: 'Provider', options: options(providers, facets.provider) },
             ]}
             onColumnFiltersChange={list.onColumnFiltersChange}

@@ -21,7 +21,7 @@ from ops_access import (
     Granted,
     effective,
 )
-from ops_access.catalogue import ADMIN, FIXED_ROLES, OWNER, OWNER_CELLS
+from ops_access.catalogue import ADMIN, FIXED_ROLES, OWNER, OWNER_CELLS, in_catalogue
 from ops_service_kit.errors import Conflict, NotFound, ValidationFailed
 from ops_service_kit.http import Json
 from ops_service_kit.ids import now_iso
@@ -111,7 +111,7 @@ def custom_role_refuses(area: str, action: str) -> bool:
 
 def _checked(cells: list[Grant]) -> None:
     for area, action, scope in cells:
-        if area not in AREAS or action not in ACTIONS or scope not in ("all", "own"):
+        if not in_catalogue(area, action) or scope not in ("all", "own"):
             raise ValidationFailed(f"{area}.{action} ({scope}) is not a permission.", code="unknown_cell")
 
 
@@ -140,7 +140,8 @@ class Roles:
             "permissions": [{"area": a, "action": x, "scope": s} for a, x, s in grants],
             # The whole catalogue, one row per area, so a grid shows refused cells as well as granted ones.
             "grid": [
-                {"area": area, "actions": {action: held.get((area, action)) for action in ACTIONS}} for area in AREAS
+                {"area": area, "actions": {x: held.get((area, x)) for x in ACTIONS if in_catalogue(area, x)}}
+                for area in AREAS
             ],
             # The cells a custom role may never hold: secrets, egress, Security-team and Owner ones (D40, E42).
             "notHeld": []

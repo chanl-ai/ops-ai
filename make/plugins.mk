@@ -3,9 +3,9 @@
 
 ##@ Plugins
 
-PLUGINS_SYNC_DIR := $(or $(OPS_PLUGINS_DIR),$(STACK_HOME)/plugins)
+PLUGINS_SYNC_DIR := $(or $(OPS_PLUGINS_DIR),$(ROOT)/plugins)
 
-plugins-sync: ## Put the pinned plugins into OPS_PLUGINS_DIR (default <main checkout>/plugins); PLUGINS_DEV=../ops-ai-plugins links a working copy instead; old contents go to plugins.bak-<date>/
+plugins-sync: ## Put the pinned plugins into OPS_PLUGINS_DIR (default this checkout's plugins/); PLUGINS_DEV=../ops-ai-plugins links a working copy instead; old contents go to plugins.bak-<date>/
 	@PLUGINS_DEV='$(PLUGINS_DEV)' bash $(ROOT)/scripts/plugins_sync.sh '$(PLUGINS_SYNC_DIR)'
 
 plugins-check: ## Say whether the plugins folder the stack reads matches deploy/plugins.json, and print the fix when not (make up and make restart run it)

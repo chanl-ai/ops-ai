@@ -19,6 +19,7 @@ from PIL import Image, UnidentifiedImageError
 
 from ops_ingest.parsers.ocr import OcrUnavailableError, OcrWord, TesseractEngine, WordOcr
 from ops_ingest.reading.models import (
+    NOTHING_FOUND,
     Block,
     Box,
     FileFacts,
@@ -28,6 +29,7 @@ from ops_ingest.reading.models import (
     ReadingError,
     ReadingSettings,
     Word,
+    page_number_line,
     page_text,
 )
 
@@ -41,7 +43,6 @@ IMAGE_MIMES = {
 #: A word Tesseract is less sure of than this counts towards a page's low-confidence share.
 LOW_CONFIDENCE = 0.6
 OCR_OFF = "no text layer and OCR is off"
-NOTHING_FOUND = "no text found, even by OCR"
 TOO_LARGE = "the image is too large to read"
 UNDECODABLE = "the image could not be decoded"
 #: The most pixels one image frame may hold before it is decoded: an A4 page at 600 DPI is about 35 million.
@@ -99,14 +100,16 @@ def ocr_blocks(page: int, words: list[tuple[OcrWord, Box]], *, first_id: int = 0
             for members in lines.values()
         ]
         boxes = [line.box for line in read if line.box is not None]
+        box = _union(boxes) if boxes else None
         blocks.append(
             Block(
                 id=f"p{page}.b{first_id + len(blocks)}",
                 kind="paragraph",
                 text=" ".join(line.text for line in read),
-                box=_union(boxes) if boxes else None,
+                box=box,
                 lines=read,
                 read_by="ocr",
+                furniture=page_number_line(box, read),
             )
         )
     return blocks

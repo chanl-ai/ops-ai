@@ -26,6 +26,10 @@ the agent kernel (`packages/ops_agent_kernel/src/ops_agent_kernel/models.py`) po
 models-service's base, because that client streams the agent's turns; it still uses the service's model key. Needed: the `.importlinter` contract in `OB6`, and a socket guard
 in tests that fails on any connection to a host the test did not start.
 
+Second exception, decided 2026-12-22 and not built yet: kb-service may reach a search store itself, only through a
+search adapter loaded from a pinned plugin, only at the host in the adapter's saved address when the install's egress
+allow list has it, with every call logged and metered as `search_store`.
+
 ## SC2 A change to access leaves an audit entry in the same transaction
 
 Rule: every write that changes what a person or system can see or do (members, roles, keys, policies, sign-in,

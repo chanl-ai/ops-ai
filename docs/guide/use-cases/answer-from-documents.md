@@ -128,6 +128,7 @@ always see where an answer came from.
   when passages were found. A reply that answers and also names a gap keeps its citations.
 - A file locked with a password is refused, and the document says so. Upload a copy saved without a password.
 - When pages of a scan have no text that could be read, the document says how many and asks for a PDF with selectable text or the original document.
+- A file whose pages are all pictures with no words (a floor plan) is indexed with a note that no text was found in its pictures. It is not a failure, and agents cannot cite it.
 - To take one wrong document out of search without removing its source, open it from **Documents** and press **Delete**
   ([Delete one document](../knowledge.md#delete-one-document)).
 - If an agent still cites a base you want to retire, Ops AI first names that agent, then asks you to type the base's

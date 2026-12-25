@@ -18,9 +18,9 @@ Every Makefile, root or service, includes `make/env.mk` first (service Makefiles
 ## One stack per machine
 
 One stack runs on a machine, on the fixed ports below, from whichever checkout of the repository last ran `make up`.
-Its pids, logs and state (`.run/`, `.logs/`, `.data/`, the installed `plugins/`) live in the main checkout, which
+Its pids, logs and state (`.run/`, `.logs/`, `.data/`) live in the main checkout, which
 every worktree of the repository shares, so a stack started from another worktree replaces it instead of running
-beside it.
+beside it. Plugins are the exception: a stack loads the `plugins/` of the checkout it runs from.
 
 | Command | What it does |
 |---|---|
@@ -46,7 +46,7 @@ into it before reviewing it.
 | `make/db.mk` | `db-up`, `db-down`, `db-shell`, `db-reset`, `migrate`, `migration` | Compose (PostgreSQL, OPA) and Alembic |
 | `make/db-scripts.mk` | `db-ddl`, `db-upgrade-sql`, `db-drift`, `db-release`, `db-scripts-proof`; `mssql-remote-up`, `-proxy`, `-test`, `-status`, `-sweep`, `-down` | The schema as scripts a DBA applies (`deploy/database/schema.py`, `docs/deploy/database.md`); the shared SQL Server on Fly for both-database tests from a Mac (`deploy/database/mssql_remote.sh`) |
 | `make/services.mk` | `<verb>-<svc>`, generated | `SERVICES`, each service's folder, `SERVICE_VERBS`; one rule template expanded per pair |
-| `make/console.mk` | `console-install`, `dev`, `dev-runtime`, `console-verify` | The console in the foreground |
+| `make/console.mk` | `console-install`, `dev`, `dev-runtime`, `console-verify`, `console-test` | The console in the foreground; one console or embed unit test file |
 | `make/checks.mk` | `checks`, `checks-list`, `ci-local` | The one list of standards checks (`CHECKS`): what `python-verify`, the CI `checks` job, `verify-changed.sh` and pre-commit (`STAGED=1`, with `STAGED_FILES=`) run; `PY`, `PYTEST` and `LINT_IMPORTS` name the tools |
 | `make/python.mk` | `python-install`, `python-verify`, `python-lint`, `python-pool`, `python-checks`, `python-scripts`, `test` | The uv workspace: ruff and pyright on `packages/`, then each service's verify with model keys unset; the four `python-*` pieces run alone as the repo job's matrix entries in CI |
 | `make/docs.mk` | `docs-verify`, `docs-guides-check` | `scripts/check-docs.mjs`, `scripts/check-guides.mjs` |
@@ -118,14 +118,14 @@ shell or secrets manager to `OPS_*`.
 | Name | Default | Set by | Read by |
 |---|---|---|---|
 | `OPS_PORT_OFFSET` | 0 | you | `make/env.mk`: added to every default port; names the compose project and state folders when not 0 |
-| `STACK_HOME` | the main checkout (first entry of `git worktree list`) | `env.mk` | `stack.sh`, `demo_salesforce.py`: where the stack's state lives |
+| `STACK_HOME` | the main checkout (first entry of `git worktree list`) | `env.mk` | `stack.sh`: where the stack's state lives |
 | `OPS_INFRA` | unset; `external` in a devcontainer; `shared` for an offset stack you choose | you or `.devcontainer/devcontainer.json` | `env.mk`, `db.mk`, `stack.sh`, `preview.py`: both values skip `db-up`/`db-down`. `external` sets `OPS_DATABASE_URL`, `OPS_TEST_DATABASE_URL`, `OPS_OPA_URL`, `OPS_SMTP_HOST`, `OPS_GREENMAIL_HOST`, `OPS_MAILPIT_HOST` to the compose service names and skips the in-process fake bank (the compose sidecar is `api.bank.test`). `shared` keeps those on localhost at the base ports and sets the database to `ops_runtime_<offset>` |
 | `OPS_COMPOSE_PROJECT` | `ops-runtime` (`ops-runtime-<offset>`) | `env.mk` | `docker compose -p` |
 | `OPS_CONSOLE_PORT`, `OPS_CONSOLE_RUNTIME_PORT` | 3016, 3017 | `env.mk` | `stack.sh`, console Makefile |
 | `OPS_AGENTS_PORT`, `OPS_TOOLS_PORT` | 8700, 8720 | `env.mk` | `stack.sh` |
 | `OPS_FILES_PORT` | 8750 | `env.mk` | `stack.sh` (files) |
 | `OPS_OPA_PORT`, `OPS_PG_PORT` | 8181, 5477 | `env.mk` | `stack.sh`, `deploy/compose/compose.yaml` |
-| `OPS_LOG_DIR`, `OPS_RUN_DIR`, `OPS_DATA_DIR` | `.logs`, `.run`, `.data` in the main checkout (`/offset-<n>` appended) | `env.mk` | `stack.sh`, which also points the services' `OPS_FILES_DIR`, `OPS_KB_FILES_DIR`, `OPS_RUNNER_CACHE_DIR`, `OPS_MAIL_FAKE_OUT_DIR` and `OPS_PLUGINS_DIR` (the main checkout's `plugins/`) there, unless `.env` sets them |
+| `OPS_LOG_DIR`, `OPS_RUN_DIR`, `OPS_DATA_DIR` | `.logs`, `.run`, `.data` in the main checkout (`/offset-<n>` appended) | `env.mk` | `stack.sh`, which also points the services' `OPS_FILES_DIR`, `OPS_KB_FILES_DIR`, `OPS_RUNNER_CACHE_DIR`, `OPS_MAIL_FAKE_OUT_DIR` there, and `OPS_PLUGINS_DIR` at the running checkout's `plugins/`, unless `.env` sets them |
 | `OPS_READY_TIMEOUT` | 90 | you | `stack.sh up` wait |
 | `OPS_CONSOLE_DIST_DIR`, `OPS_EMBED_DIST_DIR` | `.next` | the use-case runner, for its own build; a use case that starts its own stack (uc-111: `.next-own-stack`), because Next's dev server locks its build folder and a second one in the same folder exits. Each folder's type globs go in the app's `tsconfig.json` (`scripts/tests/test_usecase_own_stack.py`) | `apps/console/next.config.ts`, `apps/embed/next.config.ts` |
 | `OPS_GATEWAY_URL` | tools-service on `OPS_TOOLS_PORT` | `stack.sh` (agents and worker) | agents: tools come from and run through tools-service; agents are seeded from `services/agents-service/seed/` |

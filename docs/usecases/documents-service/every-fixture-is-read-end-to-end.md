@@ -18,7 +18,7 @@ model measurement is in `docs/services/documents-service/overview.md`.
 | PostgreSQL :5477 | `make db-up` |
 | The fake OpenAI with an answer per fixture | `services/documents-service/tests/fixtures/fake-model/script.json` (`scripts/make_fake_reads.py`), through models-service |
 | files-service (scanning off) and documents-service with the four seeded types | started by the script |
-| platform-service with the dev seed, for the team's pageImages policy | started by the script |
+| platform-service with the dev seed, for the team's personal data masking (turned off here, since each value is compared with the one printed) and pageImages policy | started by the script |
 | Tesseract, for the scans | installed on the machine |
 
 ## Steps and expected results

@@ -36,6 +36,8 @@ PAGES_FIRST = (
     *DRAWN, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     "application/vnd.oasis.opendocument.text",
     "application/rtf", "text/rtf", "text/html",
+    # An old binary Word file has no text reader; drawn, it reads like a PDF, and undrawn it fails as an old format.
+    "application/msword",
 )  # fmt: skip
 PURPOSE = "knowledge_rendition"
 # The words of a paragraph matched against a drawn page's text to find the page it is on.
@@ -240,7 +242,7 @@ def undrawn(mime: str, page: Page) -> Page:
     would otherwise read as an empty slide."""
     if mime != PPTX or page.text.strip() or page.source == "none":
         return page
-    return page.model_copy(update={"source": "none", "blocks": [], "unread_reason": NOT_DRAWN})
+    return page.model_copy(update={"source": "none", "blocks": [], "unread_reason": NOT_DRAWN, "unread_code": None})
 
 
 def _boxed(page: Page) -> Page:

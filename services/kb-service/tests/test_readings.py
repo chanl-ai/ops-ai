@@ -33,9 +33,10 @@ from ops_kb.store.knowledge import ItemRow
 from ops_store import isolation
 
 from .conftest import kb_client
-from .pdfs import RATES, scanned_pdf
+from .pdfs import RATES, policy_pdf, scanned_pdf
 from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
+from .test_likely_questions import SECTIONS, Ai
 from .test_retrieval import ask
 from .test_sync import file_source, shown_reason, upload
 
@@ -147,8 +148,7 @@ async def waiting_scan(client: httpx.AsyncClient, readings: LocalReadings) -> tu
 
 
 def failed_for_want_of_ocr(item: dict[str, Any]) -> bool:
-    error = str(item.get("error") or "")
-    return item["status"] == "failed" and shown_reason(error, str(item.get("path") or "scan.pdf"))
+    return item["status"] == "failed" and shown_reason(item, str(item.get("path") or "scan.pdf"))
 
 
 async def test_a_failed_reading_event_fails_its_item_with_the_reason_and_asks_nothing_again(
@@ -289,3 +289,35 @@ def test_the_fake_readings_take_the_arguments_the_real_client_takes(method: str)
     """The service passes the same arguments to either; a fake that took fewer would hide a TypeError in production."""
     real = inspect.signature(getattr(DocumentsReadings, method)).parameters
     assert list(inspect.signature(getattr(LocalReadings, method)).parameters) == list(real)
+
+
+async def test_the_model_spend_of_a_reading_no_run_counted_is_still_on_a_run_the_person_sees(
+    engine: AsyncEngine, tenant: str, tmp_path: Any
+) -> None:
+    """An item left reading before items kept their run (reading_run is null) settles when its reading ends, and the
+    questions the model wrote for it were paid for: the source's runs must say so, as a counted reading's do."""
+    ai = Ai()
+    intake = KnowledgeFiles(tmp_path)
+    readings = LocalReadings(intake)
+    async with kb_client(engine, tenant, files=intake, readings=readings, ai_clients=ai) as client:
+        src = await file_source(client)
+        data(await client.patch(f"/v1/sources/{src['id']}", json={"ingest": {"strategies": ["structure", "faq"]}}))
+        body = {"name": "Wires", "owner": "james@harborpine.example", "sourceIds": [src["id"]]}
+        data(await client.post("/v1/knowledge-bases", json=body), 201)
+        # Approved before any file is added, so the source's one run is the sync that leaves the file reading.
+        data(await client.post(f"/v1/sources/{src['id']}/ai-approval", json={"decision": "approve"}))
+        await upload(client, src["id"], "wires.pdf", policy_pdf("Wire handbook", SECTIONS))
+        fid = next(iter(data(await client.get(f"/v1/sources/{src['id']}"))["config"]["fileIds"]))
+        readings.pending[fid] = 1
+        data(await client.post(f"/v1/sources/{src['id']}/sync"))
+        store = KnowledgeStore(engine)
+        with isolation.scope(tenant, DEV_TEAM):
+            (item,) = await store.items(tenant, source_ids=[src["id"]])
+            await store.update_item(tenant, item.id, {"reading_run": None})
+        event = {"name": "reading.finished", "key": f"reading.finished:{fid}", "teamId": DEV_TEAM,
+                 "payload": {"fileId": fid}}  # fmt: skip
+        done = await client.post("/v1/events", json=event, headers=documents(tenant))
+        runs = data(await client.get(f"/v1/sources/{src['id']}/runs"))["data"]
+    assert done.json()["data"]["items"] == 1 and ai.asked, (done.text, ai.asked)
+    spent = [r["counts"].get("modelCalls", 0) for r in runs]
+    assert sum(spent) == len(ai.asked), f"{len(ai.asked)} model calls were made; the runs record {spent}"

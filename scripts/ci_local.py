@@ -154,6 +154,9 @@ def build_jobs(
                 label = f"{name}: " + " ".join(str(v) for v in entry.values())
                 job = Job(name, label)
                 for step in steps.values():
+                    # A step conditioned on the event (the result cache's record step) has no meaning off GitHub.
+                    if "github.event_name" in str(step.get("if", "")):
+                        continue
                     job.commands.append(substitute(str(step["run"]), entry))
                     job.env.update({k: substitute(str(v), entry) for k, v in (step.get("env") or {}).items()})
                 jobs.append(job)

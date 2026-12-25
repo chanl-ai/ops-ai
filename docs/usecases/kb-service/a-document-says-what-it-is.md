@@ -52,6 +52,9 @@ Run: `make usecase-test UC=uc-994 LAYER=api`.
 | 4 | `GET /v1/items/itm_unknown/card` | 404 |
 | 5 | `opsai kb card <item>` | A line `Refund policy, Finance team, 2026-11-02`, the summary and the kept claim |
 
+The console script also checks, written and not run: a scanned file read after its sync has its card calls on a run
+sheet in Sync history.
+
 ## Acceptance layers
 
 | Layer | Script | State |

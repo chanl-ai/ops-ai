@@ -18,7 +18,7 @@ from typing import NotRequired, Protocol, TypedDict, cast, runtime_checkable
 
 import httpx
 
-from ops_agent_kernel.ports import ToolOutcome
+from ops_agent_kernel.ports import SEARCH_GRANT, SearchGrant, ToolOutcome
 from ops_contracts.chat import SignedIn
 from ops_identity import ACTING_FOR_HEADER, ACTING_FOR_NO_PERSON, ServiceCallError, ServiceClient, segment
 from ops_service_kit.http import Json, JsonValue
@@ -99,6 +99,9 @@ def using_accounts(accounts: Mapping[str, str] | None) -> Generator[None]:
         yield
     finally:
         RUN_CONTEXT.reset(token)
+
+
+SEARCH_TOOL = "search_knowledge"
 
 
 class GatewayRefused(Exception):
@@ -278,6 +281,8 @@ class GatewayClient:
         """What the gateway would do with this call, sent nowhere (POST /v1/calls/decide): `verdict` allow,
         needs_review or refuse, with the input hash an approval binds."""
         headers, body = await self._request(tool, arguments, key=key, approval_token=None)
+        # A decision runs nothing, so it searches nothing and names no grant.
+        body.pop("context", None)
         return cast(Json, await self._approving().post("/v1/calls/decide", body, headers=headers))
 
     async def approval(self, ask: ApprovalAsk) -> str:
@@ -365,7 +370,22 @@ class GatewayClient:
             },
             "approvalToken": approval_token,
         }
+        if (grant := SEARCH_GRANT.get()) is not None:
+            body["context"] = {
+                "knowledgeBases": list(grant.bases),
+                **({"allTeamKnowledgeBases": True} if grant.all_team else {}),
+            }
         return headers, cast(Json, body)
+
+
+def step_grant(tool: str, arguments: Json) -> SearchGrant | None:
+    """What a workflow's tool step may search: the bases the step itself names, for a knowledge search only. Another
+    tool's input may come from a model, so it grants nothing."""
+    if tool != SEARCH_TOOL:
+        return None
+    named = arguments.get("collections")
+    bases = tuple(str(c) for c in cast(list[object], named)) if isinstance(named, list) else ()
+    return SearchGrant(bases, arguments.get("allTeamKnowledgeBases") is True)
 
 
 # What the model is told when the chat shows the person a card for the refusal (connection-required-card.tsx): what

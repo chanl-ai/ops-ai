@@ -473,3 +473,6 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-1006 | agents-service | A document read lists every field in its order with a mark for how it was read, and shows lists and groups in place | ui | draft |
 | uc-1007 | platform-service | Record what each kind of API key reaches | api | draft |
 | uc-1008 | kb-service | A source whose document failed to read says Degraded with the count | api | draft |
+| uc-1010 | platform-service | A risk admin keeps a risk register | api, sdk, cli | draft |
+| uc-1011 | kb-service | Add Word forms and macro-enabled Office files | sdk | current |
+| uc-1012 | agents-service | Fair run turns | api | draft |

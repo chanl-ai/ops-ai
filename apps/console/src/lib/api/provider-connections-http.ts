@@ -10,6 +10,7 @@ export function createProviderConnectionsHttp(get: Get, send: Send, qs: (p: List
   return {
     list: (p) => get(`/models/providers?${qs(p)}`),
     create: (input, scope) => send('POST', scope ? `/models/providers?scope=${scope}` : '/models/providers', input),
+    remove: (id) => send('DELETE', `/models/providers/${encodeURIComponent(id)}`),
     shared: () => get('/models/providers/shared'),
     types: () => get('/models/provider-types'),
     catalog: (providerId) => get(`/models/providers/${encodeURIComponent(providerId)}/catalog`),

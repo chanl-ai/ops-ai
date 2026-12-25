@@ -5673,62 +5673,45 @@
             ],
             "title": "Collection"
           },
-          "overrides": {
+          "filters": {
             "anyOf": [
               {
-                "additionalProperties": {
-                  "$ref": "#/components/schemas/JsonValue"
-                },
-                "type": "object"
+                "$ref": "#/components/schemas/FilterGroup"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "meaningThreshold": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Overrides"
+            "title": "Meaningthreshold"
           },
           "question": {
             "title": "Question",
             "type": "string"
           },
-          "runAsId": {
+          "threshold": {
             "anyOf": [
               {
-                "type": "string"
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Runasid"
-          },
-          "runtime": {
-            "anyOf": [
-              {
-                "additionalProperties": {
-                  "$ref": "#/components/schemas/JsonValue"
-                },
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Runtime"
-          },
-          "settings": {
-            "anyOf": [
-              {
-                "additionalProperties": {
-                  "$ref": "#/components/schemas/JsonValue"
-                },
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Settings"
+            "title": "Threshold"
           }
         },
         "required": [
@@ -6347,6 +6330,28 @@
             ],
             "title": "Collection"
           },
+          "deadlineMs": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deadlinems"
+          },
+          "filters": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FilterGroup"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "kbIds": {
             "items": {
               "type": "string"
@@ -6367,67 +6372,40 @@
             ],
             "title": "Limit"
           },
-          "overrides": {
+          "meaningThreshold": {
             "anyOf": [
               {
-                "additionalProperties": {
-                  "$ref": "#/components/schemas/JsonValue"
-                },
-                "type": "object"
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Overrides"
+            "title": "Meaningthreshold"
           },
           "question": {
             "title": "Question",
             "type": "string"
           },
-          "runAsId": {
+          "threshold": {
             "anyOf": [
               {
-                "type": "string"
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Runasid"
-          },
-          "runtime": {
-            "anyOf": [
-              {
-                "additionalProperties": {
-                  "$ref": "#/components/schemas/JsonValue"
-                },
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Runtime"
-          },
-          "settings": {
-            "anyOf": [
-              {
-                "additionalProperties": {
-                  "$ref": "#/components/schemas/JsonValue"
-                },
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Settings"
+            "title": "Threshold"
           }
         },
         "required": [
-          "kbIds",
-          "question"
+          "question",
+          "kbIds"
         ],
         "title": "SearchIn",
         "type": "object"
@@ -6506,6 +6484,10 @@
       "Source": {
         "additionalProperties": false,
         "properties": {
+          "access": {
+            "title": "Access",
+            "type": "string"
+          },
           "aiCeiling": {
             "default": 5.0,
             "title": "Aiceiling",
@@ -6739,6 +6721,7 @@
           "tags",
           "titleFrom",
           "permissions",
+          "access",
           "schedule",
           "deletedAtSource",
           "staleAfterDays",
@@ -6834,6 +6817,10 @@
       "SourceDetail": {
         "additionalProperties": false,
         "properties": {
+          "access": {
+            "title": "Access",
+            "type": "string"
+          },
           "aiCeiling": {
             "default": 5.0,
             "title": "Aiceiling",
@@ -7160,6 +7147,7 @@
           "tags",
           "titleFrom",
           "permissions",
+          "access",
           "schedule",
           "deletedAtSource",
           "staleAfterDays",
@@ -7250,6 +7238,17 @@
       "SourceIn": {
         "additionalProperties": false,
         "properties": {
+          "access": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Access"
+          },
           "aiCeiling": {
             "anyOf": [
               {
@@ -7989,6 +7988,10 @@
       "SourceRow": {
         "additionalProperties": false,
         "properties": {
+          "access": {
+            "title": "Access",
+            "type": "string"
+          },
           "aiCeiling": {
             "default": 5.0,
             "title": "Aiceiling",
@@ -8233,6 +8236,7 @@
           "tags",
           "titleFrom",
           "permissions",
+          "access",
           "schedule",
           "deletedAtSource",
           "staleAfterDays",

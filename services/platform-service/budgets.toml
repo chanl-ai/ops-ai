@@ -113,6 +113,11 @@ queries = 7   # the session check plus the caller's live roles for the access.ma
 transactions = 3   # listed: a saved corpus is read from knowledge-service with no transaction open, so the route takes no Tx; the session and workspace-open checks run in their own, the gate in a third
 connections = 3
 
+["GET /v1/risk/assessment-form"]
+queries = 7   # the session check plus the caller's live roles for the risk.manage decision; the form is a fixed table and reads no row
+transactions = 3   # listed: the route takes no Tx; the session and workspace-open checks run in their own, the gate in a third
+connections = 3
+
 ["GET /v1/risk/inventory"]
 queries = 13
 
@@ -145,10 +150,32 @@ connections = 3
 ["GET /v1/risk/owner-options"]
 queries = 8   # the session check plus the caller's live roles for the access.manage decision, then the one read of the team's people
 
+["GET /v1/risk/projects/{project_id}"]
+status = 409   # listed: this seed runs on sample data, where a saved project's read refuses before any table is read
+queries = 7   # the session check plus the caller's live roles for the access.manage decision
+transactions = 3   # listed: the route takes no Tx; the session and workspace-open checks run in their own, the gate in a third
+connections = 3
+
 ["GET /v1/risk/projects/{project_id}/hub"]
 queries = 7   # the session check plus the caller's live roles for the access.manage decision; the sample source reads no table
 transactions = 3   # listed: a saved project's agent or workflow is named by agents-service with no transaction open, so the route takes no Tx; the session and workspace-open checks run in their own, the gate and the read share one
 connections = 3
+
+["GET /v1/risk/projects/{project_id}/risks"]
+status = 404   # listed: on the sample source no project is saved, so the id is not found
+queries = 8
+
+["GET /v1/risk/projects/{project_id}/assessments"]
+status = 404   # listed: on the sample source no project is saved, so the id is not found
+queries = 8
+
+["GET /v1/risk/projects/{project_id}/assessments/{assessment_id}"]
+status = 404   # listed: on the sample source no project is saved, so the id is not found
+queries = 8
+
+["GET /v1/risk/projects/{project_id}/activity"]
+status = 404   # listed: on the sample source no project is saved, so the id is not found
+queries = 8
 
 ["GET /v1/roles"]
 queries = 10   # one more: each role's cells are read through named_grids (the one reader), not counted off the table
@@ -211,7 +238,7 @@ status = 401   # listed: service tokens only, and this seed signs in a person; t
 # The Risk reads on the stored source (OPS_RISK_SOURCE=stored), at 5 and 50 saved projects, one standing for an agent;
 # held by test_the_risk_reads_on_saved_projects_stay_in_their_budget. The rows above are the sample source's.
 [stored."GET /v1/risk/portfolio"]
-queries = 8   # the sample source's 7 plus the one read of the team's saved projects
+queries = 9   # the sample source's 7 plus the reads of the team's saved projects and of their open risks
 
 [stored."GET /v1/risk/subject-options"]
 queries = 8   # the sample source's 7 plus the one read of the projects holding the listed agents and workflows
@@ -219,14 +246,20 @@ transactions = 4   # listed: agents-service lists them with no transaction open;
 connections = 4
 
 [stored."GET /v1/risk/projects/{project_id}/hub"]
-queries = 8
+queries = 9   # the session and workspace-open checks, the gate, the project and its open risks
 transactions = 3   # listed: the gate and the project read share one that ends before agents-service names the subject; the session and workspace-open checks run in their own
 connections = 3
 
 [stored."GET /v1/risk/projects/{project_id}/evidence"]
-queries = 21   # the access.manage and audit.view gates, the project, its latest assessment and its audit entries, then the download's own audit entry; flat from 5 to 50 projects
+queries = 22   # the AI Risk and audit.view gates, the project, its open risks, its latest assessment and its audit entries, then the download's own audit entry; flat from 5 to 50 projects
 transactions = 4   # listed: the session and workspace-open checks, the reads in one that ends before Knowledge lists the documents, and the audit entry written after them
 connections = 4
 
 [stored."GET /v1/risk/projects/{project_id}/assessment"]
 queries = 8   # the session and workspace-open checks, the gate, then one read of the project with its latest assessment
+
+[stored."GET /v1/risk/projects/{project_id}/risks"]
+queries = 10   # the session and workspace-open checks, the gate, the project, one page of risks and the shared list contract's total count
+
+[stored."GET /v1/risk/projects/{project_id}/assessments"]
+queries = 10   # the session and workspace-open checks, the gate, the project, one page of assessments and the shared list contract's total count

@@ -35,7 +35,7 @@ CHECKS = \
   downgrades owner-fills migration-heads migration-parents token-lifetime cross-service standards service-standards service-standards-self-test list-routes gateway-routes \
   release-doctor ci-trivial-self-test ci-ok-self-test ci-steps ci-steps-self-test ci-local-self-test new-migration-self-test builder-watch-self-test usecase-outputs usecase-lint usecase-lint-self-test usecase-deployed \
   staging-hold-tests staging-order-tests staging-batch-tests quarantine quarantine-self-test ci-usecases-self-test pr-flow-self-test pr-flow-tests lane-self-test md-images md-images-self-test usecase-runner risk-lab \
-  network-retries gateway-route docs-impact
+  network-retries gateway-route ci-cache-settings docs-impact
 
 # Access decided outside can(), the exceptions each lane may still hold, and the trailer a new line needs.
 CHECK_ACCESS_PATHS = ^(services|packages)/[^/]+/src/.*\.py$$|^apps/(console|embed)/src/|^access-exceptions-allowlist\.txt$$|^docs/architecture/roles-and-permissions\.md$$|^scripts/(check_access_exceptions\.py|access-baselines/)
@@ -210,7 +210,10 @@ $(foreach s,$(TYPED_SERVICES),$(eval check-paths.typecheck-$(s) = ^services/$(s)
 # a line (verify-staged.sh passes its own, read from the commit's index); unset, the index is read.
 checks-staged = $(if $(STAGED_FILES),cat $(STAGED_FILES),git diff --cached --name-only --diff-filter=ACMRD)
 CHECKS_FAILED = $(eval CHECKS_FAILED := $(shell mktemp -t ops-checks.XXXXXX))$(CHECKS_FAILED)
-check-step = $(if $(STAGED),if $(checks-staged) | grep -qE '$(check-paths.$(1))'; then )echo "== $(1)"; $(ROOT)/scripts/keep_going.sh $(CHECKS_FAILED) $(check-run.$(1))$(if $(STAGED),; fi);
+# The whole command goes to keep_going.sh as one argument: unquoted, the shell splits `A && B` at the && and a failing B
+# is never recorded.
+keep-check = $(ROOT)/scripts/keep_going.sh $(CHECKS_FAILED) bash -c '$(check-run.$(1))'
+check-step = $(if $(STAGED),if $(checks-staged) | grep -qE '$(check-paths.$(1))'; then )echo "== $(1)"; $(call keep-check,$(1))$(if $(STAGED),; fi);
 
 checks: ## Every check on the one list (CHECKS), each run to the end and the failures listed; STAGED=1 runs those the staged paths can change; make checks-list prints them
 	@rm -f $(CHECKS_FAILED)
@@ -226,7 +229,7 @@ CHECKS_HISTORY = access-exceptions-commits portable-store-commits config-literal
 checks-history: export OPS_STANDARDS_REVIEW = $(or $(REVIEW_GIVEN),$(shell $(PY) scripts/check_review_approval.py --local))
 checks-history: ## The history checks alone, for the pull request's review job (OPS_STANDARDS_REVIEW=required|approved)
 	@rm -f $(CHECKS_FAILED)
-	@$(foreach c,$(CHECKS_HISTORY),echo "== $(c)"; $(ROOT)/scripts/keep_going.sh $(CHECKS_FAILED) $(check-run.$(c));)
+	@$(foreach c,$(CHECKS_HISTORY),echo "== $(c)"; $(call keep-check,$(c));)
 	@$(ROOT)/scripts/keep_going.sh --report $(CHECKS_FAILED)
 
 # Every `run:` step in ci.yml has a local twin or a stated reason it has none (scripts/ci_steps.json).
@@ -243,6 +246,12 @@ check-run.docs-impact = $(PY) scripts/check_docs_impact.py
 check-paths.docs-impact = ^packages/ops_access/src/ops_access/policies\.py$$|^scripts/check_docs_impact\.py$$
 check-run.network-retries = $(PY) scripts/check_network_retries.py
 check-paths.network-retries = ^\.github/.*\.ya?ml$$|^scripts/(check_network_retries\.py|retry-network\.sh)$$
+
+# A service that reads a setting by name which config/ci-cache-settings.json does not list: the result cache could not
+# put its value in the job's hash, so that job would run with no stored result; or code that names a path the cache leaves
+# out of every key (UNREAD), which a suite may then read without a change to it missing the cache (scripts/ci_cache.py).
+check-run.ci-cache-settings = $(PY) scripts/ci_cache.py check
+check-paths.ci-cache-settings = ^(services|packages|sdk)/.*(\.py|\.sh|\.mk|/Makefile)$$|^config/ci-cache-settings\.json$$|^scripts/(ci_cache|dependants)\.py$$
 
 # The jobs CI would run for this change (scripts/ci-plan.sh + ci.yml), side by side, each on its own database and ports.
 check-run.staging-hold-tests = $(PYTEST) scripts/tests/test_staging_hold.py

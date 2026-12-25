@@ -55,13 +55,14 @@ from .approvals import (
     require_approve_scope,
 )
 from .auth import Authenticator
-from .code_runs import CodeExecutor, resolve_handles, run_acting_for, run_caller, run_claims
+from .code_runs import CodeExecutor, resolve_handles, run_acting_for, run_caller, run_claims, run_grant
 from .connections.account_events import connected_key_parts
 from .egress import EgressPolicy, egress_client
 from .environments import RunKind
 from .executor import Executor, HttpExecutor
 from .gateway_calls import API, WRITES, CallRequest, GatewayCalls, Outcome, Refused
 from .held_hosts import install_held_hosts
+from .knowledge_tools import KnowledgeGrant
 from .mcp_server import McpAdapter
 from .mocks import MockAnswers
 from .modules.directory import Directory, Sees
@@ -149,12 +150,20 @@ class AbandonResult(Out):
     call: AbandonedCall | None
 
 
+class CallContext(In):
+    """What the calling service says about a call that the model's arguments cannot."""
+
+    knowledge_bases: list[str] = Field(default_factory=list[str], alias="knowledgeBases", max_length=200)
+    all_team_knowledge_bases: bool = Field(default=False, alias="allTeamKnowledgeBases")
+
+
 class CallIn(In):
     tool: str
     input: dict[str, Any]
     key: str
     run_context: RunContext = Field(alias="runContext")
     approval_token: str | None = Field(default=None, alias="approvalToken")
+    context: CallContext | None = None
 
 
 class CodeCallIn(In):
@@ -665,6 +674,9 @@ def create_gateway_app(
             run_context=body.run_context.model_dump(),
             approval_token=body.approval_token,
             acting_for=acting,
+            grant=KnowledgeGrant(tuple(body.context.knowledge_bases), body.context.all_team_knowledge_bases)
+            if body.context
+            else None,
         )
         found = await calls.call(caller, request, generation=x_lease_generation, channel=API, sees=team_view(caller))
         return as_response(found)
@@ -734,6 +746,7 @@ def create_gateway_app(
             key=f"{claims['key']}:{body.tool}:{input_hash(body.input)[:16]}",
             run_context={"act": f"code:{claims['operation']}", "environment": claims.get("environment")},
             acting_for=run_acting_for(claims),
+            grant=run_grant(claims),
         )
 
         async def prepare(resolved: Resolved | None, args: Json) -> tuple[Json, list[str]]:

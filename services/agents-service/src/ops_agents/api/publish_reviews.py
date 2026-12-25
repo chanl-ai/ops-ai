@@ -219,7 +219,7 @@ async def subject_team(rt: Runtime, req: PublishRequestRow) -> str | None:
     if kind == "widget":
         return await widgets(rt).owner_team(subject)
     if kind == deployment_reviews.KIND:
-        return await deployment_reviews.team(rt, req)
+        return deployment_reviews.team(req)
     if kind == tool_module_reviews.KIND:
         return await tool_module_reviews.team(rt, req)
     if kind == tool_access_reviews.KIND:
@@ -227,7 +227,8 @@ async def subject_team(rt: Runtime, req: PublishRequestRow) -> str | None:
     if kind == egress_host_reviews.KIND:
         return await egress_host_reviews.team(rt)
     if kind == engine_lifecycle.KIND:
-        row = await engine_lifecycle.definitions(rt).serving(subject)
+        # The requested version, as `_owners` reads it: before a first publish no version serves the workflow.
+        row = await engine_lifecycle.definitions(rt).row(subject, int(req.version))
         return (row.team_id if row is not None else None) or None
     return await workflow_registry(rt).owner_team(subject)
 
@@ -289,6 +290,10 @@ async def decide(
         raise ValidationFailed("A reason is required to reject or return.", code="reason_required")
     if req.kind == "agent" and decision == "approved":
         await _require_evals_pass(rt, req)
+    if req.kind == engine_lifecycle.KIND and decision == "approved":
+        # Read as the owning team, as the publish below is; the request stays pending for after the resume.
+        with isolation.scope(isolation.tenant(), await subject_team(rt, req) or isolation.team()):
+            await engine_lifecycle.require_agents_running(rt, req)
     if not await reg.decide_request(request_id, decision, approver.email, reason):
         raise Conflict(f"{request_id} was decided by someone else first.", code="already_decided")
     # The reviewer holds reviews.decide in the owning team, which need not be the team they act in: the publish reads

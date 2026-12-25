@@ -20,12 +20,14 @@ REVOKE UPDATE ON dbo.engine_waits FROM ops_agents_runtime;
 GRANT SELECT, INSERT, DELETE ON dbo.engine_waits TO ops_agents_runtime;
 REVOKE UPDATE ON dbo.eval_cases FROM ops_agents_runtime;
 GRANT SELECT, INSERT, DELETE ON dbo.eval_cases TO ops_agents_runtime;
-REVOKE UPDATE, DELETE ON dbo.eval_runs FROM ops_agents_runtime;
-GRANT SELECT, INSERT ON dbo.eval_runs TO ops_agents_runtime;
+REVOKE UPDATE ON dbo.eval_runs FROM ops_agents_runtime;
+GRANT SELECT, INSERT, DELETE ON dbo.eval_runs TO ops_agents_runtime;
 REVOKE DELETE ON dbo.thread_leases FROM ops_agents_runtime;
 GRANT SELECT, INSERT, UPDATE ON dbo.thread_leases TO ops_agents_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.graph_threads TO ops_agents_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.graph_versions TO ops_agents_runtime;
+REVOKE SELECT, UPDATE, DELETE ON dbo.agents_outbox FROM ops_agents_runtime;
+GRANT INSERT ON dbo.agents_outbox TO ops_agents_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.registry_agents TO ops_agents_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.registry_publish_requests TO ops_agents_runtime;
 REVOKE SELECT, INSERT, UPDATE, DELETE ON dbo.background_heartbeats FROM ops_agents_runtime;
@@ -78,8 +80,6 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.agent_memories TO ops_agents_runtime
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.memory_audit TO ops_agents_runtime;
 REVOKE UPDATE, DELETE ON dbo.message_memory_use FROM ops_agents_runtime;
 GRANT SELECT, INSERT ON dbo.message_memory_use TO ops_agents_runtime;
-REVOKE SELECT, UPDATE, DELETE ON dbo.agents_outbox FROM ops_agents_runtime;
-GRANT INSERT ON dbo.agents_outbox TO ops_agents_runtime;
 REVOKE UPDATE, DELETE ON dbo.review_assignments FROM ops_agents_runtime;
 GRANT SELECT, INSERT ON dbo.review_assignments TO ops_agents_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.workflow_schedules TO ops_agents_runtime;
@@ -265,9 +265,13 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.signin_certificates TO ops_platform_
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.signin_group_rules TO ops_platform_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.signin_identities TO ops_platform_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.signin_flows TO ops_platform_runtime;
-REVOKE UPDATE, DELETE ON dbo.risk_assessments FROM ops_platform_runtime;
-GRANT SELECT, INSERT ON dbo.risk_assessments TO ops_platform_runtime;
+REVOKE DELETE ON dbo.risk_assessments FROM ops_platform_runtime;
+GRANT SELECT, INSERT, UPDATE ON dbo.risk_assessments TO ops_platform_runtime;
+REVOKE DELETE ON dbo.risk_entries FROM ops_platform_runtime;
+GRANT SELECT, INSERT, UPDATE ON dbo.risk_entries TO ops_platform_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.signin_grants TO ops_platform_runtime;
+REVOKE DELETE ON dbo.risk_drafts FROM ops_platform_runtime;
+GRANT SELECT, INSERT, UPDATE ON dbo.risk_drafts TO ops_platform_runtime;
 GRANT SELECT ON dbo.alembic_version_platform TO ops_platform_runtime;
 GO
 GRANT SELECT ON dbo.platform_users_by_email TO ops_platform_runtime;
@@ -282,6 +286,7 @@ GRANT SELECT ON dbo.platform_signin_watch TO ops_platform_runtime;
 GRANT SELECT ON dbo.platform_password_reset TO ops_platform_runtime;
 GRANT SELECT ON dbo.platform_invite TO ops_platform_runtime;
 GRANT SELECT ON dbo.platform_purge_due TO ops_platform_runtime;
+GRANT SELECT ON dbo.platform_risk_handover TO ops_platform_runtime;
 GO
 -- files-service
 IF USER_ID(N'ops_files_runtime') IS NULL CREATE USER ops_files_runtime FOR LOGIN ops_files_runtime WITH DEFAULT_SCHEMA = dbo;

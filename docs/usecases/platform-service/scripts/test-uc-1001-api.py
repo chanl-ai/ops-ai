@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import secrets
 
-from usecase_harness import check, client, data, finish, scratch
+from usecase_harness import check, client, data, finish, require_risk_stack, scratch
 
 ANSWERS = {
     "decides": "person",
@@ -25,6 +25,7 @@ def new_id() -> str:
 
 
 with scratch() as run, client("platform", "admin") as admin, client("platform", "builder") as member:
+    require_risk_stack(admin)
     pid = new_id()
     project_name = run.name("claims-triage-model")
     made = admin.post("/v1/risk/projects", json={"id": pid, "name": project_name, "kind": "model", "usesAi": True})

@@ -1672,7 +1672,9 @@ class Extractor:
     async def _reading(self, who: Who, file: FileInfo, request: Json) -> Reading:
         settings = ocr_of(request.get("ocr"))
         if self.readings is not None:
-            return await self.readings.of(who, file, settings)
+            # A read that asks for page pictures uses the knowledge read's described pages as they were stored; any
+            # other keeps the plain reading, whose OCR words carry the confidences and boxes a field's evidence needs.
+            return await self.readings.of(who, file, settings, described=_asked(request) == ACCURATE)
         data = await self.files.read(who, file)
         return await asyncio.to_thread(read, data, filename=file.name, mime_type=file.mime, settings=settings)
 

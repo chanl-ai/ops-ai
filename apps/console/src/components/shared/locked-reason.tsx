@@ -54,18 +54,20 @@ export function LockNote({ area, action, everyTeam, className }: Cell & { everyT
 
 /**
  * A control the signed-in person may not use: shown disabled, with an ⓘ that says why in one line (`useLockReason`).
+ * `compact` is for a header of one row: below 1280px a lock stands in for both, and still says why.
  */
-export function LockedReason({ area, action, label, size = 'default' }: { area: string; action: string; label: string; size?: 'default' | 'sm' }) {
+export function LockedReason({ area, action, label, size = 'default', compact = false }: { area: string; action: string; label: string; size?: 'default' | 'sm'; compact?: boolean }) {
   const reason = useLockReason(area, action);
   return (
     <span className="flex items-center gap-1.5">
-      <Button size={size} disabled data-testid={`locked-${area}-${action}`}>
+      <Button size={size} disabled className={compact ? 'max-xl:hidden' : undefined} data-testid={`locked-${area}-${action}`}>
         {label}
       </Button>
       <Tooltip>
         <TooltipTrigger asChild>
           <Button variant="ghost" size="icon" className="size-8" aria-label={`Why can't I ${label.toLowerCase()}?`} data-testid="locked-why">
-            <Info className="size-4" />
+            {compact && <Lock className="size-4 xl:hidden" />}
+            <Info className={cn('size-4', compact && 'max-xl:hidden')} />
           </Button>
         </TooltipTrigger>
         <TooltipContent side="bottom" className="max-w-72" data-testid="locked-why-text">
