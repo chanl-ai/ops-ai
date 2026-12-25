@@ -87,8 +87,9 @@ class Platform:
     down: ClassVar[bool] = False
 
 
-def platform(_request: Request) -> Response:
-    if Platform.down:
+def platform(request: Request) -> Response:
+    # An owner policy that cannot be read refuses the publish (test_owner_gate.py), so it still answers here.
+    if Platform.down and not request.url.path.endswith("/ownerRequired"):
         return Response(503, json={"success": False})
     value = {"team_ops": dict(Platform.modes)}
     return Response(200, json={"success": True, "data": {"key": "publishReview", "value": value}})
