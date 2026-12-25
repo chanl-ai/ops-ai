@@ -50,7 +50,7 @@ const ALL = 'all';
  * route; the answer from one test turn of an agent citing this base, so what is shown is what that agent would say.
  * With nothing found, the base's own no-answer message is shown. Nothing is saved.
  */
-export function TestSheet({ kb, open, onOpenChange }: { kb: KnowledgeBaseDetail; open: boolean; onOpenChange: (o: boolean) => void }) {
+export function TestSheet({ kb, open, onOpenChange, initial }: { kb: KnowledgeBaseDetail; open: boolean; onOpenChange: (o: boolean) => void; initial?: string }) {
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent className="w-full gap-0 sm:max-w-2xl" data-testid="kb-test-sheet">
@@ -60,13 +60,13 @@ export function TestSheet({ kb, open, onOpenChange }: { kb: KnowledgeBaseDetail;
           </SheetTitle>
           <SheetDescription>Searches the index the same way an agent would. Nothing is saved.</SheetDescription>
         </SheetHeader>
-        <div className="min-h-0 flex-1 overflow-y-auto p-4">{open && <TestPanel kb={kb} />}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto p-4">{open && <TestPanel kb={kb} initial={initial} />}</div>
       </SheetContent>
     </Sheet>
   );
 }
 
-function TestPanel({ kb }: { kb: KnowledgeBaseDetail }) {
+function TestPanel({ kb, initial = '' }: { kb: KnowledgeBaseDetail; initial?: string }) {
   const query = useKbQuery(kb.id);
   const turn = useAgentTurn();
   // A test turn is an agent edit at agents-service (Builder or Admin); anyone else sees the search only.
@@ -77,7 +77,7 @@ function TestPanel({ kb }: { kb: KnowledgeBaseDetail }) {
   // The base's scope, or with none, the collections its sources write, both on its detail.
   const collections = kb.collections.length ? kb.collections : [...new Set(kb.attached.map((a) => a.source.collection).filter(Boolean))].sort();
   const [turns, setTurns, key] = useKeptTurns<Turn>(`kb-test-turns:${kb.id}`);
-  const [input, setInput] = React.useState('');
+  const [input, setInput] = React.useState(initial);
   const endRef = React.useRef<HTMLDivElement>(null);
   const citing = canTest ? (agents.data ?? []) : [];
   React.useEffect(() => {

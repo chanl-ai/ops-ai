@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import mimetypes
+import time
 from pathlib import Path
 from typing import Any
 
@@ -26,7 +27,10 @@ def main(argv: list[str]) -> int:
     docs.add_argument("kb")
     docs.add_argument("--search")
     sub.add_parser("sources", parents=common, help="the sources").add_argument("--search")
-    sub.add_parser("source", parents=common, help="one source").add_argument("source")
+    source = sub.add_parser("source", parents=common, help="one source, or `source retry-failed <id>`")
+    source.add_argument("source", help="its id, or retry-failed")
+    source.add_argument("of", nargs="?", help="with retry-failed: the source whose failed documents are read again")
+    source.add_argument("--wait", action="store_true", help="with retry-failed: wait until the run has ended")
     items = sub.add_parser("items", parents=common, help="a source's items")
     items.add_argument("source")
     items.add_argument("--search")
@@ -59,6 +63,23 @@ def main(argv: list[str]) -> int:
         "delete-document", parents=common, help="delete one document from its source; no base it feeds cites it again"
     )
     delete_doc.add_argument("item", help="the document's id, as `opsai kb documents` lists it")
+    doc = sub.add_parser("doc", help="whether a document can be trusted")
+    acts = doc.add_subparsers(dest="act", required=True)
+    verify = acts.add_parser("verify", parents=common, help="say the document is right, until its review date")
+    verify.add_argument("item")
+    verify.add_argument("--until", help="the review date, YYYY-MM-DD (default: the base's review period)")
+    flag = acts.add_parser("flag", parents=common, help="say the document is wrong; its owner is told")
+    flag.add_argument("item")
+    flag.add_argument("--kind", choices=["outdated", "check"], default="check")
+    flag.add_argument("--note", default="")
+    for act, says in (("retire", "take a document out of search and answers"), ("restore", "bring it back")):
+        acts.add_parser(act, parents=common, help=says).add_argument("item")
+    bulk = sub.add_parser("bulk", parents=common, help="one action on many documents, with a result for each")
+    bulk.add_argument("action", choices=["verify", "owner", "review", "retire", "restore"])
+    bulk.add_argument("items", nargs="+", help="document ids")
+    bulk.add_argument("--owner", help="for owner: who the documents go to")
+    bulk.add_argument("--review-due", help="for review: the date, YYYY-MM-DD")
+    bulk.add_argument("--until", help="for verify: the review date, YYYY-MM-DD")
     set_ = sub.add_parser("set", parents=common, help="a base's retrieval settings, as its Retrieval tab sets them")
     set_.add_argument("kb")
     set_.add_argument("--rerank", choices=["on", "off"])
@@ -76,6 +97,7 @@ def main(argv: list[str]) -> int:
         "paths", nargs="*", help="files or folders on disk, each file uploaded first; a folder's files keep their paths"
     )
     add_file.add_argument("--file-id", action="append", default=[], help="a file already in Files; repeat")
+    add_file.add_argument("--wait", action="store_true", help="wait until the files are read, not only queued")
     add_text = sub.add_parser("add-text", parents=common, help="a written page; the same title saves a new version")
     add_text.add_argument("kb")
     add_text.add_argument("--title", required=True)
@@ -83,9 +105,23 @@ def main(argv: list[str]) -> int:
     sync = sub.add_parser("sync", parents=common, help="sync a source, or every source of a knowledge base")
     sync.add_argument("target", help="a source id (src_...) or a knowledge base id")
     sync.add_argument("--full", action="store_true", help="read every item again, not only what changed")
+    sync.add_argument("--wait", action="store_true", help="wait until every run it queued has ended")
     search = sub.add_parser("search", parents=common, help="ask a knowledge base, as its Playground tab does")
     search.add_argument("kb")
     search.add_argument("question")
+    search.add_argument("--kb", dest="also", action="append", default=[], help="search this base too; repeat")
+    unanswered = sub.add_parser("unanswered", help="questions a base could not answer, or answered wrongly")
+    asked = unanswered.add_subparsers(dest="act", required=True)
+    listed = asked.add_parser("list", parents=common, help="a base's questions, the latest asked first")
+    listed.add_argument("kb")
+    listed.add_argument("--status", action="append", choices=["open", "solved", "discarded"])
+    listed.add_argument("--search")
+    assign = asked.add_parser("assign", parents=common, help="say who works a question")
+    assign.add_argument("question")
+    assign.add_argument("assignee", help="their email; an empty string unassigns")
+    solve = asked.add_parser("solve", parents=common, help="mark a question solved")
+    solve.add_argument("question")
+    solve.add_argument("--item", help="the document that fixed it")
     changes = sub.add_parser("changes", parents=common, help="knowledge changes waiting on review")
     changes.add_argument("--kb")
     changes.add_argument("--view")
@@ -110,6 +146,11 @@ def _dispatch(ns: argparse.Namespace, ops: OpsAI) -> int:
     if ns.verb == "sources":
         return table(ns, every_page(kb.sources_list, search=ns.search), "id", "type", "name", "status")
     if ns.verb == "source":
+        if ns.source == "retry-failed" and ns.of:
+            run = kb.sources_sync(ns.of, {"retry": True})
+            return emit(ns, _ended(kb, run) if ns.wait else run)
+        if ns.of or ns.wait or ns.source == "retry-failed":
+            return refuse(ValueError("give a source id, or retry-failed and a source id"))
         return emit(ns, kb.sources_get(ns.source))
     if ns.verb == "items":
         rows = every_page(lambda **q: kb.sources_list_items(ns.source, **q), search=ns.search)
@@ -138,6 +179,19 @@ def _dispatch(ns: argparse.Namespace, ops: OpsAI) -> int:
     if ns.verb == "delete-document":
         kb.items_delete(ns.item)
         return emit(ns, {"id": ns.item, "deleted": True})
+    if ns.verb == "doc":
+        if ns.act == "verify":
+            until = {"until": ns.until} if ns.until else {}
+            return emit(ns, kb.items_verify(ns.item, {"verified": True, **until}))
+        if ns.act == "retire":
+            return emit(ns, kb.items_retire(ns.item, {}))
+        if ns.act == "restore":
+            return emit(ns, kb.items_restore(ns.item))
+        return emit(ns, kb.items_flag(ns.item, {"kind": ns.kind, "note": ns.note}))
+    if ns.verb == "bulk":
+        given = {"owner": ns.owner, "reviewDue": ns.review_due, "until": ns.until}
+        body = {"ids": ns.items, "action": ns.action, **{k: v for k, v in given.items() if v}}
+        return emit(ns, kb.items_bulk(body))
     if ns.verb == "set":
         return emit(ns, kb.knowledge_bases_update(ns.kb, {"retrieval": _retrieval(ns)}))
     if ns.verb == "push":
@@ -146,15 +200,33 @@ def _dispatch(ns: argparse.Namespace, ops: OpsAI) -> int:
     if ns.verb == "add-file":
         if not ns.paths and not ns.file_id:
             return refuse(ValueError("name files on disk, or --file-id for a file already in Files"))
-        return emit(ns, add_files(ops, ns.kb, [Path(p) for p in ns.paths], ns, ns.file_id))
+        added = add_files(ops, ns.kb, [Path(p) for p in ns.paths], ns, ns.file_id)
+        if ns.wait:
+            added["run"] = _ended(kb, added["run"])
+        return emit(ns, added)
     if ns.verb == "add-text":
         text = Path(ns.text[1:]).read_text() if ns.text.startswith("@") else ns.text
         return emit(ns, ops.knowledge.add_page(ns.kb, marked(ns, ns.title), text))
     if ns.verb == "sync":
         if ns.target.startswith("src_"):
-            return emit(ns, kb.sources_sync(ns.target, {"full": ns.full}))
-        return emit(ns, kb.knowledge_bases_refresh(ns.target))
+            run = kb.sources_sync(ns.target, {"full": ns.full})
+            return emit(ns, _ended(kb, run) if ns.wait else run)
+        runs = kb.knowledge_bases_refresh(ns.target)
+        return emit(ns, [_ended(kb, r) for r in runs] if ns.wait else runs)
+    if ns.verb == "unanswered":
+        if ns.act == "list":
+            rows = every_page(
+                lambda **q: kb.knowledge_bases_list_unanswered(ns.kb, status=ns.status, **q), search=ns.search
+            )
+            return table(ns, rows, "id", "question", "status", "count", "assignee")
+        if ns.act == "assign":
+            return emit(ns, kb.knowledge_bases_change(ns.question, {"assignee": ns.assignee}))
+        fixed = {"fixedItemId": ns.item} if ns.item else {}
+        return emit(ns, kb.knowledge_bases_change(ns.question, {"status": "solved", **fixed}))
     if ns.verb == "search":
+        if ns.also:
+            found = kb.knowledge_bases_search({"kbIds": [ns.kb, *ns.also], "question": ns.question})
+            return emit(ns, found, text=_answer(found))
         answer = kb.knowledge_bases_query(ns.kb, {"question": ns.question})
         return emit(ns, answer, text=_answer(answer))
     if ns.verb == "changes":
@@ -163,6 +235,14 @@ def _dispatch(ns: argparse.Namespace, ops: OpsAI) -> int:
     if ns.verb == "change":
         return emit(ns, kb.changes_get(ns.change))
     return 2
+
+
+def _ended(kb: Any, run: Any) -> Any:
+    """The run once it is neither queued nor running. A failed try is queued again, so this covers the retries."""
+    while run["status"] in ("queued", "running"):
+        time.sleep(1)
+        run = kb.sources_get_run(run["id"])
+    return run
 
 
 def _text(found: Any) -> str:
@@ -270,7 +350,9 @@ def _named(paths: list[Path]) -> list[tuple[Path, str]]:
 def _answer(answer: Any) -> str:
     if not isinstance(answer, dict):
         return short(answer, 400)
-    lines = [str(answer.get("answer") or answer.get("text") or "").strip() or "(no answer)"]
+    written = str(answer.get("answer") or answer.get("text") or "").strip()
+    # A search across bases writes no answer, so only its passages print.
+    lines = [written or "(no answer)"] if "answers" not in answer else []
     # `passages` carry each piece's number and place, as --json prints them and the pieces tab shows them; `chunks` and
     # `citations` carry only one of the two, so they are read when a reply has no passages.
     for hit in answer.get("passages") or answer.get("chunks") or answer.get("results") or answer.get("citations") or []:

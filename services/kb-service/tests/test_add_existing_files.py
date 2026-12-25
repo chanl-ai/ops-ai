@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from ops_files_client import FilesClient
 from ops_kb.files import FilesServiceIntake
 
-from .conftest import kb_client
+from .conftest import documents_added, kb_client, sync_run
 from .files_fake import FakeFilesService
 from .pdfs import HARDSHIP, RATES
 from .readings_fake import LocalReadings
@@ -49,7 +49,7 @@ async def test_a_clean_file_from_files_is_added_once_referenced_and_indexed(engi
         assert added == expected and row["config"]["fileIds"] == [fid], (added, row)
         # Files keeps a file a base reads: the reference blocks deleting it there.
         assert fake.files[fid]["referenceCount"] == 1, fake.files[fid]
-        run = data(await client.post(f"/v1/sources/{src['id']}/sync"))
+        run = await sync_run(client, src["id"])
         items = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"]
         assert run["counts"]["upserted"] == 1 and [i["path"] for i in items] == ["rates.pdf"], (run, items)
 
@@ -109,8 +109,8 @@ async def test_documents_added_to_a_base_land_in_its_one_documents_source_active
         kb = data(await client.post("/v1/knowledge-bases", json=POLICIES), 201)
         first = await stored(fake, files, tenant, "rates.pdf", RATES)
         second = await stored(fake, files, tenant, "hardship.pdf", HARDSHIP)
-        one = data(await client.post(f"/v1/knowledge-bases/{kb['id']}/documents", json={"fileIds": [first]}))
-        two = data(await client.post(f"/v1/knowledge-bases/{kb['id']}/documents", json={"fileIds": [second]}))
+        one = await documents_added(client, kb["id"], [first])
+        two = await documents_added(client, kb["id"], [second])
         assert one["sourceId"] == two["sourceId"] and two["run"]["counts"]["upserted"] == 1, (one, two)
         detail = data(await client.get(f"/v1/knowledge-bases/{kb['id']}"))
         src = data(await client.get(f"/v1/sources/{one['sourceId']}"))
@@ -149,9 +149,9 @@ async def test_add_documents_finds_the_bases_documents_source_by_id_after_a_rena
         kb = data(await client.post("/v1/knowledge-bases", json=POLICIES), 201)
         first = await stored(fake, files, tenant, "rates.pdf", RATES)
         second = await stored(fake, files, tenant, "hardship.pdf", HARDSHIP)
-        one = data(await client.post(f"/v1/knowledge-bases/{kb['id']}/documents", json={"fileIds": [first]}))
+        one = await documents_added(client, kb["id"], [first])
         data(await client.patch(f"/v1/knowledge-bases/{kb['id']}", json={"name": "Lending rules"}))
-        two = data(await client.post(f"/v1/knowledge-bases/{kb['id']}/documents", json={"fileIds": [second]}))
+        two = await documents_added(client, kb["id"], [second])
         detail = data(await client.get(f"/v1/knowledge-bases/{kb['id']}"))
     assert one["sourceId"] == two["sourceId"] and len(detail["sources"]) == 1, (one, two, detail["sources"])
 
@@ -184,7 +184,7 @@ async def test_a_removed_source_lets_go_of_its_files_and_their_drawings(engine: 
         first, second = await file_source(client), await file_source(client)
         for src in (first, second):
             data(await add(client, src["id"], fid))
-            data(await client.post(f"/v1/sources/{src['id']}/sync"))
+            await sync_run(client, src["id"])
         drawing = readings.drawings[fid]
         both = {("source", first["id"]), ("source", second["id"])}
         assert fake.references[drawing] == both, "each source holds the drawing it shows"
@@ -204,7 +204,7 @@ async def test_a_deleted_base_takes_its_own_sources_and_lets_go_of_their_files(
         kb = data(await client.post("/v1/knowledge-bases", json={"name": "Travel", "owner": "maya@x.com"}), 201)
         other = data(await client.post("/v1/knowledge-bases", json={"name": "Finance", "owner": "maya@x.com"}), 201)
         fid = await stored(fake, files, tenant, "travel.pdf", HARDSHIP)
-        docs = data(await client.post(f"/v1/knowledge-bases/{kb['id']}/documents", json={"fileIds": [fid]}))
+        docs = await documents_added(client, kb["id"], [fid])
         shared = await file_source(client)
         for b in (kb, other):
             data(await client.post(f"/v1/knowledge-bases/{b['id']}/sources", json={"sourceIds": [shared["id"]]}))

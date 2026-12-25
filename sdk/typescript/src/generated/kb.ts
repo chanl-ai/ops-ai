@@ -41,6 +41,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/items/bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bulk
+         * @description One action on many documents, each checked as its single route checks it, with a result per id.
+         */
+        post: operations["items_bulk"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/items/{item_id}": {
         parameters: {
             query?: never;
@@ -104,6 +124,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/items/{item_id}/flags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Flag
+         * @description Says the document is wrong or asks for a check; the owner is told and the document stays in answers.
+         */
+        post: operations["items_flag"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/items/{item_id}/outdated": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Mark Outdated
+         * @description Marks the document outdated: every search and answer leaves it out until the mark is cleared.
+         */
+        put: operations["items_mark_outdated"];
+        post?: never;
+        /** Clear Outdated */
+        delete: operations["items_clear_outdated"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/items/{item_id}/owner": {
         parameters: {
             query?: never;
@@ -119,6 +180,44 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/v1/items/{item_id}/retired": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Retire
+         * @description Retires the document: out of every search, answer and the default list until it is restored.
+         */
+        put: operations["items_retire"];
+        post?: never;
+        /** Restore */
+        delete: operations["items_restore"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/items/{item_id}/review-by": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Set Review By */
+        patch: operations["items_set_review_by"];
         trace?: never;
     };
     "/v1/items/{item_id}/text": {
@@ -302,13 +401,15 @@ export interface paths {
         /**
          * List Documents
          * @description A base's documents. Each filter keeps rows matching any of its values; each facet counts its values over
-         *     the rows the other filters keep, so a chip's counts say what choosing it would show.
+         *     the rows the other filters keep, so a chip's counts say what choosing it would show. Retired documents are
+         *     listed only when `state` asks for them. `format=csv` answers every row the filters keep, as a file.
          */
         get: operations["knowledge_bases_list_documents"];
         put?: never;
         /**
          * Add Documents
          * @description Files already in Files, added to the base's documents source (made the first time) and synced at once.
+         *     Answers once the sync ends, with its counts; a sync still going after 25 s answers 202, its run `queued`.
          */
         post: operations["knowledge_bases_add_documents"];
         delete?: never;
@@ -326,7 +427,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Add Page */
+        /**
+         * Add Page
+         * @description A page as a document of the base. While a rebuild or sync holds the base's pages it answers 202 `queued`,
+         *     with the run that will index it.
+         */
         post: operations["knowledge_bases_add_page"];
         delete?: never;
         options?: never;
@@ -360,7 +465,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Refresh */
+        /**
+         * Refresh
+         * @description Syncs every source of the base. Answers once all have ended, with their counts; one still going after 25 s
+         *     makes the answer 202, its run `queued`.
+         */
         post: operations["knowledge_bases_refresh"];
         delete?: never;
         options?: never;
@@ -377,7 +486,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Retry Failed */
+        /**
+         * Retry Failed
+         * @description Reads the base's failed documents again. Answers as Refresh does.
+         */
         post: operations["knowledge_bases_retry_failed"];
         delete?: never;
         options?: never;
@@ -414,6 +526,27 @@ export interface paths {
         post?: never;
         /** Detach Source */
         delete: operations["knowledge_bases_detach_source"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/knowledge-bases/{kb_id}/unanswered": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Unanswered
+         * @description The questions the base could not answer and the answers marked wrong, the latest asked first. Only the
+         *     base's team reads them, and only with `knowledge.edit`; anyone else there answers 403.
+         */
+        get: operations["knowledge_bases_list_unanswered"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -479,6 +612,43 @@ export interface paths {
          * @description Edits an FAQ draft's question and answer; it still waits for review. The quote stays the source's.
          */
         patch: operations["changes_edit"];
+        trace?: never;
+    };
+    "/v1/knowledge-flags/{flag_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Settle Flag */
+        patch: operations["items_settle_flag"];
+        trace?: never;
+    };
+    "/v1/knowledge-unanswered/{question_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change
+         * @description Assigns a question, marks it solved (naming the fixed document) or discards it.
+         */
+        patch: operations["knowledge_bases_change"];
         trace?: never;
     };
     "/v1/knowledge/lookups": {
@@ -702,6 +872,7 @@ export interface paths {
          * Put Item
          * @description Writes one item into a typed text or push source by its name, kept as a file and indexed at once. Sending
          *     the same name and content again changes nothing and starts no sync; new content is the item's next version.
+         *     While a rebuild or sync holds the source it answers 202 `queued`, with the run that will index it.
          */
         post: operations["sources_put_item"];
         delete?: never;
@@ -773,7 +944,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Sync */
+        /**
+         * Sync
+         * @description Sync now. Answers once the sync ends, with its counts; a sync still going after 25 s answers 202, its run
+         *     `queued`, to read by id.
+         */
         post: operations["sources_sync"];
         delete?: never;
         options?: never;
@@ -846,7 +1021,8 @@ export interface paths {
         put?: never;
         /**
          * Cancel Run
-         * @description Stops a running rebuild between two items; 409 `run_not_running` when it is not running.
+         * @description Ends a queued run, or stops a running sync or rebuild after the item in hand, keeping what it indexed. 409
+         *     `run_not_running` when it has ended.
          */
         post: operations["sources_cancel_run"];
         delete?: never;
@@ -1033,14 +1209,59 @@ export interface components {
             page?: number | null;
             /** Piecenumber */
             pieceNumber?: number | null;
+            /** Reviewoverdue */
+            reviewOverdue?: boolean | null;
             /** Section */
             section: string;
             /** Snippet */
             snippet: string;
             /** Title */
             title: string;
+            /** Verified */
+            verified?: boolean | null;
             /** Version */
             version: string;
+        };
+        /**
+         * BulkIn
+         * @description One action on many documents. `until` goes with verify, `owner` with owner, `reviewDue` with review.
+         */
+        BulkIn: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "verify" | "owner" | "review" | "retire" | "restore";
+            /** Ids */
+            ids: string[];
+            /** Owner */
+            owner?: string | null;
+            /** Reviewdue */
+            reviewDue?: string | null;
+            /** Until */
+            until?: string | null;
+        };
+        /** BulkOut */
+        BulkOut: {
+            /** Done */
+            done: number;
+            /** Results */
+            results: components["schemas"]["BulkResult"][];
+            /** Skipped */
+            skipped: number;
+        };
+        /** BulkResult */
+        BulkResult: {
+            /** Code */
+            code?: string | null;
+            /** Id */
+            id: string;
+            /** Message */
+            message?: string | null;
+            /** Ok */
+            ok: boolean;
+            /** Title */
+            title?: string | null;
         };
         /**
          * CardClaim
@@ -1096,6 +1317,13 @@ export interface components {
             open: number;
             /** Resolved */
             resolved: number;
+        };
+        /** CitedDocument */
+        CitedDocument: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
         };
         /** CreatedSource */
         CreatedSource: {
@@ -1188,6 +1416,20 @@ export interface components {
             /** Reason */
             reason?: string | null;
         };
+        /** DocumentList */
+        DocumentList: {
+            /** Bulkmax */
+            bulkMax: number;
+            /** Data */
+            data: components["schemas"]["DocumentRow"][];
+            /** Facets */
+            facets: {
+                [key: string]: {
+                    [key: string]: number;
+                };
+            };
+            pagination: components["schemas"]["Pagination"];
+        };
         /** DocumentRow */
         DocumentRow: {
             /** Acl */
@@ -1234,6 +1476,10 @@ export interface components {
             mimeType: string;
             /** Modifiedat */
             modifiedAt: string;
+            /** Openflags */
+            openFlags: components["schemas"]["ItemFlag"][];
+            /** Outdatedstillused */
+            outdatedStillUsed?: boolean | null;
             /** Owner */
             owner: string;
             /** Ownername */
@@ -1246,8 +1492,16 @@ export interface components {
             processedAt?: string | null;
             /** Queries30D */
             queries30d: number;
+            /** Retiredat */
+            retiredAt?: string | null;
+            /** Retiredby */
+            retiredBy?: string | null;
+            /** Retiredbyname */
+            retiredByName?: string | null;
             /** Reviewby */
             reviewBy: string;
+            /** Reviewdue */
+            reviewDue: string;
             /** Sensitivity */
             sensitivity: string;
             /** Sizebytes */
@@ -1256,6 +1510,10 @@ export interface components {
             sourceId: string;
             /** Sourcename */
             sourceName: string;
+            /** Stalereason */
+            staleReason: string;
+            /** State */
+            state: string;
             /** Status */
             status: string;
             /** Tags */
@@ -1266,6 +1524,8 @@ export interface components {
             url?: string | null;
             /** Verified */
             verified: boolean;
+            /** Verifiedat */
+            verifiedAt?: string | null;
             /** Version */
             version: string;
             /** Versionstatus */
@@ -1330,6 +1590,15 @@ export interface components {
              */
             success: true;
         };
+        /** Envelope[BulkOut] */
+        Envelope_BulkOut_: {
+            data: components["schemas"]["BulkOut"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
         /** Envelope[ChangeList] */
         Envelope_ChangeList_: {
             data: components["schemas"]["ChangeList"];
@@ -1348,6 +1617,15 @@ export interface components {
              */
             success: true;
         };
+        /** Envelope[DocumentList] */
+        Envelope_DocumentList_: {
+            data: components["schemas"]["DocumentList"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
         /** Envelope[EventOut] */
         Envelope_EventOut_: {
             data: components["schemas"]["EventOut"];
@@ -1360,6 +1638,15 @@ export interface components {
         /** Envelope[ItemCard] */
         Envelope_ItemCard_: {
             data: components["schemas"]["ItemCard"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
+        /** Envelope[ItemFlag] */
+        Envelope_ItemFlag_: {
+            data: components["schemas"]["ItemFlag"];
             /**
              * Success
              * @constant
@@ -1420,15 +1707,6 @@ export interface components {
              */
             success: true;
         };
-        /** Envelope[ListResult[DocumentRow]] */
-        Envelope_ListResult_DocumentRow__: {
-            data: components["schemas"]["ListResult_DocumentRow_"];
-            /**
-             * Success
-             * @constant
-             */
-            success: true;
-        };
         /** Envelope[ListResult[ItemChunk]] */
         Envelope_ListResult_ItemChunk__: {
             data: components["schemas"]["ListResult_ItemChunk_"];
@@ -1450,6 +1728,15 @@ export interface components {
         /** Envelope[ListResult[KnowledgeBaseRow]] */
         Envelope_ListResult_KnowledgeBaseRow__: {
             data: components["schemas"]["ListResult_KnowledgeBaseRow_"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
+        /** Envelope[ListResult[Question]] */
+        Envelope_ListResult_Question__: {
+            data: components["schemas"]["ListResult_Question_"];
             /**
              * Success
              * @constant
@@ -1495,6 +1782,15 @@ export interface components {
         /** Envelope[PlaygroundAnswer] */
         Envelope_PlaygroundAnswer_: {
             data: components["schemas"]["PlaygroundAnswer"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
+        /** Envelope[Question] */
+        Envelope_Question_: {
+            data: components["schemas"]["Question"];
             /**
              * Success
              * @constant
@@ -1608,6 +1904,16 @@ export interface components {
         Envelope_list_SourceKind__: {
             /** Data */
             data: components["schemas"]["SourceKind"][];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
+        /** Envelope[list[SyncRun]] */
+        Envelope_list_SyncRun__: {
+            /** Data */
+            data: components["schemas"]["SyncRun"][];
             /**
              * Success
              * @constant
@@ -1750,6 +2056,27 @@ export interface components {
              */
             match: "all" | "any";
         };
+        /** FlagIn */
+        FlagIn: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "outdated" | "check";
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+        };
+        /** FlagStatusIn */
+        FlagStatusIn: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "resolved" | "dismissed";
+        };
         /** Governance */
         Governance: {
             /** Duplicates */
@@ -1760,11 +2087,6 @@ export interface components {
             held: number;
             /** Superseded */
             superseded: number;
-        };
-        /** HTTPValidationError */
-        HTTPValidationError: {
-            /** Detail */
-            detail?: components["schemas"]["ValidationError"][];
         };
         /** Health */
         Health: {
@@ -1870,6 +2192,10 @@ export interface components {
             mimeType: string;
             /** Modifiedat */
             modifiedAt: string;
+            /** Openflags */
+            openFlags: components["schemas"]["ItemFlag"][];
+            /** Outdatedstillused */
+            outdatedStillUsed?: boolean | null;
             /** Owner */
             owner: string;
             /** Ownername */
@@ -1882,14 +2208,26 @@ export interface components {
             processedAt?: string | null;
             /** Queries30D */
             queries30d: number;
+            /** Retiredat */
+            retiredAt?: string | null;
+            /** Retiredby */
+            retiredBy?: string | null;
+            /** Retiredbyname */
+            retiredByName?: string | null;
             /** Reviewby */
             reviewBy: string;
+            /** Reviewdue */
+            reviewDue: string;
             /** Sensitivity */
             sensitivity: string;
             /** Sizebytes */
             sizeBytes: number;
             /** Sourceid */
             sourceId: string;
+            /** Stalereason */
+            staleReason: string;
+            /** State */
+            state: string;
             /** Status */
             status: string;
             /** Tags */
@@ -1900,6 +2238,8 @@ export interface components {
             url?: string | null;
             /** Verified */
             verified: boolean;
+            /** Verifiedat */
+            verifiedAt?: string | null;
             /** Version */
             version: string;
             /** Versionstatus */
@@ -1967,6 +2307,25 @@ export interface components {
             revisions: components["schemas"]["ItemRevision"][];
             /** Versions */
             versions: components["schemas"]["ItemVersion"][];
+        };
+        /** ItemFlag */
+        ItemFlag: {
+            /** Id */
+            id: string;
+            /** Itemid */
+            itemId: string;
+            /** Kind */
+            kind: string;
+            /** Note */
+            note: string;
+            /** Raisedat */
+            raisedAt: string;
+            /** Raisedby */
+            raisedBy: string;
+            /** Raisedbyname */
+            raisedByName: string;
+            /** Status */
+            status: string;
         };
         /** ItemReading */
         ItemReading: {
@@ -2109,6 +2468,10 @@ export interface components {
             mimeType: string;
             /** Modifiedat */
             modifiedAt: string;
+            /** Openflags */
+            openFlags: components["schemas"]["ItemFlag"][];
+            /** Outdatedstillused */
+            outdatedStillUsed?: boolean | null;
             /** Owner */
             owner: string;
             /** Ownername */
@@ -2122,8 +2485,16 @@ export interface components {
             /** Queries30D */
             queries30d: number;
             reading?: components["schemas"]["ItemReading"] | null;
+            /** Retiredat */
+            retiredAt?: string | null;
+            /** Retiredby */
+            retiredBy?: string | null;
+            /** Retiredbyname */
+            retiredByName?: string | null;
             /** Reviewby */
             reviewBy: string;
+            /** Reviewdue */
+            reviewDue: string;
             /** Sensitivity */
             sensitivity: string;
             settingsUsed?: components["schemas"]["ItemSettingsUsed"] | null;
@@ -2135,6 +2506,10 @@ export interface components {
             sourceName: string;
             /** Sourcetype */
             sourceType: string;
+            /** Stalereason */
+            staleReason: string;
+            /** State */
+            state: string;
             /** Status */
             status: string;
             /** Tags */
@@ -2145,6 +2520,8 @@ export interface components {
             url?: string | null;
             /** Verified */
             verified: boolean;
+            /** Verifiedat */
+            verifiedAt?: string | null;
             /** Version */
             version: string;
             /** Versionstatus */
@@ -2568,18 +2945,6 @@ export interface components {
             /** Skipped */
             skipped: components["schemas"]["SkippedLane"][];
         };
-        /** ListResult[DocumentRow] */
-        ListResult_DocumentRow_: {
-            /** Data */
-            data: components["schemas"]["DocumentRow"][];
-            /** Facets */
-            facets: {
-                [key: string]: {
-                    [key: string]: number;
-                };
-            };
-            pagination: components["schemas"]["Pagination"];
-        };
         /** ListResult[ItemChunk] */
         ListResult_ItemChunk_: {
             /** Data */
@@ -2608,6 +2973,18 @@ export interface components {
         ListResult_KnowledgeBaseRow_: {
             /** Data */
             data: components["schemas"]["KnowledgeBaseRow"][];
+            /** Facets */
+            facets: {
+                [key: string]: {
+                    [key: string]: number;
+                };
+            };
+            pagination: components["schemas"]["Pagination"];
+        };
+        /** ListResult[Question] */
+        ListResult_Question_: {
+            /** Data */
+            data: components["schemas"]["Question"][];
             /** Facets */
             facets: {
                 [key: string]: {
@@ -2694,6 +3071,14 @@ export interface components {
             /** Nextcursor */
             nextCursor?: string | null;
         };
+        /** OutdatedIn */
+        OutdatedIn: {
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+        };
         /** OwnerIn */
         OwnerIn: {
             /** Owner */
@@ -2751,6 +3136,8 @@ export interface components {
             pieceNumber?: number | null;
             /** Reranked */
             reranked?: number | null;
+            /** Reviewoverdue */
+            reviewOverdue?: boolean | null;
             /** Score */
             score: number;
             /** Section */
@@ -2847,12 +3234,16 @@ export interface components {
             pieceNumber?: number | null;
             /** Readby */
             readBy?: string | null;
+            /** Reviewoverdue */
+            reviewOverdue?: boolean | null;
             /** Section */
             section: string;
             /** Snippet */
             snippet: string;
             /** Title */
             title: string;
+            /** Verified */
+            verified?: boolean | null;
             /** Version */
             version: string;
         };
@@ -2925,6 +3316,70 @@ export interface components {
             question: string;
             /** Threshold */
             threshold?: number | null;
+            /**
+             * Verifiedonly
+             * @default false
+             */
+            verifiedOnly: boolean;
+        };
+        /** Question */
+        Question: {
+            /** Assignee */
+            assignee: string | null;
+            /** Cited */
+            cited: components["schemas"]["CitedDocument"][];
+            /** Count */
+            count: number;
+            /**
+             * Firstasked
+             * Format: date-time
+             */
+            firstAsked: string;
+            fixed: components["schemas"]["CitedDocument"] | null;
+            /** Id */
+            id: string;
+            /** Kbid */
+            kbId: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "unanswered" | "reported";
+            /**
+             * Lastasked
+             * Format: date-time
+             */
+            lastAsked: string;
+            /**
+             * Origin
+             * @enum {string}
+             */
+            origin: "search" | "withheld" | "thumbs_down";
+            /** Question */
+            question: string;
+            /** Reasons */
+            reasons: string[];
+            /** Solvedat */
+            solvedAt: string | null;
+            /** Solvedby */
+            solvedBy: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "open" | "solved" | "discarded";
+        };
+        /**
+         * QuestionIn
+         * @description What to change on a question: its state, who works it (empty unassigns) or the document that fixed it.
+         */
+        QuestionIn: {
+            /** Assignee */
+            assignee?: string | null;
+            /** Fixeditemid */
+            fixedItemId?: string | null;
+            /** Status */
+            status?: ("open" | "solved" | "discarded") | null;
         };
         /** Reader */
         Reader: {
@@ -2980,6 +3435,14 @@ export interface components {
             /** Skipped */
             skipped?: string | null;
         };
+        /** RetireIn */
+        RetireIn: {
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+        };
         /**
          * RetrievalSettings
          * @description How a search of the base runs (retrieval.py) and which of its pieces it may return.
@@ -3017,6 +3480,11 @@ export interface components {
             tagsInclude: string[];
             /** Threshold */
             threshold: number;
+        };
+        /** ReviewByIn */
+        ReviewByIn: {
+            /** Reviewdue */
+            reviewDue: string | null;
         };
         /**
          * RewriteOut
@@ -3173,6 +3641,11 @@ export interface components {
             question: string;
             /** Threshold */
             threshold?: number | null;
+            /**
+             * Verifiedonly
+             * @default false
+             */
+            verifiedOnly: boolean;
         };
         /** SearchOut */
         SearchOut: {
@@ -3784,6 +4257,10 @@ export interface components {
         };
         /** SyncRun */
         SyncRun: {
+            /** Attempt */
+            attempt?: number | null;
+            /** Attempts */
+            attempts?: number | null;
             /** Cancelledby */
             cancelledBy?: string | null;
             /** Counts */
@@ -3800,8 +4277,12 @@ export interface components {
             id: string;
             /** Log */
             log: string[];
+            /** Nexttryat */
+            nextTryAt?: string | null;
             /** Phases */
             phases: components["schemas"]["RunPhase"][];
+            /** Retryreason */
+            retryReason?: string | null;
             /** Sourceid */
             sourceId: string;
             /** Startedat */
@@ -3810,6 +4291,8 @@ export interface components {
             status: string;
             /** Trigger */
             trigger: string;
+            /** Waiting */
+            waiting?: ("worker" | "run") | null;
         };
         /**
          * SyncSettings
@@ -3823,6 +4306,10 @@ export interface components {
              * @enum {string}
              */
             changes: "apply" | "review";
+            /** Keepunansweredquestions */
+            keepUnansweredQuestions: boolean;
+            /** Leaveoutoutdated */
+            leaveOutOutdated: boolean;
             /** Notifyonfailure */
             notifyOnFailure: boolean;
             /**
@@ -3937,21 +4424,10 @@ export interface components {
                 [key: string]: components["schemas"]["JsonValue"];
             } | null;
         };
-        /** ValidationError */
-        ValidationError: {
-            /** Context */
-            ctx?: Record<string, never>;
-            /** Input */
-            input?: unknown;
-            /** Location */
-            loc: (string | number)[];
-            /** Message */
-            msg: string;
-            /** Error Type */
-            type: string;
-        };
         /** VerifyIn */
         VerifyIn: {
+            /** Until */
+            until?: string | null;
             /** Verified */
             verified: boolean;
         };
@@ -3964,12 +4440,13 @@ export interface components {
         };
         /** WrittenItem */
         WrittenItem: {
-            item: components["schemas"]["Item"];
+            item: components["schemas"]["Item"] | null;
             /**
              * Outcome
              * @enum {string}
              */
-            outcome: "created" | "updated" | "unchanged";
+            outcome: "created" | "updated" | "unchanged" | "queued";
+            run?: components["schemas"]["SyncRun"] | null;
         };
         /**
          * WrittenItemIn
@@ -4044,6 +4521,111 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BackgroundHealthOut"];
+                };
+            };
+        };
+    };
+    items_bulk: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_BulkOut_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -4465,6 +5047,323 @@ export interface operations {
             };
         };
     };
+    items_flag: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FlagIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_ItemFlag_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    items_mark_outdated: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OutdatedIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_Item_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    items_clear_outdated: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_Item_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     items_set_owner: {
         parameters: {
             query?: never;
@@ -4477,6 +5376,323 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["OwnerIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_Item_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    items_retire: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RetireIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_Item_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    items_restore: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_Item_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    items_set_review_by: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewByIn"];
             };
         };
         responses: {
@@ -5738,6 +6954,14 @@ export interface operations {
                 freshness?: string[] | null;
                 sensitivity?: string[] | null;
                 tags?: string[] | null;
+                state?: string[] | null;
+                owner?: string[] | null;
+                empty?: ("true" | "false")[] | null;
+                unowned?: ("true" | "false")[] | null;
+                needsCheck?: ("true" | "false")[] | null;
+                staleReason?: string[] | null;
+                unused?: ("true" | "false")[] | null;
+                format?: "json" | "csv";
             };
             header?: never;
             path: {
@@ -5753,7 +6977,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_ListResult_DocumentRow__"];
+                    "application/json": components["schemas"]["Envelope_DocumentList_"];
                 };
             };
             /** @description Invalid request */
@@ -5856,6 +7080,15 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_AddedDocuments_"];
+                };
+            };
+            /** @description Accepted */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5968,6 +7201,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_Item_"];
+                };
+            };
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_WrittenItem_"];
                 };
             };
             /** @description Invalid request */
@@ -6177,7 +7419,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_KnowledgeBase_"];
+                    "application/json": components["schemas"]["Envelope_list_SyncRun__"];
+                };
+            };
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_list_SyncRun__"];
                 };
             };
             /** @description Invalid request */
@@ -6280,7 +7531,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_KnowledgeBase_"];
+                    "application/json": components["schemas"]["Envelope_list_SyncRun__"];
+                };
+            };
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_list_SyncRun__"];
                 };
             };
             /** @description Invalid request */
@@ -6492,6 +7752,116 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_KnowledgeBase_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    knowledge_bases_list_unanswered: {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number;
+                search?: string | null;
+                status?: ("open" | "solved" | "discarded")[] | null;
+                kind?: ("unanswered" | "reported")[] | null;
+                assignee?: string[] | null;
+            };
+            header?: never;
+            path: {
+                kb_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_ListResult_Question__"];
                 };
             };
             /** @description Invalid request */
@@ -6915,6 +8285,220 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_KnowledgeChange_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    items_settle_flag: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                flag_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FlagStatusIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_ItemFlag_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    knowledge_bases_change: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                question_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuestionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_Question_"];
                 };
             };
             /** @description Invalid request */
@@ -8490,6 +10074,15 @@ export interface operations {
                     "application/json": components["schemas"]["Envelope_WrittenItem_"];
                 };
             };
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_WrittenItem_"];
+                };
+            };
             /** @description Invalid request */
             400: {
                 headers: {
@@ -8906,6 +10499,15 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_SyncRun_"];
+                };
+            };
+            /** @description Accepted */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };

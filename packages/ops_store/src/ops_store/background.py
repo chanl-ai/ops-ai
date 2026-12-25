@@ -267,6 +267,23 @@ PROCESSES: list[Process] = [
         "Every team's pieces are embedded, each in its own team; a model that is down is tried again next pass.",
     ),
     Process(
+        "knowledge_job",
+        "kb",
+        "Knowledge sync",
+        "Runs queued syncs and rebuilds of knowledge sources.",
+        None,
+        "Runs queued before a restart are resumed for every team, each in its own team.",
+    ),
+    Process(
+        "knowledge_jobs",
+        "kb",
+        "Knowledge job claims",
+        "Claims queued syncs and rebuilds for this server and retakes those whose server was lost.",
+        5.0,
+        "Claims every team's queued jobs, each then run in its own team.",
+        per_instance=True,
+    ),
+    Process(
         "knowledge_schedule",
         "kb",
         "Knowledge schedule",
@@ -364,13 +381,13 @@ def retention(table: sa.Table, at: sa.Column[float], keep_s: float, *, key: str,
 LOOPS: dict[str, str] = {
     "ops_engine.worker.Worker.run_forever": "workflow_worker",
     "ops_agents.api.email_trigger.EmailTriggers.run_forever": "mail_listener",
-    "ops_documents.job_runner.JobRunner.poll": "document_jobs",
+    "ops_store.job_runner.JobRunner.poll": "document_jobs",
 }
 
 # Functions that wait in a loop but are not background processes: `test_background_registry.py` lets these through.
 EXEMPT: dict[str, str] = {
     "ops_store.background.run": "the one runner every listed process loops through",
-    "ops_documents.job_runner.JobRunner._renew": "one running job's lease renewal, which ends with its job",
+    "ops_store.job_runner.JobRunner._renew": "one running job's lease renewal, which ends with its job",
     "ops_agents.api.routers.events.*": "a request's event stream, polled while the caller listens",
     "ops_agents.api.routers.tasks.*": "a request waiting up to OPEN_WAIT for its task to open",
     "ops_agents.api.routers.engine.*": "a request's run stream, polled while the caller listens",

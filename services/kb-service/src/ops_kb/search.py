@@ -30,9 +30,7 @@ class HybridRetriever:
             return Found([], list(asked), [], {})
         if "keyword" in how.lanes:
             if self.keyword.ready():
-                ran["keyword"] = await self.keyword.hits(
-                    tenant, kb_ids, question, threshold=how.threshold, limit=how.limit, how=how
-                )
+                ran["keyword"] = await self._keyword(tenant, kb_ids, question, how)
             else:
                 skipped["keyword"] = "no_full_text"
         if "meaning" in how.lanes:
@@ -41,7 +39,16 @@ class HybridRetriever:
                 skipped["meaning"] = why
             else:
                 ran["meaning"] = hits
-        return Found(fuse(ran, how), list(asked), list(ran), skipped, tokens)
+        return Found(fuse(ran, how, kb_ids), list(asked), list(ran), skipped, tokens)
+
+    async def _keyword(self, tenant: str, kb_ids: list[str], question: str, how: Search) -> list[KeywordHit]:
+        groups = _passes("keyword", kb_ids, question, how)
+        hits: list[KeywordHit] = []
+        for (asked, floor), ids in groups.items():
+            hits += await self.keyword.hits(tenant, ids, asked, threshold=floor, limit=how.limit, how=how)
+        if len(groups) > 1:
+            hits.sort(key=lambda h: (h["lane_score"], h["rank"]), reverse=True)
+        return hits
 
     async def _meaning(
         self, tenant: str, kb_ids: list[str], question: str, how: Search, deadline: float | None
@@ -60,9 +67,11 @@ class HybridRetriever:
         if embedded == 0:
             refused = embedder.refused.get(tenant)
             return (f"embedding_unavailable: {refused}" if refused else "no_vectors"), [], 0
+        groups = _passes("meaning", kb_ids, question, how)
+        texts = list(dict.fromkeys(asked for asked, _ in groups))
         try:
             async with asyncio.timeout_at(deadline):
-                [vector], tokens = await embedder.embed([question], tenant=tenant)
+                vectors, tokens = await embedder.embed(texts, tenant=tenant)
         except EmbedFailed as e:
             return f"embedding_unavailable: {e.code}", [], 0
         except TimeoutError:
@@ -74,15 +83,35 @@ class HybridRetriever:
             embedded, _ = await self.vectors.coverage(tenant, kb_ids, model=served, width=embedder.width)
             if embedded == 0:
                 return "no_vectors", [], tokens
-        rows = await self.vectors.nearest(
-            tenant, kb_ids, vector, model=served, width=embedder.width, limit=how.limit, how=how
-        )
-        if not rows:
+        vector_of = dict(zip(texts, vectors, strict=True))
+        hits: list[MeaningHit] = []
+        candidates = 0
+        for (asked, floor), ids in groups.items():
+            rows = await self.vectors.nearest(
+                tenant, ids, vector_of[asked], model=served, width=embedder.width, limit=how.limit, how=how
+            )
+            candidates += len(rows)
+            hits += [
+                MeaningHit(**r, lane_score=float(r["similarity"])) for r in rows if float(r["similarity"]) >= floor
+            ]
+        if not candidates:
             # The index answered no candidate in these bases at all: the lane did not run in any useful sense.
             return "no_candidates", [], tokens
-        floor = how.meaning_threshold
-        hits = [MeaningHit(**r, lane_score=float(r["similarity"])) for r in rows if float(r["similarity"]) >= floor]
+        if len(groups) > 1:
+            hits.sort(key=lambda h: h["lane_score"], reverse=True)
         return None, hits, tokens
+
+
+def _passes(lane: Lane, kb_ids: list[str], question: str, how: Search) -> dict[tuple[str, float], list[str]]:
+    """The bases that run this lane, grouped by the question each is searched with and the floor it sets."""
+    groups: dict[tuple[str, float], list[str]] = {}
+    for kb_id in kb_ids:
+        rule = how.rule(kb_id)
+        if lane not in rule.lanes:
+            continue
+        floor = rule.threshold if lane == "keyword" else rule.meaning_threshold
+        groups.setdefault((how.questions.get(kb_id, question), floor), []).append(kb_id)
+    return groups
 
 
 def lanes_for(mode: str) -> tuple[Lane, ...]:

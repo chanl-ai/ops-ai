@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from ops_identity.fastapi import DEV_TEAM
 from ops_kb.files import KnowledgeFiles
 
-from .conftest import kb_client
+from .conftest import kb_client, sync_run
 from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
 from .test_readings import base_with
@@ -37,7 +37,7 @@ async def test_an_item_with_no_pages_is_cited_without_a_page(engine: AsyncEngine
         src, kb = await base_with(client)
         stored = await intake.put("t", DEV_TEAM, HTML, name="holds.html", mime="text/html", actor="james")
         data(await client.post(f"/v1/sources/{src['id']}/files", json={"fileIds": [stored.file_id]}))
-        data(await client.post(f"/v1/sources/{src['id']}/sync"))
+        await sync_run(client, src["id"])
         asked = {"question": "domestic wire limit held"}
         searched = data(await client.post("/v1/knowledge-bases/search", json={"kbIds": [kb["id"]], **asked}))
         queried = data(await client.post(f"/v1/knowledge-bases/{kb['id']}/query", json=asked))

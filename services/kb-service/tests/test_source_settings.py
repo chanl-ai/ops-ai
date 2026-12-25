@@ -18,7 +18,7 @@ from ops_kb import source_settings
 from ops_kb.files import KnowledgeFiles
 from ops_kb.source_settings import EFFECTS, SourceSettings, defaults, index_key, merged, rebuild_for, wire
 
-from .conftest import kb_client
+from .conftest import kb_client, sync_run
 from .pdfs import HARDSHIP, RATES, policy_pdf
 from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
@@ -49,7 +49,7 @@ async def test_a_new_file_source_answers_the_settings_a_sync_applies(client: htt
 async def test_a_split_change_is_applied_and_no_rebuild_is_needed_after(client: httpx.AsyncClient) -> None:
     src = await file_source(client)
     await upload(client, src["id"], "manual.pdf", LONG)
-    data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    await sync_run(client, src["id"])
     before = await chunks_of(client, src["id"])
     patch = {"ingest": {"strategies": ["fixed"], "size": 120, "overlap": 10}}
     saved = data(await client.patch(f"/v1/sources/{src['id']}", json=patch))
@@ -94,7 +94,7 @@ async def test_the_sources_ocr_mode_and_sensitivity_reach_its_reading(engine: As
             == "off"
         )
         await upload(client, src["id"], "hardship.pdf", HARDSHIP)
-        data(await client.post(f"/v1/sources/{src['id']}/sync"))
+        await sync_run(client, src["id"])
         assert asked == [("off", "internal")], "page pictures go at the source's sensitivity"
         saved = data(await client.patch(f"/v1/sources/{src['id']}", json={"parsing": {"ocr": "always"}}))
         await finished(client, saved["rebuild"]["id"])
@@ -114,10 +114,10 @@ async def test_an_exclude_rule_keeps_an_item_out_and_takes_an_indexed_one_out_of
     )
     await upload(client, src["id"], "hardship.pdf", HARDSHIP)
     await upload(client, src["id"], "rates.pdf", RATES)
-    data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    await sync_run(client, src["id"])
     rule = {"id": "r1", "kind": "exclude", "field": "path", "value": "rates.*"}
     data(await client.patch(f"/v1/sources/{src['id']}", json={"rules": [rule]}))
-    run = data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    run = await sync_run(client, src["id"])
     assert (run["counts"]["excluded"], run["counts"]["deleted"]) == (1, 1), run
     assert any("Exclude rule: path matches rates.*" in line for line in run["log"]), run["log"]
     paths = [i["path"] for i in data(await client.get(f"/v1/sources/{src['id']}/items"))["data"]]

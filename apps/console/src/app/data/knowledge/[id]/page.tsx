@@ -5,6 +5,7 @@ import { useParams, useRouter } from 'next/navigation';
 import { ChevronDown, FlaskConical, RefreshCw, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 
+import { toastSync } from '@/components/knowledge/sync-toast';
 import { documentCore } from '@/components/knowledge/document-core';
 import { ApiError } from '@/lib/api/contract';
 
@@ -89,7 +90,7 @@ export default function KnowledgeBasePage() {
   const canBuild = kb.canEdit ?? teamCanBuild;
   const canDelete = kb.canDelete ?? teamCanBuild;
   const fail = (what: string) => (e: Error) => toast.error(`Couldn’t ${what}`, { description: e.message });
-  const doRefresh = () => refresh.mutate(kb.id, { onSuccess: () => toast.success(kb.health === 'never' ? 'Index build started' : 'Index refresh started'), onError: fail('refresh the index') });
+  const doRefresh = () => toastSync(refresh.mutateAsync(kb.id), kb.health === 'never' ? 'Building the index…' : 'Refreshing the index…', 'Couldn’t refresh the index');
   const tabHref = (t: string, q?: string) => `/data/knowledge/${kb.id}?tab=${t}${q ? `&${q}` : ''}`;
 
   return (
@@ -158,7 +159,7 @@ export default function KnowledgeBasePage() {
               kb={kb}
               busy={refresh.isPending || retry.isPending}
               onRefresh={doRefresh}
-              onRetryFailed={() => retry.mutate(kb.id, { onSuccess: () => toast.success('Retrying failed documents'), onError: fail('retry') })}
+              onRetryFailed={() => toastSync(retry.mutateAsync(kb.id), 'Retrying failed documents…', 'Couldn’t retry')}
               tabHref={tabHref}
             />
           )}
@@ -167,7 +168,7 @@ export default function KnowledgeBasePage() {
           </BuilderFieldset>
           {(tab === 'documents' || tab === 'playground') && <KbDocumentsTab kb={kb} canBuild={canBuild} />}
           <TestSheet kb={kb} open={testing} onOpenChange={setTesting} />
-          {tab === 'changes' && <KnowledgeChangesQueue kbId={kb.id} />}
+          {tab === 'changes' && <KnowledgeChangesQueue kb={kb} />}
 
           <DeleteDialog
             open={deleteOpen}

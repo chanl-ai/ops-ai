@@ -27,7 +27,7 @@ from ops_kb.store.knowledge import kb_items
 from ops_service_kit.http import Json, JsonValue
 from ops_service_kit.narrow import json_list, json_object
 
-from .conftest import kb_client
+from .conftest import kb_client, sync_run
 from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
 from .test_readings import base_with, documents
@@ -70,7 +70,7 @@ async def test_item_text_has_sections_line_boxes_and_the_model_page_marked(
     readings.described = {2: DIAGRAM}
     async with kb_client(engine, tenant, files=intake, readings=readings) as client:
         src, kb = await base_with(client, ("review.pdf", review_pdf()))
-        await client.post(f"/v1/sources/{src['id']}/sync")
+        await sync_run(client, src["id"])
         item = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"][0]
         text: dict[str, Any] = data(await client.get(f"/v1/items/{item['id']}/text"))
         second: dict[str, Any] = data(await client.get(f"/v1/items/{item['id']}/text", params={"page": 2}))
@@ -123,7 +123,7 @@ async def test_a_page_described_on_a_retry_reaches_search(engine: AsyncEngine, t
     readings = LocalReadings(intake, engine=_NoWords())
     async with kb_client(engine, tenant, files=intake, readings=readings) as client:
         src, kb = await base_with(client, ("review.pdf", review_pdf()))
-        await client.post(f"/v1/sources/{src['id']}/sync")
+        await sync_run(client, src["id"])
         item = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"][0]
         # documents-service describes page 2 on a retry and says so again, as its own event for that reading.
         readings.described, readings.kept = {2: DIAGRAM}, {}

@@ -76,7 +76,9 @@ class Fetcher:
         tenant: str,
         team: str,
         act: str,
+        stop: Callable[[], Awaitable[bool]] | None = None,
     ) -> None:
+        self.stop = stop
         self.reader, self.state, self.tools, self.listing = reader, state, tools, listing
         self.tenant, self.team, self.act = tenant, team, act
         self.lock = asyncio.Semaphore(tools.fetch_at_once)
@@ -87,6 +89,8 @@ class Fetcher:
         held = self.state.held(item_id)
         tag: dict[str, JsonValue] = {"tag": held.tag} if self.tools.get_takes_tag and held and held.tag else {}
         async with self.lock:
+            if self.stop is not None and await self.stop():
+                return Answer(False, message="The run was cancelled.", stopped=True)
             await self.paced.turn()
             if self.tools.get is None:
                 raise KeyError("getTool")
@@ -123,6 +127,8 @@ class Fetcher:
         answers = [f.result() for f in fetches]
         for r, got in zip(changed, answers, strict=True):
             item_id = str(r["id"])
+            if got.stopped:
+                continue
             if not got.ok and got.code == "NOT_FOUND" and (held := self.state.held(item_id)) is not None:
                 # Gone at the source: removed on the second run in a row that finds it gone, then tombstoned.
                 place.failed_fetches.pop(item_id, None)

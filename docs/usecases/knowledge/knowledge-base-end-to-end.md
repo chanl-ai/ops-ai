@@ -20,6 +20,8 @@ In this example we will make a knowledge base for branch procedures, add a file 
 ## Before you start
 
 ```python tab="Python" tab-group="language"
+import time
+
 from ops_ai import OpsAI
 from ops_ai.errors import NotFound
 import pytest
@@ -70,7 +72,10 @@ manual = ops.upload(
     mime="text/markdown",
     purpose="knowledge_source",
 )
-ops.raw.kb.knowledge_bases_add_documents(branch["id"], {"fileIds": [manual.get("id") or manual.get("fileId")]})
+run = ops.raw.kb.knowledge_bases_add_documents(branch["id"], {"fileIds": [manual.get("id") or manual.get("fileId")]})["run"]
+while run["status"] in ("queued", "running"):
+    time.sleep(1)
+    run = ops.raw.kb.sources_get_run(run["id"])
 
 documents = ops.raw.kb.knowledge_bases_list_documents(branch["id"], page_size=50)["data"]
 assert [(d["title"], d["status"]) for d in documents] == [(documents[0]["title"], "indexed")]
@@ -82,7 +87,11 @@ const manual = (await ops.files.upload(
   new TextEncoder().encode('# Branch operations\n\n## ATM limits\n\nThe daily ATM withdrawal limit is 500 dollars.') as Uint8Array<ArrayBuffer>,
   { mime: 'text/markdown', purpose: 'knowledge_source' },
 )) as Record<string, any>;
-await ops.raw.kb.knowledge_bases_add_documents({ path: { kb_id: branch.id }, body: { fileIds: [manual.id ?? manual.fileId] } as never });
+let run = ((await ops.raw.kb.knowledge_bases_add_documents({ path: { kb_id: branch.id }, body: { fileIds: [manual.id ?? manual.fileId] } as never })) as any).run;
+while (['queued', 'running'].includes(run.status)) {
+  await new Promise((done) => setTimeout(done, 1000));
+  run = (await ops.raw.kb.sources_get_run({ path: { run_id: run.id } })) as any;
+}
 
 const listed = (await ops.raw.kb.knowledge_bases_list_documents({ path: { kb_id: branch.id }, query: { pageSize: 50 } })) as any;
 assert.deepEqual(listed.data.map((d: any) => d.status), ['indexed']);
@@ -91,7 +100,7 @@ assert.deepEqual(listed.data.map((d: any) => d.status), ['indexed']);
 ```bash tab="CLI"
 printf '# Branch operations\n\n## ATM limits\n\nThe daily ATM withdrawal limit is 500 dollars.\n' > "$WORK/branch-operations-manual.md"
 FILE=$(opsai files upload "$WORK/branch-operations-manual.md" --purpose knowledge_source --json | jq -er '.id // .fileId')
-opsai kb add-file "$BRANCH" --file-id "$FILE" --json > /dev/null
+opsai kb add-file "$BRANCH" --file-id "$FILE" --wait --json > /dev/null
 opsai kb documents "$BRANCH" --json | jq -e 'map(.status) == ["indexed"]'
 ```
 

@@ -64,11 +64,38 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "items_bulk": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/items/bulk",
+        "pathParams": [],
+        "query": [],
+        "stream": False,
+    },
+    "items_clear_outdated": {
+        "body": None,
+        "headers": [],
+        "method": "DELETE",
+        "path": "/v1/items/{item_id}/outdated",
+        "pathParams": ["item_id"],
+        "query": [],
+        "stream": False,
+    },
     "items_delete": {
         "body": None,
         "headers": [],
         "method": "DELETE",
         "path": "/v1/items/{item_id}",
+        "pathParams": ["item_id"],
+        "query": [],
+        "stream": False,
+    },
+    "items_flag": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/items/{item_id}/flags",
         "pathParams": ["item_id"],
         "query": [],
         "stream": False,
@@ -109,12 +136,57 @@ OPERATIONS: dict[str, Operation] = {
         "query": ["page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
         "stream": False,
     },
+    "items_mark_outdated": {
+        "body": "json",
+        "headers": [],
+        "method": "PUT",
+        "path": "/v1/items/{item_id}/outdated",
+        "pathParams": ["item_id"],
+        "query": [],
+        "stream": False,
+    },
+    "items_restore": {
+        "body": None,
+        "headers": [],
+        "method": "DELETE",
+        "path": "/v1/items/{item_id}/retired",
+        "pathParams": ["item_id"],
+        "query": [],
+        "stream": False,
+    },
+    "items_retire": {
+        "body": "json",
+        "headers": [],
+        "method": "PUT",
+        "path": "/v1/items/{item_id}/retired",
+        "pathParams": ["item_id"],
+        "query": [],
+        "stream": False,
+    },
     "items_set_owner": {
         "body": "json",
         "headers": [],
         "method": "PUT",
         "path": "/v1/items/{item_id}/owner",
         "pathParams": ["item_id"],
+        "query": [],
+        "stream": False,
+    },
+    "items_set_review_by": {
+        "body": "json",
+        "headers": [],
+        "method": "PATCH",
+        "path": "/v1/items/{item_id}/review-by",
+        "pathParams": ["item_id"],
+        "query": [],
+        "stream": False,
+    },
+    "items_settle_flag": {
+        "body": "json",
+        "headers": [],
+        "method": "PATCH",
+        "path": "/v1/knowledge-flags/{flag_id}",
+        "pathParams": ["flag_id"],
         "query": [],
         "stream": False,
     },
@@ -160,6 +232,15 @@ OPERATIONS: dict[str, Operation] = {
         "method": "POST",
         "path": "/v1/knowledge-bases/{kb_id}/sources",
         "pathParams": ["kb_id"],
+        "query": [],
+        "stream": False,
+    },
+    "knowledge_bases_change": {
+        "body": "json",
+        "headers": [],
+        "method": "PATCH",
+        "path": "/v1/knowledge-unanswered/{question_id}",
+        "pathParams": ["question_id"],
         "query": [],
         "stream": False,
     },
@@ -216,7 +297,24 @@ OPERATIONS: dict[str, Operation] = {
             "freshness",
             "sensitivity",
             "tags",
+            "state",
+            "owner",
+            "empty",
+            "unowned",
+            "needsCheck",
+            "staleReason",
+            "unused",
+            "format",
         ],
+        "stream": False,
+    },
+    "knowledge_bases_list_unanswered": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/knowledge-bases/{kb_id}/unanswered",
+        "pathParams": ["kb_id"],
+        "query": ["page", "pageSize", "search", "status", "kind", "assignee"],
         "stream": False,
     },
     "knowledge_bases_lookups": {
@@ -515,6 +613,10 @@ class Operations:
         "Background"
         return self._t.call(SERVICE, OPERATIONS["health_background"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
+    def items_bulk(self, body: BulkIn) -> BulkOut:
+        "Bulk"
+        return self._t.call(SERVICE, OPERATIONS["items_bulk"], {}, {}, {}, body)  # type: ignore[no-any-return]
+
     def items_get(self, item_id: str) -> ItemWithDetail:
         "Get"
         return self._t.call(SERVICE, OPERATIONS["items_get"], {"item_id": item_id}, {}, {}, None)  # type: ignore[no-any-return]
@@ -555,9 +657,33 @@ class Operations:
             None,
         )  # type: ignore[no-any-return]
 
+    def items_flag(self, item_id: str, body: FlagIn) -> ItemFlag:
+        "Flag"
+        return self._t.call(SERVICE, OPERATIONS["items_flag"], {"item_id": item_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    def items_mark_outdated(self, item_id: str, body: OutdatedIn) -> Item:
+        "Mark Outdated"
+        return self._t.call(SERVICE, OPERATIONS["items_mark_outdated"], {"item_id": item_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    def items_clear_outdated(self, item_id: str) -> Item:
+        "Clear Outdated"
+        return self._t.call(SERVICE, OPERATIONS["items_clear_outdated"], {"item_id": item_id}, {}, {}, None)  # type: ignore[no-any-return]
+
     def items_set_owner(self, item_id: str, body: OwnerIn) -> Item:
         "Set Owner"
         return self._t.call(SERVICE, OPERATIONS["items_set_owner"], {"item_id": item_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    def items_retire(self, item_id: str, body: RetireIn) -> Item:
+        "Retire"
+        return self._t.call(SERVICE, OPERATIONS["items_retire"], {"item_id": item_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    def items_restore(self, item_id: str) -> Item:
+        "Restore"
+        return self._t.call(SERVICE, OPERATIONS["items_restore"], {"item_id": item_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    def items_set_review_by(self, item_id: str, body: ReviewByIn) -> Item:
+        "Set Review By"
+        return self._t.call(SERVICE, OPERATIONS["items_set_review_by"], {"item_id": item_id}, {}, {}, body)  # type: ignore[no-any-return]
 
     def items_get_text(self, item_id: str, *, page: int | None = None) -> ItemText:
         "Get Text"
@@ -654,7 +780,15 @@ class Operations:
         freshness: list[str] | None = None,
         sensitivity: list[str] | None = None,
         tags: list[str] | None = None,
-    ) -> ListResultDocumentRow:
+        state: list[str] | None = None,
+        owner: list[str] | None = None,
+        empty: list[str] | None = None,
+        unowned: list[str] | None = None,
+        needs_check: list[str] | None = None,
+        stale_reason: list[str] | None = None,
+        unused: list[str] | None = None,
+        format: str | None = None,
+    ) -> DocumentList:
         "List Documents"
         return self._t.call(
             SERVICE,
@@ -671,6 +805,14 @@ class Operations:
                 "freshness": freshness,
                 "sensitivity": sensitivity,
                 "tags": tags,
+                "state": state,
+                "owner": owner,
+                "empty": empty,
+                "unowned": unowned,
+                "needsCheck": needs_check,
+                "staleReason": stale_reason,
+                "unused": unused,
+                "format": format,
             },
             {},
             None,
@@ -688,11 +830,11 @@ class Operations:
         "Query"
         return self._t.call(SERVICE, OPERATIONS["knowledge_bases_query"], {"kb_id": kb_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def knowledge_bases_refresh(self, kb_id: str) -> KnowledgeBase:
+    def knowledge_bases_refresh(self, kb_id: str) -> list[SyncRun]:
         "Refresh"
         return self._t.call(SERVICE, OPERATIONS["knowledge_bases_refresh"], {"kb_id": kb_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def knowledge_bases_retry_failed(self, kb_id: str) -> KnowledgeBase:
+    def knowledge_bases_retry_failed(self, kb_id: str) -> list[SyncRun]:
         "Retry Failed"
         return self._t.call(SERVICE, OPERATIONS["knowledge_bases_retry_failed"], {"kb_id": kb_id}, {}, {}, None)  # type: ignore[no-any-return]
 
@@ -704,6 +846,34 @@ class Operations:
         "Detach Source"
         return self._t.call(
             SERVICE, OPERATIONS["knowledge_bases_detach_source"], {"kb_id": kb_id, "source_id": source_id}, {}, {}, None
+        )  # type: ignore[no-any-return]
+
+    def knowledge_bases_list_unanswered(
+        self,
+        kb_id: str,
+        *,
+        page: int | None = None,
+        page_size: int | None = None,
+        search: str | None = None,
+        status: list[str] | None = None,
+        kind: list[str] | None = None,
+        assignee: list[str] | None = None,
+    ) -> ListResultQuestion:
+        "List Unanswered"
+        return self._t.call(
+            SERVICE,
+            OPERATIONS["knowledge_bases_list_unanswered"],
+            {"kb_id": kb_id},
+            {
+                "page": page,
+                "pageSize": page_size,
+                "search": search,
+                "status": status,
+                "kind": kind,
+                "assignee": assignee,
+            },
+            {},
+            None,
         )  # type: ignore[no-any-return]
 
     def changes_list(
@@ -737,6 +907,14 @@ class Operations:
     def changes_edit(self, change_id: str, body: DraftEdit) -> KnowledgeChange:
         "Edit"
         return self._t.call(SERVICE, OPERATIONS["changes_edit"], {"change_id": change_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    def items_settle_flag(self, flag_id: str, body: FlagStatusIn) -> ItemFlag:
+        "Settle Flag"
+        return self._t.call(SERVICE, OPERATIONS["items_settle_flag"], {"flag_id": flag_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    def knowledge_bases_change(self, question_id: str, body: QuestionIn) -> Question:
+        "Change"
+        return self._t.call(SERVICE, OPERATIONS["knowledge_bases_change"], {"question_id": question_id}, {}, {}, body)  # type: ignore[no-any-return]
 
     def knowledge_bases_lookups(self) -> Lookups:
         "Lookups"
@@ -916,6 +1094,10 @@ class AsyncOperations:
         "Background"
         return await self._t.call(SERVICE, OPERATIONS["health_background"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
+    async def items_bulk(self, body: BulkIn) -> BulkOut:
+        "Bulk"
+        return await self._t.call(SERVICE, OPERATIONS["items_bulk"], {}, {}, {}, body)  # type: ignore[no-any-return]
+
     async def items_get(self, item_id: str) -> ItemWithDetail:
         "Get"
         return await self._t.call(SERVICE, OPERATIONS["items_get"], {"item_id": item_id}, {}, {}, None)  # type: ignore[no-any-return]
@@ -956,9 +1138,33 @@ class AsyncOperations:
             None,
         )  # type: ignore[no-any-return]
 
+    async def items_flag(self, item_id: str, body: FlagIn) -> ItemFlag:
+        "Flag"
+        return await self._t.call(SERVICE, OPERATIONS["items_flag"], {"item_id": item_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    async def items_mark_outdated(self, item_id: str, body: OutdatedIn) -> Item:
+        "Mark Outdated"
+        return await self._t.call(SERVICE, OPERATIONS["items_mark_outdated"], {"item_id": item_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    async def items_clear_outdated(self, item_id: str) -> Item:
+        "Clear Outdated"
+        return await self._t.call(SERVICE, OPERATIONS["items_clear_outdated"], {"item_id": item_id}, {}, {}, None)  # type: ignore[no-any-return]
+
     async def items_set_owner(self, item_id: str, body: OwnerIn) -> Item:
         "Set Owner"
         return await self._t.call(SERVICE, OPERATIONS["items_set_owner"], {"item_id": item_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    async def items_retire(self, item_id: str, body: RetireIn) -> Item:
+        "Retire"
+        return await self._t.call(SERVICE, OPERATIONS["items_retire"], {"item_id": item_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    async def items_restore(self, item_id: str) -> Item:
+        "Restore"
+        return await self._t.call(SERVICE, OPERATIONS["items_restore"], {"item_id": item_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    async def items_set_review_by(self, item_id: str, body: ReviewByIn) -> Item:
+        "Set Review By"
+        return await self._t.call(SERVICE, OPERATIONS["items_set_review_by"], {"item_id": item_id}, {}, {}, body)  # type: ignore[no-any-return]
 
     async def items_get_text(self, item_id: str, *, page: int | None = None) -> ItemText:
         "Get Text"
@@ -1055,7 +1261,15 @@ class AsyncOperations:
         freshness: list[str] | None = None,
         sensitivity: list[str] | None = None,
         tags: list[str] | None = None,
-    ) -> ListResultDocumentRow:
+        state: list[str] | None = None,
+        owner: list[str] | None = None,
+        empty: list[str] | None = None,
+        unowned: list[str] | None = None,
+        needs_check: list[str] | None = None,
+        stale_reason: list[str] | None = None,
+        unused: list[str] | None = None,
+        format: str | None = None,
+    ) -> DocumentList:
         "List Documents"
         return await self._t.call(
             SERVICE,
@@ -1072,6 +1286,14 @@ class AsyncOperations:
                 "freshness": freshness,
                 "sensitivity": sensitivity,
                 "tags": tags,
+                "state": state,
+                "owner": owner,
+                "empty": empty,
+                "unowned": unowned,
+                "needsCheck": needs_check,
+                "staleReason": stale_reason,
+                "unused": unused,
+                "format": format,
             },
             {},
             None,
@@ -1089,11 +1311,11 @@ class AsyncOperations:
         "Query"
         return await self._t.call(SERVICE, OPERATIONS["knowledge_bases_query"], {"kb_id": kb_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def knowledge_bases_refresh(self, kb_id: str) -> KnowledgeBase:
+    async def knowledge_bases_refresh(self, kb_id: str) -> list[SyncRun]:
         "Refresh"
         return await self._t.call(SERVICE, OPERATIONS["knowledge_bases_refresh"], {"kb_id": kb_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def knowledge_bases_retry_failed(self, kb_id: str) -> KnowledgeBase:
+    async def knowledge_bases_retry_failed(self, kb_id: str) -> list[SyncRun]:
         "Retry Failed"
         return await self._t.call(SERVICE, OPERATIONS["knowledge_bases_retry_failed"], {"kb_id": kb_id}, {}, {}, None)  # type: ignore[no-any-return]
 
@@ -1105,6 +1327,34 @@ class AsyncOperations:
         "Detach Source"
         return await self._t.call(
             SERVICE, OPERATIONS["knowledge_bases_detach_source"], {"kb_id": kb_id, "source_id": source_id}, {}, {}, None
+        )  # type: ignore[no-any-return]
+
+    async def knowledge_bases_list_unanswered(
+        self,
+        kb_id: str,
+        *,
+        page: int | None = None,
+        page_size: int | None = None,
+        search: str | None = None,
+        status: list[str] | None = None,
+        kind: list[str] | None = None,
+        assignee: list[str] | None = None,
+    ) -> ListResultQuestion:
+        "List Unanswered"
+        return await self._t.call(
+            SERVICE,
+            OPERATIONS["knowledge_bases_list_unanswered"],
+            {"kb_id": kb_id},
+            {
+                "page": page,
+                "pageSize": page_size,
+                "search": search,
+                "status": status,
+                "kind": kind,
+                "assignee": assignee,
+            },
+            {},
+            None,
         )  # type: ignore[no-any-return]
 
     async def changes_list(
@@ -1138,6 +1388,16 @@ class AsyncOperations:
     async def changes_edit(self, change_id: str, body: DraftEdit) -> KnowledgeChange:
         "Edit"
         return await self._t.call(SERVICE, OPERATIONS["changes_edit"], {"change_id": change_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    async def items_settle_flag(self, flag_id: str, body: FlagStatusIn) -> ItemFlag:
+        "Settle Flag"
+        return await self._t.call(SERVICE, OPERATIONS["items_settle_flag"], {"flag_id": flag_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    async def knowledge_bases_change(self, question_id: str, body: QuestionIn) -> Question:
+        "Change"
+        return await self._t.call(
+            SERVICE, OPERATIONS["knowledge_bases_change"], {"question_id": question_id}, {}, {}, body
+        )  # type: ignore[no-any-return]
 
     async def knowledge_bases_lookups(self) -> Lookups:
         "Lookups"

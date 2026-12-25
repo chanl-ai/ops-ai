@@ -6,9 +6,11 @@ import type { ColumnDef } from '@tanstack/react-table';
 import { History, Square, Undo2 } from 'lucide-react';
 import { toast } from 'sonner';
 
+import { toastSync } from '@/components/knowledge/sync-toast';
 import { DataTableColumnHeader } from '@/components/data-table-column-header';
 import { DataTableWithViews } from '@/components/data-table-with-views';
-import { RunStatusBadge, triggerLabel } from '@/components/knowledge/knowledge-meta';
+import { retryLine, RunStatusBadge, triggerLabel, waitingWords } from '@/components/knowledge/knowledge-meta';
+import { TextCell } from '@/components/shared/table-cells';
 import { RunSheet, runChecked, runModelUse } from '@/components/sources/run-sheet';
 import { LoadingButton } from '@/components/shared/loading-button';
 import { PageSkeleton } from '@/components/shared/page-skeleton';
@@ -63,6 +65,7 @@ export function SourceHistoryTab({ source, onSync }: { source: SourceDetail; onS
   const rows: Row[] = React.useMemo(() => runs.map((r) => ({ ...r, onRowClick: (x: SyncRun) => setRun(x.id) })), [runs]); // eslint-disable-line react-hooks/exhaustive-deps
   const blocked = source.status === 'revoked' ? 'Connection revoked' : source.running ? 'A run is in progress' : undefined;
   const cancelling = cancel.isPending ? cancel.variables : undefined;
+  const canEdit = source.canEdit !== false;
 
   const columns = React.useMemo<ColumnDef<Row>[]>(
     () => [
@@ -93,7 +96,8 @@ export function SourceHistoryTab({ source, onSync }: { source: SourceDetail; onS
         header: 'Status',
         cell: ({ row }) => (
           <div className="flex flex-col gap-1">
-            <RunStatusBadge status={row.original.status} />
+            <RunStatusBadge status={row.original.status} label={waitingWords(row.original)} />
+            {retryLine(row.original) && <TextCell className="text-xs text-muted-foreground">{retryLine(row.original)!}</TextCell>}
             {row.original.status === 'running' && <Progress value={100} className="h-1 w-20 animate-pulse" aria-label="Run in progress" />}
             {row.original.cancelledBy && <span className="text-xs whitespace-nowrap text-muted-foreground">by {row.original.cancelledBy}</span>}
           </div>
@@ -113,14 +117,14 @@ export function SourceHistoryTab({ source, onSync }: { source: SourceDetail; onS
         enableHiding: false,
       },
     ],
-    [cancelRun, cancelling],
+    [cancelRun, cancelling, canEdit],
   );
 
   if (query.isPending) return <PageSkeleton statCards={0} tableRows={6} />;
   if (query.isError && !query.data) return <QueryError what="sync runs" onRetry={() => query.refetch()} error={query.error} retrying={query.isFetching} />;
 
   const startRun = (opts: { full?: boolean; retry?: boolean }, done: string) =>
-    sync.mutate({ id: source.id, opts }, { onSuccess: (r) => (toast.success(done), setRun(r.id)), onError: (e) => toast.error('Couldn’t start the run', { description: e.message }) });
+    toastSync(sync.mutateAsync({ id: source.id, opts }).then((r) => (setRun(r.id), r)), done, 'Couldn’t start the run');
 
   return (
     <div className="flex flex-col gap-4">
@@ -138,7 +142,7 @@ export function SourceHistoryTab({ source, onSync }: { source: SourceDetail; onS
             noun="sync runs"
             filtered={list.isFiltered}
             description="The first sync runs when the source is added, then on its schedule. Each run is recorded here."
-            createLabel={source.status === 'revoked' || source.status === 'draft' ? undefined : 'Sync now'}
+            createLabel={!canEdit || source.status === 'revoked' || source.status === 'draft' ? undefined : 'Sync now'}
             onCreate={onSync}
           />
         }
@@ -152,12 +156,13 @@ export function SourceHistoryTab({ source, onSync }: { source: SourceDetail; onS
             ? { currentIndex: idx, totalCount: runs.length, onPrev: idx > 0 ? () => setRun(runs[idx - 1].id) : undefined, onNext: idx < runs.length - 1 ? () => setRun(runs[idx + 1].id) : undefined }
             : undefined
         }
+        canEdit={canEdit}
         blocked={blocked}
         busy={sync.isPending}
         cancelling={!!run.data && cancelling === run.data.id}
         onCancel={() => run.data && cancelRun(run.data)}
-        onRetryFailed={() => startRun({ retry: true }, 'Retrying failed items')}
-        onFullSync={() => startRun({ full: true }, 'Full resync started')}
+        onRetryFailed={() => startRun({ retry: true }, 'Retrying failed items…')}
+        onFullSync={() => startRun({ full: true }, 'Full resync…')}
       />
     </div>
   );
@@ -168,6 +173,7 @@ function TombstoneList({ source }: { source: SourceDetail }) {
   const query = useTombstones(source.id);
   const lift = useLiftTombstones(source.id);
   const rows = React.useMemo(() => query.data ?? [], [query.data]);
+  const canEdit = source.canEdit !== false;
   const lifting = lift.isPending ? lift.variables?.[0] : undefined;
   const columns = React.useMemo<ColumnDef<Tombstone>[]>(
     () => [
@@ -177,7 +183,7 @@ function TombstoneList({ source }: { source: SourceDetail }) {
       {
         id: 'lift',
         meta: { className: 'w-24' },
-        cell: ({ row }) => (
+        cell: ({ row }) => canEdit && (
           <LoadingButton
             size="sm"
             variant="outline"
@@ -195,7 +201,7 @@ function TombstoneList({ source }: { source: SourceDetail }) {
         enableHiding: false,
       },
     ],
-    [lift, lifting],
+    [lift, lifting, canEdit],
   );
   if (query.isError) return <QueryError what="removed addresses" onRetry={() => query.refetch()} error={query.error} retrying={query.isFetching} />;
   return (

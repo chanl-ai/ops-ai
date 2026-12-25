@@ -215,6 +215,17 @@ KNOWLEDGE_TOOLS: list[ToolDeclaration] = [
                     "type": "boolean",
                     "description": "Search every knowledge base of the team instead of naming them",
                 },
+                "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 20,
+                    "description": "At most this many passages; empty uses each knowledge base's Chunks returned",
+                },
+                "filters": {
+                    "type": "object",
+                    "description": "Metadata passages must pass: match (all or any) and conditions of key, op, value",
+                },
+                "verifiedOnly": {"type": "boolean", "description": "Only documents a person verified"},
             },
         },
     },

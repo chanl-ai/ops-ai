@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { AlertTriangle, CheckCircle2, Database, RefreshCw, RotateCcw } from 'lucide-react';
 
-import { KbDot, KbHealthBadge, RunStatusBadge, triggerLabel } from '@/components/knowledge/knowledge-meta';
+import { KbDot, KbHealthBadge, RunStatusBadge, triggerLabel, waitingWords } from '@/components/knowledge/knowledge-meta';
 import { runChecked } from '@/components/sources/run-sheet';
 import { LoadingButton } from '@/components/shared/loading-button';
 import { Row, Rows, Section, StatTile } from '@/components/shared/surface';
@@ -164,7 +164,7 @@ export function SourceOverview({
                   <TableCell className="text-right tabular-nums">{count(r.counts.upserted ?? r.counts.rebuilt ?? 0)}</TableCell>
                   <TableCell className={r.counts.failed ? 'text-right tabular-nums text-destructive-text' : 'text-right tabular-nums'}>{count(r.counts.failed ?? 0)}</TableCell>
                   <TableCell>
-                    <RunStatusBadge status={r.status} />
+                    <RunStatusBadge status={r.status} label={waitingWords(r)} />
                   </TableCell>
                 </TableRow>
               ))}

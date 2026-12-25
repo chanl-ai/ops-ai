@@ -8,6 +8,7 @@ from typing import Any
 
 import httpx
 
+from .conftest import sync_run
 from .pdfs import policy_pdf
 from .test_bases_and_sources import data
 from .test_sync import file_source, upload
@@ -41,7 +42,7 @@ async def base_with(client: httpx.AsyncClient, settings: dict[str, Any]) -> tupl
         201,
     )
     await upload(client, src["id"], "escrow.pdf", MANUAL)
-    run = data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    run = await sync_run(client, src["id"])
     assert run["counts"]["upserted"] == 1, run
     return src, kb
 

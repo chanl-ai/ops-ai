@@ -801,10 +801,12 @@ class RiskCitation(TypedDict, closed=True):
     n: int
     page: int | None
     pieceNumber: int | None
+    reviewOverdue: NotRequired[bool | None]
     role: Literal["project", "corpus"]
     section: str
     snippet: str
     title: str
+    verified: NotRequired[bool | None]
     version: str
 
 

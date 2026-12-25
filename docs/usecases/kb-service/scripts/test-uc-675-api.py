@@ -17,6 +17,7 @@ from typing import Any
 
 from fake_help_site import Proxied, help_site, page, proxied_site
 from usecase_harness import (
+    sync_now,
     in_team,
     dev_user,
     KB_PORT,
@@ -129,7 +130,7 @@ def main() -> None:
             },
         )
         data(gw.post("/v1/egress/hosts", json={"value": "help.northbank.test", "note": "uc-675"}, headers=SECURITY))
-        approved = data(k.post(f"/v1/sources/{waiting['id']}/sync"))
+        approved = sync_now(k, waiting['id'])
         check(
             "0b once an admin approves the host, the source syncs and no longer waits",
             approved["counts"]["upserted"] == 3 and data(k.get(f"/v1/sources/{waiting['id']}"))["waitingHosts"] == [],
@@ -167,7 +168,7 @@ def main() -> None:
             src.get("kind"),
         )
         site.hits.clear()
-        first = data(k.post(f"/v1/sources/{src['id']}/sync"))
+        first = sync_now(k, src['id'])
         taken = items(k, src["id"])
         check(
             "3 the first sync takes in the three allowed pages and never fetches the excluded or refused ones",
@@ -190,7 +191,7 @@ def main() -> None:
             "2026-11-09",
         )
         site.hits.clear()
-        second = data(k.post(f"/v1/sources/{src['id']}/sync"))
+        second = sync_now(k, src['id'])
         fetched = [h for h in site.hits if h.startswith(("/lending/", "/cards/"))]
         check(
             "4 a re-sync fetches only the page that changed and indexes its new text",
@@ -206,7 +207,7 @@ def main() -> None:
 
         # Story 3: a page deleted at the site leaves search; one still listed but gone leaves after its second miss.
         site.remove("/cards/lost-card")
-        dropped = data(k.post(f"/v1/sources/{src['id']}/sync"))
+        dropped = sync_now(k, src['id'])
         lost = ask(k, base["id"], "freeze a lost card in the app")
         check(
             "6 a page deleted at the site, and from its sitemap, leaves search on the next sync",
@@ -218,9 +219,9 @@ def main() -> None:
         early = "/lending/early-repayment"
         site.gone.add(early)
         site.lastmod[early] = "2026-11-09"
-        once = data(k.post(f"/v1/sources/{src['id']}/sync"))
+        once = sync_now(k, src['id'])
         still = f"{site.base}{early}" in items(k, src["id"])
-        twice = data(k.post(f"/v1/sources/{src['id']}/sync"))
+        twice = sync_now(k, src['id'])
         stones = [t["id"] for t in data(k.get(f"/v1/sources/{src['id']}/tombstones"))]
         check(
             "7 a page the sitemap still lists but that answers 404 twice leaves search and is tombstoned",
@@ -274,7 +275,7 @@ def main() -> None:
         rebuild = until(
             lambda: next(
                 (r for r in data(k.get(f"/v1/sources/{src['id']}/runs"))["data"]
-                 if r["status"] != "running" and r["counts"].get("modelCalls")),
+                 if r["status"] not in ("queued", "running") and r["counts"].get("modelCalls")),
                 None,
             ),
             timeout=120,
@@ -327,7 +328,7 @@ def main() -> None:
                 "kbIds": [base["id"]],
             }
             made = data(k.post("/v1/sources", json=body))
-            crawled = data(k.post(f"/v1/sources/{made['id']}/sync"))
+            crawled = sync_now(k, made['id'])
             pages = items(k, made["id"])
             answer = ask(k, base["id"], "agents and workflows for regulated operations teams")
             check(

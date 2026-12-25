@@ -403,6 +403,11 @@ async def test_documents_list_only_the_bases_team_rows_with_tags_and_shown_statu
             "freshness": {"no_schedule": 4},
             "sensitivity": {"internal": 4},
             "tags": {"cards": 4, "disputes": 3},
+            "owner": {"Card operations": 4},
+            "state": {"unverified": 4},
+            "staleReason": {},
+            "empty": {"false": 1, "true": 3},
+            "unused": {"false": 4},
         }
         # A tag keeps the rows holding it; its own facet still counts every tag over the other filters.
         tagged = await _page(kb, path, tags="disputes", status="indexed")

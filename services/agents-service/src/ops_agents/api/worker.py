@@ -258,11 +258,18 @@ async def serve(settings: Settings, stop: asyncio.Event) -> None:
             if settings.platform_internal is not None
             else None
         )
-        if audit_log is not None:
+        # Unanswered questions and answers marked wrong reach kb-service's list the same way.
+        knowledge = (
+            ServiceClient.for_settings(settings, service="agents", audience="kb", scopes=["events:emit"])
+            if settings.kb_url
+            else None
+        )
+        if knowledge is not None:
+            stack.push_async_callback(knowledge.aclose)
+        targets = {name: to for name, to in (("platform", audit_log), ("kb", knowledge)) if to is not None}
+        if targets:
             await background.start(
-                run_relay(
-                    outbox_relay(db, {"platform": audit_log}), key="agents_relay", stop=stop, store=heartbeats(db)
-                ),
+                run_relay(outbox_relay(db, targets), key="agents_relay", stop=stop, store=heartbeats(db)),
                 key="agents_relay",
                 store=heartbeats(db),
             )

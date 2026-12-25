@@ -11,7 +11,7 @@ const namesFor = (fileIds: string[], names?: Record<string, string>) =>
   names && Object.fromEntries(Object.entries(names).filter(([id]) => fileIds.includes(id)));
 
 /** REST routes for knowledge; `get`, `send` and `qs` come from the main HTTP client so auth and envelopes match. */
-export function createKnowledgeHttp(get: Get, send: Send, qs: (p: ListParams) => string): KnowledgeApi {
+export function createKnowledgeHttp(get: Get, send: Send, qs: (p: ListParams) => string, download: (path: string, name: string) => Promise<{ url: string; name: string }>): KnowledgeApi {
   return {
     kbs: {
       list: (p) => get(`/knowledge-bases?${qs(p)}`),
@@ -27,7 +27,10 @@ export function createKnowledgeHttp(get: Get, send: Send, qs: (p: ListParams) =>
       attachSources: (id, sourceIds) => send('POST', `/knowledge-bases/${id}/sources`, { sourceIds }),
       detachSource: (id, sourceId) => send('DELETE', `/knowledge-bases/${id}/sources/${sourceId}`),
       setSourceRules: (id, sourceId, rules) => send('PUT', `/knowledge-bases/${id}/sources/${sourceId}/rules`, { rules }),
+      unanswered: (id, p) => get(`/knowledge-bases/${id}/unanswered?${qs(p)}`),
+      changeQuestion: (questionId, input) => send('PATCH', `/knowledge-unanswered/${questionId}`, input),
       documents: (id, p) => get(`/knowledge-bases/${id}/documents?${qs(p)}`),
+      exportDocuments: (id, p) => download(`/knowledge-bases/${id}/documents?format=csv&${qs(p)}`, 'documents.csv'),
       query: (id, i) => send('POST', `/knowledge-bases/${id}/query`, i),
       addPage: (id, i) => send('POST', `/knowledge-bases/${id}/pages`, i),
       addDocuments: (id, fileIds, names) => send('POST', `/knowledge-bases/${id}/documents`, { fileIds, names: namesFor(fileIds, names) }),
@@ -65,7 +68,13 @@ export function createKnowledgeHttp(get: Get, send: Send, qs: (p: ListParams) =>
       get: (id) => get(`/items/${id}`),
       reprocess: (ids) => send('POST', '/items/reprocess', { ids }),
       exclude: (ids) => send('POST', '/items/exclude', { ids }),
-      verify: (id, verified) => send('POST', `/items/${id}/verify`, { verified }),
+      verify: (id, verified, until) => send('POST', `/items/${id}/verify`, { verified, until }),
+      markOutdated: (id, note) => send('PUT', `/items/${id}/outdated`, { note }),
+      retire: (id) => send('PUT', `/items/${id}/retired`, {}),
+      restore: (id) => send('DELETE', `/items/${id}/retired`),
+      bulk: (input) => send('POST', '/items/bulk', input),
+      flag: (id, input) => send('POST', `/items/${id}/flags`, input),
+      settleFlag: (flagId, status) => send('PATCH', `/knowledge-flags/${flagId}`, { status }),
       setTags: (id, tags) => send('PUT', `/items/${id}/tags`, { tags }),
       setOwner: (id, owner) => send('PUT', `/items/${id}/owner`, { owner }),
       remove: (id) => send('DELETE', `/items/${id}`),

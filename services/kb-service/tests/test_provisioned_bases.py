@@ -22,6 +22,7 @@ from ops_kb.files import KnowledgeFiles
 from ops_policy import mint
 from ops_service_kit.settings import Settings
 
+from .conftest import Serving
 from .test_ownership import PLATFORM
 
 SCOPES = ["knowledge:view", "knowledge:create", "knowledge:edit", "knowledge:delete", "knowledge:provision"]
@@ -73,7 +74,7 @@ async def kb(engine: AsyncEngine, tenant: str) -> AsyncIterator[httpx.AsyncClien
         engine, auth=auth, files=KnowledgeFiles(Path(mkdtemp(prefix="kb-files-"))), agents=StaticAgents()
     )
     james = person(tenant, "james@harborpine.example", "builder")
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://kb", headers=james) as c:
+    async with Serving(app, base_url="http://kb", headers=james) as c:
         yield c
 
 

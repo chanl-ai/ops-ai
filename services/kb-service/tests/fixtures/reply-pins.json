@@ -268,6 +268,8 @@
         },
         "sync": {
           "changes": "apply",
+          "keepUnansweredQuestions": true,
+          "leaveOutOutdated": true,
           "notifyOnFailure": true,
           "removedAtSource": "remove",
           "staleAfterDays": 365
@@ -382,6 +384,8 @@
         },
         "sync": {
           "changes": "apply",
+          "keepUnansweredQuestions": true,
+          "leaveOutOutdated": true,
           "notifyOnFailure": true,
           "removedAtSource": "remove",
           "staleAfterDays": 365
@@ -596,6 +600,8 @@
         },
         "sync": {
           "changes": "apply",
+          "keepUnansweredQuestions": true,
+          "leaveOutOutdated": true,
           "notifyOnFailure": true,
           "removedAtSource": "remove",
           "staleAfterDays": 365
@@ -609,6 +615,7 @@
   "documents": {
     "body": {
       "data": {
+        "bulkMax": 200,
         "data": [
           {
             "acl": [],
@@ -625,6 +632,7 @@
             "metadata": {},
             "mimeType": "application/pdf",
             "modifiedAt": "<time+00:00>",
+            "openFlags": [],
             "owner": "james@harborpine.example",
             "ownerName": "james@harborpine.example",
             "pageCount": 2,
@@ -632,10 +640,13 @@
             "processedAt": "<time+00:00>",
             "queries30d": 0,
             "reviewBy": "",
+            "reviewDue": "",
             "sensitivity": "internal",
             "sizeBytes": 2284,
             "sourceId": "<src>",
             "sourceName": "Lending PDFs",
+            "staleReason": "",
+            "state": "unverified",
             "status": "indexed",
             "tags": [],
             "title": "Mortgage Hardship Policy",
@@ -658,6 +669,7 @@
             "metadata": {},
             "mimeType": "application/pdf",
             "modifiedAt": "<time+00:00>",
+            "openFlags": [],
             "owner": "james@harborpine.example",
             "ownerName": "james@harborpine.example",
             "pageCount": 1,
@@ -665,10 +677,13 @@
             "processedAt": "<time+00:00>",
             "queries30d": 0,
             "reviewBy": "",
+            "reviewDue": "",
             "sensitivity": "internal",
             "sizeBytes": 1664,
             "sourceId": "<src>",
             "sourceName": "Lending PDFs",
+            "staleReason": "",
+            "state": "unverified",
             "status": "indexed",
             "tags": [],
             "title": "Rate Sheet",
@@ -684,8 +699,14 @@
           "docType": {
             "pdf": 2
           },
+          "empty": {
+            "false": 2
+          },
           "freshness": {
             "no_schedule": 2
+          },
+          "owner": {
+            "james@harborpine.example": 2
           },
           "sensitivity": {
             "internal": 2
@@ -693,10 +714,17 @@
           "sourceId": {
             "<src>": 2
           },
+          "staleReason": {},
+          "state": {
+            "unverified": 2
+          },
           "status": {
             "indexed": 2
           },
-          "tags": {}
+          "tags": {},
+          "unused": {
+            "false": 2
+          }
         },
         "pagination": {
           "hasNext": false,
@@ -955,6 +983,8 @@
         "suggestedQuestions": [],
         "sync": {
           "changes": "apply",
+          "keepUnansweredQuestions": true,
+          "leaveOutOutdated": true,
           "notifyOnFailure": true,
           "removedAtSource": "remove",
           "staleAfterDays": 365
@@ -1081,6 +1111,7 @@
         "metadata": {},
         "mimeType": "application/pdf",
         "modifiedAt": "<time+00:00>",
+        "openFlags": [],
         "owner": "james@harborpine.example",
         "ownerName": "james@harborpine.example",
         "pageCount": 2,
@@ -1112,6 +1143,7 @@
           "readerVersion": "reading-7"
         },
         "reviewBy": "",
+        "reviewDue": "",
         "sensitivity": "internal",
         "settingsUsed": {
           "current": true,
@@ -1127,6 +1159,8 @@
         "sourceId": "<src>",
         "sourceName": "Lending PDFs",
         "sourceType": "file",
+        "staleReason": "",
+        "state": "unverified",
         "status": "indexed",
         "tags": [
           "mortgage"
@@ -1143,6 +1177,8 @@
   "getRun": {
     "body": {
       "data": {
+        "attempt": 1,
+        "attempts": 3,
         "counts": {
           "deleted": 0,
           "excluded": 0,
@@ -1155,6 +1191,7 @@
         },
         "durationSec": "<durationSec>",
         "errors": [],
+        "finishedAt": "<time+00:00>",
         "id": "<run>",
         "log": [],
         "phases": [],
@@ -1269,6 +1306,8 @@
         ],
         "recentRuns": [
           {
+            "attempt": 1,
+            "attempts": 3,
             "counts": {
               "deleted": 0,
               "excluded": 0,
@@ -1281,6 +1320,7 @@
             },
             "durationSec": "<durationSec>",
             "errors": [],
+            "finishedAt": "<time+00:00>",
             "id": "<run>",
             "log": [],
             "phases": [],
@@ -1290,6 +1330,8 @@
             "trigger": "manual"
           },
           {
+            "attempt": 1,
+            "attempts": 3,
             "counts": {
               "deleted": 0,
               "excluded": 0,
@@ -1302,6 +1344,7 @@
             },
             "durationSec": "<durationSec>",
             "errors": [],
+            "finishedAt": "<time+00:00>",
             "id": "<run>",
             "log": [],
             "phases": [],
@@ -1353,6 +1396,7 @@
             "metadata": {},
             "mimeType": "application/pdf",
             "modifiedAt": "<time+00:00>",
+            "openFlags": [],
             "owner": "james@harborpine.example",
             "ownerName": "james@harborpine.example",
             "pageCount": 2,
@@ -1360,9 +1404,12 @@
             "processedAt": "<time+00:00>",
             "queries30d": 0,
             "reviewBy": "",
+            "reviewDue": "",
             "sensitivity": "internal",
             "sizeBytes": 2284,
             "sourceId": "<src>",
+            "staleReason": "",
+            "state": "unverified",
             "status": "indexed",
             "tags": [
               "mortgage"
@@ -1386,6 +1433,7 @@
             "metadata": {},
             "mimeType": "application/pdf",
             "modifiedAt": "<time+00:00>",
+            "openFlags": [],
             "owner": "james@harborpine.example",
             "ownerName": "james@harborpine.example",
             "pageCount": 1,
@@ -1393,9 +1441,12 @@
             "processedAt": "<time+00:00>",
             "queries30d": 0,
             "reviewBy": "",
+            "reviewDue": "",
             "sensitivity": "internal",
             "sizeBytes": 1664,
             "sourceId": "<src>",
+            "staleReason": "",
+            "state": "unverified",
             "status": "indexed",
             "tags": [
               "mortgage"
@@ -1536,6 +1587,8 @@
             },
             "sync": {
               "changes": "apply",
+              "keepUnansweredQuestions": true,
+              "leaveOutOutdated": true,
               "notifyOnFailure": true,
               "removedAtSource": "remove",
               "staleAfterDays": 365
@@ -1650,6 +1703,8 @@
             },
             "sync": {
               "changes": "apply",
+              "keepUnansweredQuestions": true,
+              "leaveOutOutdated": true,
               "notifyOnFailure": true,
               "removedAtSource": "remove",
               "staleAfterDays": 365
@@ -1787,6 +1842,8 @@
             },
             "sync": {
               "changes": "apply",
+              "keepUnansweredQuestions": true,
+              "leaveOutOutdated": true,
               "notifyOnFailure": true,
               "removedAtSource": "remove",
               "staleAfterDays": 365
@@ -2222,6 +2279,8 @@
         },
         "sync": {
           "changes": "apply",
+          "keepUnansweredQuestions": true,
+          "leaveOutOutdated": true,
           "notifyOnFailure": true,
           "removedAtSource": "remove",
           "staleAfterDays": 365
@@ -2513,6 +2572,8 @@
       "data": {
         "data": [
           {
+            "attempt": 1,
+            "attempts": 3,
             "counts": {
               "deleted": 0,
               "excluded": 0,
@@ -2525,6 +2586,7 @@
             },
             "durationSec": "<durationSec>",
             "errors": [],
+            "finishedAt": "<time+00:00>",
             "id": "<run>",
             "log": [],
             "phases": [],
@@ -2534,6 +2596,8 @@
             "trigger": "manual"
           },
           {
+            "attempt": 1,
+            "attempts": 3,
             "counts": {
               "deleted": 0,
               "excluded": 0,
@@ -2546,6 +2610,7 @@
             },
             "durationSec": "<durationSec>",
             "errors": [],
+            "finishedAt": "<time+00:00>",
             "id": "<run>",
             "log": [],
             "phases": [],
@@ -2702,6 +2767,8 @@
   "sync": {
     "body": {
       "data": {
+        "attempt": 1,
+        "attempts": 3,
         "counts": {
           "deleted": 0,
           "excluded": 0,
@@ -2714,6 +2781,7 @@
         },
         "durationSec": "<durationSec>",
         "errors": [],
+        "finishedAt": "<time+00:00>",
         "id": "<run>",
         "log": [],
         "phases": [],

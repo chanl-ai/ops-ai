@@ -32,7 +32,7 @@ import {
 } from 'lucide-react';
 
 import { Badge } from '@/components/ui/badge';
-import type { DocType, ErrorClass, Item, ItemStatus, KbHealth, RunStatus, RunTrigger, Schedule, Sensitivity, SourceHealth, SourceKind, SourceStatus, SourceType, Weekday } from '@/lib/types/knowledge';
+import type { DocType, ErrorClass, Item, ItemStatus, KbHealth, RunStatus, RunTrigger, Schedule, Sensitivity, SourceHealth, SourceKind, SourceStatus, SourceType, SyncRun, Weekday } from '@/lib/types/knowledge';
 import { cn } from '@/lib/utils';
 
 type Tone = 'good' | 'warn' | 'bad' | 'neutral' | 'info';
@@ -46,7 +46,7 @@ const toneClass: Record<Tone, string> = {
 };
 
 /** Status always carries an icon and a label as well as a hue. */
-function StatusBadge({ tone, icon: Icon, label, spin }: { tone: Tone; icon: LucideIcon; label: string; spin?: boolean }) {
+export function StatusBadge({ tone, icon: Icon, label, spin }: { tone: Tone; icon: LucideIcon; label: string; spin?: boolean }) {
   return (
     <Badge variant="outline" className={cn('gap-1 whitespace-nowrap font-medium', toneClass[tone])}>
       <Icon className={cn('size-3', spin && 'animate-spin')} />
@@ -69,6 +69,7 @@ export function KbHealthBadge({ health }: { health: KbHealth }) {
 }
 
 const RUN: Record<RunStatus, [Tone, LucideIcon, string]> = {
+  queued: ['neutral', CircleDashed, 'Queued'],
   running: ['info', Loader2, 'Running'],
   success: ['good', CheckCircle2, 'Done'],
   partial: ['warn', AlertTriangle, 'Done with failures'],
@@ -77,10 +78,20 @@ const RUN: Record<RunStatus, [Tone, LucideIcon, string]> = {
   skipped: ['neutral', MinusCircle, 'Skipped'],
 };
 export const RUN_LABEL = Object.fromEntries(Object.entries(RUN).map(([k, v]) => [k, v[2]])) as Record<RunStatus, string>;
-export function RunStatusBadge({ status }: { status?: RunStatus }) {
+/** What a queued run waits for, in the badge's place of "Queued"; the API says which. */
+export const waitingWords = (run: SyncRun) =>
+  run.waiting === 'run' ? 'Queued: starts when the current run ends' : run.waiting === 'worker' ? 'Waiting for a worker' : undefined;
+
+/** A run between tries: the next one, when it starts and why the last failed. */
+export const retryLine = (run: SyncRun) =>
+  run.nextTryAt && run.retryReason
+    ? `Try ${(run.attempt ?? 0) + 1} of ${run.attempts} at ${new Date(run.nextTryAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}: ${run.retryReason}`
+    : undefined;
+
+export function RunStatusBadge({ status, label: words }: { status?: RunStatus; label?: string }) {
   if (!status) return <StatusBadge tone="neutral" icon={CircleDashed} label="Never synced" />;
   const [tone, icon, label] = RUN[status] ?? ['neutral', CircleDashed, status];
-  return <StatusBadge tone={tone} icon={icon} label={label} spin={status === 'running'} />;
+  return <StatusBadge tone={tone} icon={icon} label={words ?? label} spin={status === 'running'} />;
 }
 
 const SOURCE_STATUS: Record<SourceStatus, [Tone, LucideIcon, string]> = {

@@ -167,7 +167,7 @@ export function SourceSettingsTab({ source, onDelete }: { source: SourceDetail; 
   // Named from the saved settings: the approval covers what is saved, not unsaved edits.
   const aiSteps = AI_STEPS.filter((s) => saved.ingest.strategies.includes(s.value)).map((s) => s.label);
   const aiStepNames = aiSteps.length ? new Intl.ListFormat('en', { type: 'conjunction' }).format(aiSteps).replace(/^./, (c) => c.toUpperCase()) : 'AI steps';
-  const shownRebuild = rebuild ??(source.rebuild?.status === 'running' ? source.rebuild : null);
+  const shownRebuild = rebuild ??(source.rebuild?.status === 'queued' || source.rebuild?.status === 'running' ? source.rebuild : null);
 
   return (
     <div className="flex max-w-4xl flex-col gap-4">
