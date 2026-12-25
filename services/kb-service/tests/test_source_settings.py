@@ -143,6 +143,51 @@ async def test_an_exclude_rule_keeps_an_item_out_and_takes_an_indexed_one_out_of
     assert all(p["title"] != "rates.pdf" for p in found["passages"]), found
 
 
+async def test_a_changed_collection_or_sensitivity_reaches_the_passages_already_indexed(
+    client: httpx.AsyncClient,
+) -> None:
+    """A passage keeps the department and sensitivity written when it was indexed, so after the source moves a search
+    narrowed to its new department finds nothing and one narrowed to the old still answers."""
+    kb = data(
+        await client.post(
+            "/v1/knowledge-bases",
+            json={"name": "Claims", "owner": "james@harborpine.example", "retrieval": {"searchMode": "keyword"}},
+        ),
+        201,
+    )
+    body = {"type": "push", "name": "Handbooks", "collection": "claims", "sensitivity": "internal", "kbIds": [kb["id"]]}
+    src = data(await client.post("/v1/sources", json=body), 201)
+    handbook = {
+        "name": "Claims handbook",
+        "title": "Claims handbook",
+        "text": "A windscreen claim is paid within five working days of the repair invoice.",
+    }
+    put = data(await client.post(f"/v1/sources/{src['id']}/items", json=handbook))
+    assert put["item"]["status"] == "indexed", put
+
+    async def found(key: str, value: str) -> set[str]:
+        ask = {
+            "kbIds": [kb["id"]],
+            "question": "windscreen claim repair invoice",
+            "filters": {"match": "all", "conditions": [{"key": key, "op": "is", "value": value}]},
+        }
+        return {p["title"] for p in data(await client.post("/v1/knowledge-bases/search", json=ask))["passages"]}
+
+    async def saved(patch: dict[str, Any]) -> None:
+        rebuild = data(await client.patch(f"/v1/sources/{src['id']}", json=patch))["rebuild"]
+        if rebuild is not None:
+            await finished(client, rebuild["id"])
+
+    assert await found("department", "claims") == {"Claims handbook"}
+    assert await found("sensitivity", "internal") == {"Claims handbook"}
+    await saved({"collection": "underwriting"})
+    assert await found("department", "underwriting") == {"Claims handbook"}
+    assert await found("department", "claims") == set()
+    await saved({"sensitivity": "confidential"})
+    assert await found("sensitivity", "confidential") == {"Claims handbook"}
+    assert await found("sensitivity", "internal") == set()
+
+
 async def test_a_settings_save_never_approves_an_ai_step(client: httpx.AsyncClient) -> None:
     src = await file_source(client)
     patch = {
