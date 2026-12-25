@@ -7,15 +7,15 @@ const agents = `http://127.0.0.1:${AGENTS_PORT}`;
 const JAMES = 'j.richardson@harborpine.example';
 const PASSWORD = 'northfield-demo';
 const AGENT = 'ag_advisor';
-const WORKFLOW = 'customer_summary';
+const CARD = 'Workflow customer summary';
 const ASK = 'Run the customer summary workflow for Priya Natarajan.';
 
 const tokenFor = async (email) => (await (await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/auth/sign-in`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: PASSWORD }) })).json()).data.token;
 const as = (token) => ({ Authorization: `Bearer ${token}`, 'X-Team-Id': 'team_ops', 'Content-Type': 'application/json' });
 const armed = (p) => (p.catch(() => undefined), p);
 
-/** The card of the workflow call; the search card's result names the workflow too. */
-const cardOf = (page) => page.getByTestId('chat-tool-call').filter({ hasText: `workflow__${WORKFLOW}` }).filter({ hasNotText: 'search_tools' }).first();
+/** The card of the workflow call, by the title a person reads. */
+const cardOf = (page) => page.getByTestId('chat-tool-call').filter({ hasText: CARD }).first();
 
 /** The card's state once it is `wanted`, or what it still is after `ms`. */
 const stateOf = async (page, wanted, ms = 30_000) => {
