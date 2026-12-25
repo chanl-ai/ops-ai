@@ -134,10 +134,10 @@ async def test_a_plan_step_whose_run_is_still_going_is_not_ticked_and_the_plan_s
     assert [r.status for r in last.result.tool_calls if r.tool == called.tool] == ["ok"], last.result.tool_calls
     shown = [(hint_title(d), [s["state"] for s in rows(d)]) for d in drawn]
     assert ("Check the loan files", ["done", "running"]) not in shown, f"step 1 ticked on a run still going: {shown}"
-    # As a call that failed leaves it: the step it was on is held for the person, the next one not started.
+    # The step waits on its run, not on the person and not on a failure: it is still being worked, the next not started.
     part = drawn[-1]
-    assert shown[-1] == ("Check the loan files", ["failed", "pending"]), shown
-    assert str(rows(part)[0]["title"]).endswith("waiting for you"), rows(part)
+    assert shown[-1] == ("Check the loan files", ["running", "pending"]), shown
+    assert "waiting for you" not in str(rows(part)[0]["title"]), rows(part)
     assert planner.from_part(part) is not None, "the next message goes on with the plan"
 
 
