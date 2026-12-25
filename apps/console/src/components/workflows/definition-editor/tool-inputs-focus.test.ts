@@ -1,7 +1,8 @@
-// Where the keyboard is when a tool step's inputs come back after a failed read. The component as it ships, mounted by
-// react-dom and read through the console's own client; only `fetch` answers from here. The console has no browser DOM
-// package, so the page below is the part of one that react-dom and focus need, by the HTML rules for focus: a control
-// that leaves the page or is disabled does not hold it, and a disabled control does not take it.
+// Where the keyboard is when a tool step's inputs come back after a failed read, and what its keys do then. The field
+// and the workflow editor as they ship, mounted by react-dom and read through the console's own client; only `fetch`
+// and the page's router answer from here. The console has no browser DOM package, so the page below is the part of one
+// that react-dom, the menus, the canvas and focus need, by the HTML rules for focus: a control that leaves the page or
+// is disabled does not hold it, and a disabled control does not take it. It measures nothing: every size is 0.
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
@@ -22,6 +23,9 @@ class El {
   nodeName: string;
   data: string;
   namespaceURI = 'http://www.w3.org/1999/xhtml';
+  // React puts both back on the ancestors of a control it gives the focus back to.
+  scrollTop = 0;
+  scrollLeft = 0;
   constructor(nodeType = 11, nodeName = '#document-fragment', data = '') {
     this.nodeType = nodeType;
     this.nodeName = nodeName;
@@ -71,20 +75,45 @@ class El {
   }
   removeEventListener(type: string, run: Listener) { this.listeners = this.listeners.filter((l) => l.type !== type || l.run !== run); }
   fire(type: string, more: Record<string, unknown> = {}) {
-    const event: PageEvent = { type, target: this, stopped: false, bubbles: true, cancelable: true, defaultPrevented: false, timeStamp: Date.now(), preventDefault: () => undefined, stopPropagation: () => void (event.stopped = true), ...more };
+    const event: PageEvent = { type, target: this, stopped: false, bubbles: true, cancelable: true, defaultPrevented: false, timeStamp: Date.now(), preventDefault: () => void (event.defaultPrevented = true), stopPropagation: () => void (event.stopped = true), ...more };
     const path: El[] = [];
-    for (let n: El | null = this; n; n = n.parentNode) path.push(n);
+    for (let n: El | null = this; n; n = event.bubbles ? n.parentNode : null) path.push(n);
     for (const capture of [true, false])
       for (const node of capture ? [...path].reverse() : path)
         for (const l of node.listeners.filter((x) => x.type === type && x.capture === capture))
           if (!event.stopped) (typeof l.run === 'function' ? l.run : l.run.handleEvent)(Object.assign(event, { currentTarget: node }));
+    return event;
   }
-  /** A list of plain selectors: a tag, `#id`, `.class`, `[name]` or `[name="value"]` in any mix, with no spaces between. */
+  /** An event a package made itself (the menu's "opened, where does the focus go"). */
+  dispatchEvent(made: Event) {
+    const event = this.fire(made.type, { bubbles: made.bubbles, detail: (made as CustomEvent).detail });
+    if (event.defaultPrevented) made.preventDefault();
+    return !event.defaultPrevented;
+  }
+  remove() { this.parentNode?.removeChild(this); }
+  insertAdjacentElement(where: string, node: El) { return where === 'afterbegin' ? this.insertBefore(node, this.firstChild) : this.appendChild(node); }
+  getBoundingClientRect() { return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 }; }
+  getClientRects() { return []; }
+  get offsetWidth() { return 0; }
+  get offsetHeight() { return 0; }
+  get clientWidth() { return 0; }
+  get clientHeight() { return 0; }
+  get offsetParent(): El | null { return null; }
+  get hidden() { return this.hasAttribute('hidden'); }
+  set hidden(hidden: boolean) { if (hidden) this.setAttribute('hidden', ''); else this.removeAttribute('hidden'); }
+  get isContentEditable() { return this.getAttribute('contenteditable') === 'true'; }
+  get tabIndex() { return this.hasAttribute('tabindex') ? Number(this.getAttribute('tabindex')) : this.matches('input, button, select, textarea') ? 0 : -1; }
+  set tabIndex(index: number) { this.setAttribute('tabindex', index); }
+  getRootNode() { return page; }
+  /** A list of plain selectors: a tag, `#id`, `.class`, `[name]`, `[name="value"]` or `:not(…)` in any mix, and `parent > child`. */
   matches(selectors: string): boolean {
     return selectors.split(',').some((selector) => {
-      const parts = selector.trim().match(/^[a-z*][\w-]*|#[\w-]+|\.[\w-]+|\[[\w-]+(?:="[^"]*")?\]/gi) ?? [];
+      const steps = selector.trim().split(/\s*>\s*/);
+      if (steps.length > 1) return this.matches(steps.at(-1)!) && !!this.parentElement?.matches(steps.slice(0, -1).join(' > '));
+      const parts = selector.trim().match(/^[a-z*][\w-]*|#[\w-]+|\.[\w-]+|\[[\w-]+(?:="[^"]*")?\]|:not\([^)]*\)/gi) ?? [];
       assert.equal(parts.join(''), selector.trim(), `the test page cannot read the selector ${selector}`);
       return parts.every((part) => {
+        if (part[0] === ':') return !this.matches(part.slice(5, -1));
         if (part[0] === '#') return this.id === part.slice(1);
         if (part[0] === '.') return (this.getAttribute('class') ?? '').split(' ').includes(part.slice(1));
         if (part[0] !== '[') return part === '*' || this.nodeName.toLowerCase() === part.toLowerCase();
@@ -114,6 +143,7 @@ class El {
     this.fire('focusout', { relatedTarget: null });
   }
   scrollIntoView() {}
+  scrollTo() {}
 }
 
 class InputEl extends El {
@@ -148,6 +178,12 @@ class Page extends El {
   createElementNS(namespace: string, tag: string) { return Object.assign(new El(1, tag), { namespaceURI: namespace }); }
   createTextNode(text: string) { return new El(3, '#text', text); }
   getElementById(id: string) { return this.querySelectorAll('[id]').find((n) => n.id === id) ?? null; }
+  /** The elements under `root` a filter accepts, in page order: how a menu finds its first control. */
+  createTreeWalker(root: El, _show: number, filter: { acceptNode: (n: El) => number }) {
+    const left = root.querySelectorAll('*').filter((n) => filter.acceptNode(n) === 1);
+    const walker: { currentNode: El; nextNode: () => El | null } = { currentNode: root, nextNode: () => (left.length ? (walker.currentNode = left.shift()!) : null) };
+    return walker;
+  }
 }
 const page: Page = new Page(9, '#document');
 page.appendChild(page.documentElement);
@@ -159,9 +195,14 @@ Object.assign(globalThis, {
   window: globalThis,
   document: page,
   location: { pathname: '/', search: '', href: 'https://ops.example.com/' },
-  addEventListener: () => undefined,
-  removeEventListener: () => undefined,
-  getComputedStyle: () => ({ getPropertyValue: () => '' }),
+  // A key or a focus change reaches the window last, after the page.
+  addEventListener: (...on: Parameters<El['addEventListener']>) => page.addEventListener(...on),
+  removeEventListener: (...off: Parameters<El['removeEventListener']>) => page.removeEventListener(...off),
+  getComputedStyle: () => new Proxy({}, { get: (_, name) => (name === 'getPropertyValue' ? () => '' : '') }),
+  ResizeObserver: class { observe() {} unobserve() {} disconnect() {} },
+  NodeFilter: { SHOW_ELEMENT: 1, FILTER_ACCEPT: 1, FILTER_SKIP: 3 },
+  requestAnimationFrame: (run: () => void) => setTimeout(run, 0),
+  cancelAnimationFrame: (id: ReturnType<typeof setTimeout>) => clearTimeout(id),
   Node: El,
   Element: El,
   HTMLElement: El,
@@ -184,6 +225,7 @@ registerHooks({
     return found ? next(found.href, context) : next(specifier, context);
   },
   load(url, context, next) {
+    if (url.endsWith('.css')) return { format: 'module', source: '', shortCircuit: true };
     if (url.startsWith(src.href) && url.endsWith('.json')) return { format: 'json', source: readFileSync(fileURLToPath(url), 'utf8'), shortCircuit: true };
     if (!url.startsWith(src.href) || !/\.tsx?$/.test(url)) return next(url, context);
     const compilerOptions = { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX };
@@ -204,17 +246,35 @@ Object.assign(api, createHttpApi('https://ops.example.com/v1'));
 
 const ACTION = { id: 'get_customer', inputSchema: { type: 'object', required: ['customerId'], properties: { customerId: { type: 'string' }, reason: { type: 'string' } } } };
 
-/** A tool step's Input on the page, its first read refused; `serve` lets the next read of the action through. */
+/**
+ * Lets what is queued run: a menu taking the focus, a read reaching the screen (React Query tells its readers on a
+ * timer), the canvas deciding about a key. A check that something did not happen waits this long first.
+ */
+const settle = async () => {
+  for (let turn = 0; turn < 4; turn += 1) await React.act(() => new Promise<void>((done) => setTimeout(done, 5)));
+};
+
+/**
+ * A tool step's Input on the page, its first read refused. `serve` lets the next read of the action through, `hold`
+ * keeps that read waiting until the function it returns is called, and `served` counts the reads that listed the inputs.
+ */
 async function openStep(t: TestContext, saved: Record<string, unknown>, readOnly = false) {
   let up = false;
+  let served = 0;
+  let waits: Promise<void> | null = null;
   globalThis.fetch = async (url) => {
     const { pathname } = new URL(String(url));
     if (pathname === '/v1/teams') return Response.json({ success: true, data: { data: [{ id: DEFAULT_TEAM_ID, name: 'Harbor' }], pagination: { total: 1 } } });
     assert.equal(pathname, `/v1/tools/${ACTION.id}`);
-    return up ? Response.json({ success: true, data: ACTION }) : Response.json({ error: { message: 'unavailable' } }, { status: 503 });
+    if (!up) return Response.json({ error: { message: 'unavailable' } }, { status: 503 });
+    await waits;
+    served += 1;
+    return Response.json({ success: true, data: ACTION });
   };
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const step = page.body.appendChild(page.createElement('div'));
+  // A control of the page that is no part of the step, for the focus to leave to.
+  const elsewhere = page.body.appendChild(page.createElement('button'));
   const root = createRoot(step as unknown as HTMLElement);
   const held = { value: saved };
   function Step() {
@@ -225,7 +285,7 @@ async function openStep(t: TestContext, saved: Record<string, unknown>, readOnly
     return React.createElement(FieldSourceContext.Provider, { value: { steps: [], loading: false, unsaved: false, names: {}, readOnly } }, React.createElement('fieldset', { disabled: readOnly }, field));
   }
   const shows = async (text: RegExp) => {
-    for (let turn = 0; turn < 50 && !text.test(step.textContent); turn += 1) await React.act(() => new Promise<void>((done) => setImmediate(done)));
+    for (let turn = 0; turn < 100 && !text.test(step.textContent); turn += 1) await React.act(() => new Promise<void>((done) => setTimeout(done, 2)));
     assert.match(step.textContent, text);
   };
   let open = true;
@@ -235,6 +295,7 @@ async function openStep(t: TestContext, saved: Record<string, unknown>, readOnly
     await React.act(async () => root.unmount());
     client.clear();
     page.body.removeChild(step);
+    page.body.removeChild(elsewhere);
   };
   // A cached read keeps the process alive, so a failed test closes its step too.
   t.after(close);
@@ -242,9 +303,16 @@ async function openStep(t: TestContext, saved: Record<string, unknown>, readOnly
   await shows(/could not be loaded/);
   return {
     step,
+    elsewhere,
     held,
     shows,
+    served: () => served,
     serve: () => void (up = true),
+    hold: () => {
+      let answer = () => undefined as void;
+      waits = new Promise<void>((done) => (answer = done));
+      return answer;
+    },
     readAgain: () => React.act(() => client.refetchQueries()),
     close,
   };
@@ -269,42 +337,214 @@ const focus = () => {
   return at instanceof InputEl ? { on: at.nodeName, text: at.value, caret: at.selectionStart } : { on: at.nodeName };
 };
 
-test('the inputs coming back while a person types leave the focus, caret and text in the field, and the next keys land in it', async (t) => {
-  // One name the action has, and one named by hand that it does not.
-  for (const name of ['customerId', 'legacy_note']) {
-    const { step, held, shows, serve, readAgain, close } = await openStep(t, { legacy_note: 'AB-1042', customerId: 'AB-1042' });
-    const box = step.querySelectorAll('input').filter((n) => (n as InputEl).value === 'AB-1042')[name === 'legacy_note' ? 0 : 1] as InputEl;
+/** A key that edits no text, pressed and let go wherever the focus is; on the page's body when nothing has it. */
+const press = async (key: string) => {
+  for (const half of ['keydown', 'keyup']) {
+    await React.act(async () => void page.activeElement.fire(half, { key, code: key }));
+    await settle();
+  }
+};
+
+const STEP_TYPE = {
+  id: 'ops.action.tool',
+  version: 1,
+  group: 'action',
+  label: 'Use a tool',
+  description: '',
+  inputs: [{ name: 'in', connection: 'main', label: 'In' }],
+  outputs: [{ name: 'out', connection: 'main', label: 'Out' }],
+  outputsFrom: null,
+  parameters: { type: 'object', properties: { tool: { type: 'string' }, input: { type: 'object' } } },
+  ui: { order: ['tool', 'input'], fields: { tool: { label: 'Tool', widget: 'text' }, input: { label: 'Input', widget: 'mappings', schemaOf: 'tool' } } },
+};
+
+/**
+ * The workflow editor on the page with two tool steps, "Look up" then "Write back", the first with a hand-named input
+ * whose action cannot be read. `open` clicks a step, which opens its panel. Only `fetch` and the page's router are
+ * stand-ins: the canvas, its keys and the panel are the editor's own.
+ */
+async function openEditor(t: TestContext) {
+  const { DefinitionEditor } = await import('./definition-editor');
+  const { AppRouterContext } = await import('next/dist/shared/lib/app-router-context.shared-runtime.js');
+  const { PathnameContext, SearchParamsContext } = await import('next/dist/shared/lib/hooks-client-context.shared-runtime.js');
+  globalThis.fetch = async (url) => {
+    const { pathname } = new URL(String(url));
+    if (pathname === '/v1/teams') return Response.json({ success: true, data: { data: [{ id: DEFAULT_TEAM_ID, name: 'Harbor' }], pagination: { total: 1 } } });
+    if (pathname === `/v1/tools/${ACTION.id}`) return Response.json({ error: { message: 'unavailable' } }, { status: 503 });
+    return Response.json({ success: true, data: {} });
+  };
+  const definition = {
+    schemaVersion: 2,
+    id: 'wf_refunds',
+    name: 'Refunds',
+    nodes: [
+      { id: 'look_up', type: STEP_TYPE.id, typeVersion: 1, name: 'Look up', position: { x: 0, y: 0 }, parameters: { tool: ACTION.id, input: { cust: 'AB-1042' } } },
+      { id: 'write_back', type: STEP_TYPE.id, typeVersion: 1, name: 'Write back', position: { x: 600, y: 0 } },
+    ],
+    connections: [],
+  };
+  const props = {
+    definition,
+    types: [STEP_TYPE],
+    validation: { ok: true, workflowId: definition.id, digest: 'd1', checks: [] },
+    startRun: async () => undefined,
+    lifecycle: { name: definition.name, definition, version: 1, stage: 'draft', liveVersion: null, paused: false, review: null, startForm: null },
+    requestPublish: async () => ({ status: 'approved' }),
+    setPaused: async () => undefined,
+    pausing: false,
+  };
+  const router = { push: () => undefined, replace: () => undefined, refresh: () => undefined, back: () => undefined, forward: () => undefined, prefetch: () => undefined };
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const host = page.body.appendChild(page.createElement('div'));
+  const root = createRoot(host as unknown as HTMLElement);
+  let open = true;
+  const close = async () => {
+    if (!open) return;
+    open = false;
+    await React.act(async () => root.unmount());
+    client.clear();
+    page.body.removeChild(host);
+  };
+  t.after(close);
+  const editor = React.createElement(DefinitionEditor, props as unknown as React.ComponentProps<typeof DefinitionEditor>);
+  const routed = React.createElement(PathnameContext.Provider, { value: `/workflows/${definition.id}` }, React.createElement(SearchParamsContext.Provider, { value: new URLSearchParams() as never }, editor));
+  await React.act(async () => root.render(React.createElement(QueryClientProvider, { client }, React.createElement(AppRouterContext.Provider, { value: router as never }, routed))));
+  await settle();
+  const one = (selector: string, what: string) => {
+    const found = page.body.querySelector(selector);
+    assert.ok(found, `the page shows ${what}`);
+    return found;
+  };
+  return {
+    panel: () => one('[data-testid="step-sheet"]', "the step's panel"),
+    canvas: () => one('[data-testid="definition-canvas"]', 'the canvas'),
+    inputs: () => one('[role="group"][aria-label="Input"]', "the step's inputs"),
+    /** The name in the panel's title: the step it shows. */
+    opened: () => one('[data-testid="detail-sheet-title"]', "the panel's title").textContent.trim(),
+    /** The steps drawn on the canvas. */
+    steps: () => page.body.querySelectorAll('.react-flow__node').map((n) => n.getAttribute('data-id')),
+    open: async (id: string) => {
+      await React.act(async () => one(`.react-flow__node[data-id="${id}"]`, `the step ${id}`).fire('click', { button: 0 }));
+      await settle();
+    },
+    close,
+  };
+}
+
+test('inputs that arrive while a person types in a hand-named row leave the row as it is, and are listed once the focus has left', async (t) => {
+  for (const where of ['Name', 'value']) {
+    const { step, elsewhere, held, shows, served, serve, readAgain, close } = await openStep(t, { cust: 'AB-1042' });
+    const box = (where === 'Name' ? step.querySelector('input[aria-label="Name"]') : page.getElementById('input-0')) as InputEl;
+    const typed = where === 'Name' ? { text: 'cust', caret: 4, keys: 'omerId', saves: { customerId: 'AB-1042' } } : { text: 'AB-1042', caret: 3, keys: '77', saves: { cust: 'AB-771042' } };
     await React.act(async () => {
       box.focus();
-      box.setSelectionRange(3, 3);
+      box.setSelectionRange(typed.caret, typed.caret);
     });
-    await type('77');
-    assert.deepEqual(focus(), { on: 'INPUT', text: 'AB-771042', caret: 5 }, `${name}: typing while the read fails`);
 
     serve();
     await readAgain();
+    await settle();
+    assert.equal(served(), 1, `${where} box: the inputs arrived`);
+    assert.doesNotMatch(step.textContent, /Reason/, `${where} box: the rows stay while the focus is in them`);
+    assert.equal(page.activeElement, box, `${where} box: the focus stays in the box`);
+    assert.deepEqual(focus(), { on: 'INPUT', text: typed.text, caret: typed.caret }, `${where} box: its text and caret stay`);
+    await type(typed.keys);
+    assert.deepEqual(held.value, typed.saves, `${where} box: the next letters land where they are typed`);
+    assert.equal(page.activeElement, box, `${where} box: the focus is still in the box after them`);
+
+    await React.act(async () => elsewhere.focus());
     await shows(/Reason/);
-    assert.deepEqual(focus(), { on: 'INPUT', text: 'AB-771042', caret: 5 }, `${name}: the inputs came back`);
-    await type('88');
-    assert.deepEqual(held.value, { legacy_note: 'AB-1042', customerId: 'AB-1042', [name]: 'AB-77881042' }, `${name}: the next keys land in it`);
+    assert.equal(served(), 1, `${where} box: the inputs are listed from the read that had arrived`);
+    assert.deepEqual(held.value, typed.saves, `${where} box: listing the inputs changes nothing saved`);
+    const [name, value] = Object.entries(typed.saves)[0];
+    assert.equal((page.getElementById(`input-${name}`) as InputEl | null)?.value, value, `${where} box: the listed input ${name} holds what was typed`);
     await close();
   }
 });
 
-test('after a Try again that works, the focus is inside the step, for a builder and for a viewer', async (t) => {
-  const landed: Record<string, boolean> = {};
+test('inputs that arrive while the "Use a field" menu of a hand-named row is open leave the menu open with the focus in it', async (t) => {
+  const { step, elsewhere, held, shows, served, serve, readAgain, close } = await openStep(t, { cust: 'AB-1042' });
+  const opener = step.querySelectorAll('button').find((n) => /Use a field/.test(n.textContent))!;
+  await React.act(async () => {
+    opener.focus();
+    opener.fire('click', { button: 0 });
+  });
+  await settle();
+  const search = page.activeElement as InputEl;
+  assert.ok(search.closest('[data-testid="field-picker"]') && !step.contains(search), 'the menu is drawn outside the step and takes the focus');
+
+  serve();
+  await readAgain();
+  await settle();
+  assert.equal(served(), 1, 'the inputs arrived');
+  assert.doesNotMatch(step.textContent, /Reason/, 'the rows stay while their menu has the focus');
+  assert.equal(page.activeElement, search, 'the focus stays in the menu');
+  await type('re');
+  assert.deepEqual(focus(), { on: 'INPUT', text: 're', caret: 2 }, 'the next letters land in the menu');
+  assert.deepEqual(held.value, { cust: 'AB-1042' }, 'and nowhere in the step');
+
+  await React.act(async () => elsewhere.focus());
+  await shows(/Reason/);
+  await close();
+});
+
+test('Try again lists the inputs when they arrive and has the focus on the group meanwhile, for a builder and for a viewer', async (t) => {
+  const onGroup: Record<string, { reading: boolean; listed: boolean }> = {};
   for (const who of ['builder', 'viewer']) {
-    const { step, shows, serve, close } = await openStep(t, { customerId: 'C-1042' }, who === 'viewer');
+    const { step, shows, serve, hold, close } = await openStep(t, { customerId: 'C-1042' }, who === 'viewer');
     const again = step.querySelectorAll('button, [role="button"]').find((n) => /Try again/.test(n.textContent))!;
+    const group = step.querySelector('[role="group"]')!;
+    const answer = hold();
     serve();
     await React.act(async () => {
       again.focus();
       assert.equal(page.activeElement, again, `${who}: Try again takes the focus`);
       again.fire('click', { button: 0 });
     });
+    await settle();
+    assert.doesNotMatch(step.textContent, /Reason/, `${who}: the read has not answered yet`);
+    const reading = page.activeElement === group;
+    answer();
     await shows(/Reason/);
-    landed[who] = step.contains(page.activeElement);
+    onGroup[who] = { reading, listed: page.activeElement === group };
     await close();
   }
-  assert.deepEqual(landed, { builder: true, viewer: true });
+  assert.deepEqual(onGroup, { builder: { reading: true, listed: true }, viewer: { reading: true, listed: true } });
+});
+
+test('Backspace with a step open removes the step only when the focus is on its panel or on the canvas', async (t) => {
+  const kept: Record<string, boolean> = {};
+  for (const at of ['on the panel', 'on the canvas', 'in the inputs', 'lost to the page']) {
+    const { panel, canvas, inputs, steps, open, close } = await openEditor(t);
+    await open('look_up');
+    assert.equal(page.activeElement, panel(), 'an opened step has the focus on its panel');
+    await React.act(async () => {
+      if (at === 'on the canvas') canvas().focus();
+      if (at === 'in the inputs') inputs().focus();
+      if (at === 'lost to the page') page.activeElement.blur();
+    });
+    const holds = { 'on the panel': panel(), 'on the canvas': canvas(), 'in the inputs': inputs(), 'lost to the page': page.body }[at];
+    assert.equal(page.activeElement, holds, `the focus is ${at}`);
+    assert.deepEqual(steps(), ['look_up', 'write_back']);
+    await press('Backspace');
+    kept[at] = steps().includes('look_up');
+    await close();
+  }
+  assert.deepEqual(kept, { 'on the panel': false, 'on the canvas': false, 'in the inputs': true, 'lost to the page': true });
+});
+
+test('j or an arrow key pressed with the focus on a step\'s inputs leaves the panel on that step', async (t) => {
+  const { panel, inputs, opened, open } = await openEditor(t);
+  await open('look_up');
+  await React.act(async () => inputs().focus());
+  assert.equal(page.activeElement, inputs(), "the focus is on the step's inputs");
+  await press('j');
+  assert.equal(opened(), 'Look up', 'j pressed on the inputs');
+  await press('ArrowDown');
+  assert.equal(opened(), 'Look up', 'the down arrow pressed on the inputs');
+
+  // The same key from the panel itself is the shortcut, so the checks above are not passing on a key that does nothing.
+  await React.act(async () => panel().focus());
+  await press('j');
+  assert.equal(opened(), 'Write back', 'j pressed on the panel moves to the next step');
 });
