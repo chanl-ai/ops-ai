@@ -2403,8 +2403,13 @@ class KnowledgeService:
             if raw is None or raw.get("status") == "none":
                 raw = await self.readings.reading(who.tenant_id, team, found.file_id, ocr=ocr, pictures=s.sensitivity)
             answer = ReadingAnswer.model_validate(raw)
-        except DocumentsRefused as e:
-            failed = ("parse", e.message)
+        except (DocumentsRefused, ValidationError) as e:
+            if isinstance(e, ValidationError):
+                # documents-service sent a reading this build does not know, such as during an upgrade.
+                logger.warning("kb_reading_unusable", file=found.file_id, error=str(e.errors(include_input=False)[:3]))
+                failed = ("parse", "The file's reading could not be used. Sync again, or ask an admin to check.")
+            else:
+                failed = ("parse", e.message)
             return await self._failed(
                 who, s, existing, name=name, found=found, error=failed, origin=origin, late=settle
             )
