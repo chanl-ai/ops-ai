@@ -20,7 +20,9 @@ script with no test and no importer, whose path a test holds as data, runs that 
 picks its own tests and says nothing of the rest; a docs code file one test names leaves out the test that imports it
 by its file name; a seed, a fixture or a docs app module that a test elsewhere reads leaves that test out; a console
 file that is not a TypeScript source runs every Python test and no console test; a count of test files not picked
-leaves out the tests under deploy/, sdk/python/tests and the console."""
+leaves out the tests under deploy/, sdk/python/tests and the console; a seed, a build file or a fixture inside a
+member, which a test elsewhere can read by a path it builds, runs the member's own tests and says nothing of the
+rest."""
 
 from __future__ import annotations
 
@@ -770,6 +772,43 @@ def test_a_file_that_is_not_a_module_picks_the_script_test_that_names_its_path_a
     assert sorted(py) == sorted([reader, *own_python]), "the test that reads the file by its path, and its own tests"
     assert any(changed in why for why in py[reader]), py[reader]
     assert node == own_node
+
+
+RUNNER_TEST = "packages/usecase-runner/src/x.test.ts"
+
+
+@pytest.mark.parametrize(
+    ("changed", "own_python", "own_node"),
+    [
+        ("services/a-service/seed/people.json", ["services/a-service/tests/test_people.py"], []),
+        ("services/a-service/Makefile", ["services/a-service/tests/test_people.py"], []),
+        (
+            "packages/usecase-runner/tests/fixtures/cells.json",
+            [],
+            [("packages/usecase-runner", "src/*.test.ts")],
+        ),
+    ],
+    ids=["a seed file of a service", "the make file of a service", "a fixture of the use case runner"],
+)
+def test_a_file_inside_a_member_that_is_not_a_module_picks_its_own_tests_and_counts_the_rest_in_an_unsure_note(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], changed: str, own_python: list[str], own_node: list[Any]
+) -> None:
+    builds_the_path = 'FILE = ROOT / "services" / name / "Makefile"\n'
+    files = {
+        changed: "{}\n",
+        **dict.fromkeys(own_python, "def test_x(): pass\n"),
+        **({RUNNER_TEST: "test('x', () => {});\n"} if own_node else {}),
+        **dict.fromkeys(ELSEWHERE, builds_the_path),
+    }
+    picker = picker_in(tree(tmp_path, files))
+    py, node, notes = picker.pick([changed])
+    assert sorted(py) == own_python, "the tests of the file's own folder, and no test that holds no whole path to it"
+    assert node == own_node
+    about_it = [n for n in unsure_notes(notes) if changed in n]
+    assert len(about_it) == 1, f"a test elsewhere can read the file by a path it builds: {notes}"
+    assert re.search(r"\b2\b", about_it[0]), f"2 test files were not picked: {about_it[0]}"
+    _, lines = printed(picker, capsys, "--list", "--files", changed)
+    assert "not proof" in lines[-1] and re.search(r"\b2\b", lines[-1]), lines[-1]
 
 
 def test_a_docs_app_module_with_a_test_beside_it_picks_the_apps_test_script_as_well_as_its_build(
