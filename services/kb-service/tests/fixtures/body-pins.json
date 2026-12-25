@@ -5,7 +5,8 @@
         "files": [
           {
             "fileId": "fil_0002",
-            "name": "hardship.pdf"
+            "name": "hardship.pdf",
+            "replaced": false
           }
         ],
         "run": {
@@ -40,7 +41,8 @@
       "data": [
         {
           "fileId": "fil_0001",
-          "name": "rates.pdf"
+          "name": "rates.pdf",
+          "replaced": false
         }
       ],
       "success": true
@@ -52,7 +54,8 @@
       "data": [
         {
           "fileId": "fil_0001",
-          "name": "rates.pdf"
+          "name": "rates.pdf",
+          "replaced": false
         }
       ],
       "success": true

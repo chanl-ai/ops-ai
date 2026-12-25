@@ -13,9 +13,15 @@ class AccessMembers(TypedDict, closed=True):
     principals: list[str]
 
 
+class AddDocumentsIn(TypedDict, closed=True):
+    fileIds: list[str]
+    names: NotRequired[dict[str, str] | None]
+
+
 class AddedFile(TypedDict, closed=True):
     fileId: str
     name: str
+    replaced: bool
 
 
 class AiApprovalIn(TypedDict, closed=True):

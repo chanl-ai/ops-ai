@@ -61,6 +61,7 @@ from .query_steps import ModelsQuery, QueryModel
 from .readings import DocumentsReadings, Readings
 from .schedule import keep_syncing
 from .schemas import (
+    AddDocumentsIn,
     AddedDocuments,
     AddedFile,
     AiApprovalIn,
@@ -534,9 +535,9 @@ def create_kb_app(
         return ok(await service.add_page(who, kb_id, body.title, body.text), 201)
 
     @kbs.post("/{kb_id}/documents", response_model=Envelope[AddedDocuments])
-    async def add_documents(kb_id: str, body: FileIdsIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+    async def add_documents(kb_id: str, body: AddDocumentsIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """Files already in Files, added to the base's documents source (made the first time) and synced at once."""
-        return ok(await service.add_documents(who, kb_id, body.file_ids))
+        return ok(await service.add_documents(who, kb_id, body.file_ids, body.names))
 
     @kbs.post("/{kb_id}/query", name="query", response_model=Envelope[PlaygroundAnswer], dependencies=SEARCHERS)
     async def query_knowledge_base(kb_id: str, body: QueryIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
