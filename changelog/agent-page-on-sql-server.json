@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-24",
+  "title": "Agent pages open on SQL Server",
+  "description": "On an install that runs on SQL Server, opening an agent could fail with a server error. It opens again.",
+  "tag": "fix"
+}

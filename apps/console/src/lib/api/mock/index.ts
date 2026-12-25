@@ -1232,7 +1232,7 @@ export function createMockApi(): OpsApi {
       decide: (rid, input) =>
         respond(() => {
           const r = reviews.find((x) => x.id === rid) ?? notFound('Review');
-          if (!isOpen(r)) throw new ApiError(`${rid} was already decided.`, 409);
+          if (!isOpen(r)) throw new ApiError(`${rid} was already decided.`, 409, undefined, 'already_decided');
           if (input.decision !== 'approved' && !input.reason?.trim()) throw new ApiError('A reason is required to reject or return.', 400);
           if (input.decision === 'approved' && r.approvals.includes(me)) throw new ApiError('You already approved this. A second reviewer must approve it.', 409);
           if (r.kind === 'publish_request' && r.publish) {

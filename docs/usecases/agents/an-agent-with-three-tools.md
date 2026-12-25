@@ -362,7 +362,7 @@ script checks that the clip is under 15 s and 2 MB.
 | 6 | James runs `get_account` and `get_statement` from the test panel against the test environment | both reach the bank (a missing or wrong key answers 401); the URL the statement route repeats shows `api_key=[secret]` |
 | 7 | James grants `get_account`, `get_statement` and `place_hold` to Branch Concierge and publishes it | the agent holds the three |
 | 8 | James asks `call get_account {"account_id": "CHQ-2219"}` | "Here is what I found."; one call by the agent in the log |
-| 9 | James asks `call place_hold {...25...}` | an approval card; no call logged and no new hold at the bank |
+| 9 | James asks `call place_hold {...25...}` | an approval card with no Approve for James, since only an Admin may approve their own request; no call logged and no new hold at the bank |
 | 10 | Maya approves it in Reviews | one call runs and the bank holds exactly one new hold of 25 |
 | 11 | James opens the module's Activity tab | the write's row names the agent that made it, Maya (by her sign-in email) as approver and the outcome, and links to the chat thread. The person who asked is not shown yet: the caller is the agents service until the runner signs a run context naming the user (planned, data-and-ai-gateways 4.3) |
 | 12 | Every page | no page error, and the key never appears |

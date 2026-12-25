@@ -6,6 +6,7 @@ why; and a file without pages (Markdown, Word) claims places on a page it does n
 from __future__ import annotations
 
 import io
+import re
 from pathlib import Path
 from typing import Any
 
@@ -289,3 +290,54 @@ def test_a_page_ending_in_a_number_link_or_label_does_not_run_into_the_next_page
     }  # fmt: skip
     got = _blocks(item_text("it1", "f1", "application/pdf", answer, Cleaning(), page=2))
     assert [b["text"] for b in got] == ["Adjusters reply the same day."], got
+
+
+def test_a_page_footer_kept_by_the_cleaning_is_not_the_text_a_next_page_runs_on_from() -> None:
+    """With furniture kept, a footer is the last block of its page and ends with no closing mark, so a next page that
+    starts in lower case was glued onto it ("Page 1 of 2 adjusters within five minutes"). The footer stays its own
+    block whether the sentence is joined across it or left apart."""
+    start = _para("p1.b0", "The queue carries every claim photo to the", 700.0)
+    footer: Json = {**_para("p1.b1", "Page 1 of 2", 760.0), "furniture": True}
+    answer: Json = {
+        "status": "done", "facts": {"paged": True, "pageCount": 2},
+        "pages": [
+            {"number": 1, "source": "text", "blocks": [start, footer]},
+            {"number": 2, "source": "text", "blocks": [_para("p2.b0", "adjusters within five minutes.", 72.0)]},
+        ],
+    }  # fmt: skip
+    shown = item_text("it1", "f1", "application/pdf", answer, Cleaning(), every_page=True)
+    texts = [str(b["text"]) for b in _blocks(shown)]
+    assert "Page 1 of 2" in texts, texts
+    assert any("adjusters within five minutes." in t for t in texts), texts
+
+
+# Three pages with a "Page n of 3" footer; page 1 ends mid-sentence and page 2 carries it on. The console use case
+# uc-994 pushes the same file.
+FOOTED = Path(__file__).parent / "fixtures" / "page-footers.pdf"
+
+
+@pytest.mark.parametrize("cleaned", [False, True], ids=["footer kept", "footer cleaned"])
+async def test_a_pdf_s_page_number_footer_never_merges_into_another_block(
+    engine: AsyncEngine, tenant: str, tmp_path: Path, cleaned: bool
+) -> None:
+    """The footer was indexed inside the words around it ("photo to the Page 1 of 3 adjusters"). With furniture
+    cleaning on it is dropped; kept, it is a block of its own on its own page."""
+    intake = KnowledgeFiles(tmp_path)
+    readings = LocalReadings(intake)
+    async with kb_client(engine, tenant, files=intake, readings=readings) as client:
+        src, _ = await base_with(client, ("footer.pdf", FOOTED.read_bytes()))
+        data(await client.patch(f"/v1/sources/{src['id']}", json={"cleaning": {"furniture": cleaned}}))
+        await client.post(f"/v1/sources/{src['id']}/sync")
+        item = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"][0]
+        stored = data(await client.get(f"/v1/items/{item['id']}"))["detail"]
+        shown = [data(await client.get(f"/v1/items/{item['id']}/text", params={"page": page})) for page in (1, 2, 3)]
+    texts = [[str(b["text"]) for b in _blocks(got)] for got in shown]
+    blocks = [*(str(c["text"]) for c in stored["chunks"]), *(t for page in texts for t in page)]
+    assert any("five minutes" in t for t in blocks), blocks
+    number = re.compile(r"Page \d of 3")
+    merged = [t for t in blocks if number.search(t) and number.sub("", t).strip()]
+    assert not merged, merged
+    if cleaned:
+        assert not [t for t in blocks if number.search(t)], blocks
+    else:
+        assert all(f"Page {n} of 3" in texts[n - 1] for n in (1, 2, 3)), texts

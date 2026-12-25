@@ -364,7 +364,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-agents-6 | agents-service | A case record keeps its case number and account id readable and masks a person's own numbers | api | `(no doc)` |
 | uc-agents-7 | agents-service | A Salesforce write waiting for approval is masked for a viewer and real for its approver | api | `(no doc)` |
 | uc-993 | kb-service | Open one document in the sheet and on its page and read it the same | ui | `kb-service/open-one-document-in-the-sheet.md` |
-| uc-994 | kb-service | A document says what it is and what it claims | api, cli | `kb-service/a-document-says-what-it-is.md` |
+| uc-994 | kb-service | A document says what it is and what it claims | api, cli, ui | `kb-service/a-document-says-what-it-is.md` |
 | uc-995 | tools-service | A team is never offered another team's tool | api | `tools-service/a-team-is-never-offered-another.md` |
 | uc-996 | tools-service | A tool asks first at once | api, sdk, cli | `tools-service/a-tool-asks-first-at-once.md` |
 | uc-997 | documents-service | Split a loan packet and move a page | api | `documents-service/split-a-loan-packet-and-move.md` |
@@ -380,5 +380,6 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-1007 | platform-service | Record what each kind of API key reaches | api | `platform-service/record-what-each-kind-of-api.md` |
 | uc-1008 | kb-service | A source whose document failed to read says Degraded with the count | api | `kb-service/a-source-whose-document-failed-to.md` |
 | uc-1010 | platform-service | A risk admin keeps a risk register | api, sdk, cli | `platform-service/a-risk-admin-keeps-a-risk.md` |
+| uc-1011 | kb-service | Add Word forms and macro-enabled Office files | sdk | `kb-service/add-word-forms-and-macro-enabled.md` |
 | uc-1012 | agents-service | Fair run turns | api | `agents-service/fair-run-turns.md` |
 | uc-agents-8 | agents-service | An agent names its owner, sponsor and data class, and a team can require an owner to publish | api, ui | `agents-service/an-agent-names-its-owner.md` |
