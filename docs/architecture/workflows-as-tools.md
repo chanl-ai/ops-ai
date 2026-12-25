@@ -39,29 +39,63 @@ often the longer the card is open (in fixed steps, so drawing the card again doe
 the last state and says it could not check again. A reader who may not open the run sees that, with the state it had when
 the reply ended.
 
-A call whose run is queued, running or stopped part-way does not itself finish the plan step or the skill step that made
-it. The step stays the one being worked (a plan draws it as running, not as failed or waiting for the person), and it
-keeps the call: the plan in its part's `hint.heldBy`, the skill in its record's `running.held`, each a `HeldCall` (the
-call's id, its tool and its answer, which names the run). Another call that works in the same step still finishes it,
-and so does a call whose run is paused.
+A run that has not ended (queued, running, stopped part-way, or waiting for a set time, for runs it started or for
+something outside) does not finish the plan step or the skill step whose call started it. A run that waits for a person
+does: it is answered in Human Tasks. Another call that works in the same step does not finish it either: a plan step is
+done when every run it started has ended.
 
-The next message reads that run again before its first model step (`WorkflowRunner.earlier`, `TurnRequest.earlier_runs`,
-`kernel._read_earlier`), and the step follows the run, never the words of the reply:
+### Where a chat keeps its runs
 
-| The run now | The plan step | The skill step | The workflow's tool |
-|---|---|---|---|
-| Still queued, running or stopped part-way | Stays being worked; an answer that makes no call closes nothing | Stays the current step | Refused whatever the input, with the reason; no second run starts |
-| Finished | Done, the next step being worked; an answer that reads nothing leaves the rest open | Passes on the run's result, as its call's result would have (rule and judge checks included) | Offered again where a step calls it |
-| Failed or cancelled | Failed with "its run failed"; the plan stays open | Fails as a failed call does (one attempt used) | Offered again, so the step can be tried again |
-| Cannot be read (deleted, another team's) | Worked again as any step | No longer waits | Offered again |
+On the run's own row, written in the same statement that creates the run, so no way a reply can end (an approval, a
+refusal, a question, Stop, the time limit) loses it:
 
-The model is told each such run's state in its instructions, with the result once there is one. This holds over any
-number of messages: a reply that made no call carries the held call on.
+| Column of `engine_runs` | Holds |
+|---|---|
+| `chat_id` | The main conversation's thread, also when a helper agent on its own thread makes the call; null for a run no chat started, and for every run from before the columns existed |
+| `chat_step` | `<skill id>@<version>:<step>` when a skill step made the call (the kernel tells the tool's owner through `ports.stepping`), else null |
 
-Within one reply, while a run holds a skill step its workflow is not offered again, and a further call of it with other
-inputs is refused. The same call with the same inputs is answered from the first one. After an approval, or when a step
-runs again after a review, a call with other inputs can start another run. A workflow called outside a plan step or a
-skill step is not held: a later message can start it again.
+`RunStore.of_chat(chat, since, ids)` reads a chat's runs for its next reply: those not ended, those that ended since the
+message before was sent (or since the reply that paused), and those a plan step names. `ChildRuns.of_chat` gives them to
+the turn as they stand now (`TurnRequest.earlier_runs`), for a new message and for a reply that goes on after a
+decision. The plan and the skill only point to runs: a plan row carries `runIds` in its part's data, redrawn as soon as
+the call answers, and the skill record stores nothing, its step being matched by `chat_step`.
+
+| The runs of the step being worked, when the turn begins | The plan step | The skill step |
+|---|---|---|
+| One still goes | Stays being worked (drawn running; with "waiting for your approval" when the reply stops for one); an answer closes nothing | Stays the current step |
+| All finished | Done, the next step being worked; an answer that reads nothing leaves the rest open | Passes on the run's result, as its call's result would have (rule and judge checks included), once |
+| One failed or was cancelled | Failed with "its run failed" or "its run was cancelled", and it stays so for that reply; the plan stays open | Fails as a failed call does (one attempt used), once |
+| One can no longer be read (deleted, another team's) | As a run that failed | Not waited on |
+
+The model is told each run's state in its instructions, with the result once there is one.
+
+### The same call
+
+The same call is the same chat, the same workflow (any version) and the same input once the trigger's schema has typed
+it, while that run has not ended. It is answered with that run and starts nothing, in the same reply, in a later
+message, after a decision, in a reply made again and from a helper agent of the same chat. Once the run has ended, or
+was cancelled, the same call starts a new run. Other inputs start another run, except from a skill step whose own run is
+still open: that call is refused ("Not run: ..."), one step holding one run at a time; within one reply the kernel
+refuses it before it reaches the workflow.
+
+Two guards make this hold. The run's key is the tool call's key, so a turn replayed after a crash meets the run it made.
+And the check for a same call and the write of the new run are one short transaction that first takes the row lock of
+the main chat's thread (`EngineTransactions.holding_thread`, the store's `locked` helper on both databases), so two same
+calls at one moment give one run. The wait for the run starts after that transaction has committed. The other writers
+that lock a thread row (`GraphStore.merge_meta` with `lock`: the stop flag, routing, who asked, a parent's children)
+lock that one row and nothing after it, so the order is always the thread, then the engine's rows.
+
+A call the reply's time limit cuts off while it waits is stored as started, with its run, not as a call that never
+ran: the workflow's owner tells the kernel the run exists before it starts waiting (`ports.started`).
+
+A workflow called from a thread that is no chat (a schedule, a workflow's agent step) remembers no chat: every call
+there starts its own run, as before. Version 1 workflows (child threads) are not covered by this.
+
+### What the person may not run
+
+A workflow the agent holds but the turn's person may not run is not offered to that turn. The turn tells the model so
+(`ChildRuns.withheld`, `TurnRequest.withheld`, the heading "Not available to this person"), so its answer names the
+reason and does not claim the workflow does not exist.
 
 ## Rules
 
@@ -80,3 +114,6 @@ skill step is not held: a later message can start it again.
 
 Telling the parent conversation when a paused child later finishes (a follow-up message, or an event on the
 team stream) is not built; today the person reads the child in Cases, or a runner workflow's state on the call's card.
+
+A version 1 workflow paused at a review can still be started a second time by the same call in a later reply: its
+child thread is found by the tool call's key alone.
