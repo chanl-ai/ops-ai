@@ -351,11 +351,7 @@ function AgentAnswer({ answer: a }: { answer: AgentTestTurn }) {
   );
 }
 
-/**
- * The pieces the search returned, best first, each with its document, place and score; Copy as JSON gives them all. The
- * score shown is the one that set the piece's place (`passageScore`), since the fused rank score is only for ordering;
- * the link opens the document at the passage.
- */
+/** The score that set a passage's place, with what it is: a rerank score of 10, or the passage's rank. */
 function Decided({ shown }: { shown: PassageScore }) {
   return (
     <span className="text-xs whitespace-nowrap text-muted-foreground" title={shown.detail || undefined} data-testid="pg-piece-score">
@@ -364,6 +360,11 @@ function Decided({ shown }: { shown: PassageScore }) {
   );
 }
 
+/**
+ * The pieces the search returned, best first, each with its document, place and score; Copy as JSON gives them all. The
+ * score shown is the one that set the piece's place (`passageScore`), since the fused rank score is only for ordering;
+ * the link opens the document at the passage.
+ */
 function PiecesUsed({ result }: { result: PlaygroundAnswer }) {
   const pieces = result.chunks ?? [];
   // The reply lists the same passages twice, in the same order: `passages` holds each one's page, number and scores.
