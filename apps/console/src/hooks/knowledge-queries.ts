@@ -21,6 +21,7 @@ import type {
   WrittenItemInput,
 } from '@/lib/types/knowledge';
 import { createBaseWithFiles } from '@/lib/new-base';
+import { refreshAfterDelete } from '@/lib/refresh-after-delete';
 import { isRiskBaseName } from '@/lib/risk-base-name';
 import type { ListParams } from '@/lib/types/query';
 import { useCan } from './me-queries';
@@ -150,6 +151,12 @@ function useWrite<A, R>(fn: (a: A) => Promise<R>, alsoRoots: string[] = [], muta
   });
 }
 
+/** A delete of one record: `gone` is the key its own queries start with, which are not asked for again. */
+function useDelete(fn: (id: string) => Promise<unknown>, gone: (id: string) => readonly unknown[], alsoRoots: string[] = []) {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: fn, onSuccess: (_, id) => refreshAfterDelete(qc, ['knowledge', ...alsoRoots], gone(id)) });
+}
+
 // Files chosen in the create dialog are added once the base exists, so they index at once with its settings.
 /** A new base and its files; a base whose files are refused is still returned, with why (`createBaseWithFiles`). */
 export const useCreateKb = () =>
@@ -158,7 +165,7 @@ export const useCreateKb = () =>
     ['lookups', 'files'],
   );
 export const useUpdateKb = (id: string) => useWrite((p: KnowledgeBasePatch) => api.knowledge.kbs.update(id, p), ['lookups']);
-export const useDeleteKb = () => useWrite((id: string) => api.knowledge.kbs.remove(id), ['lookups']);
+export const useDeleteKb = () => useDelete((id) => api.knowledge.kbs.remove(id), kk.kb, ['lookups']);
 export const useRefreshKb = () => useWrite((id: string) => api.knowledge.kbs.refresh(id), [], SYNC_ASKED);
 export const useRetryKbFailed = () => useWrite((id: string) => api.knowledge.kbs.retryFailed(id), [], SYNC_ASKED);
 export const useAttachSources = (id: string) => useWrite((ids: string[]) => api.knowledge.kbs.attachSources(id, ids));
@@ -169,7 +176,7 @@ export const useKbQuery = (id: string) => useMutation({ mutationFn: (i: QueryInp
 export const useCreateSource = () =>
   useWrite(({ input, sync, kbIds }: { input: SourceInput; sync?: boolean; kbIds?: string[] }) => api.knowledge.sources.create(input, { sync, kbIds }));
 export const useUpdateSource = (id: string) => useWrite((p: SourcePatch) => api.knowledge.sources.update(id, p));
-export const useDeleteSource = () => useWrite((id: string) => api.knowledge.sources.remove(id));
+export const useDeleteSource = () => useDelete((id) => api.knowledge.sources.remove(id), kk.source);
 export const usePutSourceItem = () => useWrite(({ id, input }: { id: string; input: WrittenItemInput }) => api.knowledge.sources.putItem(id, input));
 /** The source's items a search for `title` finds, asked once before a page is saved into it (not cached). */
 export const useFindItemsTitled = (id: string) => useMutation({ mutationFn: (title: string) => api.knowledge.sources.items(id, { page: 1, pageSize: 50, search: title }) });
@@ -192,7 +199,7 @@ export const useBulkDocuments = () => useWrite((i: BulkDocumentsInput) => api.kn
 export const useExportDocuments = (id: string) => useMutation({ mutationFn: (p: ListParams<DocumentFilters>) => api.knowledge.kbs.exportDocuments(id, p) });
 export const useFlagItem = () => useWrite(({ id, kind, note }: { id: string; kind: 'outdated' | 'check'; note: string }) => api.knowledge.items.flag(id, { kind, note }));
 export const useSettleFlag = () => useWrite(({ id, status }: { id: string; status: 'resolved' | 'dismissed' }) => api.knowledge.items.settleFlag(id, status));
-export const useDeleteItem = () => useWrite((id: string) => api.knowledge.items.remove(id));
+export const useDeleteItem = () => useDelete((id) => api.knowledge.items.remove(id), kk.item);
 export const useSetItemOwner = () => useWrite(({ id, owner }: { id: string; owner: string }) => api.knowledge.items.setOwner(id, owner));
 
 /** What a screen needs of a knowledge base to name and colour it. */

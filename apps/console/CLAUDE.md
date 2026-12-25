@@ -76,6 +76,7 @@ because the route returns it is fixed in the service, never in the hook or compo
 - Items in a bounded flex column that are `overflow-hidden` (the viewer's page places) shrink to fit the frame, so a 300-page column renders blank => give each `shrink-0`; and a `h-full` frame whose parent has no height of its own is auto, so cap it (`max-h-[85vh]`) or every page of a long document counts as in view
 - A `refetchInterval` worked out from the data alone keeps polling after a 403 or 404, because React Query keeps the last data => read `query.state.error` too and return false for a refusal, as `poll` in `src/lib/jobs.ts` does
 - A route that answers only once its work has run (Sync now) leaves the page on the old state until it ends, and polling that starts from fetched data never starts => give the mutation a key and poll while `useIsMutating` counts it, as `useSyncAsked` in `src/hooks/knowledge-queries.ts` does
+- A delete that invalidates the deleted record's own queries asks for it again (404), and removing them while its screen is mounted does the same on the next render => use `refreshAfterDelete` (`src/lib/refresh-after-delete.ts`)
 - A click on a row's name leaves the list although the row opens a panel => the table makes the first cell the row's link, so that cell draws no link of its own; put the record's page link in the panel
 
 ## Reference docs
