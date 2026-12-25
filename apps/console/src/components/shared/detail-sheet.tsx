@@ -67,7 +67,7 @@ export interface DetailSheetProps {
    * person can pick the next record on the page while it is open (the workflow canvas). Escape and Close still close it.
    */
   modal?: boolean;
-  /** Where focus goes once the sheet has closed; by default Radix returns it to what held it when the sheet opened. */
+  /** Where focus goes once the sheet has closed; by default it returns to what held it when the sheet opened. */
   onClosedFocus?: () => void;
 }
 
@@ -90,6 +90,8 @@ export function DetailSheet({
   onClosedFocus,
 }: DetailSheetProps) {
   const bodyRef = useRef<HTMLDivElement>(null);
+  // Radix returns focus only to a `SheetTrigger`, and this sheet has none, so the opener is remembered here.
+  const openerRef = useRef<HTMLElement | null>(null);
   useEffect(() => {
     bodyRef.current?.scrollTo({ top: 0 });
   }, [scrollKey]);
@@ -130,20 +132,18 @@ export function DetailSheet({
         // Focus moves to the sheet itself, not its first control, so Tab continues inside it instead of through the page behind.
         onOpenAutoFocus={(e) => {
           e.preventDefault();
+          openerRef.current = document.activeElement as HTMLElement | null;
           (e.currentTarget as HTMLElement | null)?.focus({ preventScroll: true });
         }}
-        onCloseAutoFocus={
-          onClosedFocus
-            ? (e) => {
-                e.preventDefault();
-                // Runs once the close animation ends. Focus the person already moved into another layer (the step
-                // palette opened just after a step was deleted) stays there: taking it closes that layer under them.
-                const held = document.activeElement;
-                if (held && held !== document.body) return;
-                onClosedFocus();
-              }
-            : undefined
-        }
+        onCloseAutoFocus={(e) => {
+          e.preventDefault();
+          // Runs once the close animation ends. Focus the person already moved into another layer (the step
+          // palette opened just after a step was deleted) stays there: taking it closes that layer under them.
+          const held = document.activeElement;
+          if (held && held !== document.body) return;
+          if (onClosedFocus) onClosedFocus();
+          else if (openerRef.current?.isConnected) openerRef.current.focus({ preventScroll: true });
+        }}
         onInteractOutside={modal ? undefined : (e) => e.preventDefault()}
         data-testid={testId}
       >
