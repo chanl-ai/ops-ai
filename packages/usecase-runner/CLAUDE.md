@@ -29,6 +29,9 @@ build pointed at them. Package rules: [../CLAUDE.md](../CLAUDE.md); repo-wide ru
 - Screenshots and logs go under `evidenceDir(...)`: `OPS_EVIDENCE_DIR`, else `.logs/usecases/`, which git ignores.
 - UI scripts run headless Chromium against a production console build cached per source hash
   (`src/console-build.ts`); `OPS_USECASE_CONSOLE=dev` runs `next dev` instead.
+- `OPS_USECASE_CHROME_URL=http://127.0.0.1:9222` makes the harness's `chromium.launch()` connect to a Chrome that is
+  already running at that DevTools address instead of starting one; closing the browser leaves that Chrome running.
+  Scripts launch only through the harness's `chromium`, never Playwright's own.
 
 Called by `scripts/usecase.mjs` and every `docs/usecases/*/scripts/*.mjs` script.
 

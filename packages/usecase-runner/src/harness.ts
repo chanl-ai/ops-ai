@@ -485,10 +485,18 @@ function signBareFetches(role: string): () => void {
   };
 }
 
-/** Playwright's Chromium, with every browser it launches watched for pages that draw sample data. */
+/**
+ * Playwright's Chromium, with every browser it launches watched for pages that draw sample data. When
+ * OPS_USECASE_CHROME_URL holds the DevTools address of a Chrome that is already running (http://127.0.0.1:9222),
+ * `launch` connects to that one instead of starting another, and closing the browser leaves it running.
+ */
 export const chromium: typeof playwrightChromium = new Proxy(playwrightChromium, {
   get(target, key) {
-    if (key === 'launch') return async (...args: Parameters<typeof target.launch>) => watchBrowser(await target.launch(...args));
+    if (key === 'launch')
+      return async (...args: Parameters<typeof target.launch>) => {
+        const running = process.env.OPS_USECASE_CHROME_URL;
+        return watchBrowser(running ? await target.connectOverCDP(running) : await target.launch(...args));
+      };
     if (key === 'launchPersistentContext')
       return async (...args: Parameters<typeof target.launchPersistentContext>) => signInContext(watchContext(await target.launchPersistentContext(...args)));
     const value: unknown = Reflect.get(target, key, target);
