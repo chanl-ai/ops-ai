@@ -102,3 +102,38 @@ def test_a_batch_reads_stored_values_and_a_non_text_csv_as_before() -> None:
     # words (no column matches a workflow input), and this function raises nothing new under it.
     header, rows = spreadsheet_rows(b"\x00\x01\x02\xff\xfe not text \x00", filename="export.csv")
     assert len(header) == 1 and rows == [], (header, rows)
+
+
+def _shown(value: float, number_format: str) -> str:
+    """What a reader of the workbook sees in a cell holding `value` under `number_format`."""
+    book = Workbook()
+    sheet = book.active
+    assert sheet is not None
+    sheet.append(["Item", "Amount"])
+    sheet.append(["Freight", value])
+    sheet["B2"].number_format = number_format
+    buf = io.BytesIO()
+    book.save(buf)
+    [table] = parse(buf.getvalue(), filename="amounts.xlsx").tables
+    return table.rows[0][1]
+
+
+def test_a_currency_format_shows_the_sign_its_tag_names() -> None:
+    # `[$€-407]` is the euro sign with a locale; the `$` only opens the tag.
+    euro = _shown(1234.5, "[$€-407] #,##0.00")
+    assert "€" in euro and "$" not in euro and "1,234.50" in euro, euro
+
+
+def test_a_locale_tag_with_no_sign_adds_no_currency() -> None:
+    plain = _shown(1200, "[$-409]#,##0")
+    assert plain == "1,200", plain
+
+
+def test_a_currency_sign_written_in_the_format_itself_still_shows() -> None:
+    assert _shown(1234.5, "$#,##0.00") == "$1,234.50"
+    assert _shown(1200, '"£"#,##0') == "£1,200"
+
+
+def test_a_fraction_format_shows_the_fraction_and_never_a_rounded_whole_number() -> None:
+    shown = _shown(1.5, "# ?/?")
+    assert shown == "1 1/2", shown
