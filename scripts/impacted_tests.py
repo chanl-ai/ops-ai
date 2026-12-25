@@ -8,7 +8,9 @@ The pick, by changed file:
 - a test file: itself;
 - a Python module under packages/*/src or services/*/src: every test file that imports that module (an import map read
   from the test files' own import lines, direct imports only), plus tests/test_<module>*.py in the same member; when
-  neither exists, the member's own tests;
+  neither exists, the member's own tests. Tests that reach the module through the app cannot be told apart, so a
+  member of at most WHOLE_MEMBER_MAX test files is picked whole; above that an `unsure` note counts the member's test
+  files that were not picked;
 - any other file inside a Python member (migrations, seed, openapi.json): that member's whole tests folder;
 - a script in scripts/: scripts/tests/test_<script>.py and the tests that import it;
 - a gate file (config/*.json, changelog/**/*.json, .gitignore, .githooks/*, or any file in scripts/ that is not Python,
@@ -18,7 +20,11 @@ The pick, by changed file:
 - a console file: the .test.ts beside it, or the console's own tests when none sits beside it; packages/usecase-runner:
   that package's own tests; apps/docs: its `build` script (`pnpm -C apps/docs build`), no Python test.
 A change to the root uv.lock, pyproject.toml, Makefile or make/ can affect everything, so it is reported and left to the
-full check (`make test`); the other picks still run. Documentation is skipped.
+full check (`make test`); the other picks still run.
+- a file under docs/ or a Markdown file: the test files whose text names it (its path, or its last two path parts);
+  prose and folder guides that no test names pick nothing; a docs file that is not prose and that no test names
+  prints an `unsure` note, and a member's own Markdown (a seed) picks that member's tests with one.
+A run with an `unsure` note ends with a line saying it is not proof and how many test files were not run.
 A path the pick cannot place (outside every package and service, a script with no test and no importer, a module
 nothing refers to) selects every Python test and prints an `unsure` note: never nothing.
 """
@@ -165,11 +171,22 @@ class LeftOut(str):
 GUIDES = ("README.md", "CLAUDE.md", "AGENTS.md")
 
 
-def reads(f: str, text: dict[str, str]) -> list[str]:
-    """Test files whose text names `f`: by its path, or by its last two parts (`lib/deployed_guard.py`), the way a
-    test that reads a file beside it writes the name. A bare file name is not a match: every guide is README.md."""
+# The picker's own tests hold paths as data, so they are never a file's readers.
+OWN_TESTS = re.compile(r"^scripts/tests/test_(impacted|ci_local)")
+
+
+def reads(f: str, text: dict[str, str], *, gone: bool = False) -> list[str]:
+    """Test files whose text names `f`: by its path, or by its last two parts on whole path parts
+    (`lib/deployed_guard.py`, never `mylib/deployed_guard.py`), the way a test that reads a file beside it writes the
+    name. A bare file name is not a match: every guide is README.md. A file that is `gone` is matched by its whole
+    path only."""
     tail = "/".join(f.split("/")[-2:])
-    return [t for t, body in text.items() if f in body or ("/" in tail and tail in body)]
+    by_tail = None if gone or "/" not in tail else re.compile(rf"(?<![\w-]){re.escape(tail)}")
+    return [
+        t
+        for t, body in text.items()
+        if not OWN_TESTS.match(t) and (f in body or (by_tail is not None and by_tail.search(body)))
+    ]
 
 
 def pick(changed: list[str], root: Path = ROOT) -> tuple[dict[str, list[str]], list[tuple[str, str]], list[str]]:
@@ -184,6 +201,8 @@ def pick(changed: list[str], root: Path = ROOT) -> tuple[dict[str, list[str]], l
         py.setdefault(test, []).append(why)
 
     script_tests = [t for t in all_tests if t.startswith("scripts/tests/")]
+    # Changed modules of a member too large to run whole, by member: counted once, after everything is picked.
+    narrow: dict[str, list[tuple[str, str]]] = {}
 
     def unplaced(f: str) -> None:
         notes.append(f"unsure: {f} has no test and no dependant that selection can find; every Python test is picked")
@@ -196,16 +215,22 @@ def pick(changed: list[str], root: Path = ROOT) -> tuple[dict[str, list[str]], l
             continue
         if f.endswith(".md") or f.startswith("docs/"):
             # Prose is tested by nothing, but tests do read some of these: use-case helpers, the roles page, seeds.
-            # A folder's guide is prose wherever it sits, and a file that is gone is named by a test only as data
-            # (the picker's own tests name made-up pages).
-            if Path(f).name in GUIDES or not (root / f).is_file():
+            if Path(f).name in GUIDES:
                 continue
-            named = reads(f, text)
+            gone = not (root / f).is_file()
+            named = reads(f, text, gone=gone)
             for t in named:
                 add(t, f"names {f}")
-            prose = f.endswith(".md") and member_of(f) is None
-            if not named and not prose:
+            home = member_of(f)
+            if named or gone or (f.endswith(".md") and home is None):
+                continue
+            if home is None:
                 notes.append(f"unsure: {f} is not prose and no test names it, so nothing is picked for it")
+                continue
+            notes.append(f"unsure: {f} is not prose and no test names it; {home}'s own tests are picked")
+            for t in all_tests:
+                if t.startswith(home + "/"):
+                    add(t, f"{f} is in {home}, whole package tests")
             continue
         if needs_full(f):
             for t in all_tests:
@@ -291,16 +316,7 @@ def pick(changed: list[str], root: Path = ROOT) -> tuple[dict[str, list[str]], l
                     if t not in hits and t not in named:
                         add(t, f"{member} has {len(own)} test files: its whole suite for {mod}")
             else:
-                left = [t for t in own if t not in py]
-                if left:
-                    notes.append(
-                        LeftOut(
-                            f"unsure: {f}: only the tests that import or are named for {mod} are picked; the other "
-                            f"{len(left)} test files of {member} may reach it through the app and are not run "
-                            f"(make test PKG={member} runs them all)",
-                            len(left),
-                        )
-                    )
+                narrow.setdefault(member, []).append((f, mod))
         elif member and (root / member / "tests").is_dir():
             for t in all_tests:
                 if t.startswith(member + "/tests/"):
@@ -308,6 +324,17 @@ def pick(changed: list[str], root: Path = ROOT) -> tuple[dict[str, list[str]], l
         if sum(len(v) for v in py.values()) == before:
             # Selection that cannot place a change runs everything: never nothing.
             unplaced(f)
+    for member, files in narrow.items():
+        left = [t for t in all_tests if t.startswith(member + "/") and t not in py]
+        if left:
+            notes.append(
+                LeftOut(
+                    f"unsure: {', '.join(f for f, _ in files)}: only the tests that import or are named for "
+                    f"{', '.join(mod for _, mod in files)} are picked; the other {len(left)} test files of {member} "
+                    f"may reach the change through the app and are not run (make test PKG={member} runs them all)",
+                    len(left),
+                )
+            )
     return py, node, notes
 
 

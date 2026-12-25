@@ -409,9 +409,22 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--full", action="store_true")
     args = ap.parse_args(argv)
 
-    base = subprocess.run(
-        ["git", "merge-base", args.base, "HEAD"], cwd=ROOT, capture_output=True, text=True, check=True
-    ).stdout.strip()
+    fork = subprocess.run(
+        ["git", "merge-base", args.base, "HEAD"], cwd=ROOT, capture_output=True, text=True, check=False
+    )
+    try:
+        if fork.returncode:
+            raise impacted_tests.UnknownBaseError(args.base)
+        # One list of changed files, the pick's own: a moved file counts where it was and where it went.
+        changed = impacted_tests.changed_files(args.base)
+    except impacted_tests.UnknownBaseError:
+        print(
+            f"ci-local: base {args.base!r} is not in this repository or shares no history with HEAD; fetch it or "
+            "name another with --base",
+            file=sys.stderr,
+        )
+        return 2
+    base = fork.stdout.strip()
     env = {**os.environ, **({"CI_FULL": "true"} if args.full else {})}
     plan_text = subprocess.run(
         ["bash", "scripts/ci-plan.sh", base], cwd=ROOT, env=env, capture_output=True, text=True, check=True
@@ -427,8 +440,6 @@ def main(argv: list[str]) -> int:
         if not only:
             print(f"ci-local: nothing failed in {args.rerun}")
     jobs = [] if args.rerun and not only else build_jobs(workflow, listed, plan, only)
-    # One list of changed files, the pick's own: a moved file counts where it was and where it went.
-    changed = impacted_tests.changed_files(args.base)
     if not (args.full or args.rerun or only):
         jobs, note = apply_impacted(jobs, changed, args.base)
         print(note)
