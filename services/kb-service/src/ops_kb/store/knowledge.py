@@ -1613,12 +1613,19 @@ class KnowledgeStore(Store):
             sources = await _sources_in(c, tenant, read) if read else []
         return BasePage(page, found, links, sources)
 
-    async def source_page(self, tenant: str, params: ListParams) -> SourcePage:
+    async def source_page(self, tenant: str, params: ListParams, *, not_in_kb: str | None = None) -> SourcePage:
         """One page of the team's sources, newest first, searched by name, owner or collection and counted by type
         and status in SQL; then, for the page's sources only, their item counts, the bases each feeds and whether a
-        run is going, so the statements are the same number whatever the page size."""
+        run is going, so the statements are the same number whatever the page size. `not_in_kb` leaves out the
+        sources that base reads, before the page, the total and the counts are taken."""
         s = kb_sources.c
         q = sa.select(*SOURCE_COLUMNS, db_now().label("db_now")).where(s.tenant_id == tenant, team_visible(kb_sources))
+        if not_in_kb is not None:
+            link = kb_base_sources.c
+            read = sa.select(link.source_id).where(
+                link.tenant_id == tenant, link.kb_id == not_in_kb, team_visible(kb_base_sources)
+            )
+            q = q.where(s.id.not_in(read))
         async with self.tx() as c:
             page = await list_page(
                 c,

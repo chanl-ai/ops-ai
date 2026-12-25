@@ -699,6 +699,8 @@ export interface paths {
         /**
          * List
          * @description The team's sources, newest first; `search` in the name, owner or collection; facets by type and status.
+         *     `notInKb` leaves out the sources that knowledge base already reads, with the total and the facets counted
+         *     over what is left; a base the caller may not read answers 404.
          */
         get: operations["sources_list"];
         put?: never;
@@ -8802,6 +8804,7 @@ export interface operations {
     sources_list: {
         parameters: {
             query?: {
+                notInKb?: string | null;
                 page?: number;
                 pageSize?: number | null;
                 search?: string | null;

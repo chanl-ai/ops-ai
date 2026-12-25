@@ -19022,9 +19022,27 @@
     },
     "/v1/sources": {
       "get": {
-        "description": "The team's sources, newest first; `search` in the name, owner or collection; facets by type and status.",
+        "description": "The team's sources, newest first; `search` in the name, owner or collection; facets by type and status.\n`notInKb` leaves out the sources that knowledge base already reads, with the total and the facets counted\nover what is left; a base the caller may not read answers 404.",
         "operationId": "sources_list",
         "parameters": [
+          {
+            "in": "query",
+            "name": "notInKb",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Notinkb"
+            }
+          },
           {
             "in": "query",
             "name": "page",

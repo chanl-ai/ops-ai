@@ -682,9 +682,16 @@ def create_kb_app(
     sources = APIRouter(prefix="/v1/sources", tags=["sources"], responses=errors)
 
     @sources.get("", name="list", response_model=Envelope[ListResult[SourceRow]], dependencies=SEARCHERS)
-    async def list_sources(who: Person, _: Tx, q: ListQuery) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
-        """The team's sources, newest first; `search` in the name, owner or collection; facets by type and status."""
-        return ok(await service.list_sources(who, q))
+    async def list_sources(  # pyright: ignore[reportUnusedFunction]
+        who: Person,
+        _: Tx,
+        q: ListQuery,
+        not_in_kb: Annotated[str | None, Query(alias="notInKb", min_length=1, max_length=64)] = None,
+    ) -> JSONResponse:
+        """The team's sources, newest first; `search` in the name, owner or collection; facets by type and status.
+        `notInKb` leaves out the sources that knowledge base already reads, with the total and the facets counted
+        over what is left; a base the caller may not read answers 404."""
+        return ok(await service.list_sources(who, q, not_in_kb=not_in_kb))
 
     @sources.get(
         "/from-plugin", name="list_plugin", response_model=Envelope[list[PluginSource]], dependencies=SEARCHERS

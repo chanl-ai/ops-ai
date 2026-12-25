@@ -485,7 +485,7 @@ OPERATIONS: dict[str, Operation] = {
         "method": "GET",
         "path": "/v1/sources",
         "pathParams": [],
-        "query": ["page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
+        "query": ["notInKb", "page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
         "stream": False,
     },
     "sources_list_items": {
@@ -927,6 +927,7 @@ class Operations:
     def sources_list(
         self,
         *,
+        not_in_kb: str | None = None,
         page: int | None = None,
         page_size: int | None = None,
         search: str | None = None,
@@ -940,6 +941,7 @@ class Operations:
             OPERATIONS["sources_list"],
             {},
             {
+                "notInKb": not_in_kb,
                 "page": page,
                 "pageSize": page_size,
                 "search": search,
@@ -1410,6 +1412,7 @@ class AsyncOperations:
     async def sources_list(
         self,
         *,
+        not_in_kb: str | None = None,
         page: int | None = None,
         page_size: int | None = None,
         search: str | None = None,
@@ -1423,6 +1426,7 @@ class AsyncOperations:
             OPERATIONS["sources_list"],
             {},
             {
+                "notInKb": not_in_kb,
                 "page": page,
                 "pageSize": page_size,
                 "search": search,

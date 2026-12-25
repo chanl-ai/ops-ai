@@ -584,6 +584,7 @@ export const kbOperations = {
     "path": "/v1/sources",
     "pathParams": [],
     "query": [
+      "notInKb",
       "page",
       "pageSize",
       "search",

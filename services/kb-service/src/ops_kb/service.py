@@ -1300,8 +1300,13 @@ class KnowledgeService:
 
     # ── Sources ──────────────────────────────────────────────────────────
 
-    async def list_sources(self, who: Who, q: ListParams) -> ListPage:
-        found = await self.store.source_page(who.tenant_id, q)
+    async def list_sources(self, who: Who, q: ListParams, *, not_in_kb: str | None = None) -> ListPage:
+        if not_in_kb is not None:
+            b = await self.store.base(who.tenant_id, not_in_kb)
+            # A person who may not read the base gets the made-up id's answer, so a refusal never names it.
+            if b is None or not who.reads(b.team_id):
+                raise NotFound("No knowledge base with that id.")
+        found = await self.store.source_page(who.tenant_id, q, not_in_kb=not_in_kb)
         found.page["data"] = [
             {
                 **self._source(s, [b.id for b in found.feeds.get(s.id, [])]),
