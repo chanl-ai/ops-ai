@@ -2,7 +2,7 @@
 # (docs/services/kb-service/overview.md). Its tables have their own migration chain (alembic_version_kb).
 SERVICE_NAME := kb-service
 SERVICE_STATUS := first slice: knowledge bases, file sources, Postgres full-text retrieval
-OWN_VERBS := install run test lint typecheck verify migrate clean openapi openapi-check
+OWN_VERBS := install run test lint typecheck checks verify migrate clean openapi openapi-check
 
 PY_DIRS := src tests migrations scripts
 
@@ -27,7 +27,9 @@ typecheck: ## Strict pyright, test-file errors held to tests-typecheck-baseline.
 test: ## pytest on the test database (make db-up); T= runs only those files
 	$(TEST_DB) uv run pytest $(PYTEST_PAR) $(T)
 
-verify: lint typecheck test openapi-check ## lint, typecheck, test and the OpenAPI gate
+verify: checks test ## lint, typecheck, the OpenAPI gate and test
+
+checks: lint typecheck openapi-check ## Everything verify runs but the tests; CI runs it beside the test shards
 
 openapi-check: ## openapi.json matches the app, every route named, tagged and typed (or on the shrinking allowlist)
 	uv run python scripts/check_openapi.py

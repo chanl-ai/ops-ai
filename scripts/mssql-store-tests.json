@@ -10,6 +10,7 @@
       "tests/store/test_threads_list.py",
       "tests/store/test_skill_step_tools_migration.py",
       "tests/store/test_stale_saves.py",
+      "tests/store/test_publish_at_once.py",
       "tests/store/test_discard_draft_grants.py",
       "tests/store/test_schedule_teams_migration.py",
       "tests/store/test_workflow_schedules.py",
@@ -17,7 +18,9 @@
       "tests/store/test_type_seeds_race.py",
       "tests/engine/test_fair_claim.py",
       "tests/engine/test_chat_turns.py",
-      "tests/api/test_workflow_publish_agent_steps.py"
+      "tests/api/test_workflow_publish_agent_steps.py",
+      "tests/api/test_agent_changes_every_field.py",
+      "tests/api/test_publish_requests_left_behind.py"
     ],
     "models-service": [
       "tests/test_call_log_isolation_migration.py",

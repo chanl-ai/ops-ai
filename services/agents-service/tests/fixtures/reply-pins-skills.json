@@ -453,7 +453,7 @@
           {
             "approvedBy": null,
             "changes": [
-              "Changed instructions"
+              "Created"
             ],
             "content": {
               "guardrails": [],
@@ -654,7 +654,7 @@
         "versions": [
           {
             "changes": [
-              "Changed instructions"
+              "Created"
             ],
             "content": {
               "guardrails": [],
@@ -1877,7 +1877,7 @@
           {
             "approvedBy": null,
             "changes": [
-              "Changed instructions"
+              "Created"
             ],
             "content": {
               "guardrails": [],

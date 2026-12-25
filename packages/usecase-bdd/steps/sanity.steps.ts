@@ -55,7 +55,8 @@ Then('{word} sees at least one knowledge base', async ({ world }, _who: string) 
 });
 
 Given('James has written the page {string} saying {string}', async ({ world, api }, title: string, text: string) => {
-  const base = await api.http.as('James', 'POST', 'kb', '/v1/knowledge-bases', { name: `${world.t.prefix} sanity` });
+  const base = await api.http.as('James', 'POST', 'kb', '/v1/knowledge-bases',
+    { name: `${world.t.prefix} sanity`, owner: world.t.people.James.email });
   world.cleanups.push(() => api.http.as('James', 'DELETE', 'kb', `/v1/knowledge-bases/${base.id}`));
   await api.http.as('James', 'POST', 'kb', `/v1/knowledge-bases/${base.id}/pages`, { title, text });
   world.seen.kbId = base.id;
