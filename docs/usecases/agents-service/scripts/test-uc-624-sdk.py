@@ -8,10 +8,13 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
+from recipe_stack import example_tests, recipe_stack
 from usecase_harness import ROOT, check, finish
 
 C1 = ROOT / "examples/compositions/01-workflow-asks-agent"
 C2 = ROOT / "examples/compositions/02-agent-starts-workflow"
+# What the two compositions reuse, set up before them as each README says: the citing agent and the three-node workflow.
+REUSED = (ROOT / "examples/agents/02-cite-the-handbook", ROOT / "examples/workflows/01-normalize-a-request")
 
 
 def _clear(folder: Path) -> None:
@@ -34,7 +37,7 @@ def _setup(folder: Path) -> str:
 
 
 def _pytest(folder: Path) -> subprocess.CompletedProcess[str]:
-    return _run([sys.executable, "-m", "pytest", "-v", str(folder / "test_example.py")])
+    return example_tests(folder)
 
 
 def _digest(path: Path) -> str:
@@ -47,8 +50,10 @@ def _yaml_only(folder: Path) -> bool:
 
 
 def main() -> None:
-    _clear(C1)
-    _clear(C2)
+    for folder in (*REUSED, C1, C2):
+        _clear(folder)
+    for folder in REUSED:
+        _setup(folder)
     first = _setup(C1)
     check(
         "1 first composition 1 setup prints READY and not MADE",
@@ -95,7 +100,9 @@ def main() -> None:
 
 if __name__ == "__main__":
     try:
-        main()
+        # The run's own sample-team stack, and the login each folder's setup.py and test sign in with.
+        with recipe_stack():
+            main()
     except Exception as exc:
         check("1 first composition 1 setup prints READY and not MADE", False, str(exc))
         finish()

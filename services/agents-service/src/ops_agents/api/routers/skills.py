@@ -446,6 +446,15 @@ async def delete_skill(rt: Rt, me: Me, _: Tx, skill_id: str) -> Response:
     row = await skills(rt).row(skill_id)
     require_owner_or_admin(me, area="skills", team_id=row.team_id, created_by=row.created_by or "", what=row.slug)
     require_unpinned(await pinned_by(rt, skill_id), row.slug)
+    await agent_registry(rt).withdraw_for_delete(
+        "skill",
+        skill_id,
+        team=row.team_id,
+        name=row.slug,
+        slug=row.slug,
+        owner_team=row.owner_team,
+        by=me.email,
+    )
     await skills(rt).delete(skill_id)
     await TemplateCopies(rt.db).removed_record("skill", skill_id)
     log.info("skill_deleted", skill=skill_id, slug=row.slug, by=me.email)

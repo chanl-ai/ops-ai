@@ -1,6 +1,6 @@
 # Pull request and merge queue checks that release, QA and builder sessions repeat all day (scripts/pr_status.py).
 # Read-only except `queue` and `relabel`. Each call checks once and never waits.
-.PHONY: pr-state pr-gate qa-preflight queue-why queue relabel same-patch prs-since stg-has stg-sha
+.PHONY: pr-state pr-gate queue-why queue relabel same-patch prs-since stg-has stg-sha
 
 ##@ Pull requests
 
@@ -8,9 +8,6 @@ pr-state: ## One line per PR: state, draft/ready, head, ci-ok, labels, queue pos
 	@python3 $(ROOT)/scripts/pr_status.py state "$$N"
 
 pr-gate: ## QA entry check for one PR: pr-state, age of the last develop merge, usecases and ci-ok with run id, each failing use case's first FAIL line (PR=)
-	@python3 $(ROOT)/scripts/pr_status.py gate "$$PR"
-
-qa-preflight: ## Same as pr-gate (PR=)
 	@python3 $(ROOT)/scripts/pr_status.py gate "$$PR"
 
 queue-why: ## Why a PR left the merge queue: removal reason, queue commit, each failed check run on it with its first error line (PR=)

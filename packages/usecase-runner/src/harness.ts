@@ -1297,6 +1297,8 @@ export async function withUiStack<T>(body: (consoleUrl: string, stack: Stack) =>
       await attachSkillAndPublish('ag_advisor', 'sk_hardship_triage', await asRole('builder'), await asRole('approver'));
     }
     if (options.sampleTeam) {
+      // The installer starts one dispute run and waits for it at its approval, which only a workflow worker carries it to.
+      await stack.startWorker();
       // The installer exits with its FAIL count, so a partial install stops the run before its first step.
       const dir = mkdtempSync(join(tmpdir(), 'sample-team-'));
       const adminEnv = join(dir, 'admin.env');

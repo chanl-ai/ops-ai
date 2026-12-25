@@ -1,12 +1,12 @@
 // One test per way a page could be reported wrongly: a step that failed shown as passed or at the wrong line, a later
 // step run on a broken state, an open gap ignored, or a use case without a page losing its script.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { cliProgram, parsePage, pythonProgram, renamed, stepVerdicts, typescriptProgram } from './page.ts';
+import { cliProgram, parsePage, pythonProgram, renamed, runPage, stepVerdicts, typescriptProgram } from './page.ts';
 import { parseRegistry } from './registry.ts';
 import { parseChecks, verdict } from './report.ts';
 import { resolveScript } from './resolve.ts';
@@ -216,4 +216,46 @@ test('a deployed run prefixes the names a page says it makes, whole names only, 
   assert.equal(out.line, 7);
   page.files.push({ name: 'workflow.yaml', text: 'id: card_form\nname: card_form_two\n' });
   assert.equal(renamed(page, 'uc1234ab12').files.at(-1)!.text, 'id: uc1234ab12_card_form\nname: card_form_two\n');
+});
+
+// A root whose page stack only writes the settings file and waits, as docs/usecases/lib/page_stack.py does.
+function pageRoot(steps: Record<string, string>): string {
+  const root = mkdtempSync(join(tmpdir(), 'page-'));
+  for (const d of ['services/agents-service', 'sdk/python', 'docs/usecases/lib', 'docs/usecases/area']) mkdirSync(join(root, d), { recursive: true });
+  writeFileSync(
+    join(root, 'docs/usecases/lib/page_stack.py'),
+    'import sys\nfrom pathlib import Path\nPath(sys.argv[sys.argv.index("--config") + 1]).write_text("{}")\nprint("READY", flush=True)\nsys.stdin.read()\n',
+  );
+  for (const [name, code] of Object.entries(steps)) {
+    writeFileSync(join(root, `docs/usecases/area/${name}.md`), `# T\n\n## Steps\n\n### 1. Go\n\n${fence}bash tab="CLI"\n${code}\n${fence}\n`);
+  }
+  return root;
+}
+
+const settingsLeft = (root: string) => readdirSync(root, { recursive: true, encoding: 'utf8' }).filter((f) => /ops-config-.*\.json$/.test(f));
+
+test('the settings file of a page is gone after it passes, after it fails and when the run is stopped', async () => {
+  const root = pageRoot({ passes: 'test -f "$OPS_CONFIG"', fails: 'false', hangs: 'touch started\nsleep 5' });
+  assert.equal((await runPage(root, 'docs/usecases/area/passes.md', 'cli', process.env)).code, 0);
+  assert.deepEqual(settingsLeft(root), []);
+  assert.notEqual((await runPage(root, 'docs/usecases/area/fails.md', 'cli', process.env)).code, 0);
+  assert.deepEqual(settingsLeft(root), []);
+
+  // Stopped as cli.ts stops a run: the signal ends the process before the tab closes.
+  const program = [
+    "process.once('SIGTERM', () => process.exit(143));",
+    `const { runPage } = await import(${JSON.stringify(new URL('./page.ts', import.meta.url).href)});`,
+    `await runPage(${JSON.stringify(root)}, 'docs/usecases/area/hangs.md', 'cli', process.env);`,
+  ].join('\n');
+  const child = spawn(process.execPath, ['--input-type=module', '-e', program], { stdio: 'ignore' });
+  const exited = new Promise((r) => child.on('exit', r));
+  const until = Date.now() + 60_000;
+  while (!readdirSync(root, { recursive: true, encoding: 'utf8' }).some((f) => f.endsWith('started'))) {
+    assert.ok(Date.now() < until && child.exitCode === null, 'the page never reached its step');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  assert.equal(settingsLeft(root).length, 1);
+  child.kill('SIGTERM');
+  await exited;
+  assert.deepEqual(settingsLeft(root), []);
 });

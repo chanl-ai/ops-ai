@@ -17,13 +17,29 @@ def write(tests: Path, name: str, count: int) -> None:
     tests.joinpath(name).write_text("".join(f"def test_{i}() -> None:\n    pass\n\n" for i in range(count)))
 
 
-def test_every_file_runs_in_exactly_one_shard_for_both_long_suites() -> None:
-    for svc, n in (("agents-service", 6), ("tools-service", 5)):
+def test_every_file_runs_in_exactly_one_shard_for_each_long_suite() -> None:
+    for svc, n in (("agents-service", 6), ("tools-service", 5), ("platform-service", 3), ("kb-service", 2)):
         tests = ROOT / "services" / svc / "tests"
         shards = test_shard.shards(tests, n)
         placed = [f for s in shards for f in s]
         assert sorted(placed) == sorted(tests.rglob("test_*.py")), svc
         assert len(placed) == len(set(placed)), svc
+
+
+def test_the_sql_server_shards_hold_each_of_the_services_files_once() -> None:
+    def files(*args: str) -> list[str]:
+        run = subprocess.run(
+            [sys.executable, "scripts/mssql_store_tests.py", "files", *args],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        return run.stdout.split()
+
+    parts = [files("platform-service", f"{i}/3") for i in (1, 2, 3)]
+    assert all(parts) and sorted(f for p in parts for f in p) == sorted(files("platform-service")), parts
+    assert files("platform-service", "4/3") == [] and files("kb-service", "1/2") == []
 
 
 def test_shards_differ_by_no_more_than_the_heaviest_file(tmp_path: Path) -> None:

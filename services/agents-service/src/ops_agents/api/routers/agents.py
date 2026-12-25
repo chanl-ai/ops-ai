@@ -822,8 +822,10 @@ async def request_publish(rt: Rt, me: Me, agent_id: str, body: PublishRequestInp
     if unread:
         decision = replace(decision, review_required=True, reason="policy_unread")
     approved = not decision.review_required
+    published = row.published_version
+    live = (await reg.version(agent_id, published)).spec if published is not None else None
     review_body = {
-        **agent_review_body(agent_id, spec, row, v, note=body.note, by=me.email),
+        **agent_review_body(agent_id, spec, row, v, live=live, note=body.note, by=me.email),
         **decision.record(),
         **await publish_reviews.follows(rt, "agent", agent_id, body.follows),
     }

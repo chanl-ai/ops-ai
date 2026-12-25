@@ -32,7 +32,7 @@ from ..store.schedules import WorkflowSchedules
 from ..store.tenancy import current_team
 from . import ai_steps_gate
 from .account_names import require_team_accounts, step_names
-from .agent_registry import ReviewView, registry, review_view
+from .agent_registry import ReviewView, deleted_record, registry, review_view
 from .auth import Principal, require_builder
 from .deps import Runtime
 from .email_trigger import EMAIL_TRIGGER, require_binding
@@ -57,8 +57,12 @@ def definitions(rt: Runtime) -> DefinitionStore:
 
 
 async def pending(rt: Runtime, workflow_id: str) -> PublishRequestRow | None:
-    """The workflow's open publish request, if any."""
-    return next((r for r in await registry(rt).requests(KIND, workflow_id) if r.status == "pending"), None)
+    """The workflow's open publish request, if any; one left open by a delete of an earlier workflow with this id is
+    not this one's."""
+    for r in await registry(rt).requests(KIND, workflow_id):
+        if r.status == "pending" and is_asked(r, await definitions(rt).row(workflow_id, int(r.version))):
+            return r
+    return None
 
 
 def stage_of(version: DefinitionRow | DefinitionVersion, request: PublishRequestRow | None) -> str:
@@ -395,6 +399,10 @@ async def open_publish(
     )
     body |= decision.record()
     approved = not decision.review_required
+    for old in await registry(rt).requests(KIND, workflow_id):
+        # Left open by a delete of an earlier workflow with this id: nobody can decide it, so it may not block this.
+        if old.status == "pending" and not is_asked(old, await definitions(rt).row(workflow_id, int(old.version))):
+            await registry(rt).withdraw_request(old.id, by)
     req = await registry(rt).open_request(
         KIND, workflow_id, row.version, note=note, by=by, body=body, approved=approved
     )
@@ -406,6 +414,8 @@ async def open_publish(
 async def view(rt: Runtime, req: PublishRequestRow, *, name: str | None = None) -> ReviewView:
     """The request as the console's Review, named after the version it publishes; `name` when a list read the
     versions together (publish_reviews.all_views)."""
+    if (kept := deleted_record(req)) is not None:
+        name = narrow.required(kept, "name", str)
     if name is None:
         row = await definitions(rt).row(str(req.subject_id), int(req.version))
         name = row.name if row else str(req.subject_id)
@@ -420,8 +430,17 @@ async def require_agents_running(rt: Runtime, req: PublishRequestRow) -> None:
         refuse(await _agent_problems(rt, row.definition, row.team_id))
 
 
+def is_asked(req: PublishRequestRow, row: DefinitionRow | None) -> bool:
+    """Whether `row`, stored now at the request's id and version, is the one it asked to publish: a workflow deleted
+    and saved again starts at version 1, so the digest kept with the request tells them apart. A request kept
+    without one is matched by version."""
+    return row is not None and req.body.get("digest") in (None, row.digest)
+
+
 async def approve(rt: Runtime, req: PublishRequestRow) -> None:
     """An approved request makes its version live and supersedes the one before; a paused workflow stays paused."""
+    if not is_asked(req, await definitions(rt).row(str(req.subject_id), int(req.version))):
+        raise Conflict(f"{req.subject_id} v{req.version} was deleted before it was approved.")
     try:
         await definitions(rt).go_live(str(req.subject_id), int(req.version))
     except LookupError as e:
