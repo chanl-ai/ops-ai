@@ -4,13 +4,15 @@
   ci_clock.py due               ci.yml's plan on a push to develop: prints true when this run is to be the full one,
                                 that is when the last full run started over FULL_EVERY ago, ended red, cannot be found
                                 or read, or this run is a re-run; false plans nothing. The reason goes to stderr.
-  ci_clock.py report --result R ci.yml's develop-report: the merges since the last green full run and the failed jobs.
+  ci_clock.py report --result R ci.yml's develop-report: prints the merges since the last green full run and the failed
+                                jobs, and keeps the one issue `develop is red`.
   ci_clock.py start             `make ci-full-run`: re-runs the newest develop commit's push run, which makes it the
                                 full one, when that commit has none and one is owed. For the hours nothing merges.
 
-A full run is a ci.yml push run on develop whose job `full-run` ran; its verdict is that run's `ci-ok`, of its latest
-attempt, so re-running a failed job turns it green. A run that planned nothing also ends "success", so no run's own
-conclusion is read."""
+A full run is a ci.yml push run on develop whose job `full-run` ran (release.py asks the same); a run from before that
+job, which has none, was full. Its verdict is that run's `ci-ok`, of its latest attempt, so re-running a failed job
+turns it green, and a finished run without a green `ci-ok` is red. A run that planned nothing also ends "success", so
+no run's own conclusion is read."""
 
 from __future__ import annotations
 
@@ -19,17 +21,20 @@ import json
 import os
 import subprocess
 import sys
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 FULL_EVERY = timedelta(hours=3)
-MARK = "full-run"  # ci.yml's job that only a full run of develop has
+MARK = "full-run"  # ci.yml's job that only a full run of develop has; keep the name
+TITLE = "develop is red"
 REPO = os.environ.get("GITHUB_REPOSITORY") or "{owner}/{repo}"
 RUNS = f"repos/{REPO}/actions/workflows/ci.yml/runs?branch=develop&event=push&per_page=100"
 RED = ("failure", "cancelled", "timed_out")
+UNREAD = (OSError, ValueError, KeyError, subprocess.TimeoutExpired)
 
 Read = Callable[[str], dict[str, Any]]
+Issues = Callable[[list[str]], str]  # `gh <args>`, its output
 
 
 def gh(path: str) -> dict[str, Any]:
@@ -46,6 +51,13 @@ def gh_rerun(run: int) -> None:
         raise OSError(done.stderr.strip())
 
 
+def gh_cli(args: list[str]) -> str:
+    done = subprocess.run(["gh", *args], capture_output=True, text=True, timeout=60, check=False)
+    if done.returncode:
+        raise OSError(done.stderr.strip())
+    return done.stdout.strip()
+
+
 def started(run: dict[str, Any]) -> datetime:
     return datetime.fromisoformat(run["run_started_at"].replace("Z", "+00:00"))
 
@@ -56,15 +68,24 @@ def jobs_of(read: Read, run: int) -> dict[str, str]:
     return {j["name"]: j.get("conclusion") or "" for j in found}
 
 
+def was_full(jobs: Mapping[str, str], finished: bool) -> bool:
+    """Whether a run with these jobs is a full one. A run from before the mark has no such job and ran everything; an
+    unfinished run without it has not listed it yet."""
+    mark = jobs.get(MARK)
+    return finished if mark is None else mark != "skipped"
+
+
 def full_runs(read: Read, runs: list[dict[str, Any]], current: int) -> Iterator[tuple[dict[str, Any], str]]:
-    """The full runs among `runs`, newest commit first, each with its ci-ok conclusion. A re-run restarts an older
-    commit's run, so its start time does not order them."""
+    """The full runs among `runs`, newest commit first, each with "success", "red" or "going". A re-run restarts an
+    older commit's run, so its start time does not order them."""
     for run in sorted(runs, key=lambda r: r["created_at"], reverse=True):
         if run["id"] == current:
             continue
-        jobs = jobs_of(read, run["id"])
-        if jobs.get(MARK, "skipped") != "skipped":
-            yield run, jobs.get("ci-ok", "")
+        jobs, finished = jobs_of(read, run["id"]), run["status"] == "completed"
+        if not was_full(jobs, finished):
+            continue
+        end = jobs.get("ci-ok", "")
+        yield run, "success" if end == "success" else "red" if finished or end in RED else "going"
 
 
 def due(read: Read, current: int, attempt: int, now: datetime) -> tuple[bool, str]:
@@ -74,26 +95,56 @@ def due(read: Read, current: int, attempt: int, now: datetime) -> tuple[bool, st
     try:
         recent = [r for r in read(RUNS)["workflow_runs"] if now - started(r) < FULL_EVERY]
         last = next(full_runs(read, recent, current), None)
-    except (OSError, ValueError, KeyError, subprocess.TimeoutExpired) as error:
+    except UNREAD as error:
         return True, f"the last full run could not be read ({error})"
     if last is None:
         return True, f"no full run started in the last {FULL_EVERY}"
     run, verdict = last
-    if verdict in RED:
-        return True, f"the last full run, of {run['head_sha'][:8]}, ended {verdict}"
-    return False, f"a full run of {run['head_sha'][:8]} started {now - started(run)} ago ({verdict or 'going'})"
+    if verdict == "red":
+        return True, f"the last full run, of {run['head_sha'][:8]}, is red"
+    return False, f"a full run of {run['head_sha'][:8]} started {now - started(run)} ago ({verdict})"
 
 
 def report(read: Read, current: int, result: str, merges: Callable[[str], list[str]]) -> str:
     failed = [name for name, end in jobs_of(read, current).items() if end in RED and name != "ci-ok"]
-    green = next((run for run, end in full_runs(read, read(RUNS)["workflow_runs"], current) if end == "success"), None)
+    runs = full_runs(read, read(RUNS)["workflow_runs"], current)
+    green = next((run for run, verdict in runs if verdict == "success"), None)
     lines = [f"Full run of develop: {result}."]
     if failed:
         lines += ["", "Failed jobs:", *(f"- {name}" for name in failed)]
     if green is None:
-        return "\n".join([*lines, "", "No green full run among the last 100 runs of develop to compare with."])
-    since = green["head_sha"]
-    return "\n".join([*lines, "", f"Merged since the last green full run ({since[:8]}):", *merges(since)])
+        lines += ["", "No green full run among the last 100 runs of develop to compare with."]
+    else:
+        since = green["head_sha"]
+        lines += ["", f"Merged since the last green full run ({since[:8]}):", *merges(since)]
+    return "\n".join(lines)
+
+
+def track(
+    read: Read, issues: Issues, current: int, result: str, *, attempt: int, merges: Callable[[str], list[str]]
+) -> str:
+    """The report of full run `current`, and its one issue: opened for a red that stays (this run's re-run, or the full
+    run before it, was red too: queue-retry re-runs a first failure), commented on while open, closed by a green run.
+    A run whose jobs cannot be read opens it with what is known."""
+    try:
+        text = report(read, current, result, merges)
+        before = next(full_runs(read, read(RUNS)["workflow_runs"], current), None)
+        red_before = before is not None and before[1] == "red"
+    except UNREAD as error:
+        url = f"{os.environ.get('GITHUB_SERVER_URL', 'https://github.com')}/{REPO}/actions/runs/{current}"
+        text = f"Full run of develop: {result}. Its jobs and merges could not be read ({error}). See {url}"
+        red_before = True
+    # The repository is public: only an issue the workflow's own account opened is this one.
+    mine = ["--state", "open", "--author", "app/github-actions", "--search", f'in:title "{TITLE}"']
+    number = issues(["issue", "list", *mine, "--json", "number", "--jq", ".[0].number // empty"])
+    if result == "success":
+        if number:
+            issues(["issue", "close", number, "--comment", text])
+    elif number:
+        issues(["issue", "comment", number, "--body", text])
+    elif attempt > 1 or red_before:
+        issues(["issue", "create", "--title", TITLE, "--body", text])
+    return text
 
 
 def start(read: Read, rerun: Callable[[int], None], now: datetime) -> tuple[int, str]:
@@ -105,13 +156,13 @@ def start(read: Read, rerun: Callable[[int], None], now: datetime) -> tuple[int,
             return 0, f"nothing started: {tip[:8]} has no push run yet"
         if run["status"] != "completed":
             return 0, f"nothing started: a run of {tip[:8]} is going already"
-        if jobs_of(read, run["id"]).get(MARK, "skipped") != "skipped":
+        if was_full(jobs_of(read, run["id"]), finished=True):
             return 0, f"nothing started: {tip[:8]} has had its full run"
         owed, why = due(read, current=run["id"], attempt=1, now=now)
         if not owed:
             return 0, f"nothing started: {why}"
         rerun(run["id"])
-    except (OSError, ValueError, KeyError, subprocess.TimeoutExpired) as error:
+    except UNREAD as error:
         if "already running" in str(error):
             return 0, "nothing started: the run is going already"
         return 1, f"ci-full-run failed: {error}"
@@ -136,7 +187,8 @@ def main() -> int:
         print("true" if owed else "false")
         return 0
     if args.command == "report":
-        print(report(gh, current, args.result, merged_since))
+        attempt = int(os.environ.get("GITHUB_RUN_ATTEMPT") or 1)
+        print(track(gh, gh_cli, current, args.result, attempt=attempt, merges=merged_since))
         return 0
     code, said = start(gh, gh_rerun, now)
     print(said)

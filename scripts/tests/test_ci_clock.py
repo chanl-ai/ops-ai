@@ -67,7 +67,7 @@ def test_a_merge_within_three_hours_of_a_green_full_run_runs_nothing_and_a_later
     assert not due((2, 5, NOTHING), (1, 179, GREEN))
     assert due((2, 5, NOTHING), (1, 181, GREEN))
     # A full run still going counts: the merge a minute after it starts no second one.
-    assert not due((1, 1, {"full-run": "success"}))
+    assert not due(read=api((1, 1, {"full-run": "success"}), going=1))
 
 
 def test_a_red_missing_or_unreadable_full_run_and_a_rerun_run_everything() -> None:

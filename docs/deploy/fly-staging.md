@@ -204,7 +204,7 @@ took about 21 minutes across 14 apps.
 
 `.github/workflows/deploy-staging.yml` is the way to deploy staging. It runs `make stg-deploy REF=<commit>` on a runner
 (through `.github/actions/stg-deploy`), one deploy at a time (concurrency group `staging-deploy`: a run that is waiting
-is replaced by a newer one, a running one finishes). A merge's deploy starts after that merge's own full CI run, and
+is replaced by a newer one, a running one finishes). A deploy from `develop` starts after a full CI run of it, and
 runs finish out of commit order, so a deploy that starts when staging already runs that commit or a later one is skipped
 (`scripts/staging_order.py`, read from `fly image show`, the image the machines run); a hand-started run is never skipped for this. It starts two ways:
 

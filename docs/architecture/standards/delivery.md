@@ -68,14 +68,16 @@ Check: `pr_flow.py` (the queue's `ready` job) refuses a pull request whose newes
 
 ## DL4 Every merge reaches staging under the real migrations
 
-Rule: each merge to the trunk reaches staging with the next full run, which the clock starts within hours. The deploy
+Rule: each merge to the trunk reaches staging with the next green full run of the trunk. A merge starts one when the
+last started over three hours ago or ended red; after the last merge of a burst only `make ci-full-run`, run hourly,
+starts it, and a red full run deploys nothing. The deploy
 runs every migration chain, applies grants, checks every process and walks the console headless; a failed smoke stops
 promotion.
 Why: staging tests the real combination before people do.
 
 Today (`.github/workflows/deploy-staging.yml`): ci.yml's `staging` job calls it after `ci-ok` on each full run of
-develop (`scripts/ci_clock.py`; the delivery page's "Develop's full run") and on every push to a `hotfix/*` branch (`!cancelled()` keeps it from being skipped when the plan skipped a job), and it runs by hand for any ref; `make release-rc` runs it for a candidate's tag. A develop push is skipped while any `rc/*` or hotfix branch exists on origin, so a candidate under test is not overwritten.
-A push's deploy starts after that push's own full run, and runs finish out of order, so a deploy of a commit that staging already runs or has passed is skipped (`scripts/staging_order.py`; a hand-started run is exempt).
+develop (`scripts/ci_clock.py`; the delivery page's "Develop's full run") and on every push to a `hotfix/*` branch (`!cancelled()` keeps it from being skipped when the plan skipped a job), and it runs by hand for any ref; `make release-rc` runs it for a candidate's tag. No `rc/*` or hotfix branch holds it back; only the repository variable `STAGING_HOLD` does.
+A deploy starts after its own full run, and runs finish out of order, so a deploy of a commit that staging already runs or has passed is skipped (`scripts/staging_order.py`; a hand-started run is exempt).
 `deploy/fly/stg_deploy.sh` does everything the rule asks; a failed check after the machine changed rolls back to the
 release before. Not yet run on GitHub.
 

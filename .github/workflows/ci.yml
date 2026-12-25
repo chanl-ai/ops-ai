@@ -1019,7 +1019,7 @@ jobs:
 
   develop-report:
     # What a full run of develop says: the merges since the last green one and, when red, the failed jobs, in the run
-    # summary and in an issue, since a red here blocks no pull request.
+    # summary and, since a red here blocks no pull request, in one issue (scripts/ci_clock.py).
     needs: [plan, ci-ok]
     if: ${{ always() && needs.plan.outputs.clock == 'true' }}
     runs-on: ubuntu-24.04
@@ -1033,17 +1033,12 @@ jobs:
         with:
           fetch-depth: 0
       - name: Report the full run
+        shell: bash  # pipefail, so a failed report fails the step
         env:
           GH_TOKEN: ${{ github.token }}
           RESULT: ${{ needs.ci-ok.result }}
         run: |
-          python3 scripts/ci_clock.py report --result "$RESULT" > report.md
-          cat report.md >> "$GITHUB_STEP_SUMMARY"
-          [ "$RESULT" != success ] || exit 0
-          # One open issue for a red spell, however many full runs it lasts.
-          open=$(gh issue list --state open --search 'in:title "develop is red"' --json number --jq '.[0].number // empty')
-          if [ -n "$open" ]; then gh issue comment "$open" --body-file report.md
-          else gh issue create --title "develop is red" --body-file report.md; fi
+          python3 scripts/ci_clock.py report --result "$RESULT" | tee -a "$GITHUB_STEP_SUMMARY"
 
   staging-batch:
     # Advisory: the staging use cases run once per batch of merges (scripts/staging_batch.py decides), not once per pull

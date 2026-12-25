@@ -100,7 +100,7 @@ def release_repo(tmp: Path) -> Path:
 
 def ci_runs(conclusion: str, **jobs: str) -> dict[str, Any]:
     """One finished ci.yml run of the commit and its jobs, `full_run=` and `ci_ok=`."""
-    run = {"databaseId": 1, "conclusion": conclusion, "status": "completed"}
+    run = {"databaseId": 1, "conclusion": conclusion, "status": "completed", "event": "push"}
     listed = [{"name": name.replace("_", "-"), "conclusion": end} for name, end in jobs.items()]
     return {"runs": {"ci.yml": [run]}, "jobs": {"1": listed}}
 
@@ -342,6 +342,17 @@ def test_a_candidate_rests_on_a_full_run_whose_ci_ok_is_green(
     assert ("-rc.1" in git(work, "ls-remote", "--tags", "origin")) == tags, run.stderr
     if not tags:
         assert "no full run" in run.stderr and "gh run rerun 1" in run.stderr, run.stderr
+
+
+def test_a_queue_run_of_the_commit_is_neither_its_full_run_nor_the_one_to_re_run(tmp_path: Path) -> None:
+    work = release_repo(tmp_path)
+    merge_version_pull_request(work, tmp_path)
+    state = ci_runs("success", full_run="skipped", ci_ok="skipped")
+    queue = {"databaseId": 2, "conclusion": "success", "status": "completed", "event": "merge_group"}
+    state["runs"]["ci.yml"].insert(0, queue)
+    state["jobs"]["2"] = [{"name": "ci-ok", "conclusion": "success"}]
+    run = release_cmd(work, tmp_path, state, command="rc", DRY="0")
+    assert run.returncode == 1 and "gh run rerun 1" in run.stderr, run.stderr
 
 
 def test_release_gate_refuses_an_rc_head_that_is_untagged_or_tagged_by_hand_off_develop(tmp_path: Path) -> None:

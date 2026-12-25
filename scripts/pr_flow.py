@@ -31,7 +31,7 @@
                         fixed, which starts the count again: only queue runs that started after the newest closed one
                         was closed are compared; `queue-paused` prints it and exits 1). When gh cannot open that issue
                         or read the run before, the pull request is still handed to a person and nothing is put back.
-                        A failed push run on develop (a full run every time) reruns its failed jobs once, nothing else
+                        A failed push run on develop (the full run, when one was due) reruns its failed jobs once
   queue-paused          prints the open `queue-paused` issue and exits 1, or exits 0 with none
   overlap --pr N        ci.yml job `plan`, pull requests only: warns when an older open pull request changes the same
                         shared CI file (SHARED_CI); never fails
@@ -213,9 +213,9 @@ def ahead_of(run: str, branch: str, pr: int) -> list[int]:
 
 
 def develop_push_step(branch: str, attempt: int, conclusion: str) -> str:
-    """What a finished push run on develop asks for: rerun (its first failure), or nothing. Every push to develop runs
+    """What a finished push run on develop asks for: rerun (its first failure), or nothing. A full run of develop runs
     every job, so a flaky job fails it more often than it failed the path-planned run. There is no pull request to
-    comment on or queue; a second failure is for whoever watches develop."""
+    comment on or queue; a second failure opens the issue `develop is red` (scripts/ci_clock.py)."""
     failed = conclusion in ("failure", "timed_out")
     return "rerun" if branch == "develop" and attempt <= 1 and failed else "nothing"
 
