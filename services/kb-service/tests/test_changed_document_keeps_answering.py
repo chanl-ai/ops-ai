@@ -34,7 +34,7 @@ from . import test_tool_sources as tool_source
 from .conftest import kb_client
 from .files_fake import FakeFilesService
 from .pdfs import DAMAGED_PDF, RATES, blank_scan_pdf, policy_pdf
-from .readings_fake import LocalReadings
+from .readings_fake import LocalReadings, NoWords
 from .test_add_existing_files import Drawn, add, stored
 from .test_bases_and_sources import data
 from .test_cleaning import PAGE, html_file, source_in
@@ -44,6 +44,7 @@ from .test_files_service_intake import (
 )
 from .test_meaning_search import HELP, PARAPHRASE, SECTIONS, Stack
 from .test_meaning_search import stack as stack  # noqa: PLC0414 - the fixture
+from .test_picture_without_text import _drawing_of  # pyright: ignore[reportPrivateUsage]
 from .test_readings import documents
 from .test_rebuild import finished
 from .test_sync import upload
@@ -754,3 +755,51 @@ async def test_a_rebuild_that_listed_a_document_before_its_change_was_approved_l
         assert decided == [["approved"]], decided
         seen = ((await only_item(client, src["id"]))["version"], await _cited(client, kb["id"]))
     assert seen == ("v2", [("5.19", approved_file)]), f"the document's version, then each answer and its file: {seen}"
+
+
+async def test_a_drawing_whose_change_is_held_shows_as_indexed_and_is_told_apart_from_a_later_drawing(
+    engine: AsyncEngine, tenant: str
+) -> None:
+    """A document with no text, in a base that reviews changes. Its changed file, read after a wait and held for
+    review, leaves it shown as indexed. After a later file fails and its own file is found again, it is compared by
+    its own file: that later file, once readable, is a change held for review and not taken for the same document."""
+    fake = FakeFilesService()
+    files = fake.client()
+    intake = FilesServiceIntake(files)
+    readings = _ReaderThatCanBreak(intake, engine=NoWords())
+    async with kb_client(engine, tenant, files=intake, readings=readings) as client:
+        kb = data(
+            await client.post(
+                "/v1/knowledge-bases", json={"name": "Plans", "owner": OWNER, "sync": {"changes": "review"}}
+            ),
+            201,
+        )
+        src = await source_in(client, [kb["id"]], "Site plans")
+
+        async def found(boxes: int, *, waits: int = 0) -> dict[str, Any]:
+            """The plan saved with this many boxes, then a sync: the document as its source lists it."""
+            file_id = await stored(fake, files, tenant, "plan.pdf", _drawing_of(boxes))
+            data(await add(client, src["id"], file_id))
+            readings.pending[file_id] = waits
+            data(await client.post(f"/v1/sources/{src['id']}/sync"))
+            return await only_item(client, src["id"])
+
+        async def waiting() -> list[str]:
+            return [c["id"] for c in data(await client.get("/v1/knowledge-changes", params={"view": "open"}))["data"]]
+
+        first = await found(1)
+        assert (first["status"], first["version"], first["chunkCount"]) == ("indexed", "v1", 0), first
+        assert (await found(2, waits=1))["status"] == "processing"
+        data(await client.post(f"/v1/sources/{src['id']}/sync"))
+        held, [change] = await only_item(client, src["id"]), await waiting()
+        data(await client.post("/v1/knowledge-changes/decide", json={"ids": [change], "decision": "reject"}))
+        readings.broken = True
+        assert (await found(3))["status"] == "failed"
+        readings.broken = False
+        own = await found(1)
+        later = await found(3)
+        seen = (held["status"], own["status"], later["version"], len(await waiting()))
+    assert seen == ("indexed", "indexed", "v1", 1), (
+        f"status with its change held, status with its own file found again, version and changes waiting once the "
+        f"later file is read: {seen}"
+    )
