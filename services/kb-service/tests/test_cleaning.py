@@ -185,6 +185,7 @@ ONCE = {"keyword": 1, "meaning": 1}
         "detach_newer_source",
         "same_piece_size_newer_then_older",
         "full_sync_older_source",
+        "delete_newest_of_three_copies",
     ],
 )
 async def test_the_copy_that_stays_is_found_once_and_is_not_said_to_be_left_out(
@@ -212,12 +213,19 @@ async def test_the_copy_that_stays_is_found_once_and_is_not_said_to_be_left_out(
             saved = data(await client.patch(f"/v1/sources/{source_id}", json=body))
             assert (await finished(client, saved["rebuild"]["id"]))["status"] == "success"
         holding = [old, new]
-    else:
+    elif step == "full_sync_older_source":
         data(await client.post(f"/v1/sources/{old}/sync", json={"full": True}))
         holding = [old, new]
-    warnings = [i.get("warning", "") for source_id in holding for i in await items_of(client, source_id)]
-    answering = [w for w in warnings if not w.startswith(LEFT_OUT)]
-    assert (counts(await found(client, kb)), bool(answering)) == (ONCE, True), warnings
+    else:
+        newest = (await source_in(client, [kb], "Branch pages"))["id"]
+        await synced(client, newest, "late-copy.html")
+        [item] = await items_of(client, newest)
+        assert (await client.delete(f"/v1/items/{item['id']}")).status_code == 204
+        holding = [old, new]
+    after = await found(client, kb)
+    warnings = {i["id"]: i.get("warning", "") for source_id in holding for i in await items_of(client, source_id)}
+    said_left_out = [p["itemId"] for lane in after.values() for p in lane if warnings[p["itemId"]].startswith(LEFT_OUT)]
+    assert (counts(after), said_left_out) == (ONCE, []), warnings
 
 
 async def test_a_live_pair_of_copies_still_answers_once_after_both_sources_sync_again(
