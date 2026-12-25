@@ -1,12 +1,15 @@
 """The environment each service gets when the stack runs every service in one process (scripts/stack.sh), by failure
 mode: a service handed another service's models-service key, so its model calls are counted and limited as the
-other's, or a key at all when its own command gives it none."""
+other's, or a key at all when its own command gives it none; and the one process started on a new stack before the
+fake bank has written the certificate tools-service trusts it by, so every call to the bank fails."""
 
 from __future__ import annotations
 
 import os
 import subprocess
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 # The models-service key each service's own command gives it; None where its command gives none.
@@ -78,3 +81,41 @@ def test_make_restart_of_one_service_asks_what_else_restarts_before_it_stops_any
     recipe = text[text.index("\nrestart:") :].split("\n\n")[0]
     assert "$(STACK) restart-scope $(SVC)" in recipe, recipe
     assert recipe.index("$(STACK) restart-scope $(SVC)") < recipe.index("$(STACK) stop $(SVC)")
+
+
+# `up` with nothing really started: each start is logged, the one process is given its environment files as a real
+# start gives them, and the fake bank writes its certificate a moment after it starts, as it does on a new stack.
+STARTS = """
+start() {
+  local unit
+  unit=$(unit_of "$1")
+  echo "$unit" >>"$RUN_ABS/starts"
+  if [[ "$unit" == mono && ! -d "$MONO_DIR" ]]; then mono_env; fi
+  local bank=$RUN_ABS/fake-bank
+  if [[ "$1" == fakebank ]]; then mkdir -p "$bank"; (sleep 1; echo cert >"$bank/bank.crt") & fi
+  if [[ "$unit" == tools ]]; then egress_ca_env >"$RUN_ABS/tools-ca"; fi
+}
+listener() { echo 1; }
+wait_ready() { :; }
+"""
+
+
+@pytest.mark.parametrize("mono", ["1", "0"])
+def test_tools_service_is_started_with_the_fake_banks_certificate_on_a_new_stack(tmp_path: Path, mono: str) -> None:
+    script = (ROOT / "scripts/stack.sh").read_text()
+    head, found, verbs = script.rpartition('\ncase "${1:-}" in\n')
+    assert found
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts/stack.sh").write_text(head + STARTS + found + verbs)
+    run = tmp_path / "run"
+    env = {"PATH": os.environ["PATH"], "HOME": os.environ["HOME"], "OPS_STACK_MONO": mono}
+    env |= {"OPS_RUN_DIR": str(run), "OPS_LOG_DIR": str(tmp_path / "logs")}
+    done = subprocess.run(
+        ["bash", "scripts/stack.sh", "up"], cwd=tmp_path, env=env, capture_output=True, text=True, check=False
+    )
+    assert done.returncode == 0, done.stderr
+    given = (run / "mono" / "tools.env" if mono == "1" else run / "tools-ca").read_text()
+    starts = (run / "starts").read_text().split()
+    assert "OPS_EGRESS_CA_FILE=" in given, f"tools-service got no certificate; started in the order {starts}"
+    if mono == "0":
+        assert starts[:4] == ["fakeai", "models", "fakebank", "platform"]
