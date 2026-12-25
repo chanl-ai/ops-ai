@@ -38,6 +38,15 @@ queries = 0
 ["GET /v1/documents/layout/{file_id}"]
 queries = 1
 
+# The counts by kind and status, and the page, each one UNION ALL of the three tables. When the page's unfinished jobs
+# are due is a third statement the seed's page, all finished, does not make. files-service and platform-service are asked
+# for the names after, with no transaction open.
+["GET /v1/jobs"]
+queries = 2
+
+["GET /v1/jobs/{job_id}"]
+not_budgeted = "the budget seed names no job id yet; one job is one statement, and a waiting one's due time a second"
+
 # The shared list contract: the count, then the page.
 ["GET /v1/document-types"]
 queries = 2

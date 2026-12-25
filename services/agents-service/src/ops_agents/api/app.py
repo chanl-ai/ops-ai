@@ -93,6 +93,7 @@ from .routers import (
     graph_list,
     graphs,
     health,
+    jobs,
     model_alias_catalog,
     overview,
     prompt_variables,
@@ -656,6 +657,7 @@ def create_app(
     mount(templates.resources, "resources")
     mount(batches.router, "batches")
     mount(background.router, "background")
+    mount(jobs.router, "jobs")
     mount(channel_list.router, "channels")
     mount(channel_list.live_router, "channels")
     mount(service_events.router, "workflows")

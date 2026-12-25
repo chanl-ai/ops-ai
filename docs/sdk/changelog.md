@@ -20,6 +20,7 @@ Not released yet. Upgrade from 1.0.0 or later.
 - `opsai kb set-source` changes a source's settings from the command line, and `opsai kb add-source` takes the same options: collection, owner, sensitivity, tags, OCR, the cleaning switches, the split steps, and `--settings @file.json` for rules and metadata mapping.
 - `opsai kb push --url` stores the address of the page an item came from, and an answer that cites the item links to it. `ops.knowledge.push` takes `url` in both SDKs.
 - `opsai kb search` narrows one question: `--collection`, `--filter key=value` (repeat it, with `--match any` for either), `--keyword-floor` and `--meaning-floor`. With none of them it sends the question alone, as before.
+- `jobs` in both SDKs and `opsai jobs` list background jobs, try a failed one again and stop one.
 
 **Breaking changes and required actions**
 

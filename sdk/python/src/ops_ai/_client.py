@@ -346,6 +346,56 @@ class AsyncRuns(AsyncResource):
         return await self._raw.agents.runs_set_aside_email(event_id)
 
 
+class Jobs:
+    """Background jobs of every service, as the Jobs page lists them. A retry or cancel is sent once and never tried
+    again on its own: after an error, read the job before asking again."""
+
+    def __init__(self, raw: Raw) -> None:
+        self._raw = raw
+
+    def list(self, **filters: Any) -> Any:
+        """One page, newest first: `state`, `kind`, `team` ("all" for every team), `since`, `search`, `page`,
+        `page_size`. `unreachable` names the services that did not answer, whose jobs are missing."""
+        return self._raw.platform.jobs_list(**filters)
+
+    def counts(self) -> Any:
+        """The acting team's running and stuck jobs, and those that failed in the last 24 hours."""
+        return self._raw.platform.jobs_counts()
+
+    def get(self, job_id: str) -> Any:
+        return self._raw.platform.jobs_get(job_id)
+
+    def retry(self, job_id: str) -> Any:
+        """Tries a failed or stuck job again; answers the job as it is now."""
+        return self._raw.platform.jobs_retry(job_id)
+
+    def cancel(self, job_id: str) -> Any:
+        """Stops a job that has not ended; answers the job as it is now."""
+        return self._raw.platform.jobs_cancel(job_id)
+
+
+class AsyncJobs:
+    """`Jobs`, awaited."""
+
+    def __init__(self, raw: AsyncRaw) -> None:
+        self._raw = raw
+
+    async def list(self, **filters: Any) -> Any:
+        return await self._raw.platform.jobs_list(**filters)
+
+    async def counts(self) -> Any:
+        return await self._raw.platform.jobs_counts()
+
+    async def get(self, job_id: str) -> Any:
+        return await self._raw.platform.jobs_get(job_id)
+
+    async def retry(self, job_id: str) -> Any:
+        return await self._raw.platform.jobs_retry(job_id)
+
+    async def cancel(self, job_id: str) -> Any:
+        return await self._raw.platform.jobs_cancel(job_id)
+
+
 class Tasks(Resource):
     """Human tasks. The API calls them reviews (`reviews_*`); the console and this SDK say task."""
 
@@ -553,6 +603,7 @@ class OpsAI:
         self.knowledge = Knowledge(self.raw, NOUNS["knowledge"])
         self.files = Files(self.raw, NOUNS["files"])
         self.runs = Runs(self.raw, NOUNS["runs"])
+        self.jobs = Jobs(self.raw)
         self.tasks = Tasks(self.raw, NOUNS["tasks"])
         self.agents = Agents(self.raw)
         self.workflows = Workflows(self.raw, self.runs)
@@ -712,6 +763,7 @@ class AsyncOpsAI:
         self.knowledge = AsyncKnowledge(self.raw, NOUNS["knowledge"])
         self.files = AsyncFiles(self.raw, NOUNS["files"])
         self.runs = AsyncRuns(self.raw, NOUNS["runs"])
+        self.jobs = AsyncJobs(self.raw)
         self.tasks = AsyncTasks(self.raw, NOUNS["tasks"])
         self.agents = AsyncAgents(self.raw)
         self.workflows = AsyncWorkflows(self.raw, self.runs)

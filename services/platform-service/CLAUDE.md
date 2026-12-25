@@ -4,8 +4,8 @@ Status: current.
 
 The platform service (`ops_platform`) is the identity issuer. It owns tenants, teams, users, members, roles and
 custom roles, sessions, invites, API keys, sign-in settings (password, OIDC, SAML, domain proof) and the audit log,
-and it is the only service that mints identity tokens. It routes no other service's traffic: every other service
-verifies callers locally with `packages/ops_identity` against this service's published key set
+and it is the only service that mints identity tokens. It routes no other service's traffic, apart from `/v1/jobs`,
+which joins the background jobs other services own: every other service verifies callers locally with `packages/ops_identity` against this service's published key set
 (`GET /.well-known/jwks.json`).
 
 One process serves two apps (`src/ops_platform/__main__.py`): the public app on :8710 (`create_public_app`,
@@ -23,6 +23,7 @@ version. Shared service rules: [services/CLAUDE.md](../CLAUDE.md). Cross-folder 
 | `src/ops_platform/keys.py`, `api_keys.py`, `acting_for.py` | Token signing (Ed25519), API keys, acting-for tokens |
 | `src/ops_platform/roles.py`, `policies.py`, `access_check.py` | Roles grid, team policies, the "why can I" answer |
 | `src/ops_platform/teams.py`, `tenants.py`, `team_admin.py`, `workspace_lifecycle.py` | Teams and workspaces |
+| `src/ops_platform/jobs.py`, `api/jobs_routes.py` | The Jobs routes: the jobs of each service in `OPS_JOBS_OWNERS` as one list, their counts, and one job, retry and cancel sent to its owner as the person (`as_person.py`) |
 | `src/ops_platform/bootstrap.py`, `seed.py` | The first admin (`scripts/dev_admin.py` calls it during `make up`) and the dev seed |
 | `src/ops_platform/store/` | All database code; `store/tenancy.py:27` names the tenant role `ops_platform_tenant` |
 | `seed/people.json`, `seed/dev-roles.json` | The seeded people and the role → person map that `make api AS=<role>` signs in as |

@@ -60,6 +60,19 @@ queries = 3
 transactions = 2   # listed: the invite is found by its token before its tenant is known, on system_tx's own connection; the tenant's reads then share one
 connections = 2
 
+["GET /v1/jobs"]
+queries = 3
+transactions = 2   # listed: the jobs are read from the services that own them with no transaction open, so the route takes no Tx; the session and workspace-open checks run in their own
+connections = 2
+
+["GET /v1/jobs/counts"]
+queries = 3
+transactions = 2   # listed: as GET /v1/jobs
+connections = 2
+
+["GET /v1/jobs/{job_id}"]
+not_budgeted = "one call to the service that owns the job, which this seed does not run; past the session checks GET /v1/jobs measures, it reads no table"
+
 ["GET /v1/me"]
 queries = 7   # one more than for anyone else: a workspace admin, as here, also reads every other active team to list it
 

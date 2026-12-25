@@ -140,7 +140,8 @@ def main() -> None:
         # A reserved bootstrap tenant id among them: the start stops naming the setting rather than with a traceback.
         raise SystemExit(f"platform-service: {'; '.join(str(err['msg']) for err in e.errors())}") from e
     # agents-service says what a team still runs before the team is deleted or its workspace closed.
-    settings.require("agents")
+    # The services whose jobs are listed at /v1/jobs are asked there as the person.
+    settings.require(*dict.fromkeys(["agents", *settings.jobs_owners]))
     # Saved AI Risk projects each get a knowledge base in kb-service, made as the person who creates the project, and
     # every drafted risk and Ask is answered there; with the area on and no address, the platform refuses to start.
     if settings.risk_source == "stored" and settings.feature_flags.on("risk_area"):

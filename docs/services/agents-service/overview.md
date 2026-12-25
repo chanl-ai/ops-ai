@@ -163,6 +163,13 @@ saves and publishes its own with `workflows.create`, `edit` and `publish`; no te
 Open case step names one with `caseType`; the case pins its newest published version, and a type with none takes the
 error port (`case_type_unknown`). uc-251 runs it end to end.
 
+## Jobs
+
+`GET /v1/jobs` (`api/routers/jobs.py`, `store/jobs.py`) lists the acting team's workflow runs in the record every
+service answers its background jobs in (`ops_service_kit.jobs`), newest first. Waiting, running and stuck runs are always
+listed, finished ones for 30 days or from `since`. `team=all` needs `activity.view` in every team.
+`POST /v1/jobs/{id}/retry` is the run's redrive when it failed and its retry when it is stuck; `/cancel` is the run's own.
+
 ## Activity
 
 `GET /v1/activity` (`api/routers/activity.py`, `store/activity.py`) lists everything that happened as one

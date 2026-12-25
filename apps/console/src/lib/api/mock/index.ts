@@ -48,6 +48,7 @@ import { createEgressMock } from './egress';
 import { createChannelsMock } from './channels';
 import { createSchedulesMock } from './schedules';
 import { createEngineMock } from './engine';
+import { createJobsMock } from './jobs';
 import { createConnectionsMock } from './connections';
 import { createWidgetsMock } from './widgets';
 import { createIntegrationsMock } from './integrations';
@@ -1354,6 +1355,7 @@ export function createMockApi(): OpsApi {
     egress: createEgressMock({ me: F.CURRENT_USER.name, inUse: toolModules.hostsInUse }),
     connections: createConnectionsMock({ me: F.CURRENT_USER.name }),
     engine: createEngineMock(),
+    jobs: createJobsMock(),
     channels: createChannelsMock(),
     schedules: createSchedulesMock(),
     integrations: integrationsApi,

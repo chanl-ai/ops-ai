@@ -17,8 +17,8 @@ test('an admin sees every section, each holding every row of its area exactly on
   const offered = AREAS.flatMap((a) => rowsOfArea(a, everything).map((i) => i.url));
   assert.deepEqual([...listed].sort(), [...offered].sort());
   assert.equal(new Set(listed).size, listed.length);
-  // Decided 2026-12-04: Overview first, Chat (drawn as New chat and Chats) after it, then Human Tasks and Cases, My connections last.
-  assert.deepEqual(NAV[0].items.map((i) => i.title), ['Overview', 'Chat', 'Human Tasks', 'Cases', 'My connections']);
+  // Overview first, Chat (drawn as New chat and Chats) after it, then Human Tasks, Cases and Jobs, My connections last.
+  assert.deepEqual(NAV[0].items.map((i) => i.title), ['Overview', 'Chat', 'Human Tasks', 'Cases', 'Jobs', 'My connections']);
   assert.equal(NAV[0].items.at(-1)?.url, '/work/connections');
   // The name Apps is kept for the team's own apps, so the connected systems read Connected apps.
   assert.deepEqual(NAV[2].items.filter((i) => i.url === '/data/connectors').map((i) => i.title), ['Connected apps']);
@@ -97,4 +97,17 @@ test('the risk rows are offered to a person who holds risk.manage, and only to t
   assert.deepEqual(riskRows(holding('access.manage')), []);
   assert.deepEqual(riskRows(holding('risk.manage')), RISK_ROWS);
   assert.ok(!(AREAS as readonly string[]).includes('Risk'));
+});
+
+// The number beside a row is read out with what it counts: a failed job is not "waiting for you".
+test('each sidebar count says what it counts, and a row with nothing to count has none', async () => {
+  const { sidebarBadges } = (await import('./nav.ts')) as unknown as {
+    sidebarBadges(of: { waiting?: number; jobs?: { failed: number; stuck: number } }): Record<string, { count: number; label: string } | undefined>;
+  };
+  assert.deepEqual(sidebarBadges({ waiting: 2, jobs: { failed: 2, stuck: 1 } }), {
+    '/work/tasks': { count: 2, label: '2 waiting for you' },
+    '/work/jobs': { count: 3, label: '3 failed or stuck jobs' },
+  });
+  assert.equal(sidebarBadges({ jobs: { failed: 0, stuck: 1 } })['/work/jobs']?.label, '1 failed or stuck job');
+  assert.deepEqual(Object.values(sidebarBadges({ waiting: 0, jobs: { failed: 0, stuck: 0 } })).filter(Boolean), []);
 });

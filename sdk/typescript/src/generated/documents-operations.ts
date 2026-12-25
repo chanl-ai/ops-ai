@@ -419,6 +419,56 @@ export const documentsOperations = {
     "query": [],
     "stream": false
   },
+  "jobs_cancel": {
+    "body": null,
+    "headers": [],
+    "method": "POST",
+    "path": "/v1/jobs/{job_id}/cancel",
+    "pathParams": [
+      "job_id"
+    ],
+    "query": [],
+    "stream": false
+  },
+  "jobs_get": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/jobs/{job_id}",
+    "pathParams": [
+      "job_id"
+    ],
+    "query": [],
+    "stream": false
+  },
+  "jobs_list": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/jobs",
+    "pathParams": [],
+    "query": [
+      "state",
+      "kind",
+      "team",
+      "since",
+      "search",
+      "page",
+      "pageSize"
+    ],
+    "stream": false
+  },
+  "jobs_retry": {
+    "body": null,
+    "headers": [],
+    "method": "POST",
+    "path": "/v1/jobs/{job_id}/retry",
+    "pathParams": [
+      "job_id"
+    ],
+    "query": [],
+    "stream": false
+  },
   "resources_copy": {
     "body": "json",
     "headers": [],

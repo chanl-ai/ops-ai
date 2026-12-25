@@ -32,11 +32,12 @@ import {
   useSidebar,
 } from '@/components/ui/sidebar';
 import { useFlag } from '@/hooks/flag-queries';
+import { useJobCounts } from '@/hooks/jobs-queries';
 import { useNavAllows, useWorkspaceIdentity } from '@/hooks/me-queries';
 import { useBrand, useLookups, useOverview } from '@/hooks/queries';
 import { usePreviewCheck } from '@/hooks/use-preview';
 import { useTeam } from '@/hooks/use-team';
-import { type NavItem, childrenOffered, itemOffered, navMatch, rowsOfArea, sidebarSections } from '@/lib/nav';
+import { type NavItem, childrenOffered, itemOffered, JOBS_NEEDS, navMatch, rowsOfArea, sidebarBadges, sidebarSections } from '@/lib/nav';
 import { useAreas } from '@/components/shared/area-switcher';
 import { readOverview } from '@/lib/overview';
 
@@ -86,7 +87,7 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
   const pathname = usePathname();
   const isPreview = usePreviewCheck();
   const brand = useBrand();
-  // One count in the sidebar: Human Tasks waiting for you, the same number as Assigned to me and Overview's first widget.
+  // Human Tasks counts those waiting for you, the same number as Assigned to me and Overview's first widget.
   const overview = useOverview().data;
   const waiting = readOverview(overview).counts.waitingForMe;
   const [groupOpen, setGroupOpen] = useGroupFolds();
@@ -104,7 +105,9 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
   const areaTabs = useFlag('area_tabs');
   const chats = allows({ area: 'chat', action: 'run' }) === true;
   const sections = sidebarSections(allows);
-  const badges: Record<string, number | undefined> = { '/work/tasks': waiting };
+  // Jobs counts the failed and stuck ones, asked only for a person the row is offered to.
+  const jobCounts = useJobCounts(JOBS_NEEDS.some((need) => allows(need) === true)).data;
+  const badges = sidebarBadges({ waiting, jobs: jobCounts });
 
   // One console page as a sidebar row, with its child pages as sub-rows under a fold.
   const navRow = (item: NavItem) => {
@@ -119,16 +122,16 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
     const parentSubRow = children?.length === 1;
     const subRows = parentSubRow && children ? [{ title: item.tabTitle ?? item.title, url: item.url, icon: item.tabIcon }, ...children] : (children ?? []);
     const active = onParentPage && !parentSubRow;
-    const count = badges[item.url];
+    const badge = badges[item.url];
     const row = (
       <SidebarMenuButton asChild tooltip={item.title} isActive={active}>
         <Link href={item.url} onClick={closeOnPhone} data-testid={item.url === '/' ? 'sidebar-overview' : undefined}>
           <item.icon />
           <span className="flex-1">{item.title}</span>
           {isPreview(item.url) && <PreviewBadge className="ml-auto h-5 px-1.5 py-0 text-[10px] group-data-[collapsible=icon]:hidden" />}
-          {!!count && (
-            <Badge className="ml-auto h-5 px-1.5 py-0 text-[10px] tabular-nums" aria-label={`${count} waiting for you`} data-testid={`sidebar-count${item.url.replaceAll('/', '-')}`}>
-              {count}
+          {badge && (
+            <Badge className="ml-auto h-5 px-1.5 py-0 text-[10px] tabular-nums" aria-label={badge.label} data-testid={`sidebar-count${item.url.replaceAll('/', '-')}`}>
+              {badge.count}
             </Badge>
           )}
         </Link>
