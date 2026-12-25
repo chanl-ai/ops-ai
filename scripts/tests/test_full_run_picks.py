@@ -141,6 +141,18 @@ def test_the_base_is_the_last_green_full_run_before_this_one_and_what_was_red_si
     assert ci_clock.since(read, logs.__getitem__, current=9)[:2] == ("sha5", ["uc-003", "uc-948"])
 
 
+def test_one_shard_log_that_cannot_be_read_keeps_the_reds_of_the_other_shards() -> None:
+    jobs = {"full-run": "success", "usecases (1)": "failure", "usecases (2)": "failure", "ci-ok": "failure"}
+
+    def log(job: int) -> str:
+        if job == 601:
+            raise OSError("api.github.com: timed out")
+        return "Z use cases: uc-007\nZ FAILED        uc-007          12s  l\n"
+
+    base, owed, why = ci_clock.since(history((9, {"full-run": ""}), (6, jobs), (5, GREEN)), log, current=9)
+    assert (base, owed) == ("sha5", ["uc-007"]) and "timed out" in why, why
+
+
 def test_no_green_full_run_to_compare_with_is_said_and_leaves_the_base_empty() -> None:
     base, owed, why = ci_clock.since(history((2, {"full-run": ""}), (1, NOTHING)), str, current=2)
     assert (base, owed) == ("", []) and "no green full run" in why
