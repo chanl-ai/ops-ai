@@ -183,7 +183,7 @@ def develop_report(
 @pytest.mark.parametrize(
     ("result", "before", "attempt", "open_issue", "does"),
     [
-        ("failure", GREEN, 1, "", []),  # one flake: queue-retry runs it once more first
+        ("failure", GREEN, 1, "", ["create"]),  # nothing re-runs a first red on develop by itself
         ("failure", GREEN, 2, "", ["create"]),
         ("failure", RED, 1, "", ["create"]),  # the run before was red too
         ("failure", CANCELLED, 1, "", ["create"]),
@@ -192,13 +192,33 @@ def develop_report(
         ("success", GREEN, 1, "", []),
     ],
 )
-def test_one_issue_is_opened_for_a_red_that_stays_and_closed_by_a_green_run(
+def test_one_issue_is_opened_for_a_red_and_closed_by_a_green_run(
     result: str, before: dict[str, str], attempt: int, open_issue: str, does: list[str]
 ) -> None:
     _, asked = develop_report(result, (1, 200, before), attempt=attempt, open_issue=open_issue)
     assert [a[1] for a in asked if a[1] != "list"] == does, asked
     # The repository is public: an issue anyone else opened under that name is never the workflow's.
     assert asked[0][1] == "list" and asked[0][asked[0].index("--author") + 1] == "app/github-actions", asked
+
+
+def test_a_green_rerun_of_an_older_commit_leaves_a_newer_red_one_open() -> None:
+    read = api((99, 100, GREEN), (3, 50, RED), (1, 400, GREEN))
+    _, asked = develop_report("success", open_issue="7", read=read)
+    assert "close" not in [a[1] for a in asked], asked
+
+
+def test_a_red_newest_commit_gets_another_full_run_without_a_merge_at_most_every_three_hours() -> None:
+    def starts(read: Any) -> list[int]:
+        asked: list[int] = []
+        assert ci_clock.start(read, asked.append, now=NOW)[0] == 0
+        return asked
+
+    assert starts(api((2, 181, RED), tip=2)) == [2]
+    assert starts(api((2, 181, CANCELLED), tip=2)) == [2]
+    assert starts(api((2, 179, RED), tip=2)) == []
+    # Re-run just now, however old the commit's run is.
+    assert starts(api((2, 900, RED), tip=2, rerun=2)) == []
+    assert starts(api((2, 181, GREEN), tip=2)) == []
 
 
 def test_a_red_run_whose_jobs_cannot_be_read_still_opens_the_issue() -> None:
