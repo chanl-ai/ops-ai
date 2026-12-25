@@ -7,7 +7,7 @@ import { ChevronDown, CircleDashed, Layers, Pause, PenLine, Play, RefreshCw, Shi
 import { toast } from 'sonner';
 
 import { AddPageDialog } from '@/components/knowledge/add-page-dialog';
-import { titleClash } from '@/components/knowledge/page-title';
+import { pageName, pageToReplace, titleClash } from '@/components/knowledge/page-title';
 import { toastAdded, toastSync } from '@/components/knowledge/sync-toast';
 import { SensitivityBadge, SourceKindIcon, SourceStatusBadge } from '@/components/knowledge/knowledge-meta';
 import { SourceHostsWaiting } from '@/components/knowledge/source-hosts-waiting';
@@ -32,7 +32,6 @@ import { useAddSourceFiles, useDeleteSource, useFindItemsTitled, usePauseSource,
 import { useTabParam } from '@/hooks/use-tab-param';
 import { count, plural } from '@/lib/format';
 import type { SyncOptions } from '@/lib/types/knowledge';
-import { slugify } from '@/lib/validation/names';
 import type { IngestStrategy } from '@/lib/types/knowledge-ingest';
 
 import { SourceHistoryTab } from '../_parts/source-history-tab';
@@ -61,6 +60,7 @@ export default function SourcePage() {
   const addFiles = useAddSourceFiles();
   const putItem = usePutSourceItem();
   const findTitle = useFindItemsTitled(id);
+  const replacing = React.useRef<{ path?: string | null } | null>(null);
   const apiBase = useKnowledgeApiUrl();
 
   if (query.isPending)
@@ -301,10 +301,18 @@ export default function SourcePage() {
             title="Add page"
             saving={putItem.isPending}
             // Every item of a typed text source is a page, so a title found here is the page a save would replace.
-            findTitle={(title) => findTitle.mutateAsync(title).then((found) => titleClash(found.data.map((i) => ({ title: i.title, docType: 'typed' })), title))}
-            onSubmit={(input) =>
+            // Asked by the title and by the name a page of that title is stored under; the page found is kept, so
+            // Replace writes under that page's own name and never makes a second one beside it.
+            findTitle={(title) =>
+              Promise.all([findTitle.mutateAsync(title), findTitle.mutateAsync(pageName(title))]).then((found) => {
+                const rows = found.flatMap((f) => f.data).map((i) => ({ title: i.title, path: i.path, docType: 'typed' }));
+                replacing.current = pageToReplace(rows, title);
+                return titleClash(rows, title);
+              })
+            }
+            onSubmit={(input, replaces) =>
               putItem
-                .mutateAsync({ id: s.id, input: { name: `${slugify(input.title, { width: 200, fallback: 'page' })}.md`, title: input.title, text: input.text } })
+                .mutateAsync({ id: s.id, input: { name: (replaces && replacing.current?.path) || pageName(input.title), title: input.title, text: input.text } })
                 .then((w) => toastAdded({ what: 'page', title: input.title, outcome: w.outcome, status: w.item?.status }))
             }
           />

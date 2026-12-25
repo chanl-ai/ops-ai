@@ -1,6 +1,25 @@
-type Titled = { title: string; docType?: string | null };
+import { slugify } from '../../lib/validation/names.ts';
+
+type Titled = { title: string; docType?: string | null; path?: string | null };
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+const isPage = (d: Titled) => d.docType === 'typed';
+
+/**
+ * The name a page of this title is stored under: the service names a page from its title the same way (kb-service
+ * `add_page`), and a page of that name is the one a save writes the next version of. Until a route answers what a
+ * title would replace, this is the one place the console spells that name.
+ */
+export const pageName = (title: string): string => `${slugify(title, { width: 200, sep: '_' }) || 'page'}.md`;
+
+/**
+ * The page a save under `title` would replace, from what a search of the base or source found: the page stored under
+ * that title's name, else a page with the same title stored under another name (it is replaced under its own).
+ */
+export function pageToReplace<T extends Titled>(found: readonly T[], title: string): T | null {
+  const pages = found.filter(isPage);
+  return pages.find((d) => d.path === pageName(title)) ?? pages.find((d) => same(d.title, title)) ?? null;
+}
 
 /**
  * Whether a new page's title is already in the base, from the documents a search for it found: `page` when a typed
@@ -8,7 +27,6 @@ const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLow
  * page is added beside it), else null. Asked before saving so nothing is replaced unseen.
  */
 export function titleClash(found: readonly Titled[], title: string): 'page' | 'document' | null {
-  const hits = found.filter((d) => same(d.title, title));
-  if (hits.some((d) => d.docType === 'typed')) return 'page';
-  return hits.length ? 'document' : null;
+  if (pageToReplace(found, title)) return 'page';
+  return found.some((d) => same(d.title, title)) ? 'document' : null;
 }

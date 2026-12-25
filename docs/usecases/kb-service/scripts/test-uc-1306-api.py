@@ -45,6 +45,14 @@ def by_status(rows: list[dict[str, Any]], status: str) -> list[str]:
     return sorted(d["path"] for d in rows if d["status"] == status)
 
 
+def page_name(title: str) -> str:
+    """The name the console stores a page of this title under (components/knowledge/page-title.ts): what its Add page
+    dialogs search for before saving and what the source page writes."""
+    lib = Path(__file__).resolve().parents[4] / "apps" / "console" / "src" / "components" / "knowledge" / "page-title.ts"
+    code = f"import {{ pageName }} from {json.dumps(str(lib))}; console.log(pageName({json.dumps(title)}));"
+    return subprocess.run(["node", "--input-type=module", "-e", code], capture_output=True, text=True, timeout=60, check=True).stdout.strip()
+
+
 def displayed_sample(root: str, source: str) -> dict[str, str]:
     """The address and request a push source's page shows, from the console's code (lib/push-request.ts), for a
     console given the knowledge service's root address."""
@@ -156,6 +164,22 @@ def main() -> None:
         rows = settled(k, base, 4)
         same = [d for d in rows if d["title"] == page["title"]]
         check("5b after Replace the base has one document of that title", len(same) == 1 and len(rows) == 4, [(d["title"], d["status"]) for d in rows])
+
+        # 5c A title that differs only in a mark is the same page to the service: the dialog's second search, by the
+        # name a page of that title is stored under, finds the page, so the person is warned; saving replaces it.
+        marked = page["title"] + "!"
+        by_title = [d["path"] for d in documents(k, base, search=marked)]
+        by_name = [d["path"] for d in documents(k, base, search=page_name(marked)) if d["path"] == page_name(marked) and d.get("docType") == "typed"]
+        k.post(f"/v1/knowledge-bases/{base}/pages", json={"title": marked, "text": "A teller drawer holds at most 8,000 dollars."}).raise_for_status()
+        rows = settled(k, base, 4)
+        check("5c a title with one more mark is found by the page's stored name before saving, and saving it replaces that page", (by_title, len(by_name), len(rows)) == ([], 1, 4), {"byTitle": by_title, "byName": by_name, "rows": [(d["title"], d["path"]) for d in rows]})
+
+        # 5d The source page writes a page into the base's own pages under the same name the base gave it: the page
+        # is replaced, never added a second time.
+        pages_source = next(d["sourceId"] for d in rows if d["path"] == page_name(page["title"]))
+        again = data(k.post(f"/v1/sources/{pages_source}/items", json={"name": page_name(page["title"]), "title": page["title"], "text": "A teller drawer holds at most 9,000 dollars."}))
+        rows = settled(k, base, 4)
+        check("5d a page of the same title written on the source page replaces the base's page", again.get("outcome") == "updated" and len(rows) == 4, {"outcome": again.get("outcome"), "rows": [(d["title"], d["path"]) for d in rows]})
 
         # 6 Use an existing source: 25 sources in the team, two of them attached to the base.
         names = [f"uc1306 {RUN} source {n:02d}" for n in range(1, 26)]
