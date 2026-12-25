@@ -1,57 +1,92 @@
 # The use case runner puts docs/usecases/lib (usecase_harness) on the path; pyright alone cannot see it.
 # pyright: basic, reportMissingImports=false
-"""uc-1203 a cleaned page keeps a sentence that starts like boilerplate, api layer:
-docs/usecases/knowledge/a-cleaned-page-keeps-a-sentence.md. A website source crawls one page of the fake help site
-(docs/usecases/lib/fake_help_site.py); a website source's split removes boilerplate lines and leftover markup. Every
-service runs on the use case's own ports and database; no model is called."""
+"""uc-1203 an HTML table with merged cells answers with the right column, api layer:
+docs/usecases/knowledge/an-html-table-with-merged-cells.md. Two HTML files in a file source with cleaning on (page
+furniture removed, main content only), read by the run's own kb-service, files-service and documents-service; no model
+is called."""
 
 from __future__ import annotations
 
-from html_pages import chunks, search, site_source, website
+from html_pages import chunks, file_source, knowledge, search
 from usecase_harness import check, finish
 
-SENTENCE = "Copyright in a commissioned design passes to the client on final payment."
-RULE = "Approve when rate < 5 and term > 3 years"
-NOTICE = "Copyright 2026 Northgate Clinics"
-SHARE = "Share this page"
+# North is one cell over two rows (rowspan); the Family plan's fee is one cell over two columns (colspan).
+FEES = """<html><head><title>Membership fees</title></head><body><main>
+<h1>Membership fees</h1>
+<p>Northgate Clinics offers three membership plans.</p>
+<table>
+<tr><th>Plan</th><th>Region</th><th>Monthly fee</th><th>Joining fee</th></tr>
+<tr><td>Basic</td><td rowspan="2">North</td><td>9 dollars</td><td>25 dollars</td></tr>
+<tr><td>Plus</td><td>19 dollars</td><td>40 dollars</td></tr>
+<tr><td>Family</td><td>South</td><td colspan="2">32 dollars, joining included</td></tr>
+</table></main></body></html>"""
 
-# Two sentences that open like boilerplate or read like markup, beside a real copyright notice and a share prompt.
-TERMS = f"""<html><head><title>Design and finance terms</title></head><body>
-<main><h1>Design and finance terms</h1>
-<p>Northgate Clinics commissions signs and leaflets from outside designers.</p>
-<p>{SENTENCE}</p>
-<h2>Equipment finance</h2>
-<p>{RULE.replace("<", "&lt;").replace(">", "&gt;")}</p>
-<p>{SHARE}</p>
-<p>{NOTICE}</p>
-</main></body></html>"""
+# A table used for page layout, holding a paragraph and the real table.
+OPENING = """<html><head><title>Opening times</title></head><body><main>
+<h1>Opening times</h1>
+<table class="layout"><tr><td>
+<p>Each Northgate clinic keeps its own opening times.</p>
+<table><tr><th>Clinic</th><th>Opens</th><th>Closes</th></tr>
+<tr><td>Millbrook</td><td>7 am</td><td>6 pm</td></tr>
+<tr><td>Ashdown</td><td>8 am</td><td>9 pm</td></tr></table>
+</td></tr></table></main></body></html>"""
 
-PAGES = {"/terms/design-and-finance": TERMS}
+HEADER = ["Plan", "Region", "Monthly fee", "Joining fee"]
+
+
+def row(text: str, first: str) -> dict[str, str]:
+    """The indexed table row whose first cell is `first`, as header to cell: a table is indexed one line a row, its
+    cells joined by " | " under a header line."""
+    lines = [[cell.strip() for cell in line.split("|")] for line in text.splitlines() if "|" in line]
+    header = next((cells for cells in lines if cells[0] == HEADER[0]), [])
+    cells = next((cells for cells in lines if cells[0] == first), [])
+    return dict(zip(header, cells, strict=False))
 
 
 def main() -> None:
-    with website("uc-1203", PAGES) as (k, site):
-        base, src, taken = site_source(k, site, "Clinic terms", ["/terms/**"])
-        page = taken.get("/terms/design-and-finance") or {}
+    with knowledge("uc-1203") as k:
+        base, taken = file_source(k, "Memberships", {"membership-fees.html": FEES, "opening-times.html": OPENING})
+        fees, opening = taken.get("membership-fees.html") or {}, taken.get("opening-times.html") or {}
         check(
-            "1 the website source cleans boilerplate lines and indexes the page",
-            page.get("status") == "indexed" and "clean" in src["ingest"]["strategies"],
-            {"status": page.get("status"), "error": page.get("error"), "strategies": src["ingest"]["strategies"]},
+            "1 both pages are indexed",
+            (fees.get("status"), opening.get("status")) == ("indexed", "indexed"),
+            {name: (item.get("status"), item.get("error")) for name, item in taken.items()},
         )
 
-        indexed = "\n".join(chunks(k, page))
-        check("2 a sentence that opens with Copyright is indexed whole", SENTENCE in indexed, indexed)
-        check("3 a comparison written with < and > is indexed whole", RULE in indexed, indexed)
+        indexed = "\n".join(chunks(k, fees))
+        basic, plus, family = row(indexed, "Basic"), row(indexed, "Plus"), row(indexed, "Family")
         check(
-            "4 the bare copyright notice and the share prompt are not indexed",
-            NOTICE not in indexed and SHARE not in indexed and "commissions signs and leaflets" in indexed,
-            indexed,
+            "2 the row under a cell merged down keeps its columns: Plus is North, 19 dollars a month, 40 to join",
+            (plus.get("Region"), plus.get("Monthly fee"), plus.get("Joining fee"))
+            == ("North", "19 dollars", "40 dollars")
+            and (basic.get("Region"), basic.get("Monthly fee")) == ("North", "9 dollars"),
+            {"Basic": basic, "Plus": plus, "indexed": indexed},
         )
-        found = search(k, base, "Who holds copyright in a commissioned design?")
         check(
-            "5 a search for the sentence returns it from the page",
-            any(SENTENCE in p["text"] and p.get("itemId") == page.get("id") for p in found),
-            [(p.get("itemId"), p["text"][:80]) for p in found],
+            "3 a cell merged across two columns is read once, under the first of them",
+            (family.get("Region"), family.get("Monthly fee")) == ("South", "32 dollars, joining included")
+            and indexed.count("32 dollars, joining included") == 1,
+            {"Family": family, "indexed": indexed},
+        )
+        found = search(k, base, "What is the monthly fee for the Plus plan?")
+        answer = next((p for p in found if p.get("itemId") == fees.get("id")), {})
+        cited = row(answer.get("text", ""), "Plus")
+        check(
+            "4 a search for a plan returns its row with the fee under Monthly fee",
+            (cited.get("Monthly fee"), cited.get("Region")) == ("19 dollars", "North"),
+            [(p.get("itemId"), p["text"][:200]) for p in found],
+        )
+
+        times = "\n".join(chunks(k, opening))
+        once = [
+            "Each Northgate clinic keeps its own opening times.",
+            "Millbrook | 7 am | 6 pm",
+            "Ashdown | 8 am | 9 pm",
+        ]
+        check(
+            "5 a table inside a layout table is indexed once",
+            [times.count(text) for text in once] == [1, 1, 1] and times.count("Millbrook") == 1,
+            times,
         )
     finish()
 

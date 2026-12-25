@@ -784,9 +784,9 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/kb-service/a-source-whose-document-failed-to.md` | uc-1008: A source whose document failed to read says Degraded with the count |
 | `usecases/platform-service/a-risk-admin-keeps-a-risk.md` | uc-1010: A risk admin keeps a risk register |
 | `usecases/agents-service/fair-run-turns.md` | uc-1012: Fair run turns |
-| `usecases/knowledge/a-website-page-inside-one-form.md` | uc-1200: A website page inside one form is indexed with its text |
-| `usecases/knowledge/a-page-with-a-small-article.md` | uc-1201: A page with a small article keeps its body text |
-| `usecases/knowledge/an-html-table-with-merged-cells.md` | uc-1202: An HTML table with merged cells answers with the right column |
-| `usecases/knowledge/a-cleaned-page-keeps-a-sentence.md` | uc-1203: A cleaned page keeps a sentence that starts like boilerplate |
-| `usecases/knowledge/a-document-emptied-by-cleaning-says.md` | uc-1204: A document emptied by cleaning says why |
-| `usecases/knowledge/a-numbered-procedure-answers-with-its.md` | uc-1205: A numbered procedure answers with its step numbers |
+| `usecases/knowledge/a-website-page-inside-one-form.md` | uc-1201: A website page inside one form is indexed with its text |
+| `usecases/knowledge/a-page-with-a-small-article.md` | uc-1202: A page with a small article keeps its body text |
+| `usecases/knowledge/an-html-table-with-merged-cells.md` | uc-1203: An HTML table with merged cells answers with the right column |
+| `usecases/knowledge/a-cleaned-page-keeps-a-sentence.md` | uc-1204: A cleaned page keeps a sentence that starts like boilerplate |
+| `usecases/knowledge/a-document-emptied-by-cleaning-says.md` | uc-1205: A document emptied by cleaning says why |
+| `usecases/knowledge/a-numbered-procedure-answers-with-its.md` | uc-1206: A numbered procedure answers with its step numbers |

@@ -1,6 +1,6 @@
 # A cleaned page keeps a sentence that starts like boilerplate
 
-Status: passing. Id: `uc-1203`. Service: `kb-service`. Layers: api.
+Status: passing. Id: `uc-1204`. Service: `kb-service`. Layers: api.
 
 Short title: A cleaned page keeps a sentence that starts like boilerplate
 
@@ -42,7 +42,7 @@ lines and leftover markup.
 | The website plugin | The plugins checkout beside this one, or `OPS_PLUGINS_REPO` |
 | A site to crawl | `lib/fake_help_site.py` serves the pages on https; a security admin allows its host first |
 
-Run: `make usecase-test UC=uc-1203 LAYER=api`.
+Run: `make usecase-test UC=uc-1204 LAYER=api`.
 
 ## Steps and expected results
 
@@ -58,7 +58,7 @@ Run: `make usecase-test UC=uc-1203 LAYER=api`.
 
 | Layer | Script | State |
 |---|---|---|
-| api | `kb-service/scripts/test-uc-1203-api.py` | passing |
+| api | `kb-service/scripts/test-uc-1204-api.py` | passing |
 
 The pages are crawled by a website source, which removes page furniture and keeps the main content only by default.
 The checks read what was indexed from `GET /v1/items/{id}` (`detail.chunks`) and from `POST

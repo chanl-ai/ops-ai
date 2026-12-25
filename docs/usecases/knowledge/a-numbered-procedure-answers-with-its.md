@@ -1,6 +1,6 @@
 # A numbered procedure answers with its step numbers
 
-Status: passing. Id: `uc-1205`. Service: `kb-service`. Layers: api.
+Status: passing. Id: `uc-1206`. Service: `kb-service`. Layers: api.
 
 Short title: A numbered procedure answers with its step numbers
 
@@ -38,7 +38,7 @@ assumes nothing beyond a knowledge base.
 | PostgreSQL with pgvector, and OPA | `make db-up` |
 | kb-service with its files-service and documents-service | `knowledge()` in `lib/html_pages.py`, on the run's own ports and database |
 
-Run: `make usecase-test UC=uc-1205 LAYER=api`.
+Run: `make usecase-test UC=uc-1206 LAYER=api`.
 
 ## Steps and expected results
 
@@ -54,7 +54,7 @@ Run: `make usecase-test UC=uc-1205 LAYER=api`.
 
 | Layer | Script | State |
 |---|---|---|
-| api | `kb-service/scripts/test-uc-1205-api.py` | passing |
+| api | `kb-service/scripts/test-uc-1206-api.py` | passing |
 
 The pages are HTML files in a file source created with `"cleaning": {"furniture": true, "mainContent": true}`. The
 checks read what was indexed from `GET /v1/items/{id}` (`detail.chunks`) and from `POST /v1/knowledge-bases/search`.

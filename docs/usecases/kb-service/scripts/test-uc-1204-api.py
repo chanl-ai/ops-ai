@@ -1,62 +1,57 @@
 # The use case runner puts docs/usecases/lib (usecase_harness) on the path; pyright alone cannot see it.
 # pyright: basic, reportMissingImports=false
-"""uc-1204 a document emptied by cleaning says why, api layer:
-docs/usecases/knowledge/a-document-emptied-by-cleaning-says.md. Two HTML files in a file source with cleaning on
-(page furniture removed, main content only), read by the run's own kb-service, files-service and documents-service; no
-model is called."""
+"""uc-1204 a cleaned page keeps a sentence that starts like boilerplate, api layer:
+docs/usecases/knowledge/a-cleaned-page-keeps-a-sentence.md. A website source crawls one page of the fake help site
+(docs/usecases/lib/fake_help_site.py); a website source's split removes boilerplate lines and leftover markup. Every
+service runs on the use case's own ports and database; no model is called."""
 
 from __future__ import annotations
 
-import re
+from html_pages import chunks, search, site_source, website
+from usecase_harness import check, finish
 
-from html_pages import chunks, file_source, knowledge
-from usecase_harness import check, data, finish
+SENTENCE = "Copyright in a commissioned design passes to the client on final payment."
+RULE = "Approve when rate < 5 and term > 3 years"
+NOTICE = "Copyright 2026 Northgate Clinics"
+SHARE = "Share this page"
 
-# A page that is only furniture: a menu, a cookie banner and a footer.
-MENU_ONLY = """<html><head><title>Claims menu</title></head><body>
-<nav class="site-nav"><a href="/">Home</a> <a href="/claims">Claims</a> <a href="/contact">Contact</a></nav>
-<div class="cookie-banner"><p>We use cookies to remember your claim preferences.</p></div>
-<footer><p>Harbour Insurance claims line, open every day.</p></footer></body></html>"""
+# Two sentences that open like boilerplate or read like markup, beside a real copyright notice and a share prompt.
+TERMS = f"""<html><head><title>Design and finance terms</title></head><body>
+<main><h1>Design and finance terms</h1>
+<p>Northgate Clinics commissions signs and leaflets from outside designers.</p>
+<p>{SENTENCE}</p>
+<h2>Equipment finance</h2>
+<p>{RULE.replace("<", "&lt;").replace(">", "&gt;")}</p>
+<p>{SHARE}</p>
+<p>{NOTICE}</p>
+</main></body></html>"""
 
-# The same furniture around a main article.
-LATE = """<html><head><title>Telling us late</title></head><body>
-<nav class="site-nav"><a href="/">Home</a> <a href="/claims">Claims</a> <a href="/contact">Contact</a></nav>
-<div class="cookie-banner"><p>We use cookies to remember your claim preferences.</p></div>
-<main><h1>Telling us late</h1>
-<p>You can still claim after the 30 day window if the delay did not harm our assessment of the damage.</p></main>
-<footer><p>Harbour Insurance claims line, open every day.</p></footer></body></html>"""
-
-NO_TEXT = "The document has no text to index."
+PAGES = {"/terms/design-and-finance": TERMS}
 
 
 def main() -> None:
-    with knowledge("uc-1204") as k:
-        _base, taken = file_source(k, "Claims", {"claims-menu.html": MENU_ONLY, "telling-us-late.html": LATE})
-        menu, late = taken.get("claims-menu.html") or {}, taken.get("telling-us-late.html") or {}
-        check("1 the page that is only furniture is listed as failed", menu.get("status") == "failed", menu)
-
-        said = str(menu.get("error") or "")
-        count = re.search(r"\((\d+) characters?\)", said)
+    with website("uc-1204", PAGES) as (k, site):
+        base, src, taken = site_source(k, site, "Clinic terms", ["/terms/**"])
+        page = taken.get("/terms/design-and-finance") or {}
         check(
-            "2 its error says cleaning removed all of its text, with how many characters",
-            "leaning removed" in said and count is not None and int(count.group(1)) > 40 and said != NO_TEXT,
-            said,
-        )
-        shown = data(k.get(f"/v1/items/{menu.get('id')}")) or {}
-        check(
-            "3 the document's own page gives the same reason and names the settings to turn off",
-            shown.get("error") == said and "Remove page furniture" in said and "Main content only" in said,
-            shown.get("error"),
+            "1 the website source cleans boilerplate lines and indexes the page",
+            page.get("status") == "indexed" and "clean" in src["ingest"]["strategies"],
+            {"status": page.get("status"), "error": page.get("error"), "strategies": src["ingest"]["strategies"]},
         )
 
-        indexed = "\n".join(chunks(k, late))
+        indexed = "\n".join(chunks(k, page))
+        check("2 a sentence that opens with Copyright is indexed whole", SENTENCE in indexed, indexed)
+        check("3 a comparison written with < and > is indexed whole", RULE in indexed, indexed)
         check(
-            "4 a page with an article in the same source is indexed, without its menu, banner or footer",
-            late.get("status") == "indexed"
-            and "claim after the 30 day window" in indexed
-            and "cookies" not in indexed
-            and "claims line" not in indexed,
-            {"status": late.get("status"), "error": late.get("error"), "indexed": indexed},
+            "4 the bare copyright notice and the share prompt are not indexed",
+            NOTICE not in indexed and SHARE not in indexed and "commissions signs and leaflets" in indexed,
+            indexed,
+        )
+        found = search(k, base, "Who holds copyright in a commissioned design?")
+        check(
+            "5 a search for the sentence returns it from the page",
+            any(SENTENCE in p["text"] and p.get("itemId") == page.get("id") for p in found),
+            [(p.get("itemId"), p["text"][:80]) for p in found],
         )
     finish()
 

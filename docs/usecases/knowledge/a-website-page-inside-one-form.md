@@ -1,6 +1,6 @@
 # A website page inside one form is indexed with its text
 
-Status: passing. Id: `uc-1200`. Service: `kb-service`. Layers: api.
+Status: passing. Id: `uc-1201`. Service: `kb-service`. Layers: api.
 
 Short title: A website page inside one form is indexed with its text
 
@@ -41,7 +41,7 @@ website plugin is on for the team and the site's host is allowed.
 | The website plugin | The plugins checkout beside this one, or `OPS_PLUGINS_REPO` |
 | A site to crawl | `lib/fake_help_site.py` serves the pages on https; a security admin allows its host first |
 
-Run: `make usecase-test UC=uc-1200 LAYER=api`.
+Run: `make usecase-test UC=uc-1201 LAYER=api`.
 
 ## Steps and expected results
 
@@ -57,7 +57,7 @@ Run: `make usecase-test UC=uc-1200 LAYER=api`.
 
 | Layer | Script | State |
 |---|---|---|
-| api | `kb-service/scripts/test-uc-1200-api.py` | passing |
+| api | `kb-service/scripts/test-uc-1201-api.py` | passing |
 
 The pages are crawled by a website source, which removes page furniture and keeps the main content only by default.
 The checks read what was indexed from `GET /v1/items/{id}` (`detail.chunks`) and from `POST

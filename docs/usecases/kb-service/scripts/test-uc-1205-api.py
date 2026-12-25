@@ -1,70 +1,62 @@
 # The use case runner puts docs/usecases/lib (usecase_harness) on the path; pyright alone cannot see it.
 # pyright: basic, reportMissingImports=false
-"""uc-1205 a numbered procedure answers with its step numbers, api layer:
-docs/usecases/knowledge/a-numbered-procedure-answers-with-its.md. An HTML file in a file source with cleaning on (page
-furniture removed, main content only), read by the run's own kb-service, files-service and documents-service; no model
-is called."""
+"""uc-1205 a document emptied by cleaning says why, api layer:
+docs/usecases/knowledge/a-document-emptied-by-cleaning-says.md. Two HTML files in a file source with cleaning on
+(page furniture removed, main content only), read by the run's own kb-service, files-service and documents-service; no
+model is called."""
 
 from __future__ import annotations
 
-from html_pages import chunks, file_source, knowledge, search
-from usecase_harness import check, finish
+import re
 
-# Three numbered steps, the second with two sub-items, then a bullet that holds a small table.
-COLLECTION = """<html><head><title>Book a pallet collection</title></head><body><main>
-<h1>Book a pallet collection</h1>
-<p>Kestrel Freight collects pallets from a depot on the next working day.</p>
-<ol>
-<li>Weigh each pallet and write the weight on its label.</li>
-<li>Choose a collection window:
-<ul><li>Morning, from 7 am to noon.</li><li>Afternoon, from noon to 5 pm.</li></ul></li>
-<li>Print the collection note and hand it to the driver.</li>
-</ol>
-<h2>Size limits</h2>
-<ul><li>A pallet over its limit is not collected:
-<table><tr><th>Pallet type</th><th>Maximum weight</th></tr>
-<tr><td>Standard</td><td>900 kilograms</td></tr>
-<tr><td>Half</td><td>450 kilograms</td></tr></table></li></ul>
-</main></body></html>"""
+from html_pages import chunks, file_source, knowledge
+from usecase_harness import check, data, finish
 
-STEPS = [
-    "1. Weigh each pallet and write the weight on its label.",
-    "2. Choose a collection window:",
-    "3. Print the collection note and hand it to the driver.",
-]
-SUB_ITEMS = ["- Morning, from 7 am to noon.", "- Afternoon, from noon to 5 pm."]
+# A page that is only furniture: a menu, a cookie banner and a footer.
+MENU_ONLY = """<html><head><title>Claims menu</title></head><body>
+<nav class="site-nav"><a href="/">Home</a> <a href="/claims">Claims</a> <a href="/contact">Contact</a></nav>
+<div class="cookie-banner"><p>We use cookies to remember your claim preferences.</p></div>
+<footer><p>Harbour Insurance claims line, open every day.</p></footer></body></html>"""
+
+# The same furniture around a main article.
+LATE = """<html><head><title>Telling us late</title></head><body>
+<nav class="site-nav"><a href="/">Home</a> <a href="/claims">Claims</a> <a href="/contact">Contact</a></nav>
+<div class="cookie-banner"><p>We use cookies to remember your claim preferences.</p></div>
+<main><h1>Telling us late</h1>
+<p>You can still claim after the 30 day window if the delay did not harm our assessment of the damage.</p></main>
+<footer><p>Harbour Insurance claims line, open every day.</p></footer></body></html>"""
+
+NO_TEXT = "The document has no text to index."
 
 
 def main() -> None:
     with knowledge("uc-1205") as k:
-        base, taken = file_source(k, "Depot procedures", {"book-a-pallet-collection.html": COLLECTION})
-        page = taken.get("book-a-pallet-collection.html") or {}
-        check("1 the page is indexed", page.get("status") == "indexed", (page.get("status"), page.get("error")))
+        _base, taken = file_source(k, "Claims", {"claims-menu.html": MENU_ONLY, "telling-us-late.html": LATE})
+        menu, late = taken.get("claims-menu.html") or {}, taken.get("telling-us-late.html") or {}
+        check("1 the page that is only furniture is listed as failed", menu.get("status") == "failed", menu)
 
-        indexed = "\n".join(chunks(k, page))
-        lines = [line.strip() for line in indexed.splitlines()]
-        at = [lines.index(step) if step in lines else -1 for step in STEPS]
+        said = str(menu.get("error") or "")
+        count = re.search(r"\((\d+) characters?\)", said)
         check(
-            "2 each step is indexed with its number, in order",
-            -1 not in at and at == sorted(at),
-            {"missing": [step for step in STEPS if step not in lines], "indexed": indexed},
+            "2 its error says cleaning removed all of its text, with how many characters",
+            "leaning removed" in said and count is not None and int(count.group(1)) > 40 and said != NO_TEXT,
+            said,
         )
-        subs = [lines.index(item) if item in lines else -1 for item in SUB_ITEMS]
+        shown = data(k.get(f"/v1/items/{menu.get('id')}")) or {}
         check(
-            "3 the sub-items of step 2 are indexed with their markers, between steps 2 and 3",
-            -1 not in at and -1 not in subs and all(at[1] < sub < at[2] for sub in subs),
-            {"steps": at, "sub-items": subs, "indexed": indexed},
+            "3 the document's own page gives the same reason and names the settings to turn off",
+            shown.get("error") == said and "Remove page furniture" in said and "Main content only" in said,
+            shown.get("error"),
         )
+
+        indexed = "\n".join(chunks(k, late))
         check(
-            "4 a table inside a list item is indexed with its header and cells",
-            "Pallet type | Maximum weight" in lines and "Standard | 900 kilograms" in lines,
-            indexed,
-        )
-        found = search(k, base, "What do I hand to the driver?")
-        check(
-            "5 a search for a step returns the passage with the step's number",
-            any(STEPS[2] in p["text"] and p.get("itemId") == page.get("id") for p in found),
-            [(p.get("itemId"), p["text"][:200]) for p in found],
+            "4 a page with an article in the same source is indexed, without its menu, banner or footer",
+            late.get("status") == "indexed"
+            and "claim after the 30 day window" in indexed
+            and "cookies" not in indexed
+            and "claims line" not in indexed,
+            {"status": late.get("status"), "error": late.get("error"), "indexed": indexed},
         )
     finish()
 
