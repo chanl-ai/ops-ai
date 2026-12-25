@@ -414,3 +414,30 @@ async def test_two_matches_that_cannot_be_looked_up_are_answered_in_the_same_sen
     named = await _named_while_lookups_fail(monkeypatch, failing=2)
     assert not named.ok and named.output["error"] == SEARCH_DOWN, named.output
     assert INSIDE not in json.dumps(named.output) and "10.0.0.7" not in json.dumps(named.output), named.output
+
+
+REACH_DOWN = "The team's files cannot be reached right now. Try again in a moment."
+
+
+async def test_a_file_named_by_id_that_cannot_be_looked_up_is_answered_in_one_plain_sentence(monkeypatch: Any) -> None:
+    """The file's own lookup fails: the person is told to try again, in fixed words, and nothing is read."""
+    real = FakeFilesService.handle
+    down: set[str] = set()
+    asked: list[str] = []
+
+    def down_for_the_file(self: FakeFilesService, request: httpx.Request) -> httpx.Response:
+        if request.method == "GET" and request.url.path in down:
+            asked.append(request.url.path)
+            return httpx.Response(503, json={"success": False, "error": {"code": "unavailable", "message": INSIDE}})
+        return real(self, request)
+
+    # Before the rig: a client holds the handler it was made with.
+    monkeypatch.setattr(FakeFilesService, "handle", down_for_the_file)
+    tools, files, documents = await _rig()
+    fid = await _upload(files, OPS, "report-march.txt")
+    down.add(f"/v1/files/{fid}")
+    read = await _ask(tools, "read_file", _person(CASES), file=fid)
+    assert asked == [f"/v1/files/{fid}"], "the file's own lookup was the one call to fail"
+    assert not read.ok and read.output["error"] == REACH_DOWN, read.output
+    assert INSIDE not in json.dumps(read.output) and "10.0.0.7" not in json.dumps(read.output), read.output
+    assert documents.reads == 0

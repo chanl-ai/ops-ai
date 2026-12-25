@@ -41,6 +41,9 @@ WAIT_S = FILE_TOOL_TIMEOUT_MS / 1000 - 5
 POLL_S = 1.0
 # Files a name search offers when it matches several.
 MATCHES = 10
+# What an agent is told when the files service refuses: fixed sentences, never the refusal's own text.
+FILES_NOT_REACHED = "The team's files cannot be reached right now. Try again in a moment."
+FILES_NOT_SEARCHED = "The team's files cannot be searched right now. Try again in a moment."
 
 
 def _reason(answer: Json, otherwise: str) -> str:
@@ -109,7 +112,7 @@ class FileTools:
             pass
         except FilesRefused as e:
             if e.status not in (400, 404, 422):
-                return ToolOutcome(False, {"error": f"Files cannot be reached: {e.message}"})
+                return ToolOutcome(False, {"error": FILES_NOT_REACHED})
         else:
             if _may_read(person, found, team):
                 return found
@@ -125,8 +128,9 @@ class FileTools:
             if person is not None:
                 details = await self._details(tenant, team, matches)
                 matches = [f for f in details if f is not None and _may_read(person, f, team)]
-        except FilesRefused as e:
-            return ToolOutcome(False, {"error": f"Files cannot be searched: {e.message}"})
+        except FilesRefused:
+            # One fixed sentence: the refusal's own text is the files service's, not something to tell an agent.
+            return ToolOutcome(False, {"error": FILES_NOT_SEARCHED})
         exact = [f for f in matches if f.name.lower() == ref.lower()]
         picks = exact or matches
         if len(picks) == 1:
