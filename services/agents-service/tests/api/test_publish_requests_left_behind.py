@@ -37,7 +37,6 @@ from tests.saves import save_agent
 BUILDER_A = person("alf", "team_a", "builder")
 ADMIN_A = person("ann", "team_a", "admin")
 ADMIN_B = person("bea", "team_b", "admin")
-BUILDER_B = person("bo", "team_b", "builder")
 DECISION_ROUTES = ("/v1/publish-requests/{id}/decision", "/reviews/{id}/decision")
 SKILL = {
     "name": "Hardship request triage",
@@ -49,6 +48,13 @@ RULE = {"name": "No investment advice", "topics": ["investment advice"], "messag
 
 class GraphBuildFailedError(RuntimeError):
     """The failure the agent graph builder is made to raise."""
+
+
+def own_team(builder: str, admin: str) -> tuple[dict[str, str], dict[str, str]]:
+    """A builder and an admin of a team no other case uses. SQL Server is not emptied between cases, so a case that
+    compares a whole team list needs a team that holds only what it saved."""
+    team = f"team_{uuid4().hex[:8]}"
+    return person(builder, team, "builder"), person(admin, team, "admin")
 
 
 def no_graph(agent_id: str) -> Any:
@@ -93,12 +99,14 @@ def _data(r: Any, status: int = 200) -> Any:
     return r.json()["data"]
 
 
-async def decide(c: AsyncClient, request_id: str, decision: str, *, route: str = DECISION_ROUTES[0]) -> Any:
-    """Team A's admin decides; a reject or a return carries its reason."""
+async def decide(
+    c: AsyncClient, request_id: str, decision: str, *, route: str = DECISION_ROUTES[0], by: dict[str, str] = ADMIN_A
+) -> Any:
+    """The owning team's admin decides; a reject or a return carries its reason."""
     body: dict[str, Any] = {"decision": decision}
     if decision != "approved":
         body["reason"] = "Not this week"
-    return await c.post(route.format(id=request_id), json=body, headers=ADMIN_A)
+    return await c.post(route.format(id=request_id), json=body, headers=by)
 
 
 async def request_of(c: AsyncClient, request_id: str, who: dict[str, str] = ADMIN_A) -> Any:
@@ -205,13 +213,14 @@ async def test_a_pause_that_arrives_while_an_approve_is_under_way_still_holds_af
     assert await serving(c, agent_id) == (2, 2)
 
 
-async def workflow_waiting(c: AsyncClient, outcome: str = "small") -> tuple[str, str]:
-    """A workflow of team A that was never live, waiting for review: (its delete path, its request id)."""
+async def workflow_waiting(
+    c: AsyncClient, outcome: str = "small", *, by: dict[str, str] = BUILDER_A
+) -> tuple[str, str]:
+    """A workflow of the builder's team that was never live, waiting for review: (its delete path, its request
+    id)."""
     wid = f"wf_{uuid4().hex[:8]}"
-    _data(
-        await c.post("/v1/workflows/definitions", json={"definition": definition(wid, outcome)}, headers=BUILDER_A), 201
-    )
-    asked = _data(await c.post(f"/v1/workflows/definitions/{wid}/publish-requests", json={}, headers=BUILDER_A), 201)
+    _data(await c.post("/v1/workflows/definitions", json={"definition": definition(wid, outcome)}, headers=by), 201)
+    asked = _data(await c.post(f"/v1/workflows/definitions/{wid}/publish-requests", json={}, headers=by), 201)
     assert asked["status"] == "pending", asked
     return f"/v1/workflows/definitions/{wid}", str(asked["id"])
 
@@ -234,8 +243,8 @@ async def guardrail_waiting(c: AsyncClient) -> tuple[str, str]:
 WAITING = {"workflow": workflow_waiting, "skill": skill_waiting, "guardrail": guardrail_waiting}
 
 
-async def deleted(c: AsyncClient, path: str) -> None:
-    gone = await c.delete(path, headers=ADMIN_A)
+async def deleted(c: AsyncClient, path: str, *, by: dict[str, str] = ADMIN_A) -> None:
+    gone = await c.delete(path, headers=by)
     assert gone.status_code == 204, gone.text
 
 
@@ -282,37 +291,39 @@ async def test_an_old_request_does_not_publish_a_different_workflow_saved_under_
     reviewed: tuple[AsyncClient, Any], left_open_by: str
 ) -> None:
     c, rt = reviewed
-    path, request_id = await workflow_waiting(c, outcome="reviewed")
+    builder, admin = own_team("alf", "ann")
+    path, request_id = await workflow_waiting(c, outcome="reviewed", by=builder)
     wid = path.rsplit("/", 1)[1]
     with tenant_scope(TENANT):
         before = await AgentRegistry(rt.db).request(request_id)
-    await deleted(c, path)
+    await deleted(c, path, by=admin)
     if left_open_by == "an_earlier_delete":
         await reopened(rt, request_id, before)
     other = {"definition": definition(wid, outcome="never_reviewed")}
-    assert _data(await c.post("/v1/workflows/definitions", json=other, headers=BUILDER_A), 201)["version"] == 1
+    assert _data(await c.post("/v1/workflows/definitions", json=other, headers=builder), 201)["version"] == 1
     # Nobody asked to publish the new workflow, so the Workflows list shows it as the draft its own page shows.
     page = {"page": 1, "pageSize": 50}
-    listed = _data(await c.get("/v1/workflows/definitions", params=page, headers=BUILDER_A))["data"]
+    listed = _data(await c.get("/v1/workflows/definitions", params=page, headers=builder))["data"]
     shown = {row["workflowId"]: row["status"] for row in listed}
     assert shown == {wid: "draft"}, f"the Workflows list shows the workflow nobody asked to publish as {shown}"
 
-    late = await decide(c, request_id, "approved")
-    now = _data(await c.get(path, headers=BUILDER_A))
+    late = await decide(c, request_id, "approved", by=admin)
+    now = _data(await c.get(path, headers=builder))
     went = f"approving the old request answered {late.status_code} and left the workflow nobody reviewed {now['stage']}"
     # Refused as decided or stale, or not found when the request names no team and nobody may read it.
     assert late.status_code in (404, 409), went
     assert (now["liveVersion"], now["stage"]) == (None, "draft"), went
-    kept = await request_of(c, request_id)
+    kept = await request_of(c, request_id, admin)
     assert kept.status_code == 404 or kept.json()["data"]["status"] != "approved", kept.text
 
 
 async def test_a_team_saving_under_a_deleted_workflows_id_neither_reads_nor_decides_its_old_request(
     reviewed: tuple[AsyncClient, Any],
 ) -> None:
-    """Team A's request was left open by a delete made before requests were withdrawn, and team B then saves a workflow
-    of its own under that id. The stored status is read because the request may be not found for everyone."""
+    """Team A's request was left open by a delete made before requests were withdrawn, and another team then saves a
+    workflow of its own under that id. The stored status is read because the request may be not found for everyone."""
     c, rt = reviewed
+    builder_b, admin_b = own_team("bo", "bea")
     path, request_id = await workflow_waiting(c, outcome="reviewed")
     wid = path.rsplit("/", 1)[1]
     reg = AgentRegistry(rt.db)
@@ -321,26 +332,26 @@ async def test_a_team_saving_under_a_deleted_workflows_id_neither_reads_nor_deci
     await deleted(c, path)
     await reopened(rt, request_id, before)
     theirs = {"definition": definition(wid, outcome="team_b_never_reviewed")}
-    assert _data(await c.post("/v1/workflows/definitions", json=theirs, headers=BUILDER_B), 201)["version"] == 1
+    assert _data(await c.post("/v1/workflows/definitions", json=theirs, headers=builder_b), 201)["version"] == 1
 
-    opened = await request_of(c, request_id, ADMIN_B)
+    opened = await request_of(c, request_id, admin_b)
     assert opened.status_code == 404, f"team B's admin opened team A's old request ({opened.status_code})"
-    assert (await c.get(f"/reviews/{request_id}", headers=ADMIN_B)).status_code == 404
+    assert (await c.get(f"/reviews/{request_id}", headers=admin_b)).status_code == 404
     for view in ("open", "resolved"):
-        listed = _data(await c.get("/reviews", params={"view": view, "page": 1, "pageSize": 50}, headers=ADMIN_B))
+        listed = _data(await c.get("/reviews", params={"view": view, "page": 1, "pageSize": 50}, headers=admin_b))
         assert request_id not in {r["id"] for r in listed["data"]}, f"listed for team B under {view}"
     page = {"page": 1, "pageSize": 50}
-    rows = _data(await c.get("/v1/workflows", params=page, headers=BUILDER_B))["data"]
+    rows = _data(await c.get("/v1/workflows", params=page, headers=builder_b))["data"]
     asked = {row["id"]: row.get("pendingPublish") for row in rows}
     assert asked == {wid: None}, f"team B's Workflows list shows team A's request on its own workflow: {asked}"
     answers: list[int] = []
     for decision in ("approved", "rejected"):
         body = {"decision": decision, "reason": "Ours now"}
-        sent = await c.post(f"/v1/publish-requests/{request_id}/decision", json=body, headers=ADMIN_B)
+        sent = await c.post(f"/v1/publish-requests/{request_id}/decision", json=body, headers=admin_b)
         answers.append(sent.status_code)
     with tenant_scope(TENANT):
         stored = (await reg.request(request_id)).status
-    now = _data(await c.get(path, headers=BUILDER_B))
+    now = _data(await c.get(path, headers=builder_b))
     ended = f"team B's approve and reject answered {answers}, the request is stored {stored}, workflow {now['stage']}"
     assert all(a in (403, 404) for a in answers), ended
     assert stored not in ("approved", "rejected"), ended
