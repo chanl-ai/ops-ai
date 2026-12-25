@@ -2670,12 +2670,13 @@ class KnowledgeStore(Store):
         return ended
 
     async def copies_of(self, tenant: str, item_id: str, digest: str | None) -> list[ItemRow]:
-        """The documents left out of search for `item_id`, and the live ones never indexed because another document
-        held the cleaned content `digest`."""
+        """The documents left out of search for `item_id`, and the live ones skipped because another document held the
+        cleaned content `digest`, among them those now waiting for or failed on a newer file."""
         i = kb_items
         left_out = i.c.duplicate_of == item_id
         if digest:
-            skipped = sa.and_(i.c.status == "skipped", i.c.content_digest == digest, i.c.retired_at.is_(None))
+            was_skipped = sa.or_(i.c.status == "skipped", i.c.duplicate_of == SKIPPED_COPY)
+            skipped = sa.and_(was_skipped, i.c.content_digest == digest, i.c.retired_at.is_(None))
             left_out = sa.or_(left_out, skipped)
         q = sa.select(*ITEM_COLUMNS, _has_flags(tenant)).where(
             i.c.tenant_id == tenant, i.c.id != item_id, left_out, team_visible(i)

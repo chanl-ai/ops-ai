@@ -3309,14 +3309,19 @@ class KnowledgeService:
         tenant = who.tenant_id
         copies = await self.store.copies_of(tenant, str(kept.id), kept.content_digest)
         for copy in copies:
-            if copy.status != "skipped":
+            waiting = copy.duplicate_of == SKIPPED_COPY  # skipped, then given a newer file that is not read yet
+            if copy.status != "skipped" and not waiting:
                 await self.store.update_item(tenant, str(copy.id), {"duplicate_of": None, "warning": None})
                 continue
-            if not copy.file_id:
+            if not (waiting or copy.file_id):
                 continue  # nothing of it is held to read from: its next fetch reads it
             same = await self.store.same_content(tenant, str(copy.id), str(kept.content_digest))
             readers = await self.store.bases_reading(tenant, [copy.source_id, *(d.source_id for d in same)])
             if same and readers[copy.source_id] <= set().union(*(readers[d.source_id] for d in same)):
+                continue
+            if waiting:
+                # It holds the pieces it was skipped with, so they answer until the newer file is read.
+                await self.store.update_item(tenant, str(copy.id), {"duplicate_of": None, "warning": None})
                 continue
             await self.store.update_item(tenant, str(copy.id), {"indexed_with": READ_AGAIN})
             await self.start_rebuild(who, await self._source_row(who, copy.source_id), reread=False)

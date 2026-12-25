@@ -5,10 +5,18 @@ is retired while its copy is left out or was never indexed."""
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 
 import httpx
+from sqlalchemy.ext.asyncio import AsyncEngine
 
-from .conftest import sync_run
+from ops_identity.fastapi import DEV_TEAM
+from ops_kb.files import KnowledgeFiles
+from ops_kb.store import KnowledgeStore
+from ops_store.team_scope import acting_as
+
+from .conftest import kb_client, sync_run
+from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
 from .test_cleaning import html_file, source_in
 from .test_rebuild import finished
@@ -151,3 +159,27 @@ async def test_a_copy_of_an_outdated_document_is_not_left_out(client: httpx.Asyn
     await sync_run(client, new)
     arrived = await _only_item(client, new)
     assert arrived["status"] == "indexed", arrived
+
+
+async def test_retiring_the_kept_copy_frees_a_skipped_copy_whose_newer_file_is_unread(
+    engine: AsyncEngine, tenant: str, tmp_path: Path
+) -> None:
+    """A skipped copy that changed and waits for a reading still holds the text it was skipped for. Once the copy
+    kept is retired, that text is what the base answers from until the newer file is read."""
+    intake = KnowledgeFiles(tmp_path)
+    readings = LocalReadings(intake)
+    async with kb_client(engine, tenant, files=intake, readings=readings) as client:
+        _, old, new = await _two_sources(client, cleaning={"duplicates": "skip"})
+        await html_file(client, new, "depot.html", DEPOT)
+        await sync_run(client, new)
+        kept, skipped = await _only_item(client, old), await _only_item(client, new)
+        assert skipped["status"] == "skipped", skipped
+        await html_file(client, new, skipped["path"], DEPOT.replace(b"ten at night", b"nine at night"))
+        readings.down = True
+        await sync_run(client, new)
+        assert (await _only_item(client, new))["status"] == "processing"
+
+        data(await client.put(f"/v1/items/{kept['id']}/retired"))
+        with acting_as(DEV_TEAM):
+            [waiting] = await KnowledgeStore(engine).items(tenant, item_id=skipped["id"])
+    assert waiting.answers, (waiting.status, waiting.duplicate_of, waiting.chunk_count)
