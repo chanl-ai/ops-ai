@@ -86,3 +86,62 @@ test('switching thinking back to default and reads back on leaves no loop and no
   assert.equal('loop' in out, false);
   assert.equal('modelSettings' in out, false);
 });
+
+// The Caller limits card as the page holds it for an agent whose callers may not set a temperature.
+const limitsOff = {
+  allowedModels: ['chat-default'],
+  defaultModel: 'chat-default',
+  allowedKnowledgeBaseIds: [],
+  switchableToolIds: [],
+  callersMayAddInstructions: true,
+  publicKeyMay: ['tools' as const],
+};
+// "Callers may set temperature" switched on, as the switch fills it.
+const limitsOn = { ...limitsOff, temperature: { min: 0, max: 1, default: 0.3 } };
+const savedLimits = {
+  allowedModels: ['chat-default'],
+  allowedKnowledgeBaseIds: [],
+  switchableToolIds: [],
+  publicKeyMay: ['tools'],
+  callersMayAddInstructions: true,
+  conversationBudget: { maxModelCalls: 30 },
+};
+// Two agents that set no temperature: one with another model setting, one with no model settings at all.
+const { modelSettings: _fallbackOnly, ...noModelSettings } = read as unknown as Record<string, unknown>;
+const withoutTemperature: Record<string, AgentSpec> = {
+  'another model setting': { ...read, limits: savedLimits } as unknown as AgentSpec,
+  'no model settings': { ...noModelSettings, limits: savedLimits } as unknown as AgentSpec,
+};
+
+// Comes off with the fix that makes switching the limit off drop the temperature it wrote.
+const UNTIL_OFF_DROPS_IT = 'until switching the limit off drops the temperature it wrote into the model settings';
+
+for (const [name, start] of Object.entries(withoutTemperature)) {
+  test(`callers may set temperature switched on, saved, then off again leaves the agent as it was (${name})`, { todo: UNTIL_OFF_DROPS_IT }, () => {
+    const on = specWithFields(start, { limits: limitsOn }) as unknown as Record<string, unknown>;
+    assert.deepEqual((on.limits as Record<string, unknown>).temperature, { min: 0, max: 1 });
+    assert.equal((on.modelSettings as Record<string, unknown>).temperature, 0.3);
+    // The page sends only what differs from the saved agent: the limits, now without a temperature.
+    const off = specWithFields(on as unknown as AgentSpec, { limits: limitsOff }) as unknown as Record<string, unknown>;
+    const began = start as unknown as Record<string, unknown>;
+    assert.equal('modelSettings' in off, 'modelSettings' in began);
+    assert.deepEqual(off.modelSettings, began.modelSettings);
+    assert.deepEqual(off.limits, began.limits);
+    assert.deepEqual(off, began);
+  });
+
+  test(`switching it off while another model setting changes keeps only that change (${name})`, { todo: UNTIL_OFF_DROPS_IT }, () => {
+    const on = specWithFields(start, { limits: limitsOn }) as unknown as Record<string, unknown>;
+    // The page holds the saved agent's model settings, the limit's default among them, and the person adds one.
+    const off = specWithFields(on as unknown as AgentSpec, { limits: limitsOff, modelSettings: { temperature: 0.3, topP: 0.9 } }) as unknown as Record<string, unknown>;
+    const began = start as unknown as Record<string, unknown>;
+    assert.deepEqual(off.modelSettings, { ...(began.modelSettings as Record<string, unknown> | undefined), topP: 0.9 });
+    assert.deepEqual(off.limits, began.limits);
+  });
+
+  test(`callers may set temperature switched on and off within one edit changes nothing (${name})`, () => {
+    // Never saved in between: the limits the page sends are the ones it read.
+    const out = specWithFields(start, { limits: limitsOff }) as unknown as Record<string, unknown>;
+    assert.deepEqual(out, start as unknown as Record<string, unknown>);
+  });
+}
