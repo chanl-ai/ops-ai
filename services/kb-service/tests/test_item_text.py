@@ -19,11 +19,15 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from ops_contracts import readings as readings_contract
 from ops_identity import Auth
 from ops_identity.fastapi import DEV_TEAM
+from ops_ingest import ParsedDocument
+from ops_ingest.models import Paragraph, SourceMetadata
+from ops_ingest.parsers.builder import DocumentBuilder
 from ops_ingest.reading import READER_VERSION
 from ops_kb.agents import StaticAgents
 from ops_kb.app import create_kb_app
 from ops_kb.files import KnowledgeFiles
 from ops_kb.item_text import item_text
+from ops_kb.repeats import line_digest, lines_of, repeated, without
 from ops_kb.source_settings import Cleaning
 from ops_kb.store.knowledge import kb_items
 from ops_service_kit.http import Json, JsonValue
@@ -339,3 +343,41 @@ async def test_a_site_line_and_a_newsletter_line_cleaning_dropped_are_counted_an
     assert removed > 0, f"cleaning dropped two lines of this page and the document says it removed {removed} characters"
     shown = [b["text"] for s in text["sections"] for b in s["blocks"]]
     assert LATE_CLAIM in shown and REGULATED not in shown and NEWSLETTER not in shown, shown
+
+
+CARD_LINE = "- Bring your membership card to the branch."
+HELPLINE = "Call our helpline on 0800 555 0100 any day."
+
+
+def test_a_line_repeated_across_a_site_inside_a_list_is_found_and_dropped() -> None:
+    """A list is one paragraph, a line per item; a line the site repeats as one item of a list on every page is still
+    a repeated line, and dropping it leaves the page's own items."""
+    firsts = [
+        CARD_LINE,
+        "- Order a replacement card from your account page.",
+        "- Tell us your new address within a month.",
+    ]
+    docs: list[ParsedDocument] = []
+    for number, first in enumerate(firsts):
+        builder = DocumentBuilder()
+        builder.heading(f"Branch help {number}", 1)
+        builder.paragraph(f"{first}\n- {HELPLINE}")
+        source = SourceMetadata(filename=f"help-{number}.html", mime_type="text/html", size_bytes=0)
+        docs.append(builder.build(title=f"Branch help {number}", source=source))
+    found = repeated([lines_of(d) for d in docs])
+    assert line_digest(HELPLINE) in found, found
+    cleaned = without(docs[0], set(found))
+    shown = [b.text for s in cleaned.sections for b in s.blocks if isinstance(b, Paragraph)]
+    assert shown == [CARD_LINE] and cleaned.removed_chars > 0, (shown, cleaned.removed_chars)
+
+
+def test_the_document_view_hides_a_repeated_line_inside_a_list() -> None:
+    """Search leaves out a list line the site repeats on every page; a document view that still shows it tells a
+    person the line was indexed."""
+    digest = line_digest(HELPLINE)
+    assert digest is not None
+    block: Json = {"id": "p1.b0", "kind": "paragraph", "text": f"{CARD_LINE}\n- {HELPLINE}", "box": [0, 0, 1, 1]}
+    answer: Json = {"status": "done", "facts": {}, "pages": [{"number": 1, "source": "text", "blocks": [block]}]}
+    got = item_text("it1", "f1", "text/html", answer, Cleaning(site_repeats=True), repeats=[digest])
+    shown = [b["text"] for b in _blocks(got)]
+    assert shown == [CARD_LINE], shown
