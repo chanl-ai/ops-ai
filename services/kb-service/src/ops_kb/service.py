@@ -1940,7 +1940,10 @@ class KnowledgeService:
                 elif not (existing and existing.status == "failed" and existing.digest == found.digest):
                     errors.append(parse_error(await self._failed(who, s, existing, name=name, found=found, error=why)))
                 continue
-            facts = ItemFacts(path=name, title=name, mime=found.mime, modified=started, size=found.size)
+            # The file's own date; a Files too old to send one leaves the time of this sync.
+            facts = ItemFacts(
+                path=name, title=name, mime=found.mime, modified=found.uploaded_at or started, size=found.size
+            )
             if not (decision := evaluate_rules(settings.rules, facts)).included:
                 counts["excluded"] += 1
                 log.append(f"{name}: {decision.excluded_by}")

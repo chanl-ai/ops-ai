@@ -15,6 +15,7 @@ import contextlib
 import hashlib
 import json
 from dataclasses import asdict, dataclass, replace
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol
 
@@ -43,6 +44,7 @@ class Stored:
     size: int
     digest: str
     deduplicated: bool
+    uploaded_at: datetime | None = None
 
 
 class FileRejected(FileNotScanned):
@@ -137,7 +139,7 @@ class FilesServiceIntake:
             raise FileMissing(file_id) from e
         except (FilesRefused, httpx.HTTPError) as e:
             raise _unavailable(e, "read this source's files") from e
-        stored = Stored(info.id, info.name, info.mime, info.size, info.digest, False)
+        stored = Stored(info.id, info.name, info.mime, info.size, info.digest, False, info.uploaded_at)
         if info.scan.status in ("infected", "failed"):
             raise FileRejected(stored, info.scan.status)
         if info.scan.status != "clean":
@@ -218,7 +220,9 @@ class KnowledgeFiles:
         else:
             at = self._blobs / rec.digest
             file_id = str(rec.file_id)
-        stored = Stored(file_id, rec.name, rec.mime, rec.size, rec.digest, False)
+        # A record is written once, when its file is uploaded.
+        uploaded_at = datetime.fromtimestamp(path.stat().st_mtime, UTC)
+        stored = Stored(file_id, rec.name, rec.mime, rec.size, rec.digest, False, uploaded_at)
         return _Record(stored, rec.team, at)
 
     async def put(
