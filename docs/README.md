@@ -648,6 +648,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `guide/integrations/sharepoint.md` | SharePoint and OneDrive: turn it on, what it brings, settings, permissions asked, sign-in errors, limits |
 | `guide/integrations/s3.md` | Amazon S3: turn it on, what it brings, settings, permissions the key needs, limits |
 | `guide/integrations/confluence.md` | Confluence: turn it on, what it brings, settings, permissions asked, sign-in errors, limits |
+| `guide/integrations/zendesk.md` | Zendesk: turn it on, what it brings, source options, the permission asked, sign-in errors, limits |
 | `guide/integrations/website.md` | Website: turn it on, what it brings, settings, permissions asked, sign-in errors, limits |
 | `guide/integrations/sign-in-oauth.md` | Sign in with OAuth: team or personal sign-in, your own OAuth app |
 | `guide/integrations/sign-in-keys.md` | Sign in with an API key, username and password, or bearer token; each person's own key |
