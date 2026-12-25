@@ -84,3 +84,19 @@ async def test_a_save_that_changes_nothing_logs_nothing_and_a_sent_entry_is_not_
     assert [e["payload"]["detail"]["changes"] for e in log.about(src["id"])] == [
         {"collection": {"from": "Lending", "to": "Retail lending"}}
     ]
+
+
+async def test_a_base_owner_change_is_one_entry_naming_the_base_both_owners_and_the_actor(
+    engine: AsyncEngine, client: httpx.AsyncClient
+) -> None:
+    body = {"name": "Claims", "owner": "james@harborpine.example"}
+    kb = data(await client.post("/v1/knowledge-bases", json=body), 201)
+    moved = await client.patch(f"/v1/knowledge-bases/{kb['id']}", json={"owner": "maya@harborpine.example"})
+    assert moved.status_code == 200, moved.text
+    log = AuditLog()
+    await outbox_relay(engine, {"platform": log.client()}).once()
+    [entry] = log.about(kb["id"])
+    assert entry["actor"], entry
+    detail = entry["payload"]["detail"]
+    assert detail["changes"] == {"owner": {"from": "james@harborpine.example", "to": "maya@harborpine.example"}}
+    assert "Claims" in detail["summary"], detail

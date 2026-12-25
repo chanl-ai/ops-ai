@@ -48,6 +48,9 @@ class Principal(BaseModel):
     # That client's name as registered and shown on the consent page the person allowed (the `client_name` claim).
     client_name: str | None = None
     key_target: dict[str, Any] | None = None
+    # True only when the token says the sign-in provider checked the email (`email_verified: true`). A record matched
+    # by email trusts only a verified one; anyone can type an unverified address at a provider.
+    email_verified: bool = False
 
     @property
     def role(self) -> str | None:

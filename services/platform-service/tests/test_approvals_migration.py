@@ -12,6 +12,7 @@ import asyncio
 import json
 from typing import Any
 
+import pytest
 import sqlalchemy as sa
 from alembic import command
 from sqlalchemy.ext.asyncio import create_async_engine
@@ -181,9 +182,11 @@ def test_a_rollback_leaves_self_approval_on_only_where_the_workspace_had_it_on(d
         command.upgrade(alembic_config(), "head")
 
 
-def test_only_owner_keeps_workspace_manage_after_the_upgrade(database_url: str) -> None:
+def test_only_owner_keeps_workspace_manage_after_the_upgrade(database_url: str, request: pytest.FixtureRequest) -> None:
     """Before this revision a custom role, or an edited built-in role, could be saved with `workspace.manage`."""
     tenant, now = new_id("ten"), now_iso()
+    # Read at this migration's revision, so a later migration's rows are not counted; the database goes back to head.
+    request.addfinalizer(lambda: command.upgrade(alembic_config(), "head"))
     command.downgrade(alembic_config(), "0045_api_key_revision")
     try:
         writes: list[tuple[str, dict[str, Any]]] = [
@@ -211,7 +214,7 @@ def test_only_owner_keeps_workspace_manage_after_the_upgrade(database_url: str) 
                 )
         asyncio.run(_run(database_url, writes))
     finally:
-        command.upgrade(alembic_config(), "head")
+        command.upgrade(alembic_config(), "0046_roles_given_to_groups")
     [held] = asyncio.run(
         _run(
             database_url,

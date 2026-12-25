@@ -328,9 +328,11 @@ def test_the_grant_migration_gives_each_role_holding_manage_access_the_ai_risk_p
                 ]
             asyncio.run(_run(database_url, tenant, writes))
         versions = {name: _risk_grants(database_url, tenant)[1] for name, tenant in tenants.items()}
+        # To this migration's own revision: a later migration raises the version again, and this checks one.
+        command.upgrade(alembic_config(), RISK_PERMISSION)
+        after = {name: _risk_grants(database_url, tenant) for name, tenant in tenants.items()}
     finally:
         command.upgrade(alembic_config(), "head")
-    after = {name: _risk_grants(database_url, tenant) for name, tenant in tenants.items()}
     assert {name: held for name, (held, _) in after.items()} == {
         "A": [("admin", "all"), ("auditor", "all")],
         "B": [("admin", "all")],
@@ -340,7 +342,9 @@ def test_the_grant_migration_gives_each_role_holding_manage_access_the_ai_risk_p
     assert {name: version - versions[name] for name, (_, version) in after.items()} == {"A": 1, "B": 1, "C": 0}, after
     # A second run finds every holder already granted: no row written, no version raised.
     assert asyncio.run(_grant_again(database_url, _risk_revision())) == [0, 0]
-    assert {name: _risk_grants(database_url, tenant) for name, tenant in tenants.items()} == after
+    assert {name: _risk_grants(database_url, tenant)[0] for name, tenant in tenants.items()} == {
+        name: held for name, (held, _) in after.items()
+    }
 
 
 # T4

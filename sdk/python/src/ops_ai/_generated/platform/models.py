@@ -69,6 +69,7 @@ class Attention(TypedDict, closed=True):
         "above_appetite_no_plan",
         "exception_expiring",
         "waiting_on_project",
+        "high_no_mitigation",
     ]
     owner: str
     projectId: str
@@ -142,7 +143,7 @@ class BreakGlassOut(TypedDict, closed=True):
 
 class BusinessLine(TypedDict, closed=True):
     aboveAppetite: int
-    medianDaysToSignOff: int
+    medianDaysToSignOff: int | None
     name: str
     openRisks: int
     projects: int
@@ -167,7 +168,7 @@ class CategoryMix(TypedDict, closed=True):
 class CellIn(TypedDict, closed=True):
     action: str
     area: str
-    scope: NotRequired[Literal["all", "own"]]
+    scope: NotRequired[Literal["all", "own", "shared"]]
 
 
 class CertificateOut(TypedDict, closed=True):
@@ -390,7 +391,7 @@ class GrantingRole(TypedDict, closed=True):
 
 
 class GridRow(TypedDict, closed=True):
-    actions: dict[str, Literal["all", "own"] | None]
+    actions: dict[str, Literal["all", "own", "shared"] | None]
     area: str
 
 
@@ -633,7 +634,7 @@ class PeopleCountOut(TypedDict, closed=True):
 class PermissionOut(TypedDict, closed=True):
     action: str
     area: str
-    scope: Literal["all", "own"]
+    scope: Literal["all", "own", "shared"]
 
 
 class PermissionVersionOut(TypedDict, closed=True):
@@ -734,6 +735,28 @@ class Refresh(TypedDict, closed=True):
 
 class ReinviteIn(TypedDict, closed=True):
     ids: NotRequired[list[Id] | None]
+
+
+class RequiredDocument(TypedDict, closed=True):
+    key: str
+    ownerTeam: str
+    short: str | None
+    status: Literal["approved", "in_review", "drafting", "rejected", "not_started"]
+    title: str
+
+
+class RequiredDocumentGroup(TypedDict, closed=True):
+    documents: list[RequiredDocument]
+    key: Literal["every_project", "personal_data", "vendor", "ai"]
+    trigger: str
+
+
+class RequiredDocuments(TypedDict, closed=True):
+    approved: int
+    drafting: int
+    groups: list[RequiredDocumentGroup]
+    inReview: int
+    required: int
 
 
 class ResetIn(TypedDict, closed=True):
@@ -909,6 +932,7 @@ class RiskSubjectRef(TypedDict, closed=True):
 class RiskSummary(TypedDict, closed=True):
     aboveAppetite: int
     aboveAppetiteChange: int
+    highOrCritical: NotRequired[int | None]
     medianDaysToSignOff: int
     mitigationsOverdue: int
     openQuestions: int
@@ -1206,6 +1230,34 @@ class TeamRenameIn(TypedDict, closed=True):
     name: str
 
 
+class TeamRiskEntry(TypedDict, closed=True):
+    band: Literal["high", "medium", "low"]
+    category: str
+    cause: str | None
+    closedAt: str | None
+    consequence: str | None
+    createdAt: str
+    createdBy: str
+    dueOn: str | None
+    fromDraft: bool
+    id: str
+    impact: int
+    inherentScore: int
+    likelihood: int
+    mitigation: str | None
+    origin: Literal["internal", "third_party"]
+    owner: str | None
+    projectId: str
+    projectName: str
+    residualImpact: int | None
+    residualLikelihood: int | None
+    residualScore: int | None
+    revision: int
+    status: Literal["open", "closed"]
+    title: str
+    updatedAt: str
+
+
 class TransferIn(TypedDict, closed=True):
     userId: str
 
@@ -1224,7 +1276,7 @@ class WhyOut(TypedDict, closed=True):
     personId: str
     refusedBy: CheckRefusal | None
     roles: list[RoleRef]
-    scope: Literal["all", "own"] | None
+    scope: Literal["all", "own", "shared"] | None
     teamId: str
 
 
@@ -1276,7 +1328,7 @@ class AccessCheckOut(TypedDict, closed=True):
     grantedBy: list[GrantingRole]
     personId: str
     refusedBy: CheckRefusal | None
-    scope: Literal["all", "own"] | None
+    scope: Literal["all", "own", "shared"] | None
     teamId: str
 
 
@@ -1361,7 +1413,7 @@ class EffectivePermission(TypedDict, closed=True):
     action: str
     area: str
     roles: list[GrantingRole]
-    scope: Literal["all", "own"]
+    scope: Literal["all", "own", "shared"]
     securityTeamOnly: bool
 
 
@@ -1422,6 +1474,11 @@ class EnvelopePermissionVersionOut(TypedDict, closed=True):
 
 class EnvelopePolicyOut(TypedDict, closed=True):
     data: PolicyOut
+    success: Literal[True]
+
+
+class EnvelopeRequiredDocuments(TypedDict, closed=True):
+    data: RequiredDocuments
     success: Literal[True]
 
 
@@ -1683,6 +1740,12 @@ class ListResultTeamOut(TypedDict, closed=True):
     pagination: Pagination
 
 
+class ListResultTeamRiskEntry(TypedDict, closed=True):
+    data: list[TeamRiskEntry]
+    facets: dict[str, dict[str, int]]
+    pagination: Pagination
+
+
 class ListResultWorkspaceTeamOut(TypedDict, closed=True):
     data: list[WorkspaceTeamOut]
     facets: dict[str, dict[str, int]]
@@ -1755,6 +1818,7 @@ class RiskPortfolio(TypedDict, closed=True):
     attention: list[Attention]
     businessLines: list[BusinessLine]
     categories: list[CategoryMix]
+    notTracked: NotRequired[list[str] | None]
     origin: OriginMix
     projects: list[ProjectRow]
     residualMix: LevelMix
@@ -1805,6 +1869,7 @@ class RiskProjectHub(TypedDict, closed=True):
     categories: list[ProjectCategory]
     documentGroups: list[DocumentGroup]
     kbId: NotRequired[str | None]
+    notTracked: NotRequired[list[str] | None]
     project: ProjectRow
     source: Literal["sample", "stored"]
     sources: list[KnowledgeSource]
@@ -1912,6 +1977,11 @@ class EnvelopeListResultRoleOut(TypedDict, closed=True):
 
 class EnvelopeListResultTeamOut(TypedDict, closed=True):
     data: ListResultTeamOut
+    success: Literal[True]
+
+
+class EnvelopeListResultTeamRiskEntry(TypedDict, closed=True):
+    data: ListResultTeamRiskEntry
     success: Literal[True]
 
 

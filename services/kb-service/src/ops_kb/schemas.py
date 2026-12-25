@@ -112,9 +112,20 @@ class MetadataProfile(Out):
     required: list[str]
 
 
-class AccessMembers(Out):
-    mode: str
-    principals: list[str]
+class AccessPrincipal(_Section):
+    """A person a base would list if it could be limited to named people. It cannot, so no base lists anyone."""
+
+    id: str = Field(min_length=1, max_length=200)
+    level: Literal["owner", "editor", "viewer"]
+
+
+class AccessMembers(_Section):
+    """Who of the team reaches the base: always `all` of it, and `principals` is always empty. Any other list is refused
+    with 400 `named_members_off`, on a create and on a change."""
+
+    # `named` is parsed so its refusal can say why, and left out of the published values because no caller may send it.
+    mode: Literal["all", "named"] = Field(json_schema_extra={"enum": ["all"]})
+    principals: list[AccessPrincipal] = Field(default_factory=list[AccessPrincipal], max_length=500)
 
 
 class PublicLink(Out):
@@ -258,6 +269,8 @@ class KnowledgeBaseIn(In):
     # Set by the provisioning service only.
     template_id: str | None = Field(default=None, min_length=1, max_length=120)
     protection: Literal["system", "managed"] | None = None
+    # `risk` for an AI Risk project's base; only an AI Risk manager or the provisioning service sets it, and only here.
+    app: Literal["risk"] | None = None
     owner: str | None = None
     description: str = ""
     color: str = "blue"
@@ -338,6 +351,8 @@ class KnowledgeBase(Out):
     # From the provisioning service: the template it was made from, and `system` or `managed`; null otherwise.
     template_id: str | None = None
     protection: Literal["system", "managed"] | None = None
+    # `risk` for a base made for an AI Risk project, set at create and never changed; None for every other base.
+    app: Literal["risk"] | None = None
     description: str
     color: str
     owner: str
@@ -559,6 +574,9 @@ class KnowledgeBaseDetail(KnowledgeBaseRow):
     can_edit: bool | None = None
     can_delete: bool | None = None
     can_publish: bool | None = None
+    # Why the caller reaches the base: `team` (open to the team), `service`, `owner`, `creator`, `listed`, or
+    # `risk_reviewer` (an AI Risk manager reading an AI Risk project's base they are not listed on).
+    reached_as: Literal["team", "service", "owner", "creator", "listed", "risk_reviewer"] | None = None
 
 
 class Reader(Out):

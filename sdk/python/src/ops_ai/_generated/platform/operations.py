@@ -779,7 +779,7 @@ OPERATIONS: dict[str, Operation] = {
         "method": "GET",
         "path": "/v1/risk/portfolio",
         "pathParams": [],
-        "query": [],
+        "query": ["weeks"],
         "stream": False,
     },
     "risk_project_activity": {
@@ -789,6 +789,15 @@ OPERATIONS: dict[str, Operation] = {
         "path": "/v1/risk/projects/{project_id}/activity",
         "pathParams": ["project_id"],
         "query": ["page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
+        "stream": False,
+    },
+    "risk_project_documents": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/risk/projects/{project_id}/documents",
+        "pathParams": ["project_id"],
+        "query": [],
         "stream": False,
     },
     "risk_project_evidence": {
@@ -879,6 +888,29 @@ OPERATIONS: dict[str, Operation] = {
         "path": "/v1/risk/projects/{project_id}/assessments",
         "pathParams": ["project_id"],
         "query": [],
+        "stream": False,
+    },
+    "risk_team_register": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/risk/register",
+        "pathParams": [],
+        "query": [
+            "projectId",
+            "category",
+            "origin",
+            "status",
+            "band",
+            "owner",
+            "cell",
+            "page",
+            "pageSize",
+            "search",
+            "sortBy",
+            "sortOrder",
+            "ids",
+        ],
         "stream": False,
     },
     "roles_create": {
@@ -1714,9 +1746,9 @@ class Operations:
             None,
         )  # type: ignore[no-any-return]
 
-    def risk_portfolio(self) -> RiskPortfolio:
+    def risk_portfolio(self, *, weeks: int | None = None) -> RiskPortfolio:
         "Portfolio"
-        return self._t.call(SERVICE, OPERATIONS["risk_portfolio"], {}, {}, {}, None)  # type: ignore[no-any-return]
+        return self._t.call(SERVICE, OPERATIONS["risk_portfolio"], {}, {"weeks": weeks}, {}, None)  # type: ignore[no-any-return]
 
     def risk_create_project(self, body: RiskProjectIn) -> RiskProject:
         "Create Project"
@@ -1813,6 +1845,10 @@ class Operations:
             None,
         )  # type: ignore[no-any-return]
 
+    def risk_project_documents(self, project_id: str) -> RequiredDocuments:
+        "Project Documents"
+        return self._t.call(SERVICE, OPERATIONS["risk_project_documents"], {"project_id": project_id}, {}, {}, None)  # type: ignore[no-any-return]
+
     def risk_project_evidence(self, project_id: str) -> RiskEvidence:
         "Project Evidence"
         return self._t.call(SERVICE, OPERATIONS["risk_project_evidence"], {"project_id": project_id}, {}, {}, None)  # type: ignore[no-any-return]
@@ -1887,6 +1923,47 @@ class Operations:
             OPERATIONS["risk_provider_options"],
             {},
             {"search": search, "cursor": cursor, "limit": limit, "ids": ids},
+            {},
+            None,
+        )  # type: ignore[no-any-return]
+
+    def risk_team_register(
+        self,
+        *,
+        project_id: list[str] | None = None,
+        category: list[str] | None = None,
+        origin: list[str] | None = None,
+        status: list[str] | None = None,
+        band: list[str] | None = None,
+        owner: list[str] | None = None,
+        cell: list[str] | None = None,
+        page: int | None = None,
+        page_size: int | None = None,
+        search: str | None = None,
+        sort_by: str | None = None,
+        sort_order: str | None = None,
+        ids: list[str] | None = None,
+    ) -> ListResultTeamRiskEntry:
+        "Team Register"
+        return self._t.call(
+            SERVICE,
+            OPERATIONS["risk_team_register"],
+            {},
+            {
+                "projectId": project_id,
+                "category": category,
+                "origin": origin,
+                "status": status,
+                "band": band,
+                "owner": owner,
+                "cell": cell,
+                "page": page,
+                "pageSize": page_size,
+                "search": search,
+                "sortBy": sort_by,
+                "sortOrder": sort_order,
+                "ids": ids,
+            },
             {},
             None,
         )  # type: ignore[no-any-return]
@@ -2728,9 +2805,9 @@ class AsyncOperations:
             None,
         )  # type: ignore[no-any-return]
 
-    async def risk_portfolio(self) -> RiskPortfolio:
+    async def risk_portfolio(self, *, weeks: int | None = None) -> RiskPortfolio:
         "Portfolio"
-        return await self._t.call(SERVICE, OPERATIONS["risk_portfolio"], {}, {}, {}, None)  # type: ignore[no-any-return]
+        return await self._t.call(SERVICE, OPERATIONS["risk_portfolio"], {}, {"weeks": weeks}, {}, None)  # type: ignore[no-any-return]
 
     async def risk_create_project(self, body: RiskProjectIn) -> RiskProject:
         "Create Project"
@@ -2831,6 +2908,12 @@ class AsyncOperations:
             None,
         )  # type: ignore[no-any-return]
 
+    async def risk_project_documents(self, project_id: str) -> RequiredDocuments:
+        "Project Documents"
+        return await self._t.call(
+            SERVICE, OPERATIONS["risk_project_documents"], {"project_id": project_id}, {}, {}, None
+        )  # type: ignore[no-any-return]
+
     async def risk_project_evidence(self, project_id: str) -> RiskEvidence:
         "Project Evidence"
         return await self._t.call(
@@ -2909,6 +2992,47 @@ class AsyncOperations:
             OPERATIONS["risk_provider_options"],
             {},
             {"search": search, "cursor": cursor, "limit": limit, "ids": ids},
+            {},
+            None,
+        )  # type: ignore[no-any-return]
+
+    async def risk_team_register(
+        self,
+        *,
+        project_id: list[str] | None = None,
+        category: list[str] | None = None,
+        origin: list[str] | None = None,
+        status: list[str] | None = None,
+        band: list[str] | None = None,
+        owner: list[str] | None = None,
+        cell: list[str] | None = None,
+        page: int | None = None,
+        page_size: int | None = None,
+        search: str | None = None,
+        sort_by: str | None = None,
+        sort_order: str | None = None,
+        ids: list[str] | None = None,
+    ) -> ListResultTeamRiskEntry:
+        "Team Register"
+        return await self._t.call(
+            SERVICE,
+            OPERATIONS["risk_team_register"],
+            {},
+            {
+                "projectId": project_id,
+                "category": category,
+                "origin": origin,
+                "status": status,
+                "band": band,
+                "owner": owner,
+                "cell": cell,
+                "page": page,
+                "pageSize": page_size,
+                "search": search,
+                "sortBy": sort_by,
+                "sortOrder": sort_order,
+                "ids": ids,
+            },
             {},
             None,
         )  # type: ignore[no-any-return]

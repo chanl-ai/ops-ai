@@ -14,7 +14,7 @@ attempt with the wait `risk_answer_timeout_s`.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal, TypedDict
+from typing import Literal, NotRequired, TypedDict
 
 from pydantic import BaseModel, ConfigDict, JsonValue
 from pydantic.alias_generators import to_camel
@@ -61,6 +61,8 @@ class NewBase(TypedDict):
     name: str
     owner: str
     description: str
+    # `risk`: the base holds an AI Risk project's documents.
+    app: NotRequired[str]
 
 
 class _Reply(BaseModel):

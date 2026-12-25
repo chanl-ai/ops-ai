@@ -859,12 +859,32 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        /** AccessMembers */
+        /**
+         * AccessMembers
+         * @description Who of the team reaches the base: always `all` of it, and `principals` is always empty. Any other list is refused
+         *     with 400 `named_members_off`, on a create and on a change.
+         */
         AccessMembers: {
-            /** Mode */
-            mode: string;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "all";
             /** Principals */
-            principals: string[];
+            principals?: components["schemas"]["AccessPrincipal"][];
+        };
+        /**
+         * AccessPrincipal
+         * @description A person a base would list if it could be limited to named people. It cannot, so no base lists anyone.
+         */
+        AccessPrincipal: {
+            /** Id */
+            id: string;
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "owner" | "editor" | "viewer";
         };
         /** AddedDocuments */
         AddedDocuments: {
@@ -2099,6 +2119,8 @@ export interface components {
         KnowledgeBase: {
             access: components["schemas"]["KbAccess"];
             answer: components["schemas"]["AnswerSettings"];
+            /** App */
+            app?: "risk" | null;
             /** Automation */
             automation: string;
             /** Collections */
@@ -2160,6 +2182,8 @@ export interface components {
              */
             agentsKnown: boolean;
             answer: components["schemas"]["AnswerSettings"];
+            /** App */
+            app?: "risk" | null;
             /** Attached */
             attached: components["schemas"]["KbSourceView"][];
             /** Automation */
@@ -2207,6 +2231,8 @@ export interface components {
             precedence: components["schemas"]["PrecedenceRule"][];
             /** Protection */
             protection?: ("system" | "managed") | null;
+            /** Reachedas */
+            reachedAs?: ("team" | "service" | "owner" | "creator" | "listed" | "risk_reviewer") | null;
             retrieval: components["schemas"]["RetrievalSettings"];
             /** Slug */
             slug: string;
@@ -2232,6 +2258,8 @@ export interface components {
             answer?: {
                 [key: string]: components["schemas"]["JsonValue"];
             } | null;
+            /** App */
+            app?: "risk" | null;
             /**
              * Collections
              * @default []
@@ -2342,6 +2370,8 @@ export interface components {
              */
             agentsKnown: boolean;
             answer: components["schemas"]["AnswerSettings"];
+            /** App */
+            app?: "risk" | null;
             /** Automation */
             automation: string;
             /** Collections */

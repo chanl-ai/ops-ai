@@ -1,6 +1,6 @@
 -- Ops AI schema for SQL Server, compiled from the store models by deploy/database/mssql.py; do not edit.
 -- For review; apply bundle.sql, not these.
--- platform-service, stamped at 20261222_0200_risk_handover
+-- platform-service, stamped at 20261223_1600_risk_list_index
 CREATE TABLE tenants (
 	id VARCHAR(64) NOT NULL, 
 	name VARCHAR(200) NOT NULL, 
@@ -581,6 +581,16 @@ CREATE TABLE risk_entries (
 GO
 CREATE INDEX ix_risk_entries_category ON risk_entries (tenant_id, team_id, status, category);
 GO
+CREATE INDEX ix_risk_entries_list_category ON risk_entries (tenant_id, team_id, category);
+GO
+CREATE INDEX ix_risk_entries_list_due_on ON risk_entries (tenant_id, team_id, due_on);
+GO
+CREATE INDEX ix_risk_entries_list_origin ON risk_entries (tenant_id, team_id, origin);
+GO
+CREATE INDEX ix_risk_entries_list_owner_user_id ON risk_entries (tenant_id, team_id, owner_user_id);
+GO
+CREATE INDEX ix_risk_entries_list_title ON risk_entries (tenant_id, team_id, title);
+GO
 CREATE INDEX ix_risk_entries_project ON risk_entries (tenant_id, team_id, project_id, status, created_at);
 GO
 CREATE UNIQUE INDEX ux_risk_entries_draft_item ON risk_entries (tenant_id, team_id, draft_item_id) WHERE draft_item_id IS NOT NULL;
@@ -921,5 +931,5 @@ CREATE TABLE alembic_version_platform (
     CONSTRAINT alembic_version_platform_pkc PRIMARY KEY (version_num)
 );
 GO
-INSERT INTO alembic_version_platform (version_num) VALUES ('20261222_0200_risk_handover');
+INSERT INTO alembic_version_platform (version_num) VALUES ('20261223_1600_risk_list_index');
 GO

@@ -144,6 +144,17 @@ async def test_only_a_holder_of_approvals_decide_decides_their_own_request() -> 
     refused("own_request", ACCESS.can, dev, "reviews", "decide", not_by=["dana@bank.test"])
 
 
+async def test_approvals_decide_held_only_at_shared_scope_never_lets_the_requester_decide() -> None:
+    async def officer(scope: Any) -> Principal:
+        cells: list[Grant] = [("reviews", "decide", "all"), ("approvals", "decide", scope)]
+        return await person(access={"team_a": ["loan_officer"]}, grids={"loan_officer": encode_grid(cells)})
+
+    asked = ["a@bank.test"]
+    assert ACCESS.can(await officer("all"), "reviews", "decide", team="team_a", requested_by=asked) == "all"
+    shared = await officer("shared")
+    refused("own_request", ACCESS.can, shared, "reviews", "decide", team="team_a", requested_by=asked)
+
+
 async def test_an_admin_decides_her_own_request_but_not_one_she_already_approved() -> None:
     admin = await person(access={"team_a": ["admin"]}, policies={"approvalsFloor": {"requesterMayDecide": False}})
     assert ACCESS.can(admin, "agents", "decide", team="team_a", requested_by=["a@bank.test"]) == "all"
@@ -426,6 +437,21 @@ def test_a_grid_encodes_into_a_short_claim_and_back() -> None:
     assert sorted(decode_grid(claim)) == sorted(grants)
     # Every cell of the catalogue: one more full area adds about 22 characters, a one-action area about 12.
     assert len(str(encode_grid([(a, x, "all") for a in AREAS for x in ACTIONS if in_catalogue(a, x)]))) < 690
+
+
+def test_a_shared_cell_survives_the_claim_round_trip_under_its_own_key() -> None:
+    grants: list[Grant] = [("knowledge", "view", "all"), ("knowledge", "edit", "shared"), ("files", "view", "shared")]
+    claim = encode_grid(grants)
+    # A service built before the scope skips the area it does not know, so a shared cell is never read as `all`.
+    assert set(claim) == {"knowledge", "knowledge~shared", "files~shared"}, claim
+    assert sorted(decode_grid(claim)) == sorted(grants)
+
+
+async def test_a_shared_cell_is_refused_unless_the_record_names_the_caller() -> None:
+    shared_only = {"viewer": encode_grid([("knowledge", "view", "shared")])}
+    p = await person(access={"team_a": ["viewer"]}, grids=shared_only)
+    refused("not_shared", ACCESS.can, p, "knowledge", "view", team="team_a")
+    assert ACCESS.can(p, "knowledge", "view", team="team_a", shared=True) == "shared"
 
 
 async def test_a_refusal_names_the_roles_the_workspaces_edited_grid_gives_the_cell() -> None:

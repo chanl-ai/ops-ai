@@ -905,7 +905,9 @@ export const platformOperations = {
     "method": "GET",
     "path": "/v1/risk/portfolio",
     "pathParams": [],
-    "query": [],
+    "query": [
+      "weeks"
+    ],
     "stream": false
   },
   "risk_project_activity": {
@@ -924,6 +926,17 @@ export const platformOperations = {
       "sortOrder",
       "ids"
     ],
+    "stream": false
+  },
+  "risk_project_documents": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/risk/projects/{project_id}/documents",
+    "pathParams": [
+      "project_id"
+    ],
+    "query": [],
     "stream": false
   },
   "risk_project_evidence": {
@@ -1049,6 +1062,29 @@ export const platformOperations = {
       "project_id"
     ],
     "query": [],
+    "stream": false
+  },
+  "risk_team_register": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/risk/register",
+    "pathParams": [],
+    "query": [
+      "projectId",
+      "category",
+      "origin",
+      "status",
+      "band",
+      "owner",
+      "cell",
+      "page",
+      "pageSize",
+      "search",
+      "sortBy",
+      "sortOrder",
+      "ids"
+    ],
     "stream": false
   },
   "roles_create": {

@@ -39,7 +39,7 @@ def run(*argv: str) -> tuple[int, str]:
     return code, out.getvalue()
 
 
-def as_json(out: str) -> dict[str, Any]:
+def as_json(out: str) -> Any:
     try:
         return json.loads(out)
     except ValueError:
@@ -65,7 +65,9 @@ def main() -> int:
             code, out = run(*add)
             check("3 the same add again prints the saved risk", code == 0 and rid in out, out)
             code, out = run("risk", "register", "list", pid, "--json")
-            listed = as_json(out).get("data", [])
+            # A list verb prints its rows as a bare JSON array, every page read.
+            rows = as_json(out)
+            listed = rows if isinstance(rows, list) else []
             check("4 register list shows one risk with the title", code == 0 and [e.get("id") for e in listed] == [rid], out)
             revision = str(listed[0]["revision"]) if listed else "1"
             code, out = run("risk", "register", "edit", pid, rid, "--revision", revision, "--residual-likelihood", "1", "--residual-impact", "4", "--json")

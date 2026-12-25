@@ -3,6 +3,7 @@ every service calls."""
 
 from __future__ import annotations
 
+from .bases import is_owner_level, refuse_base, refuse_source
 from .catalogue import (
     ACTIONS,
     ANY_TEAM,
@@ -18,6 +19,7 @@ from .catalogue import (
     OWNER,
     OWNER_CELLS,
     PRIVILEGED,
+    SCOPES,
     SECURITY_TEAM_ACTIONS,
     SEEDED_ROLES,
     SELF_APPROVAL,
@@ -97,6 +99,7 @@ __all__ = [
     "PROTECTIONS",
     "PUBLISH_AREAS",
     "PUBLISH_MODES",
+    "SCOPES",
     "SECURITY_TEAM_ACTIONS",
     "SEEDED_ROLES",
     "SELF_APPROVAL",
@@ -122,10 +125,13 @@ __all__ = [
     "effective_grids",
     "encode_grid",
     "granted_by",
+    "is_owner_level",
     "policy",
     "privileged_cells",
     "publish_mode",
     "reader_of",
+    "refuse_base",
+    "refuse_source",
     "requester_may_decide",
     "require_provisioner",
     "require_view",

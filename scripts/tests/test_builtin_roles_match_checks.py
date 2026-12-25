@@ -207,7 +207,7 @@ class _Bases:
     def __init__(self, team: str, owner: str) -> None:
         self.team, self.owner = team, owner
 
-    async def base(self, tenant_id: str, kb_id: str) -> BaseRow:
+    async def base(self, tenant_id: str, kb_id: str, person: str | None = None) -> BaseRow:
         at = datetime(2026, 1, 1, tzinfo=UTC)
         return BaseRow(
             id=kb_id, team_id=self.team, name="Policies", slug="policies", description="", color="blue",

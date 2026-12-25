@@ -3,24 +3,55 @@
     "schemas": {
       "AccessMembers": {
         "additionalProperties": false,
+        "description": "Who of the team reaches the base: always `all` of it, and `principals` is always empty. Any other list is refused\nwith 400 `named_members_off`, on a create and on a change.",
         "properties": {
           "mode": {
+            "enum": [
+              "all"
+            ],
             "title": "Mode",
             "type": "string"
           },
           "principals": {
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/AccessPrincipal"
             },
+            "maxItems": 500,
             "title": "Principals",
             "type": "array"
           }
         },
         "required": [
-          "mode",
-          "principals"
+          "mode"
         ],
         "title": "AccessMembers",
+        "type": "object"
+      },
+      "AccessPrincipal": {
+        "additionalProperties": false,
+        "description": "A person a base would list if it could be limited to named people. It cannot, so no base lists anyone.",
+        "properties": {
+          "id": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "level": {
+            "enum": [
+              "owner",
+              "editor",
+              "viewer"
+            ],
+            "title": "Level",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "level"
+        ],
+        "title": "AccessPrincipal",
         "type": "object"
       },
       "AddedDocuments": {
@@ -3424,6 +3455,18 @@
           "answer": {
             "$ref": "#/components/schemas/AnswerSettings"
           },
+          "app": {
+            "anyOf": [
+              {
+                "const": "risk",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "App"
+          },
           "automation": {
             "title": "Automation",
             "type": "string"
@@ -3626,6 +3669,18 @@
           "answer": {
             "$ref": "#/components/schemas/AnswerSettings"
           },
+          "app": {
+            "anyOf": [
+              {
+                "const": "risk",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "App"
+          },
           "attached": {
             "items": {
               "$ref": "#/components/schemas/KbSourceView"
@@ -3801,6 +3856,25 @@
             ],
             "title": "Protection"
           },
+          "reachedAs": {
+            "anyOf": [
+              {
+                "enum": [
+                  "team",
+                  "service",
+                  "owner",
+                  "creator",
+                  "listed",
+                  "risk_reviewer"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reachedas"
+          },
           "retrieval": {
             "$ref": "#/components/schemas/RetrievalSettings"
           },
@@ -3913,6 +3987,18 @@
               }
             ],
             "title": "Answer"
+          },
+          "app": {
+            "anyOf": [
+              {
+                "const": "risk",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "App"
           },
           "collections": {
             "default": [],
@@ -4277,6 +4363,18 @@
           },
           "answer": {
             "$ref": "#/components/schemas/AnswerSettings"
+          },
+          "app": {
+            "anyOf": [
+              {
+                "const": "risk",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "App"
           },
           "automation": {
             "title": "Automation",

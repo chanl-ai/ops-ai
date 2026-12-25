@@ -16,11 +16,11 @@ transaction is open. Creating the corpus also needs `team.manage` in the acting 
 """
 
 from collections.abc import Awaitable, Callable
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import Depends, FastAPI, Header, Path, Query, Request
 from fastapi.responses import JSONResponse, Response
-from pydantic import JsonValue
+from pydantic import JsonValue, StringConstraints
 
 from ops_identity.client import ServiceUnreachable
 from ops_identity.fastapi import Tx
@@ -43,6 +43,9 @@ from ops_store import isolation
 from ..as_person import Person, PersonCalls
 from ..audit_log import AuditReader
 from ..risk import (
+    DEFAULT_WEEKS,
+    MAX_WEEKS,
+    MIN_WEEKS,
     DraftRisk,
     ProjectKind,
     RiskAssessmentDraft,
@@ -54,6 +57,7 @@ from ..risk import (
 )
 from ..risk_ask import Asking, RiskAnswer, RiskAskIn
 from ..risk_corpus import KNOWLEDGE_UNREACHABLE, RiskCorpus, RiskCorpusIn, TeamCorpus
+from ..risk_documents import RequiredDocuments
 from ..risk_drafts import DraftAcceptIn, DraftAskIn, DraftMakeIn, DraftRewriteIn, Drafts
 from ..risk_intake import (
     AssessmentForm,
@@ -81,11 +85,15 @@ from ..risk_projects import (
     entry_out,
 )
 from ..risk_register import (
+    Band,
+    Origin,
     Register,
     RiskCloseIn,
     RiskEntry,
     RiskEntryIn,
     RiskEntryPatch,
+    TeamRiskEntry,
+    sample_refusal,
 )
 from ..risk_reviews import (
     Checker,
@@ -200,10 +208,17 @@ def install_risk_routes(
         responses=ERRORS,
         dependencies=[key, Depends(area_on)],
     )
-    async def portfolio(_: Tx, actor: Annotated[Actor, Depends(acting)], source: Source) -> Any:  # pyright: ignore[reportUnusedFunction]
-        """Every project the team's second line reviews: the headline numbers, the weekly trend, risk by business line
-        and by category, what needs a decision, and the projects, highest residual risk first."""
-        return ok((await source.portfolio(actor.tenant_id, actor.team_id)).model_dump(by_alias=True, mode="json"))
+    async def portfolio(  # pyright: ignore[reportUnusedFunction]
+        _: Tx,
+        actor: Annotated[Actor, Depends(acting)],
+        source: Source,
+        weeks: Annotated[int, Query(ge=MIN_WEEKS, le=MAX_WEEKS)] = DEFAULT_WEEKS,
+    ) -> Any:
+        """Every project the team's second line reviews: the headline numbers, the weekly trend over `weeks` weeks
+        ending this week, risk by business line and by category, what needs a decision, and the projects, highest
+        residual risk first."""
+        held = await source.portfolio(actor.tenant_id, actor.team_id, weeks)
+        return ok(held.model_dump(by_alias=True, mode="json"))
 
     @app.post(
         "/v1/risk/projects",
@@ -273,6 +288,38 @@ def install_risk_routes(
         scores and band worked out here: the residual score when both residual ratings are
         given, else the inherent one. 404 for a project the team does not hold."""
         page = await register.page(actor, project_id, q)
+        return ok({**page, "data": [e.model_dump(by_alias=True, mode="json") for e in page["data"]]})
+
+    @app.get(
+        "/v1/risk/register",
+        name="team_register",
+        tags=["risk"],
+        response_model=Envelope[ListResult[TeamRiskEntry]],
+        responses=ERRORS,
+        dependencies=[key, Depends(area_on)],
+    )
+    async def team_register(  # pyright: ignore[reportUnusedFunction]
+        _: Tx,
+        q: ListQuery,
+        actor: Annotated[Actor, Depends(acting)],
+        *,
+        project_id: Annotated[list[str] | None, Query(alias="projectId")] = None,
+        category: Annotated[list[str] | None, Query()] = None,
+        origin: Annotated[list[Origin] | None, Query()] = None,
+        status: Annotated[list[Literal["open", "closed"]] | None, Query()] = None,
+        band: Annotated[list[Band] | None, Query()] = None,
+        owner: Annotated[list[str] | None, Query()] = None,
+        cell: Annotated[list[Annotated[str, StringConstraints(pattern=r"^[1-5]x[1-5]$")]] | None, Query()] = None,
+    ) -> Any:
+        """Every risk of the team's projects on the shared list contract, newest first, each with its project's name;
+        search matches the risk's title or the project's name. Filters and facets, each given once per value with any
+        value matching: `projectId`, `category`, `origin`, `status`, `band`, `owner` (a user id) and `cell`
+        (`<likelihood>x<impact>`, the residual rating when both are given, else the inherent one). The facets give the
+        preset counts and the 5 by 5 heat map for the current filters in the same answer. Sorts: `score`, `dueOn`,
+        `title`, `status`. 409 `sample_source` on an install that shows sample data. The filters are declared here so
+        a bad value is refused; ListQuery reads the same keys."""
+        del project_id, category, origin, status, band, owner, cell
+        page = await register.team_page(actor, q)
         return ok({**page, "data": [e.model_dump(by_alias=True, mode="json") for e in page["data"]]})
 
     @app.post(
@@ -632,6 +679,31 @@ def install_risk_routes(
             subject = RiskSubject(kind=hub.subject.kind, id=hub.subject.id, name=read.name, removed=read.removed)
             hub = hub.model_copy(update={"subject": subject})
         return ok(hub.model_dump(by_alias=True, mode="json"))
+
+    @app.get(
+        "/v1/risk/projects/{project_id}/documents",
+        name="project_documents",
+        tags=["risk"],
+        response_model=Envelope[RequiredDocuments],
+        responses=ERRORS,
+        dependencies=[key, Depends(area_flag)],
+    )
+    async def project_documents(  # pyright: ignore[reportUnusedFunction]
+        actor: Annotated[Actor, Depends(acting)], source: Source, project_id: RecordId
+    ) -> Any:
+        """The documents the project must file, grouped by what asks for them: every project, then personal data,
+        a vendor or cloud, and AI or a model, as the project's intake answers and its uses-AI flag say. Each carries
+        its status (`approved`, `in_review`, `drafting`, `rejected`, `not_started`), read from the review or
+        draft that stands for it; the counts are the hub's. 404 when the team has no such project; 409
+        `sample_source` on an install that shows sample data."""
+        async with isolation.request_transaction():
+            await require_risk(actor)
+            if not stored:
+                raise sample_refusal("Required documents")
+            docs = await source.required_documents(actor.tenant_id, actor.team_id, project_id)
+        if docs is None:
+            raise NotFound("No risk project with that id in this team.")
+        return ok(docs.model_dump(by_alias=True, mode="json"))
 
     @app.get(
         "/v1/risk/projects/{project_id}/evidence",

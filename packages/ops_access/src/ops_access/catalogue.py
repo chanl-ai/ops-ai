@@ -80,8 +80,12 @@ AREAS = (
     "risk",
 )
 ACTIONS = ("view", "create", "edit", "publish", "delete", "run", "decide", "manage")
-Scope = Literal["all", "own"]
-SCOPES: tuple[Scope, ...] = ("all", "own")
+# `shared`: only the items shared with the person by name (a knowledge base naming them), at the level the item gives.
+# A route that does not read the item's people refuses it (`Access.can`), so the scope never opens a whole team.
+Scope = Literal["all", "own", "shared"]
+SCOPES: tuple[Scope, ...] = ("all", "own", "shared")
+# The widest first: `all` beats `own`, which beats `shared`, when two roles grant one action.
+_SCOPE_RANK: Mapping[str, int] = {"all": 0, "own": 1, "shared": 2}
 
 # An assignment whose team is this applies in every team its subject belongs to.
 ANY_TEAM = "*"
@@ -190,10 +194,11 @@ class BuiltinRole:
 
 
 def _merge(*parts: Iterable[Grant]) -> tuple[Grant, ...]:
-    """One row per (area, action), `all` kept over `own`, in catalogue order."""
+    """One row per (area, action), the widest scope kept (`_SCOPE_RANK`), in catalogue order."""
     best: dict[tuple[str, str], Scope] = {}
     for area, action, scope in (g for part in parts for g in part):
-        if best.get((area, action)) != "all":
+        held = best.get((area, action))
+        if held is None or _SCOPE_RANK[scope] < _SCOPE_RANK[held]:
             best[(area, action)] = scope
     order = {(a, x): (AREAS.index(a), ACTIONS.index(x)) for a in AREAS for x in ACTIONS}
     return tuple((a, x, s) for (a, x), s in sorted(best.items(), key=lambda kv: order[kv[0]]))
@@ -442,22 +447,30 @@ _LETTER = {
 _ACTION_OF = {v: k for k, v in _LETTER.items()}
 
 
+# `shared` cells travel under their own key, `<area>~shared`: a service built before the scope existed skips an area it
+# does not know, so it refuses the cell instead of reading it as `all`.
+_SHARED_KEY = "~shared"
+
+
 def encode_grid(grants: Iterable[Grant]) -> dict[str, str]:
     out: dict[str, str] = {}
     for area, action, scope in grants:
         letter = _LETTER[action]
-        out[area] = out.get(area, "") + (letter.upper() if scope == "own" else letter)
+        key = f"{area}{_SHARED_KEY}" if scope == "shared" else area
+        out[key] = out.get(key, "") + (letter.upper() if scope == "own" else letter)
     return out
 
 
 def decode_grid(claim: Mapping[str, str]) -> tuple[Grant, ...]:
     """The grants an encoded grid holds; an area or letter outside the catalogue is left out."""
     out: list[Grant] = []
-    for area, letters in claim.items():
+    for key, letters in claim.items():
+        shared = key.endswith(_SHARED_KEY)
+        area = key.removesuffix(_SHARED_KEY)
         if area not in AREAS:
             continue
         for ch in str(letters):
             action = _ACTION_OF.get(ch.lower())
             if action is not None:
-                out.append((area, action, "own" if ch.isupper() else "all"))
+                out.append((area, action, "shared" if shared else "own" if ch.isupper() else "all"))
     return tuple(out)

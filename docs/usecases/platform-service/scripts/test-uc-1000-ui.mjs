@@ -2,7 +2,8 @@
 // A stack on saved risk data (OPS_RISK_SOURCE=stored) with the Policy library made and one project saved. On a lane
 // (OPS_LANE_CONSOLE_URL) `make demo-risk` left both; on the stack this script starts it makes them itself as Priya through
 // the public routes, since demo-risk refuses a stack with no real model. Priya,
-// an admin, reads the Portfolio: counted numbers only, with the rest under Not tracked yet. She then asks the Policy
+// an admin, reads the Portfolio: four tiles counted on the server (Projects, High or critical, Open risks, Median days to
+// sign-off), at 1440 and 390, and no Not tracked yet card. She then asks the Policy
 // library from the Portfolio. The Ask route is slowed, failed or altered in the browser only, so each case is certain:
 // she closes the sheet while an answer is written and finds it there on reopening; a failed answer is asked again on
 // its own turn with Try again; an answer the model did not write says so and why; a reload while an answer is on its
@@ -108,18 +109,51 @@ await run(
       };
       const settled = (turn) => turn.locator('[data-testid="risk-ask-answer"], [data-testid="risk-ask-no-answer"]').first();
 
-      await step('1 the Portfolio shows counted numbers and lists the rest as not tracked yet', async () => {
+      await step('1 the Portfolio shows the four counted tiles from the reply, and no Not tracked yet card', async () => {
         await page.goto(`${consoleUrl}/risk`, { waitUntil: 'domcontentloaded' });
         await page.getByTestId('risk-portfolio').waitFor({ timeout: 60_000 });
-        const notTracked = await page.getByTestId('risk-not-tracked').isVisible();
         const portfolio = page.getByTestId('risk-portfolio');
-        // A number nothing counts yet is never shown as a tile, a chart or a table column.
-        const uncounted = {};
-        for (const label of ['Open risks', 'Above appetite', 'Median days to sign-off', 'Mitigations overdue']) uncounted[label] = await portfolio.getByText(label, { exact: true }).count();
-        const charts = (await page.getByTestId('risk-trend-empty').count()) + (await page.getByTestId('risk-categories-empty').count());
-        const ok = notTracked && charts === 0 && Object.values(uncounted).every((n) => n === 0);
-        check('1 the Portfolio shows counted numbers and lists the rest as not tracked yet', ok, { notTracked, charts, uncounted });
+        const priya = uiTarget('admin', { email: ADMIN, password: PASSWORD });
+        const reply = JSON.parse(await (await fetch(`${priya.platform}/v1/risk/portfolio`, { headers: await priya.headers() })).text()).data;
+        const s = reply.summary;
+        const medianListed = (reply.notTracked ?? []).includes('medianDaysToSignOff');
+        // Each tile's text is its label, its number and its footer, all from the reply the server sent.
+        const tiles = {
+          'Projects': [String(reply.projects.length), /uses AI/i],
+          'High or critical': [String(s.highOrCritical), null],
+          'Open risks': [String(s.openRisks), new RegExp(`${s.mitigationsOverdue}\\s+overdue`, 'i')],
+          'Median days to sign-off': [medianListed ? null : String(s.medianDaysToSignOff), medianListed ? /No sign-offs yet/i : new RegExp(`${s.openQuestions}\\s+open question`, 'i')],
+        };
+        const read = async () => {
+          const out = {};
+          for (const [label, [number, footer]] of Object.entries(tiles)) {
+            const text = await portfolio.getByText(label, { exact: true }).first().locator('xpath=../..').innerText().catch(() => '');
+            out[label] = text.includes(label) && (number === null || text.includes(number)) && (footer === null || footer.test(text));
+          }
+          return out;
+        };
+        const wide = await read();
+        const oldCard = (await page.getByTestId('risk-not-tracked').count()) + (await page.getByText('Not tracked yet').count());
         await page.screenshot({ path: join(SHOTS, 'portfolio-1440.png'), fullPage: true });
+        await page.setViewportSize({ width: 390, height: 900 });
+        const narrow = await read();
+        await page.setViewportSize({ width: 1440, height: 900 });
+        // The server's High or critical is the same number as the mix's critical plus high on any real data, so it is
+        // altered in this browser only: a console that summed the mix would show the old number, not the server's.
+        const told = reply.summary.highOrCritical + 37;
+        await page.route('**/v1/risk/portfolio', async (route) => {
+          const real = await route.fetch();
+          const body = await real.json();
+          body.data = { ...body.data, summary: { ...body.data.summary, highOrCritical: told } };
+          await route.fulfill({ response: real, body: JSON.stringify(body) });
+        });
+        await page.goto(`${consoleUrl}/risk`, { waitUntil: 'domcontentloaded' });
+        await page.getByTestId('risk-portfolio').waitFor({ timeout: 60_000 });
+        const tile = await portfolio.getByText('High or critical', { exact: true }).first().locator('xpath=../..').innerText().catch(() => '');
+        await page.unroute('**/v1/risk/portfolio');
+        const fromServer = tile.includes(String(told));
+        const ok = oldCard === 0 && Object.values(wide).every(Boolean) && Object.values(narrow).every(Boolean) && fromServer;
+        check('1 the Portfolio shows the four counted tiles from the reply, and no Not tracked yet card', ok, { oldCard, wide, narrow, fromServer, told, tile });
       }, page);
 
       await step('2 an answer written while the sheet is closed is there on reopening', async () => {
@@ -257,7 +291,7 @@ await run(
         const steps = page.getByTestId('risk-first-steps');
         const shown = await steps.waitFor({ timeout: 60_000 }).then(() => true, () => false);
         const order = shown ? await steps.locator('[data-testid^="risk-first-step-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid'))) : [];
-        const tiles = await page.getByText('Risk level critical', { exact: true }).count();
+        const tiles = await page.getByText('High or critical', { exact: true }).count();
         await page.screenshot({ path: join(SHOTS, 'first-steps-1440.png'), fullPage: true });
         await page.setViewportSize({ width: 390, height: 844 });
         const sideways = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
@@ -818,6 +852,8 @@ await run(
         const seen = {};
         await page.goto(`${consoleUrl}/risk`, { waitUntil: 'domcontentloaded' });
         await page.getByTestId('risk-projects').waitFor({ timeout: 60_000 });
+        const tileText = () => page.getByTestId('risk-portfolio').getByText('Open risks', { exact: true }).first().locator('xpath=../..').innerText().catch(() => '');
+        const tilesBefore = await tileText();
         await page.getByRole('button', { name: /Risk level/ }).first().click();
         const offered = (await page.getByRole('option').allInnerTexts()).map((t) => t.split('\n')[0].trim()).sort();
         const wanted = [...form.levels.map((l) => l.label), form.unrated.label].sort();
@@ -835,7 +871,9 @@ await run(
         seen.rows = rows.length;
         seen.others = rows.filter((t) => !t.includes(form.unrated.label)).length;
         await page.screenshot({ path: join(SHOTS, 'portfolio-filtered-1440.png') });
-        const ok = offered.join('|') === wanted.join('|') && seen.asked && seen.rows > 0 && seen.others === 0;
+        // The tiles count the whole team, so a table filter leaves their numbers alone.
+        seen.tiles = { before: tilesBefore, after: await tileText() };
+        const ok = offered.join('|') === wanted.join('|') && seen.asked && seen.rows > 0 && seen.others === 0 && tilesBefore.includes('Open risks') && seen.tiles.after === tilesBefore;
         check('20c the Portfolio filters its projects on the server and offers the server’s levels', ok, seen);
       }, page);
 

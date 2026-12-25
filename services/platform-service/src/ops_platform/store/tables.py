@@ -735,22 +735,22 @@ risk_entries = sa.Table(
     sa.Column("tenant_id", sa.String(64), sa.ForeignKey("tenants.id"), primary_key=True),
     sa.Column("id", sa.String(64), primary_key=True),
     sa.Column("team_id", sa.String(64), nullable=False),
-    sa.Column("project_id", sa.String(64), nullable=False),
-    sa.Column("title", sa.String(200), nullable=False),
-    sa.Column("category", sa.String(80), nullable=False),
+    sa.Column("project_id", sa.String(64), nullable=False, info=LISTED),
+    sa.Column("title", sa.String(200), nullable=False, info=LISTED),
+    sa.Column("category", sa.String(80), nullable=False, info=LISTED),
     sa.Column("likelihood", sa.Integer, nullable=False),
     sa.Column("impact", sa.Integer, nullable=False),
     sa.Column("residual_likelihood", sa.Integer),
     sa.Column("residual_impact", sa.Integer),
     sa.Column("inherent_score", sa.Integer, nullable=False),
     sa.Column("residual_score", sa.Integer),
-    sa.Column("owner_user_id", sa.String(64)),
+    sa.Column("owner_user_id", sa.String(64), info=LISTED),
     sa.Column("mitigation", sa.String(2000)),
-    sa.Column("due_on", sa.String(10)),
+    sa.Column("due_on", sa.String(10), info=LISTED),
     sa.Column("status", sa.String(16), nullable=False, info=LISTED),  # open | closed
     sa.Column("cause", sa.String(1000)),
     sa.Column("consequence", sa.String(1000)),
-    sa.Column("origin", sa.String(16), nullable=False),
+    sa.Column("origin", sa.String(16), nullable=False, info=LISTED),
     sa.Column("draft_item_id", sa.String(64)),
     sa.Column("revision", sa.Integer, nullable=False),
     sa.Column("created_by", sa.String(64), nullable=False),
@@ -766,6 +766,11 @@ risk_entries = sa.Table(
     ),
     sa.Index("ix_risk_entries_project", "tenant_id", "team_id", "project_id", "status", "created_at"),
     sa.Index("ix_risk_entries_category", "tenant_id", "team_id", "status", "category"),
+    # One per column the team register filters or sorts on (20261223_1600_risk_list_index).
+    *(
+        sa.Index(f"ix_risk_entries_list_{c}", "tenant_id", "team_id", c)
+        for c in ("title", "category", "due_on", "origin", "owner_user_id")
+    ),
     info={**TENANT_SCOPED, **TEAM_OWNED},
 )
 _DRAFTED = risk_entries.c.draft_item_id.isnot(None)

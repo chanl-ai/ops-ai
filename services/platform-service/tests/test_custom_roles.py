@@ -8,13 +8,15 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+import sqlalchemy as sa
 
-from ops_access import BUILTIN_ROLES, can
+from ops_access import BUILTIN_ROLES, Access, can
 from ops_platform.store.groups import GroupStore
 from ops_platform.store.roles import RoleStore
+from ops_platform.store.tables import role_permissions
 from ops_service_kit.errors import Forbidden
 
-from .conftest import Platform
+from .conftest import Platform, seed_tx
 from .test_holders import ask
 from .test_permissions import _principal, bearer, claims, grant  # pyright: ignore[reportPrivateUsage]
 
@@ -336,6 +338,72 @@ async def test_the_roles_list_the_holders_and_the_live_check_read_a_built_in_rol
     assert ben.user_id in held and live, held
 
 
+async def test_a_stored_cell_scoped_shared_or_unknown_grants_nothing_to_any_reader(platform: Platform) -> None:
+    owner, ah = await _admin(platform)
+    tenant = owner.tenant_id
+    ids: dict[str, str] = {}
+    decides = [{"area": "reviews", "action": "decide", "scope": "own"}]
+    for name, cells in (("Case desk", CASE_DESK), ("Review desk", decides)):
+        made = await platform.public.post("/v1/roles", headers=ah, json={"name": name, "permissions": cells})
+        ids[name] = made.json()["data"]["id"]
+    ben = await platform.person(roles=("builder",), tenant_id=tenant)
+    team = next(iter(ben.teams))
+    vera = await platform.person(roles=("viewer",), tenant_id=tenant)
+    desk_team = next(iter(vera.teams))
+    await grant(platform, vera, desk_team, ids["Review desk"])
+    store = RoleStore(platform.store)
+
+    async def readers() -> tuple[set[str], list[str], dict[str, int]]:
+        q = {"pageSize": 100, "canDecideReviews": "true"}
+        deciding = await platform.public.get("/v1/roles", headers=ah, params=q)
+        listed = await platform.public.get("/v1/roles", headers=ah, params={"pageSize": 100})
+        status, body = await ask(platform, owner, desk_team, "reviews", "decide")
+        assert status == 200, body
+        counts = {x["id"]: x["permissionCount"] for x in listed.json()["data"]["data"]}
+        return {x["id"] for x in deciding.json()["data"]["data"]}, [h["id"] for h in body["data"]["holders"]], counts
+
+    async def rescope(role_id: str, scope: str, action: str | None = None) -> None:
+        mine = [role_permissions.c.tenant_id == tenant, role_permissions.c.role_id == role_id]
+        if action is not None:
+            mine.append(role_permissions.c.action == action)
+        async with seed_tx(platform.engine, tenant) as c:
+            changed = await c.execute(sa.update(role_permissions).where(*mine).values(scope=scope))
+            assert changed.rowcount > 0, (role_id, action)
+
+    deciding, held, _ = await readers()
+    assert ids["Review desk"] in deciding and vera.user_id in held, (deciding, held)
+    await rescope(ids["Case desk"], "shared", "create")
+    await rescope(ids["Case desk"], "future", "edit")
+    await rescope(ids["Review desk"], "shared")
+    # A built-in role whose rows are all `shared` holds nothing; it does not read as its seed.
+    await rescope("builder", "shared")
+
+    grids = await store.grids(tenant, [ids["Case desk"], "builder"])
+    deciding, held, counts = await readers()
+    who, access = await store.live(tenant, ben.user_id, team=team)
+    token = await _principal(platform, await bearer(platform, ben), team)
+    got = {
+        "custom grid": grids.get(ids["Case desk"], []),
+        "shared decider listed": ids["Review desk"] in deciding,
+        "shared decider held": vera.user_id in held,
+        "builder grid": grids.get("builder", [])[:3],
+        "builder cells counted": counts["builder"],
+        "builder decides": "builder" in deciding,
+        "builder live": access.may(who, "agents", "edit", team=team),
+        "builder token": Access().may(token, "agents", "edit", team=team),
+    }
+    assert got == {
+        "custom grid": [],
+        "shared decider listed": False,
+        "shared decider held": False,
+        "builder grid": [],
+        "builder cells counted": 0,
+        "builder decides": False,
+        "builder live": False,
+        "builder token": False,
+    }, got
+
+
 async def test_a_copy_of_admin_leaves_approve_own_requests_out(platform: Platform) -> None:
     """Approvals · decide is "approve own requests"; a copy never carries it, so a role gains it only by a tick."""
     _, ah = await _admin(platform)
@@ -370,3 +438,28 @@ async def test_a_role_created_holding_approve_own_requests_writes_its_own_audit_
     mine_rows = [e for e in audit if e.get("targetId") == rid]
     actions = [e.get("platformAction") or e.get("action") for e in mine_rows]
     assert "role.create" in actions and "role.self_approval" in actions, mine_rows
+
+
+async def test_a_role_is_never_saved_with_the_shared_scope(platform: Platform) -> None:
+    _, ah = await _admin(platform)
+    shared = [{"area": "knowledge", "action": "view", "scope": "shared"}]
+    made = await platform.public.post("/v1/roles", headers=ah, json={"name": "Named only", "permissions": shared})
+    desk = await platform.public.post("/v1/roles", headers=ah, json={"name": "Case desk", "permissions": CASE_DESK})
+    path = f"/v1/roles/{desk.json()['data']['id']}"
+    changed = await platform.public.put(f"{path}/permissions", headers=ah, json={"permissions": shared})
+    kept = (await platform.public.get(path, headers=ah)).json()["data"]["permissions"]
+    assert (made.status_code, changed.status_code) == (400, 400), (made.text, changed.text)
+    assert sorted((p["area"], p["action"], p["scope"]) for p in kept) == [
+        ("knowledge", "create", "all"),
+        ("knowledge", "edit", "all"),
+    ], kept
+
+
+async def test_there_is_no_project_contributor_role_to_read_or_in_the_roles_list(platform: Platform) -> None:
+    _, ah = await _admin(platform)
+    read = await platform.public.get("/v1/roles/project_contributor", headers=ah)
+    listed = (await platform.public.get("/v1/roles", headers=ah, params={"pageSize": 100})).json()["data"]["data"]
+    ids = [r["id"] for r in listed]
+    # The control: the list holds the built-in roles, so a missing id is not an empty page.
+    assert "builder" in ids, ids
+    assert (read.status_code, "project_contributor" in ids) == (404, False), read.text

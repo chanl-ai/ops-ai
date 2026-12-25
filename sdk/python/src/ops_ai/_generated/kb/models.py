@@ -8,9 +8,9 @@ from typing import Any, Literal, NotRequired, TypeAlias
 from typing_extensions import TypedDict
 
 
-class AccessMembers(TypedDict, closed=True):
-    mode: str
-    principals: list[str]
+class AccessPrincipal(TypedDict, closed=True):
+    id: str
+    level: Literal["owner", "editor", "viewer"]
 
 
 class AddedFile(TypedDict, closed=True):
@@ -301,6 +301,7 @@ class KbStats(TypedDict, closed=True):
 class KnowledgeBaseIn(TypedDict, closed=True):
     access: NotRequired[dict[str, JsonValue] | None]
     answer: NotRequired[dict[str, JsonValue] | None]
+    app: NotRequired[Literal["risk"] | None]
     collections: NotRequired[list[str]]
     color: NotRequired[str]
     description: NotRequired[str]
@@ -815,6 +816,11 @@ class WrittenItemIn(TypedDict, closed=True):
     url: NotRequired[str | None]
 
 
+class AccessMembers(TypedDict, closed=True):
+    mode: Literal["all"]
+    principals: NotRequired[list[AccessPrincipal]]
+
+
 class AddedDocuments(TypedDict, closed=True):
     files: list[AddedFile]
     run: SyncRun
@@ -1023,6 +1029,7 @@ class KbSourceLink(TypedDict, closed=True):
 class KnowledgeBase(TypedDict, closed=True):
     access: KbAccess
     answer: AnswerSettings
+    app: NotRequired[Literal["risk"] | None]
     automation: str
     collections: list[str]
     color: str
@@ -1056,6 +1063,7 @@ class KnowledgeBaseRow(TypedDict, closed=True):
     agentsElsewhere: NotRequired[int]
     agentsKnown: NotRequired[bool]
     answer: AnswerSettings
+    app: NotRequired[Literal["risk"] | None]
     automation: str
     collections: list[str]
     color: str
@@ -1489,6 +1497,7 @@ class KnowledgeBaseDetail(TypedDict, closed=True):
     agentsElsewhere: NotRequired[int]
     agentsKnown: NotRequired[bool]
     answer: AnswerSettings
+    app: NotRequired[Literal["risk"] | None]
     attached: list[KbSourceView]
     automation: str
     canDelete: NotRequired[bool | None]
@@ -1514,6 +1523,7 @@ class KnowledgeBaseDetail(TypedDict, closed=True):
     ownerName: str
     precedence: list[PrecedenceRule]
     protection: NotRequired[Literal["system", "managed"] | None]
+    reachedAs: NotRequired[Literal["team", "service", "owner", "creator", "listed", "risk_reviewer"] | None]
     retrieval: RetrievalSettings
     slug: str
     sourceDefaults: SourceDefaults

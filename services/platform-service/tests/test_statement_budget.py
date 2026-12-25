@@ -7,6 +7,7 @@ the same file."""
 
 from __future__ import annotations
 
+import re
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -14,6 +15,7 @@ from typing import Any
 import httpx
 import pytest
 from fastapi import FastAPI
+from sqlalchemy import event
 
 from ops_identity import ServiceClient, dev_service_signer, mint_service_token
 from ops_platform.as_person import PersonCalls
@@ -21,6 +23,7 @@ from ops_platform.store.roles import mirror_membership
 from ops_platform.store.tables import (
     api_keys,
     members,
+    risk_entries,
     risk_projects,
     role_assignments,
     roles,
@@ -216,6 +219,14 @@ async def test_the_risk_reads_on_saved_projects_stay_in_their_budget(
                         created_by=me, created_at=now, updated_at=now,
                     )
                 )  # fmt: skip
+                await c.execute(
+                    risk_entries.insert().values(
+                        tenant_id=signin.tenant, id=new_id("re").lower(), team_id=signin.security_team,
+                        project_id=project, title="Open risk", category="Fairness", likelihood=3, impact=3,
+                        inherent_score=9, status="open", origin="internal", revision=0, created_by=me,
+                        created_at=now, updated_at=now,
+                    )
+                )  # fmt: skip
         return Seeded(headers=signin.admin, ids=dict(ids))
 
     rows: dict[str, Any] = tomllib.loads(BUDGETS.read_text())
@@ -229,6 +240,23 @@ async def test_the_risk_reads_on_saved_projects_stay_in_their_budget(
         problems = await over_budget(signin.app, signin.public, seed, held, stream)
     assert problems == [], "\n".join(problems)
     assert agents.calls >= len(SIZES), "the hub read its saved project's agent"
+
+    # The statement count stays flat whatever the team holds, so the rows a hub reads are checked on the statements: its
+    # risk read names its project, while the team has 50 projects with an open risk each.
+    sent: list[str] = []
+    engine = signin.app_engine.sync_engine
+
+    def note(_conn: Any, _cursor: Any, statement: str, *_rest: Any) -> None:
+        sent.append(statement)
+
+    event.listen(engine, "before_cursor_execute", note)
+    try:
+        hub = await signin.public.get(f"/v1/risk/projects/{ids['project_id']}/hub", headers=signin.admin)
+    finally:
+        event.remove(engine, "before_cursor_execute", note)
+    assert hub.status_code == 200, hub.text
+    reads = [s for s in sent if re.search(r"from\s+risk_entries", s, re.I)]
+    assert reads and all(re.search(r"risk_entries\.project_id\s*=", s) for s in reads), reads
 
 
 async def test_the_internal_get_stays_in_its_budget(platform: Platform) -> None:

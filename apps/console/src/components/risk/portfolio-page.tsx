@@ -3,7 +3,7 @@
 import * as React from 'react';
 import Link from 'next/link';
 import type { ColumnDef } from '@tanstack/react-table';
-import { AlertTriangle, Bot, CheckCircle2, ChartBar, Clock, FolderKanban, Gauge, Hourglass, MessageCircleQuestion, Plus } from 'lucide-react';
+import { AlertTriangle, Bot, CheckCircle2, ChartBar, Clock, FolderKanban, Gauge, MessageCircleQuestion, Plus } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from 'recharts';
 
 import { Button } from '@/components/ui/button';
@@ -51,7 +51,13 @@ const MIX: ChartConfig = {
 
 const week = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' });
 
-const ATTENTION_ICON = { mitigation_overdue: Clock, above_appetite_no_plan: AlertTriangle, exception_expiring: Clock, waiting_on_project: MessageCircleQuestion } as const;
+const ATTENTION_ICON = {
+  mitigation_overdue: Clock,
+  above_appetite_no_plan: AlertTriangle,
+  high_no_mitigation: AlertTriangle,
+  exception_expiring: Clock,
+  waiting_on_project: MessageCircleQuestion,
+} as const satisfies Record<RiskPortfolio['attention'][number]['kind'], unknown>;
 
 type BusinessLine = RiskPortfolio['businessLines'][number];
 const num = (v: number) => <div className="text-right tabular-nums">{v}</div>;
@@ -60,10 +66,15 @@ const lineColumns: ColumnDef<BusinessLine>[] = [
   { accessorKey: 'projects', header: () => <div className="text-right">Projects</div>, cell: ({ row }) => num(row.original.projects) },
   { accessorKey: 'openRisks', header: () => <div className="text-right">Open</div>, cell: ({ row }) => num(row.original.openRisks) },
   { accessorKey: 'aboveAppetite', header: () => <div className="text-right">Above appetite</div>, cell: ({ row }) => num(row.original.aboveAppetite) },
-  { accessorKey: 'medianDaysToSignOff', header: () => <div className="text-right">Days to sign-off</div>, cell: ({ row }) => num(row.original.medianDaysToSignOff) },
+  {
+    accessorKey: 'medianDaysToSignOff',
+    header: () => <div className="text-right">Days to sign-off</div>,
+    // Null: no project on this line has been signed off yet.
+    cell: ({ row }) => (row.original.medianDaysToSignOff == null ? <div className="text-right text-muted-foreground">None yet</div> : num(row.original.medianDaysToSignOff)),
+  },
 ];
 
-// A saved install counts projects only; risks, sign-off times and documents come with saved assessments.
+// The columns a saved install leaves out of the business-line table, as the Portfolio frame draws it.
 const UNTRACKED_LINE = new Set(['openRisks', 'aboveAppetite', 'medianDaysToSignOff']);
 const UNTRACKED_PROJECT = new Set(['risks', 'documents']);
 const columnKey = <T,>(c: ColumnDef<T>) => c.id ?? ('accessorKey' in c ? String(c.accessorKey) : '');
@@ -244,11 +255,19 @@ function PortfolioBody({ p, onNewProject }: { p: RiskPortfolio; onNewProject?: (
   return (
     <div className="space-y-6" data-testid="risk-portfolio">
       {stored ? (
+        // Every number is counted on the server over the whole team; the table's filters leave them alone.
         <StatCardGrid>
-          <StatCard label="Projects" value={p.projects.length} icon={FolderKanban} footer={{ text: `${p.businessLines.length} business ${p.businessLines.length === 1 ? 'line' : 'lines'}` }} />
-          <StatCard label="Risk level critical" value={p.residualMix.critical} icon={Gauge} footer={{ text: `${p.residualMix.high} high, ${p.residualMix.medium} medium, ${p.residualMix.low} low` }} />
-          <StatCard label="In review" value={s.projectsInReview} icon={CheckCircle2} footer={{ text: `${plural(s.projectsInReview, 'project')} waiting on the second line` }} />
-          <StatCard label="Using AI" value={s.projectsUsingAi} icon={Bot} footer={{ text: `of ${plural(p.projects.length, 'project')}` }} />
+          <StatCard inlineFooter label="Projects" value={p.projects.length.toLocaleString()} icon={FolderKanban} footer={{ text: `Uses AI: ${s.projectsUsingAi} of ${p.projects.length}` }} />
+          <StatCard inlineFooter label="High or critical" value={(s.highOrCritical ?? 0).toLocaleString()} icon={Gauge} footer={{ text: `of ${plural(p.projects.length, 'project')}, ${p.residualMix.critical} critical` }} />
+          <StatCard inlineFooter label="Open risks" value={s.openRisks.toLocaleString()} icon={AlertTriangle} footer={{ text: `${s.mitigationsOverdue} overdue on ${plural(s.projectsWithOverdueMitigations, 'project')}` }} />
+          <StatCard
+            inlineFooter
+            mutedValue={p.notTracked?.includes('medianDaysToSignOff')}
+            label="Median days to sign-off"
+            value={p.notTracked?.includes('medianDaysToSignOff') ? 'No sign-offs yet' : s.medianDaysToSignOff.toLocaleString()}
+            icon={CheckCircle2}
+            footer={{ text: `${plural(s.openQuestions, 'open question')}, ${s.questionsOlderThanAWeek} older than a week` }}
+          />
         </StatCardGrid>
       ) : (
       <StatCardGrid>
@@ -257,19 +276,6 @@ function PortfolioBody({ p, onNewProject }: { p: RiskPortfolio; onNewProject?: (
         <StatCard label="Median days to sign-off" value={s.medianDaysToSignOff} icon={CheckCircle2} footer={{ text: `Was ${s.previousMedianDaysToSignOff} days last quarter`, subtext: `${plural(s.projectsUsingAi, 'project')} ${s.projectsUsingAi === 1 ? 'uses' : 'use'} AI` }} />
         <StatCard label="Mitigations overdue" value={s.mitigationsOverdue} icon={Clock} footer={{ text: `On ${plural(s.projectsWithOverdueMitigations, 'project')}`, subtext: `${plural(s.openQuestions, 'open question')}, ${s.questionsOlderThanAWeek} older than a week` }} />
       </StatCardGrid>
-      )}
-
-      {stored && (
-        <Card data-testid="risk-not-tracked">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base font-medium">
-              <Hourglass className="h-4 w-4 text-muted-foreground" aria-hidden /> Not tracked yet
-            </CardTitle>
-            <CardDescription>
-              Open risks, risk appetite, days to sign-off, overdue mitigations and approved documents are counted once assessments are saved, which comes in a later release. Until then this page counts projects only.
-            </CardDescription>
-          </CardHeader>
-        </Card>
       )}
 
       {!stored && (

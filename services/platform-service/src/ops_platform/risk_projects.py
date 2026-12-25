@@ -425,6 +425,8 @@ class ProjectCreate:
             "name": f"Risk: {name}",
             "owner": owner,
             "description": f"Documents of the AI Risk project {name}.",
+            # Marks the base as an AI Risk project's; kb-service takes the mark from an AI Risk manager only.
+            "app": "risk",
         }
         try:
             await calls.make_base(person, body)

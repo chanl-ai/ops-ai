@@ -1224,8 +1224,9 @@ export interface paths {
         };
         /**
          * Portfolio
-         * @description Every project the team's second line reviews: the headline numbers, the weekly trend, risk by business line
-         *     and by category, what needs a decision, and the projects, highest residual risk first.
+         * @description Every project the team's second line reviews: the headline numbers, the weekly trend over `weeks` weeks
+         *     ending this week, risk by business line and by category, what needs a decision, and the projects, highest
+         *     residual risk first.
          */
         get: operations["risk_portfolio"];
         put?: never;
@@ -1426,6 +1427,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/risk/projects/{project_id}/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Project Documents
+         * @description The documents the project must file, grouped by what asks for them: every project, then personal data,
+         *     a vendor or cloud, and AI or a model, as the project's intake answers and its uses-AI flag say. Each carries
+         *     its status (`approved`, `in_review`, `drafting`, `rejected`, `not_started`), read from the review or
+         *     draft that stands for it; the counts are the hub's. 404 when the team has no such project; 409
+         *     `sample_source` on an install that shows sample data.
+         */
+        get: operations["risk_project_documents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/risk/projects/{project_id}/evidence": {
         parameters: {
             query?: never;
@@ -1609,6 +1634,32 @@ export interface paths {
          *     provider as saved. A provider not listed is added by naming it on the create.
          */
         get: operations["risk_provider_options"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risk/register": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Team Register
+         * @description Every risk of the team's projects on the shared list contract, newest first, each with its project's name;
+         *     search matches the risk's title or the project's name. Filters and facets, each given once per value with any
+         *     value matching: `projectId`, `category`, `origin`, `status`, `band`, `owner` (a user id) and `cell`
+         *     (`<likelihood>x<impact>`, the residual rating when both are given, else the inherent one). The facets give the
+         *     preset counts and the 5 by 5 heat map for the current filters in the same answer. Sorts: `score`, `dueOn`,
+         *     `title`, `status`. 409 `sample_source` on an install that shows sample data. The filters are declared here so
+         *     a bad value is refused; ListQuery reads the same keys.
+         */
+        get: operations["risk_team_register"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2601,7 +2652,7 @@ export interface components {
             personId: string;
             refusedBy: components["schemas"]["CheckRefusal"] | null;
             /** Scope */
-            scope: ("all" | "own") | null;
+            scope: ("all" | "own" | "shared") | null;
             /** Teamid */
             teamId: string;
         };
@@ -2789,7 +2840,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "mitigation_overdue" | "above_appetite_no_plan" | "exception_expiring" | "waiting_on_project";
+            kind: "mitigation_overdue" | "above_appetite_no_plan" | "exception_expiring" | "waiting_on_project" | "high_no_mitigation";
             /** Owner */
             owner: string;
             /** Projectid */
@@ -2968,7 +3019,7 @@ export interface components {
             /** Aboveappetite */
             aboveAppetite: number;
             /** Mediandaystosignoff */
-            medianDaysToSignOff: number;
+            medianDaysToSignOff: number | null;
             /** Name */
             name: string;
             /** Openrisks */
@@ -3010,7 +3061,7 @@ export interface components {
              * @default all
              * @enum {string}
              */
-            scope: "all" | "own";
+            scope: "all" | "own" | "shared";
         };
         /** CertificateOut */
         CertificateOut: {
@@ -3219,7 +3270,7 @@ export interface components {
              * Scope
              * @enum {string}
              */
-            scope: "all" | "own";
+            scope: "all" | "own" | "shared";
             /** Securityteamonly */
             securityTeamOnly: boolean;
         };
@@ -3457,6 +3508,15 @@ export interface components {
              */
             success: true;
         };
+        /** Envelope[ListResult[TeamRiskEntry]] */
+        Envelope_ListResult_TeamRiskEntry__: {
+            data: components["schemas"]["ListResult_TeamRiskEntry_"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
         /** Envelope[ListResult[WorkspaceTeamOut]] */
         Envelope_ListResult_WorkspaceTeamOut__: {
             data: components["schemas"]["ListResult_WorkspaceTeamOut_"];
@@ -3559,6 +3619,15 @@ export interface components {
         /** Envelope[ReinviteBulkOut] */
         Envelope_ReinviteBulkOut_: {
             data: components["schemas"]["ReinviteBulkOut"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
+        /** Envelope[RequiredDocuments] */
+        Envelope_RequiredDocuments_: {
+            data: components["schemas"]["RequiredDocuments"];
             /**
              * Success
              * @constant
@@ -4079,7 +4148,7 @@ export interface components {
         GridRow: {
             /** Actions */
             actions: {
-                [key: string]: ("all" | "own") | null;
+                [key: string]: ("all" | "own" | "shared") | null;
             };
             /** Area */
             area: string;
@@ -4486,6 +4555,18 @@ export interface components {
             };
             pagination: components["schemas"]["Pagination"];
         };
+        /** ListResult[TeamRiskEntry] */
+        ListResult_TeamRiskEntry_: {
+            /** Data */
+            data: components["schemas"]["TeamRiskEntry"][];
+            /** Facets */
+            facets: {
+                [key: string]: {
+                    [key: string]: number;
+                };
+            };
+            pagination: components["schemas"]["Pagination"];
+        };
         /** ListResult[WorkspaceTeamOut] */
         ListResult_WorkspaceTeamOut_: {
             /** Data */
@@ -4739,7 +4820,7 @@ export interface components {
              * Scope
              * @enum {string}
              */
-            scope: "all" | "own";
+            scope: "all" | "own" | "shared";
         };
         /** PermissionVersionOut */
         PermissionVersionOut: {
@@ -4986,6 +5067,47 @@ export interface components {
         ReinviteIn: {
             /** Ids */
             ids?: string[] | null;
+        };
+        /** RequiredDocument */
+        RequiredDocument: {
+            /** Key */
+            key: string;
+            /** Ownerteam */
+            ownerTeam: string;
+            /** Short */
+            short: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "approved" | "in_review" | "drafting" | "rejected" | "not_started";
+            /** Title */
+            title: string;
+        };
+        /** RequiredDocumentGroup */
+        RequiredDocumentGroup: {
+            /** Documents */
+            documents: components["schemas"]["RequiredDocument"][];
+            /**
+             * Key
+             * @enum {string}
+             */
+            key: "every_project" | "personal_data" | "vendor" | "ai";
+            /** Trigger */
+            trigger: string;
+        };
+        /** RequiredDocuments */
+        RequiredDocuments: {
+            /** Approved */
+            approved: number;
+            /** Drafting */
+            drafting: number;
+            /** Groups */
+            groups: components["schemas"]["RequiredDocumentGroup"][];
+            /** Inreview */
+            inReview: number;
+            /** Required */
+            required: number;
         };
         /** ResetIn */
         ResetIn: {
@@ -5374,6 +5496,8 @@ export interface components {
             businessLines: components["schemas"]["BusinessLine"][];
             /** Categories */
             categories: components["schemas"]["CategoryMix"][];
+            /** Nottracked */
+            notTracked?: string[] | null;
             origin: components["schemas"]["OriginMix"];
             /** Projects */
             projects: components["schemas"]["ProjectRow"][];
@@ -5450,6 +5574,8 @@ export interface components {
             documentGroups: components["schemas"]["DocumentGroup"][];
             /** Kbid */
             kbId?: string | null;
+            /** Nottracked */
+            notTracked?: string[] | null;
             project: components["schemas"]["ProjectRow"];
             /**
              * Source
@@ -5522,6 +5648,8 @@ export interface components {
             aboveAppetite: number;
             /** Aboveappetitechange */
             aboveAppetiteChange: number;
+            /** Highorcritical */
+            highOrCritical?: number | null;
             /** Mediandaystosignoff */
             medianDaysToSignOff: number;
             /** Mitigationsoverdue */
@@ -6066,6 +6194,71 @@ export interface components {
             name: string;
         };
         /**
+         * TeamRiskEntry
+         * @description A risk on the team-wide register: the project's risk with its project's name.
+         */
+        TeamRiskEntry: {
+            /**
+             * Band
+             * @enum {string}
+             */
+            band: "high" | "medium" | "low";
+            /** Category */
+            category: string;
+            /** Cause */
+            cause: string | null;
+            /** Closedat */
+            closedAt: string | null;
+            /** Consequence */
+            consequence: string | null;
+            /** Createdat */
+            createdAt: string;
+            /** Createdby */
+            createdBy: string;
+            /** Dueon */
+            dueOn: string | null;
+            /** Fromdraft */
+            fromDraft: boolean;
+            /** Id */
+            id: string;
+            /** Impact */
+            impact: number;
+            /** Inherentscore */
+            inherentScore: number;
+            /** Likelihood */
+            likelihood: number;
+            /** Mitigation */
+            mitigation: string | null;
+            /**
+             * Origin
+             * @enum {string}
+             */
+            origin: "internal" | "third_party";
+            /** Owner */
+            owner: string | null;
+            /** Projectid */
+            projectId: string;
+            /** Projectname */
+            projectName: string;
+            /** Residualimpact */
+            residualImpact: number | null;
+            /** Residuallikelihood */
+            residualLikelihood: number | null;
+            /** Residualscore */
+            residualScore: number | null;
+            /** Revision */
+            revision: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "open" | "closed";
+            /** Title */
+            title: string;
+            /** Updatedat */
+            updatedAt: string;
+        };
+        /**
          * TransferIn
          * @description The account admin who becomes the workspace's owner.
          */
@@ -6098,7 +6291,7 @@ export interface components {
             /** Roles */
             roles: components["schemas"]["RoleRef"][];
             /** Scope */
-            scope: ("all" | "own") | null;
+            scope: ("all" | "own" | "shared") | null;
             /** Teamid */
             teamId: string;
         };
@@ -12651,7 +12844,9 @@ export interface operations {
     };
     risk_portfolio: {
         parameters: {
-            query?: never;
+            query?: {
+                weeks?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -13825,6 +14020,109 @@ export interface operations {
             };
         };
     };
+    risk_project_documents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_RequiredDocuments_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     risk_project_evidence: {
         parameters: {
             query?: never;
@@ -14708,6 +15006,121 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_OptionsPage_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    risk_team_register: {
+        parameters: {
+            query?: {
+                projectId?: string[] | null;
+                category?: string[] | null;
+                origin?: ("internal" | "third_party")[] | null;
+                status?: ("open" | "closed")[] | null;
+                band?: ("high" | "medium" | "low")[] | null;
+                owner?: string[] | null;
+                cell?: string[] | null;
+                page?: number;
+                pageSize?: number | null;
+                search?: string | null;
+                sortBy?: string | null;
+                sortOrder?: "asc" | "desc";
+                ids?: string[] | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_ListResult_TeamRiskEntry__"];
                 };
             };
             /** @description Invalid request */

@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-23",
+  "title": "The Portfolio reads its trend and decisions from saved risks",
+  "description": "The Portfolio now counts risks opened and closed each week, and lists overdue mitigations, unmitigated high risks and questions waiting over a week.",
+  "tag": "improved"
+}
