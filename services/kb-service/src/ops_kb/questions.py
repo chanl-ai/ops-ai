@@ -13,7 +13,7 @@ from typing import Any, Literal
 from pydantic import JsonValue
 
 from ops_pii import mask
-from ops_service_kit.errors import Forbidden, NotFound, ValidationFailed
+from ops_service_kit.errors import NotFound, ValidationFailed
 from ops_service_kit.http import In, Out
 from ops_service_kit.listing import ListParams
 from ops_service_kit.logging import get_logger
@@ -95,7 +95,8 @@ def _listed(value: JsonValue) -> list[JsonValue]:
 
 
 async def receive(service: KnowledgeService, who: Who, name: str, key: str, payload: Mapping[str, JsonValue]) -> int:
-    """One of agents-service's two events, for bases of the team its token names; the number of bases written."""
+    """One of agents-service's two events, for bases of the team its token names; the number of bases written. A base
+    of another team, or one that is gone, is left alone."""
     question = str(payload.get("question") or "")
     cited: dict[str, list[str]] = {}
     if name == REPORTED:
@@ -113,8 +114,9 @@ async def receive(service: KnowledgeService, who: Who, name: str, key: str, payl
     else:
         named = [str(k) for k in _listed(payload.get("kbIds"))]
     mine = [b for b in await service.store.bases(who.tenant_id) if b.id in named and b.team_id == who.team_id]
-    if named and not mine:
-        raise Forbidden("No knowledge base of this team is named by the event.", code="team_mismatch")
+    if ignored := sorted(set(named) - {b.id for b in mine}):
+        # Never refused: the sender would deliver a refusal again until it gave up, and nothing here would change.
+        log.warning("kb.question_event_ignored", event_name=name, bases=ignored)
     for base in mine:
         if name == REPORTED:
             reason = mask(str(payload.get("reason") or "").strip())[:500]
