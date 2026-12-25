@@ -5,8 +5,10 @@ in each person, which a sync with nobody behind it cannot use; and two syncs of 
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+import asyncio
+from collections.abc import AsyncIterator, Iterator
 from datetime import UTC, datetime, timedelta
+from itertools import repeat
 from pathlib import Path
 from tempfile import mkdtemp
 from typing import Any
@@ -32,6 +34,13 @@ from .test_bases_and_sources import data
 LIST, GET = "salesforce_list_articles", "salesforce_get_article"
 
 
+def slowed(wait: float) -> Answer:
+    """The app's rate limit as the gateway answers it, naming the seconds to wait."""
+    limited = Answer(False, code="RATE_LIMITED", message="The app asked to slow down.")
+    object.__setattr__(limited, "retry_after_s", wait)
+    return limited
+
+
 class FakeTools:
     """tools-service as kb-service sees it: the team's declared sources and the two tools, answering from `articles`."""
 
@@ -50,6 +59,8 @@ class FakeTools:
         self.sign_in = "team"
         self.status = "healthy"
         self.fail: dict[str, str] = {}
+        # By the same key as `fail`: the wait the app names each time that call is rate limited, one per call.
+        self.waits: dict[str, Iterator[float]] = {}
         self.calls: list[tuple[str, dict[str, Any]]] = []
         # "same": every page names itself as the next; "endless": every page names a new one.
         self.pages = ""
@@ -79,8 +90,11 @@ class FakeTools:
 
     async def call(self, tenant_id: str, team_id: str, tool: str, args: dict[str, Any], *, act: str) -> Answer:
         self.calls.append((tool, dict(args)))
-        if (code := self.fail.pop(f"{tool}:{args.get('cursor') or args.get('id') or 'first'}", None)) is not None:
+        key = f"{tool}:{args.get('cursor') or args.get('id') or 'first'}"
+        if (code := self.fail.pop(key, None)) is not None:
             return Answer(False, code=code, message=code)
+        if (wait := next(self.waits.get(key, iter(())), None)) is not None:
+            return slowed(wait)
         if tool == LIST and self.pages:
             given = str(args.get("cursor") or "p0")
             nxt = given if self.pages == "same" else f"p{int(given[1:]) + 1}"
@@ -162,6 +176,23 @@ async def items(kb: httpx.AsyncClient, source_id: str) -> dict[str, dict[str, An
 
 async def sync(kb: httpx.AsyncClient, source_id: str, *, full: bool = False) -> dict[str, Any]:
     return await sync_run(kb, source_id, json={"full": full})
+
+
+async def waiting_or_ended(kb: httpx.AsyncClient, source_id: str) -> dict[str, Any]:
+    """Sync now, then the run once it waits to carry on or has ended. Needs `no_sync_wait`."""
+    asked = await kb.post(f"/v1/sources/{source_id}/sync", json={"full": False})
+    run = data(asked, 202)
+    for _ in range(1500):
+        run = data(await kb.get(f"/v1/sync-runs/{run['id']}"))
+        if run["status"] != "running" and (run["status"] != "queued" or run.get("nextTryAt")):
+            return run
+        await asyncio.sleep(0.02)
+    raise AssertionError(f"the sync neither waited nor ended: {run}")
+
+
+def listed_from(tools: FakeTools) -> list[Any]:
+    """The cursor each listing call was asked from, in order; None is the first page."""
+    return [a.get("cursor") for t, a in tools.calls if t == LIST]
 
 
 async def last_complete_listing_was(engine: AsyncEngine, tenant: str, source_id: str, ago: timedelta) -> None:
@@ -414,3 +445,37 @@ async def test_a_page_gone_from_a_daily_complete_list_leaves_search(
     assert "Report a lost card" in await items(kb, weekly["id"]), "a source that declares no days is listed weekly"
     assert "Report a lost card" not in await items(kb, daily["id"]), "a day passed, so the listing was complete"
     assert data(await kb.post("/v1/knowledge-bases/search", json=question))["passages"] == []
+
+
+@pytest.mark.usefixtures("no_sync_wait")
+async def test_a_rate_limited_sync_carries_on_after_the_wait(kb: httpx.AsyncClient, tools: FakeTools) -> None:
+    """A sync the app slowed down ended partial and waited for its next schedule or for a person to ask again, so a
+    large first sync took days of someone pressing Sync."""
+    tools.waits[f"{LIST}:2"] = iter([0.2])
+    src = await source(kb)
+    run = await waiting_or_ended(kb, src["id"])
+    assert run["status"] == "queued" and run.get("nextTryAt"), run
+    assert any("carrying on in" in line and "wait 1 of 3" in line for line in run["log"]), run["log"]
+    done = await run_end(kb, run)
+    assert (done["id"], done["status"]) == (run["id"], "success"), done
+    assert set(await items(kb, src["id"])) == {
+        "Reset a card PIN",
+        "pin-steps.txt",
+        "Report a lost card",
+        "Travel notices",
+    }
+    assert listed_from(tools) == [None, "2", "2"], "the listing carries on from its saved page"
+    runs = data(await kb.get(f"/v1/sources/{src['id']}/runs"))["data"]
+    assert [r["id"] for r in runs if r["trigger"] != "settings"] == [run["id"]], runs
+
+
+@pytest.mark.usefixtures("no_sync_wait")
+async def test_a_sync_slowed_down_a_fourth_time_ends_partial_and_says_so(
+    kb: httpx.AsyncClient, tools: FakeTools
+) -> None:
+    tools.waits[f"{LIST}:2"] = repeat(0.05)
+    src = await source(kb)
+    run = await run_end(kb, data(await kb.post(f"/v1/sources/{src['id']}/sync", json={"full": False}), 202))
+    assert run["status"] == "partial", run
+    assert any("asked to slow down 3 times" in line for line in run["log"]), run["log"]
+    assert listed_from(tools).count("2") == 4, "the limited page is asked once, then once after each of three waits"
