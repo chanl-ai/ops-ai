@@ -9,9 +9,9 @@ to the unit's. Each lane drops what falls below the bases' threshold, so a quest
 rather than a weak one. The rest are fused by reciprocal rank (k = 60), weighted toward meaning by the bases' hybrid
 weight; a piece found by one lane only keeps that lane's part. A child, question or FAQ unit returns the piece it
 points at, each piece once by its best unit, at most two from one item: counted in the final order, so a search that
-reranks is fused without the cap and its caller applies it to the ranked list (`kept`). Every result says which lanes
-were asked, which ran and why one did not (no vectors yet, the embedding model down, no embedding model in this
-stack)."""
+reranks is fused with a wider cap (POOL_PER_ITEM) and its caller applies the two to the ranked list (`kept`). Every
+result says which lanes were asked, which ran and why one did not (no vectors yet, the embedding model down, no
+embedding model in this stack)."""
 
 from __future__ import annotations
 
@@ -32,6 +32,9 @@ RRF_K = 60
 RANK_STEP = 1 / ((RRF_K + 1) * (RRF_K + 2))
 # At most this many pieces from one document in what a search returns, so one long document never fills every passage.
 PER_ITEM = 2
+# At most this many pieces of one document in a pool fused for a reranker: enough that a long document's later match is
+# scored, few enough that other documents' pieces are scored beside it and the list is not two pieces of one document.
+POOL_PER_ITEM = 5
 
 
 @dataclass(frozen=True)
@@ -115,8 +118,8 @@ class Search:
     # The request's own metadata conditions for every base, all or any of them by `match`.
     match: str = "all"
     conditions: tuple[tuple[str, str, str], ...] = ()
-    # The most pieces of one document `fuse` returns. None fuses a pool for a reranker: the pool holds every match of
-    # a long document, and the caller cuts the ranked list with `kept`.
+    # The most pieces of one document `fuse` returns; None is no cap. A pool fused for a reranker takes POOL_PER_ITEM,
+    # and the caller cuts the ranked list to PER_ITEM with `kept`.
     per_item: int | None = PER_ITEM
     # Each base's own settings by its id when several are searched; a base not named is searched by these.
     each: Mapping[str, Search] = field(default_factory=_none_named)
@@ -126,8 +129,9 @@ class Search:
         return self.each.get(kb_id, self)
 
     def pool(self, size: int) -> Search:
-        """These settings fused for a reranker: `size` pieces, of each base too, with no cap per document."""
-        return replace(self, limit=size, per_item=None, each={k: h.pool(size) for k, h in self.each.items()})
+        """These settings fused for a reranker: `size` pieces, of each base too, at most POOL_PER_ITEM of one
+        document."""
+        return replace(self, limit=size, per_item=POOL_PER_ITEM, each={k: h.pool(size) for k, h in self.each.items()})
 
     def base_limits(self) -> dict[str, int]:
         """The most pieces each base named in `each` may have in what the search returns."""
