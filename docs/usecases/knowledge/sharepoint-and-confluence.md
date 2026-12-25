@@ -256,6 +256,6 @@ clip is under 15 s and 2 MB.
 
 | | |
 |---|---|
-| Services the run starts | knowledge, files and documents services, tools service with the SharePoint and Confluence plugins (`OPS_PLUGINS_REPO`, else `ops-ai-plugins` beside this checkout) against the fakes in `docs/usecases/lib/fake_sharepoint_confluence.py`; no model is called |
+| Services the run starts | knowledge, files and documents services, tools service with the built-in SharePoint and Confluence plugins against the fakes in `services/tools-service/scripts/fake_apps/`, started by `docs/usecases/lib/fake_sharepoint_confluence.py`; no model is called |
 | Console script | `docs/usecases/kb-service/scripts/test-uc-678-ui.mjs` |
 | Replaces | `test-uc-678-sdk.py`, deleted; `test-uc-678-api.py` keeps the api layer |

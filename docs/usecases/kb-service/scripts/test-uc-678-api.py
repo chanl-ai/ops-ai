@@ -1,9 +1,9 @@
 # The use case runner puts docs/usecases/lib (usecase_harness) on the path; pyright alone cannot see it.
 # pyright: basic, reportMissingImports=false
 """uc-678 a team takes in SharePoint libraries and Confluence spaces, api layer:
-docs/usecases/kb-service/sharepoint-and-confluence-sources.md. The SharePoint and Confluence plugins (from the
-ops-ai-plugins checkout beside this one, or OPS_PLUGINS_REPO) run in tools-service against their own fakes, served on
-https under graph.microsoft.com and the Confluence site's name (docs/usecases/lib/fake_sharepoint_confluence.py). The
+docs/usecases/kb-service/sharepoint-and-confluence-sources.md. The built-in SharePoint and Confluence plugins run in
+tools-service against their fakes (services/tools-service/scripts/fake_apps), served on https under
+graph.microsoft.com and the Confluence site's name (docs/usecases/lib/fake_sharepoint_confluence.py). The
 team signs SharePoint in through a fake Microsoft sign-in with a client secret made for the run, and Confluence with an
 API token made for the run. kb-service reads both through tools-service. No model is called."""
 
