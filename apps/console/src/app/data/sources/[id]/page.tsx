@@ -7,7 +7,7 @@ import { ChevronDown, CircleDashed, Layers, Pause, PenLine, Play, RefreshCw, Shi
 import { toast } from 'sonner';
 
 import { AddPageDialog } from '@/components/knowledge/add-page-dialog';
-import { pageName, pageToReplace, titleClash } from '@/components/knowledge/page-title';
+import { lookUpTitle, pageName } from '@/components/knowledge/page-title';
 import { toastAdded, toastSync } from '@/components/knowledge/sync-toast';
 import { SensitivityBadge, SourceKindIcon, SourceStatusBadge } from '@/components/knowledge/knowledge-meta';
 import { SourceHostsWaiting } from '@/components/knowledge/source-hosts-waiting';
@@ -301,13 +301,12 @@ export default function SourcePage() {
             title="Add page"
             saving={putItem.isPending}
             // Every item of a typed text source is a page, so a title found here is the page a save would replace.
-            // Asked by the title and by the name a page of that title is stored under; the page found is kept, so
-            // Replace writes under that page's own name and never makes a second one beside it.
+            // Every item of a typed text source is a page. The page found is kept, so Replace writes under that
+            // page's own name and never makes a second one beside it.
             findTitle={(title) =>
-              Promise.all([findTitle.mutateAsync(title), findTitle.mutateAsync(pageName(title))]).then((found) => {
-                const rows = found.flatMap((f) => f.data).map((i) => ({ title: i.title, path: i.path, docType: 'typed' }));
-                replacing.current = pageToReplace(rows, title);
-                return titleClash(rows, title);
+              lookUpTitle((search) => findTitle.mutateAsync(search).then((found) => ({ data: found.data.map((i) => ({ title: i.title, path: i.path, docType: 'typed' })) })), title).then((found) => {
+                replacing.current = found.page;
+                return found.clash;
               })
             }
             onSubmit={(input, replaces) =>

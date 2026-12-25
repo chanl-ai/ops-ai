@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { pageName, pageToReplace, titleClash } from './page-title.ts';
+import { lookUpTitle, pageName, pageToReplace, titleClash } from './page-title.ts';
 
 const rows = [
   { title: 'Wire fees', docType: 'typed' },
@@ -46,4 +46,15 @@ test('a page saved under another name with the same title is replaced under its 
 test('a file that happens to carry a page’s name is not a page and is not replaced', () => {
   assert.equal(titleClash([{ title: 'Fee list', path: 'fees.md', docType: 'md' }], 'Fees'), null);
   assert.equal(pageToReplace([{ title: 'Fees', path: 'fees.md', docType: 'md' }], 'Fees'), null);
+});
+
+test('the dialogs ask the service twice before saving: by the title and by the name the page is stored under', async () => {
+  const asked: string[] = [];
+  const stored = { title: 'Fees', path: 'fees.md', docType: 'typed' };
+  // The service finds a row when the search is part of its title or path, as its list does.
+  const find = async (search: string) => (asked.push(search), { data: [stored].filter((d) => d.title.includes(search) || d.path.includes(search)) });
+  const got = await lookUpTitle(find, 'Fees!');
+  assert.deepEqual(asked, ['Fees!', 'fees.md']);
+  assert.deepEqual(got, { clash: 'page', page: stored });
+  assert.deepEqual(await lookUpTitle(find, 'Limits'), { clash: null, page: null });
 });

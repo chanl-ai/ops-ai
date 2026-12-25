@@ -30,3 +30,13 @@ export function titleClash(found: readonly Titled[], title: string): 'page' | 'd
   if (pageToReplace(found, title)) return 'page';
   return found.some((d) => same(d.title, title)) ? 'document' : null;
 }
+
+/**
+ * What an Add page dialog asks before it saves: the list is searched by the title and by the name a page of that
+ * title is stored under (a title that differs only in marks is found by the second), and the answer is whether a
+ * page or a document is in the way and which page a save would replace.
+ */
+export async function lookUpTitle<T extends Titled>(find: (search: string) => Promise<{ data: readonly T[] }>, title: string): Promise<{ clash: 'page' | 'document' | null; page: T | null }> {
+  const found = (await Promise.all([find(title), find(pageName(title))])).flatMap((f) => [...f.data]);
+  return { clash: titleClash(found, title), page: pageToReplace(found, title) };
+}

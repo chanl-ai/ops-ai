@@ -7,7 +7,7 @@ import { Link2, PenLine, Plug, Upload } from 'lucide-react';
 
 import { appliesLine } from '@/components/knowledge/add-applies';
 import { AddPageDialog } from '@/components/knowledge/add-page-dialog';
-import { pageName, titleClash } from '@/components/knowledge/page-title';
+import { lookUpTitle } from '@/components/knowledge/page-title';
 import { AttachSourcesDialog } from '@/components/knowledge/attach-sources-dialog';
 import { toastAdded } from '@/components/knowledge/sync-toast';
 import { AddMenu } from '@/components/shared/add-menu';
@@ -97,8 +97,7 @@ export function useAddDataSource(kb: KnowledgeBaseDetail, on?: { pageAdded?: (d:
         title={LABEL.text}
         applies={<Applies kb={kb} type="text" />}
         saving={addPage.isPending}
-        // Asked twice: by the title, and by the name a page of that title is stored under, which is what a save replaces.
-        findTitle={(title) => Promise.all([findTitle.mutateAsync(title), findTitle.mutateAsync(pageName(title))]).then((found) => titleClash(found.flatMap((f) => f.data), title))}
+        findTitle={(title) => lookUpTitle(findTitle.mutateAsync, title).then((found) => found.clash)}
         onSubmit={(input, replaces) =>
           addPage.mutateAsync(input).then((d) => {
             if ('outcome' in d) return toastAdded({ what: 'page', title: input.title, outcome: d.outcome });
