@@ -175,7 +175,7 @@ class Seeded:
 
 async def synced(kb: httpx.AsyncClient, source_id: str) -> dict[str, Any]:
     """Asks for the source's sync and reads its run until it has ended."""
-    run = data(await kb.post(f"/v1/sources/{source_id}/sync"), 202)
+    run = data(await kb.post(f"/v1/sources/{source_id}/sync"))  # 200 once ended, else 202 `queued`
     while run["status"] in ("queued", "running"):
         await asyncio.sleep(0.5)
         run = data(await kb.get(f"/v1/sync-runs/{run['id']}"))
