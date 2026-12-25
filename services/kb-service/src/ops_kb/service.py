@@ -3302,10 +3302,10 @@ class KnowledgeService:
         return replace(item, status="skipped")
 
     async def free_copies(self, who: Who, kept: ItemRow) -> bool:
-        """After `kept` is retired: the documents left out of search for it answer again from their own pieces, and
-        one never indexed because `kept` held its text (a skipped copy has no pieces) is read again by a rebuild of
-        its source, unless another live document still holds the text for every base that reads it. Whether `kept`
-        says it is the copy kept, which is no longer so."""
+        """After `kept` is retired or marked outdated: the documents left out of search for it answer again from
+        their own pieces, and one never indexed because `kept` held its text (a skipped copy) is read again by a
+        rebuild of its source, unless another live document still holds the text for every base that reads it.
+        Whether `kept` says it is the copy kept, which is no longer so."""
         tenant = who.tenant_id
         copies = await self.store.copies_of(tenant, str(kept.id), kept.content_digest)
         for copy in copies:
@@ -4114,7 +4114,11 @@ class KnowledgeService:
             "outdated_by": who.email if marked else None,
             "outdated_note": note,
         }
-        return await self._changed_item(who, i, s, values)
+        view = await self._changed_item(who, i, s, values)
+        # An outdated document is never the copy kept, as a retired one is not: what was left out for it answers.
+        if marked and await self.free_copies(who, i):
+            view = await self._changed_item(who, i, s, {**values, "warning": None})
+        return view
 
     async def _changed_item(self, who: Who, i: ItemRow, s: SourceRow, values: ItemChanges) -> ItemView:
         await self.store.update_item(who.tenant_id, str(i.id), values)

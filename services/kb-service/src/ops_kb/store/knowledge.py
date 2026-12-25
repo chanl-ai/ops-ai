@@ -2697,8 +2697,10 @@ class KnowledgeStore(Store):
                 i.c.id != item_id,
                 i.c.content_digest == digest,
                 i.c.status == "indexed",
-                # A retired document answers nothing, so it is never the copy another one is left out for.
+                # A retired document answers nothing, and an outdated one is left out of search unless a base asks for
+                # it, so neither is the copy another one is left out for.
                 i.c.retired_at.is_(None),
+                i.c.outdated_at.is_(None),
                 link.c.kb_id.in_(bases),
                 team_visible(i),
             )

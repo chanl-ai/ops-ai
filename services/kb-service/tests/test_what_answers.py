@@ -116,3 +116,38 @@ async def test_retiring_the_copy_that_was_kept_reads_a_skipped_copy_again(client
         await asyncio.sleep(0.02)
     again = await _only_item(client, new)
     assert found == [skipped["id"]], f"the skipped copy is {again['status']}: {again.get('warning')}"
+
+
+async def _indexed_again(client: httpx.AsyncClient, source_id: str) -> dict[str, str]:
+    """The source's one document once it is indexed, or as it stands when that takes too long."""
+    item = await _only_item(client, source_id)
+    for _ in range(300):
+        if item["status"] == "indexed":
+            break
+        await asyncio.sleep(0.02)
+        item = await _only_item(client, source_id)
+    return item
+
+
+async def test_marking_the_kept_copy_outdated_reads_a_skipped_copy_again(client: httpx.AsyncClient) -> None:
+    """A base leaves outdated documents out of search, so once the copy that was kept is marked outdated the one
+    skipped for it is the only one left to hold the text."""
+    _, old, new = await _two_sources(client, cleaning={"duplicates": "skip"})
+    await html_file(client, new, "depot.html", DEPOT)
+    await sync_run(client, new)
+    kept, skipped = await _only_item(client, old), await _only_item(client, new)
+    assert skipped["status"] == "skipped", skipped
+
+    data(await client.put(f"/v1/items/{kept['id']}/outdated", json={"note": "Superseded."}))
+    again = await _indexed_again(client, new)
+    assert again["status"] == "indexed", again
+
+
+async def test_a_copy_of_an_outdated_document_is_not_left_out(client: httpx.AsyncClient) -> None:
+    _, old, new = await _two_sources(client, cleaning={"duplicates": "skip"})
+    kept = await _only_item(client, old)
+    data(await client.put(f"/v1/items/{kept['id']}/outdated", json={"note": "Superseded."}))
+    await html_file(client, new, "depot.html", DEPOT)
+    await sync_run(client, new)
+    arrived = await _only_item(client, new)
+    assert arrived["status"] == "indexed", arrived

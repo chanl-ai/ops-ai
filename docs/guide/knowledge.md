@@ -89,7 +89,7 @@ people and agents outside that team cannot search it.
 | Verify a document | It is marked **Verified** and gets a review date: the day you choose, or the base's review period from today |
 | Set or clear a review date | Past the date the document reads **Review overdue** and its owner is told once. It still answers |
 | Flag a document | Anyone who can read the base can say it looks outdated or needs a check. Its owner is told, and answers do not change until a builder or admin acts |
-| Mark a document outdated | Search and answers leave it out until the mark is cleared. A base can turn that off in **Settings** |
+| Mark a document outdated | Search and answers leave it out until the mark is cleared. A base can turn that off in **Settings**. A document skipped as a copy of it is read again |
 | Retire a document | It leaves search, answers and the default list, with its attachments, until you restore it. A sync keeps it retired |
 | Find unused documents | The **Unused** filter lists documents no search has returned in 90 days. It stays empty until the team has been counted that long |
 
