@@ -234,6 +234,8 @@ async def test_a_skill_goes_on_to_its_next_step_once_the_run_finished_without_st
     called, first, result = await held_on_the_workflow("finishes", stack, monkeypatch)
     await worked(rt)
     req = await next_message(result, called, rt, "Is it done?", after=first)
+    # The send needs no approval here: a write that waits for a person never reaches the tool, and is another case.
+    req = replace(req, tools=[called.grant, replace(SEND, requires_approval=False)])
     again = await answered(req, Script((SEND.name, {}), "Sent."), called)
     assert called.others == [SEND.name], f"step 2's tool after step 1's run finished: {called.others}"
     assert ended(run_of(again)) == [("sk_report", "done", 2)], run_of(again)
