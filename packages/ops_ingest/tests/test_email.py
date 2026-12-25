@@ -3,10 +3,15 @@
 from __future__ import annotations
 
 import importlib
+import io
+import zipfile
+from collections.abc import Callable
 from email.message import EmailMessage
 from typing import Any
 
 import pytest
+from docx import Document
+from openpyxl import Workbook
 
 from ops_ingest.models import Paragraph, ParsedDocument, Table
 from ops_ingest.parsers import parse
@@ -76,3 +81,168 @@ def test_an_html_only_email_reads_its_body_through_the_html_reader(monkeypatch: 
     assert "Please arrive fifteen minutes early and bring your referral letter with you." in text
     assert "<" not in text.replace("<frontdesk@willowbrook-clinic.example>", "")
     assert "trackOpen" not in text
+
+
+# ---------------------------------------------------------------------------------------------------------
+# Limits and parts that cannot be read: the email still reads, and what was left out is named
+# ---------------------------------------------------------------------------------------------------------
+
+BODY = "The signed terms are attached; the new rate starts on the first of March."
+
+
+def _message(subject: str = "Terms for the spring lanes") -> EmailMessage:
+    message = EmailMessage()
+    message["From"] = "Contracts <contracts@harbour-line.example>"
+    message["To"] = "planning@alder-foods.example"
+    message["Date"] = "Wed, 11 Feb 2026 09:10:00 +0000"
+    message["Subject"] = subject
+    message.set_content(BODY + "\n")
+    return message
+
+
+def _not_read(doc: ParsedDocument, name: str) -> list[str]:
+    """The warnings saying the attachment called `name` was not read."""
+    return [w for w in doc.warnings if name in w and "not read" in w]
+
+
+def _paragraph_texts(doc: ParsedDocument) -> list[str]:
+    return [b.text for s in doc.sections for b in s.blocks if isinstance(b, Paragraph)]
+
+
+def _nested_messages(depth: int) -> bytes:
+    """A forwarded chain: each message carries a note and the message before it as an attachment, `depth` deep.
+    Written as bytes because the standard library cannot write a chain this deep."""
+    chain = f"Subject: Level {depth}\r\nContent-Type: text/plain\r\n\r\nNote at level {depth}.\r\n".encode()
+    for level in range(depth - 1, 0, -1):
+        mark = f"level-{level}"
+        head = (
+            f"Subject: Level {level}\r\nMIME-Version: 1.0\r\n"
+            f'Content-Type: multipart/mixed; boundary="{mark}"\r\n\r\n'
+            f"--{mark}\r\nContent-Type: text/plain\r\n\r\nNote at level {level}.\r\n"
+            f"--{mark}\r\nContent-Type: message/rfc822\r\n"
+            f'Content-Disposition: attachment; filename="level-{level + 1}.eml"\r\n\r\n'
+        )
+        chain = head.encode() + chain + f"\r\n--{mark}--\r\n".encode()
+    return chain
+
+
+def test_messages_nested_far_too_deep_stop_being_opened_and_the_email_still_reads() -> None:
+    doc = parse(_nested_messages(200), filename="forwarded-chain.eml")
+
+    texts = _paragraph_texts(doc)
+    assert "Note at level 1." in texts and "Note at level 2." in texts, texts[:6]
+    assert "Note at level 200." not in texts
+    assert [w for w in doc.warnings if "not read" in w], doc.warnings
+
+
+def test_an_email_with_thousands_of_attachments_reads_some_and_says_the_rest_were_not_read() -> None:
+    sent = 5000
+    message = _message()
+    for number in range(sent):
+        message.add_attachment(f"Pallet {number} checked.\n", filename=f"pallet-{number:04}.txt")
+
+    doc = parse(message.as_bytes(), filename="pallet-checks.eml")
+
+    read = [s.heading_path[-1] for s in doc.sections if s.heading_path and s.heading_path[-1].startswith("pallet-")]
+    assert "pallet-0000.txt" in read and BODY in _paragraph_texts(doc)
+    assert len(read) < sent, f"all {len(read)} attachments were read"
+    assert [w for w in doc.warnings if "not read" in w], doc.warnings
+
+
+def test_an_attachment_in_a_charset_nobody_knows_is_named_and_the_rest_reads() -> None:
+    message = _message()
+    message.add_attachment("Gate 2 is closed on Fridays.\n", filename="gate-notes.txt")
+    message.add_attachment(SLOTS_CSV, maintype="text", subtype="csv", filename="slots.csv")
+    notes = next(p for p in message.iter_attachments() if p.get_filename() == "gate-notes.txt")
+    notes.set_param("charset", "x-unknown-9")
+
+    doc = parse(message.as_bytes(), filename="terms.eml")
+
+    assert BODY in _paragraph_texts(doc)
+    assert [t.headers for t in doc.tables] == [["Dock", "Window", "Carrier"]], doc.tables
+    assert [w for w in doc.warnings if "gate-notes.txt" in w], doc.warnings
+
+
+def test_a_body_in_a_charset_nobody_knows_does_not_stop_the_attachments_being_read() -> None:
+    message = _message()
+    message.add_attachment(SLOTS_CSV, maintype="text", subtype="csv", filename="slots.csv")
+    body = message.get_body(preferencelist=("plain",))
+    assert body is not None
+    body.set_param("charset", "x-unknown-9")
+
+    doc = parse(message.as_bytes(), filename="terms.eml")
+
+    assert [t.headers for t in doc.tables] == [["Dock", "Window", "Carrier"]], doc.tables
+    assert doc.warnings, "nothing says the body could not be read as written"
+
+
+def _with_member(archive: bytes, name: str, content: bytes) -> bytes:
+    """The zip with the member called `name` replaced by `content`."""
+    source = zipfile.ZipFile(io.BytesIO(archive))
+    assert name in source.namelist(), source.namelist()
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as target:
+        for item in source.infolist():
+            target.writestr(item, content if item.filename == name else source.read(item.filename))
+    return out.getvalue()
+
+
+def _docx_with_broken_xml() -> bytes:
+    document = Document()
+    document.add_paragraph("The rate is 4.5 percent.")
+    out = io.BytesIO()
+    document.save(out)
+    return _with_member(out.getvalue(), "word/document.xml", b"<w:document><w:body><w:p>cut off here")
+
+
+def _xlsx_with_broken_xml() -> bytes:
+    book = Workbook()
+    sheet = book.active
+    assert sheet is not None
+    sheet.append(["Lane", "Rate"])
+    sheet.append(["Rotterdam to Lyon", 1250])
+    out = io.BytesIO()
+    book.save(out)
+    return _with_member(out.getvalue(), "xl/worksheets/sheet1.xml", b"<worksheet><sheetData><row>cut off here")
+
+
+@pytest.mark.parametrize(
+    ("name", "subtype", "build"),
+    [
+        ("terms.docx", "vnd.openxmlformats-officedocument.wordprocessingml.document", _docx_with_broken_xml),
+        ("rates.xlsx", "vnd.openxmlformats-officedocument.spreadsheetml.sheet", _xlsx_with_broken_xml),
+    ],
+    ids=["docx", "xlsx"],
+)
+def test_an_attached_office_file_whose_xml_is_broken_is_listed_as_not_read(
+    name: str, subtype: str, build: Callable[[], bytes]
+) -> None:
+    message = _message()
+    message.add_attachment(build(), maintype="application", subtype=subtype, filename=name)
+
+    doc = parse(message.as_bytes(), filename="terms.eml")
+
+    assert BODY in _paragraph_texts(doc)
+    assert _not_read(doc, name), doc.warnings
+
+
+def _locked_office_file() -> bytes:
+    """A Word file saved with a password: not a zip but a compound file whose `EncryptedPackage` stream holds the
+    encrypted document."""
+    return b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + bytes(504) + "EncryptedPackage".encode("utf-16-le") + bytes(992)
+
+
+def test_an_attached_office_file_saved_with_a_password_says_it_needs_the_password() -> None:
+    message = _message()
+    message.add_attachment(
+        _locked_office_file(),
+        maintype="application",
+        subtype="vnd.openxmlformats-officedocument.wordprocessingml.document",
+        filename="terms.docx",
+    )
+
+    doc = parse(message.as_bytes(), filename="terms.eml")
+
+    assert BODY in _paragraph_texts(doc)
+    [warning] = _not_read(doc, "terms.docx")
+    assert "password" in warning, warning
