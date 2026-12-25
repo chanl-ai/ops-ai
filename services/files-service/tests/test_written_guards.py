@@ -7,9 +7,8 @@ same revision both committing."""
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterable
 from pathlib import Path
-from typing import Any
 
 from ops_files.store import AsyncEngine, WrittenStore
 from ops_identity import dev_service_signer, mint_service_token
@@ -30,13 +29,13 @@ class _Together(LocalObjectStore):
     def arm(self) -> None:
         self.waiting, self.both = 2, asyncio.Event()
 
-    async def put_stream(self, key: str, chunks: AsyncIterator[bytes], **options: Any) -> Any:
+    async def put_stream(self, key: str, chunks: AsyncIterable[bytes], *, content_type: str) -> None:
         if self.waiting:
             self.waiting -= 1
             if not self.waiting:
                 self.both.set()
             await asyncio.wait_for(self.both.wait(), timeout=10)
-        return await super().put_stream(key, chunks, **options)
+        await super().put_stream(key, chunks, content_type=content_type)
 
 
 async def test_two_writers_of_one_revision_cannot_both_commit(client: Client, tmp_path: Path) -> None:
