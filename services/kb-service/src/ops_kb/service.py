@@ -5474,7 +5474,7 @@ def sections_of(slug: str, retrieval: Json, saved: Json | None, *, table_rows: b
     """Every settings section of a base as it applies: the defaults under what the base stored, with keys it no longer
     keeps left out. A base saved before the answer section existed keeps the answer shape and no-answer message it held
     in its retrieval settings. `table_rows` is the kill switch (settings.kb_table_rows_default): while it is off the
-    default source steps are the old ones, and a base holding either default list reads them."""
+    default source steps are the old ones, and a base holding other steps, table rows among them, reads its own."""
     held = dict(retrieval)
     out: Json = {
         "retrieval": {
@@ -5494,9 +5494,9 @@ def sections_of(slug: str, retrieval: Json, saved: Json | None, *, table_rows: b
         if name == "sourceDefaults":
             steps = given.get("strategies")
             if not table_rows:
+                # The old steps are the default here, whether the base holds them or nothing. Steps with rows are kept:
+                # the switch sets what a base starts on, and a person who turns Table rows on for one base has it.
                 floor["strategies"] = [*LEGACY_DOCUMENTS_SPLIT]
-                if steps in (LEGACY_DOCUMENTS_SPLIT, FILE_SPLIT):
-                    del given["strategies"]
             elif steps == LEGACY_DOCUMENTS_SPLIT and not (saved or {}).get(TABLE_ROWS_OFF):
                 # Every base saved its default steps with the rest of its settings, so one holding the steps from
                 # before table rows, with no person's turning them off on record, never chose them: it reads the

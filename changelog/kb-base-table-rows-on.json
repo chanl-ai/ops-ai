@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-25",
+  "title": "Table rows turned on for a knowledge base stay on",
+  "description": "Table rows saved on a knowledge base now stay on for its new sources. For sources added before, turn Table rows on and split again.",
+  "tag": "fix"
+}
