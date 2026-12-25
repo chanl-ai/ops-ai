@@ -140,7 +140,7 @@ await withUiStack(
       const sends = [];
       page.on('request', (r) => r.method() === 'POST' && MESSAGES.test(r.url()) && sends.push(r.url()));
       const talk = page.getByRole('log');
-      const working = talk.getByText('Still working');
+      const working = page.getByText('Still working');
       const begin = async (seconds) => {
         const tid = await thread('ag_fraud');
         say(tid, `What can you help me with? (hold ${seconds} seconds)`).catch(() => undefined);

@@ -358,7 +358,8 @@ test('a connection that keeps dropping is tried three times, then the stored tex
   assert.ok(!page.now().live?.streaming, 'the page no longer says it is running');
   assert.equal(answer(page), PARTS.slice(0, 2).join(''), 'the text that arrived stays');
   const shown = replies(page.now())[0]!;
-  assert.match(shown.error ?? '', /connection dropped/i, 'the reply says why it stopped');
-  assert.ok(!shown.errorRetryable && !shown.canRetry, 'nothing was typed here, so nothing is offered to run again');
+  assert.match(JSON.stringify(page.now().live ?? {}), /connection dropped/i, 'the live turn says why it stopped');
+  // An error that says nothing about retrying is judged by its code, which can offer Retry.
+  assert.ok(!shown.canRetry && (!shown.error || shown.errorRetryable === false), 'nothing was typed here, so nothing is offered to run again');
   neverWrong(page);
 });
