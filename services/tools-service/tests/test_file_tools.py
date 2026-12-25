@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -21,7 +22,7 @@ from ops_files_client import Purpose
 from ops_files_client.testing import FakeFilesService
 from ops_identity import ActingForPerson, ServiceClient, dev_service_signer
 from ops_identity.acting_for import HeldAccess
-from ops_tools.file_tools import TEXT_LIMIT, FileTools
+from ops_tools.file_tools import MATCHES, TEXT_LIMIT, FileTools
 from ops_tools.modules.seed import BUILT_IN
 from ops_tools.registry import ToolRegistry
 from ops_tools.tools import LocalToolRunner, ToolCaller
@@ -210,11 +211,28 @@ async def test_a_large_files_read_is_waited_for() -> None:
     assert read.ok and read.output["text"] == "the whole book", read.output
 
 
-async def test_a_refusal_is_a_tool_error() -> None:
+async def test_a_refusal_is_a_tool_error(monkeypatch: Any) -> None:
     tools, files, _ = await _rig(refuse=(422, "unreadable", "the file has no text layer"))
     fid = await _upload(files, OPS, "scan.txt")
     read = await _call(tools, "read_file", file=fid)
     assert not read.ok and "no text layer" in read.output["error"], read.output
+    # files-service failing while a name's match is looked at for the person: no answer about the file, so no text.
+    real = FakeFilesService.handle
+    asked: list[str] = []
+
+    def down_for_a_match(self: FakeFilesService, request: httpx.Request) -> httpx.Response:
+        if request.method == "GET" and re.fullmatch(r"/v1/files/fil_\d+", request.url.path):
+            asked.append(request.url.path)
+            return httpx.Response(503, json={"success": False, "error": {"code": "unavailable", "message": "down"}})
+        return real(self, request)
+
+    # Before the rig: a client holds the handler it was made with.
+    monkeypatch.setattr(FakeFilesService, "handle", down_for_a_match)
+    tools, files, documents = await _rig()
+    await _knowledge_file(files, documents, "staff-rates.txt")
+    named = await _ask(tools, "read_file", _person(KNOWLEDGE), file="staff-rates.txt")
+    assert asked, "the match's own detail was never asked for"
+    assert not named.ok and RATES not in json.dumps(named.output) and documents.reads == 0, named.output
 
 
 async def test_every_install_serves_them_and_shows_their_cards(local_catalog: Any, store: Any, tenant: str) -> None:
@@ -295,6 +313,21 @@ async def test_a_name_matching_several_files_lists_only_those_the_person_may_rea
     listed = sorted(f["name"] for f in found.output.get("files", []))
     assert not found.ok and listed == ["rates-letter-april.txt", "rates-letter-march.txt"], found.output
     assert "rates-staff" not in json.dumps(found.output) and "rates-board" not in json.dumps(found.output)
+
+
+async def test_a_name_whose_matches_are_all_knowledge_files_is_answered_as_a_name_nobody_has() -> None:
+    tools, files, documents = await _rig()
+    for n in range(MATCHES):
+        await _knowledge_file(files, documents, f"rates-{n}.txt")
+    held_back = await _ask(tools, "read_file", _person(CASES), file="rates")
+    nobody_has = await _ask(tools, "read_file", _person(CASES), file="ledger")
+    assert not held_back.ok and not nobody_has.ok, (held_back.output, nobody_has.output)
+    assert json.dumps(held_back.output).replace("rates", "<name>") == json.dumps(nobody_has.output).replace(
+        "ledger", "<name>"
+    )
+    # A name search reads the newest matches only, so an older file the person may read can lie past them: the answer
+    # says what was found, never what the team has.
+    assert "has no file" not in held_back.output["error"], held_back.output
 
 
 async def test_a_knowledge_files_fields_are_read_only_for_a_person_who_may_read_knowledge() -> None:
