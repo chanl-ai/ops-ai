@@ -1,6 +1,7 @@
 """The team policy "Require an owner to publish", by failure mode: an agent with no owner published while the policy
-is on (at the check, the request, or an approval after its owner was cleared), a policy that cannot be read counted
-as off, and the platform's own change to an agent stopped by a policy meant for people's publishes."""
+is on (at the check, the request, or an approval after its owner was cleared), an outage that publishes unchecked or
+refuses every team's request, and the platform's own change to an agent stopped by a policy meant for people's
+publishes."""
 
 from __future__ import annotations
 
@@ -91,18 +92,32 @@ async def test_an_agent_with_no_owner_in_its_team_is_refused_at_check_request_an
         assert await live(r, owned) == 1
 
 
-async def test_an_owner_setting_that_cannot_be_read_refuses_the_publish(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_a_publish_waits_for_a_reviewer_while_the_owner_rule_cannot_be_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def held(agent_id: str, unread: list[str]) -> list[str]:
+        """The agent is held, never refused or published, on the `unread` problems; answers the problems' messages."""
+        checked = await check(r, agent_id)
+        assert (checked["canRequest"], [p["kind"] for p in checked["problems"]]) == (True, unread), checked
+        assert [b["level"] for b in checked["blockers"]] == ["warning"] * len(unread), checked
+        waiting = _ok(await ask(r, agent_id), 201)
+        assert (waiting["status"], waiting["agentPublish"]["reviewReason"]) == ("pending", "policy_unread"), waiting
+        refused = await approve(r, waiting["id"])
+        assert refusal(refused) == (422, "cannot_publish", unread), refused.text
+        assert await live(r, agent_id) is None, "an approval went through on a rule nobody could read"
+        return [p["message"] for p in checked["problems"]]
+
     async with rig(monkeypatch) as r:
-        r.platform.policies = {"ownerRequired": {TEAM: False}, "publishReview": EVERY_CHANGE_WAITS}
         first, second = await r.agent(), await r.agent(name="Date Checker")
-        waiting = _ok(await ask(r, first), 201)
-        r.platform.unread = {"ownerRequired"}
-        checked = await check(r, second)
-        kinds = [p["kind"] for p in checked["problems"]]
-        assert (checked["canRequest"], kinds) == (False, ["owner_setting_unread"]), checked
-        assert refusal(await ask(r, second)) == (422, "cannot_publish", ["owner_setting_unread"])
-        assert refusal(await approve(r, waiting["id"])) == (422, "cannot_publish", ["owner_setting_unread"])
-        assert await live(r, first) is None, "an approval went through on a setting nobody could read"
+        r.platform.policies = {"ownerRequired": {TEAM: False}, "publishReview": NOTHING_WAITS}
+        r.platform.unread = {"ownerRequired", "evalsRequired", "publishReview"}
+        await held(first, ["eval_setting_unread", "owner_setting_unread"])
+
+        # The rule is read and on, and nothing else asks for a review; who is in the team is what cannot be read.
+        r.platform.policies["ownerRequired"], r.platform.unread = {TEAM: True}, set()
+        r.platform.people_unread = True
+        (message,) = await held(second, ["owner_unread"])
+        assert "place in the team" in message, message
 
 
 async def test_the_platforms_own_change_to_an_agent_with_no_owner_still_publishes(

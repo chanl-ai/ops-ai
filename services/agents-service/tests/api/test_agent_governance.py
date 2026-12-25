@@ -95,7 +95,8 @@ def _envelope(data: Any) -> httpx.Response:
 @dataclass
 class Platform:
     """platform-service as this service reads it: the team policies, a team's people and the names of teams and
-    people. `unread` names the policies it cannot answer; `down` makes every read fail."""
+    people. `unread` names the policies it cannot answer, `people_unread` is a team's people unanswered, and `down`
+    makes every read fail."""
 
     policies: dict[str, Any] = field(default_factory=dict[str, Any])
     # team id -> email -> (name, role, admin)
@@ -106,6 +107,7 @@ class Platform:
         }
     )
     unread: set[str] = field(default_factory=set[str])
+    people_unread: bool = False
     down: bool = False
 
     def handler(self, request: httpx.Request) -> httpx.Response:
@@ -118,6 +120,8 @@ class Platform:
                 httpx.Response(503) if key in self.unread else _envelope({"key": key, "value": self.policies.get(key)})
             )
         if path == "/v1/team-people":
+            if self.people_unread:
+                return httpx.Response(503)
             team = self.members.get(request.url.params["teamId"], {})
             asked = {e.lower() for e in request.url.params.get_list("emails")}
             people = [
