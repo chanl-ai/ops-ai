@@ -885,3 +885,17 @@ async def test_a_document_whose_answering_version_names_no_file_never_cites_a_fi
             data(await client.post(f"/v1/sources/{src['id']}/sync", json={"full": True}))
         seen = await _cited(client, kb["id"])
     assert seen == want, f"the held file is {held_file}; each answer's rate and the file it cites: {seen}"
+
+
+async def test_a_retired_document_names_no_version_that_still_answers(stack: Stack) -> None:
+    """A retired document is out of every search and answer. While its newest version waits for its reading it names
+    no version that still answers; restored, it names that version again."""
+    src, _, _ = await indexed_help(stack)
+    second = (await upload(stack.client, src["id"], "help.pdf", CHANGED_HELP))["fileId"]
+    stack.readings.pending[second] = 1
+    data(await stack.client.post(f"/v1/sources/{src['id']}/sync"))
+    waiting = await only_item(stack.client, src["id"])
+    retired = data(await stack.client.put(f"/v1/items/{waiting['id']}/retired", json={}))
+    restored = data(await stack.client.delete(f"/v1/items/{waiting['id']}/retired"))
+    named = (waiting.get("answeringVersion"), retired.get("answeringVersion"), restored.get("answeringVersion"))
+    assert named == ("v1", None, "v1"), named
