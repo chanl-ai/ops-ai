@@ -1108,7 +1108,8 @@ class WorkflowTestRun(Out):
     output: str | None
     end_status: str | None
     tool_error: TestToolError | None = Field(
-        default=None, description="Why the last tool step gave no result; null when it succeeded or none ran."
+        default=None,
+        description="The newest tool step that gave no result, also when a later step worked; null when none failed.",
     )
 
 
