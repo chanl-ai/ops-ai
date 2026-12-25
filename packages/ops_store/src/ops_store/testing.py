@@ -85,9 +85,19 @@ async def _row(client: HealthClient, key: str) -> dict[str, Any]:
     return row
 
 
+# More rows than a test database's outbox holds, and a row limit both databases take.
+EVERY_EVENT = 2**31 - 1
+
+
 async def send_all(relay: Relay) -> int:
-    """Hands off a test's events through `relay`; returns how many were delivered."""
-    return await relay.once()
+    """Tries every due event of the outbox once, however many there are; returns how many were delivered. A test hands
+    its events off with this, never with one `once()`: that takes the oldest batch of the whole outbox, and the tests
+    that ran earlier in the same database leave theirs in it, so the test would pass alone and fail behind them."""
+    batch, relay.batch = relay.batch, EVERY_EVENT
+    try:
+        return await relay.once()
+    finally:
+        relay.batch = batch
 
 
 async def loop_reports_failure(
