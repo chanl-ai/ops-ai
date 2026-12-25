@@ -53,8 +53,8 @@ files"), and a file with no owner is a design gap.
 5. After the last lane: `make test` (what changed since the trunk), `make uc-impacted BASE=origin/develop` and the use
    cases it names per layer, `make agent-test-audit BASE=origin/develop`, `make docs-verify`. Walk the head commit, log it
    (`make walk-log SHA=$(git rev-parse HEAD) RESULT=pass JOURNEY=<journey>`), then `make push` once: the pre-push hook
-   refuses a head with no clean passing walk line, unless only docs, changelog or markdown files changed since an
-   earlier walked commit of the branch (`scripts/walk_log.py` states the rule), and a third push of the same code
+   refuses a head with no clean passing walk line, unless only documentation or changelog files changed since an
+   earlier walked commit of the branch (`scripts/walk_log.py` says which), and a third push of the walked commit
    without a new walk (`WALK_SKIP="<reason>"` is the logged override). Open a pull request (`make pr-open`) only when the brief says so. Record evidence and hand back the
    way the workspace's tracker row says.
 6. Finish (ops-handback skill): `make wt-stop BRANCH=<branch>` if a preview runs, `make push`, `git status --porcelain`

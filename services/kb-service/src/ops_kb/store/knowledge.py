@@ -1186,6 +1186,11 @@ class RunError(TypedDict, total=False):
     message: str | None
 
 
+def parse_line(item_id: str, title: str, error_class: str | None, message: str | None) -> RunError:
+    """The run's line for a document that could not be read or indexed."""
+    return {"itemId": item_id, "itemTitle": title, "phase": "parse", "errorClass": error_class, "message": message}
+
+
 class RunWrite(TypedDict):
     """The columns of a sync run to insert."""
 
@@ -2010,7 +2015,8 @@ class KnowledgeStore(Store):
                 await _hold_source(c, tenant, source_id)
                 ended = await _ended_readings(c, tenant, str(row["id"]))
                 counts, status = _recounted(row["counts"], ended, trigger=row["trigger"], status=row["status"])
-                row = {**row, "counts": counts, "status": status}
+                errors = await _with_failed_readings(c, tenant, str(row["id"]), row["errors"])
+                row = {**row, "counts": counts, "status": status, "errors": errors}
             await c.execute(sa.insert(kb_runs).values(**row, team_id=team))
             return row
 
@@ -2086,6 +2092,8 @@ class KnowledgeStore(Store):
                 values["counts"] = counts
                 if "status" in values:
                     values["status"] = status
+                if "errors" in values:
+                    values["errors"] = await _with_failed_readings(c, tenant, run_id, values["errors"])
             await c.execute(sa.update(r).where(r.c.tenant_id == tenant, r.c.id == run_id).values(**values))
 
     async def cancel_run(self, tenant: str, run_id: str, *, by: str) -> bool:
@@ -2397,6 +2405,25 @@ async def _ended_readings(c: AsyncConnection, tenant: str, run_id: str) -> dict[
     return {str(status): int(n) for status, n in (await c.execute(q)).all()}
 
 
+async def _with_failed_readings(
+    c: AsyncConnection, tenant: str, run_id: str, listed: list[RunError], *, only: str | None = None
+) -> list[RunError]:
+    """`listed` with a line for each document `run_id` left reading whose reading has since failed (`only` that one),
+    once each."""
+    i = kb_items
+    q = sa.select(i.c.id, i.c.title, i.c.error_class, i.c.error).where(
+        i.c.tenant_id == tenant,
+        i.c.reading_run == run_id,
+        i.c.status == "failed",
+        any_team(i, "the run's own failed documents, for the run's errors"),
+    )
+    if only is not None:
+        q = q.where(i.c.id == only)
+    have = {e.get("itemId") for e in listed}
+    found = (await c.execute(q.order_by(i.c.id))).all()
+    return [*listed, *(parse_line(str(r.id), r.title, r.error_class, r.error) for r in found if r.id not in have)]
+
+
 async def _count_late(c: AsyncConnection, tenant: str, item_id: str, outcome: str) -> None:
     """Moves one reading that ended after its run was written from Reading to `outcome` on that run, and on no other:
     a run still running counts it when it writes its counts, and an item no run left waiting moves nothing."""
@@ -2406,13 +2433,15 @@ async def _count_late(c: AsyncConnection, tenant: str, item_id: str, outcome: st
     ).scalar_one_or_none()
     if run_id is None:
         return
-    q = sa.select(r.c.trigger, r.c.status, r.c.counts).where(r.c.tenant_id == tenant, r.c.id == run_id)
+    q = sa.select(r.c.trigger, r.c.status, r.c.counts, r.c.errors).where(r.c.tenant_id == tenant, r.c.id == run_id)
     run = (await c.execute(q)).one_or_none()
     if run is None or run.status == "running":
         return
     stored = cast(dict[str, int], _whole_counts(run.counts))
     counts, status = _recounted(stored, {outcome: 1}, trigger=run.trigger, status=run.status)
-    await c.execute(sa.update(r).where(r.c.tenant_id == tenant, r.c.id == run_id).values(counts=counts, status=status))
+    errors = await _with_failed_readings(c, tenant, run_id, run.errors, only=item_id)
+    q = sa.update(r).where(r.c.tenant_id == tenant, r.c.id == run_id)
+    await c.execute(q.values(counts=counts, status=status, errors=errors))
 
 
 def engine_for(url: str) -> AsyncEngine:
