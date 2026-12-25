@@ -55,6 +55,8 @@ export const useKnowledgeBases = (p: ListParams<KbFilters>) =>
 export const useKnowledgeBase = (id: string, enabled = true) =>
   useTeamQuery({ queryKey: kk.kb(id), queryFn: () => api.knowledge.kbs.get(id), enabled: enabled && !!id, refetchInterval: (q) => pollWhile(!!q.state.data?.indexing || !!q.state.data?.attached.some((a) => a.running)) });
 export const useAddPage = (id: string) => useWrite((i: { title: string; text: string }) => api.knowledge.kbs.addPage(id, i));
+/** The base's documents a search for `title` finds, asked once before a page is saved (not cached: the answer must be current). */
+export const useFindDocumentsTitled = (id: string) => useMutation({ mutationFn: (title: string) => api.knowledge.kbs.documents(id, { page: 1, pageSize: 50, search: title }) });
 export const useAddDocuments = (id: string) => useWrite((fileIds: string[]) => api.knowledge.kbs.addDocuments(id, fileIds), ['files']);
 export const useKbDocuments = (id: string, p: ListParams<DocumentFilters>, polling = false) =>
   usePagedQuery({ queryKey: kk.documents(id, p), queryFn: () => api.knowledge.kbs.documents(id, p), refetchInterval: pollWhile(polling) });

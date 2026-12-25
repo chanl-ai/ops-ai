@@ -7,12 +7,13 @@ import { Link2, PenLine, Plug, Upload } from 'lucide-react';
 
 import { appliesLine } from '@/components/knowledge/add-applies';
 import { AddPageDialog } from '@/components/knowledge/add-page-dialog';
+import { titleClash } from '@/components/knowledge/page-title';
 import { AttachSourcesDialog } from '@/components/knowledge/attach-sources-dialog';
 import { toastAdded } from '@/components/knowledge/sync-toast';
 import { AddMenu } from '@/components/shared/add-menu';
 import { AddDocumentsDialog } from '@/components/shared/add-documents-dialog';
 import { AddSourceWizard } from '@/components/sources/add-source-wizard';
-import { useAddDocuments, useAddPage } from '@/hooks/knowledge-queries';
+import { useAddDocuments, useAddPage, useFindDocumentsTitled } from '@/hooks/knowledge-queries';
 import type { DocumentRow, KnowledgeBaseDetail, Source } from '@/lib/types/knowledge';
 
 type Choice = 'files' | 'text' | 'apps' | 'attach';
@@ -47,6 +48,7 @@ export function useAddDataSource(kb: KnowledgeBaseDetail, on?: { pageAdded?: (d:
   const router = useRouter();
   const addDocuments = useAddDocuments(kb.id);
   const addPage = useAddPage(kb.id);
+  const findTitle = useFindDocumentsTitled(kb.id);
   const [open, setOpen] = React.useState<Choice | null>(null);
   const [dropped, setDropped] = React.useState<File[] | undefined>();
   // A new Add files dialog per opening, so each drop or folder choice starts with its own list.
@@ -95,11 +97,12 @@ export function useAddDataSource(kb: KnowledgeBaseDetail, on?: { pageAdded?: (d:
         title={LABEL.text}
         applies={<Applies kb={kb} type="text" />}
         saving={addPage.isPending}
-        onSubmit={(input) =>
+        findTitle={(title) => findTitle.mutateAsync(title).then((found) => titleClash(found.data, title))}
+        onSubmit={(input, replaces) =>
           addPage.mutateAsync(input).then((d) => {
             if ('outcome' in d) return toastAdded({ what: 'page', title: input.title, outcome: d.outcome });
             on?.pageAdded?.(d);
-            toastAdded({ what: 'page', title: d.title, outcome: 'created', status: d.status, error: d.error });
+            toastAdded({ what: 'page', title: d.title, outcome: replaces ? 'updated' : 'created', status: d.status, error: d.error });
           })
         }
       />
