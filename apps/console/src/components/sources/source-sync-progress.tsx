@@ -12,7 +12,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { Skeleton } from '@/components/ui/skeleton';
-import { useSourceRuns } from '@/hooks/knowledge-queries';
+import { useSourceRuns, useSyncAsked } from '@/hooks/knowledge-queries';
 import { plural, relativeTime } from '@/lib/format';
 import { panelView } from '@/lib/sync-progress';
 import type { SourceDetail } from '@/lib/types/knowledge';
@@ -31,8 +31,11 @@ const NEWEST = { page: 1, pageSize: 1 };
 export function SourceSyncProgress({ source: s, busy, onTryAgain, tabHref }: { source: SourceDetail; busy: boolean; onTryAgain: () => void; tabHref: (tab: string, query?: string) => string }) {
   const runs = useSourceRuns(s.id, NEWEST);
   const run = runs.data?.data[0] ?? null;
-  const view = panelView({ pending: runs.isPending, failed: runs.isError && !runs.data, run, source: { itemsFailed: s.itemsFailed, canEdit: s.canEdit, revoked: s.status === 'revoked' } });
+  const asked = useSyncAsked(s.id);
+  const view = panelView({ pending: runs.isPending, failed: runs.isError && !runs.data, asked, run, source: { itemsFailed: s.itemsFailed, canEdit: s.canEdit, revoked: s.status === 'revoked' } });
   const { progress, files } = view;
+  // While the call is unanswered the newest run read may be the one before, which says nothing about this sync.
+  const earlier = asked && progress.kind === 'waiting' && run?.status !== 'queued';
 
   const button =
     view.button === 'hidden' ? undefined : (
@@ -61,11 +64,11 @@ export function SourceSyncProgress({ source: s, busy, onTryAgain, tabHref }: { s
     <div data-testid="sync-progress" data-state={view.state}>
       <Section
         title="Sync"
-        description={run ? `${triggerLabel(run.trigger)} · started ${relativeTime(run.startedAt)}` : undefined}
+        description={run && !earlier ? `${triggerLabel(run.trigger)} · started ${relativeTime(run.startedAt)}` : undefined}
         actions={
           <>
             {button}
-            {run && (
+            {run && !earlier && (
               <Button asChild size="sm" variant="ghost">
                 <Link href={tabHref('history', `run=${run.id}`)}>Open run</Link>
               </Button>
@@ -84,10 +87,10 @@ export function SourceSyncProgress({ source: s, busy, onTryAgain, tabHref }: { s
               <CheckCircle2 className="size-4 text-success-text" /> Nothing is running. The last sync left no failed file.
             </p>
           )}
-          {progress.kind === 'waiting' && run && (
+          {progress.kind === 'waiting' && (
             <div className="flex flex-col items-start gap-1.5">
-              <RunStatusBadge status={run.status} label={waitingWords(run)} />
-              <p className="text-sm text-muted-foreground">{retryLine(run) ?? 'Nothing is read until it starts.'}</p>
+              {run?.status === 'queued' ? <RunStatusBadge status={run.status} label={waitingWords(run)} /> : <RunStatusBadge status="queued" />}
+              <p className="text-sm text-muted-foreground">{(run?.status === 'queued' && retryLine(run)) || 'Nothing is read until it starts.'}</p>
             </div>
           )}
           {progress.kind === 'running' && (

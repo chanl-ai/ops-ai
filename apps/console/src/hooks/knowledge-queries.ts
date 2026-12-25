@@ -1,6 +1,6 @@
 'use client';
 
-import { keepPreviousData, useMutation, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query';
 
 import { usePagedQuery } from '@/hooks/paged-query';
 import { api } from '@/lib/api';
@@ -51,10 +51,21 @@ export const kk = {
 const POLL_MS = 1500;
 const pollWhile = (running: boolean) => (running ? POLL_MS : false);
 
+/** The mutation key of every call that starts a sync and answers only once it has run. */
+const SYNC_ASKED = ['knowledge', 'sync-asked'];
+/**
+ * Whether such a call, made from any screen, is still unanswered: for `sourceId`, or for anything when left out. The
+ * run exists before the answer does, so what shows it has to read again meanwhile.
+ */
+export const useSyncAsked = (sourceId?: string) =>
+  useIsMutating({ mutationKey: SYNC_ASKED, predicate: (m) => !sourceId || (m.state.variables as { id?: string } | undefined)?.id === sourceId }) > 0;
+
 export const useKnowledgeBases = (p: ListParams<KbFilters>) =>
   usePagedQuery({ queryKey: kk.kbs(p), queryFn: () => api.knowledge.kbs.list(p), refetchInterval: (q) => pollWhile(!!q.state.data?.data.some((k) => k.indexing)) });
-export const useKnowledgeBase = (id: string, enabled = true) =>
-  useTeamQuery({ queryKey: kk.kb(id), queryFn: () => api.knowledge.kbs.get(id), enabled: enabled && !!id, refetchInterval: (q) => pollWhile(!!q.state.data?.indexing || !!q.state.data?.attached.some((a) => a.running)) });
+export const useKnowledgeBase = (id: string, enabled = true) => {
+  const asked = useSyncAsked();
+  return useTeamQuery({ queryKey: kk.kb(id), queryFn: () => api.knowledge.kbs.get(id), enabled: enabled && !!id, refetchInterval: (q) => pollWhile(asked || !!q.state.data?.indexing || !!q.state.data?.attached.some((a) => a.running)) });
+};
 export const useAddPage = (id: string) => useWrite((i: { title: string; text: string }) => api.knowledge.kbs.addPage(id, i));
 /** The base's documents a search for `title` finds, asked once before a page is saved (not cached: the answer must be current). */
 export const useFindDocumentsTitled = (id: string) => useMutation({ mutationFn: (title: string) => api.knowledge.kbs.documents(id, { page: 1, pageSize: 50, search: title }) });
@@ -65,16 +76,20 @@ export const useKbDocuments = (id: string, p: ListParams<DocumentFilters>, polli
   usePagedQuery({ queryKey: kk.documents(id, p), queryFn: () => api.knowledge.kbs.documents(id, p), refetchInterval: pollWhile(polling) });
 export const useSourcesList = (p: ListParams<SourceFilters>) =>
   usePagedQuery({ queryKey: kk.sources(p), queryFn: () => api.knowledge.sources.list(p), refetchInterval: (q) => pollWhile(!!q.state.data?.data.some((s) => s.running)) });
-export const useSource = (id: string, enabled = true) =>
-  useTeamQuery({ queryKey: kk.source(id), queryFn: () => api.knowledge.sources.get(id), enabled: enabled && !!id, refetchInterval: (q) => pollWhile(!!q.state.data?.running) });
+export const useSource = (id: string, enabled = true) => {
+  const asked = useSyncAsked(id);
+  return useTeamQuery({ queryKey: kk.source(id), queryFn: () => api.knowledge.sources.get(id), enabled: enabled && !!id, refetchInterval: (q) => pollWhile(asked || !!q.state.data?.running) });
+};
 export const useSourceItems = (id: string, p: ListParams<ItemFilters>, polling = false) =>
   usePagedQuery({
     queryKey: kk.items(id, p),
     queryFn: () => api.knowledge.sources.items(id, p),
     refetchInterval: (q) => pollWhile(polling || !!q.state.data?.data.some((i) => i.status === 'processing' || i.status === 'pending')),
   });
-export const useSourceRuns = (id: string, p: ListParams<RunFilters>) =>
-  usePagedQuery({ queryKey: kk.runs(id, p), queryFn: () => api.knowledge.sources.runs(id, p), refetchInterval: (q) => pollWhile(!!q.state.data?.data.some((r) => r.status === 'queued' || r.status === 'running')) });
+export const useSourceRuns = (id: string, p: ListParams<RunFilters>) => {
+  const asked = useSyncAsked(id);
+  return usePagedQuery({ queryKey: kk.runs(id, p), queryFn: () => api.knowledge.sources.runs(id, p), refetchInterval: (q) => pollWhile(asked || !!q.state.data?.data.some((r) => r.status === 'queued' || r.status === 'running')) });
+};
 export const useSyncRun = (id: string | null) =>
   useTeamQuery({ queryKey: kk.run(id ?? ''), queryFn: () => api.knowledge.sources.run(id!), enabled: !!id, refetchInterval: (q) => pollWhile(q.state.data?.status === 'queued' || q.state.data?.status === 'running') });
 const PIECES_PAGE = 50;
@@ -126,9 +141,10 @@ export const useAgentTurn = () => useMutation({ mutationFn: ({ agentId, message 
 export const useKnowledgeLookups = (enabled = true) => useTeamQuery({ queryKey: kk.lookups, queryFn: api.knowledge.lookups, staleTime: 60_000, enabled });
 
 /** Knowledge base names are agent collections, so writes also refresh the shared lookups and agent pages. */
-function useWrite<A, R>(fn: (a: A) => Promise<R>, alsoRoots: string[] = []) {
+function useWrite<A, R>(fn: (a: A) => Promise<R>, alsoRoots: string[] = [], mutationKey?: string[]) {
   const qc = useQueryClient();
   return useMutation({
+    mutationKey,
     mutationFn: fn,
     onSuccess: () => Promise.all(['knowledge', ...alsoRoots].map((r) => qc.invalidateQueries({ queryKey: [r] }))),
   });
@@ -143,8 +159,8 @@ export const useCreateKb = () =>
   );
 export const useUpdateKb = (id: string) => useWrite((p: KnowledgeBasePatch) => api.knowledge.kbs.update(id, p), ['lookups']);
 export const useDeleteKb = () => useWrite((id: string) => api.knowledge.kbs.remove(id), ['lookups']);
-export const useRefreshKb = () => useWrite((id: string) => api.knowledge.kbs.refresh(id));
-export const useRetryKbFailed = () => useWrite((id: string) => api.knowledge.kbs.retryFailed(id));
+export const useRefreshKb = () => useWrite((id: string) => api.knowledge.kbs.refresh(id), [], SYNC_ASKED);
+export const useRetryKbFailed = () => useWrite((id: string) => api.knowledge.kbs.retryFailed(id), [], SYNC_ASKED);
 export const useAttachSources = (id: string) => useWrite((ids: string[]) => api.knowledge.kbs.attachSources(id, ids));
 export const useDetachSource = (id: string) => useWrite((sourceId: string) => api.knowledge.kbs.detachSource(id, sourceId));
 export const useKbQuery = (id: string) => useMutation({ mutationFn: (i: QueryInput) => api.knowledge.kbs.query(id, i) });
@@ -158,7 +174,7 @@ export const usePutSourceItem = () => useWrite(({ id, input }: { id: string; inp
 /** The source's items a search for `title` finds, asked once before a page is saved into it (not cached). */
 export const useFindItemsTitled = (id: string) => useMutation({ mutationFn: (title: string) => api.knowledge.sources.items(id, { page: 1, pageSize: 50, search: title }) });
 export const useAddSourceFiles = () => useWrite(({ id, fileIds, names }: { id: string; fileIds: string[]; names?: Record<string, string> }) => api.knowledge.sources.addFiles(id, fileIds, names), ['files']);
-export const useSyncSource = () => useWrite(({ id, opts }: { id: string; opts?: SyncOptions }) => api.knowledge.sources.sync(id, opts));
+export const useSyncSource = () => useWrite(({ id, opts }: { id: string; opts?: SyncOptions }) => api.knowledge.sources.sync(id, opts), [], SYNC_ASKED);
 export const useAiEstimate = (id: string, enabled = true) => useTeamQuery({ queryKey: kk.aiEstimate(id), queryFn: () => api.knowledge.sources.aiEstimate(id), enabled });
 /** Approves a new source's AI steps right after Add source creates it; refused unless the caller owns the knowledge. */
 export const useApproveAiSteps = () => useWrite((id: string) => api.knowledge.sources.decideAiSteps(id, 'approve'));

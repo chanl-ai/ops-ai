@@ -118,3 +118,12 @@ test('a read that failed with nothing held is an error, never the words of a sou
   // A later read that fails keeps showing the run already held.
   assert.equal(seen(run('partial', { failed: 1 }, { errors: [broken] })).state, 'failures');
 });
+
+test('a sync that was asked for and has not answered shows as waiting over the last ended run, and as running once that run is read', () => {
+  const ended = seen(run('success', { listed: 2 }), { ...builder, itemsFailed: 0 });
+  assert.equal(ended.state, 'idle');
+  const asked = (r: ReturnType<typeof run> | null) => panelView({ pending: false, failed: false, asked: true, run: r, source: builder });
+  assert.deepEqual([asked(run('success')).state, asked(run('success')).button], ['waiting', 'hidden']);
+  assert.equal(asked(null).state, 'waiting');
+  assert.equal(asked(run('running', { total: 4, checked: 1 })).state, 'running');
+});

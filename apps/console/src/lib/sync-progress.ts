@@ -85,6 +85,8 @@ export interface PanelSeen {
   pending: boolean;
   /** The read failed and nothing earlier is held. */
   failed: boolean;
+  /** A sync of this source was asked for and the call has not answered: the run read may still be the one before. */
+  asked?: boolean;
   run: RunSeen | null;
   source: { itemsFailed: number; canEdit?: boolean | null; revoked: boolean };
 }
@@ -98,11 +100,12 @@ export interface PanelView {
   note: string | null;
 }
 
-export function panelView({ pending, failed, run, source }: PanelSeen): PanelView {
-  const progress = syncProgress(run, source.itemsFailed);
+export function panelView({ pending, failed, asked, run, source }: PanelSeen): PanelView {
+  const read = syncProgress(run, source.itemsFailed);
   const files = failedFiles(run);
   const settled = !pending && !failed;
-  const going = progress.kind === 'waiting' || progress.kind === 'running';
+  const going = !!asked || read.kind === 'waiting' || read.kind === 'running';
+  const progress: SyncProgress = asked && read.kind !== 'running' ? { kind: 'waiting' } : read;
   return {
     state: pending ? 'loading' : failed ? 'error' : progress.kind,
     progress,

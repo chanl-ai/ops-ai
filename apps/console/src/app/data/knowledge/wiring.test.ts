@@ -46,3 +46,14 @@ test('the Add data source menu, its Connect an app dialog and the empty tabs all
   assert.doesNotMatch(sources, /add\.show\('apps'\)/);
   assert.match(read('components', 'knowledge', 'kb-documents-tab.tsx'), /emptyDocumentsHint\(\)/);
 });
+
+// The sync route answers once the run ends, so a screen learns of the run only by reading while the call is in flight.
+test('the source, its runs and its base are read again while a sync call has not answered', () => {
+  const hooks = read('hooks', 'knowledge-queries.ts');
+  for (const name of ['useSource', 'useSourceRuns', 'useKnowledgeBase']) {
+    const body = hooks.slice(hooks.indexOf(`export const ${name} = `)).split('\nexport ')[0];
+    assert.match(body, /const asked = useSyncAsked\(/, name);
+    assert.match(body, /pollWhile\(asked \|\|/, name);
+  }
+  assert.match(hooks, /useSyncSource = \(\) => useWrite\([\s\S]{0,200}SYNC_ASKED\)/);
+});

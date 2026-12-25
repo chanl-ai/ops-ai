@@ -28,7 +28,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { STRATEGY_LABEL } from '@/components/sources/ingest-meta';
 import { useKnowledgeApiUrl } from '@/hooks/knowledge-address';
-import { useAddSourceFiles, useDeleteSource, useFindItemsTitled, usePauseSource, usePutSourceItem, useSource, useSyncSource } from '@/hooks/knowledge-queries';
+import { useAddSourceFiles, useDeleteSource, useFindItemsTitled, usePauseSource, usePutSourceItem, useSource, useSyncAsked, useSyncSource } from '@/hooks/knowledge-queries';
 import { useTabParam } from '@/hooks/use-tab-param';
 import { count, plural } from '@/lib/format';
 import type { SyncOptions } from '@/lib/types/knowledge';
@@ -52,6 +52,7 @@ export default function SourcePage() {
   const [tab, setTab] = useTabParam(TABS, 'overview');
   const query = useSource(id);
   const sync = useSyncSource();
+  const asked = useSyncAsked(id);
   const pause = usePauseSource();
   const remove = useDeleteSource();
   const [fullOpen, setFullOpen] = React.useState(false);
@@ -77,7 +78,7 @@ export default function SourcePage() {
     );
 
   const s = query.data;
-  const running = !!s.running;
+  const running = !!s.running || asked;
   const fail = (what: string) => (e: Error) => toast.error(`Couldn’t ${what}`, { description: e.message });
   const startSync = (opts: SyncOptions | undefined, doing: string) => toastSync(sync.mutateAsync({ id: s.id, opts }), doing, 'Couldn’t sync');
   const togglePause = () =>

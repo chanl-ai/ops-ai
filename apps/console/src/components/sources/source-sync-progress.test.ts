@@ -7,7 +7,7 @@ import { test } from 'node:test';
 const panel = readFileSync(new URL('./source-sync-progress.tsx', import.meta.url), 'utf8');
 
 test('the Sync panel takes its state, button, files and note from panelView and from nowhere else', () => {
-  assert.match(panel, /const view = panelView\(\{ pending: runs\.isPending, failed: runs\.isError && !runs\.data, run, source: \{ itemsFailed: s\.itemsFailed, canEdit: s\.canEdit, revoked: s\.status === 'revoked' \} \}\)/);
+  assert.match(panel, /const view = panelView\(\{ pending: runs\.isPending, failed: runs\.isError && !runs\.data, asked, run, source: \{ itemsFailed: s\.itemsFailed, canEdit: s\.canEdit, revoked: s\.status === 'revoked' \} \}\)/);
   for (const own of ['syncProgress(', 'tryAgain(', 'failedFiles(', 'if (runs.isPending)', 'if (runs.isError']) assert.ok(!panel.includes(own), `the panel decides ${own} itself`);
 });
 
