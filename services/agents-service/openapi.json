@@ -33623,6 +33623,49 @@
         "title": "TestStepView",
         "type": "object"
       },
+      "TestToolError": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "tool": {
+            "title": "Tool",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool",
+          "status",
+          "code",
+          "message"
+        ],
+        "title": "TestToolError",
+        "type": "object"
+      },
       "TestView": {
         "additionalProperties": false,
         "properties": {
@@ -38254,6 +38297,17 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "toolError": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TestToolError"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the last tool step gave no result; null when it succeeded or none ran."
           },
           "visited": {
             "items": {

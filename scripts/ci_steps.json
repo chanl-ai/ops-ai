@@ -16,7 +16,6 @@
       {"step": "The golden SQL Server DDL is what the models compile to", "twin": "uv run pytest -q deploy/database/tests/test_mssql_ddl.py"}
     ],
     "service": [
-      {"step": "Install pandoc and Tesseract for documents-service", "twin": "command -v pandoc && command -v tesseract"},
       {"step": "S3 test store", "twin": "make -s s3-test-store"},
       {"step": "case \"$PART\" in", "twin": "make python-verify"},
       {"step": "Record this job's result for pull requests", "no_local_twin": "Only CI on a push to develop or in the merge queue stores a result (scripts/ci_cache.py record refuses anywhere else)."}

@@ -270,6 +270,8 @@ export interface ToolModuleDetail extends ToolModule {
   /** What the caller may do with it, by the routes' own checks; absent before the API sends them. */
   canDelete?: boolean;
   canPublish?: boolean;
+  /** Revoke a tool approval, open or granted. */
+  canRevoke?: boolean;
   ownerContacts: string[];
   auth: { kind: CredentialKind | 'none'; header?: string; certificate?: boolean };
   timeoutMs: number;

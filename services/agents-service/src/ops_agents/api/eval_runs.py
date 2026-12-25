@@ -19,8 +19,9 @@ from ..store.evals import EvalStore
 from . import eval_gate
 from .agent_registry import registry
 from .agent_test import judge_call, one_test_turn
-from .auth import Principal, started_by
+from .auth import Principal, person_email, started_by
 from .deps import Runtime
+from .run_person import asked_by
 
 
 def version_turn(rt: Runtime, row: AgentRow, version: int) -> TurnFn:
@@ -64,14 +65,15 @@ async def run_saved(rt: Runtime, me: Principal, row: AgentRow, *, trigger: str) 
     else:
         cases = parse_cases([x["body"] for x in await store.cases(ASSET_AGENT, row.id) if x["status"] == CASE_ACTIVE])
     started = time.perf_counter()
-    run = await run_eval(
-        row.id,
-        cases,
-        version_turn(rt, row, version),
-        version_turn(rt, row, live) if live is not None else None,
-        judge=judge_for(rt),
-        prices=prices_of(rt),
-    )
+    with asked_by(person_email(me)):
+        run = await run_eval(
+            row.id,
+            cases,
+            version_turn(rt, row, version),
+            version_turn(rt, row, live) if live is not None else None,
+            judge=judge_for(rt),
+            prices=prices_of(rt),
+        )
     # The run's own JSON (run_eval), read as it was written there.
     results, summary = cast(JsonList, run["results"]), cast(Json, run["summary"])
     live_passed = (

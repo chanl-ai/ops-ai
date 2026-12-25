@@ -1,23 +1,29 @@
 """A source's cleaning, by failure mode: page furniture indexed and cited, a cleaning change that reads the page
-again, and two copies of the same text in one knowledge base both answering."""
+again, two copies of the same text in one knowledge base both answering, and the copy that stays never answering
+again."""
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
 from pathlib import Path
 from tempfile import mkdtemp
 from typing import Any
 
 import httpx
+import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_identity.fastapi import DEV_TEAM
 from ops_ingest.reading import READER_VERSION
 from ops_kb.files import KnowledgeFiles
+from ops_kb.store import KnowledgeStore
+from ops_store import isolation
 
 from .conftest import intakes, kb_client
 from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
 from .test_rebuild import finished
+from .vectors_fake import ConceptEmbedder
 
 PAGE = b"""<html><head><title>Telling us late</title></head><body>
 <nav class="site-nav"><a href="/">Home</a> <a href="/claims">Claims</a> <a href="/contact">Contact</a></nav>
@@ -110,3 +116,166 @@ async def test_skip_keeps_a_second_copy_out_of_search(client: httpx.AsyncClient)
     assert skipped["status"] == "skipped" and "already in Telling us late" in skipped["warning"], skipped
     [kept] = data(await client.get(f"/v1/sources/{old['id']}/items"))["data"]
     assert kept["status"] == "indexed" and "duplicateOf" not in kept
+
+
+QUESTION = "claim after the 30 day window delay"
+OTHER_PAGE = b"""<html><head><title>Paying monthly</title></head><body><main><h1>Paying monthly</h1>
+<p>Direct debit is collected on the first working day of each month.</p></main></body></html>"""
+LEFT_OUT = "Left out of search"
+
+
+@pytest.fixture
+async def both_lanes(engine: AsyncEngine, tenant: str, tmp_path: Path) -> AsyncIterator[httpx.AsyncClient]:
+    files = KnowledgeFiles(tmp_path)
+    async with kb_client(
+        engine, tenant, files=files, readings=LocalReadings(files), embedder=ConceptEmbedder()
+    ) as client:
+        yield client
+
+
+async def base_of(client: httpx.AsyncClient, name: str = "Claims") -> str:
+    body = {"name": name, "owner": "james@harborpine.example"}
+    return data(await client.post("/v1/knowledge-bases", json=body), 201)["id"]
+
+
+async def synced(client: httpx.AsyncClient, source_id: str, name: str, body: bytes = PAGE) -> None:
+    await html_file(client, source_id, name, body)
+    data(await client.post(f"/v1/sources/{source_id}/sync"))
+
+
+async def two_copies(client: httpx.AsyncClient, *kb_ids: str) -> tuple[str, str]:
+    """The same page in an older and a newer source, both read by `kb_ids`."""
+    old = await source_in(client, [*kb_ids], "Help centre")
+    new = await source_in(client, [*kb_ids], "Policy pages")
+    await synced(client, old["id"], "late.html")
+    await synced(client, new["id"], "late-notice.html")
+    return old["id"], new["id"]
+
+
+async def items_of(client: httpx.AsyncClient, source_id: str) -> list[dict[str, Any]]:
+    return data(await client.get(f"/v1/sources/{source_id}/items"))["data"]
+
+
+async def found(client: httpx.AsyncClient, kb_id: str) -> dict[str, list[dict[str, Any]]]:
+    """The passages about the page from each lane on its own, so that one lane never covers for the other."""
+    out: dict[str, list[dict[str, Any]]] = {}
+    for lane in ("keyword", "meaning"):
+        data(await client.patch(f"/v1/knowledge-bases/{kb_id}", json={"retrieval": {"searchMode": lane}}))
+        reply = data(await client.post("/v1/knowledge-bases/search", json={"kbIds": [kb_id], "question": QUESTION}))
+        # A lane with nothing left to score says `no_candidates`; any other skip means it was never tried.
+        skipped = [s["reason"] for s in reply["lanes"]["skipped"]]
+        assert reply["lanes"]["ran"] == [lane] or skipped == ["no_candidates"], reply["lanes"]
+        out[lane] = [p for p in reply["passages"] if "30 day window" in p["text"]]
+    return out
+
+
+def counts(passages: dict[str, list[dict[str, Any]]]) -> dict[str, int]:
+    return {lane: len(found_) for lane, found_ in passages.items()}
+
+
+ONCE = {"keyword": 1, "meaning": 1}
+
+
+@pytest.mark.parametrize(
+    "step",
+    [
+        "delete_newer_document",
+        "replace_newer_document",
+        "delete_newer_source",
+        "detach_newer_source",
+        "same_piece_size_newer_then_older",
+        "full_sync_older_source",
+        "delete_newest_of_three_copies",
+    ],
+)
+async def test_the_copy_that_stays_is_found_once_and_is_not_said_to_be_left_out(
+    both_lanes: httpx.AsyncClient, step: str
+) -> None:
+    client = both_lanes
+    kb = await base_of(client)
+    old, new = await two_copies(client, kb)
+    assert counts(await found(client, kb)) == ONCE, "before the step the pair answers once"
+    [newer] = await items_of(client, new)
+    holding = [old]
+    if step == "delete_newer_document":
+        assert (await client.delete(f"/v1/items/{newer['id']}")).status_code == 204
+    elif step == "replace_newer_document":
+        # Files keeps one copy of equal bytes under its first name, so a replacement goes under the item's own path.
+        await synced(client, new, newer["path"], OTHER_PAGE)
+        assert [i["version"] for i in await items_of(client, new)] == ["v2"]
+    elif step == "delete_newer_source":
+        assert (await client.delete(f"/v1/sources/{new}")).status_code == 204
+    elif step == "detach_newer_source":
+        data(await client.delete(f"/v1/knowledge-bases/{kb}/sources/{new}"))
+    elif step == "same_piece_size_newer_then_older":
+        for source_id in (new, old):
+            body = {"ingest": {"strategies": ["fixed"], "size": 150}}
+            saved = data(await client.patch(f"/v1/sources/{source_id}", json=body))
+            assert (await finished(client, saved["rebuild"]["id"]))["status"] == "success"
+        holding = [old, new]
+    elif step == "full_sync_older_source":
+        data(await client.post(f"/v1/sources/{old}/sync", json={"full": True}))
+        holding = [old, new]
+    else:
+        newest = (await source_in(client, [kb], "Branch pages"))["id"]
+        await synced(client, newest, "late-copy.html")
+        [item] = await items_of(client, newest)
+        assert (await client.delete(f"/v1/items/{item['id']}")).status_code == 204
+        holding = [old, new]
+    after = await found(client, kb)
+    warnings = {i["id"]: i.get("warning", "") for source_id in holding for i in await items_of(client, source_id)}
+    said_left_out = [p["itemId"] for lane in after.values() for p in lane if warnings[p["itemId"]].startswith(LEFT_OUT)]
+    assert (counts(after), said_left_out) == (ONCE, []), warnings
+
+
+async def test_a_live_pair_of_copies_still_answers_once_after_both_sources_sync_again(
+    both_lanes: httpx.AsyncClient,
+) -> None:
+    client = both_lanes
+    kb = await base_of(client)
+    old, new = await two_copies(client, kb)
+    for source_id in (old, new, old):
+        data(await client.post(f"/v1/sources/{source_id}/sync"))
+    assert counts(await found(client, kb)) == ONCE
+
+
+async def test_a_base_that_reads_only_one_of_two_copies_finds_its_text(both_lanes: httpx.AsyncClient) -> None:
+    client = both_lanes
+    shared, only_old, only_new = [await base_of(client, n) for n in ("Claims", "Branch", "Phone")]
+    old = await source_in(client, [shared, only_old], "Help centre")
+    new = await source_in(client, [shared, only_new], "Policy pages")
+    await synced(client, old["id"], "late.html")
+    await synced(client, new["id"], "late-notice.html")
+    seen = {name: counts(await found(client, kb)) for name, kb in
+            (("both", shared), ("older only", only_old), ("newer only", only_new))}  # fmt: skip
+    assert seen == {"both": ONCE, "older only": ONCE, "newer only": ONCE}
+
+
+@pytest.mark.parametrize("left", ["by_a_deleted_copy", "by_a_copy_with_new_text", "by_two_copies_on_each_other"])
+async def test_a_document_hidden_earlier_is_found_again_after_a_plain_sync(
+    both_lanes: httpx.AsyncClient, engine: AsyncEngine, tenant: str, left: str
+) -> None:
+    client = both_lanes
+    kb = await base_of(client)
+    old = (await source_in(client, [kb], "Help centre"))["id"]
+    await synced(client, old, "late.html")
+    [item] = await items_of(client, old)
+    marks = {item["id"]: "itm_deleted_before"}
+    sources = [old]
+    if left != "by_a_deleted_copy":
+        new = (await source_in(client, [kb], "Policy pages"))["id"]
+        await synced(client, new, "late-notice.html", OTHER_PAGE if left == "by_a_copy_with_new_text" else PAGE)
+        [other] = await items_of(client, new)
+        marks = {item["id"]: other["id"]}
+        sources.append(new)
+        if left == "by_two_copies_on_each_other":
+            marks[other["id"]] = item["id"]
+    # Written through the store: these are rows an earlier release left behind, and no request is meant to make them.
+    with isolation.tenant_wide("test: rows as an earlier release left them", tenant_id=tenant):
+        for item_id, copy_id in marks.items():
+            await KnowledgeStore(engine).update_item(
+                tenant, item_id, {"duplicate_of": copy_id, "warning": f"{LEFT_OUT}: a copy has the same text."}
+            )
+    for source_id in sources:
+        data(await client.post(f"/v1/sources/{source_id}/sync"))
+    assert counts(await found(client, kb)) == ONCE
