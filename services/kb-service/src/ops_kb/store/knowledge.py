@@ -769,6 +769,13 @@ async def _keep_unchanged(
     return insert, [x for x in units if str(x["chunk_id"]) in ids]
 
 
+class _PieceDetails(TypedDict):
+    """One passage of `_write_passage_details`: the key it is written by and its details."""
+
+    piece_id: str
+    details: dict[str, JsonValue]
+
+
 async def _write_passage_details(
     c: AsyncConnection, tenant: str, source_id: str, details: Mapping[str, Mapping[str, str]]
 ) -> None:
@@ -790,7 +797,7 @@ async def _write_passage_details(
     # (`_keep_unchanged`): taken passages first, this and a rebuild wait for each other.
     if held_ids := sorted((await c.execute(documents)).scalars().all()):
         await c.execute(hold, [{"held_id": x} for x in held_ids])
-    writes: list[dict[str, object]] = []
+    writes: list[_PieceDetails] = []
     for chunk_id, item_id, held in (await c.execute(q)).all():
         now = dict(held or {})
         new = {**now, **{k: v for k, v in details.get(item_id, {}).items() if k in moved}}
