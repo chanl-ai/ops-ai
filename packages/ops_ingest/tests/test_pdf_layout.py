@@ -5,6 +5,11 @@ printed at the top of every page. The fixture files are made by `tests/fixtures/
 
 from __future__ import annotations
 
+import io
+
+from reportlab.lib.pagesizes import LETTER
+from reportlab.pdfgen.canvas import Canvas
+
 from ops_ingest.reading import ReadingSettings, read, to_parsed_document
 from tests.conftest import fixture_bytes
 
@@ -63,3 +68,37 @@ def test_a_line_repeated_at_the_top_of_every_pdf_page_is_marked_furniture() -> N
         assert headers and all(b.furniture for b in headers), f"page {page.number}"
         body = [b for b in page.blocks if b.kind == "paragraph" and not b.furniture]
         assert not any(RUNNING_HEADER in b.text for b in body), f"page {page.number}"
+
+
+def _sectioned_policy() -> bytes:
+    """Four pages of a lease handbook, each opening with its numbered section heading and the same standing sentence
+    in the body, well below the top margin; only "Page n" at the foot is printed in the margin."""
+    out = io.BytesIO()
+    canvas = Canvas(out, pagesize=LETTER)
+    _, height = LETTER
+    rules = [
+        "Rent is due on the first.",
+        "Deposits are held in trust.",
+        "Repairs are logged online.",
+        "Notice is 60 days.",
+    ]
+    for number, rule in enumerate(rules, start=1):
+        canvas.setFont("Helvetica-Bold", 16)
+        canvas.drawString(72, height - 100, f"Section {number}. Tenant handbook")
+        canvas.setFont("Helvetica", 10)
+        canvas.drawString(72, height - 130, "Keep this handbook with your lease and read each section before you sign.")
+        canvas.drawString(72, height - 160, rule)
+        canvas.drawString(72, 30, f"Page {number}")
+        canvas.showPage()
+    canvas.save()
+    return out.getvalue()
+
+
+def test_a_heading_and_a_sentence_that_open_every_pdf_page_stay_body_text() -> None:
+    reading = read(_sectioned_policy(), filename="tenant-handbook.pdf", settings=OFF)
+    for page in reading.pages:
+        marked = [b.text for b in page.blocks if b.furniture]
+        # Only the line in the bottom margin is furniture: a heading or a sentence repeated in the body is content.
+        assert marked == [f"Page {page.number}"], f"page {page.number}: {marked}"
+    sections = [s.heading_path[-1] for s in to_parsed_document(reading).sections if s.heading_path]
+    assert sections == [f"Section {n}. Tenant handbook" for n in range(1, 5)], sections
