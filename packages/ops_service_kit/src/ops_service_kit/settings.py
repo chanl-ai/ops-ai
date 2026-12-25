@@ -204,8 +204,9 @@ class Settings(ScopedSettings):
     auth_mode: Literal["dev", "platform"] = "platform"
     # The database pool (OPS_DB__SIZE, OPS_DB__OVERFLOW, OPS_DB__WAIT_S).
     db: PoolSettings = PoolSettings()
-    # How long a stopping process waits for its background loops to finish their pass. Below the smallest grace the
-    # platform gives a stopping process (deploy/fly kill_timeout, processes.toml grace_seconds), or the pass is killed.
+    # How long a stopping process waits for its servers to drain (an open stream is dropped after it), and then for
+    # its background loops to finish their pass. Below the smallest grace the platform gives a stopping process
+    # (deploy/fly kill_timeout, processes.toml grace_seconds), or the pass is killed.
     stop_wait_s: float = Field(default=15.0, gt=0)
     # How long a starting process waits for a service it needs at start (kb-service's seed uploads through
     # files-service), and how long each probe of it may take: a short probe keeps the whole wait near ready_wait_s.

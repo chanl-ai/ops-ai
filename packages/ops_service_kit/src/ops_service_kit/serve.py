@@ -1,6 +1,7 @@
 """How every Python service starts and stops, in one order: read settings, require the services and keys it needs,
-check its schema, seed, build, listen, and on a stop signal drain the servers, end the background jobs and close
-what the build opened. A service's `__main__` describes itself as a `Service` and calls `main`.
+check its schema, seed, build, listen, and on a stop signal tell the open event streams to end, drain the servers for
+at most `stop_wait_s`, end the background jobs and close what the build opened. A service's `__main__` describes
+itself as a `Service` and calls `main`.
 
 `prepare` is the synchronous part and `serve` the part that runs in an event loop. `serve` installs no signal handler
 and ends when `stop` is set, so one caller can run several services in one loop.
@@ -14,7 +15,9 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import contextvars
+import math
 import signal
+import sys
 from collections.abc import Awaitable, Callable, Generator, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
@@ -121,7 +124,7 @@ async def serve(service: Service, settings: Settings, stop: asyncio.Event) -> No
         # swallows its cancellation would keep the service from ever stopping.
         jobs = [asyncio.create_task(_kept(service.name, job, jobs_stop)) for job in parts.jobs]
         try:
-            started, failed = await _work(parts, settings.bind_host, stop)
+            started, failed = await _work(parts, settings.bind_host, stop, settings.stop_wait_s)
         finally:
             await _end(service.name, jobs, jobs_stop, settings.stop_wait_s)
         if failed is not None:
@@ -251,9 +254,22 @@ class _Server(uvicorn.Server):
         yield
 
 
-async def _listen(listeners: Sequence[Listener], host: str, stop: asyncio.Event) -> bool:
-    """One server per listener until `stop` is set. A server that ends by itself takes the others with it. Answers
-    whether every server started."""
+def _end_streams(ending: bool = True) -> None:
+    """Tells every open event stream of the process to end. sse-starlette learns of a shutdown from uvicorn's signal
+    handler, which `_Server` leaves to its caller, so without this a stream stays open and its server never drains.
+    The library keeps one flag for the process: a stop of one service of several is a stop of them all. Read from the
+    loaded modules, since only a service that streams events installs the library."""
+    library = sys.modules.get("sse_starlette.sse")
+    if library is not None:
+        library.AppStatus.should_exit = ending
+
+
+async def _listen(listeners: Sequence[Listener], host: str, stop: asyncio.Event, drain_s: float) -> bool:
+    """One server per listener until `stop` is set, then at most `drain_s` for the requests in flight: event streams
+    are told to end, and whatever is still open after the wait is dropped. A server that ends by itself takes the
+    others with it. Answers whether every server started."""
+    if not stop.is_set():
+        _end_streams(False)  # a flag left by an earlier stop in this process (one test after another)
     servers = [
         _Server(
             uvicorn.Config(
@@ -263,12 +279,15 @@ async def _listen(listeners: Sequence[Listener], host: str, stop: asyncio.Event)
                 log_config=None,
                 access_log=False,
                 proxy_headers=each.proxy_headers,
+                # uvicorn counts whole seconds; without a limit it waits for an open stream for ever.
+                timeout_graceful_shutdown=math.ceil(drain_s),
             )
         )
         for each in listeners
     ]
 
     def stop_all() -> None:
+        _end_streams()
         for server in servers:
             server.should_exit = True
 
@@ -294,12 +313,12 @@ async def _listen(listeners: Sequence[Listener], host: str, stop: asyncio.Event)
     return all(server.started for server in servers)
 
 
-async def _work(parts: Parts, host: str, stop: asyncio.Event) -> tuple[bool, Exception | None]:
+async def _work(parts: Parts, host: str, stop: asyncio.Event, drain_s: float) -> tuple[bool, Exception | None]:
     """The servers, and beside them the work that is the service itself: when either ends the other is told to.
     Answers whether every server started, and the error the work ended with."""
     work = parts.run
     if work is None:
-        return await _listen(parts.listeners, host, stop), None
+        return await _listen(parts.listeners, host, stop, drain_s), None
     ending = asyncio.Event()
     failed: list[Exception] = []
 
@@ -316,7 +335,7 @@ async def _work(parts: Parts, host: str, stop: asyncio.Event) -> tuple[bool, Exc
             if not parts.listeners:
                 await ending.wait()
                 return True
-            return await _listen(parts.listeners, host, ending)
+            return await _listen(parts.listeners, host, ending, drain_s)
         finally:
             ending.set()
 

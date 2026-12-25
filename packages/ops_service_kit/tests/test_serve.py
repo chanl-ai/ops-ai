@@ -557,3 +557,140 @@ def test_the_package_asks_for_a_uvicorn_that_has_the_loop_factory_the_start_call
     floor = tuple(int(part) for part in asked[0].split(">=")[1].split(",")[0].split("."))
     # Config.get_loop_factory came in 0.36.0; 0.35 has setup_event_loop in its place.
     assert floor >= (0, 36), asked
+
+
+# A service with two streams that never end by themselves: an event stream, which can be told to end, and a plain
+# streamed body, which cannot. Its job says when it was told to stop, and its build when it closed.
+STREAMING = """
+import asyncio
+import os
+import sys
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from fastapi.responses import StreamingResponse
+from sse_starlette import EventSourceResponse
+
+from ops_service_kit.serve import Listener, Member, Parts, Service, main, main_all
+from ops_service_kit.settings import environment
+
+app = FastAPI()
+
+
+async def ticks():
+    while True:
+        yield "tick"
+        await asyncio.sleep(0.2)
+
+
+@app.get("/events")
+async def events():
+    return EventSourceResponse(ticks())
+
+
+@app.get("/body")
+async def body():
+    return StreamingResponse(ticks(), media_type="text/plain")
+
+
+def say(what):
+    print(what, file=sys.stderr, flush=True)
+
+
+async def job(stop):
+    await stop.wait()
+    say("streams: job told to stop")
+
+
+@asynccontextmanager
+async def build(_):
+    try:
+        yield Parts(listeners=(Listener(app, int(sys.argv[1])),), jobs=(job,))
+    finally:
+        say("streams: closed")
+
+
+async def fails(_):
+    while not os.path.exists(sys.argv[3]):
+        await asyncio.sleep(0.05)
+    raise RuntimeError("the other member broke")
+
+
+@asynccontextmanager
+async def build_other(_):
+    try:
+        yield Parts(listeners=(), run=fails)
+    finally:
+        say("other: closed")
+
+
+STREAMS = Service(name="streams-service", build=build)
+if sys.argv[2] == "one":
+    main(STREAMS)
+else:
+    main_all(
+        "both",
+        [Member(each, dict(environment())) for each in (STREAMS, Service(name="other-service", build=build_other))],
+    )
+"""
+
+
+def stop_with_an_open_stream(tmp_path: Path, path: str, *, mode: str, stop_wait_s: float) -> tuple[int, str, float]:
+    """Starts STREAMING, opens `path` and reads its first bytes, then stops the process: with SIGTERM when it is one
+    service, by the other member failing when it is two. Returns its status, what it said and how long the stop
+    took; fails when it is still running WAIT_S later."""
+    port = free_port()
+    script = tmp_path / "streams_service.py"
+    script.write_text(STREAMING)
+    process = subprocess.Popen(
+        [sys.executable, str(script), str(port), mode, str(tmp_path / "break")],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env={**os.environ, "OPS_BIND_HOST": HOST, "OPS_STOP_WAIT_S": str(stop_wait_s)},
+    )
+    deadline = time.monotonic() + WAIT_S
+    while True:
+        try:
+            client = socket.create_connection((HOST, port), timeout=WAIT_S)
+            break
+        except OSError:
+            if process.poll() is not None or time.monotonic() > deadline:
+                process.kill()
+                pytest.fail(f"the process never listened\n{process.communicate()[1]}")
+            time.sleep(POLL_S)
+    with closing(client):
+        client.sendall(f"GET {path} HTTP/1.1\r\nHost: {HOST}\r\n\r\n".encode())
+        assert b"tick" in client.recv(4096) + client.recv(4096), "the stream never opened"
+        began = time.monotonic()
+        if mode == "one":
+            process.send_signal(signal.SIGTERM)
+        else:
+            (tmp_path / "break").touch()
+        try:
+            _, err = process.communicate(timeout=WAIT_S)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            _, err = process.communicate()
+            pytest.fail(f"the process was still running {WAIT_S} s after its stop, a stream open on {path}\n{err}")
+    return process.returncode, err, time.monotonic() - began
+
+
+def test_a_stop_signal_ends_an_open_event_stream_at_once_and_the_job_and_build_after_it(tmp_path: Path) -> None:
+    # The stop wait is longer than the test allows, so only a stream that was told to end lets the process exit.
+    status, said, took = stop_with_an_open_stream(tmp_path, "/events", mode="one", stop_wait_s=WAIT_S * 3)
+    assert status == 0, said
+    assert took < WAIT_S / 2, f"the stop took {took:.1f} s: the event stream was waited for, not told to end"
+    assert "streams: job told to stop" in said and "streams: closed" in said, said
+
+
+def test_a_stream_that_cannot_be_told_to_end_is_dropped_after_the_stop_wait(tmp_path: Path) -> None:
+    status, said, _ = stop_with_an_open_stream(tmp_path, "/body", mode="one", stop_wait_s=0.5)
+    assert status == 0, said
+    assert "streams: job told to stop" in said and "streams: closed" in said, said
+
+
+def test_a_member_that_fails_stops_the_process_while_another_members_stream_is_open(tmp_path: Path) -> None:
+    status, said, _ = stop_with_an_open_stream(tmp_path, "/body", mode="all", stop_wait_s=0.5)
+    assert status != 0 and "other-service" in said, said
+    assert "streams: closed" in said and "other: closed" in said, said
