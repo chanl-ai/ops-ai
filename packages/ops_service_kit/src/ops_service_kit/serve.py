@@ -34,6 +34,10 @@ log = get_logger(__name__)
 Job = Callable[[asyncio.Event], Awaitable[None]]
 
 
+# How long the tasks still running when the process's work has ended get to finish once cancelled.
+LEFT_WAIT_S = 2.0
+
+
 class StartFailed(RuntimeError):
     """A server could not start (its port is taken, or its app's start-up failed)."""
 
@@ -86,17 +90,23 @@ def prepare(service: Service) -> Settings:
         raise SystemExit(f"{service.name}: {_refused(e)}") from e
     settings.require(*service.endpoints(settings))
     if service.check is not None:
-        service.check(settings)
+        try:
+            service.check(settings)
+        except ValidationError as e:
+            # `from None`: the error holds the refused value (a key, an address with a password), and nothing that
+            # prints this exit may print it.
+            raise SystemExit(f"{service.name}: {_refused(e, prefix='')}") from None
     require_keys(settings, *service.keys)
     if service.schema is not None:
         service.schema(settings)
     return settings
 
 
-def _refused(error: ValidationError) -> str:
-    """Each refused value by the variable that sets it; a rule over several settings names them in its own message."""
+def _refused(error: ValidationError, *, prefix: str = "OPS_") -> str:
+    """Each refused value by the variable that sets it, never the value; a rule over several settings names them in
+    its own message. A service's own settings model names its variables whole, so its `prefix` is empty."""
     return "; ".join(
-        f"OPS_{'__'.join(str(part) for part in e['loc']).upper()}: {e['msg']}" if e["loc"] else e["msg"]
+        f"{prefix}{'__'.join(str(part) for part in e['loc']).upper()}: {e['msg']}" if e["loc"] else e["msg"]
         for e in error.errors()
     )
 
@@ -107,14 +117,14 @@ async def serve(service: Service, settings: Settings, stop: asyncio.Event) -> No
         return
     async with service.build(settings) as parts:
         jobs_stop = asyncio.Event()
-        async with asyncio.TaskGroup() as group:
-            jobs = [group.create_task(_kept(service.name, job, jobs_stop)) for job in parts.jobs]
-            try:
-                started, failed = await _work(parts, settings.bind_host, stop)
-            finally:
-                await _end(jobs, jobs_stop, settings.stop_wait_s)
+        # Tasks of their own, not a TaskGroup's: a group waits for every task without a limit, and a job that
+        # swallows its cancellation would keep the service from ever stopping.
+        jobs = [asyncio.create_task(_kept(service.name, job, jobs_stop)) for job in parts.jobs]
+        try:
+            started, failed = await _work(parts, settings.bind_host, stop)
+        finally:
+            await _end(service.name, jobs, jobs_stop, settings.stop_wait_s)
         if failed is not None:
-            # Raised outside the group, so it reaches the caller as itself and not inside an ExceptionGroup.
             raise failed
     if not started:
         raise StartFailed(f"{service.name}: a server could not start")
@@ -331,16 +341,21 @@ async def _kept(name: str, job: Job, stop: asyncio.Event) -> None:
         log.warning("service_job_stopped", process=name, error=f"{type(e).__name__}: {e}"[:500])
 
 
-async def _end(jobs: Sequence[asyncio.Task[None]], stop: asyncio.Event, wait_s: float) -> None:
-    """Tells the jobs to stop and waits for the pass each is in, then cancels what is still running."""
+async def _end(name: str, jobs: Sequence[asyncio.Task[None]], stop: asyncio.Event, wait_s: float) -> None:
+    """Tells the jobs to stop and waits `wait_s` for the pass each is in, then cancels what is still running and waits
+    as long again. A job still running after that swallowed its cancellation: it is logged and left behind, so the
+    service stops without it."""
     stop.set()
     if not jobs:
         return
     _, late = await asyncio.wait(jobs, timeout=wait_s)
     for job in late:
         job.cancel()
-    if late:
-        await asyncio.wait(late)
+    if not late:
+        return
+    _, stuck = await asyncio.wait(late, timeout=wait_s)
+    if stuck:
+        log.error("service_job_abandoned", process=name, jobs=len(stuck), waited_s=wait_s)
 
 
 async def _until_signalled(work: Callable[[asyncio.Event], Awaitable[None]]) -> None:
@@ -359,11 +374,34 @@ async def _until_signalled(work: Callable[[asyncio.Event], Awaitable[None]]) -> 
 
 
 def _run(work: Callable[[asyncio.Event], Awaitable[None]]) -> None:
+    """`work` in a loop of its own until a stop signal, as `asyncio.run` would, except for how the loop closes:
+    `asyncio.run` waits without a limit for every task it cancels, so one task that swallows its cancellation would
+    keep the process from exiting."""
     # The loop uvicorn picks for its own `run` (uvloop where it is installed). log_config=None: a Config sets up
-    # uvicorn's own log handlers when it is made, and their lines are not JSON and name no service.
-    loop_factory = uvicorn.Config(app="", log_config=None).get_loop_factory()
-    with contextlib.suppress(KeyboardInterrupt):
-        asyncio.run(_until_signalled(work), loop_factory=loop_factory)
+    # uvicorn's own log handlers when it is made, and their lines are not JSON, name no service and hide no token.
+    factory = uvicorn.Config(app="", log_config=None, access_log=False).get_loop_factory()
+    loop = (factory or asyncio.new_event_loop)()
+    asyncio.set_event_loop(loop)
+    try:
+        with contextlib.suppress(KeyboardInterrupt):
+            loop.run_until_complete(_until_signalled(work))
+    finally:
+        try:
+            loop.run_until_complete(_close(loop))
+        finally:
+            asyncio.set_event_loop(None)
+            loop.close()
+
+
+async def _close(loop: asyncio.AbstractEventLoop) -> None:
+    left = [task for task in asyncio.all_tasks(loop) if task is not asyncio.current_task()]
+    for task in left:
+        task.cancel()
+    if left:
+        await asyncio.wait(left, timeout=LEFT_WAIT_S)
+    await loop.shutdown_asyncgens()
+    with contextlib.suppress(TimeoutError):
+        await asyncio.wait_for(loop.shutdown_default_executor(), LEFT_WAIT_S)
 
 
 def main(service: Service) -> None:

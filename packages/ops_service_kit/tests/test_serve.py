@@ -6,12 +6,14 @@ of the service half up."""
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import signal
 import socket
 import subprocess
 import sys
 import time
+import tomllib
 from collections.abc import AsyncGenerator, Generator
 from contextlib import asynccontextmanager, closing, contextmanager
 from pathlib import Path
@@ -19,6 +21,7 @@ from pathlib import Path
 import httpx
 import pytest
 from fastapi import FastAPI, Request
+from pydantic import BaseModel, Field, HttpUrl, ValidationError
 
 from ops_service_kit.serve import Listener, Parts, Service, StartFailed, prepare, serve
 from ops_service_kit.settings import ENDPOINTS, Settings, require_keys
@@ -390,3 +393,167 @@ async def test_a_listener_reads_the_forwarded_address_only_when_it_says_so(proxy
     ):
         answer = await client.get(f"http://{HOST}:{port}/caller", headers={"X-Forwarded-For": "203.0.113.7"})
     assert answer.json() == seen
+
+
+# A service whose lifespan writes one line on uvicorn's own logger, carrying a bearer token.
+SPEAKING = """
+import logging
+import sys
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+
+from ops_service_kit.serve import Listener, Parts, Service, main
+
+
+@asynccontextmanager
+async def lifespan(_):
+    logging.getLogger("uvicorn.error").warning("upstream refused Authorization: Bearer tok-4f9a-ledger")
+    yield
+
+
+@asynccontextmanager
+async def build(_):
+    yield Parts(listeners=(Listener(FastAPI(lifespan=lifespan), int(sys.argv[1])),))
+
+
+main(Service(name="ledger-service", build=build))
+"""
+
+
+def run_until_listening(tmp_path: Path, source: str, port: int, **env: str) -> tuple[int, str, str]:
+    """Starts `source` as a process, sends SIGTERM once its port answers, and returns its status, output and errors."""
+    script = tmp_path / "ledger_service.py"
+    script.write_text(source)
+    process = subprocess.Popen(
+        [sys.executable, str(script), str(port)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env={**os.environ, "OPS_BIND_HOST": HOST, **env},
+    )
+    deadline = time.monotonic() + WAIT_S
+    while True:
+        try:
+            socket.create_connection((HOST, port), timeout=1).close()
+            break
+        except OSError:
+            if process.poll() is not None or time.monotonic() > deadline:
+                process.kill()
+                pytest.fail(f"the process never listened\n{process.communicate()[1]}")
+            time.sleep(POLL_S)
+    process.send_signal(signal.SIGTERM)
+    try:
+        out, err = process.communicate(timeout=WAIT_S)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        out, err = process.communicate()
+        pytest.fail(f"the process was still running {WAIT_S} s after SIGTERM\n{out}\n{err}")
+    return process.returncode, out, err
+
+
+def test_every_line_a_started_service_prints_is_json_naming_it_and_hides_a_bearer_token(tmp_path: Path) -> None:
+    status, out, err = run_until_listening(tmp_path, SPEAKING, free_port())
+    assert status == 0, err
+    printed = [line for line in (out + err).splitlines() if line.strip()]
+    lines = [json.loads(line) for line in printed]
+    assert {line["service.name"] for line in lines} == {"ledger-service"}
+    assert {"uvicorn.error"} <= {line["logger"] for line in lines}, printed
+    assert "tok-4f9a-ledger" not in out + err
+    assert any("upstream refused" in str(line["event"]) for line in lines), printed
+
+
+class Connection(BaseModel):
+    """A service's own settings model, checked at its start."""
+
+    address: HttpUrl = Field(validation_alias="LEDGER_API_BASE")
+
+
+def test_a_setting_a_services_own_check_refuses_is_named_and_its_value_is_not_printed(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    refused = "user:pw-7c1e@not a host"
+
+    def check(_: Settings) -> None:
+        Connection.model_validate({"LEDGER_API_BASE": refused})
+
+    events: list[str] = []
+    ledger = Service(name="ledger-service", build=service("ledger", Parts(listeners=()), events).build, check=check)
+    with pytest.raises(SystemExit) as stopped:
+        prepare(ledger)
+    said = f"{stopped.value}{''.join(capsys.readouterr())}"
+    assert str(stopped.value).startswith("ledger-service: ") and "LEDGER_API_BASE" in said, said
+    assert "pw-7c1e" not in said and refused not in said, said
+    assert not isinstance(stopped.value.__context__, ValidationError) or stopped.value.__suppress_context__, (
+        "the refused value still travels with the exit, and a traceback would print it"
+    )
+
+
+async def test_a_job_that_swallows_its_cancellation_does_not_keep_the_service_from_stopping() -> None:
+    events: list[str] = []
+    started, let_go = asyncio.Event(), asyncio.Event()
+
+    async def stubborn(_: asyncio.Event) -> None:
+        started.set()
+        while not let_go.is_set():
+            try:
+                await let_go.wait()
+            except asyncio.CancelledError:
+                events.append("job ignored its cancellation")
+
+    stop = asyncio.Event()
+    busy = service("busy", Parts(listeners=(Listener(app("/busy", events), free_port()),), jobs=(stubborn,)), events)
+    serving_it = asyncio.create_task(serve(busy, Settings(bind_host=HOST, stop_wait_s=0.2), stop))
+    try:
+        await asyncio.wait_for(started.wait(), WAIT_S)
+        stop.set()
+        # The wait for the pass, then the wait after cancelling, each 0.2 s; well inside this.
+        ended, _ = await asyncio.wait({serving_it}, timeout=3.0)
+    finally:
+        let_go.set()
+        await asyncio.wait_for(serving_it, WAIT_S)
+    assert ended, "the service was still stopping: it waits for the job without a limit"
+    assert events[-2:] == ["job ignored its cancellation", "busy closed"], events
+
+
+# A whole process whose job swallows every cancellation: the loop's own close would wait for it for ever.
+STUBBORN = """
+import asyncio
+import sys
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+
+from ops_service_kit.serve import Listener, Parts, Service, main
+
+
+async def job(stop):
+    while True:
+        try:
+            await asyncio.sleep(3600)
+        except asyncio.CancelledError:
+            pass
+
+
+@asynccontextmanager
+async def build(_):
+    yield Parts(listeners=(Listener(FastAPI(), int(sys.argv[1])),), jobs=(job,))
+
+
+main(Service(name="ledger-service", build=build))
+"""
+
+
+def test_a_process_whose_job_swallows_every_cancellation_still_exits_on_a_stop_signal(tmp_path: Path) -> None:
+    status, out, err = run_until_listening(tmp_path, STUBBORN, free_port(), OPS_STOP_WAIT_S="0.2")
+    assert status == 0, err
+    assert any(json.loads(line)["event"] == "service_job_abandoned" for line in out.splitlines() if line), out
+
+
+def test_the_package_asks_for_a_uvicorn_that_has_the_loop_factory_the_start_calls() -> None:
+    project = tomllib.loads((Path(__file__).resolve().parents[1] / "pyproject.toml").read_text())["project"]
+    asked = [spec for spec in project["dependencies"] if spec.startswith("uvicorn")]
+    assert len(asked) == 1, asked
+    floor = tuple(int(part) for part in asked[0].split(">=")[1].split(",")[0].split("."))
+    # Config.get_loop_factory came in 0.36.0; 0.35 has setup_event_loop in its place.
+    assert floor >= (0, 36), asked

@@ -212,7 +212,7 @@ class Settings(ScopedSettings):
     ready_wait_s: float = Field(default=60.0, gt=0)
     ready_probe_s: float = Field(default=2.0, gt=0)
     # Each service this process calls. None: this install does not run that service, or this process does not call it.
-    # A process names the ones it cannot run without in `require`, first thing in its __main__.
+    # A service names the ones it cannot run without as `Service.endpoints`, which the shared start requires first.
     agents: Endpoint | None = None
     tools: Endpoint | None = None
     kb: Endpoint | None = None
@@ -903,7 +903,8 @@ class Settings(ScopedSettings):
         return ("platform_internal",) if self.auth_mode == "platform" else ()
 
     def require(self, *names: str) -> None:
-        """First call in every __main__: exits naming each endpoint that is unset, before anything opens."""
+        """Exits naming each endpoint that is unset. The shared start (`serve.prepare`) calls it with the service's
+        `endpoints` before anything opens."""
         unknown = [n for n in names if n not in ENDPOINTS]
         if unknown:
             raise ValueError(f"Settings has no endpoint {', '.join(unknown)}")
