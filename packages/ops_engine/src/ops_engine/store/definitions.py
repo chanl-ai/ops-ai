@@ -203,32 +203,38 @@ class DefinitionStore:
         version, so a restored older version can be published. Returns (version, created).
 
         Before an id's first version exists the lock holds no row, so two first publishes (two requests seeding one
-        event workflow) both insert version 1. The loser's insert rolls back to its savepoint and the reads run again,
-        seeing the winner's row: its version is returned, or the next one stored."""
+        event workflow) can both insert version 1. The loser's insert rolls back to its savepoint and it goes round
+        again, holding the winner's row: that version is returned when the definition is the same, or the next one
+        stored."""
         t = engine_definitions
         listed = self.describe(definition)
         async with self.tx.tenant_tx() as c:
             for tries in (1, 2):
-                # The id's existing versions, locked: a workflow id belongs to the team that first published it.
-                rows = (await c.execute(locked(sa.select(t.c.team_id).where(t.c.workflow_id == workflow_id), t))).all()
-                # The autosave's lock as well: on SQL Server a lock read through another index does not block it.
-                await c.execute(_newest_locked(self.tx.tenant(), workflow_id))
-                owners = {r.team_id for r in rows}
-                if owners and owners != {team} and not (team is None and owners == {None}):
-                    raise WorkflowOwnedError(f"workflow id {workflow_id} belongs to another team")
-                same = (
+                # Oldest first, so two publishes never each hold the version the other waits for.
+                every = sa.select(t.c.version).where(t.c.workflow_id == workflow_id).order_by(t.c.version)
+                held = (await c.execute(locked(every, t))).all()
+                if held:
+                    # The autosave's lock as well: on SQL Server a lock read through another index does not block it.
+                    await c.execute(_newest_locked(self.tx.tenant(), workflow_id))
+                # The owner, the same definition and the next number come from one read, made once the locks are held:
+                # a first version committed between two reads would be numbered after but not seen as the same.
+                stored = (
                     await c.execute(
-                        sa.select(t.c.version, t.c.stage)
-                        .where(t.c.workflow_id == workflow_id, t.c.digest == digest)
+                        sa.select(t.c.version, t.c.digest, t.c.stage, t.c.team_id)
+                        .where(t.c.workflow_id == workflow_id)
                         .order_by(t.c.version.desc())
                     )
-                ).first()
+                ).all()
+                if stored and not held and tries == 1:
+                    # The first version was committed after the lock was tried: the next number is taken holding it.
+                    continue
+                # A workflow id belongs to the team that first published it.
+                if stored and {r.team_id for r in stored} != {team}:
+                    raise WorkflowOwnedError(f"workflow id {workflow_id} belongs to another team")
+                same = next((r for r in stored if r.digest == digest), None)
                 if same is not None and not (reopen and same.stage == "superseded"):
                     return int(same.version), False
-                latest = (
-                    await c.execute(sa.select(sa.func.max(t.c.version)).where(t.c.workflow_id == workflow_id))
-                ).scalar()
-                version = int(latest or 0) + 1
+                version = int(stored[0].version) + 1 if stored else 1
                 try:
                     async with attempt(c):
                         await c.execute(

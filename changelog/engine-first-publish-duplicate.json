@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-25",
+  "title": "A new workflow's first version is stored once",
+  "description": "When two requests publish the same new workflow at the same moment, its history shows one version instead of two identical ones.",
+  "tag": "fix"
+}
