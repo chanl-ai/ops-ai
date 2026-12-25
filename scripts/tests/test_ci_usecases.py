@@ -1,7 +1,11 @@
 """The picker keeps the use cases a pull request adds or changes when the affected set is wider than one run fits."""
 
 import sys
+import time
 from pathlib import Path
+from typing import Any
+
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -273,3 +277,82 @@ def test_a_keep_with_no_card_is_refused_and_a_false_string_needs_none() -> None:
     refused = quarantine.problems({"entries": [{**entry, "keep_when_touched": True}]}, today)
     assert refused == ["uc-486: keep_when_touched needs the card (its title) that fixes the test"]
     assert quarantine.problems({"entries": [{**entry, "keep_when_touched": "false"}]}, today) == []
+
+
+def _story_tree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, changed: list[str], **features: str) -> None:
+    """A checkout holding the named feature files, whose diff is `changed`."""
+    folder = tmp_path / "packages/usecase-bdd/features/agents"
+    folder.mkdir(parents=True)
+    for name, tags in features.items():
+        (folder / f"{name}.feature").write_text(f"{tags}\nFeature: {name}\n  Scenario: a\n")
+    monkeypatch.setattr(ci_usecases, "ROOT", tmp_path)
+    monkeypatch.setattr(ci_usecases, "git_changed", lambda base, head: changed)
+    monkeypatch.setattr(ci_usecases, "reopened_between", lambda base, head, known: ({}, []))
+
+
+FEATURES = "packages/usecase-bdd/features/agents"
+
+
+def test_a_story_the_diff_adds_is_picked_as_its_own(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _story_tree(tmp_path, monkeypatch, [f"{FEATURES}/new.feature"], new="@uc-1013", other="@uc-1014")
+    assert ci_usecases.main(["pick", "--base", "b"]) == 0
+    out = capsys.readouterr()
+    assert out.out.split() == ["story-uc-1013"] and "1 of them the diff's own" in out.err, out
+
+
+@pytest.mark.parametrize("changed", ["steps/agents.steps.ts", "abilities/versions.ts"])
+def test_a_changed_step_or_ability_picks_the_stories_that_could_use_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], changed: str
+) -> None:
+    _story_tree(tmp_path, monkeypatch, [f"packages/usecase-bdd/{changed}"], one="@uc-224 @model", two="@sanity")
+    assert ci_usecases.main(["pick", "--base", "b"]) == 0
+    assert sorted(capsys.readouterr().out.split()) == ["story-sanity", "story-uc-224"]
+
+
+def test_a_story_no_job_can_name_is_red_not_counted_as_none(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _story_tree(tmp_path, monkeypatch, [f"{FEATURES}/loose.feature"], loose="@model")
+    assert ci_usecases.main(["pick", "--base", "b"]) == 1
+    assert "loose.feature" in capsys.readouterr().err
+    assert ci_usecases.main(["stories"]) == 1
+
+
+def test_a_picked_story_runs_on_the_jobs_stack(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    ran: list[list[str]] = []
+    monkeypatch.setattr(ci_usecases.usecase_batch, "LOGS", tmp_path)
+    real = ci_usecases.usecase_batch.subprocess.Popen
+
+    def popen(cmd: list[str], **kwargs: Any) -> Any:
+        ran.append(cmd)
+        return real(["true"], **kwargs)
+
+    monkeypatch.setattr(ci_usecases.usecase_batch.subprocess, "Popen", popen)
+    assert ci_usecases.needs_stack(["story-uc-1013"], tmp_path)
+    assert ci_usecases.usecase_batch.run("story-uc-1013", 60)[1] == 0
+    assert ran == [["make", "-s", "uc", "UC=@uc-1013", "TARGET=local", "LAYER=all"]], ran
+
+
+def test_stories_run_one_at_a_time_and_the_nightly_runs_each(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A story run writes fixed paths (result.json, the generated specs), so two at once overwrite each other."""
+    _story_tree(tmp_path, monkeypatch, [], one="@uc-224 @model", two="@sanity")
+    assert ci_usecases.main(["all"]) == 0
+    assert {"story-uc-224", "story-sanity"} <= set(capsys.readouterr().out.split())
+    running: list[str] = []
+    overlapped: list[str] = []
+
+    def fake(item: str, timeout: int) -> tuple[str, int, float, float, Path]:
+        overlapped.extend(running)
+        running.append(item)
+        time.sleep(0.1)
+        running.remove(item)
+        return item, 0, 0.0, 0.0, tmp_path / "x.log"
+
+    monkeypatch.setattr(ci_usecases.usecase_batch, "run", fake)
+    monkeypatch.setattr(ci_usecases.usecase_batch, "LOGS", tmp_path / "batch")
+    ci_usecases.run_ids(["story-sanity", "story-uc-224"], 3, 60, held=set())
+    assert not overlapped
