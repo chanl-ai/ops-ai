@@ -11,6 +11,8 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { FILES_PORT, PLATFORM_PORT, ROOT, TOOLS_PORT, check, chromium, finish, shootBothWidths, withUiStack } from '@ops-ai/usecase-runner/harness';
 
+import { CONNECT_APP, notOffered } from '../../lib/connect_app_switch.mjs';
+
 const JAMES = 'j.richardson@harborpine.example';
 const RAVI = 'r.menon@harborpine.example';
 const TAG = Math.random().toString(36).slice(2, 6);
@@ -203,23 +205,26 @@ try {
         await page.getByTestId('kb-create').click();
         const kbId = (await (await made).json()).data.id;
         await page.waitForURL(`**/knowledge/${kbId}**`, { timeout: 60_000 });
-        await page.getByTestId('kb-add-source').click({ timeout: 60_000 });
-        await page.getByTestId('kb-add-apps').click();
-        const wizard = page.getByTestId('add-source-wizard');
-        await wizard.locator('[data-testid^="connect-app-choose-"][data-testid$="/files"]').click({ timeout: 60_000 });
-        const kbSites = wizard.getByTestId('as-sites-picker');
-        await kbSites.getByTestId('as-sites-option').filter({ hasText: 'Human Resources' }).click({ timeout: 60_000 });
-        const kbLibs = wizard.getByTestId('as-libraries-picker');
-        await kbLibs.getByText(/^0 picked · 2 listed/).waitFor({ timeout: 60_000 });
-        const step2 = await wizard.innerText();
-        // SharePoint's source declares no preview tool, so its step 2 has never shown one, on either dialog.
-        check(
-          '17 Knowledge\'s Add source step 2 for SharePoint still shows the name, the sites and libraries pickers and the include and exclude rules, and no preview',
-          (await wizard.getByTestId('add-source-name').count()) === 1 && /Include/.test(step2) && /Exclude/.test(step2) && (await wizard.getByTestId('add-source-preview').count()) === 0,
-          step2.slice(0, 800),
-        );
-        await shoot(page, 'uc-779-knowledge-step-2', async () => kbLibs.waitFor(), wide);
-
+        if (CONNECT_APP) {
+          await page.getByTestId('kb-add-source').click({ timeout: 60_000 });
+          await page.getByTestId('kb-add-apps').click();
+          const wizard = page.getByTestId('add-source-wizard');
+          await wizard.locator('[data-testid^="connect-app-choose-"][data-testid$="/files"]').click({ timeout: 60_000 });
+          const kbSites = wizard.getByTestId('as-sites-picker');
+          await kbSites.getByTestId('as-sites-option').filter({ hasText: 'Human Resources' }).click({ timeout: 60_000 });
+          const kbLibs = wizard.getByTestId('as-libraries-picker');
+          await kbLibs.getByText(/^0 picked · 2 listed/).waitFor({ timeout: 60_000 });
+          const step2 = await wizard.innerText();
+          // SharePoint's source declares no preview tool, so its step 2 has never shown one, on either dialog.
+          check(
+            '17 Knowledge\'s Add source step 2 for SharePoint still shows the name, the sites and libraries pickers and the include and exclude rules, and no preview',
+            (await wizard.getByTestId('add-source-name').count()) === 1 && /Include/.test(step2) && /Exclude/.test(step2) && (await wizard.getByTestId('add-source-preview').count()) === 0,
+            step2.slice(0, 800),
+          );
+          await shoot(page, 'uc-779-knowledge-step-2', async () => kbLibs.waitFor(), wide);
+        } else {
+          check('17 Connect an app is not offered while its switch is off, so its SharePoint step 2 is not walked', await notOffered(page));
+        }
         // The list's loading, empty and error states, by intercepting its one GET.
         let held;
         await page.route((u) => isList(u.href), (route) => (route.request().method() === 'GET' ? (held = route) : route.continue()));

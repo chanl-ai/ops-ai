@@ -1,13 +1,12 @@
 // uc-1306 add data in four ways without leaving the page, ui layer: docs/usecases/knowledge/add-data-in-four-ways.md.
 // Signed in through platform-service as James. Steps 1 to 6 and 12 walk the dialogs of Add data source; 7, 8 and 11
 // walk Connect an app as James and as Priya, a team admin; 9 and 10 (the source page) are added with their run.
-import { readFileSync } from 'node:fs';
-
 import { KB_PORT, PLATFORM_PORT, check, chromium, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
 
-// Connect an app is offered only while the console's one switch is on (components/knowledge/add-choices.ts); its steps
-// (7, 8, 11) run then, and while it is off the script checks the menu does not offer it.
-const CONNECT_APP = /export const CONNECT_APP_SHOWN = true;/.test(readFileSync(new URL('../../../../apps/console/src/components/knowledge/add-choices.ts', import.meta.url), 'utf8'));
+import { CONNECT_APP, notOffered } from '../../lib/connect_app_switch.mjs';
+
+// Connect an app is offered only while the console's one switch is on; its steps (7, 8, 11) run then, and while it is
+// off the script checks the menu does not offer it.
 const MENU = ['Upload files', 'Write a page', ...(CONNECT_APP ? ['Connect an app'] : []), 'Use an existing source'];
 
 const kb = `http://127.0.0.1:${KB_PORT}`;
@@ -193,10 +192,7 @@ await withUiStack(
         const closedQuietly = await wide.waitFor({ state: 'hidden', timeout: 10_000 }).then(() => true, () => false);
         check('8 Website is first, choosing it opens Set it up with Create and sync, and closing with nothing entered does not ask', /website/i.test(firstText) && setUp && /Create and sync/.test(createLabel) && closedQuietly, { firstText, setUp, createLabel, closedQuietly });
       } else {
-        await page.getByTestId('kb-add-source').first().click();
-        await page.getByTestId('kb-add-files').waitFor();
-        check('7 Connect an app is not offered while its switch is off', (await page.getByTestId('kb-add-apps').count()) === 0);
-        await page.keyboard.press('Escape');
+        check('7 Connect an app is not offered while its switch is off', await notOffered(page));
       }
 
       // 12. A new base with a file that cannot be read: the base opens and names it.
