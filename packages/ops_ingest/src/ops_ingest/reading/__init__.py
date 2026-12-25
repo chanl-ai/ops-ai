@@ -73,7 +73,8 @@ _ENCRYPTED_PACKAGE = "EncryptedPackage".encode("utf-16-le")
 _OFFICE_ZIPS = ("application/vnd.openxmlformats-officedocument.",)
 
 
-def _locked_office_file(data: bytes, mime: str) -> bool:
+def locked_office_file(data: bytes, mime: str) -> bool:
+    """Whether the bytes are a Word, Excel or PowerPoint file saved with a password."""
     return mime.startswith(_OFFICE_ZIPS) and data.startswith(_OLE_SIGNATURE) and _ENCRYPTED_PACKAGE in data
 
 
@@ -99,7 +100,7 @@ def open_file(
         reader = PdfFile(data, filename=filename, settings=settings, engines=engines)
     elif mime.startswith("image/"):
         reader = ImageFile(data, filename=filename, mime_type=mime, settings=settings, engines=engines)
-    elif _locked_office_file(data, mime):
+    elif locked_office_file(data, mime):
         raise ReadingError("locked_file", f"{filename} was saved with a password")
     else:
         try:

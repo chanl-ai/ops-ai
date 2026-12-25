@@ -35,6 +35,7 @@ HEADER_LINES = ("From", "To", "Cc", "Date")
 NO_READER = "there is no reader for this kind of file"
 NOT_OPENED = "it could not be opened"
 OLDER_FORMAT = "it is in an older format; save it in the current format and attach it again"
+LOCKED = "it needs a password to open"
 NO_NAME = "attachment"
 #: How many attachments one file is read for, the attachments of messages attached inside it counted too.
 MAX_ATTACHMENTS = 100
@@ -119,8 +120,10 @@ def _attachment(part: EmailMessage, parsing: ParsingSettings, limits: _Limits) -
         TooLargeError,
         UnreadableDeckError,
         UnsupportedFormatError,
+        detect_mime,
         parse,
     )
+    from ops_ingest.reading import locked_office_file  # noqa: PLC0415
     from ops_ingest.reading.models import ReadingError  # noqa: PLC0415
 
     name = PurePosixPath(part.get_filename() or NO_NAME).name or NO_NAME
@@ -141,6 +144,8 @@ def _attachment(part: EmailMessage, parsing: ParsingSettings, limits: _Limits) -
                 limits.depth -= 1
         payload = part.get_payload(decode=True)
         data, mime = (payload if isinstance(payload, bytes) else b""), part.get_content_type()
+        if locked_office_file(data, mime) or locked_office_file(data, detect_mime(name)):
+            return Attachment(name, reason=LOCKED)
         try:
             read = parse(data, filename=name, mime_type=mime, parsing=parsing)
         except LegacyFormatError:
@@ -160,7 +165,7 @@ def _attachment(part: EmailMessage, parsing: ParsingSettings, limits: _Limits) -
     except OcrUnavailableError:
         return Attachment(name, reason="it is a scan and OCR is not installed")
     except ReadingError as e:
-        return Attachment(name, reason="it needs a password to open" if e.code == "locked_file" else NOT_OPENED)
+        return Attachment(name, reason=LOCKED if e.code == "locked_file" else NOT_OPENED)
     except RecursionError:
         return Attachment(name, reason=TOO_DEEP)
     except (UnreadableDeckError, zipfile.BadZipFile, LookupError, ValueError, OSError, SyntaxError):
