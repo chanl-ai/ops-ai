@@ -9,7 +9,6 @@ from typing import Any
 
 import httpx
 from fastapi import FastAPI
-from sqlalchemy.ext.asyncio import AsyncEngine
 from starlette.types import Message
 
 from ops_agent_kernel.testing import Answer
@@ -59,11 +58,10 @@ async def test_the_other_chat_routes_keep_every_key_value_and_error_object(clien
 
 
 class HeldModel:
-    """The scripted model, held at its first answer until `go` is set."""
+    """The scripted model, held at every answer while `go` is unset."""
 
-    def __init__(self, engine: AsyncEngine) -> None:
-        self.engine, self.asked, self.held = engine, asyncio.Event(), asyncio.Event()
-        self.go = asyncio.Event()
+    def __init__(self) -> None:
+        self.asked, self.go = asyncio.Event(), asyncio.Event()
 
     async def answer(self, messages: list[Json], tools: list[Json]) -> Answer:
         self.asked.set()
@@ -116,7 +114,7 @@ async def _send_and_leave(app: FastAPI, thread_id: str, held: HeldModel) -> list
 async def test_a_turn_finishes_and_is_counted_when_its_reader_leaves(database_url: str, graph_models: Any) -> None:
     # Through the gateway in process: a reply's usage is read from the gateway's call log.
     async with empty_engine(database_url) as engine:
-        held = HeldModel(engine)
+        held = HeldModel()
         async with through_gateway(engine, graph_models, held.answer) as g:
             app, c = g.app, g.client
             tid = (await c.post("/chat/threads", json=NEW)).json()["data"]["id"]
