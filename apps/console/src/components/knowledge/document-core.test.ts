@@ -87,6 +87,63 @@ test('a claim opens the paragraph holding its words, and waits for its page rath
   assert.deepEqual(documentCore.claimTarget(page2, 'words the page does not hold', false), { state: 'none' });
 });
 
+// A found passage is cut by size, not by paragraph: it can start in the middle of a paragraph, run over several, and
+// carry the document's title or section path in front. So its paragraph is found by a run of shared words, never by
+// looking for the whole passage inside one paragraph.
+type Target = { state: 'wait' | 'none' | 'found'; id?: string };
+const passages = documentCore as unknown as { passageTarget(blocks: { id: string; text: string }[], passage: string, loading: boolean): Target };
+const lost = { id: 'm1', text: 'A lost card is blocked the moment you report it, and a new card reaches your address within five working days.' };
+const limits = { id: 'm2', text: 'Daily limits can be raised in the app or by a visit to a branch with proof of identity.' };
+const fees = { id: 'm3', text: 'Cash withdrawals abroad carry a fee of two percent, shown on the statement beside each withdrawal.' };
+
+test('a passage that is exactly one paragraph finds that paragraph', () => {
+  assert.deepEqual(passages.passageTarget([lost, limits, fees], limits.text, false), { state: 'found', id: 'm2' });
+});
+
+test('a passage that starts in the middle of a paragraph and runs into the next finds the paragraph it starts in', () => {
+  const passage = `a new card reaches your address within five working days. ${limits.text}`;
+  assert.deepEqual(passages.passageTarget([lost, limits, fees], passage, false), { state: 'found', id: 'm1' });
+});
+
+test('a passage with the title and section path in front, which the page does not show, still finds its paragraph', () => {
+  const passage = `Cards handbook > Everyday use > Raising what you can spend\n\n${limits.text}`;
+  assert.deepEqual(passages.passageTarget([lost, limits, fees], passage, false), { state: 'found', id: 'm2' });
+});
+
+test('case, line breaks and punctuation that differ between the passage and the page do not hide the paragraph', () => {
+  const passage = 'DAILY LIMITS can be raised: in the app,\nor by a visit to a branch   (with proof of identity)';
+  assert.deepEqual(passages.passageTarget([lost, limits, fees], passage, false), { state: 'found', id: 'm2' });
+});
+
+test('a paragraph sharing only scattered words with the passage is not chosen, alone or ahead of the real one', () => {
+  const scattered = { id: 's1', text: 'A branch can ask for identity before the app limits a visit.' };
+  const threeInARow = { id: 's2', text: 'Fees can be raised once a year.' };
+  assert.deepEqual(passages.passageTarget([scattered, threeInARow], limits.text, false), { state: 'none' });
+  assert.deepEqual(passages.passageTarget([scattered, threeInARow, limits], limits.text, false), { state: 'found', id: 'm2' });
+});
+
+test('a short heading whose words are in a long passage is not chosen over the paragraph under it', () => {
+  const heading = { id: 'h1', text: 'Proof of identity' };
+  assert.deepEqual(passages.passageTarget([heading, limits], limits.text, false), { state: 'found', id: 'm2' });
+});
+
+test('a passage waits while its page is loading, never picking a paragraph from the page shown before', () => {
+  assert.deepEqual(passages.passageTarget([lost, limits, fees], limits.text, true), { state: 'wait' });
+});
+
+test('a passage of fewer than four words finds the paragraph holding all of them in a row, and none holding only some', () => {
+  const some = { id: 'v1', text: 'You can visit the branch nearest to you.' };
+  const all = { id: 'v2', text: 'To raise a limit today, visit a branch with your card.' };
+  assert.deepEqual(passages.passageTarget([some, all], 'Visit a branch.', false), { state: 'found', id: 'v2' });
+  assert.deepEqual(passages.passageTarget([some], 'Visit a branch.', false), { state: 'none' });
+});
+
+test('an empty passage finds nothing', () => {
+  const blank = { id: 'e1', text: '' };
+  assert.deepEqual(passages.passageTarget([blank, lost, limits], '', false), { state: 'none' });
+  assert.deepEqual(passages.passageTarget([blank, lost, limits], ' \n — ', false), { state: 'none' });
+});
+
 test('a superseded version says which version replaced it and that only dated questions find it', () => {
   const core = documentCore({ ...base, versionStatus: 'superseded', supersededBy: 'v3' });
   assert.deepEqual(core.notices.map((n) => [n.kind, n.title, n.retry]), [['superseded', 'Superseded by v3', false]]);

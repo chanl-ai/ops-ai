@@ -17,9 +17,11 @@ import { FieldRow } from '@/components/shared/field-row';
 import { FormField } from '@/components/shared/form-field';
 import { LoadingButton } from '@/components/shared/loading-button';
 import { SettingsSection } from '@/components/shared/settings-section';
+import { NumberBox } from '@/components/shared/number-box';
 import { TagInput } from '@/components/shared/tag-input';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { heldShare } from '@/components/shared/typed-share';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
@@ -266,10 +268,10 @@ export function SourceSettingsTab({ source, onDelete }: { source: SourceDetail; 
             </FormField>
             <div className="grid gap-4 sm:grid-cols-2">
               <FormField id="set-size" label="Passage size (tokens)" hint={`${MIN_SIZE} to ${count(MAX_SIZE)}.`} error={sizeErrors.size}>
-                <Input id="set-size" type="number" className="w-32 bg-background tabular-nums" value={d.ingest.size} aria-invalid={!!sizeErrors.size} onChange={(e) => setIngest({ size: Number(e.target.value) })} />
+                <NumberBox id="set-size" className="w-32 bg-background tabular-nums" value={d.ingest.size} held={heldShare} aria-invalid={!!sizeErrors.size} onChange={(size) => setIngest({ size })} />
               </FormField>
               <FormField id="set-overlap" label="Overlap (tokens)" hint="Smaller than the passage size." error={sizeErrors.overlap}>
-                <Input id="set-overlap" type="number" className="w-32 bg-background tabular-nums" value={d.ingest.overlap} aria-invalid={!!sizeErrors.overlap} onChange={(e) => setIngest({ overlap: Number(e.target.value) })} />
+                <NumberBox id="set-overlap" className="w-32 bg-background tabular-nums" value={d.ingest.overlap} held={heldShare} aria-invalid={!!sizeErrors.overlap} onChange={(overlap) => setIngest({ overlap })} />
               </FormField>
             </div>
             <SwitchRow id="set-headers" label="Context headers" hint="Each passage starts with the document title and heading path." checked={has('context_headers')} onChange={(v) => toggle('context_headers', v)} />
@@ -278,7 +280,7 @@ export function SourceSettingsTab({ source, onDelete }: { source: SourceDetail; 
               <SwitchRow id="set-parent" label="Parent and child" hint="Small child passages are searched; a match returns and cites the whole parent passage." checked={has('parent_child')} onChange={(v) => toggle('parent_child', v)}>
                 {has('parent_child') && (
                   <FormField id="set-child" label="Child size (tokens)" error={sizeErrors.childSize} className="mt-2">
-                    <Input id="set-child" type="number" className="w-32 bg-background tabular-nums" value={d.ingest.childSize} aria-invalid={!!sizeErrors.childSize} onChange={(e) => setIngest({ childSize: Number(e.target.value) })} />
+                    <NumberBox id="set-child" className="w-32 bg-background tabular-nums" value={d.ingest.childSize} held={heldShare} aria-invalid={!!sizeErrors.childSize} onChange={(childSize) => setIngest({ childSize })} />
                   </FormField>
                 )}
               </SwitchRow>

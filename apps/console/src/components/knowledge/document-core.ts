@@ -94,3 +94,34 @@ documentCore.claimTarget = (blocks: { id: string; text: string }[], quote: strin
   const hit = needle ? blocks.find((b) => squash(b.text).includes(needle)) : undefined;
   return hit ? { state: 'found', id: hit.id } : { state: 'none' };
 };
+
+const MIN_RUN = 4;
+const wordsOf = (x: string) => x.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+
+/** The longest run of consecutive words two texts share, in words. */
+function sharedRun(a: string[], b: string[]): number {
+  let best = 0;
+  let before = new Array<number>(b.length + 1).fill(0);
+  for (const word of a) {
+    const row = new Array<number>(b.length + 1).fill(0);
+    for (let j = 0; j < b.length; j++) {
+      if (word !== b[j]) continue;
+      row[j + 1] = before[j] + 1;
+      if (row[j + 1] > best) best = row[j + 1];
+    }
+    before = row;
+  }
+  return best;
+}
+
+/** The paragraph a found passage's link opens: the first one, in reading order, that shares a run of words with the
+ * passage. A passage is cut by size, so it can start in the middle of a paragraph, run over several, and carry a title
+ * in front that the page does not show; its words are compared, never its characters. Waits while the page is loading,
+ * as a claim does. */
+documentCore.passageTarget = (blocks: { id: string; text: string }[], passage: string, loading: boolean): { state: 'wait' | 'none' | 'found'; id?: string } => {
+  if (loading) return { state: 'wait' };
+  const wanted = wordsOf(passage);
+  const enough = Math.min(MIN_RUN, wanted.length);
+  const hit = enough ? blocks.find((b) => sharedRun(wordsOf(b.text), wanted) >= enough) : undefined;
+  return hit ? { state: 'found', id: hit.id } : { state: 'none' };
+};

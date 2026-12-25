@@ -255,6 +255,11 @@ await withUiStack(
         await openWithQuestion();
         await cite.click({ timeout: 60_000 });
         await page.waitForURL(/\/data\/knowledge\/documents\//, { timeout: 60_000 });
+        // 17a the passage's paragraph is selected in the page's own text, with no sheet over the page hiding it.
+        const marked = page.locator('[data-block][data-selected="true"], [data-block][aria-pressed="true"], [data-block] [aria-pressed="true"]').first();
+        const selectedThere = await marked.waitFor({ timeout: 60_000 }).then(() => true, () => false);
+        const over = await page.getByRole('dialog').count();
+        check(`17a as ${role}, a followed passage is selected in the document's own text with no sheet over it`, selectedThere && over === 0, { selected: selectedThere, sheets: over, url: page.url() });
         await page.goBack({ waitUntil: 'domcontentloaded' });
         await page.getByTestId('kb-test-sheet').waitFor({ timeout: 30_000 }).catch(() => {});
         const returned = { sheet: await sheetCount(), turns: await page.getByTestId('pg-turn').count() };

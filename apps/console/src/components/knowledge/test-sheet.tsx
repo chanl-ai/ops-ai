@@ -604,9 +604,9 @@ function Decided({ shown }: { shown: PassageScore }) {
 }
 
 /**
- * The pieces the search returned, best first, each with its document, place and score. The score shown is the one
- * that set the piece's place (`passageScore`), since the fused rank score is only for ordering; the link opens the
- * document at the passage.
+ * The pieces the search returned, best first, each with its document, place and score. The score shown is the one that
+ * set the piece's place (`passageScore`), since the fused rank score is only for ordering; the link opens the document
+ * at the passage.
  */
 function PiecesUsed({ result, sent }: { result: PlaygroundAnswer; sent: TestOptions }) {
   const pieces = result.chunks ?? [];
