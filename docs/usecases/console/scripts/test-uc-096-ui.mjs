@@ -87,7 +87,7 @@ await withUiStack(
       // 2. Add files from the base's Sources tab: Add data source, Add source's Files kind, two PDFs, then Create and sync on the review step.
       await step('2 James adds two PDFs from the Sources tab and syncs them', async () => {
         await page.goto(`${consoleUrl}/data/knowledge/${kbId}?tab=sources`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-        // Add data source → From your apps opens Add source at its first step, where Files is one kind.
+        // Add data source → Connect an app opens Add source at its first step, where Files is one kind.
         await page.getByTestId('kb-add-source').click({ timeout: 120_000 });
         await page.getByTestId('kb-add-apps').click();
         const add = page.getByTestId('add-source-wizard');
@@ -203,13 +203,13 @@ await withUiStack(
         }
       });
 
-      // 4. Add a page: a titled text written in the console, indexed like a file.
+      // 4. Write a page: a titled text written in the console, indexed like a file.
       clipStart = Date.now();
       await step('4 James writes a page in the console and it indexes', async () => {
         await page.goto(`${consoleUrl}/data/knowledge/${kbId}?tab=documents`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
         await page.getByTestId('kb-add-source').click({ timeout: 60_000 });
         await page.getByTestId('kb-add-text').click();
-        const dialog = page.getByRole('dialog', { name: 'Add a page' });
+        const dialog = page.getByRole('dialog', { name: 'Write a page' });
         await dialog.getByLabel('Title').fill('Cash drawer limits');
         await dialog.getByLabel('Text').fill('## Drawer limit\n\nA teller drawer holds at most 5,000 dollars in cash at any time.');
         const saved = armed(page.waitForResponse((r) => r.request().method() === 'POST' && /\/v1\/knowledge-bases\/[^/]+\/pages$/.test(r.url()), { timeout: 60_000 }));

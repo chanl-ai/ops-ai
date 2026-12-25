@@ -4,6 +4,7 @@ import * as React from 'react';
 
 import { PURPOSE_LABEL } from '@/components/files/file-meta';
 import { DialogShell } from '@/components/shared/dialog-shell';
+import { DiscardDialog } from '@/components/shared/discard-dialog';
 import { FilePicker } from '@/components/shared/file-picker';
 import { FormField } from '@/components/shared/form-field';
 import { FileUpload } from '@/components/shared/file-upload';
@@ -34,6 +35,8 @@ export function AddDocumentsDialog({
   initialFiles,
   startWith,
   uploadTitle = 'Upload new files',
+  note,
+  askDiscard = false,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
@@ -52,6 +55,10 @@ export function AddDocumentsDialog({
   /** Opens the file or folder chooser at once. */
   startWith?: 'files' | 'folder';
   uploadTitle?: string;
+  /** A line under the file controls, such as what applies to the files and where to change it. */
+  note?: React.ReactNode;
+  /** Asks before closing once a file was uploaded or picked. */
+  askDiscard?: boolean;
 }) {
   const limits = useUploadLimits();
   const purposes = (limits.data?.perPurpose ?? []).map((l) => l.purpose);
@@ -60,8 +67,10 @@ export function AddDocumentsDialog({
   const [uploads, setUploads] = React.useState<UploadItem[]>([]);
   const [picked, setPicked] = React.useState<string[]>([]);
   const [error, setError] = React.useState<string>();
+  const [asking, setAsking] = React.useState(false);
   React.useEffect(() => {
     if (open) {
+      setAsking(false);
       setUploads([]);
       setPicked([]);
       setChosen(undefined);
@@ -82,17 +91,24 @@ export function AddDocumentsDialog({
     }
   };
 
+  const close = (o: boolean) => {
+    if (o || isPending) return;
+    if (askDiscard && (uploads.length || picked.length)) return setAsking(true);
+    onOpenChange(false);
+  };
+
   return (
+    <>
     <DialogShell
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={close}
       size="md"
       title={title}
       description={description}
       footer={
         <div className="flex w-full items-center justify-end gap-2">
           {error && <p className="mr-auto text-xs text-destructive-text">{error}</p>}
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={isPending}>
+          <Button variant="outline" onClick={() => close(false)} disabled={isPending}>
             Cancel
           </Button>
           <LoadingButton isLoading={isPending} disabled={busy || !ids.length} onClick={submit} data-testid="add-documents-submit">
@@ -126,7 +142,10 @@ export function AddDocumentsDialog({
             <FilePicker value={picked} onChange={setPicked} />
           </div>
         )}
+        {note}
       </div>
     </DialogShell>
+    <DiscardDialog open={asking} onOpenChange={setAsking} title={`Discard these ${noun}s?`} description="Nothing is added until you press Add. Files already uploaded stay in Files." onDiscard={() => onOpenChange(false)} testId="add-documents-discard" />
+    </>
   );
 }

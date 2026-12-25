@@ -1,6 +1,6 @@
 // uc-129 a builder adds documents to a knowledge base by uploading them or picking them from Files, ui layer:
 // docs/usecases/knowledge/add-documents-from-files.md. Signed in through platform-service as James; one PDF is put in
-// Files first, then the console uploads a second and picks the first in one Add files dialog (Add data source → Files).
+// Files first, then the console uploads a second and picks the first in one Upload files dialog (Add data source → Upload files).
 import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -67,7 +67,7 @@ await withUiStack(
       await page.goto(`${consoleUrl}/data/knowledge/${kbId}?tab=sources`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       await page.getByTestId('kb-add-source').first().click({ timeout: 120_000 });
       await page.getByTestId('kb-add-files').click();
-      const dialog = page.getByRole('dialog', { name: 'Add files' });
+      const dialog = page.getByRole('dialog', { name: 'Upload files' });
       const ticketed = armed(page.waitForResponse((r) => r.request().method() === 'POST' && r.url() === `${files}/v1/files/uploads`, { timeout: 60_000 }));
       await dialog.locator('input[type="file"]').first().setInputFiles([{ name: UPLOADED, mimeType: 'application/pdf', buffer: readFileSync(join(PDFS, UPLOADED)) }]);
       const ticket = await ticketed;

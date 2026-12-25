@@ -1,9 +1,11 @@
 'use client';
 
 import * as React from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { FolderUp, Globe, Link2, PenLine, Plug, Send, Upload } from 'lucide-react';
+import { Link2, PenLine, Plug, Upload } from 'lucide-react';
 
+import { appliesLine } from '@/components/knowledge/add-applies';
 import { AddPageDialog } from '@/components/knowledge/add-page-dialog';
 import { AttachSourcesDialog } from '@/components/knowledge/attach-sources-dialog';
 import { toastAdded } from '@/components/knowledge/sync-toast';
@@ -13,22 +15,32 @@ import { AddSourceWizard } from '@/components/sources/add-source-wizard';
 import { useAddDocuments, useAddPage } from '@/hooks/knowledge-queries';
 import type { DocumentRow, KnowledgeBaseDetail, Source } from '@/lib/types/knowledge';
 
-type Choice = 'files' | 'folder' | 'website' | 'apps' | 'push' | 'text' | 'attach';
+type Choice = 'files' | 'text' | 'apps' | 'attach';
 
-const ITEMS: { value: Choice; label: string; description: string; icon: React.ReactNode; group: string }[] = [
-  { value: 'files', label: 'Files', description: 'PDF, Word, Excel, PowerPoint, CSV, text; many at once', icon: <Upload />, group: 'Upload' },
-  { value: 'folder', label: 'A folder', description: 'Every supported file inside it', icon: <FolderUp />, group: 'Upload' },
-  { value: 'website', label: 'Website or sitemap', description: 'Pages of one site, refreshed on a schedule', icon: <Globe />, group: 'Sync' },
-  { value: 'apps', label: 'From your apps', description: 'Knowledge from the apps your team turned on', icon: <Plug />, group: 'Sync' },
-  { value: 'push', label: 'Pushed by API', description: 'Sent by your systems', icon: <Send />, group: 'Sync' },
-  { value: 'text', label: 'Typed text', description: 'Write or paste a page', icon: <PenLine />, group: 'Write' },
-  { value: 'attach', label: 'Attach an existing source', description: 'One already feeding another base', icon: <Link2 />, group: 'Existing' },
+const ITEMS: { value: Choice; label: string; description: string; icon: React.ReactNode }[] = [
+  { value: 'files', label: 'Upload files', description: 'PDF, Word, Excel, PowerPoint, CSV, text; a folder too', icon: <Upload /> },
+  { value: 'text', label: 'Write a page', description: 'Type or paste its text', icon: <PenLine /> },
+  { value: 'apps', label: 'Connect an app', description: 'A website, one of your apps, or items your systems push', icon: <Plug /> },
+  { value: 'attach', label: 'Use an existing source', description: 'One the team already has', icon: <Link2 /> },
 ];
+const LABEL = Object.fromEntries(ITEMS.map((i) => [i.value, i.label])) as Record<Choice, string>;
+
+/** What applies to data added here, and where to change it: an add dialog holds no reading, cleaning or split setting. */
+function Applies({ kb, type }: { kb: KnowledgeBaseDetail; type: 'file' | 'text' }) {
+  return (
+    <p className="text-xs text-muted-foreground" data-testid="add-applies">
+      {appliesLine(kb, type)}{' '}
+      <Link href={`/data/knowledge/${kb.id}?tab=settings`} className="underline underline-offset-2">
+        Change in Settings
+      </Link>
+    </p>
+  );
+}
 
 /**
- * The knowledge base's one "Add data source" menu and every dialog it opens: files or a folder (Add files), a website,
- * an app or a push source (Add source, the website and push kinds skip to step 2), typed text (Add page) and an
- * existing source (Attach). The Documents and Sources tabs both render `menu` and `dialogs`; `addFiles` opens Add files
+ * The knowledge base's one "Add data source" menu and the dialog each of its four items opens, titled like the item:
+ * Upload files (files or a folder), Write a page, Connect an app (a website, an app or a push source) and Use an
+ * existing source. The Documents and Sources tabs both render `menu` and `dialogs`; `addFiles` opens Upload files
  * with files dropped on the page.
  */
 export function useAddDataSource(kb: KnowledgeBaseDetail, on?: { pageAdded?: (d: DocumentRow) => void; sourceCreated?: (s: Source) => void }) {
@@ -40,7 +52,7 @@ export function useAddDataSource(kb: KnowledgeBaseDetail, on?: { pageAdded?: (d:
   // A new Add files dialog per opening, so each drop or folder choice starts with its own list.
   const [opening, setOpening] = React.useState(0);
   const show = (c: Choice) => {
-    if (c === 'files' || c === 'folder') setOpening((n) => n + 1);
+    if (c === 'files') setOpening((n) => n + 1);
     setDropped(undefined);
     setOpen(c);
   };
@@ -54,21 +66,21 @@ export function useAddDataSource(kb: KnowledgeBaseDetail, on?: { pageAdded?: (d:
 
   const menu = <AddMenu label="Add data source" variant="primary" align="end" items={ITEMS.map((i) => ({ ...i, testId: `kb-add-${i.value}` }))} onSelect={(v) => show(v as Choice)} testId="kb-add-source" />;
 
-  const filesOpen = open === 'files' || open === 'folder';
   const dialogs = (
     <>
       <AddDocumentsDialog
         key={opening}
-        open={filesOpen}
+        open={open === 'files'}
         onOpenChange={close}
-        title="Add files"
-        description={`Each file is stored in Files and indexed into ${kb.name}. A file that cannot be read is listed; the rest still go in.`}
+        title={LABEL.files}
+        description={`Each file is stored in Files and indexed into ${kb.name}. A file that cannot be read is named; the rest still go in.`}
+        note={<Applies kb={kb} type="file" />}
+        askDiscard
         purpose="knowledge_source"
         noun="file"
         folder
         uploadTitle="Drop files or a folder here, or choose files"
         initialFiles={dropped}
-        startWith={open === 'folder' ? 'folder' : undefined}
         isPending={addDocuments.isPending}
         onSubmit={async (fileIds, names) => {
           const r = await addDocuments.mutateAsync(fileIds);
@@ -80,6 +92,8 @@ export function useAddDataSource(kb: KnowledgeBaseDetail, on?: { pageAdded?: (d:
       <AddPageDialog
         open={open === 'text'}
         onOpenChange={close}
+        title={LABEL.text}
+        applies={<Applies kb={kb} type="text" />}
         saving={addPage.isPending}
         onSubmit={(input) =>
           addPage.mutateAsync(input).then((d) => {
@@ -90,10 +104,9 @@ export function useAddDataSource(kb: KnowledgeBaseDetail, on?: { pageAdded?: (d:
         }
       />
       <AddSourceWizard
-        open={open === 'website' || open === 'apps' || open === 'push'}
+        open={open === 'apps'}
         onOpenChange={close}
         kb={kb}
-        initialKind={open === 'website' ? 'site' : open === 'push' ? 'push' : undefined}
         onCreated={(s, approval, syncing) => {
           on?.sourceCreated?.(s);
           toastAdded({ what: 'source', name: s.name, pushed: s.kind === 'push', syncing, approval }, { label: 'View source', onClick: () => router.push(`/data/sources/${s.id}`) });
