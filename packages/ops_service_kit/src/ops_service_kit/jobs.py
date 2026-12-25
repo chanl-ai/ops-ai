@@ -7,13 +7,20 @@ An owner service keeps its jobs in its own tables and answers them in this shape
       return ok(await jobs.list(rt, q))
 
 It builds each id with `job_id("documents", "reading", row_id)`, words each failure with `job_error(code, SENTENCES)`,
-so no exception text reaches a person, and leaves out jobs that finished before `shown_since(now_iso())`; waiting and
-running jobs are always listed. Rows come newest first by `queuedAt`, then by `id`.
+so no exception text reaches a person. Rows come newest first by `queuedAt`, then by `id`, both descending.
 
-The joining service needs the first `owner_window(page, page_size)` rows of every owner, puts them together with
+Three rules hold for every owner:
+
+- A waiting, running or stuck job is always listed. A finished one (done, failed, cancelled) is listed when it finished
+  at or after `q.finished_since(now_iso())`: the caller's `since`, else `FINISHED_DAYS` ago.
+- `pagination.total` counts the rows matching every filter. `counts.byState` and `counts.byKind` count the rows matching
+  the team, `since` and `search`, whatever `state` and `kind` say, as a list's facets do.
+- A page holds up to `OWNER_ROWS_MAX` rows, not `OPS_PAGE_SIZE_MAX`: the joining service asks an owner for all its first
+  rows as one page.
+
+The joining service asks every owner for page 1 of `owner_window(page, page_size)` rows, puts them together with
 `merge_pages` and adds the counts with `add_counts`. An owner that did not answer is named in `JobsPage.unreachable`.
-A page size above `OPS_PAGE_SIZE_MAX` is answered at the maximum (`ops_service_kit.listing`), so a window larger than
-that is read from an owner over several pages. `split_job_id` says which owner a job's id belongs to.
+`split_job_id` says which owner a job's id belongs to.
 """
 
 from __future__ import annotations
@@ -132,6 +139,7 @@ class JobsParams(BaseModel):
     kind: list[JobKind] = Field(default_factory=list[JobKind])
     # None is the acting team, `ALL_TEAMS` every team.
     team: str | None = None
+    # Narrows finished jobs only, by the time they finished; written as `now_iso` writes it.
     since: str | None = None
     search: str | None = None
     page: int = Field(default=1, ge=1)
@@ -140,7 +148,23 @@ class JobsParams(BaseModel):
     @field_validator("page_size")
     @classmethod
     def _capped(cls, size: int) -> int:
-        return min(size, page_sizes()[1])
+        return min(size, OWNER_ROWS_MAX)
+
+    @field_validator("since")
+    @classmethod
+    def _iso_time(cls, since: str | None) -> str | None:
+        if since is None:
+            return None
+        try:
+            at = datetime.fromisoformat(since)
+            return _iso(at if at.tzinfo else at.replace(tzinfo=UTC))
+        except (ValueError, OverflowError) as e:
+            # Not a ValueError: the query is read in a dependency, where pydantic's own error would answer 500.
+            raise ValidationFailed("`since` must be an ISO time, such as 2026-03-01T00:00:00Z.") from e
+
+    def finished_since(self, now_iso: str) -> str:
+        """The finish time from which finished jobs are listed."""
+        return self.since or shown_since(now_iso)
 
 
 def jobs_params(
@@ -218,8 +242,12 @@ def split_job_id(job_id: str) -> tuple[str, str]:
 
 def shown_since(now_iso: str) -> str:
     """The finish time from which finished jobs are listed: `FINISHED_DAYS` before now, written as `now_iso` is."""
-    since = datetime.fromisoformat(now_iso).astimezone(UTC) - timedelta(days=FINISHED_DAYS)
-    return since.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    return _iso(datetime.fromisoformat(now_iso) - timedelta(days=FINISHED_DAYS))
+
+
+def _iso(at: datetime) -> str:
+    """`at` as `ops_service_kit.ids.now_iso` writes a time, so the two compare as text."""
+    return at.astimezone(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
 __all__ = [
