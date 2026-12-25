@@ -772,6 +772,8 @@ def platform(
     settings["OPS_TOOLS_URL"] = f"http://127.0.0.1:{TOOLS_PORT}"
     # What a team still runs is asked of the run's own agents-service before the team is deleted.
     settings["OPS_AGENTS_URL"] = f"http://127.0.0.1:{AGENTS_PORT}"
+    # The jobs list asks the run's own kb-service; a run that starts none has it named as not reached.
+    settings["OPS_KB_URL"] = f"http://127.0.0.1:{KB_PORT}"
     settings |= env or {}
     platform_dir = ROOT / "services" / "platform-service"
     _prepare(
