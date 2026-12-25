@@ -1,7 +1,8 @@
 import type { Icon } from '@tabler/icons-react';
 import type { FlagName } from './types/flags.ts';
+import { plural } from './format.ts';
 import { PERSONAL_SETTINGS, SAMPLE_SETTINGS, SETTINGS_NAV } from './settings-tree.ts';
-import { IconChecklist, IconCpu, IconBooks, IconGauge, IconGavel, IconDatabase, IconFileSearch, IconFileText, IconFolder, IconFolderSearch, IconHeartbeat, IconHistory, IconHome, IconInbox, IconKey, IconLayoutDashboard, IconList, IconListDetails, IconMail, IconMessage, IconMessages, IconPlayerPlay, IconPlugConnected, IconRobot, IconRoute, IconSettings, IconShield, IconShieldCheck, IconShieldLock, IconSparkles, IconTool, IconUserCheck, IconUsers, IconUserShield } from '@tabler/icons-react';
+import { IconChecklist, IconCpu, IconBooks, IconGauge, IconGavel, IconDatabase, IconFileSearch, IconFileText, IconFolder, IconFolderSearch, IconHeartbeat, IconHistory, IconHome, IconInbox, IconKey, IconLayoutDashboard, IconList, IconListDetails, IconMail, IconMessage, IconMessages, IconPlayerPlay, IconPlugConnected, IconRobot, IconRoute, IconSettings, IconShield, IconShieldCheck, IconShieldLock, IconSparkles, IconStack2, IconTool, IconUserCheck, IconUsers, IconUserShield } from '@tabler/icons-react';
 
 /** A page under its parent item: an indented row in the sidebar and an entry in the page-title switcher. */
 export interface NavChild {
@@ -94,6 +95,8 @@ export const NAV: NavGroup[] = [
       { title: 'Human Tasks', url: '/work/tasks', icon: IconUserCheck, needs: cell('reviews', 'view') },
       // The team's customer issues, with their deadlines and timelines; workflow runs are under Workflows.
       { title: 'Cases', url: '/work/cases', icon: IconMail, needs: cell('cases', 'view') },
+      // Background work: what is waiting, running or failed, for whoever may read what one of the owning services runs.
+      { title: 'Jobs', url: '/work/jobs', icon: IconStack2, needs: JOBS_NEEDS[0], or: JOBS_NEEDS.slice(1) },
       // A person's own app sign-ins, for everyone who can chat: last in Work, below every other row.
       { title: MY_CONNECTIONS, url: '/work/connections', icon: IconPlugConnected, needs: cell('chat', 'run') },
     ],
@@ -293,4 +296,13 @@ export function sectionFor(pathname: string): { label: string; pages: SectionPag
   if (!best?.item.children?.length) return null;
   const item = best.item;
   return { label: item.title, pages: [{ href: item.url, label: item.tabTitle ?? item.title, icon: item.tabIcon, needs: item.needs, item }, ...(item.children ?? []).map((c) => ({ href: c.url, label: c.title, icon: c.icon, needs: c.needs, item, child: c }))] };
+}
+
+/** The number beside a sidebar row, with what a screen reader says for it; a row with nothing to count has none. */
+export function sidebarBadges({ waiting, jobs }: { waiting?: number; jobs?: { failed: number; stuck: number } }): Record<string, { count: number; label: string } | undefined> {
+  const failed = jobs ? jobs.failed + jobs.stuck : 0;
+  return {
+    '/work/tasks': waiting ? { count: waiting, label: `${waiting} waiting for you` } : undefined,
+    '/work/jobs': failed ? { count: failed, label: plural(failed, 'failed or stuck job') } : undefined,
+  };
 }
