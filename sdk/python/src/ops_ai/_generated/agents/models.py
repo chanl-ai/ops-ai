@@ -3336,6 +3336,7 @@ class TurnMessage(TypedDict, closed=True):
     overrides: NotRequired[dict[str, JsonValue] | None]
     regenerate: NotRequired[str | None]
     skill: NotRequired[SkillPick | None]
+    timeZone: NotRequired[str | None]
 
 
 class TurnPlan(TypedDict, closed=True):
