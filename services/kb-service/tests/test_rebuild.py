@@ -14,9 +14,13 @@ import httpx
 import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from ops_identity import Auth
+from ops_kb.agents import StaticAgents
+from ops_kb.app import create_kb_app
 from ops_kb.files import KnowledgeFiles
 from ops_kb.service import KnowledgeService
 from ops_kb.store import KnowledgeStore
+from ops_service_kit.settings import Settings
 from ops_store import isolation
 
 from .conftest import kb_client
@@ -174,3 +178,50 @@ async def test_a_lease_is_released_only_by_its_holder(engine: AsyncEngine, tenan
         await store.release(tenant, src["id"], owner="lease_a")
         assert not await store.claim(tenant, src["id"], owner="lease_c", seconds=60), "a's release left b's lease"
         assert not await store.renew(tenant, src["id"], owner="lease_a", seconds=60)
+
+
+async def test_turning_on_repeated_line_removal_drops_them_without_another_sync(
+    engine: AsyncEngine, tenant: str, tmp_path: Path
+) -> None:
+    """The rebuild a settings save starts drops the lines the last sync counted as repeated; a sync made while the
+    setting was off counted none, so the line every page shares stays in every passage until the next sync."""
+    # Imported here: that module imports `finished` from this one.
+    from .test_web_source import SITE, WebPlugin, html  # noqa: PLC0415
+
+    line = "Call the depot desk on 0800 111 222"
+    web = WebPlugin()
+    web.pages = {
+        f"{SITE}/depots/{n}": html(f"Depot {n}", f"Depot {n} opens at {n + 5} in the morning for buses.</p><p>{line}")
+        for n in range(3)
+    }
+    files = KnowledgeFiles(tmp_path)
+    auth = Auth.for_dev(Settings(), audience="kb", name="james", email="james@harborpine.example", tenant_id=tenant)
+    app = create_kb_app(engine, auth=auth, files=files, agents=StaticAgents(), tools=web,  # type: ignore[arg-type]
+                        readings=LocalReadings(files), schedule=False)  # fmt: skip
+
+    async def settled(client: httpx.AsyncClient, source_id: str, saved: dict[str, Any]) -> None:
+        if saved["rebuild"] is not None:
+            await finished(client, saved["rebuild"]["id"])
+        for run in data(await client.get(f"/v1/sources/{source_id}/runs"))["data"]:
+            await finished(client, run["id"])
+
+    async def passages(client: httpx.AsyncClient, source_id: str) -> list[str]:
+        items = data(await client.get(f"/v1/sources/{source_id}/items"))["data"]
+        details = [data(await client.get(f"/v1/items/{i['id']}"))["detail"] for i in items]
+        return [c["text"] for d in details for c in d["chunks"]]
+
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://kb") as client:
+        config = {"plugin": "opsai.web", "source": "site", "values": {"start": [f"{SITE}/"]}}
+        src = data(
+            await client.post("/v1/sources", json={"type": "tool", "name": "Depot pages", "config": config}), 201
+        )
+        off = data(await client.patch(f"/v1/sources/{src['id']}", json={"cleaning": {"siteRepeats": False}}))
+        await settled(client, src["id"], off)
+        assert data(await client.post(f"/v1/sources/{src['id']}/sync"))["counts"]["upserted"] == 3
+        before = await passages(client, src["id"])
+        assert sum(line in text for text in before) == 3, before
+        on = data(await client.patch(f"/v1/sources/{src['id']}", json={"cleaning": {"siteRepeats": True}}))
+        await settled(client, src["id"], on)
+        after = await passages(client, src["id"])
+        assert any("opens at" in text for text in after), after
+        assert not any(line in text for text in after), after
