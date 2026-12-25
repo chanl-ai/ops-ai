@@ -1980,9 +1980,9 @@ BASIC_TYPES: tuple[NodeType, ...] = (
             },
         },
         ui=_form(
-            ("read", _f("Read", "mapping", "The Extract from file step's output, such as $.nodes.read.out")),
-            ("edited", _f("Typed values", "mapping", "The task's corrected read, such as $.nodes.check.out.edited")),
-            ("by", _f("Typed by", "mapping", "Who decided the task, such as $.nodes.check.out.by")),
+            ("read", _f("Read", "mapping", "What the Extract from file step read")),
+            ("edited", _f("Typed values", "mapping", "What was read, as the person corrected it in the task")),
+            ("by", _f("Typed by", "mapping", "Who decided the task")),
         ),
     ),
     NodeType(

@@ -4,6 +4,7 @@ and a review's options become its out ports."""
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from dataclasses import replace
 from typing import Any, cast
 
@@ -88,9 +89,20 @@ def test_what_a_step_acts_on_cannot_be_read_from_the_run(type_id: str, field: st
 _NOT_FOR_BUILDERS = re.compile(r"ops\.|`|\$\.|Effects:|-service|gateway|\bports?\b", re.IGNORECASE)
 
 
+def _form_words(form: Any, at: str = "") -> list[tuple[str, str]]:
+    """Every label and help of a form, those of a list's own rows included, each with where it stands."""
+    out: list[tuple[str, str]] = []
+    for key, value in form.items():
+        if key in ("label", "help") and isinstance(value, str):
+            out.append((f"{at}{key}", value))
+        elif isinstance(value, Mapping):
+            out += _form_words(value, f"{at}{key}.")
+    return out
+
+
 def test_every_type_explains_itself_to_a_builder_in_plain_words() -> None:
-    """The step sheet shows summary and how to people who build workflows; type ids, paths, port names and service
-    names there read as code."""
+    """The step sheet shows summary, how and each setting's label and help to people who build workflows; type ids,
+    paths, port names and service names there read as code."""
     problems: list[str] = []
     for t in default_registry().all():
         if not t.summary.strip() or not t.how.strip():
@@ -98,7 +110,7 @@ def test_every_type_explains_itself_to_a_builder_in_plain_words() -> None:
             continue
         if len(t.summary) > 120 or not t.summary.endswith(".") or len(re.findall(r"[.!?](?:\s|$)", t.summary)) != 1:
             problems.append(f"{t.id}: summary is not one sentence under 120 characters")
-        for name, text in (("summary", t.summary), ("how", t.how)):
+        for name, text in (("summary", t.summary), ("how", t.how), *_form_words(t.ui)):
             if found := _NOT_FOR_BUILDERS.search(text):
                 problems.append(f"{t.id}: {name} contains {found.group(0)!r}")
     assert not problems, "\n".join(problems)
