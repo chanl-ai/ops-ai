@@ -6,7 +6,8 @@ workflow step, which has no person and no time zone, gets no date at all.
 The clock is `ops_agents.graphs.common.now_utc`, fixed here at 02:00 UTC on 1 January 2027: Friday in UTC, still
 Thursday 31 December 2026 in Toronto. The model is faked at the HTTP edge and each test reads the system prompt it
 received. The first two go through the chat message route; the third through the workflow worker's agent port
-(`KernelAgents.turn`), because a workflow step never passes the chat route."""
+(`KernelAgents.turn`), because a workflow step never passes the chat route. The last is the same chat route with
+an agent that asks a helper: the helper answers for the same person, so it is told the same date."""
 
 from __future__ import annotations
 
@@ -21,7 +22,16 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import StaticPool
 
 from ops_agent_kernel.ports import KernelPorts
-from ops_agent_kernel.testing import Answer, Structured, system_text
+from ops_agent_kernel.testing import (
+    Answer,
+    Reply,
+    Structured,
+    ToolCall,
+    last_user_text,
+    system_text,
+    tool_names,
+    trailing_tool_results,
+)
 from ops_agents.activities.catalog import load_catalog
 from ops_agents.api.engine_agents import KernelAgents
 from ops_agents.graphs import common
@@ -31,6 +41,7 @@ from ops_engine.ports import AgentRequest
 from ops_service_kit.http import Json
 from tests.conftest import SEED, asked, model_on, sse_events
 from tests.engine.test_lifecycle_rights import BUILDER
+from tests.saves import save_agent
 from tests.unit.test_agent_step_port import SCHEMA, NoDirectory, NoTools
 
 from .role_app import ok, role_app
@@ -144,3 +155,32 @@ async def test_a_workflow_step_which_has_no_person_and_no_time_zone_is_told_the_
     )
     assert result.ok and seen, (result, seen)
     assert IN_UTC in seen[-1], seen[-1][-400:]
+
+
+HELPER = "agent__ag_dispute"
+QUESTION = "Which card disputes are due an answer this month?"
+
+
+async def test_a_helper_agent_asked_from_a_chat_in_toronto_is_told_the_toronto_date(fixed_clock: None) -> None:
+    helper_prompts: list[str] = []
+
+    def script(messages: list[Json], tools: list[Json]) -> Answer:
+        offered = tool_names(tools)
+        if QUESTION in last_user_text(messages) and HELPER not in offered:
+            helper_prompts.append(system_text(messages))
+            return "None are due."
+        if HELPER in offered and not trailing_tool_results(messages):
+            return Reply(tool_calls=[ToolCall(HELPER, {"question": QUESTION})])
+        return "The specialist says none are due."
+
+    async with role_app(model_on(script)) as c:
+        # The asker holds the helper on its draft, tried in a test thread as a builder tries a chain.
+        held: list[str] = ok(await c.get(f"/v1/agents/{ADVISOR}", headers=BUILDER))["toolIds"]
+        ok(await save_agent(c, ADVISOR, {"toolIds": [*held, "agent:ag_dispute"]}, headers=BUILDER))
+        made = await c.post("/chat/threads", json={"agentId": ADVISOR, "kbIds": [], "test": True}, headers=BUILDER)
+        body = {"content": "Ask the disputes specialist what is due.", "timeZone": "America/Toronto"}
+        sent = await _say(c, ok(made, 201)["id"], body)
+    assert sent == (200, "done"), sent
+    assert helper_prompts, "the helper was never asked"
+    assert IN_TORONTO in helper_prompts[-1], helper_prompts[-1][-400:]
+    assert "1 January" not in helper_prompts[-1], helper_prompts[-1][-400:]
