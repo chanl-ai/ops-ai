@@ -7,7 +7,8 @@ import { toast } from 'sonner';
 
 import { DataTableWithViews } from '@/components/data-table-with-views';
 import { ORIGIN_OPTIONS, OriginChip, TrustChip } from '@/components/knowledge/changes/change-chips';
-import { type ChangeRow, changeColumns, decidable } from '@/components/knowledge/changes/change-columns';
+import { type ChangeRow, changeColumns } from '@/components/knowledge/changes/change-columns';
+import { decidable } from '@/components/knowledge/changes/change-decisions';
 import { ChangeDetailBody } from '@/components/knowledge/changes/change-detail';
 import { FaqDraftEditor, needsSave } from '@/components/knowledge/changes/faq-draft-editor';
 import { DetailSheet } from '@/components/shared/detail-sheet';
@@ -22,9 +23,10 @@ import { plural } from '@/lib/format';
 import type { ChangeFilters, ChangeView, KnowledgeChange } from '@/lib/types/knowledge-changes';
 
 /**
- * Knowledge changes: the FAQ drafts waiting for review beside the versions syncs applied. Rendered across all knowledge
- * bases under Reviews, and for one base on its Changes tab (`kbId`). A draft is approved, rejected or edited here, one
- * at a time from its sheet or many at once from the selection. The open change lives in `?change=`.
+ * Knowledge changes: the FAQ drafts and changed documents waiting for review beside the versions syncs applied.
+ * Rendered across all knowledge bases under Reviews, and for one base on its Changes tab (`kbId`). Each is approved or
+ * rejected here (a draft can also be edited), one at a time from its sheet or many at once from the selection. The open
+ * change lives in `?change=`.
  */
 export function KnowledgeChangesQueue({ kbId }: { kbId?: string }) {
   const [view, setView] = React.useState<ChangeView>('open');
@@ -52,16 +54,21 @@ export function KnowledgeChangesQueue({ kbId }: { kbId?: string }) {
   );
 
   const run = React.useCallback(
-    async (ids: string[], decision: 'approve' | 'reject', reason?: string) => {
+    async (changes: KnowledgeChange[], decision: 'approve' | 'reject', reason?: string) => {
       setReasonError(undefined);
+      const ids = changes.map((c) => c.id);
+      const drafts = changes.every((c) => c.origin === 'generated_faq');
+      const noun = drafts ? 'FAQ draft' : 'change';
       try {
-        await decide.mutateAsync({ ids, decision, reason });
-        toast.success(`${decision === 'approve' ? 'Approved' : 'Rejected'} ${plural(ids.length, 'FAQ draft')}`, { description: decision === 'approve' ? 'Approved pairs are searchable now and cite their passage.' : undefined });
+        const decided = await decide.mutateAsync({ ids, decision, reason });
+        // A document that moved on since the change was made is not indexed from it: the service answers `superseded`.
+        if (decided.some((c) => c.status === 'superseded')) toast.warning(ids.length > 1 ? 'Some changes were not applied' : 'Change not applied', { description: 'The document has changed again since, so nothing was approved for it.' });
+        else toast.success(`${decision === 'approve' ? 'Approved' : 'Rejected'} ${plural(ids.length, noun)}`, { description: decision === 'approve' && drafts ? 'Approved pairs are searchable now and cite their passage.' : undefined });
         setClearSelection((n) => n + 1);
         return true;
       } catch (e) {
         if (e instanceof ApiError && e.status === 400) setReasonError(e.message);
-        toast.error(`Couldn’t ${decision} ${plural(ids.length, 'draft')}`, { description: (e as Error).message });
+        toast.error(`Couldn’t ${decision} ${plural(ids.length, noun)}`, { description: (e as Error).message });
         return false;
       }
     },
@@ -73,7 +80,7 @@ export function KnowledgeChangesQueue({ kbId }: { kbId?: string }) {
   const offPage = useKnowledgeChange(activeId && activeIndex < 0 ? activeId : null);
   const active = activeIndex >= 0 ? rows[activeIndex] : (offPage.data ?? null);
   const tableRows: ChangeRow[] = React.useMemo(() => rows.map((r) => ({ ...r, onRowClick: (x: KnowledgeChange) => setActiveId(x.id), rowTestId: `change-row-${r.id}` })), [rows, setActiveId]);
-  const columns = React.useMemo(() => changeColumns({ onEdit: (c) => setActiveId(c.id), onReject: (c) => void run([c.id], 'reject') }), [setActiveId, run]);
+  const columns = React.useMemo(() => changeColumns({ onEdit: (c) => setActiveId(c.id), onApprove: (c) => void run([c], 'approve'), onReject: (c) => void run([c], 'reject') }), [setActiveId, run]);
 
   const act = async (what: 'save' | 'approve' | 'reject', pair: { question: string; answer: string }, reason?: string) => {
     if (!active) return;
@@ -81,9 +88,19 @@ export function KnowledgeChangesQueue({ kbId }: { kbId?: string }) {
     try {
       if (what !== 'reject' && needsSave(active, pair)) await edit.mutateAsync({ id: active.id, ...pair });
       if (what === 'save') toast.success('Draft saved', { description: 'It still waits for review.' });
-      else if (await run([active.id], what, reason)) setActiveId(null);
+      else if (await run([active], what, reason)) setActiveId(null);
     } catch (e) {
       toast.error('Couldn’t save the draft', { description: (e as Error).message });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const decideHeld = async (decision: 'approve' | 'reject', reason?: string) => {
+    if (!active) return;
+    setBusy(decision);
+    try {
+      if (await run([active], decision, reason)) setActiveId(null);
     } finally {
       setBusy(null);
     }
@@ -129,8 +146,8 @@ export function KnowledgeChangesQueue({ kbId }: { kbId?: string }) {
         rowNoun="change"
         filters={[{ column: 'origin', title: 'From', options: withCounts('origin', ORIGIN_OPTIONS) }]}
         bulkActions={[
-          { label: 'Reject', icon: XCircle, variant: 'outline', onClick: (picked) => void run(picked.filter(decidable).map((r) => r.id), 'reject') },
-          { label: 'Approve', icon: CheckCircle2, onClick: (picked) => void run(picked.filter(decidable).map((r) => r.id), 'approve') },
+          { label: 'Reject', icon: XCircle, variant: 'outline', onClick: (picked) => void run(picked.filter(decidable), 'reject') },
+          { label: 'Approve', icon: CheckCircle2, onClick: (picked) => void run(picked.filter(decidable), 'approve') },
         ]}
         selectionResetKey={clearSelection}
         onColumnFiltersChange={list.onColumnFiltersChange}
@@ -138,12 +155,12 @@ export function KnowledgeChangesQueue({ kbId }: { kbId?: string }) {
         emptyState={
           <ListEmpty
             icon={BookOpenCheck}
-            noun={view === 'resolved' ? 'decided changes' : view === 'open' || view === 'mine' ? 'FAQ drafts waiting' : 'changes'}
+            noun={view === 'resolved' ? 'decided changes' : view === 'open' || view === 'mine' ? 'changes waiting' : 'changes'}
             filtered={list.isFiltered}
             description={
               view === 'mine'
-                ? 'FAQ drafts of sources whose knowledge you own appear here.'
-                : 'Drafts appear here after a sync of a source with FAQ drafts on. Approved pairs become searchable; each cites its passage.'
+                ? 'FAQ drafts and changed documents of sources whose knowledge you own appear here.'
+                : 'After a sync, FAQ drafts wait here, and so do changed documents of a knowledge base that reviews changes.'
             }
           />
         }
@@ -176,7 +193,7 @@ export function KnowledgeChangesQueue({ kbId }: { kbId?: string }) {
         testId="change-sheet"
         scrollKey={active?.id}
       >
-        {active && (active.faq ? <FaqDraftEditor change={active} busy={busy} onAct={act} reasonError={reasonError} /> : <ChangeDetailBody change={active} />)}
+        {active && (active.faq ? <FaqDraftEditor change={active} busy={busy} onAct={act} reasonError={reasonError} /> : <ChangeDetailBody change={active} busy={busy} onDecide={(d, reason) => void decideHeld(d, reason)} reasonError={reasonError} />)}
       </DetailSheet>
     </div>
   );
