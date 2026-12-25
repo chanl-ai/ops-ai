@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { failedFiles, NAMED_WHEN_ENDED, NOT_READ_AGAIN, panelView, syncProgress, tryAgain } from './sync-progress.ts';
+import { failedFiles, NAMED_WHEN_ENDED, NOT_READ_AGAIN, panelView, SKIPS_UNCHANGED, syncProgress, tryAgain } from './sync-progress.ts';
 
 const run = (status: string, counts: Record<string, number> = {}, more: Record<string, unknown> = {}) => ({ status, counts, errors: [], ...more });
 
@@ -73,12 +73,22 @@ const broken = { itemId: 'itm_1', itemTitle: 'broken.pdf', message: 'The file as
 const builder = { itemsFailed: 1, canEdit: true, revoked: false };
 const seen = (r: ReturnType<typeof run> | null, source = builder, read: { pending?: boolean; failed?: boolean } = {}) => panelView({ pending: false, failed: false, run: r, source, ...read });
 
-test('a run queued or running after Try again says the files are named when it ends, never that it did not read them', () => {
-  for (const status of ['queued', 'running']) {
-    const view = seen(run(status, { total: 1, checked: 0 }));
-    assert.equal(view.note, NAMED_WHEN_ENDED, status);
-    assert.deepEqual(view.files, []);
-  }
+test('a retry or a full run that is queued or running says the files are named when it ends, never that it did not read them', () => {
+  for (const trigger of ['retry', 'full'])
+    for (const status of ['queued', 'running']) {
+      const view = seen(run(status, { total: 1, checked: 0 }, { trigger }));
+      assert.equal(view.note, NAMED_WHEN_ENDED, `${trigger} ${status}`);
+      assert.deepEqual(view.files, []);
+    }
+});
+
+test('a Sync now, scheduled or settings run that is going skips unchanged failed files, so it never claims to read them again', () => {
+  for (const trigger of ['manual', 'schedule', 'settings', undefined])
+    for (const status of ['queued', 'running']) {
+      const view = seen(run(status, { total: 4, checked: 1 }, trigger ? { trigger } : {}));
+      assert.equal(view.note, SKIPS_UNCHANGED, `${trigger} ${status}`);
+      assert.doesNotMatch(view.note ?? '', /again/);
+    }
 });
 
 test('a run that ended without naming the failed files says it did not read them again, and one that names them says nothing', () => {

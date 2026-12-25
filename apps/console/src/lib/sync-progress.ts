@@ -6,6 +6,8 @@ export interface RunSeen {
   counts: { total?: number; checked?: number; listed?: number; failed?: number };
   errors: readonly { itemId?: string | null; itemTitle?: string | null; message?: string | null; errorClass?: string | null }[];
   retryReason?: string | null;
+  /** What started the run: `retry` and `full` read failed files again, the others skip those that did not change. */
+  trigger?: string | null;
 }
 
 /**
@@ -66,8 +68,15 @@ export function failedFiles(run: RunSeen | null): FailedFile[] {
   return files;
 }
 
-/** Why no file is named under the count of failed files: the newest run ended without reading them, or is still going. */
+/** The runs that read every failed file again; a Sync now, a scheduled run and a settings run skip unchanged ones. */
+const READS_FAILED_AGAIN: readonly string[] = ['retry', 'full'];
+
+/**
+ * Why no file is named under the count of failed files: the newest run ended without reading them, is going and will
+ * not read them, or is going and names them when it ends.
+ */
 export const NOT_READ_AGAIN = 'The last run did not read them again, so it does not name them.';
+export const SKIPS_UNCHANGED = 'This run reads only what changed, so it does not name them.';
 export const NAMED_WHEN_ENDED = 'This run is reading them again. They are named here when it ends.';
 
 /** What the Sync panel shows, from the read of the newest run and the source the service returned. */
@@ -99,6 +108,6 @@ export function panelView({ pending, failed, run, source }: PanelSeen): PanelVie
     progress,
     button: tryAgain(progress, source),
     files,
-    note: !settled || source.itemsFailed === 0 || files.length > 0 ? null : going ? NAMED_WHEN_ENDED : NOT_READ_AGAIN,
+    note: !settled || source.itemsFailed === 0 || files.length > 0 ? null : !going ? NOT_READ_AGAIN : READS_FAILED_AGAIN.includes(run?.trigger ?? '') ? NAMED_WHEN_ENDED : SKIPS_UNCHANGED,
   };
 }
