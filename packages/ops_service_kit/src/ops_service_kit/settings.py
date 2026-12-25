@@ -574,9 +574,9 @@ class Settings(BaseSettings):
     risk_answer_timeout_s: float = Field(default=35.0, gt=0)
     risk_sample_file: Path = _REPO_ROOT / "services" / "platform-service" / "seed" / "risk-sample.json"
     # The services whose background jobs platform-service joins into one list (GET /v1/jobs), by endpoint name, in the
-    # order shown: those that answer /v1/jobs today. documents is added here when it does. Each needs its address
-    # (OPS_AGENTS_URL, OPS_KB_URL), or platform-service refuses to start.
-    jobs_owners: list[str] = ["agents", "kb"]
+    # order shown: those that answer /v1/jobs today. Each needs its address (OPS_AGENTS_URL, OPS_KB_URL,
+    # OPS_DOCUMENTS_URL), or platform-service refuses to start.
+    jobs_owners: list[str] = ["agents", "kb", "documents"]
     # How long each of them has to answer a jobs call; past it a list leaves it out and names it, and one job answers
     # 503. They are asked at the same time, so this is also the longest the list waits.
     jobs_owner_timeout_s: float = Field(default=2.0, gt=0)

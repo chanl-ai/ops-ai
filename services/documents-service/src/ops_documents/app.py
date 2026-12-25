@@ -40,6 +40,7 @@ from ops_documents.errors import (
 )
 from ops_documents.extraction import Extractor
 from ops_documents.files import Who
+from ops_documents.jobs_routes import jobs_router
 from ops_documents.models import (
     Classification,
     ClassifyIn,
@@ -833,6 +834,7 @@ def create_documents_app(
 
     app.include_router(docs)
     app.include_router(types)
+    app.include_router(jobs_router(readings, config, who=who, scope=service_scope))
     app.state.plugin_templates = plugin_templates
     app.include_router(
         templates_router(

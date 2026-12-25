@@ -106,6 +106,7 @@ WIDENINGS: dict[str, set[str]] = {
     # The jobs list with team=all, once activity.view in every team is checked, reads every team's runs.
     "JOBS_EVERY_TEAM": {
         "services/agents-service/src/ops_agents/store/jobs.py",
+        "services/documents-service/src/ops_documents/store/jobs_page.py",
         "services/kb-service/src/ops_kb/store/jobs.py",
     },
     "ASSISTANT_TEAMS": {"services/agents-service/src/ops_agents/store/team_defaults.py"},
