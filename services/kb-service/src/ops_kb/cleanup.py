@@ -18,6 +18,7 @@ from ops_service_kit import narrow
 from ops_service_kit.errors import ApiError, Conflict, ValidationFailed
 from ops_service_kit.listing import ListParams
 from ops_service_kit.settings import Settings
+from ops_store import isolation
 
 from .people import FORMER_MEMBER
 from .store.document_list import owners_of
@@ -104,13 +105,22 @@ async def retire(svc: KnowledgeService, who: Who, item_id: str, *, reason: str =
         raise Conflict(f"{s.name} is syncing or rebuilding now; wait for that run to end.", code="sync_running")
     try:
         values: ItemChanges = {"retired_at": datetime.now(UTC), "retired_by": who.email, "retired_reason": reason}
-        # One already retired on its own keeps its own retirement, so restoring this document leaves it retired.
-        await _attachments(svc, who, i, values, lambda child: child.retired_at is None)
-        view = await svc._changed_item(who, i, s, values)
-        # A retired document is never the copy kept: what was left out for it answers again.
-        if await svc.free_copies(who, i):
-            view = await svc._changed_item(who, i, s, {**values, "warning": None})
-        return view
+        # One change: the mark, the attachments retired with it and the copies it frees are saved together or not at
+        # all, so no text is left with its document retired and its copy still out of search.
+        async with isolation.request_transaction():
+            await svc.store.update_item(who.tenant_id, str(i.id), values)
+            # One already retired on its own keeps its own retirement, so restoring this document leaves it retired.
+            await _attachments(svc, who, i, values, lambda child: child.retired_at is None)
+            # A retired document is never the copy kept: what was left out for it answers again.
+            noted, to_rebuild = await svc.free_copies(who, i)
+            if noted:
+                values = {**values, "warning": None}
+                await svc.store.update_item(who.tenant_id, str(i.id), values)
+        # Queued after the change is saved. A rebuild that is not queued here is started by the schedule, which
+        # finds the copies by their mark.
+        for source_id in dict.fromkeys(to_rebuild):
+            await svc.start_rebuild(who, await svc._source_row(who, source_id), reread=False)
+        return await svc._changed_item(who, i, s, values)
     finally:
         await lease.release()
 

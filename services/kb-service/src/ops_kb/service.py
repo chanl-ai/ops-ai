@@ -3286,13 +3286,15 @@ class KnowledgeService:
             await self.store.update_item(who.tenant_id, keep_id, flagged)
         return item
 
-    async def free_copies(self, who: Who, kept: ItemRow) -> bool:
+    async def free_copies(self, who: Who, kept: ItemRow) -> tuple[bool, list[str]]:
         """After `kept` is retired: the documents left out of search for it answer again from their own pieces, and
-        one never indexed because `kept` held its text (a skipped copy has no pieces) is read again by a rebuild of
-        its source, unless another live document still holds the text for every base that reads it. Whether `kept`
-        says it is the copy kept, which is no longer so."""
+        one never indexed because `kept` held its text (a skipped copy has no pieces) is marked to be read again,
+        unless another live document still holds the text for every base that reads it. Writes only, so the caller
+        keeps them in the transaction of the retirement. Whether `kept` says it is the copy kept, which is no longer
+        so, and the sources whose rebuild reads the marked copies."""
         tenant = who.tenant_id
         copies = await self.store.copies_of(tenant, str(kept.id), kept.content_digest)
+        to_rebuild: list[str] = []
         for copy in copies:
             if copy.status != "skipped":
                 await self.store.update_item(tenant, str(copy.id), {"duplicate_of": None, "warning": None})
@@ -3305,8 +3307,8 @@ class KnowledgeService:
             if held and readers[copy.source_id] <= set().union(*(readers[d.source_id] for d in held)):
                 continue
             await self.store.update_item(tenant, str(copy.id), {"indexed_with": READ_AGAIN})
-            await self.start_rebuild(who, await self._source_row(who, copy.source_id), reread=False)
-        return bool(copies) and (kept.warning or "").startswith(KEPT_NOTE)
+            to_rebuild.append(copy.source_id)
+        return bool(copies) and (kept.warning or "").startswith(KEPT_NOTE), to_rebuild
 
     # ── Retrieval ────────────────────────────────────────────────────────
 
