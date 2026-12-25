@@ -3757,7 +3757,10 @@ class KnowledgeService:
             # A duplicate left out of search (a skipped copy too) has live pieces that answer nothing.
             **(
                 ItemParts(answeringVersion=f"v{i.version}")
-                if i.status in NEWEST_NOT_INDEXED and i.chunk_count and i.duplicate_of is None
+                if i.status in NEWEST_NOT_INDEXED
+                and i.chunk_count
+                and i.duplicate_of is None
+                and i.answering_file_id != i.file_id
                 else ItemParts()
             ),
             "effectiveDate": (i.processed_at or i.created_at).date().isoformat(),
