@@ -34,7 +34,7 @@ CHECKS = \
   ratchet-history lint-imports sdk-drift api-changelog api-changes-gap changelog-entries console-standards known-traps \
   downgrades owner-fills migration-heads migration-parents token-lifetime cross-service standards service-standards service-standards-self-test list-routes gateway-routes \
   release-doctor ci-trivial-self-test ci-ok-self-test ci-steps ci-steps-self-test ci-local-self-test new-migration-self-test builder-watch-self-test usecase-outputs usecase-lint usecase-lint-self-test usecase-deployed \
-  staging-hold-tests staging-order-tests staging-batch-tests quarantine quarantine-self-test ci-usecases-self-test pr-flow-self-test pr-flow-tests lane-self-test md-images md-images-self-test usecase-runner risk-lab \
+  staging-hold-tests staging-order-tests staging-batch-tests quarantine quarantine-self-test ci-usecases-self-test usecase-stories pr-flow-self-test pr-flow-tests lane-self-test md-images md-images-self-test usecase-runner risk-lab \
   network-retries gateway-route ci-cache-settings docs-impact
 
 # Access decided outside can(), the exceptions each lane may still hold, and the trailer a new line needs.
@@ -266,6 +266,8 @@ check-run.quarantine-self-test = $(PY) scripts/quarantine.py --self-test
 check-paths.quarantine-self-test = ^scripts/quarantine\.py$$
 check-run.ci-usecases-self-test = $(PY) scripts/ci_usecases.py --self-test
 check-paths.ci-usecases-self-test = ^scripts/(ci_usecases|quarantine)\.py$$|^scripts/agents/(affected_usecases\.py|usecase_map\.json)$$
+check-run.usecase-stories = $(PY) scripts/ci_usecases.py stories
+check-paths.usecase-stories = ^packages/usecase-bdd/features/|^scripts/ci_usecases\.py$$
 check-run.ci-local-self-test = $(PY) scripts/ci_local.py --self-test
 check-paths.ci-local-self-test = ^scripts/ci_local\.py$$|^\.github/workflows/ci\.yml$$
 
