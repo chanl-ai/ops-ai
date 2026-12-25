@@ -1072,7 +1072,7 @@ class QueueGitHub:
         if args[:2] == ("run", "view") and "headSha" in args:
             return json.dumps({"headSha": BATCH})
         if args[:2] == ("run", "view") and "jobs" in args:
-            red = ["checks"] if args[2] == "77" else self.earlier[args[2]]
+            red = self.earlier.get("77", ["checks"]) if args[2] == "77" else self.earlier[args[2]]
             jobs = [{"name": n, "databaseId": 500 + i, "conclusion": "failure"} for i, n in enumerate(red)]
             return json.dumps({"jobs": jobs})
         if args[:2] == ("run", "view"):
@@ -1274,6 +1274,16 @@ def test_the_same_job_red_in_two_queue_groups_in_a_row_pauses_the_queue_and_requ
         assert "queue-paused" in issues[0] and "checks" in " ".join(issues[0]), issues
         said = [w[-1] for w in github.writes if w[:2] == ("pr", "comment")]
         assert len(said) == 1 and "paused" in said[0] and "make requeue PR=12" in said[0], said
+
+
+def test_a_part_that_is_red_again_after_the_part_count_changed_is_still_a_repeat(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A test job is named i/n and n follows the seconds table, so the same red can come back under another name."""
+    earlier = {"77": ["agents-service test 3/7"], "70": ["agents-service test 3/6"]}
+    github = QueueGitHub(comments=[], earlier=earlier)
+    queue_failure(monkeypatch, github)
+    assert [w for w in github.writes if w[:2] == ("issue", "create")], github.writes
 
 
 def test_a_red_carried_by_the_pull_request_ahead_in_the_batch_is_not_a_second_group(
