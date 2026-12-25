@@ -18,6 +18,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
+import test_seconds  # noqa: E402
 import test_shard  # noqa: E402
 
 CLEAN_ENV = {k: v for k, v in os.environ.items() if k not in ("MAKEFLAGS", "MFLAGS", "MAKELEVEL", "CHECKS_PART")}
@@ -104,3 +105,25 @@ def test_a_test_part_count_follows_the_seconds_and_stops_at_the_limit(tmp_path: 
         for name in suite:
             (tmp_path / "x-service" / name).write_text("def test_one():\n    pass\n")
         assert test_shard.parts(tests, table) == want, files
+
+
+def test_the_refresh_reads_the_halves_jobs_of_a_full_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    names = ["repo checks 1/2", "repo checks 2/2", "repo scripts 1/2", "repo scripts 2/2"]
+
+    def gh(path: str) -> str:
+        if "/workflows/" in path:
+            return json.dumps({"workflow_runs": [{"id": 0, "html_url": "run0"}]})
+        if path.endswith("per_page=100"):
+            return json.dumps({"jobs": [{"id": i, "name": n, "conclusion": "success"} for i, n in enumerate(names)]})
+        half = int(path.split("/jobs/")[1].split("/", maxsplit=1)[0])
+        if half < 2:
+            stamps = [(0, f"== check-{half}"), (3, "noise"), (7, "verify: every check passed")]
+            return "\n".join(f"2026-12-25T21:00:{at:02d}.5Z {text}" for at, text in stamps)
+        return f"2026-12-25T21:00:00Z 2.00s call     scripts/tests/test_{half}.py::test_x\n"
+
+    monkeypatch.setattr(test_seconds, "gh", gh)
+    monkeypatch.setattr(test_seconds, "sharded", dict)
+    assert test_seconds.newest()[1] == {
+        "checks": {"check-0": 7.0, "check-1": 7.0},
+        "scripts": {"tests/test_2.py": 2.0, "tests/test_3.py": 2.0},
+    }
