@@ -254,7 +254,7 @@ export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
           </p>
         </SettingsSection>
 
-        <SettingsSection title="Search" description="Applied to every search of this base: by agents, the query route, MCP and the Playground.">
+        <SettingsSection title="Search" description="Applied to every search of this base: by agents, the query route, MCP and Test.">
           <div className="flex flex-col gap-5">
             <FormField id="set-mode" label="Mode" hint={MODES.find((m) => m.value === v.search.searchMode)?.hint}>
               <Controller control={control} name="search.searchMode" render={({ field }) => (
@@ -320,7 +320,7 @@ export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
               )}
             </div>
             <SwitchField control={control} name="search.rerank" id="set-rerank" label="Rerank" description="A model scores the best 20 passages from 0 to 10 for how well they answer the question, and the passages returned follow its order." />
-            <SwitchField control={control} name="search.rewrite" id="set-rewrite" label="Rewrite the question" description="A model rewrites the question with your instruction before it is searched. The Playground shows the question as asked and as searched." />
+            <SwitchField control={control} name="search.rewrite" id="set-rewrite" label="Rewrite the question" description="A model rewrites the question with your instruction before it is searched. Test shows the question as asked and as searched." />
             {v.search.rewrite && (
               <FormField id="set-instruction" label="Rewrite instruction" hint="For example: name the product the customer asks about, and use the bank’s terms for it." error={err('search.rewriteInstructions')?.message}>
                 <Controller control={control} name="search.rewriteInstructions" render={({ field }) => <Textarea id="set-instruction" rows={3} {...field} />} />
