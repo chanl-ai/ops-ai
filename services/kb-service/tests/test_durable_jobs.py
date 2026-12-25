@@ -552,16 +552,16 @@ async def test_a_fault_after_a_run_ended_leaves_it_ended_and_the_schedule_runs_o
     footer = "</p><p>Northbank Lending is authorised and regulated.</p>"
     web.pages[f"{SITE}/lending/holidays"] = html("Holidays", "A payment holiday may be agreed for three months.")
     web.pages = {url: page.replace("</p>", footer, 1) for url, page in web.pages.items()}
-    save, faulted = KnowledgeStore.update_source, asyncio.Event()
+    save, faulted = KnowledgeStore.change_config, asyncio.Event()
 
-    async def once(self: KnowledgeStore, tenant_id: str, source_id: str, values: Any, **options: Any) -> None:
-        config: dict[str, Any] = values.get("config") or {}
-        if config.get("repeats") and not faulted.is_set():
+    async def once(self: KnowledgeStore, tenant_id: str, source_id: str, change: Any, **options: Any) -> Any:
+        # The save of the repeated lines is the one that sets them in the config it is handed.
+        if change({}).get("repeats") and not faulted.is_set():
             faulted.set()
             raise ConnectionError("the database dropped the connection")
-        await save(self, tenant_id, source_id, values, **options)
+        return await save(self, tenant_id, source_id, change, **options)
 
-    monkeypatch.setattr(KnowledgeStore, "update_source", once)
+    monkeypatch.setattr(KnowledgeStore, "change_config", once)
     async with server(engine, tenant, files, Gate(files), web) as c:  # type: ignore[arg-type]
         body = {"type": "tool", "name": "Help", "config": {"plugin": "opsai.web", "source": "site",
                 "values": {"start": [f"{SITE}/"]}}}  # fmt: skip

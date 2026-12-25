@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import AsyncGenerator, Mapping
+from collections.abc import AsyncGenerator, Callable, Mapping
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from datetime import UTC, date, datetime, timedelta
@@ -2405,6 +2405,36 @@ class KnowledgeStore(Store):
             if audit is not None:
                 team = await self._team_of(c, kb_sources, tenant, source_id)
                 await record_audit(c, kb_outbox, tenant_id=tenant, team_id=team, **audit)
+
+    async def change_config(
+        self,
+        tenant: str,
+        source_id: str,
+        change: Callable[[dict[str, JsonValue]], dict[str, JsonValue]],
+        *,
+        values: SourceChanges | None = None,
+        audit: AuditEntry | None = None,
+    ) -> dict[str, JsonValue]:
+        """Saves the config `change` answers when handed the source's config as it is now, read under a row lock in
+        this transaction. A writer so sets only the keys it owns: a save made since it read the source is kept, where
+        a config written whole from an earlier read put the old values back. `values` are other columns saved with
+        it, and `audit` the change's entry. Nothing is saved for a source that is gone."""
+        async with self.tx() as c:
+            key = (kb_sources.c.tenant_id == tenant, kb_sources.c.id == source_id, team_visible(kb_sources))
+            await c.execute(locked(sa.select(kb_sources.c.id).where(*key), kb_sources))
+            held = (await c.execute(sa.select(kb_sources.c.config).where(*key))).first()
+            if held is None:
+                return {}
+            config = change(dict(json_object(held[0] or {})))
+            await c.execute(
+                sa.update(kb_sources)
+                .where(kb_sources.c.tenant_id == tenant, kb_sources.c.id == source_id)
+                .values(**{**(values or {}), "config": config})
+            )
+            if audit is not None:
+                team = await self._team_of(c, kb_sources, tenant, source_id)
+                await record_audit(c, kb_outbox, tenant_id=tenant, team_id=team, **audit)
+        return config
 
     async def set_passage_details(self, tenant: str, source_id: str, details: Mapping[str, Mapping[str, str]]) -> int:
         """Rewrites the `department` and `sensitivity` details held on the passages of the source's items, from

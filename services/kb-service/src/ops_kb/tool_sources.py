@@ -285,6 +285,11 @@ def _place(cfg: SourceConfig) -> Place:
     )
 
 
+# The config keys that hold a run's place, which only a run writes; the removed addresses beside them are shared with
+# the people who remove one or let one back in.
+PLACE_KEYS = ("cursor", "watermark", "changesCursor", "lastFullAt", "seenSoFar", "paused", "failedFetches")
+
+
 def _keep(cfg: SourceConfig, place: Place) -> None:
     """The place written back into the source's config; a key with nothing to hold is left out, except the cursor,
     which a run that read a page keeps as null once its listing finished."""
@@ -351,13 +356,15 @@ async def _exclude(
 
 
 class _KnowledgeState:
-    """ops_sources' state port on a knowledge source: the place in the source's config, saved whole, and the held
+    """ops_sources' state port on a knowledge source: the place in the source's config, saved key by key, and the held
     items as the source's knowledge items, read live so an item written earlier in the run answers as written."""
 
     def __init__(
         self, service: KnowledgeService, tenant: str, source_id: str, cfg: SourceConfig, known: dict[str, ItemRow]
     ) -> None:
         self.service, self.tenant, self.source_id, self.cfg, self.known = service, tenant, source_id, cfg, known
+        # The removed addresses as the run found them, to tell which it adds or drops itself.
+        self.found = dict(an_object(cfg.get("tombstones") or {}, "tombstones"))
 
     def held(self, item_id: str) -> Held | None:
         i = self.known.get(item_id)
@@ -367,8 +374,22 @@ class _KnowledgeState:
 
     async def save(self, place: Place) -> None:
         _keep(self.cfg, place)
-        config = an_object(as_json(self.cfg), "source config")
-        await self.service.store.update_source(self.tenant, self.source_id, {"config": config})
+        mine = an_object(as_json(self.cfg), "source config")
+        found, removed = self.found, dict(place.tombstones)
+
+        def placed(now: Json) -> Json:
+            """The config as it is now with this run's place: a setting saved since the run read the source stays,
+            and so does an address let back in, since only the addresses the run removed or dropped itself change."""
+            out = {k: v for k, v in now.items() if k not in PLACE_KEYS}
+            out.update({k: mine[k] for k in PLACE_KEYS if k in mine})
+            held = dict(an_object(now.get("tombstones") or {}, "tombstones"))
+            for gone in found.keys() - removed.keys():
+                held.pop(gone, None)
+            held.update({k: v for k, v in removed.items() if k not in found})
+            return {**out, "tombstones": held}
+
+        await self.service.store.change_config(self.tenant, self.source_id, placed)
+        self.found = removed
 
     async def mark(self, item_id: str, marker: str) -> None:
         await self.service.store.update_item(self.tenant, self.known[item_id].id, {"marker": marker})

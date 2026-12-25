@@ -1934,13 +1934,12 @@ class KnowledgeService:
             raise Conflict(f"Waiting for an admin to approve {still[0]}.", code="host_waiting")
 
     async def hosts_approved(self, who: Who, s: SourceRow) -> SourceRow:
-        """The source once every host it waits on is approved. It saves the config whole, so the caller holds the
-        source's lease and passes the row read under it."""
+        """The source once every host it waits on is approved, as saved: only the waiting hosts are written, into the
+        config as it is then."""
         if not waiting_in(dict(s.config or {})) or self.tools is None:
             return s
         await self.hosts_waiting(who, s)
-        cfg = {**(s.config or {}), "waitingHosts": []}
-        await self.store.update_source(who.tenant_id, str(s.id), {"config": cfg})
+        cfg = await self.store.change_config(who.tenant_id, str(s.id), lambda now: {**now, "waitingHosts": []})
         return s.model_copy(update={"config": cfg})
 
     async def sync_files(self, who: Who, s: SourceRow, *, trigger: str) -> RunView:
@@ -1995,8 +1994,8 @@ class KnowledgeService:
             cfg: Json = dict(s.config or {})
             if found == list(json_list(cfg.get("repeats"))):
                 return s
-            cfg["repeats"] = [*found]
-            await self.store.update_source(who.tenant_id, source_id, {"config": cfg})
+            counted: JsonValue = [*found]
+            cfg = await self.store.change_config(who.tenant_id, source_id, lambda now: {**now, "repeats": counted})
             s = s.model_copy(update={"config": cfg})
         finally:
             await lease.release()
@@ -3803,8 +3802,10 @@ class KnowledgeService:
             values["collection"] = collection
         if (tags := patch.get("tags")) is not None:
             values["tags"] = tags
+        own_keys: Json | None = None
         if (own := patch.get("values")) is not None:
-            values["config"] = await self._values_changed(who, s, json_object(own))
+            own_keys = await self._values_changed(who, s, json_object(own))
+            values["config"] = {**(s.config or {}), **own_keys}
         given = {k: v for k in SETTINGS_KEYS if (v := patch.get(k)) is not None}
         before = self.settings_of(s)
         if given:
@@ -3813,7 +3814,16 @@ class KnowledgeService:
             entry = audit_entry(
                 who, "knowledge.source.settings", "knowledge_source", source_id, s.name, s.model_dump(), values
             )
-            await self.store.update_source(who.tenant_id, source_id, values, audit=entry)
+            if own_keys is None:
+                await self.store.update_source(who.tenant_id, source_id, values, audit=entry)
+            else:
+                # Only its own keys, into the config as it is now: a sync that saved its place since the source was
+                # read keeps it.
+                mine, rest = own_keys, values.copy()
+                del rest["config"]
+                values["config"] = await self.store.change_config(
+                    who.tenant_id, source_id, lambda now: {**now, **mine}, values=rest, audit=entry
+                )
         _, by_source = await self._joined(who.tenant_id)
         after = s.model_copy(update=values)
         if (after.collection, after.sensitivity) != (s.collection, s.sensitivity):
@@ -3832,7 +3842,8 @@ class KnowledgeService:
 
     async def _values_changed(self, who: Who, s: SourceRow, given: Json) -> Json:
         """A plugin source's own settings (a site's start, include and exclude rules, depth, pace), merged over the
-        saved ones and checked against what its plugin declares, as a create checks them."""
+        saved ones and checked against what its plugin declares, as a create checks them: the config keys this save
+        owns, and nothing else of the config."""
         if s.type != "tool":
             raise ValidationFailed("Only a source read through an app has settings of its own.")
         cfg: Json = dict(s.config or {})
@@ -3842,7 +3853,7 @@ class KnowledgeService:
         )
         # The hosts it waits on are those of the settings as they are now: a start address moved to a host no admin
         # has approved waits, and one moved off such a host no longer does.
-        return {**cfg, "values": checked["values"], "waitingHosts": checked["waitingHosts"]}
+        return {"values": checked["values"], "waitingHosts": checked["waitingHosts"]}
 
     async def decide_ai_steps(self, who: Who, source_id: str, *, approve: bool) -> SourceRebuilt:
         """The knowledge owner's approval of the source's AI steps as now chosen, or its revocation; the one audit log
@@ -4020,8 +4031,13 @@ class KnowledgeService:
         marks = dict(narrow.an_object(cfg.get("tombstones") or {}, "tombstones"))
         if missing := [i for i in ids if i not in marks]:
             raise NotFound(f"No tombstone for {missing[0]}.")
-        cfg["tombstones"] = {k: v for k, v in marks.items() if k not in ids}
-        await self.store.update_source(who.tenant_id, source_id, {"config": cfg})
+
+        def lifted(now: Json) -> Json:
+            held = narrow.an_object(now.get("tombstones") or {}, "tombstones")
+            return {**now, "tombstones": {k: v for k, v in held.items() if k not in ids}}
+
+        # Taken out of the removed addresses as they are now, so one a sync removed meanwhile stays removed.
+        await self.store.change_config(who.tenant_id, source_id, lifted)
         return await self.tombstones(who, source_id)
 
     def _merged(self, current: SourceSettings, given: dict[str, JsonValue]) -> SourceSettings:
@@ -4094,11 +4110,14 @@ class KnowledgeService:
             gone = [i, *(c for c in held if c.parent_id == i.id)]
             dropped: set[str] = set()
             if s.type == "tool":
-                cfg: Json = dict(s.config or {})
-                marks = dict(narrow.an_object(cfg.get("tombstones") or {}, "tombstones"))
-                marks[i.path] = {"at": datetime.now(UTC).isoformat(), "reason": f"Deleted by {who.email}."}
-                cfg["tombstones"] = marks
-                await self.store.update_source(who.tenant_id, str(s.id), {"config": cfg})
+                mark: JsonValue = {"at": datetime.now(UTC).isoformat(), "reason": f"Deleted by {who.email}."}
+                path = i.path
+
+                def removed(now: Json) -> Json:
+                    held = narrow.an_object(now.get("tombstones") or {}, "tombstones")
+                    return {**now, "tombstones": {**held, path: mark}}
+
+                await self.store.change_config(who.tenant_id, str(s.id), removed)
             else:
                 if url := json_object(dict(s.config or {}).get("addresses") or {}).get(i.path):
                     # A later document of this name is not this one.
