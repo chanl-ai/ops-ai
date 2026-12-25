@@ -4,7 +4,9 @@ that approves AI steps, and a settings change nobody is told needs a rebuild."""
 
 from __future__ import annotations
 
+import asyncio
 import re
+from contextvars import Context
 from dataclasses import replace
 from pathlib import Path
 from tempfile import mkdtemp
@@ -16,6 +18,7 @@ import sqlalchemy as sa
 from pydantic import BaseModel
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.util import await_only
 
 from ops_identity.fastapi import DEV_TEAM
 from ops_ingest.models import IngestApproval
@@ -536,3 +539,29 @@ async def test_a_sensitivity_and_a_collection_saved_at_once_both_reach_the_passa
     with acting_as(DEV_TEAM):
         held = [dict(p.metadata or {}) for p in await KnowledgeStore(engine).chunks(tenant, item)]
     assert {(p["department"], p["sensitivity"]) for p in held} == {("Lending", "restricted")}, held
+
+
+async def test_a_save_that_arrives_while_passages_are_written_waits_and_reaches_them(
+    client: httpx.AsyncClient, engine: AsyncEngine, tenant: str
+) -> None:
+    """The write has read the source and not yet written. A save that could slip in here would leave the passages
+    with the value from before it."""
+    url, rate, item = await push_source(client)
+    saving: list[asyncio.Task[httpx.Response]] = []
+
+    def arrive(_c: object, _cursor: object, statement: str, *_: object) -> None:
+        if not saving and re.match(r"UPDATE kb_items SET .*digest=", statement, re.DOTALL):
+            save = client.patch(url, json={"sensitivity": "confidential"})
+            # Its own context: it must not join the write's transaction or acting team.
+            saving.append(asyncio.get_running_loop().create_task(save, context=Context()))
+            await_only(asyncio.wait(saving, timeout=3))
+
+    event.listen(engine.sync_engine, "before_cursor_execute", arrive)
+    try:
+        data(await client.post(f"{url}/items", json={**rate, "text": "The thirty-year fixed rate is 5.9 percent."}))
+        [saved] = saving
+        data(await saved)
+    finally:
+        event.remove(engine.sync_engine, "before_cursor_execute", arrive)
+
+    assert await sensitivity_of(engine, tenant, item) == {"confidential"}
