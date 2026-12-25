@@ -27,8 +27,10 @@ from ops_service_kit.http import Json, JsonList, JsonValue
 from ops_service_kit.narrow import a_list, an_object, as_json, json_object
 from ops_sources import (
     AT_ONCE,
+    FETCH_TRIES,
     FULL_EVERY,
     MAX_PAGES,
+    PASSING,
     Answer,
     Declared,
     Fetcher,
@@ -456,32 +458,82 @@ async def sync_tool_source(
                 if marker and ex is not None and ex.marker == marker and ex.status == "indexed":
                     counts["unchanged"] += 1
                     continue
-                kid = await fetcher.fetch(kid_id)
-                if kid.stopped:
+                if await attached(kid_id, marker, str(child.get("title") or kid_id), str(item["id"])):
                     break
-                if kid.ok:
-                    await _put(
-                        service,
-                        who,
-                        s,
-                        known,
-                        an_object(kid.output, "fetched item"),
-                        marker=marker,
-                        parent=str(item["id"]),
-                        counts=counts,
-                        errors=errors,
-                        run_id=run_id,
-                        tries=tries,
-                    )
-                else:
-                    counts["failed"] += 1
+
+        # Attachments this run fetched, and whether one that failed is tried again by the next sync.
+        tried: set[str] = set()
+        again = False
+
+        async def attached(kid_id: str, marker: str, title: str, parent: str) -> bool:
+            """Fetches one attachment and keeps it under its parent; true when the run was asked to stop. One whose
+            fetch fails is named in the run's errors and kept in the place with its parent, so the next sync tries it
+            again though its page did not change."""
+            nonlocal again, slowed, wait
+            tried.add(kid_id)
+            kid = await fetcher.fetch(kid_id)
+            if kid.stopped:
+                return True
+            if kid.ok:
+                place.failed_fetches.pop(kid_id, None)
+                await _put(
+                    service,
+                    who,
+                    s,
+                    known,
+                    an_object(kid.output, "fetched item"),
+                    marker=marker,
+                    parent=parent,
+                    counts=counts,
+                    errors=errors,
+                    run_id=run_id,
+                    tries=tries,
+                )
+                return False
+            counts["failed"] += 1
+            errors.append({"itemTitle": title, "phase": "get", "errorClass": kid.code, "message": kid.message})
+            before = json_object(place.failed_fetches.get(kid_id))
+            earlier = before.get("tries") if before.get("marker") == marker else 0
+            count = earlier if isinstance(earlier, int) else 0
+            if kid.code == "RATE_LIMITED":
+                slowed = True
+                if kid.retry_after_s is not None:
+                    wait = max(wait or 0.0, kid.retry_after_s)
+            elif kid.code not in PASSING:
+                count += 1
+            place.failed_fetches[kid_id] = {
+                "marker": marker,
+                "tries": count,
+                "at": started.isoformat(),
+                "reason": (kid.message or kid.code)[:300],
+                "parent": parent,
+                "title": title,
+            }
+            again = again or count < FETCH_TRIES
+            return False
 
         done = await fetcher.fetch_changed(place, counts, listing.errors, log, on_listed=listed, on_fetched=fetched)
+        # An attachment whose fetch failed on an earlier run and whose page this run did not fetch is tried here.
+        for kid_id, kept in [(k, json_object(v)) for k, v in place.failed_fetches.items()]:
+            parent = kept.get("parent")
+            if not isinstance(parent, str) or kid_id in tried:
+                continue
+            if parent not in known or parent in tombstones or parent in removed_at_source:
+                place.failed_fetches.pop(kid_id)
+                continue
+            seen.add(kid_id)
+            count = kept.get("tries")
+            if isinstance(count, int) and count >= FETCH_TRIES:
+                continue
+            if await attached(kid_id, str(kept.get("marker") or ""), str(kept.get("title") or kid_id), parent):
+                break
         if done.rate_limited:
-            status, slowed = "partial", True
+            slowed = True
             if done.retry_after_s is not None:
                 wait = max(wait or 0.0, done.retry_after_s)
-        elif done.retrying and status == "success":
+        if slowed:
+            status = "partial"
+        elif (done.retrying or again) and status == "success":
             # The watermark stays, so the next sync lists the items whose fetch failed and tries them again.
             status = "partial"
             stopped = stopped or "Some items could not be fetched; the next sync tries them again."

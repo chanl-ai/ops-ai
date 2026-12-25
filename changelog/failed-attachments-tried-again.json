@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-25",
+  "title": "Failed attachments are named and tried again",
+  "description": "A sync now names an attachment it could not fetch and tries it again on the next sync, without waiting for its page to change.",
+  "tag": "fix"
+}
