@@ -133,10 +133,20 @@ export function chatRunView(recorded: RecordedRun, read: { data?: RunNow; error:
   return { ...then, ...unread, ...rest, note, recordedHolds: false };
 }
 
-/** When an open card reads its run again: less often the longer it has been open, and not at all after `FOLLOW_MS`. */
+/** How often a card open for at least `from` reads its run, longest open first; before the first minute, as the run's state asks. */
+const FOLLOW_STEPS = [
+  { from: 30 * 60_000, everyMs: 120_000 },
+  { from: 10 * 60_000, everyMs: 60_000 },
+  { from: 60_000, everyMs: 15_000 },
+];
+
+/**
+ * When an open card reads its run again: less often the longer it has been open, and not at all after `FOLLOW_MS`. In
+ * fixed steps, so a card drawn again gets the same interval and its timer is not started over.
+ */
 export function readAgainIn(pollMs: number | false, openForMs: number): number | false {
   if (!pollMs || openForMs >= FOLLOW_MS) return false;
-  return Math.max(pollMs, Math.round(openForMs / 20));
+  return Math.max(pollMs, FOLLOW_STEPS.find((s) => openForMs >= s.from)?.everyMs ?? 0);
 }
 
 export interface StartedRun {

@@ -212,6 +212,9 @@ async def published_workflows(rt: Runtime) -> list[dict[str, Any]]:
 # reply's own limit (TurnRequest.deadline_seconds, 120) also covers the model calls and every other wait, and a reply's
 # calls run one after the other: two full waits leave half of it to answer in.
 ENGINE_WAIT_SECONDS = 30.0
+# A turn nobody is in (a workflow's agent step, a schedule) waits this many times as long: no card shows its run and
+# no next message reads it, so the result it does not wait for is lost to it.
+ENGINE_UNATTENDED_WAITS = 3
 ENGINE_POLL_SECONDS = 0.25
 # Nothing more happens to a run in one of these until time passes or someone acts, so the turn stops waiting.
 ENGINE_AT_REST = (*TERMINAL, "waiting", "stuck")
@@ -235,6 +238,12 @@ STUCK = (
     "may have ended since. It had not failed and had not finished: tell the person someone can retry it from the run's "
     "page."
 )
+
+
+def wait_seconds() -> float:
+    """How long the running turn waits for a v2 workflow it started: the short wait with a person in it, who follows
+    the run on the call's card, and `ENGINE_UNATTENDED_WAITS` times that with nobody."""
+    return ENGINE_WAIT_SECONDS if turn_email() else ENGINE_WAIT_SECONDS * ENGINE_UNATTENDED_WAITS
 
 
 def waiting_for(payload: Json) -> str:
@@ -524,7 +533,7 @@ class ChildRuns:
             # The arguments do not match the workflow's input: the agent reads which field and why, and may call again.
             return ToolOutcome(ok=False, output={"error": e.message, "code": e.code, "details": e.details})
         clock = asyncio.get_running_loop()
-        until = clock.time() + ENGINE_WAIT_SECONDS
+        until = clock.time() + wait_seconds()
         while run.status not in ENGINE_AT_REST and clock.time() < until:
             await asyncio.sleep(ENGINE_POLL_SECONDS)
             run = await runs.row(run.id) or run

@@ -47,8 +47,8 @@ long as the case needs.
 
 | Layer | Script | State |
 |---|---|---|
-| api | `agents-service/scripts/test-uc-workflows-3-api.py` | failing until the chat call carries the run's own status |
-| ui | `agents-service/scripts/test-uc-workflows-3-ui.mjs` | failing until the card shows the result of a run that ended after the reply |
+| api | `agents-service/scripts/test-uc-workflows-3-api.py` | passing |
+| ui | `agents-service/scripts/test-uc-workflows-3-ui.mjs` | written |
 
 ## Non-vacuous check
 
