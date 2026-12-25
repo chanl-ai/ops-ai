@@ -1,6 +1,7 @@
 """Whom agents-service's tool calls act for, by failure mode: a run's call acts for nobody or the wrong person
 (a child run, a run an API key started), a chat turn's call loses its person, the token never reaches tools-service, a
-platform-service outage fails every personal call at once, and an acting-for token signs a person in here."""
+platform-service outage fails every personal call at once, a person who left the team ends the turn instead of
+having the call refused, and an acting-for token signs a person in here."""
 
 from __future__ import annotations
 
@@ -11,7 +12,13 @@ import httpx
 import pytest
 from httpx import AsyncClient
 
-from ops_agents.activities.gateway import GatewayClient, GatewayRefused, RunContext
+from ops_agents.activities.gateway import (
+    ApprovalAsk,
+    GatewayClient,
+    GatewayRefused,
+    GatewayToolExecutor,
+    RunContext,
+)
 from ops_agents.api import runs
 from ops_agents.api.acting_for import CallPeople
 from ops_agents.api.auth import Principal
@@ -119,6 +126,32 @@ async def test_a_refused_mint_is_not_served_from_the_cache() -> None:
     who = CallPeople(ActingForTokens(refuse), Runs)
     with pytest.raises(Forbidden):
         await who.headers(RunContext(thread=None, run_id="wfrun_top"), tenant_id="ten_a", team_id="team_a")
+
+
+async def test_a_call_and_an_approval_for_a_person_who_left_the_team_are_refused_not_raised() -> None:
+    # A refused call is what the turn reads and goes on from; any other error ends it.
+    left = "m.okafor@bank.test is no longer a member of this team"
+    sent: list[httpx.Request] = []
+
+    async def refuse(tenant_id: str, email: str, team_id: str) -> tuple[str, float]:
+        raise Forbidden(left, code="acting_for_refused")
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        sent.append(request)
+        return httpx.Response(200, json={"success": True, "data": {"ok": True, "output": {}, "token": "approved"}})
+
+    http = httpx.AsyncClient(transport=httpx.MockTransport(answer), base_url="http://tools")
+    tools = ServiceClient(http, dev_service_signer(), "agents", "tools", tenant=lambda: "ten_a", team=lambda: "team_a")
+    gateway = GatewayClient(tools)
+    gateway.people = CallPeople(ActingForTokens(refuse), Runs)
+    person = Principal(tenant_id="ten_a", sub="usr_maya", email="m.okafor@bank.test", name="Maya", team_id="team_a")
+    with acting_for(person):
+        outcome = await GatewayToolExecutor(gateway).execute("lookup", {}, key="k1", approval_token=None)
+        with pytest.raises(GatewayRefused) as refused:
+            await gateway.approval(ApprovalAsk("th_1", "k1", "request_document", {}, "h", ("a.lindqvist@bank.test",)))
+    assert not outcome.ok and left in str(outcome.output), outcome
+    assert (refused.value.code, refused.value.reasons) == ("acting_for_refused", [left])
+    assert sent == [], "neither the call nor the approval was sent"
 
 
 async def test_the_gateway_call_carries_the_token_to_tools_service() -> None:

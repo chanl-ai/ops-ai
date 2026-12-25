@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import AsyncIterator
+from contextlib import nullcontext
 from decimal import Decimal
 from typing import Annotated, Any, Literal, TypeAlias, cast
 
@@ -48,6 +49,7 @@ from ..agent_registry import live_agent, refuse_new_turns, registry
 from ..auth import (
     Principal,
     graph_target,
+    person_email,
     principal,
     require_agent_turn,
     require_builder,
@@ -65,6 +67,7 @@ from ..envelope import ok
 from ..event_log import REVIEW_KINDS
 from ..publish_policy import decide
 from ..review_text import describe_call, operations
+from ..run_person import asker_of_thread
 from ..runs import config, definition, execute, graph_store, pending, require_graphs, resolve
 from ..schemas import (
     SSE_RESPONSE,
@@ -524,13 +527,23 @@ async def stream_run(rt: Rt, me: Me, thread_id: str, body: RunInput) -> EventSou
             details={"owner": e.held.owner, "runId": e.held.run_id, "ageSeconds": round(age, 1)},
         ) from e
     kind = "resume" if body.resume else "input"
+    if kind == "input":
+        # Kept on the thread, so the turn acts for its sender when a review, a timer or a restart goes on with it.
+        # Written under the lease and before the run, so no recovery finds the run with the sender before.
+        asked: Json = {"askedBy": person_email(me)}
+        await store.merge_meta(thread_id, asked, lock=True, generation=generation)
+        row = {**row, "meta": {**an_object(row["meta"] or {}, "thread meta"), **asked}}
     if not await store.start_run(run_id, thread_id, kind, now_iso(), journal_input, generation=generation):
         await rt.leases.release(thread_id, run_id)
         raise Conflict("That run id is already in use.", code="run_active")
     await store.set_thread_status(thread_id, "busy", now_iso(), generation=generation)
 
+    # Who answers a pause lends the turn no rights: it goes on for whoever sent it, themselves or not.
+    asker = asker_of_thread(row)
+    own = kind == "input" or (asker is not None and asker.email == person_email(me))
+
     async def stream() -> AsyncIterator[dict[str, str]]:
-        with acting_for(me):
+        with acting_for(me) if own else nullcontext():
             async for e in execute(rt, row, graph, graph_input=graph_input, run_id=run_id, kind=kind):
                 yield _frame(e)
 
@@ -724,6 +737,7 @@ async def publish_version(rt: Rt, me: Me, name: str, body: PublishInput) -> JSON
 SERVER_META = frozenset(
     {
         "startedBy",
+        "askedBy",
         "agentId",
         "agentName",
         "agentVersion",
