@@ -77,21 +77,27 @@ class UnknownBaseError(Exception):
 
 def changed_files(base: str, root: Path = ROOT) -> list[str]:
     """Files the branch changed since its merge base with `base`, working tree included, plus untracked files, so what
-    a merge of `base` into the branch brought in is never counted. On a merge commit `base` already holds (the base
-    branch's own merge) that is what the merge brought in against its first parent. A base the repository does not
-    have is an error, never a guess: the first parent is the base only in a pull request's merge checkout, which
-    passes `HEAD^1`."""
-    known = subprocess.run(
-        ["git", "rev-parse", "--verify", "--quiet", f"{base}^{{commit}}"], cwd=root, capture_output=True, check=False
-    )
-    if known.returncode:
+    a merge of `base` into the branch brought in is never counted. A moved file counts where it was and where it
+    went, since the tests of both places can break. On a merge commit `base` already holds (the base branch's own
+    merge) with nothing uncommitted, that is what the merge brought in against its first parent; with an edit on top
+    (a branch just cut from the base) only the edit counts. A base the repository does not have, or one with no
+    history in common, is an error, never a guess: the first parent is the base only in a pull request's merge
+    checkout, which passes `HEAD^1`."""
+
+    def git(*args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, check=False)
+
+    if git("rev-parse", "--verify", "--quiet", f"{base}^{{commit}}").returncode:
         raise UnknownBaseError(base)
+    fork = git("merge-base", base, "HEAD")
+    if fork.returncode:
+        raise UnknownBaseError(base)
+    side = fork.stdout.strip()
+    untracked = _git("ls-files", "--others", "--exclude-standard", root=root)
     head, *parents = _git("rev-list", "--parents", "-n", "1", "HEAD", root=root)[0].split()
-    side = _git("merge-base", base, "HEAD", root=root)[0]
-    if side == head and len(parents) > 1:
+    if side == head and len(parents) > 1 and not untracked and not _git("diff", "--name-only", "HEAD", root=root):
         side = parents[0]
-    tracked = _git("diff", "--name-only", side, root=root)
-    return sorted({*tracked, *_git("ls-files", "--others", "--exclude-standard", root=root)})
+    return sorted({*_git("diff", "--name-only", "--no-renames", side, root=root), *untracked})
 
 
 def _git(*args: str, root: Path = ROOT) -> list[str]:
@@ -290,8 +296,9 @@ def main(argv: list[str]) -> int:
         changed = args.files if args.files is not None else changed_files(args.base)
     except UnknownBaseError:
         print(
-            f"impacted_tests: base {args.base!r} is not in this repository, so nothing is picked. Fetch it or name "
-            "another (make test-impacted BASE=<ref>; BASE=HEAD^1 in a pull request's merge checkout).",
+            f"impacted_tests: base {args.base!r} is not in this repository or shares no history with HEAD, so nothing "
+            "is picked. Fetch it or name another (make test-impacted BASE=<ref>; BASE=HEAD^1 in a pull request's "
+            "merge checkout).",
             file=sys.stderr,
         )
         return 2
