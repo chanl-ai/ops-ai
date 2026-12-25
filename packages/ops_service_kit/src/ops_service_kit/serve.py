@@ -19,10 +19,11 @@ import math
 import signal
 import sys
 import traceback
-from collections.abc import Awaitable, Callable, Generator, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Coroutine, Generator, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from types import FrameType
+from typing import Any
 
 import uvicorn
 from fastapi import FastAPI
@@ -38,8 +39,6 @@ log = get_logger(__name__)
 Job = Callable[[asyncio.Event], Awaitable[None]]
 
 
-# How long the tasks still running when the process's work has ended get to finish once cancelled.
-LEFT_WAIT_S = 2.0
 # A stop has one deadline, `stop_wait_s` after it was asked, and each step ends by its share of it: requests in flight
 # are dropped at DRAINED, a server still shutting down or the service's own work still running is cancelled at
 # SERVED, a job still in its pass is cancelled at JOBS, and what swallowed its cancellation is left behind at the
@@ -168,10 +167,22 @@ def _raised_at(error: BaseException) -> str:
     return f"{frames[-1].filename}:{frames[-1].lineno}" if frames else "unknown"
 
 
-def _log_failed(event: str, error: Exception) -> None:
-    """Logs a failed start by what `_said` gives and where it was raised, never its text or its traceback (a
+def _log_not_prepared(error: Exception) -> None:
+    """Logs a failed `prepare` by what `_said` gives and where it was raised, never its text or its traceback (a
     traceback ends with the text)."""
-    log.error(event, error=_said(error), raised_at=_raised_at(error))
+    log.error("service_not_prepared", error=_said(error), raised_at=_raised_at(error))
+
+
+def _log_failed(error: Exception) -> None:
+    """Logs a failed seed or build as `_log_not_prepared` does a failed `prepare`."""
+    log.error("service_failed", error=_said(error), raised_at=_raised_at(error))
+
+
+def _own_task[T](work: Coroutine[Any, Any, T]) -> asyncio.Task[T]:
+    """A task of its own, not a TaskGroup's: a group waits for every child without a limit, so one server, worker or
+    job that swallows its cancellation would keep the service from ever stopping. Every caller cancels what it
+    started and leaves it at the stop deadline (`_over`)."""
+    return asyncio.create_task(work)
 
 
 async def serve(service: Service, settings: Settings, stop: asyncio.Event) -> None:
@@ -181,9 +192,7 @@ async def serve(service: Service, settings: Settings, stop: asyncio.Event) -> No
     async with service.build(settings) as parts:
         jobs_stop = asyncio.Event()
         deadline = _Deadline(settings.stop_wait_s)
-        # Tasks of their own, not a TaskGroup's: a group waits for every task without a limit, and a job that
-        # swallows its cancellation would keep the service from ever stopping.
-        jobs = [asyncio.create_task(_kept(service.name, job, jobs_stop)) for job in parts.jobs]
+        jobs = [_own_task(_kept(service.name, job, jobs_stop)) for job in parts.jobs]
         try:
             started, failed = await _work(service.name, parts, settings.bind_host, stop, deadline)
         finally:
@@ -266,7 +275,7 @@ def prepare_all(members: Sequence[Member]) -> list[Ready]:
         except SystemExit as e:
             raise SystemExit(_named(name, e.code)) from e
         except Exception as e:
-            context.run(_log_failed, "service_not_prepared", e)
+            context.run(_log_not_prepared, e)
             raise SystemExit(_named(name, _said(e))) from None
         ready.append(Ready(member.service, settings, context, member.hold))
     return ready
@@ -294,7 +303,7 @@ async def serve_all(ready: Sequence[Ready], stop: asyncio.Event) -> None:
             # member's, named, and the others stop in order.
             failed.append(StartFailed(_named(name, e.code)))
         except Exception as e:
-            _log_failed("service_failed", e)
+            _log_failed(e)
             failed.append(StartFailed(_named(name, _said(e))))
         finally:
             ending.set()
@@ -378,9 +387,8 @@ async def _listen(
         await stop.wait()
         stop_all()
 
-    # Tasks of their own, not a TaskGroup's: a group waits for every task without a limit.
-    watching = asyncio.create_task(when_stopped())
-    serving = [asyncio.create_task(run(server)) for server in servers]
+    watching = _own_task(when_stopped())
+    serving = [_own_task(run(server)) for server in servers]
     try:
         await stopping.wait()
         await _over(name, "servers", serving, deadline, SERVED)
@@ -415,9 +423,8 @@ async def _work(
         await stop.wait()
         ending.set()
 
-    # Tasks of their own, as in `_listen`.
-    watching = asyncio.create_task(when_stopped())
-    running = asyncio.create_task(run())
+    watching = _own_task(when_stopped())
+    running = _own_task(run())
     try:
         if parts.listeners:
             started = await _listen(name, parts.listeners, host, ending, deadline)
@@ -454,10 +461,10 @@ async def _until_signalled(work: Callable[[asyncio.Event], Awaitable[None]]) -> 
     await work(stop)
 
 
-def _run(work: Callable[[asyncio.Event], Awaitable[None]]) -> None:
+def _run(work: Callable[[asyncio.Event], Awaitable[None]], exit_wait_s: float) -> None:
     """`work` in a loop of its own until a stop signal, as `asyncio.run` would, except for how the loop closes:
     `asyncio.run` waits without a limit for every task it cancels, so one task that swallows its cancellation would
-    keep the process from exiting."""
+    keep the process from exiting. Here the tasks left, and then the loop's threads, get `exit_wait_s` each."""
     # The loop uvicorn picks for its own `run` (uvloop where it is installed). log_config=None: a Config sets up
     # uvicorn's own log handlers when it is made, and their lines are not JSON, name no service and hide no token.
     factory = uvicorn.Config(app="", log_config=None, access_log=False).get_loop_factory()
@@ -468,21 +475,21 @@ def _run(work: Callable[[asyncio.Event], Awaitable[None]]) -> None:
             loop.run_until_complete(_until_signalled(work))
     finally:
         try:
-            loop.run_until_complete(_close(loop))
+            loop.run_until_complete(_close(loop, exit_wait_s))
         finally:
             asyncio.set_event_loop(None)
             loop.close()
 
 
-async def _close(loop: asyncio.AbstractEventLoop) -> None:
+async def _close(loop: asyncio.AbstractEventLoop, wait_s: float) -> None:
     left = [task for task in asyncio.all_tasks(loop) if task is not asyncio.current_task()]
     for task in left:
         task.cancel()
     if left:
-        await asyncio.wait(left, timeout=LEFT_WAIT_S)
+        await asyncio.wait(left, timeout=wait_s)
     await loop.shutdown_asyncgens()
     with contextlib.suppress(TimeoutError):
-        await asyncio.wait_for(loop.shutdown_default_executor(), LEFT_WAIT_S)
+        await asyncio.wait_for(loop.shutdown_default_executor(), wait_s)
 
 
 def main(service: Service) -> None:
@@ -490,13 +497,13 @@ def main(service: Service) -> None:
     configure_logging(service=service.name)
     settings = prepare(service)
     try:
-        _run(lambda stop: serve(service, settings, stop))
+        _run(lambda stop: serve(service, settings, stop), settings.stop_exit_wait_s)
     except StartFailed as e:
         raise SystemExit(STARTUP_FAILURE) from e
     except Exception as e:
         # A seed or a build failed: a refused value named by its variable, any other error by its type, and `from
         # None` as in `prepare`, so nothing prints the error's own text.
-        _log_failed("service_failed", e)
+        _log_failed(e)
         raise SystemExit(f"{service.name}: {_said(e)}") from None
 
 
@@ -517,6 +524,6 @@ def main_all(
             await serve_all(ready, stop)
 
     try:
-        _run(work)
+        _run(work, max((each.settings.stop_exit_wait_s for each in ready), default=0.0))
     except StartFailed as e:
         raise SystemExit(str(e)) from e

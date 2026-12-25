@@ -235,6 +235,9 @@ class Settings(ScopedSettings):
     # it, never add up. The process then exits within 4 s more, so this stays 5 s under the smallest grace a platform
     # gives a stopping process (deploy/fly kill_timeout and processes.toml grace_seconds, both 20 s or more).
     stop_wait_s: float = Field(default=15.0, gt=0)
+    # After the stop: how long the tasks still running get to end once cancelled, and then the loop's threads, each.
+    # Twice this is the 4 s above.
+    stop_exit_wait_s: float = Field(default=2.0, gt=0)
     # How long a starting process waits for a service it needs at start (kb-service's seed uploads through
     # files-service), and how long each probe of it may take: a short probe keeps the whole wait near ready_wait_s.
     ready_wait_s: float = Field(default=60.0, gt=0)
