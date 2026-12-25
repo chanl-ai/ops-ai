@@ -30,8 +30,8 @@ function classHint(dataClass: AgentGovernance['dataClass'], tools: number): stri
   if (dataClass.fromTools === HIGHEST) return `${SENSITIVITY_LABEL[HIGHEST]} is the highest class, and this agent’s tools already need it.`;
   if (dataClass.fromTools) return `From tools: ${SENSITIVITY_LABEL[dataClass.fromTools]}. You can raise it, not lower it.`;
   if (dataClass.toolsUnread) return 'The classes of this agent’s tools could not be read just now.';
-  if (dataClass.status === 'unknown') return 'No tool declares a class, so it reads Unknown. Choose one to set it; after that you can raise it, not lower it.';
-  return tools ? 'No tool declares a class, so there is no minimum.' : 'This agent has no tools yet, so there is no minimum.';
+  if (dataClass.status === 'unknown') return 'No tool declares a class, so it reads Unknown. There is no minimum: any class can be chosen.';
+  return tools ? 'No tool declares a class, so there is no minimum and any class can be chosen.' : 'This agent has no tools yet, so there is no minimum and any class can be chosen.';
 }
 
 /** The people picker of one field: the person the form holds is labelled with the name already known for them. */
@@ -58,7 +58,7 @@ export function GovernanceSheet({
 }) {
   const governance = agent.governance;
   const me = useWorkspaceIdentity()?.user;
-  // The people route asks for this cell; without it the pickers cannot search, and Make me owner still works.
+  // The people route asks for this cell; without it the pickers cannot search, and Take ownership still works.
   const noPeople = useCan('reviews', 'decide') === false;
   const save = useSetAgentGovernance(agent.id);
   const form = useForm<GovernanceForm>({ defaultValues: governanceForm(governance) });
@@ -111,6 +111,8 @@ export function GovernanceSheet({
   const dataClass = governance?.dataClass;
   const fromTools = dataClass?.fromTools ?? null;
   const floor = fromTools ? SENSITIVITIES.indexOf(fromTools) : 0;
+  // What the field reads once a declared class is cleared, or when none was ever set.
+  const emptyClass = fromTools ? `${SENSITIVITY_LABEL[fromTools]}, from tools` : dataClass?.toolsUnread || agent.toolIds.length ? 'Unknown' : 'Not set';
   const mine = me?.email.toLowerCase();
 
   return (
@@ -144,7 +146,7 @@ export function GovernanceSheet({
               {noPeople && <LockNote area="reviews" action="decide" />}
             </div>
             <Button type="button" variant="outline" disabled={!mine || values.owner === mine} onClick={() => mine && change('owner', mine)}>
-              <UserRound className="size-4" /> Make me owner
+              <UserRound className="size-4" /> Take ownership
             </Button>
           </div>
         </FormFieldGroup>
@@ -152,20 +154,29 @@ export function GovernanceSheet({
           {picker('sponsor', sponsor)}
         </FormFieldGroup>
         {dataClass && (
-          <FormField id="governance-data-class" label="Data class" hint={classHint(dataClass, agent.toolIds.length)} error={classError}>
-            <Select value={values.dataClass ?? ''} onValueChange={(v) => change('dataClass', v as DataClass)} disabled={fromTools === HIGHEST}>
-              <SelectTrigger id="governance-data-class" className="w-full" aria-invalid={!!classError}>
-                <SelectValue placeholder={dataClass.status === 'unknown' ? 'Unknown' : 'Not set'}>{fromTools === HIGHEST ? `${SENSITIVITY_LABEL[HIGHEST]}, from tools` : undefined}</SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                {SENSITIVITIES.map((c, i) => (
-                  <SelectItem key={c} value={c} disabled={i < floor}>
-                    {SENSITIVITY_LABEL[c]}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </FormField>
+          <div className="flex flex-col items-start gap-2">
+            <div className="w-full">
+              <FormField id="governance-data-class" label="Data class" hint={classHint(dataClass, agent.toolIds.length)} error={classError}>
+                <Select value={values.dataClass ?? ''} onValueChange={(v) => change('dataClass', v as DataClass)} disabled={fromTools === HIGHEST}>
+                  <SelectTrigger id="governance-data-class" className="w-full" aria-invalid={!!classError}>
+                    <SelectValue placeholder={emptyClass}>{fromTools === HIGHEST ? `${SENSITIVITY_LABEL[HIGHEST]}, from tools` : undefined}</SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    {SENSITIVITIES.map((c, i) => (
+                      <SelectItem key={c} value={c} disabled={i < floor}>
+                        {SENSITIVITY_LABEL[c]}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </FormField>
+            </div>
+            {dataClass.declared && values.dataClass && (
+              <Button type="button" variant="ghost" onClick={() => change('dataClass', null)}>
+                Clear class
+              </Button>
+            )}
+          </div>
         )}
       </div>
     </DetailSheet>

@@ -139,7 +139,7 @@ await withUiStack(
       await setOwner.click({ timeout: 30_000 });
       // Under the open sheet the dialog is hidden from assistive technology, so it is counted by its own button.
       const over = (await seen(sheet)) && (await page.getByTestId('confirm-agent-publish').count()) === 1;
-      await sheet.getByRole('button', { name: 'Make me owner' }).click({ timeout: 30_000 });
+      await sheet.getByRole('button', { name: 'Take ownership' }).click({ timeout: 30_000 });
       const owned = answer('PUT', `/v1/agents/${agent.id}/governance`);
       await sheet.getByRole('button', { name: 'Save', exact: true }).click({ timeout: 30_000 });
       const ownedRes = await owned.catch(() => null);
@@ -151,7 +151,7 @@ await withUiStack(
       await page.getByTestId('confirm-agent-publish').click({ timeout: 30_000 });
       const askedRes = await asked.catch(() => null);
       const askedBody = askedRes ? JSON.parse(askedRes.request().postData() ?? '{}') : {};
-      check('15 Set owner opens the sheet over the dialog; Make me owner and Save return to it with the note as typed, and the request goes', over && ownedRes?.status() === 200 && ownedBody.owner === JAMES && back && kept === NOTE && unblocked && askedRes?.status() === 201 && askedBody.note === NOTE, { over, owned: ownedRes?.status(), ownedBody, back, kept, unblocked, asked: askedRes?.status(), note: askedBody.note });
+      check('15 Set owner opens the sheet over the dialog; Take ownership and Save return to it with the note as typed, and the request goes', over && ownedRes?.status() === 200 && ownedBody.owner === JAMES && back && kept === NOTE && unblocked && askedRes?.status() === 201 && askedBody.note === NOTE, { over, owned: ownedRes?.status(), ownedBody, back, kept, unblocked, asked: askedRes?.status(), note: askedBody.note });
 
       // 16 Who answers for the agent is not part of a version: a newly saved one leaves the header as it was.
       await gone(dialog);

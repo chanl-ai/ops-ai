@@ -9,7 +9,8 @@ export type GovernanceForm = { owner: string | null; sponsor: string | null; dat
 export const governanceForm = (g: AgentGovernance | undefined): GovernanceForm => ({
   owner: g?.owner && g.owner.inTeam !== false ? (g.owner.email ?? HELD) : null,
   sponsor: g?.sponsor ? (g.sponsor.email ?? HELD) : null,
-  dataClass: g?.dataClass.value ?? null,
+  // With the tools unread there is no effective class; the declared one is held, so it can still be cleared.
+  dataClass: g?.dataClass.value ?? g?.dataClass.declared ?? null,
 });
 
 /** The fields that differ from what the sheet opened with: a field left out stays as it is, and null clears it. */

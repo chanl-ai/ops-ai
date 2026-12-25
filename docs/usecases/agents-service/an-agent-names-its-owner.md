@@ -71,7 +71,7 @@ this one has it on sees it on.
 | 12 | James presses "Edit owner and class", then "Choose owner" | The sheet "Owner, sponsor and data class" opens; every person offered is in `GET /v1/settings/members` of the team, James among them |
 | 13 | James removes the owner and presses Save | One `PUT /governance` with `owner` null; no `PATCH /v1/agents/{id}` and no `PUT /spec` is sent, the version and digest stay, and the header reads "Owner: Not set" |
 | 14 | James presses Publish and types what changed | The dialog lists "This agent has no owner. Set an owner to publish." with a "Set owner" button, Publish cannot be pressed and no publish request is sent |
-| 15 | James presses "Set owner", then "Make me owner" and Save, then Publish | The sheet opens over the dialog; after the save the dialog is still open with the note as typed and no problem listed, and `POST /publish-requests` answers 201 carrying the note |
+| 15 | James presses "Set owner", then "Take ownership" and Save, then Publish | The sheet opens over the dialog; after the save the dialog is still open with the note as typed and no problem listed, and `POST /publish-requests` answers 201 carrying the note |
 | 16 | A new version of the agent is saved, and James reloads the page | The header reads the same owner, sponsor and data class as before the save |
 | 17 | James reads the page at 390 wide | The owner, sponsor and class group stays inside the page and nothing scrolls sideways |
 | 18 | Ravi opens the agent's page, then sends `PUT /governance` | No button opens the sheet. "Edit owner and class" is shown locked with its reason one tap away, and the route answers 403 |

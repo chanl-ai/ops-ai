@@ -19,6 +19,9 @@ test('a save sends only the fields that changed: none when nothing did, null for
   assert.deepEqual(governanceChange(opened, { ...opened, owner: null }), { owner: null });
   assert.deepEqual(governanceChange(opened, { ...opened, dataClass: 'restricted' }), { dataClass: 'restricted' });
 
+  const unread = governanceForm(governance({ dataClass: { value: null, status: 'unknown', declared: 'restricted', fromTools: null, toolsUnread: true, notCounted: [] } }));
+  assert.deepEqual(governanceChange(unread, { ...unread, dataClass: null }), { dataClass: null });
+
   const left = governanceForm(governance({ owner: person({ inTeam: false }) }));
   assert.equal(left.owner, null);
   assert.deepEqual(governanceChange(left, { ...left, sponsor: 'b@example.com' }), { sponsor: 'b@example.com' });
