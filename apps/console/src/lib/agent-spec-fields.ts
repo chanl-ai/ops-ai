@@ -66,6 +66,14 @@ function guardrailSet(spec: Spec): { rules: unknown[]; blockedTopics: string[] }
 }
 const guardrailsOf = (rules: unknown[], blockedTopics: string[]) => (blockedTopics.length ? { rules, blockedTopics } : rules);
 
+/**
+ * The range the "Callers may set temperature" switch starts with: 0 to 1, reaching up to the agent's own temperature
+ * when that is higher, so the range always holds the temperature the agent keeps while Default is empty.
+ */
+export function startingTemperatureRange(own: unknown): { min: number; max: number } {
+  return { min: 0, max: typeof own === 'number' && own > 1 ? own : 1 };
+}
+
 /** `spec` with each field of `fields` written at its home; `fields` uses the agent page's draft names. */
 export function specWithFields(spec: AgentSpec, fields: AgentPatch): AgentSpec {
   const out: Spec = { ...(spec as unknown as Spec) };

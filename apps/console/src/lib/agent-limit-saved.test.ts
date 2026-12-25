@@ -9,7 +9,6 @@ import { specWithFields } from './agent-spec-fields.ts';
 import { sameValue } from './autosave.ts';
 import { keptEditsByGroup } from './kept-edits.ts';
 
-const UNTIL_A_SAVED_RANGE_EQUALS_ITS_DRAFT = 'until a range saved with the default the service serves beside it is the draft it came from';
 
 type Obj = Record<string, unknown>;
 type Fields = Parameters<typeof specWithFields>[1];
@@ -71,7 +70,7 @@ const agent = (modelSettings: Obj | undefined, temperature?: Range): AgentSpec =
     limits: { ...limits, ...(temperature ? { temperature } : {}) },
   }) as unknown as AgentSpec;
 
-test('switched on with Default left empty, an agent with no temperature of its own has nothing left to save', { todo: UNTIL_A_SAVED_RANGE_EQUALS_ITS_DRAFT }, () => {
+test('switched on with Default left empty, an agent with no temperature of its own has nothing left to save', () => {
   const { next, moved } = save(agent(undefined), (d) => {
     d.limits.temperature = { min: 0, max: 1 };
   });
@@ -80,7 +79,7 @@ test('switched on with Default left empty, an agent with no temperature of its o
   assert.deepEqual(unsaved(next, moved), []);
 });
 
-test('switched on with Default left empty, an agent with its own 0.7 has nothing left to save', { todo: UNTIL_A_SAVED_RANGE_EQUALS_ITS_DRAFT }, () => {
+test('switched on with Default left empty, an agent with its own 0.7 has nothing left to save', () => {
   const { next, moved } = save(agent({ temperature: 0.7 }), (d) => {
     d.limits.temperature = { min: 0, max: 1 };
   });
@@ -89,7 +88,7 @@ test('switched on with Default left empty, an agent with its own 0.7 has nothing
   assert.deepEqual(unsaved(next, moved), []);
 });
 
-test('Default emptied on an agent with its own 0.7 and a saved range has nothing left to save', { todo: UNTIL_A_SAVED_RANGE_EQUALS_ITS_DRAFT }, () => {
+test('Default emptied on an agent with its own 0.7 and a saved range has nothing left to save', () => {
   const { next, moved } = save(agent({ temperature: 0.7 }, { min: 0.2, max: 0.9 }), (d) => {
     d.limits.temperature = { min: 0.2, max: 0.9 };
   });
@@ -99,7 +98,7 @@ test('Default emptied on an agent with its own 0.7 and a saved range has nothing
   assert.deepEqual(unsaved(next, moved), []);
 });
 
-test('Lowest raised on an agent with no temperature of its own has nothing left to save', { todo: UNTIL_A_SAVED_RANGE_EQUALS_ITS_DRAFT }, () => {
+test('Lowest raised on an agent with no temperature of its own has nothing left to save', () => {
   const { draft, next, moved } = save(agent(undefined, { min: 0, max: 1 }), (d) => {
     d.limits.temperature = { ...(d.limits.temperature as Range), min: 0.2 };
   });

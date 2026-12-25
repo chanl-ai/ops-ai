@@ -20,10 +20,9 @@ test('a group of settings is carried setting by setting, so each person keeps th
   assert.deepEqual(keptEditsByGroup(read, edited, newer), { name: 'Card desk', limits: { callersMayAddInstructions: true, allowedModels: ['fast', 'deep'], budget: { ceilingUsd: 5 } } });
 });
 
-const UNTIL_A_NESTED_SETTING_IS_CARRIED_KEY_BY_KEY = 'until a setting that is an object in all three copies is carried key by key';
 const limits = { callersMayAddInstructions: false, allowedModels: ['fast'] };
 
-test('a key of a nested setting the person did not change takes the newer copy’s', { todo: UNTIL_A_NESTED_SETTING_IS_CARRIED_KEY_BY_KEY }, () => {
+test('a key of a nested setting the person did not change takes the newer copy’s', () => {
   const read = { limits: { ...limits, temperature: { min: 0, max: 1, default: 0 } } };
   // The lowest was raised; the default was never touched, and the saved copy now serves a new one.
   const edited = { limits: { ...limits, temperature: { min: 0.2, max: 1, default: 0 } } };
@@ -31,7 +30,7 @@ test('a key of a nested setting the person did not change takes the newer copy�
   assert.deepEqual(keptEditsByGroup(read, edited, newer), newer);
 });
 
-test('a key of a nested setting the person removed stays removed', { todo: UNTIL_A_NESTED_SETTING_IS_CARRIED_KEY_BY_KEY }, () => {
+test('a key of a nested setting the person removed stays removed', () => {
   const read: { limits: typeof limits & { temperature: { min: number; max: number; default?: number } } } = { limits: { ...limits, temperature: { min: 0.2, max: 0.9, default: 0.7 } } };
   // The default was emptied; the newer copy still holds it, and a highest someone else raised.
   const edited = { limits: { ...limits, temperature: { min: 0.2, max: 0.9 } } };
@@ -39,7 +38,7 @@ test('a key of a nested setting the person removed stays removed', { todo: UNTIL
   assert.deepEqual(keptEditsByGroup(read, edited, newer), { limits: { ...limits, temperature: { min: 0.2, max: 1 } } });
 });
 
-test('someone else’s change to another key of the same nested setting is taken', { todo: UNTIL_A_NESTED_SETTING_IS_CARRIED_KEY_BY_KEY }, () => {
+test('someone else’s change to another key of the same nested setting is taken', () => {
   const read = { limits: { ...limits, temperature: { min: 0, max: 1, default: 0.5 } } };
   const edited = { limits: { ...limits, temperature: { min: 0.2, max: 1, default: 0.5 } } };
   const newer = { limits: { ...limits, temperature: { min: 0, max: 0.8, default: 0.5 } } };

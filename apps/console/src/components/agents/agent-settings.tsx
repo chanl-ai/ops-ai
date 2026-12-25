@@ -29,6 +29,7 @@ import { relativeTime } from '@/lib/format';
 import { type AgentKnowledge, DISCOVERY_CAP_MAX, type KnowledgeReach, knowledgeReach, parseDiscoveryCap, pinsGranted, searchesKnowledge, type ToolUseDraft, type ToolUseProblems, toolUseDraftOf } from '@/lib/tool-use';
 import type { WidgetPin, WidgetSettings } from '@/lib/types/widgets';
 import { sameValue } from '@/lib/autosave';
+import { startingTemperatureRange } from '@/lib/agent-spec-fields';
 import type { Agent, AgentControls, AgentGuardrails, AgentLimits, AgentPatterns, AgentPublicKeyOverride, AgentRun, Channel, GrantableTool, MemorySettings, ModelAlias, ModelSettings, SkillMenu } from '@/lib/types/domain';
 
 
@@ -549,7 +550,7 @@ export function LimitsSection({ draft, set, models, tools, toolIds, collections 
           <div className="flex flex-col gap-2 rounded-lg border bg-card p-3">
             <label className="flex items-center justify-between gap-3 text-sm font-medium" htmlFor="lim-temp">
               Callers may set temperature
-              <Switch id="lim-temp" checked={!!t} onCheckedChange={(on) => put({ temperature: on ? { min: 0, max: 1 } : undefined })} />
+              <Switch id="lim-temp" checked={!!t} onCheckedChange={(on) => put({ temperature: on ? startingTemperatureRange(draft.modelSettings.temperature) : undefined })} />
             </label>
             {t && (
               <div className="grid grid-cols-3 gap-2">

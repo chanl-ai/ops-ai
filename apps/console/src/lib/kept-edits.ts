@@ -21,9 +21,23 @@ export function keptEditsByGroup<T extends object>(readBefore: T, edited: T, new
   const out = keptEdits(readBefore, edited, newer);
   for (const k of Object.keys(edited) as (keyof T)[]) {
     const [before, mine, theirs] = [readBefore[k], edited[k], newer[k]];
-    if (group(before) && group(mine) && group(theirs)) out[k] = keptEdits(before, mine, theirs) as T[keyof T];
+    if (!group(before) || !group(mine) || !group(theirs)) continue;
+    const carried: Record<string, unknown> = keptEdits(before, mine, theirs);
+    // A setting that is itself a group in all three copies (a range of lowest, default and highest) is carried key by
+    // key too: the key the person changed keeps their value, one they took out stays out, and a key they left alone
+    // takes the newer copy's, such as the default the service puts beside a saved range.
+    for (const s of Object.keys(mine)) {
+      const [b, m, t] = [before[s], mine[s], theirs[s]];
+      if (group(b) && group(m) && group(t)) carried[s] = withoutRemoved(b, m, keptEdits(b, m, t));
+    }
+    out[k] = carried as T[keyof T];
   }
   return out;
+}
+
+/** `carried` without the keys the person took out of the copy they read. */
+function withoutRemoved(before: Record<string, unknown>, mine: Record<string, unknown>, carried: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(carried).filter(([k]) => !(k in before) || k in mine));
 }
 
 /** A form's edits and the saved copy they were made on, held by a page while its form is drawn again. */

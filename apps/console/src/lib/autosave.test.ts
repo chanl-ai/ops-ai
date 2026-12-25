@@ -29,10 +29,9 @@ test('a change that failed is not retried until it changes', () => {
   assert.equal(canSend({ ...idle, failed: '{"text":"a"}' }), true);
 });
 
-const UNTIL_A_RANGE_EQUALS_ITSELF_WITH_A_DEFAULT = 'until a temperature range with no default is the same value as that range with one';
 
 // The service answers every saved temperature range with a default beside it; a draft whose Default is empty holds none.
-test('a temperature range with no default is the same value as that range with any default', { todo: UNTIL_A_RANGE_EQUALS_ITSELF_WITH_A_DEFAULT }, () => {
+test('a temperature range with no default is the same value as that range with any default', () => {
   assert.equal(sameValue({ min: 0, max: 1 }, { min: 0, max: 1, default: 0 }), true);
   assert.equal(sameValue({ min: 0.2, max: 0.9, default: 0.7 }, { min: 0.2, max: 0.9 }), true);
   // The range sits inside the caller limits, which the page compares whole.
