@@ -1,4 +1,4 @@
-import { GIVES_BACK } from '@/lib/knowledge-words';
+import { GIVES_BACK } from '../../lib/knowledge-words.ts';
 import type { AnswerShape, CandidateOutcome, FilterOp, QueryMode, RewriteMode } from '@/lib/types/knowledge-retrieval';
 
 export const QUERY_MODES: { value: QueryMode; label: string; description: string }[] = [
@@ -49,3 +49,7 @@ export const OUTCOME_LABEL: Record<CandidateOutcome, string> = {
   superseded: 'Superseded',
   not_in_force: 'Not in force',
 };
+
+/** The keyword floor's two rules, said wherever the floor is set: the share it asks for, and the two shared words a
+ * passage needs whatever the share (kb-service, store/fulltext.py: MIN_SHARED_TERMS). */
+export const KEYWORD_FLOOR_HINT = 'Share of the question’s words a passage must hold. A passage also needs two words in common, and at most six of the question’s words are counted.';

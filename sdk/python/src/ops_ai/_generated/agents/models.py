@@ -596,13 +596,16 @@ class Citation(TypedDict, closed=True):
 
 
 class CitationView(TypedDict, closed=True):
+    documentId: NotRequired[str | None]
     kbId: NotRequired[str | None]
     kbName: NotRequired[str | None]
+    n: NotRequired[int | None]
     page: NotRequired[int | None]
     pieceNumber: NotRequired[int | None]
     quote: NotRequired[str | None]
     section: str
     source: str
+    version: NotRequired[str | None]
 
 
 class CitationsEvent(TypedDict, closed=True):

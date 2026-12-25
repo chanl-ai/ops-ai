@@ -8598,6 +8598,17 @@
       "CitationView": {
         "additionalProperties": false,
         "properties": {
+          "documentId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Documentid"
+          },
           "kbId": {
             "anyOf": [
               {
@@ -8619,6 +8630,17 @@
               }
             ],
             "title": "Kbname"
+          },
+          "n": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "N"
           },
           "page": {
             "anyOf": [
@@ -8660,6 +8682,17 @@
           "source": {
             "title": "Source",
             "type": "string"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
           }
         },
         "required": [

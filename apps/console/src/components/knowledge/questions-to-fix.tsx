@@ -166,7 +166,7 @@ export function QuestionsToFix({ kb, solved }: { kb: KnowledgeBaseDetail; solved
       />
       <p className="text-xs text-muted-foreground">Personal data is removed from questions.</p>
 
-      <TestSheet key={testing ?? ''} kb={kb} initial={testing ?? ''} open={testing !== null} onOpenChange={(o) => !o && setTesting(null)} />
+      <TestSheet key={testing ?? ''} kb={kb} canSave={canEdit} initial={testing ?? ''} open={testing !== null} onOpenChange={(o) => !o && setTesting(null)} />
 
       {assigning && (
         <PickDialog

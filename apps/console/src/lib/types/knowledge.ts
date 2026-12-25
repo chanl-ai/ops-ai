@@ -604,6 +604,10 @@ export interface QueryInput {
   question: string;
   /** Only pieces of this collection (the Test sheet's filter). */
   collection?: string;
+  /** A keyword floor for this call, used only when it is above the saved one. */
+  threshold?: number;
+  /** A meaning floor for this call, used only when it is above the saved one. */
+  meaningThreshold?: number;
   /** Full settings for this call; omitted uses each knowledge base's saved settings. */
   settings?: RetrievalSettings;
   /** Fields that override the saved settings for this call only (workflow steps, chat). */

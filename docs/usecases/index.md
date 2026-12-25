@@ -397,3 +397,4 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-1222 | kb-service | A fixed-size source answers a question worded like a heading | api | `knowledge/a-fixed-size-source-answers-a.md` |
 | uc-1223 | kb-service | A source moved to another collection is found by a condition on it | api | `knowledge/a-source-moved-to-another-collection.md` |
 | uc-1224 | kb-service | A condition on a mapped detail field narrows a search | api | `knowledge/a-condition-on-a-mapped-detail.md` |
+| uc-1307 | kb-service | Try a search with other options before saving them | api | `knowledge/try-a-search-with-other-options.md` |

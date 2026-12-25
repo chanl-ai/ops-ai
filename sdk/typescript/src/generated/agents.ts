@@ -7395,10 +7395,14 @@ export interface components {
         };
         /** CitationView */
         CitationView: {
+            /** Documentid */
+            documentId?: string | null;
             /** Kbid */
             kbId?: string | null;
             /** Kbname */
             kbName?: string | null;
+            /** N */
+            n?: number | null;
             /** Page */
             page?: number | null;
             /** Piecenumber */
@@ -7409,6 +7413,8 @@ export interface components {
             section: string;
             /** Source */
             source: string;
+            /** Version */
+            version?: string | null;
         };
         /** CitationsEvent */
         CitationsEvent: {

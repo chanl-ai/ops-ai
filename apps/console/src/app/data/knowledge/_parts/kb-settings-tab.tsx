@@ -9,15 +9,16 @@ import { z } from 'zod';
 
 import { AlertTriangle } from 'lucide-react';
 
+import { KEYWORD_FLOOR_HINT } from '@/components/knowledge/retrieval-meta';
 import { EntityPicker } from '@/components/shared/entity-picker';
 import { FormField } from '@/components/shared/form-field';
+import { NumberSlider } from '@/components/shared/number-slider';
 import { PageSaveActions } from '@/components/shared/page-save-actions';
 import { SettingsField, SettingsSection } from '@/components/shared/settings-section';
 import { TagInput } from '@/components/shared/tag-input';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { useUpdateKb } from '@/hooks/knowledge-queries';
@@ -270,7 +271,7 @@ export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
               <NumberSlider control={control} name="search.hybridWeight" id="set-weight" label="Weight toward meaning" hint="0 is keyword only, 1 is meaning only." error={err('search.hybridWeight')?.message} />
             )}
             <div className="grid gap-4 sm:grid-cols-2">
-              <NumberSlider control={control} name="search.threshold" id="set-keyword-floor" label="Keyword floor" hint="Share of the question’s words a passage must hold." error={err('search.threshold')?.message} />
+              <NumberSlider control={control} name="search.threshold" id="set-keyword-floor" label="Keyword floor" hint={KEYWORD_FLOOR_HINT} error={err('search.threshold')?.message} />
               <NumberSlider control={control} name="search.meaningThreshold" id="set-meaning-floor" label="Meaning floor" hint="How close in meaning a passage must be." error={err('search.meaningThreshold')?.message} />
             </div>
             <NumberInput control={control} name="search.chunkLimit" id="set-limit" label="Passages returned" hint={`At most this many, and at most two from one document. 1 to ${LIMIT_MAX}.`} error={err('search.chunkLimit')?.message} />
@@ -436,19 +437,6 @@ function NumberInput({ control, name, id, label, hint, error }: { control: Contr
     <FormField id={id} label={label} hint={hint} error={error}>
       <Controller control={control} name={name} render={({ field }) => (
         <Input id={id} type="number" className="w-28 bg-background tabular-nums" value={field.value as number} onChange={(e) => field.onChange(e.target.value === '' ? Number.NaN : Number(e.target.value))} onBlur={field.onBlur} aria-invalid={!!error} />
-      )} />
-    </FormField>
-  );
-}
-
-function NumberSlider({ control, name, id, label, hint, error }: { control: Control<Values>; name: FieldPath<Values>; id: string; label: string; hint: string; error?: string }) {
-  return (
-    <FormField id={id} label={label} hint={hint} error={error}>
-      <Controller control={control} name={name} render={({ field }) => (
-        <div className="flex items-center gap-3">
-          <Slider className="max-w-80" value={[field.value as number]} min={0} max={1} step={0.01} onValueChange={([x]) => field.onChange(x)} aria-label={label} />
-          <Input id={id} type="number" className="w-24 bg-background text-right tabular-nums" value={field.value as number} min={0} max={1} step={0.01} onChange={(e) => field.onChange(Number(e.target.value))} aria-invalid={!!error} />
-        </div>
       )} />
     </FormField>
   );
