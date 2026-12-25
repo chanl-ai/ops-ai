@@ -22,11 +22,12 @@ from ops_agents.api import child_runs
 from ops_agents.api.app import create_app
 from ops_agents.api.child_runs import ChildRuns
 from ops_agents.api.deps import Runtime
+from ops_agents.api.engine_runs import WorkflowStarts
 from ops_agents.store.base import metadata
 from ops_agents.store.engine import EngineTransactions
 from ops_agents.store.tenancy import LOCAL_TENANT, tenant_scope
 from ops_engine.definition import WorkflowDefinition
-from ops_engine.store import DefinitionStore
+from ops_engine.store import DefinitionStore, RunStore
 from ops_engine.store import metadata as engine_metadata
 from ops_engine.store.tables import engine_runs
 from ops_service_kit.settings import Settings
@@ -84,10 +85,7 @@ async def test_a_run_no_worker_finished_in_time_is_not_reported_as_done(
     assert "still going" in told and "no result" in told, outcome.for_model
 
 
-async def call_with_a_worker(
-    rt: Runtime, monkeypatch: pytest.MonkeyPatch, definition: WorkflowDefinition, *, key: str
-) -> ToolOutcome:
-    """Publishes `definition` and calls it as a tool; a worker takes the run as far as it goes inside the wait."""
+async def publish(rt: Runtime, definition: WorkflowDefinition) -> None:
     with tenant_scope(LOCAL_TENANT):
         await DefinitionStore(EngineTransactions(rt.db)).publish(
             definition.id,
@@ -98,11 +96,21 @@ async def call_with_a_worker(
             by="a@x",
             stage="live",
         )
+
+
+async def call_with_a_worker(
+    rt: Runtime, monkeypatch: pytest.MonkeyPatch, definition: WorkflowDefinition, *, key: str
+) -> ToolOutcome:
+    """Publishes `definition` and calls it as a tool; a worker takes the run, and the runs it starts, as far as they go
+    inside the wait."""
+    await publish(rt, definition)
     started = child_runs.start_run
 
     async def start_then_work(*args: Any, **kwargs: Any) -> Any:
         made = await started(*args, **kwargs)
-        await drain(worker(rt.db, CountingTools(), InMemorySaver()))
+        tx, w = EngineTransactions(rt.db), worker(rt.db, CountingTools(), InMemorySaver())
+        w.host.ports.runs = WorkflowStarts(RunStore(tx), DefinitionStore(tx))
+        await drain(w)
         return made
 
     with monkeypatch.context() as patched:
