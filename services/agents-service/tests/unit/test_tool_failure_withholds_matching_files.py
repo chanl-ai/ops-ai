@@ -67,6 +67,33 @@ def test_a_failure_that_lists_no_whole_file_is_only_the_tools_sentence(files: An
     assert failure == {"tool": "read_file", "status": None, "code": None, "message": SEVERAL}, failure
 
 
+def _found(count: int) -> list[dict[str, str]]:
+    return [{"fileId": f"fil_{n}", "name": f"report-{n}.pdf", "type": "application/pdf"} for n in range(count)]
+
+
+NOT_NAMED = "not named here, since people who may not open them can read this."
+AT_LEAST_TEN = f"{SEVERAL} At least 10 files match and are {NOT_NAMED}"
+AT_LEAST_ONE = f"{SEVERAL} At least 1 file matches and is {NOT_NAMED}"
+
+
+@pytest.mark.parametrize(
+    ("listed", "more", "said"),
+    [
+        pytest.param(10, {"more": True}, AT_LEAST_TEN, id="stopped-at-its-limit"),
+        pytest.param(1, {"more": True}, AT_LEAST_ONE, id="one-readable-file-left"),
+        pytest.param(10, {}, _said(10), id="did-not-stop-at-its-limit"),
+    ],
+)
+def test_a_count_from_a_search_that_stopped_at_its_limit_is_told_as_at_least(
+    listed: int, more: dict[str, bool], said: str
+) -> None:
+    """Failure mode: the search stopped at its limit, so more files may match, and the sentence still gives an exact
+    count. Failure mode: one readable file is left of a search that stopped at its limit, and the sentence says one
+    file matches. Failure mode: a search that did not stop at its limit gains "At least"."""
+    failure = _failure(ToolOutcome(False, {"error": SEVERAL, "files": _found(listed), **more}), "read_file")
+    assert failure["message"] == said, failure
+
+
 def test_a_failure_that_lists_no_files_is_only_the_tools_sentence() -> None:
     """A plain refusal is told as the tool said it, with nothing added."""
     said = "The team has no file named report.pdf."

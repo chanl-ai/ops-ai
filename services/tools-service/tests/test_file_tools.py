@@ -493,3 +493,25 @@ async def test_a_name_nobody_has_and_a_name_only_knowledge_files_have_get_one_re
             "knowledge, or it is an older file, so give the file's id."
         },
     ), nobody_has.output
+
+
+async def test_a_name_search_that_stopped_at_its_limit_says_more_files_may_match(monkeypatch: Any) -> None:
+    """Failure mode: the search returned as many files as its limit, so more may match, and the reply lists them as
+    if they were all. Failure mode: a search that returned fewer than its limit says more may match."""
+    left_out = _newest_first(monkeypatch)
+    for count, past_the_page in ((MATCHES, 0), (MATCHES + 2, 2)):
+        tools, files, _ = await _rig()
+        # Different text: the same bytes in one team are one file.
+        ids = {await _upload(files, OPS, f"levy-notice-{n}.txt", str(n)) for n in range(count)}
+        assert len(ids) == count, ids
+        left_out.clear()
+        at_limit = await _call(tools, "read_file", file="levy-notice")
+        assert [len(names) for names in left_out] == [past_the_page], left_out
+        assert not at_limit.ok and len(at_limit.output["files"]) == MATCHES, at_limit.output
+        assert at_limit.output.get("more") is True, at_limit.output
+    tools, files, _ = await _rig()
+    await _upload(files, OPS, "levy-notice-march.txt", "a")
+    await _upload(files, OPS, "levy-notice-april.txt", "b")
+    under = await _call(tools, "read_file", file="levy-notice")
+    assert not under.ok and len(under.output["files"]) == 2, under.output
+    assert "more" not in under.output, under.output
