@@ -1,6 +1,0 @@
-{
-  "date": "2026-12-25",
-  "title": "A sensitivity saved mid-sync reaches every document",
-  "description": "Documents written by a running sync or rebuild take the source's current values.",
-  "tag": "fix"
-}

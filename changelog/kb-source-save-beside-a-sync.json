@@ -1,6 +1,0 @@
-{
-  "date": "2026-12-25",
-  "title": "Saving a source during a sync does not fail",
-  "description": "On SQL Server, a save and a sync of a changed document no longer deadlock.",
-  "tag": "fix"
-}
