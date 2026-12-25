@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 interface Api {
   typedShare(text: string): number | null;
   heldShare(text: string, from: number): number;
+  heldWhole(text: string, from: number | undefined, range?: { min?: number; max?: number }): number | undefined;
 }
 
 // A variable path, so the type check does not need the module to compile this file.
@@ -122,4 +123,69 @@ test('the box beside the slider gives the form the held share only, with no fall
   const slider = readFileSync(fileURLToPath(new URL('./number-slider.tsx', import.meta.url)), 'utf8');
   assert.match(slider, /heldShare\(/);
   assert.doesNotMatch(slider, /typedShare\(/);
+});
+
+// A box for a whole number with a range (a size limit, a link's minutes, a count of tries, a step to go to) has no form
+// rule to judge it, so the range is applied to what was typed. Text that is not a whole number leaves the form holding
+// what it had, as it was: emptying the box never writes 0, and a limit that was never set stays unset.
+
+const SIZE_LIMIT = { min: 1 };
+const LINK_MINUTES = { min: 1, max: 60 };
+const TIMES_TO_TRY_AGAIN = { min: 0, max: 3 };
+const STEP_TO_GO_TO = { min: 1, max: 30 };
+
+test('a size limit holds the typed megabytes, at least 1, and an emptied box leaves it as it was, unset when it was unset', async () => {
+  const { heldWhole } = await load();
+  assert.equal(heldWhole('250', 100, SIZE_LIMIT), 250);
+  assert.equal(heldWhole('0', 100, SIZE_LIMIT), 1);
+  assert.equal(heldWhole('', 100, SIZE_LIMIT), 100);
+  assert.equal(heldWhole('', undefined, SIZE_LIMIT), undefined);
+});
+
+test('a link holds the typed minutes from 1 to 60, and an emptied box leaves the minutes it had', async () => {
+  const { heldWhole } = await load();
+  assert.equal(heldWhole('15', 30, LINK_MINUTES), 15);
+  assert.equal(heldWhole('90', 30, LINK_MINUTES), 60);
+  assert.equal(heldWhole('0', 30, LINK_MINUTES), 1);
+  assert.equal(heldWhole('', 15, LINK_MINUTES), 15);
+});
+
+test('times to try again holds a typed 0 as 0, at most 3, and an emptied box leaves the times it had', async () => {
+  const { heldWhole } = await load();
+  assert.equal(heldWhole('0', 2, TIMES_TO_TRY_AGAIN), 0);
+  assert.equal(heldWhole('7', 2, TIMES_TO_TRY_AGAIN), 3);
+  assert.equal(heldWhole('', 1, TIMES_TO_TRY_AGAIN), 1);
+});
+
+test('the step to go to holds each number typed on the way to 12, at most 30, and an emptied box leaves the step it had', async () => {
+  const { heldWhole } = await load();
+  assert.equal(heldWhole('12', 4, STEP_TO_GO_TO), 12);
+  const afterFirstKey = heldWhole('1', 4, STEP_TO_GO_TO);
+  assert.equal(afterFirstKey, 1);
+  assert.equal(heldWhole('12', afterFirstKey, STEP_TO_GO_TO), 12);
+  assert.equal(heldWhole('45', 4, STEP_TO_GO_TO), 30);
+  assert.equal(heldWhole('', 4, STEP_TO_GO_TO), 4);
+});
+
+test('a decimal, with a point or a comma, is not a whole number and leaves the number the box had', async () => {
+  const { heldWhole } = await load();
+  assert.equal(heldWhole('2.5', 3, STEP_TO_GO_TO), 3);
+  assert.equal(heldWhole('2,5', 3, STEP_TO_GO_TO), 3);
+});
+
+test('a minus sign or letters leave the number the box had', async () => {
+  const { heldWhole } = await load();
+  assert.equal(heldWhole('-2', 3, STEP_TO_GO_TO), 3);
+  assert.equal(heldWhole('abc', 3, STEP_TO_GO_TO), 3);
+});
+
+test('with no range a whole number is held as typed, and an emptied box leaves the number it had', async () => {
+  const { heldWhole } = await load();
+  assert.equal(heldWhole('400', 20), 400);
+  assert.equal(heldWhole('', 400), 400);
+});
+
+test('a number already outside the range is left as it was when nothing was typed', async () => {
+  const { heldWhole } = await load();
+  assert.equal(heldWhole('', 99, LINK_MINUTES), 99);
 });
