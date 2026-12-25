@@ -32,7 +32,7 @@ const EXTRA_PAGES: (PalettePage & { flag?: FlagName; needs?: NavNeed })[] = [
  * The ⌘K palette and its top-bar button. ⌘K / Ctrl+K opens it from anywhere, including inside chat, where
  * "New chat" is offered first.
  */
-export function HeaderSearch() {
+export function HeaderSearch({ iconOnly }: { iconOnly?: boolean }) {
   const router = useRouter();
   const allows = useNavAllows();
   const pathname = usePathname();
@@ -96,7 +96,7 @@ export function HeaderSearch() {
 
   return (
     <>
-      <SearchButton onClick={() => setOpen(true)} />
+      <SearchButton onClick={() => setOpen(true)} iconOnly={iconOnly} />
       <CommandPalette
         open={open}
         onOpenChange={setOpen}

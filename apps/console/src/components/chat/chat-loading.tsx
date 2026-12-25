@@ -19,8 +19,8 @@ export function MessagesSkeleton() {
  */
 export function ChatLoading({ thread }: { thread: boolean }) {
   return (
-    <div className="flex h-[calc(100svh-1rem-var(--header-height,3.5rem))] min-h-[480px] flex-col overflow-hidden border-t" data-testid="chat-loading">
-      <div className="flex min-h-12 items-center gap-2 border-b px-3 py-2">
+    <div className="flex h-[calc(100svh-1rem-var(--header-height,3.5rem))] min-h-[480px] flex-col overflow-hidden" data-testid="chat-loading">
+      <div className="flex h-12 shrink-0 items-center gap-2 border-b px-3">
         <Skeleton className="h-5 w-24" />
         <Skeleton className="ml-auto h-8 w-40" />
       </div>

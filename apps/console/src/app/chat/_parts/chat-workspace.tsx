@@ -3,18 +3,20 @@
 import * as React from 'react';
 import { useCurrentPerson } from '@/hooks/auth-queries';
 import Link from 'next/link';
-import { useRouter, useSearchParams } from 'next/navigation';
-import { Archive, ArchiveRestore, Bot, Brain, Link2, MessageSquareDashed, MoreHorizontal, Pin, PinOff, Trash2 } from 'lucide-react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { Archive, ArchiveRestore, Bot, Brain, Database, Link2, MessageSquareDashed, MoreHorizontal, Pin, PinOff, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 
+import { HeaderActions } from '@/app/_shell/header-actions';
+import { ChatBar } from '@/components/chat/chat-bar';
 import { ChatLayout } from '@/components/chat/chat-layout';
 import { MessagesSkeleton } from '@/components/chat/chat-loading';
 import type { OpenDocument } from '@/components/chat/citation-popover';
 import { ChatHome } from './chat-home';
-import { Composer, KbChips, type KbOption } from '@/components/chat/composer';
+import { Composer, KbChips, KbMenu, type KbOption } from '@/components/chat/composer';
 import { ConnectorsPicker } from '@/components/chat/connectors-picker';
 import { useApplyChatConnectors } from '@/hooks/chat-settings-queries';
-import { ThreadSettingsButton } from '@/components/chat/thread-settings';
+import { ThreadSettingsButton, ThreadSettingsSheet } from '@/components/chat/thread-settings';
 import { MemorySheet } from '@/components/memory/memory-sheet';
 import { runningLine, ThreadMessages, visibleMessages } from '@/components/chat/thread-messages';
 import { useThreadActions } from '@/components/chat/use-thread-actions';
@@ -22,11 +24,12 @@ import { DocumentPanel, useOpenDocument } from '@/components/knowledge/document-
 import { RetrievalTraceView } from '@/components/knowledge/retrieval-trace';
 import { DetailSheet } from '@/components/shared/detail-sheet';
 import { DeleteDialog } from '@/components/shared/delete-dialog';
+import { DialogShell } from '@/components/shared/dialog-shell';
 import { EmptyState } from '@/components/shared/empty-state';
 import { QueryError } from '@/components/shared/query-states';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -44,17 +47,23 @@ import {
   useStreamingThreadIds,
   useUpdateThread,
 } from '@/hooks/chat-queries';
+import { useFlagState } from '@/hooks/flag-queries';
 import { useKnowledgeBaseNames } from '@/hooks/knowledge-queries';
 import { useCan } from '@/hooks/me-queries';
+import { useIsMobile } from '@/hooks/use-mobile';
 import { useSticky } from '@/hooks/use-sticky';
 import { teamOfError } from '@/hooks/use-team';
 import { SOMEONE_ELSES } from '@/lib/api';
 import type { ChatAgent, ChatAttachment, ChatMessage, ChatThread, ChatThreadPatch, ChatThreadRow, MessageFeedback, SendInput, WidgetAction } from '@/lib/types/chat';
 import type { RetrievalTrace } from '@/lib/types/knowledge-retrieval';
 
+import { chatListPlace } from './chat-list';
+
 export function ChatWorkspace({ threadId }: { threadId?: string }) {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const chatBar = chatListPlace(useFlagState('area_tabs'), usePathname()) === 'column';
+  const shell = chatBar ? <HeaderActions compact /> : undefined;
   const me = useCurrentPerson().name || undefined;
   const thread = useChatThread(threadId);
   const agents = useChatAgents();
@@ -106,6 +115,7 @@ export function ChatWorkspace({ threadId }: { threadId?: string }) {
       {actions.stepUpDialog}
       {threadId ? (
         <ThreadView
+          shell={shell}
           threadId={threadId}
           query={thread}
           live={live}
@@ -135,7 +145,7 @@ export function ChatWorkspace({ threadId }: { threadId?: string }) {
           agents={agents}
           me={me}
           initialAgentId={searchParams.get('agent') ?? undefined}
-          header={<span className="px-1 text-sm font-semibold">New chat</span>}
+          shell={shell}
           creating={create.isPending}
           onStart={async (agentId, kbIds, text, attachments, connectorsOff, skill) => {
             try {
@@ -181,6 +191,7 @@ export function ChatWorkspace({ threadId }: { threadId?: string }) {
 
 
 function ThreadView({
+  shell,
   threadId,
   query,
   live,
@@ -205,6 +216,7 @@ function ThreadView({
   onFeedback,
   onWidgetAction,
 }: {
+  shell?: React.ReactNode;
   threadId: string;
   query: ReturnType<typeof useChatThread>;
   live?: LiveTurn;
@@ -242,18 +254,26 @@ function ThreadView({
   const picksKnowledge = useCan('knowledge', 'view') === true;
   // What I remember is the person's own memories with this agent, so only the chat's owner is offered it.
   const [memoryOpen, setMemoryOpen] = React.useState(false);
+  // A phone's bar has room for the title alone, so the agent, knowledge, settings, memory and Share move into the menu.
+  const phone = useIsMobile();
+  const [settingsOpen, setSettingsOpen] = React.useState(false);
+  const [knowledgeOpen, setKnowledgeOpen] = React.useState(false);
   const lastAssistant = [...messages].reverse().find((m) => m.role === 'assistant');
   const pausedOnBudget = lastAssistant?.budget?.state === 'waiting';
   // Replies name their agent once the conversation has had more than one (a handover).
   const severalAgents = !!t?.startAgentId || new Set(messages.flatMap((m) => (m.role === 'assistant' && m.agentName ? [m.agentName] : []))).size > 1;
   const handTo = (to: { id: string; name: string }, back = false) => onPatch(threadId, { agentId: to.id }, back ? `Back to ${to.name}` : `${to.name} has the chat`);
+  const share = () => onCopy(`${window.location.origin}/chat/${threadId}`, 'Link copied. People with access to this workspace can open it read-only.');
+  const changeKnowledge = (ids: string[]) => onPatch(threadId, { kbIds: ids }, 'Knowledge updated for the next answer');
+  const newerVersion = t && agent && agent.version !== t.agentVersion ? `v${agent.version} is live; new chats use it` : null;
+  const kbNamesShown = t?.kbIds.map((id) => kbs.find((k) => k.id === id)?.name ?? id).join(', ');
 
   if (someoneElses)
     return (
       <>
-        <header className="flex min-h-12 items-center gap-2 border-b px-3 py-2">
-          <span className="px-1 text-sm font-semibold">Someone else’s conversation</span>
-        </header>
+        <ChatBar shell={shell}>
+          <span className="truncate px-1 text-sm font-semibold">Someone else’s conversation</span>
+        </ChatBar>
         <div className="flex flex-1 items-center justify-center p-6">
           <EmptyState
             icon={MessageSquareDashed}
@@ -270,9 +290,9 @@ function ThreadView({
   if (notFound)
     return (
       <>
-        <header className="flex min-h-12 items-center gap-2 border-b px-3 py-2">
-          <span className="px-1 text-sm font-semibold">Chat not found</span>
-        </header>
+        <ChatBar shell={shell}>
+          <span className="truncate px-1 text-sm font-semibold">Chat not found</span>
+        </ChatBar>
         <div className="flex flex-1 items-center justify-center p-6">
           <EmptyState
             icon={MessageSquareDashed}
@@ -287,89 +307,137 @@ function ThreadView({
 
   return (
     <>
-      {/* Two lines at any width: the title beside the actions, then the agent and its knowledge. */}
-      <header className="flex min-h-12 items-start gap-2 border-b px-3 py-2">
-        <div className="min-w-0 flex-1">
-          {t && editingTitle ? (
-            <Input
-              autoFocus
-              value={titleDraft}
-              onChange={(e) => setTitleDraft(e.target.value)}
-              onBlur={() => {
-                if (titleDraft.trim() && titleDraft.trim() !== t.title) onPatch(t.id, { title: titleDraft.trim() });
-                setEditingTitle(false);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
-                if (e.key === 'Escape') setEditingTitle(false);
-              }}
-              className="h-8 max-w-md"
-              aria-label="Chat title"
-            />
-          ) : t ? (
-            <button
-              type="button"
-              disabled={!owner}
-              title={owner ? 'Rename' : undefined}
-              className="max-w-full truncate rounded px-1 text-left text-sm font-semibold enabled:hover:bg-accent"
-              onClick={() => {
-                setTitleDraft(t.title);
-                setEditingTitle(true);
-              }}
-            >
-              {t.title}
-            </button>
-          ) : (
-            <Skeleton className="h-5 w-48" />
-          )}
-          {t && (
-            <div className="mt-1 flex min-w-0 items-center gap-2 px-1">
-              <Link href={`/build/agents/${t.agentId}`} className="inline-flex max-w-[60%] shrink-0 items-center gap-1 text-xs text-muted-foreground hover:text-foreground hover:underline">
-                <Bot className="size-3.5 shrink-0" /> <span className="truncate">{t.agentName} · v{t.agentVersion}</span>
-              </Link>
-              {agent && agent.version !== t.agentVersion && <span className="hidden shrink-0 text-[11px] text-muted-foreground sm:inline">(v{agent.version} is live; new chats use it)</span>}
-              {picksKnowledge && <KbChips kbs={kbs} within={within} value={t.kbIds} onChange={(ids) => onPatch(t.id, { kbIds: ids }, 'Knowledge updated for the next answer')} disabled={readOnly} agentName={agent?.name} oneLine />}
-            </div>
-          )}
-        </div>
-        {t && (
-          <div className="flex shrink-0 items-center gap-1">
-            {owner && !t.archived && <ThreadSettingsButton threadId={t.id} />}
-            {owner && (
-              <Button variant="ghost" size="sm" onClick={() => setMemoryOpen(true)} data-testid="memory-button">
-                <Brain className="size-4" /> <span className="sr-only sm:not-sr-only">Memory</span>
-              </Button>
-            )}
-            {owner && <MemorySheet agentId={t.agentId} agentName={t.agentName} open={memoryOpen} onOpenChange={setMemoryOpen} />}
-            <Button variant="outline" size="sm" onClick={() => onCopy(`${window.location.origin}/chat/${t.id}`, 'Link copied. People with access to this workspace can open it read-only.')}>
-              <Link2 className="size-4" /> <span className="sr-only sm:not-sr-only">Share</span>
-            </Button>
-            {owner && (
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" size="icon" className="size-8" aria-label="Chat actions">
-                    <MoreHorizontal className="size-4" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  {!t.archived && (
-                    <DropdownMenuItem onClick={() => onPatch(t.id, { pinned: !t.pinned }, t.pinned ? 'Unpinned' : 'Pinned')}>
-                      {t.pinned ? <PinOff className="size-4" /> : <Pin className="size-4" />} {t.pinned ? 'Unpin' : 'Pin'}
-                    </DropdownMenuItem>
+      <ChatBar
+        shell={shell}
+        controls={
+          t && (
+            <div className="flex shrink-0 items-center gap-1">
+              {!phone && (
+                <>
+                  {owner && !t.archived && <ThreadSettingsButton threadId={t.id} />}
+                  {owner && (
+                    <Button variant="ghost" size="sm" onClick={() => setMemoryOpen(true)} data-testid="memory-button">
+                      <Brain className="size-4" /> <span className="sr-only @min-[1000px]/chat-bar:not-sr-only">Memory</span>
+                    </Button>
                   )}
-                  <DropdownMenuItem onClick={() => onArchive(t)}>
-                    {t.archived ? <ArchiveRestore className="size-4" /> : <Archive className="size-4" />} {t.archived ? 'Restore' : 'Archive'}
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem variant="destructive" onClick={() => onDelete(t)}>
-                    <Trash2 className="size-4" /> Delete
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            )}
-          </div>
+                  <Button variant="outline" size="sm" onClick={share}>
+                    <Link2 className="size-4" /> <span className="sr-only @min-[1000px]/chat-bar:not-sr-only">Share</span>
+                  </Button>
+                </>
+              )}
+              {(owner || phone) && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="ghost" size="icon" className="size-8" aria-label="Chat actions">
+                      <MoreHorizontal className="size-4" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className={phone ? 'w-64' : undefined}>
+                    {phone && (
+                      <>
+                        <DropdownMenuItem asChild>
+                          <Link href={`/build/agents/${t.agentId}`}>
+                            <Bot className="size-4" /> <span className="truncate">{t.agentName} · v{t.agentVersion}</span>
+                          </Link>
+                        </DropdownMenuItem>
+                        {newerVersion && <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">{newerVersion}</DropdownMenuLabel>}
+                        {picksKnowledge &&
+                          (readOnly ? (
+                            kbNamesShown && <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Knowledge: {kbNamesShown}</DropdownMenuLabel>
+                          ) : (
+                            <DropdownMenuItem onClick={() => setKnowledgeOpen(true)}>
+                              <Database className="size-4" /> <span className="truncate">{kbNamesShown ? `Knowledge: ${kbNamesShown}` : 'Add knowledge'}</span>
+                            </DropdownMenuItem>
+                          ))}
+                        <DropdownMenuSeparator />
+                        {owner && !t.archived && (
+                          <DropdownMenuItem onClick={() => setSettingsOpen(true)}>
+                            <SlidersHorizontal className="size-4" /> Thread settings
+                          </DropdownMenuItem>
+                        )}
+                        {owner && (
+                          <DropdownMenuItem onClick={() => setMemoryOpen(true)} data-testid="memory-button">
+                            <Brain className="size-4" /> Memory
+                          </DropdownMenuItem>
+                        )}
+                        <DropdownMenuItem onClick={share}>
+                          <Link2 className="size-4" /> Share
+                        </DropdownMenuItem>
+                        {owner && <DropdownMenuSeparator />}
+                      </>
+                    )}
+                    {owner && (
+                      <>
+                        {!t.archived && (
+                          <DropdownMenuItem onClick={() => onPatch(t.id, { pinned: !t.pinned }, t.pinned ? 'Unpinned' : 'Pinned')}>
+                            {t.pinned ? <PinOff className="size-4" /> : <Pin className="size-4" />} {t.pinned ? 'Unpin' : 'Pin'}
+                          </DropdownMenuItem>
+                        )}
+                        <DropdownMenuItem onClick={() => onArchive(t)}>
+                          {t.archived ? <ArchiveRestore className="size-4" /> : <Archive className="size-4" />} {t.archived ? 'Restore' : 'Archive'}
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem variant="destructive" onClick={() => onDelete(t)}>
+                          <Trash2 className="size-4" /> Delete
+                        </DropdownMenuItem>
+                      </>
+                    )}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
+            </div>
+          )
+        }
+      >
+        {t && editingTitle ? (
+          <Input
+            autoFocus
+            value={titleDraft}
+            onChange={(e) => setTitleDraft(e.target.value)}
+            onBlur={() => {
+              if (titleDraft.trim() && titleDraft.trim() !== t.title) onPatch(t.id, { title: titleDraft.trim() });
+              setEditingTitle(false);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+              if (e.key === 'Escape') setEditingTitle(false);
+            }}
+            className="h-8 max-w-md"
+            aria-label="Chat title"
+          />
+        ) : t ? (
+          <button
+            type="button"
+            disabled={!owner}
+            title={owner ? 'Rename' : undefined}
+            className="min-h-7 min-w-12 truncate rounded px-1 text-left text-sm font-semibold enabled:hover:bg-accent"
+            onClick={() => {
+              setTitleDraft(t.title);
+              setEditingTitle(true);
+            }}
+          >
+            {t.title}
+          </button>
+        ) : (
+          <Skeleton className="h-5 w-48" />
         )}
-      </header>
+        {t && !phone && !editingTitle && (
+          <>
+            <Link href={`/build/agents/${t.agentId}`} title={newerVersion ?? undefined} className="inline-flex min-h-6 max-w-56 min-w-6 items-center gap-1 text-xs text-muted-foreground hover:text-foreground hover:underline">
+              <Bot className="size-3.5 shrink-0" /> <span className="truncate">{t.agentName} · v{t.agentVersion}</span>
+            </Link>
+            {newerVersion && <span className="hidden shrink-0 text-[11px] text-muted-foreground @min-[1000px]/chat-bar:inline">({newerVersion})</span>}
+            {picksKnowledge && <KbChips kbs={kbs} within={within} value={t.kbIds} onChange={changeKnowledge} disabled={readOnly} agentName={agent?.name} oneLine />}
+          </>
+        )}
+      </ChatBar>
+      {t && owner && <MemorySheet agentId={t.agentId} agentName={t.agentName} open={memoryOpen} onOpenChange={setMemoryOpen} />}
+      {t && settingsOpen && <ThreadSettingsSheet threadId={t.id} open={settingsOpen} onOpenChange={setSettingsOpen} />}
+      {t && (
+        <DialogShell open={knowledgeOpen} onOpenChange={setKnowledgeOpen} size="sm" title="Knowledge" description={within && agent ? `${agent.name} can answer from` : 'Answer from these knowledge bases'}>
+          <KbMenu within={within} agentName={agent?.name} value={t.kbIds} onChange={changeKnowledge} />
+        </DialogShell>
+      )}
 
       {query.isPending && !live ? (
         <MessagesSkeleton />

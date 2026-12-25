@@ -49,14 +49,14 @@ export function ThreadSettingsButton({ threadId, disabled }: { threadId: string;
   return (
     <>
       <Button variant="ghost" size="sm" onClick={() => setOpen(true)} disabled={disabled} aria-label="Thread settings">
-        <SlidersHorizontal className="size-4" /> <span className="sr-only sm:not-sr-only">Settings</span>
+        <SlidersHorizontal className="size-4" /> <span className="sr-only @min-[1000px]/chat-bar:not-sr-only">Settings</span>
       </Button>
       {open && <ThreadSettingsSheet threadId={threadId} open={open} onOpenChange={setOpen} />}
     </>
   );
 }
 
-function ThreadSettingsSheet({ threadId, open, onOpenChange }: { threadId: string; open: boolean; onOpenChange: (o: boolean) => void }) {
+export function ThreadSettingsSheet({ threadId, open, onOpenChange }: { threadId: string; open: boolean; onOpenChange: (o: boolean) => void }) {
   const settings = useThreadSettings(threadId, open);
   const save = useSaveThreadSettings(threadId);
   const [draft, setDraft] = React.useState<Draft | null>(null);

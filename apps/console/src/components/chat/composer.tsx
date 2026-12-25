@@ -49,11 +49,11 @@ export function KbChips({ kbs, within, value, onChange, disabled, agentName, one
   return (
     <div className={cn('flex items-center gap-1.5', oneLine ? 'min-w-0 overflow-x-auto [scrollbar-width:none] [&>*]:shrink-0' : 'flex-wrap')}>
       {selected.map((k) => (
-        <Badge key={k.id} variant="outline" className="h-6 gap-1.5 rounded-full bg-background pr-1 pl-2 font-normal">
+        <Badge key={k.id} variant="outline" className={cn('gap-1.5 rounded-full bg-background pl-2 font-normal', oneLine ? 'h-7 pr-0' : 'h-6 pr-1')}>
           <KbDot color={k.color} className="size-2" />
           <span className="max-w-40 truncate">{k.name}</span>
           {!disabled && (
-            <Button type="button" variant="ghost" size="icon" className="size-4 rounded-full" onClick={() => onChange(value.filter((v) => v !== k.id))} aria-label={`Remove ${k.name}`}>
+            <Button type="button" variant="ghost" size="icon" className={cn('rounded-full', oneLine ? 'size-6' : 'size-4')} onClick={() => onChange(value.filter((v) => v !== k.id))} aria-label={`Remove ${k.name}`}>
               <X className="size-3" />
             </Button>
           )}
@@ -78,7 +78,7 @@ export function KbChips({ kbs, within, value, onChange, disabled, agentName, one
   );
 }
 
-function KbMenu({ within, agentName, value, onChange }: { within?: string[]; agentName?: string; value: string[]; onChange: (ids: string[]) => void }) {
+export function KbMenu({ within, agentName, value, onChange }: { within?: string[]; agentName?: string; value: string[]; onChange: (ids: string[]) => void }) {
   const [search, setSearch] = React.useState('');
   const found = useKnowledgeBaseSearch(search, true, within);
   const list = found.data ?? [];

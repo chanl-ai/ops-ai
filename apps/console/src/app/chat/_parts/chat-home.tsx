@@ -4,6 +4,7 @@ import * as React from 'react';
 import { Bot } from 'lucide-react';
 
 import { Suggestion } from '@/components/ai-elements/suggestion';
+import { ChatBar } from '@/components/chat/chat-bar';
 import { Composer } from '@/components/chat/composer';
 import { NewChatConnectorsPicker } from '@/components/chat/connectors-picker';
 import { QueryError } from '@/components/shared/query-states';
@@ -14,6 +15,7 @@ import { useCan } from '@/hooks/me-queries';
 import { useOverview } from '@/hooks/queries';
 import { hintsFrom } from '@/lib/overview';
 import type { ChatAttachment, SkillPick } from '@/lib/types/chat';
+import { cn } from '@/lib/utils';
 
 /** The four general ways to begin when nothing waits, each sent as the first message; the Ops Assistant answers them with cards. */
 const STARTS = [
@@ -38,15 +40,15 @@ export function ChatHome({
   agents,
   me,
   initialAgentId,
-  header,
+  shell,
   creating,
   onStart,
 }: {
   agents: ReturnType<typeof useChatAgents>;
   me?: string;
   initialAgentId?: string;
-  /** The rail button and title, drawn by the workspace. */
-  header: React.ReactNode;
+  /** The header's search, What's new and notifications, when this page draws them. */
+  shell?: React.ReactNode;
   creating: boolean;
   /** `agentId` undefined starts on the team's default, made on the first chat when the team has none. */
   /** `connectorsOff`: the apps the picker left out, which the new chat takes before its first message. */
@@ -76,28 +78,33 @@ export function ChatHome({
 
   return (
     <>
-      <header className="flex min-h-12 items-center gap-2 border-b px-3 py-2">
-        {header}
-        {list.length > 0 && (
-          <div className="ml-auto">
-            <Select value={agent?.id ?? ''} onValueChange={setPicked}>
-              <SelectTrigger size="sm" className="w-auto max-w-56 [&_[data-slot=select-value]]:truncate" aria-label="Agent" data-testid="home-agent">
-                <Bot className="size-4 text-muted-foreground" />
-                {/* The name alone: the Default mark belongs to the list, and in a narrow header it cut the name short. */}
-                <SelectValue placeholder="Ops Assistant">{agent?.name}</SelectValue>
-              </SelectTrigger>
-              <SelectContent align="end">
-                {list.map((a) => (
-                  <SelectItem key={a.id} value={a.id}>
-                    {a.name}
-                    {a.id === defaultId && <span className="text-muted-foreground"> · Default</span>}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        )}
-      </header>
+      <ChatBar
+        shell={shell}
+        controls={
+          list.length > 0 ? (
+            <div className="min-w-0">
+              <Select value={agent?.id ?? ''} onValueChange={setPicked}>
+                <SelectTrigger size="sm" className="w-auto max-w-56 min-w-0 [&_[data-slot=select-value]]:truncate" aria-label="Agent" data-testid="home-agent">
+                  <Bot className="size-4 text-muted-foreground" />
+                  {/* The name alone: the Default mark belongs to the list, and in a narrow header it cut the name short. */}
+                  <SelectValue placeholder="Ops Assistant">{agent?.name}</SelectValue>
+                </SelectTrigger>
+                <SelectContent align="end">
+                  {list.map((a) => (
+                    <SelectItem key={a.id} value={a.id}>
+                      {a.name}
+                      {a.id === defaultId && <span className="text-muted-foreground"> · Default</span>}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          ) : undefined
+        }
+      >
+        {/* Beside the header's actions a phone has no room for both the words and the agent's name. */}
+        <span className={cn('truncate px-1 text-sm font-semibold', shell && 'max-sm:sr-only')}>New chat</span>
+      </ChatBar>
       {agents.isError ? (
         <div className="p-6">
           <QueryError what="agents" onRetry={() => agents.refetch()} error={agents.error} retrying={agents.isFetching} />

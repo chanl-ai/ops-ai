@@ -7,10 +7,9 @@ import { onlineManager, useQueryClient } from '@tanstack/react-query';
 
 import { Alert, AlertDescription } from '@/components/ui/alert';
 
-import { WhatsNew } from '@/components/shared/whats-new';
 import { AppSidebar } from '@/components/app-sidebar';
 import { ChatLoading } from '@/components/chat/chat-loading';
-import { inChatWorkspace } from '@/app/chat/_parts/chat-list';
+import { chatListPlace, inChatWorkspace } from '@/app/chat/_parts/chat-list';
 import { readSidebarOpen } from '@/components/shell/sidebar-open';
 import { resetChosenSignOut, signOutWasChosen } from '@/components/shell/session-end';
 import { SettingsSidebar } from '@/components/settings/settings-sidebar';
@@ -27,12 +26,12 @@ import { useTeam, useTeamReady } from '@/hooks/use-team';
 import { setCurrentTeamId } from '@/lib/api';
 import { isUnreachable } from '@/lib/api/unreachable';
 import { useServicesDown } from '@/hooks/services-down';
+import { useFlagState } from '@/hooks/flag-queries';
 import { authProvider } from '@/lib/auth';
 import { isAuthPath } from '@/lib/auth/next-path';
 import { inSettings, LIVE_TREE } from '@/lib/settings-tree';
 
-import { HeaderNotifications } from './header-notifications';
-import { HeaderSearch } from './header-search';
+import { HeaderActions } from './header-actions';
 
 /** The sign-in window's pages open in a small window of their own: while the session loads they show a spinner. */
 const inSignInWindow = (pathname: string) => pathname.startsWith('/connections/');
@@ -75,6 +74,8 @@ function Guarded({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const params = useSearchParams();
   const router = useRouter();
+  // The chat pages with their own list column draw one bar of their own in place of the site header.
+  const chatBar = chatListPlace(useFlagState('area_tabs'), pathname) === 'column';
   const { session, status } = useSession();
   const policy = useSignInPolicy();
   // `mock` selects a designed state for one load; carried into `next` it would sign the person out again on return.
@@ -130,7 +131,7 @@ function Guarded({ children }: { children: React.ReactNode }) {
       </main>
     );
   return (
-    <SidebarProvider defaultOpen={sidebarWasOpen} style={{ '--header-height': 'calc(var(--spacing) * 14)', '--sidebar-width': '14rem' } as React.CSSProperties}>
+    <SidebarProvider defaultOpen={sidebarWasOpen} style={{ '--header-height': chatBar ? '0px' : 'calc(var(--spacing) * 14)', '--sidebar-width': '14rem' } as React.CSSProperties}>
       {/* The first Tab stop: it skips the sidebar's links to the page itself. */}
       <a
         href="#main-content"
@@ -148,15 +149,7 @@ function Guarded({ children }: { children: React.ReactNode }) {
       {/* Inside settings the app sidebar is replaced by the settings sidebar. */}
       {inSettings(pathname) ? <SettingsSidebar variant="inset" tree={LIVE_TREE} /> : <AppSidebar variant="inset" />}
       <SidebarInset id="main-content" tabIndex={-1} className="h-[calc(100svh-1rem)] min-w-0 overflow-hidden outline-none">
-        <SiteHeader
-          actions={
-            <>
-              <HeaderSearch />
-              <WhatsNew />
-              <HeaderNotifications />
-            </>
-          }
-        />
+        {!chatBar && <SiteHeader actions={<HeaderActions />} />}
         {/* The page scrolls here; it and every box inside that scrolls take a keyboard stop when nothing in them can. */}
         <div ref={setScroller} className="@container/main flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto">
           <ServicesDownBanner />
