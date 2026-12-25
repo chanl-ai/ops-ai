@@ -291,6 +291,11 @@ async def test_an_old_request_does_not_publish_a_different_workflow_saved_under_
         await reopened(rt, request_id, before)
     other = {"definition": definition(wid, outcome="never_reviewed")}
     assert _data(await c.post("/v1/workflows/definitions", json=other, headers=BUILDER_A), 201)["version"] == 1
+    # Nobody asked to publish the new workflow, so the Workflows list shows it as the draft its own page shows.
+    page = {"page": 1, "pageSize": 50}
+    listed = _data(await c.get("/v1/workflows/definitions", params=page, headers=BUILDER_A))["data"]
+    shown = {row["workflowId"]: row["status"] for row in listed}
+    assert shown == {wid: "draft"}, f"the Workflows list shows the workflow nobody asked to publish as {shown}"
 
     late = await decide(c, request_id, "approved")
     now = _data(await c.get(path, headers=BUILDER_A))
