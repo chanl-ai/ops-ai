@@ -6,7 +6,7 @@ whole project (`src/<package>/plugin.yaml`). tools-service loads every plugin in
 tools-service log and the rest still load. kb-service reaches a plugin's knowledge sources through tools-service. An
 empty folder means the install has no plugins.
 
-Locally this is the main checkout's `plugins/` (`plugins_dir` in `ops_service_kit` settings); in Docker and Kubernetes
+Locally this is the `plugins/` of the checkout the stack was started from (`plugins_dir` in `ops_service_kit` settings); in Docker and Kubernetes
 it is a mounted volume named by `OPS_PLUGINS_DIR`. Everything here except this README is ignored by git, so a plugin's
 source lives in its own repository or under `examples/plugins/`.
 
