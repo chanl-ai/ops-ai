@@ -89,13 +89,13 @@ def test_a_full_plan_runs_every_suite_make_verify_runs(tmp_path: Path) -> None:
 def test_the_long_suites_run_as_shards_beside_their_checks(tmp_path: Path) -> None:
     jobs = json.loads(plan(tmp_path, "make/env.mk")["service_jobs"])
     agents = sorted(j["part"] for j in jobs if j["service"] == "agents-service")
-    assert agents == ["checks"] + [f"test {i}/4" for i in range(1, 5)], agents
+    assert agents == ["checks"] + [f"test {i}/5" for i in range(1, 6)], agents
     tools = sorted(j["part"] for j in jobs if j["service"] == "tools-service")
     assert tools == ["checks"] + [f"test {i}/4" for i in range(1, 5)], tools
     kb = sorted(j["part"] for j in jobs if j["service"] == "kb-service")
     assert kb == ["checks", "test 1/2", "test 2/2"], kb
     platform = sorted(j["part"] for j in jobs if j["service"] == "platform-service")
-    assert platform == ["checks", "test 1/3", "test 2/3", "test 3/3"], platform
+    assert platform == ["checks", "test 1/2", "test 2/2"], platform
     # The checks part runs `make checks`, which verify must include so neither runs less than the other.
     for service in {j["service"] for j in jobs if j["part"] == "checks"}:
         makefile = (ROOT / "services" / service / "Makefile").read_text()
