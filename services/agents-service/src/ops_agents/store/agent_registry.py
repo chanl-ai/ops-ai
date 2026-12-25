@@ -54,6 +54,11 @@ registry_agents = sa.Table(
     # changed by a person, `managed` can, and the template's fields come back on the next provisioning run.
     sa.Column("template_id", sa.String(120), index=True, info=LISTED),
     sa.Column("protection", sa.String(16)),
+    # Who answers for the agent, and the class of data a builder declared for it; null is not set. They are the
+    # agent's, not a version's, so changing one saves no version.
+    sa.Column("owner_email", sa.String(200)),
+    sa.Column("sponsor_email", sa.String(200)),
+    sa.Column("declared_data_class", sa.String(16)),
     # A slug is unique within its tenant only.
     sa.UniqueConstraint("tenant_id", "slug", name="uq_registry_agents_tenant_slug"),
     # The agents list, one team's page by update time or version.
@@ -305,7 +310,8 @@ async def publish_requested(c: AsyncConnection, kind: str, subject_id: str, vers
 
 
 class AgentRow(Out):
-    """An agent's row: its slug, owning team, newest and served version, and the template that made it."""
+    """An agent's row: its slug, owning team, newest and served version, the template that made it, and who answers
+    for it."""
 
     tenant_id: str
     id: str
@@ -318,6 +324,9 @@ class AgentRow(Out):
     updated_at: str
     template_id: str | None
     protection: str | None
+    owner_email: str | None
+    sponsor_email: str | None
+    declared_data_class: str | None
 
 
 class AgentVersionRow(Out):
@@ -649,6 +658,8 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
         published: bool = False,
         template_id: str | None = None,
         protection: str | None = None,
+        owner: str | None = None,
+        sponsor: str | None = None,
         conn: AsyncConnection | None = None,
     ) -> str:
         if conn is None:
@@ -662,6 +673,8 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
                     published=published,
                     template_id=template_id,
                     protection=protection,
+                    owner=owner,
+                    sponsor=sponsor,
                     conn=c,
                 )
         c = conn
@@ -680,6 +693,8 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
                 updated_at=at,
                 template_id=template_id,
                 protection=protection,
+                owner_email=owner,
+                sponsor_email=sponsor,
             )
         )
         await c.execute(
