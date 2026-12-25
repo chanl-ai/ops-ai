@@ -24,6 +24,10 @@ that drops comments (`pg_dump --no-comments`, a data-only copy) loses it and lea
   uv run python scripts/schema_sync.py <database url> --note    # after a migrate: record what ran (make migrate)
   uv run python scripts/schema_sync.py <database url> --reset --confirmed-by-reset-db  # empty it (make reset-db only)
   uv run python scripts/schema_sync.py <database url> --create  # make the database when missing (OPS_INFRA=shared)
+      --run-dir <dir>   # the offset's run folder: stop at a database another checkout used, and record this one
+      --checkout <dir>  # the checkout asking (default: this script's)
+      --adopt           # take the database whoever used it (ADOPT_DB=1)
+  uv run python scripts/schema_sync.py <database url> --check-owner  # that stop alone: creates and records nothing
   uv run python scripts/schema_sync.py <database url> --recorded  # each chain's recorded revision, one line each
 
 Each service keeps its own chain and version table in the one database. The reset drops the whole database rather
@@ -375,10 +379,32 @@ async def reset(url: str, confirmed: bool = False) -> None:
     print(f"schema_sync: {name} dropped and recreated empty; make migrate builds it from the chains")
 
 
-async def create(url: str, mine: bool = True) -> None:
-    """Make the database when it is missing; one that exists is left alone. Only an offset stack's own
-    ops_runtime_<offset> on the shared postgres goes through here. A database that exists and is not `mine` (another
-    checkout's stack, or left over) stops."""
+def last_checkout(run: Path) -> str:
+    """The checkout an offset's run folder names: `db-made` (written by `--create`), else the newest run stamp
+    stack.sh left ("<checkout> <commit>"), for a stack started before `db-made` recorded it. Every worktree shares
+    the folder, so the files being there says nothing about who wrote them."""
+    made = run / "db-made"
+    if made.exists() and made.read_text().strip():
+        return made.read_text().strip()
+    stamps = sorted(run.glob("*.rev"), key=lambda p: p.stat().st_mtime)
+    return stamps[-1].read_text().strip().rsplit(" ", 1)[0] if stamps else ""
+
+
+def refusal(run: Path, checkout: Path) -> str:
+    """Why an existing database at this offset is not `checkout`'s to migrate, or nothing when it is."""
+    other = last_checkout(run)
+    if not other:
+        # A stopped stack leaves only `db-heads`: it was used here, by a checkout nothing names.
+        return "" if (run / "db-heads").exists() else "this checkout has not used it"
+    if Path(other).resolve() == checkout.resolve():
+        return ""
+    gone = "" if Path(other).is_dir() else ", which is gone"
+    return f"it was last used by the checkout at {other}{gone}"
+
+
+async def create(url: str, refused: str = "", make_missing: bool = True) -> None:
+    """Make the database when it is missing; one that exists is left alone, or stops the run with `refused`. Only an
+    offset stack's own ops_runtime_<offset> on the shared postgres goes through here."""
     dsn, name = _dsn(url)
     if not name or name.startswith(REFUSED):
         raise SystemExit(f"schema_sync: refusing to create {name!r}; its runner owns it")
@@ -386,13 +412,13 @@ async def create(url: str, mine: bool = True) -> None:
     admin = await asyncpg.connect(dsn.rsplit("/", 1)[0] + "/postgres")
     try:
         if not await admin.fetchval("SELECT 1 FROM pg_database WHERE datname = $1", name):
-            await admin.execute(f'CREATE DATABASE "{name}"')
-            print(f"schema_sync: created {name}")
-        elif not mine:
+            if make_missing:
+                await admin.execute(f'CREATE DATABASE "{name}"')
+                print(f"schema_sync: created {name}")
+        elif refused:
             raise SystemExit(
-                f"schema_sync: database {name} already exists and this checkout has not used it: it is another "
-                "checkout's stack or left over. Nothing was migrated. "
-                "Pick another OPS_PORT_OFFSET, or ADOPT_DB=1 to use it."
+                f"schema_sync: database {name} already exists and {refused}. Nothing was migrated. Pick another "
+                "OPS_PORT_OFFSET, or ADOPT_DB=1 to use it as it is, or ADOPT_DB=1 RESET=1 to start it empty."
             )
     finally:
         await admin.close()
@@ -403,15 +429,15 @@ def main() -> int:
         print(__doc__)
         return 2
     url = sys.argv[1]
-    if "--create" in sys.argv[2:]:
-        args = sys.argv[2:]
+    args = sys.argv[2:]
+    if "--create" in args or "--check-owner" in args:
         run = Path(args[args.index("--run-dir") + 1]) if "--run-dir" in args else None
-        # `db-made` is written below; `db-heads` by stack.sh after a migrate, so a checkout already in use goes on.
-        used = run is None or (run / "db-made").exists() or (run / "db-heads").exists()
-        asyncio.run(create(url, used or "--adopt" in args))
-        if run:
+        checkout = Path(args[args.index("--checkout") + 1]) if "--checkout" in args else ROOT
+        refused = refusal(run, checkout) if run and "--adopt" not in args else ""
+        asyncio.run(create(url, refused, "--create" in args))
+        if run and "--create" in args:
             run.mkdir(parents=True, exist_ok=True)
-            (run / "db-made").touch()
+            (run / "db-made").write_text(f"{checkout.resolve()}\n")
         return 0
     if "--reset" in sys.argv[2:]:
         asyncio.run(reset(url, CONFIRMED in sys.argv[2:]))
