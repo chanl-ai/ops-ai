@@ -126,6 +126,8 @@ async def test_a_step_approved_the_day_after_it_stopped_is_told_the_first_days_d
     now = [DAY_ONE]
     # raising=False: while the clock does not exist the test fails on the prompt it reads, not on this line.
     monkeypatch.setattr(common, "now_utc", lambda: now[0], raising=False)
+    # The engine stamps a step's start with its own clock; both clocks tell the same time, as they do in a process.
+    monkeypatch.setattr("ops_engine.store.steps.now_iso", lambda: now[0].isoformat().replace("+00:00", "Z"))
     tenant, model, notes = f"t-{uuid4().hex[:8]}", DatedNotes(), Notes()
     agent_id = f"ag_{uuid4().hex[:8]}"
     # The agent's own loop, one pass with no plan, so the turn stops at the write and nowhere before it.
