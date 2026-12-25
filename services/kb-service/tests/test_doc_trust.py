@@ -87,6 +87,7 @@ async def events(engine: AsyncEngine, tenant: str, name: str) -> int:
             return int((await c.execute(q)).scalar_one())
 
 
+@pytest.mark.postgresql_only("asks the keyword lane, which SQL Server does not have")
 async def test_an_outdated_document_leaves_search_and_the_test_sheet_until_the_mark_is_cleared(
     engine: AsyncEngine, tenant: str
 ) -> None:
@@ -101,6 +102,7 @@ async def test_an_outdated_document_leaves_search_and_the_test_sheet_until_the_m
         assert await searched(james, kb_id, "outgoing wire costs") == ["Wire fees"]
 
 
+@pytest.mark.postgresql_only("asks the keyword lane, which SQL Server does not have")
 async def test_a_verified_document_passes_its_equal_and_never_one_scoring_over_15_percent_higher(
     engine: AsyncEngine, tenant: str
 ) -> None:
@@ -135,6 +137,7 @@ async def test_verify_dates_the_next_review_from_the_bases_period_or_the_date_gi
         assert (await item(james, ids["Card limits"]))["reviewDue"][:10] == until
 
 
+@pytest.mark.postgresql_only("asks the keyword lane, which SQL Server does not have")
 async def test_a_verification_past_its_review_date_reads_expired_and_stops_lifting_the_document(
     engine: AsyncEngine, tenant: str
 ) -> None:
@@ -160,6 +163,7 @@ async def test_the_review_date_sits_beside_the_next_sync_date_and_does_not_repla
         assert shown["reviewDue"][:10] == due and shown["reviewBy"] == "", shown
 
 
+@pytest.mark.postgresql_only("asks the keyword lane, which SQL Server does not have")
 async def test_a_readers_flag_asks_the_owner_and_leaves_the_document_in_answers(
     engine: AsyncEngine, tenant: str
 ) -> None:
@@ -238,6 +242,7 @@ async def test_a_passed_review_date_tells_the_owner_once_however_often_the_pass_
     assert await events(engine, tenant, "knowledge.document.review_due") == 1
 
 
+@pytest.mark.postgresql_only("asks the keyword lane, which SQL Server does not have")
 async def test_a_verified_only_search_leaves_out_what_nobody_verified(engine: AsyncEngine, tenant: str) -> None:
     async with builder(engine, tenant) as james:
         kb_id, ids = await base_with(james, ("Fees one", FEES), ("Fees two", FEES))

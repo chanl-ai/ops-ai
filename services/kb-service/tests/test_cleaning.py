@@ -78,6 +78,7 @@ async def test_furniture_is_left_out_and_turning_it_back_on_reads_nothing_again(
         assert len(readings.reads) == reads, "a cleaning change splits the stored reading again"
 
 
+@pytest.mark.postgresql_only("asks the keyword lane, which SQL Server does not have")
 async def test_the_same_text_in_two_sources_of_a_base_answers_once(client: httpx.AsyncClient) -> None:
     kb = data(
         await client.post("/v1/knowledge-bases", json={"name": "Claims", "owner": "james@harborpine.example"}), 201
@@ -259,6 +260,7 @@ def counts(passages: dict[str, list[dict[str, Any]]]) -> dict[str, int]:
 ONCE = {"keyword": 1, "meaning": 1}
 
 
+@pytest.mark.postgresql_only("asks the keyword lane, which SQL Server does not have")
 @pytest.mark.parametrize(
     "step",
     [
@@ -311,6 +313,7 @@ async def test_the_copy_that_stays_is_found_once_and_is_not_said_to_be_left_out(
     assert (counts(after), said_left_out) == (ONCE, []), warnings
 
 
+@pytest.mark.postgresql_only("asks the keyword lane, which SQL Server does not have")
 async def test_a_live_pair_of_copies_still_answers_once_after_both_sources_sync_again(
     both_lanes: httpx.AsyncClient,
 ) -> None:
@@ -322,6 +325,7 @@ async def test_a_live_pair_of_copies_still_answers_once_after_both_sources_sync_
     assert counts(await found(client, kb)) == ONCE
 
 
+@pytest.mark.postgresql_only("asks the keyword lane, which SQL Server does not have")
 async def test_a_base_that_reads_only_one_of_two_copies_finds_its_text(both_lanes: httpx.AsyncClient) -> None:
     client = both_lanes
     shared, only_old, only_new = [await base_of(client, n) for n in ("Claims", "Branch", "Phone")]
@@ -334,6 +338,7 @@ async def test_a_base_that_reads_only_one_of_two_copies_finds_its_text(both_lane
     assert seen == {"both": ONCE, "older only": ONCE, "newer only": ONCE}
 
 
+@pytest.mark.postgresql_only("asks the keyword lane, which SQL Server does not have")
 @pytest.mark.parametrize("left", ["by_a_deleted_copy", "by_a_copy_with_new_text", "by_two_copies_on_each_other"])
 async def test_a_document_hidden_earlier_is_found_again_after_a_plain_sync(
     both_lanes: httpx.AsyncClient, engine: AsyncEngine, tenant: str, left: str

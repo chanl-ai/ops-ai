@@ -33,7 +33,7 @@ async def _only_item(client: httpx.AsyncClient, source_id: str) -> dict[str, str
     return item
 
 
-async def test_a_retired_copy_does_not_hide_the_live_copy(client: httpx.AsyncClient) -> None:
+async def test_a_retired_copy_does_not_hide_the_live_copy(client: httpx.AsyncClient, searches: bool) -> None:
     """A base reads two sources, the second set to leave out a page whose text the base already holds. A page in the
     first is retired, then the same page arrives in the second: the base answers from the second source's document,
     since a retired document holds no text for search to prefer."""
@@ -50,12 +50,11 @@ async def test_a_retired_copy_does_not_hide_the_live_copy(client: httpx.AsyncCli
     await sync_run(client, new["id"])
     live = await _only_item(client, new["id"])
     body = {"kbIds": [kb["id"]], "question": "when does the Rotterdam depot take pallets"}
-    passages = data(await client.post("/v1/knowledge-bases/search", json=body))["passages"]
-    found = [p["itemId"] for p in passages if SENTENCE in p["text"]]
-    assert found == [live["id"]], (
-        f"documents the base answers the sentence from: {found}; the live copy is {live['id']}, "
-        f"status {live['status']}, duplicate of {live.get('duplicateOf')}"
-    )
+    assert (live["status"], live.get("duplicateOf")) == ("indexed", None), live
+    if searches:
+        passages = data(await client.post("/v1/knowledge-bases/search", json=body))["passages"]
+        found = [p["itemId"] for p in passages if SENTENCE in p["text"]]
+        assert found == [live["id"]], f"documents the base answers the sentence from: {found}; the live copy is {live}"
 
 
 async def _answering(client: httpx.AsyncClient, kb_id: str) -> list[str]:
@@ -75,7 +74,9 @@ async def _two_sources(client: httpx.AsyncClient, **second: object) -> tuple[str
     return kb["id"], old["id"], new["id"]
 
 
-async def test_a_retired_document_built_again_does_not_push_the_live_copy_out(client: httpx.AsyncClient) -> None:
+async def test_a_retired_document_built_again_does_not_push_the_live_copy_out(
+    client: httpx.AsyncClient, searches: bool
+) -> None:
     """The first source's page is retired and the same page is indexed in the second. A settings change then builds
     the retired document again: it is not the copy kept, so the base still answers from the second source."""
     kb_id, old, new = await _two_sources(client)
@@ -84,46 +85,55 @@ async def test_a_retired_document_built_again_does_not_push_the_live_copy_out(cl
     await html_file(client, new, "depot.html", DEPOT)
     await sync_run(client, new)
     live = await _only_item(client, new)
-    assert await _answering(client, kb_id) == [live["id"]]
+    if searches:
+        assert await _answering(client, kb_id) == [live["id"]]
 
     saved = data(await client.patch(f"/v1/sources/{old}", json={"cleaning": {"furniture": False}}))
     await finished(client, saved["rebuild"]["id"])
     live = await _only_item(client, new)
-    assert await _answering(client, kb_id) == [live["id"]], f"the live copy is a duplicate of {live.get('duplicateOf')}"
+    assert live.get("duplicateOf") is None, f"the live copy is a duplicate of {live.get('duplicateOf')}"
+    if searches:
+        assert await _answering(client, kb_id) == [live["id"]]
 
 
-async def test_retiring_the_copy_that_was_kept_lets_the_one_left_out_answer(client: httpx.AsyncClient) -> None:
+async def test_retiring_the_copy_that_was_kept_lets_the_one_left_out_answer(
+    client: httpx.AsyncClient, searches: bool
+) -> None:
     """The same page in both sources: the newer is kept and the older left out of search. Retiring the newer one
     frees the older, which has its own pieces and answers at once."""
     kb_id, old, new = await _two_sources(client)
     await html_file(client, new, "depot.html", DEPOT)
     await sync_run(client, new)
     kept, left_out = await _only_item(client, new), await _only_item(client, old)
-    assert left_out.get("duplicateOf") == kept["id"] and await _answering(client, kb_id) == [kept["id"]], left_out
+    assert left_out.get("duplicateOf") == kept["id"], left_out
+    if searches:
+        assert await _answering(client, kb_id) == [kept["id"]]
 
     data(await client.put(f"/v1/items/{kept['id']}/retired"))
     freed = await _only_item(client, old)
     assert freed.get("duplicateOf") is None and "Left out" not in (freed.get("warning") or ""), freed
-    assert await _answering(client, kb_id) == [freed["id"]]
+    if searches:
+        assert await _answering(client, kb_id) == [freed["id"]]
 
 
-async def test_retiring_the_copy_that_was_kept_reads_a_skipped_copy_again(client: httpx.AsyncClient) -> None:
+async def test_retiring_the_copy_that_was_kept_reads_a_skipped_copy_again(
+    client: httpx.AsyncClient, searches: bool
+) -> None:
     """The second source leaves out a page whose text the base already holds, so its copy has no pieces. Retiring
     the first source's page has the skipped copy read again, and the base answers from it."""
     kb_id, old, new = await _two_sources(client, cleaning={"duplicates": "skip"})
     await html_file(client, new, "depot.html", DEPOT)
     await sync_run(client, new)
     kept, skipped = await _only_item(client, old), await _only_item(client, new)
-    assert skipped["status"] == "skipped" and await _answering(client, kb_id) == [kept["id"]], skipped
+    assert skipped["status"] == "skipped", skipped
+    if searches:
+        assert await _answering(client, kb_id) == [kept["id"]]
 
     data(await client.put(f"/v1/items/{kept['id']}/retired"))
-    found: list[str] = []
-    for _ in range(300):
-        if found := await _answering(client, kb_id):
-            break
-        await asyncio.sleep(0.02)
-    again = await _only_item(client, new)
-    assert found == [skipped["id"]], f"the skipped copy is {again['status']}: {again.get('warning')}"
+    again = await _indexed_again(client, new)
+    assert again["status"] == "indexed", f"the skipped copy is {again['status']}: {again.get('warning')}"
+    if searches:
+        assert await _answering(client, kb_id) == [skipped["id"]]
 
 
 async def _indexed_again(client: httpx.AsyncClient, source_id: str) -> dict[str, str]:

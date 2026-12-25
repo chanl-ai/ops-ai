@@ -95,6 +95,12 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
                 terminal.write_line(f"postgresql only: {nodeid}: {why}")
 
 
+@pytest.fixture
+def searches(engine: AsyncEngine) -> bool:
+    """Whether this database has the keyword lane to ask; a test asserts the rest of its rule either way."""
+    return engine.dialect.name == "postgresql"
+
+
 @pytest.fixture(autouse=True)
 def query_alias(monkeypatch: pytest.MonkeyPatch) -> None:
     """The query alias the tests and their pins assert on, whatever a developer's stack exports for its own: make
