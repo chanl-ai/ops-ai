@@ -1,19 +1,26 @@
 """A tool access request runs as the tool_access_request event workflow, through the real event route, worker,
 Human Tasks and gateway. By failure mode: the request opens no review; the sheet loses what the reviewer decides on;
 the requester decides their own request; the decision never reaches the module, or reaches it under nobody or
-without its reason; and a team's own workflow, built like the handler, grants access through the same tool."""
+without its reason; a team's own workflow, built like the handler, grants access through the same tool; and a
+request from a person outside the deciding team is decided there and never applied."""
 
 from __future__ import annotations
 
+import json
+from datetime import UTC, datetime
 from typing import Any, cast
 from uuid import uuid4
 
 import httpx
 import pytest
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_agents.activities.tool_directory import OperationRef
+from ops_agents.api.acting_for import CallPeople
 from ops_engine.worker import Worker
-from ops_identity import dev_service_signer, mint_service_token
+from ops_identity import ActingForTokens, dev_service_signer, mint_service_token
+from ops_identity.acting_for import refused
+from ops_tools.modules.review_events import access_event
 
 from ..conftest import signed_in
 from .conftest import Gateway
@@ -195,3 +202,97 @@ async def test_the_asker_named_in_the_request_does_not_decide_it_without_approva
     own = await client.post(f"/reviews/{run_id}/decision", json={"decision": "approve"}, headers=mine)
     assert (own.status_code, own.json()["error"]["code"]) == (403, "own_request"), own.text
     assert gateway.decisions.applied == []
+
+
+# Asks from another team: no member of team_ops, where the request is decided.
+ASKER = "a.lindqvist@harborpine.example"
+MEMBERS = {("team_ops", REVIEWER["X-Dev-User"]), ("team_ops", STARTER["X-Dev-User"])}
+
+
+def members_only(worker: Worker, engine: AsyncEngine) -> None:
+    """The worker's tokens for a person as platform-service mints them: only for a member of the team named. The dev
+    mint signs one for anybody."""
+    dev = ActingForTokens.for_dev(dev_service_signer(), service="agents")
+
+    async def mint_one(tenant_id: str, email: str, team_id: str) -> tuple[str, float]:
+        if (team_id, email) not in MEMBERS:
+            raise refused(f"{email} is not a member of {team_id}")
+        return await dev.token(tenant_id=tenant_id, email=email, team_id=team_id), datetime.now(UTC).timestamp() + 60
+
+    cast(Any, worker.host.ports.tools).gateway.people = CallPeople.on(ActingForTokens(mint_one), engine)
+
+
+async def asked_from_another_team(client: httpx.AsyncClient, worker: Worker) -> tuple[str, str]:
+    """The event tools-service reports for a request ASKER made, as its own code builds it; the run waits at its
+    review. Returns (run id, approval id)."""
+    key = f"apr_{uuid4().hex[:10]}"
+    event = access_event(
+        {"id": "mod_core_banking", "tenant_id": "local", "display_name": "Core banking"},
+        {
+            "id": key,
+            "workflow_id": "wf_dispute",
+            "workflow_name": "Dispute email",
+            "operations": ["get_customer_profile"],
+            "environment": "production",
+            "expires_at": datetime(2026, 11, 17, tzinfo=UTC),
+            "justification": "Holds during a dispute",
+            "decider_team": "team_ops",
+            "requested_by": "Astrid Lindqvist",
+            "requested_by_email": ASKER,
+        },
+    )
+    body = {"name": event["name"], "key": event["key"], "teamId": event["team_id"], "payload": event["payload"]}
+    if event.get("actor"):
+        body["actor"] = event["actor"]
+    r = await client.post("/v1/events", json=body, headers=tools_service())
+    assert r.status_code == 202 and r.json()["data"]["status"] == "started", r.text
+    [run_id] = r.json()["data"]["runIds"]
+    assert (await finish(worker, client, run_id))["status"] == "waiting"
+    return run_id, key
+
+
+async def test_a_grant_for_an_asker_outside_the_deciding_team_is_applied_once(
+    stack: tuple[httpx.AsyncClient, Worker],  # noqa: F811
+    gateway: Gateway,
+    engine: AsyncEngine,
+) -> None:
+    client, worker = stack
+    members_only(worker, engine)
+    run_id, approval_id = await asked_from_another_team(client, worker)
+    sheet = await client.get(f"/reviews/{run_id}", headers=REVIEWER | TEAM)
+    ok = await client.post(f"/reviews/{run_id}/decision", json={"decision": "approve"}, headers=REVIEWER | TEAM)
+    assert (sheet.status_code, ok.status_code) == (200, 200), (sheet.text, ok.text)
+    # The reviewer still reads who asked, whoever the run is started by.
+    assert ASKER in json.dumps(sheet.json()["data"]), sheet.json()["data"]
+    done = await finish(worker, client, run_id)
+    applied = [(a["approval_id"], a["decision"], a["by"]) for a in gateway.decisions.applied]
+    assert (done["outcome"], applied) == ("granted", [(approval_id, "approved", REVIEWER["X-Dev-User"])]), done
+
+
+async def test_a_refusal_for_an_asker_outside_the_deciding_team_is_applied_once_with_its_reason(
+    stack: tuple[httpx.AsyncClient, Worker],  # noqa: F811
+    gateway: Gateway,
+    engine: AsyncEngine,
+) -> None:
+    client, worker = stack
+    members_only(worker, engine)
+    run_id, approval_id = await asked_from_another_team(client, worker)
+    body = {"decision": "reject", "inputs": {"reason": "Use the read-only module"}}
+    r = await client.post(f"/reviews/{run_id}/decision", json=body, headers=REVIEWER | TEAM)
+    assert r.status_code == 200, r.text
+    done = await finish(worker, client, run_id)
+    applied = [(a["approval_id"], a["decision"], a["reason"]) for a in gateway.decisions.applied]
+    assert (done["outcome"], applied) == ("refused", [(approval_id, "rejected", "Use the read-only module")]), done
+
+
+async def test_an_asker_outside_the_deciding_team_does_not_decide_their_own_request(
+    stack: tuple[httpx.AsyncClient, Worker],  # noqa: F811
+    gateway: Gateway,
+    engine: AsyncEngine,
+) -> None:
+    client, worker = stack
+    members_only(worker, engine)
+    run_id, _ = await asked_from_another_team(client, worker)
+    own = await client.post(f"/reviews/{run_id}/decision", json={"decision": "approve"}, headers=signed_in(ASKER))
+    assert (own.status_code, own.json()["error"]["code"]) == (403, "own_request"), own.text
+    assert (await finish(worker, client, run_id))["status"] == "waiting" and gateway.decisions.applied == []
