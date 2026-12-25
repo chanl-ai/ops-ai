@@ -28,7 +28,7 @@ from ops_service_kit.logging import get_logger
 
 from ...store.team_defaults import TeamDefaults
 from ...store.template_copies import TemplateCopies, TemplateCopyRow
-from ..agent_registry import AgentSpec, agent_review_body, go_live, live_agent, registry
+from ..agent_registry import PLATFORM_CHANGE, AgentSpec, agent_review_body, go_live, live_agent, registry
 from ..auth import Principal, caller_in, caller_of
 from ..deps import Runtime, runtime
 from ..envelope import ok
@@ -131,7 +131,11 @@ async def give_app_tools(rt: Runtime, me: Principal, module_ids: list[str]) -> A
             go_live(rt, agent.id, n, spec)
         return answer("given")
     v = await reg.version(agent.id, n)
-    body = {**agent_review_body(agent.id, spec, row, v, note=note, by=me.actor), **decision.record()}
+    body = {
+        **agent_review_body(agent.id, spec, row, v, note=note, by=me.actor),
+        **decision.record(),
+        PLATFORM_CHANGE: True,
+    }
     await reg.open_request("agent", agent.id, n, note=note, by=me.actor, body=body, approved=False)
     return answer("in_review")
 

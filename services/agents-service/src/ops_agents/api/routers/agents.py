@@ -38,7 +38,7 @@ from ...store.agent_registry import AgentRow, digest_of, refuse_stale
 from ...store.graphs import StoredThread
 from ...store.template_copies import TemplateCopies
 from ...store.widget_deployments import WidgetDeployments
-from .. import eval_gate, publish_reviews
+from .. import eval_gate, owner_gate, publish_reviews
 from ..account_names import require_team_accounts
 from ..agent_governance import checked_changes, governance_of, governance_view, starting_people
 from ..agent_registry import (
@@ -789,7 +789,8 @@ HELD = "eval_setting_unread"
 
 async def _publish_problems(rt: Runtime, row: AgentRow, version: int, spec: Json) -> list[Json]:
     """What stops a version's publish: what its brief names and the agent lacks, what in the skills it pins must not
-    run as stored, and its evals (`eval_gate`). The check and the publish both read this list."""
+    run as stored, its evals (`eval_gate`) and its owner (`owner_gate`). The check and the publish both read this
+    list."""
     brief = cast(list[Json], agent_brief.publish_problems(spec))
     pins = cast(list[Json], await skill_pin_problems(rt, spec))
     # The spec file's rules, read again now: a helper, skill or tool the draft named at its save may have gone since.
@@ -799,7 +800,8 @@ async def _publish_problems(rt: Runtime, row: AgentRow, version: int, spec: Json
         {"kind": "spec_invalid", "message": f"{p.message} ({p.path or '/'}, {p.code})"}
         for p in await spec_problems(rt, row, spec)
     ]
-    return [*brief, *pins, *broken, *await eval_gate.problems(rt, row, version)]
+    evals, owner = await eval_gate.problems(rt, row, version), await owner_gate.problems(rt, row)
+    return [*brief, *pins, *broken, *evals, *owner]
 
 
 @router.get("/{agent_id}/prompt", name="prompt", tags=["agents"], response_model=Envelope[AgentPrompt])
@@ -816,8 +818,9 @@ async def agent_prompt(
 @router.get("/{agent_id}/publish-check", response_model=Envelope[AgentPublishCheck])
 async def publish_check(rt: Rt, me: Me, _: Tx, agent_id: str, version: Annotated[int, Query()]) -> JSONResponse:
     """What stops the newest draft from being published, each with the field it is in (`position`): a reference the
-    brief names that the agent does not hold. Nothing is opened or changed; the publish refuses the same list
-    (422 `cannot_publish`). 422 `not_newest_draft` for any other version."""
+    brief names that the agent does not hold, or no owner while the team requires one. Nothing is
+    opened or changed; the publish refuses the same list (422 `cannot_publish`). 422
+    `not_newest_draft` for any other version."""
     row = await changeable(rt, me, agent_id, "publish")
     require_newest_draft(row, version)
     problems = await _publish_problems(rt, row, version, (await registry(rt).version(agent_id, version)).spec)

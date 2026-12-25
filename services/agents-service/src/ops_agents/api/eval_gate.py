@@ -8,17 +8,16 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import TypedDict, cast
 
-from ops_access import team_on
 from ops_agents.domain.agent_spec import eval_set
 from ops_agents.domain.evals import ASSET_AGENT, DEFAULT_TIER, MODE_BLOCKING, STEP_FAIL, STEP_PENDING, step_mode
 from ops_service_kit.http import Json, JsonList
 
 from ..store.agent_registry import AgentRow
 from ..store.assurance_list import Checks, VersionGate, version_gate
-from ..store.tenancy import NoTenantError, tenant_tx
+from ..store.tenancy import tenant_tx
 from .agent_registry import registry
 from .deps import Runtime
-from .platform_policies import PolicyUnread
+from .platform_policies import team_switch
 
 REQUIRED_KEY = "evalsRequired"
 STEP_LABELS = {"structural": "Structure checks", "pass_rate": "Pass rate", "regressions": "Regressions"}
@@ -42,14 +41,7 @@ class GateStep(TypedDict):
 async def evals_required(rt: Runtime, team: str | None) -> bool | None:
     """Whether `team` turned evalsRequired on, read live from platform-service as publishReview is; None when it could
     not be read. Off with no platform configured or no tenant yet (the start-up seed)."""
-    if team is None or rt.policies is None:
-        return False
-    try:
-        return team_on(await rt.policies.value(REQUIRED_KEY), team)
-    except NoTenantError:
-        return False
-    except PolicyUnread:
-        return None
+    return await team_switch(rt.policies, REQUIRED_KEY, team)
 
 
 def checks_of(rt: Runtime, *, required: bool) -> Checks:
