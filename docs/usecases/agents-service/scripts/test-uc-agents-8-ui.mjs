@@ -58,10 +58,12 @@ await withUiStack(
       if (made.status !== 201) throw new Error(`setup: the agent was not created (${made.status})`);
       agent = made.data;
       const people = made.data.governance ?? {};
-      // The tool to grant: one whose module is confidential, as the agents service lists it from tools-service.
+      // The tool to grant: a read tool of a module. The tools list names a tool's module, never its class; the seeded
+      // modules are confidential, and step 11 fails if the header does not say so.
       const offered = (await call('GET', '/v1/tools?pageSize=200')).data?.data ?? [];
-      const tool = offered.find((t) => t.dataClass === 'confidential');
-      if (!tool) throw new Error(`setup: no tool of a confidential module is offered: ${JSON.stringify(offered.map((t) => [t.id, t.dataClass])).slice(0, 300)}`);
+      const ofModules = offered.filter((t) => t.moduleId && !/^(workflow|agent):/.test(t.id));
+      const tool = ofModules.find((t) => t.access === 'read') ?? ofModules[0];
+      if (!tool) throw new Error(`setup: no tool of a module is offered: ${JSON.stringify(offered.map((t) => [t.id, t.moduleId])).slice(0, 300)}`);
       const members = ((await (await fetch(`${platform}/v1/settings/members?pageSize=200`, { headers: await asRole('admin', 'team_ops') })).json()).data?.data ?? []).map((m) => m.name);
 
       const page = await consoleSignIn(browser, consoleUrl, JAMES, PASSWORD, errors);
@@ -135,7 +137,8 @@ await withUiStack(
       // 15 Set owner opens the sheet over the dialog; with the builder as owner the dialog is still there, the note as
       // typed, and the request goes.
       await setOwner.click({ timeout: 30_000 });
-      const over = (await seen(sheet)) && (await dialog.count()) === 1;
+      // Under the open sheet the dialog is hidden from assistive technology, so it is counted by its own button.
+      const over = (await seen(sheet)) && (await page.getByTestId('confirm-agent-publish').count()) === 1;
       await sheet.getByRole('button', { name: 'Make me owner' }).click({ timeout: 30_000 });
       const owned = answer('PUT', `/v1/agents/${agent.id}/governance`);
       await sheet.getByRole('button', { name: 'Save', exact: true }).click({ timeout: 30_000 });
@@ -178,7 +181,7 @@ await withUiStack(
       const lockedShown = (await seen(locked, 120_000)) && (await locked.isDisabled());
       const noEdit = await absentAfter(locked, vgroup.getByRole('button', { name: new RegExp(`^${EDIT} of `) }), '18 a viewer is offered no button that opens the owner sheet');
       const refused = await call('PUT', `/v1/agents/${agent.id}/governance`, { owner: null }, await asRole('viewer', 'team_ops'));
-      check('18 a viewer sees Edit owner and class locked with the reason one tap away, and PUT governance as them answers 403', lockedShown && noEdit && (await vpage.getByTestId('locked-why').count()) === 1 && refused.status === 403, { lockedShown, noEdit, status: refused.status });
+      check('18 a viewer sees Edit owner and class locked with the reason one tap away, and PUT governance as them answers 403', lockedShown && noEdit && (await vgroup.getByTestId('locked-why').count()) === 1 && refused.status === 403, { lockedShown, noEdit, status: refused.status });
 
       check('no page error was thrown', errors.length === 0, errors);
     } finally {
