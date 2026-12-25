@@ -73,7 +73,6 @@ because the route returns it is fixed in the service, never in the hook or compo
 - In a worktree, `tsc` or the commit hook misses a field the regenerated SDK has, or fails in `components/ui/chart.tsx` on `TooltipContentProps` => node_modules links point at the main checkout's SDK and older packages (recharts 2, develop pins 3); run `CI=true pnpm install --frozen-lockfile` in the worktree, or `bash scripts/lane.sh --link <worktree>`, then `sh scripts/ensure-sdk-ts-built.sh`
 - A `RichTextEditor` inside a disabled `<fieldset>` still takes typing, because a fieldset does not lock a contenteditable, and the text is lost on save => pass the editor `readOnly` from the page's own lock (`FieldSourceContext` in the step sheet, `editable` on the agent page)
 - Items in a bounded flex column that are `overflow-hidden` (the viewer's page places) shrink to fit the frame, so a 300-page column renders blank => give each `shrink-0`; and a `h-full` frame whose parent has no height of its own is auto, so cap it (`max-h-[85vh]`) or every page of a long document counts as in view
-- A `DetailSheet` opened from code, with no trigger, drops focus to the page body when it closes, over an open dialog too => pass `onClosedFocus` and focus the control that opened it
 
 ## Reference docs
 
