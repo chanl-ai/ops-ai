@@ -307,3 +307,11 @@ async def test_a_save_that_changes_nothing_leaves_no_audit_entry(monkeypatch: py
         _ok(await r.set(aid, {"owner": ADA, "sponsor": ADA, "dataClass": None}))  # as the agent already is
         entries = await r.audit("agent.governance.changed")
         assert [(e["targetId"], e["detail"]["field"]) for e in entries] == [(aid, "owner")], entries
+
+        # A change of each of the three leaves its own entry, and the agent stays at its version.
+        before = _ok(await r.client.get(f"/v1/agents/{aid}", headers=BUILDER))["version"]
+        after = _ok(await r.set(aid, {"owner": BEA, "sponsor": None, "dataClass": "restricted"}))
+        entries = await r.audit("agent.governance.changed")
+        changes = {(e["detail"]["field"], e["detail"]["before"], e["detail"]["after"]) for e in entries}
+        assert {("owner", ADA, BEA), ("sponsor", ADA, None), ("dataClass", None, "restricted")} <= changes, entries
+        assert len(entries) == 4 and after["version"] == before, entries

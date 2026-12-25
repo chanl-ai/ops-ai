@@ -132,8 +132,9 @@ async def test_both_examples_validate_and_read_back_as_applied(database_url: str
             _ok(await _apply(client, who, view, spec))
             back = _ok(await client.get(f"/v1/agents/{view['agentId']}/spec", headers=who))
             assert {k: v for k, v in back["spec"].items() if k != "governance"} == {**spec, "id": view["agentId"]}, name
-            # The exported file, naming another owner: nothing to change, and a save takes no owner.
-            exported = {**back["spec"], "governance": {"owner": "someone.else@harborpine.example"}}
+            # The exported file, naming other people and another class: nothing to change, and a save takes none.
+            other = {"owner": "a@harborpine.example", "sponsor": "b@harborpine.example", "dataClass": "restricted"}
+            exported = {**back["spec"], "governance": other}
             path = f"/v1/agents/{view['agentId']}/spec"
             assert _ok(await client.post(f"{path}/diff", json={"spec": exported}, headers=who))["changes"] == [], name
             again = _ok(await _apply(client, who, back, exported))

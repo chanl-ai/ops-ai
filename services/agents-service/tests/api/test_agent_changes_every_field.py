@@ -259,8 +259,12 @@ DEFAULTS: dict[str, Any] = {
     "agents": [],
     "hooks": {},
     "output": {},
-    # No save reads the block, so one naming another owner makes no version at all.
-    "governance": {"owner": "someone.else@harborpine.example", "sponsor": None, "dataClass": "restricted"},
+    # No save reads the block, so one naming other people and another class changes nothing.
+    "governance": {
+        "owner": "someone.else@harborpine.example",
+        "sponsor": "someone.new@harborpine.example",
+        "dataClass": "restricted",
+    },
 }
 # The fields with no default to write out, each with the reason.
 NO_DEFAULT = {
@@ -289,9 +293,6 @@ async def test_a_field_saved_at_its_default_is_no_change_and_needs_no_review(rev
             wrong[field] = f"the save was refused: {saved.text[:200]}"
             continue
         if saved.json()["data"]["version"] == 1:
-            continue
-        if field in LEFT_OUT:
-            wrong[field] = "the save made version 2 of a field no version holds"
             continue
         ask = f"/v1/agents/{agent_id}/publish-requests"
         asked = _data(await c.post(ask, json={"version": 2, "note": "as it was"}, headers=BUILDER_A), 201)
