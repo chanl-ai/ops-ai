@@ -1,7 +1,7 @@
 # The use case runner puts docs/usecases/lib (usecase_harness) on the path; pyright alone cannot see it.
 # pyright: basic, reportMissingImports=false
-"""uc-1015 an HTML table with merged cells answers with the right column, api layer:
-docs/usecases/kb-service/an-html-table-with-merged-cells.md. Two HTML files in a file source with cleaning on (page
+"""uc-1202 an HTML table with merged cells answers with the right column, api layer:
+docs/usecases/knowledge/an-html-table-with-merged-cells.md. Two HTML files in a file source with cleaning on (page
 furniture removed, main content only), read by the run's own kb-service, files-service and documents-service; no model
 is called."""
 
@@ -44,7 +44,7 @@ def row(text: str, first: str) -> dict[str, str]:
 
 
 def main() -> None:
-    with knowledge("uc-1015") as k:
+    with knowledge("uc-1202") as k:
         base, taken = file_source(k, "Memberships", {"membership-fees.html": FEES, "opening-times.html": OPENING})
         fees, opening = taken.get("membership-fees.html") or {}, taken.get("opening-times.html") or {}
         check(

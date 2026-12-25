@@ -1,7 +1,7 @@
 # The use case runner puts docs/usecases/lib (usecase_harness) on the path; pyright alone cannot see it.
 # pyright: basic, reportMissingImports=false
-"""uc-1018 a numbered procedure answers with its step numbers, api layer:
-docs/usecases/kb-service/a-numbered-procedure-answers-with-its.md. An HTML file in a file source with cleaning on (page
+"""uc-1205 a numbered procedure answers with its step numbers, api layer:
+docs/usecases/knowledge/a-numbered-procedure-answers-with-its.md. An HTML file in a file source with cleaning on (page
 furniture removed, main content only), read by the run's own kb-service, files-service and documents-service; no model
 is called."""
 
@@ -36,7 +36,7 @@ SUB_ITEMS = ["- Morning, from 7 am to noon.", "- Afternoon, from noon to 5 pm."]
 
 
 def main() -> None:
-    with knowledge("uc-1018") as k:
+    with knowledge("uc-1205") as k:
         base, taken = file_source(k, "Depot procedures", {"book-a-pallet-collection.html": COLLECTION})
         page = taken.get("book-a-pallet-collection.html") or {}
         check("1 the page is indexed", page.get("status") == "indexed", (page.get("status"), page.get("error")))

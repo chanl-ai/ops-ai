@@ -1,7 +1,7 @@
 # The use case runner puts docs/usecases/lib (usecase_harness) on the path; pyright alone cannot see it.
 # pyright: basic, reportMissingImports=false
-"""uc-1014 a page with a small article keeps its body text, api layer:
-docs/usecases/kb-service/a-page-with-a-small-article.md. An HTML file in a file source with cleaning on (page furniture
+"""uc-1201 a page with a small article keeps its body text, api layer:
+docs/usecases/knowledge/a-page-with-a-small-article.md. An HTML file in a file source with cleaning on (page furniture
 removed, main content only), read by the run's own kb-service, files-service and documents-service; no model is
 called."""
 
@@ -27,7 +27,7 @@ BODY = [
 
 
 def main() -> None:
-    with knowledge("uc-1014") as k:
+    with knowledge("uc-1201") as k:
         base, taken = file_source(k, "Savings", {"savings-rates.html": RATES})
         page = taken.get("savings-rates.html") or {}
         check("1 the page is indexed", page.get("status") == "indexed", (page.get("status"), page.get("error")))

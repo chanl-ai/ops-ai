@@ -1,6 +1,6 @@
 # A page with a small article keeps its body text
 
-Status: passing. Id: `uc-1014`. Service: `kb-service`. Layers: api.
+Status: passing. Id: `uc-1201`. Service: `kb-service`. Layers: api.
 
 Short title: A page with a small article keeps its body text
 
@@ -35,7 +35,7 @@ three paragraphs in the body and one short article classed as a teaser. It assum
 | PostgreSQL with pgvector, and OPA | `make db-up` |
 | kb-service with its files-service and documents-service | `knowledge()` in `lib/html_pages.py`, on the run's own ports and database |
 
-Run: `make usecase-test UC=uc-1014 LAYER=api`.
+Run: `make usecase-test UC=uc-1201 LAYER=api`.
 
 ## Steps and expected results
 
@@ -50,7 +50,7 @@ Run: `make usecase-test UC=uc-1014 LAYER=api`.
 
 | Layer | Script | State |
 |---|---|---|
-| api | `kb-service/scripts/test-uc-1014-api.py` | passing |
+| api | `kb-service/scripts/test-uc-1201-api.py` | passing |
 
 The pages are HTML files in a file source created with `"cleaning": {"furniture": true, "mainContent": true}`. The
 checks read what was indexed from `GET /v1/items/{id}` (`detail.chunks`) and from `POST /v1/knowledge-bases/search`.

@@ -1,7 +1,7 @@
 # The use case runner puts docs/usecases/lib (usecase_harness) on the path; pyright alone cannot see it.
 # pyright: basic, reportMissingImports=false
-"""uc-1016 a cleaned page keeps a sentence that starts like boilerplate, api layer:
-docs/usecases/kb-service/a-cleaned-page-keeps-a-sentence.md. A website source crawls one page of the fake help site
+"""uc-1203 a cleaned page keeps a sentence that starts like boilerplate, api layer:
+docs/usecases/knowledge/a-cleaned-page-keeps-a-sentence.md. A website source crawls one page of the fake help site
 (docs/usecases/lib/fake_help_site.py); a website source's split removes boilerplate lines and leftover markup. Every
 service runs on the use case's own ports and database; no model is called."""
 
@@ -30,7 +30,7 @@ PAGES = {"/terms/design-and-finance": TERMS}
 
 
 def main() -> None:
-    with website("uc-1016", PAGES) as (k, site):
+    with website("uc-1203", PAGES) as (k, site):
         base, src, taken = site_source(k, site, "Clinic terms", ["/terms/**"])
         page = taken.get("/terms/design-and-finance") or {}
         check(

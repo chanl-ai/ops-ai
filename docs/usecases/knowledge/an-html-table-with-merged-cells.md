@@ -1,6 +1,6 @@
 # An HTML table with merged cells answers with the right column
 
-Status: passing. Id: `uc-1015`. Service: `kb-service`. Layers: api.
+Status: passing. Id: `uc-1202`. Service: `kb-service`. Layers: api.
 
 Short title: An HTML table with merged cells answers with the right column
 
@@ -38,7 +38,7 @@ table used for layout. It assumes nothing beyond a knowledge base.
 | PostgreSQL with pgvector, and OPA | `make db-up` |
 | kb-service with its files-service and documents-service | `knowledge()` in `lib/html_pages.py`, on the run's own ports and database |
 
-Run: `make usecase-test UC=uc-1015 LAYER=api`.
+Run: `make usecase-test UC=uc-1202 LAYER=api`.
 
 ## Steps and expected results
 
@@ -54,7 +54,7 @@ Run: `make usecase-test UC=uc-1015 LAYER=api`.
 
 | Layer | Script | State |
 |---|---|---|
-| api | `kb-service/scripts/test-uc-1015-api.py` | passing |
+| api | `kb-service/scripts/test-uc-1202-api.py` | passing |
 
 The pages are HTML files in a file source created with `"cleaning": {"furniture": true, "mainContent": true}`. The
 checks read what was indexed from `GET /v1/items/{id}` (`detail.chunks`) and from `POST /v1/knowledge-bases/search`.

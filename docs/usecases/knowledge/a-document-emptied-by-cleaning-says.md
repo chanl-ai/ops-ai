@@ -1,6 +1,6 @@
 # A document emptied by cleaning says why
 
-Status: passing. Id: `uc-1017`. Service: `kb-service`. Layers: api.
+Status: passing. Id: `uc-1204`. Service: `kb-service`. Layers: api.
 
 Short title: A document emptied by cleaning says why
 
@@ -37,7 +37,7 @@ beyond a knowledge base.
 | PostgreSQL with pgvector, and OPA | `make db-up` |
 | kb-service with its files-service and documents-service | `knowledge()` in `lib/html_pages.py`, on the run's own ports and database |
 
-Run: `make usecase-test UC=uc-1017 LAYER=api`.
+Run: `make usecase-test UC=uc-1204 LAYER=api`.
 
 ## Steps and expected results
 
@@ -52,7 +52,7 @@ Run: `make usecase-test UC=uc-1017 LAYER=api`.
 
 | Layer | Script | State |
 |---|---|---|
-| api | `kb-service/scripts/test-uc-1017-api.py` | passing |
+| api | `kb-service/scripts/test-uc-1204-api.py` | passing |
 
 The pages are HTML files in a file source created with `"cleaning": {"furniture": true, "mainContent": true}`. The
 checks read what was indexed from `GET /v1/items/{id}` (`detail.chunks`) and from `POST /v1/knowledge-bases/search`.

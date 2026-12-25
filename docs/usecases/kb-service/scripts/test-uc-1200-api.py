@@ -1,7 +1,7 @@
 # The use case runner puts docs/usecases/lib (usecase_harness) on the path; pyright alone cannot see it.
 # pyright: basic, reportMissingImports=false
-"""uc-1013 a website page inside one form is indexed with its text, api layer:
-docs/usecases/kb-service/a-website-page-inside-one-form.md. A website source crawls three pages of the fake help site
+"""uc-1200 a website page inside one form is indexed with its text, api layer:
+docs/usecases/knowledge/a-website-page-inside-one-form.md. A website source crawls three pages of the fake help site
 (docs/usecases/lib/fake_help_site.py) with its default cleaning: page furniture removed, main content only. Every
 service runs on the use case's own ports and database; no model is called."""
 
@@ -47,7 +47,7 @@ PAGES = {"/visit/visiting-hours": VISITING, "/visit/parking": PARKING, "/dining/
 
 
 def main() -> None:
-    with website("uc-1013", PAGES) as (k, site):
+    with website("uc-1200", PAGES) as (k, site):
         base, _src, taken = site_source(k, site, "Visitor information", ["/visit/**", "/dining/**"])
         check(
             "1 the website source takes in the three pages and indexes each",

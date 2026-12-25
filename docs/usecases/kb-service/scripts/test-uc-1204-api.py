@@ -1,7 +1,7 @@
 # The use case runner puts docs/usecases/lib (usecase_harness) on the path; pyright alone cannot see it.
 # pyright: basic, reportMissingImports=false
-"""uc-1017 a document emptied by cleaning says why, api layer:
-docs/usecases/kb-service/a-document-emptied-by-cleaning-says.md. Two HTML files in a file source with cleaning on
+"""uc-1204 a document emptied by cleaning says why, api layer:
+docs/usecases/knowledge/a-document-emptied-by-cleaning-says.md. Two HTML files in a file source with cleaning on
 (page furniture removed, main content only), read by the run's own kb-service, files-service and documents-service; no
 model is called."""
 
@@ -30,7 +30,7 @@ NO_TEXT = "The document has no text to index."
 
 
 def main() -> None:
-    with knowledge("uc-1017") as k:
+    with knowledge("uc-1204") as k:
         _base, taken = file_source(k, "Claims", {"claims-menu.html": MENU_ONLY, "telling-us-late.html": LATE})
         menu, late = taken.get("claims-menu.html") or {}, taken.get("telling-us-late.html") or {}
         check("1 the page that is only furniture is listed as failed", menu.get("status") == "failed", menu)
