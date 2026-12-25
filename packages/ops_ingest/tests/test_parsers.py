@@ -93,3 +93,32 @@ def test_html_merged_cells_leave_every_value_under_its_own_column() -> None:
     assert [len(r) for r in table.rows] == [3, 3, 3], table.rows
     assert [r[2] for r in table.rows] == ["12 dollars", "19 dollars", "5 dollars"], table.rows
     assert table.rows[1][1] == "Plus" and table.rows[1][0] in ("North", ""), table.rows
+
+
+# Append to packages/ops_ingest/tests/test_parsers.py. No new imports.
+
+
+LAYOUT_TABLE = b"""<html><body><main><h1>Delivery</h1>
+<table width="100%"><tr>
+<td><p>Orders placed before 2 pm leave the warehouse the same day.</p>
+<table>
+<tr><th>Zone</th><th>Delivery time</th></tr>
+<tr><td>City</td><td>1 working day</td></tr>
+<tr><td>Mainland</td><td>3 working days</td></tr>
+<tr><td>Islands</td><td>6 working days</td></tr>
+</table></td>
+<td><p>Returns are collected free of charge within 30 days.</p></td>
+</tr></table>
+</main></body></html>"""
+
+
+def test_html_table_inside_a_layout_table_is_read_once_with_only_its_own_rows() -> None:
+    """A page laid out with a table holds its real tables in that table's cells: the inner rows were read as rows of
+    the outer table, so the delivery times were indexed under a header made of the whole page's text."""
+    doc = parse(LAYOUT_TABLE, filename="delivery.html", clean=False)
+    assert [t.headers for t in doc.tables] == [["Zone", "Delivery time"]], doc.tables
+    [table] = doc.tables
+    assert table.rows == [["City", "1 working day"], ["Mainland", "3 working days"], ["Islands", "6 working days"]]
+    text = doc.plain_text()
+    for once in ("leave the warehouse the same day", "free of charge within 30 days", "3 working days"):
+        assert text.count(once) == 1, (once, text)
