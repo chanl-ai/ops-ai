@@ -20,6 +20,7 @@ import { ApiError } from '@/lib/api/contract';
 import { documentCore } from '@/components/knowledge/document-core';
 import { drawnAsPages, noPreviewReason, previewKind } from '@/components/shared/document-preview';
 import { DocumentBadges, DocumentNotices } from '@/components/knowledge/document-notices';
+import { DocumentPanel } from '@/components/knowledge/document-panel';
 import { FileDownloadButton } from '@/components/files/file-actions';
 import { FileViewer } from '@/components/files/file-viewer';
 import { READ_BY } from '@/components/knowledge/document-sheet';
@@ -51,11 +52,15 @@ function Original({ fileId, text, page, onPage, selected, onSelect, stepper }: {
 /**
  * One knowledge document: the original on the left, what was read from it on the right, section by section.
  * Choosing a paragraph turns to its page and highlights its lines; choosing a highlight selects its paragraph.
- * `?page=` opens at a cited page.
+ * `?page=` opens at a cited page, and `?piece=` opens the document sheet at that passage of the current version.
  */
 export default function KnowledgeDocumentPage() {
   const { itemId } = useParams<{ itemId: string }>();
-  const asked = Math.max(1, Math.floor(Number(useSearchParams().get('page'))) || 1);
+  const address = useSearchParams();
+  const asked = Math.max(1, Math.floor(Number(address.get('page'))) || 1);
+  // A found passage's link names it (`?piece=`): the document sheet opens over the page at that passage, marked.
+  const askedPiece = Math.floor(Number(address.get('piece'))) || 0;
+  const [pieceClosed, setPieceClosed] = React.useState<number | null>(null);
   const item = useItem(itemId);
   const [page, setPage] = React.useState(asked);
   const router = useRouter();
@@ -214,6 +219,9 @@ export default function KnowledgeDocumentPage() {
         </div>
       }
     >
+      {askedPiece > 0 && pieceClosed !== askedPiece && (
+        <DocumentPanel itemId={itemId} page={address.get('page') ? asked : undefined} piece={{ number: askedPiece, version: it.version }} onClose={() => setPieceClosed(askedPiece)} />
+      )}
       <DocumentNotices item={it} />
       <DocumentCard itemId={itemId} onOpen={openClaim} />
       {!wide && it.fileId && kind === 'none' && view === 'text' && (

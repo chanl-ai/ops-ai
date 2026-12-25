@@ -30,13 +30,13 @@ import { PRESET_LABEL, STRATEGY_LABEL } from '@/components/sources/ingest-meta';
 import { drawnAsPages, previewKind } from '@/components/shared/document-preview';
 
 import { documentCore } from './document-core';
+import { documentHref } from './document-href';
 import { DocumentNotices } from './document-notices';
 import { FreshnessBadge, ItemStatusBadge, MimeIcon, SensitivityBadge } from './knowledge-meta';
 import { SheetOriginal } from './sheet-original';
 
+export { documentHref };
 export const READ_BY: Record<string, string> = { text: 'Text', ocr: 'Text read from the page', mixed: 'Text and text read from the page', model: 'Read by a model' };
-/** The document view of an item, opened at `page` when a citation names one. */
-export const documentHref = (id: string, page?: number) => `/data/knowledge/documents/${id}${page ? `?page=${page}` : ''}`;
 const BLOCK_WORD: Record<string, [string, string]> = { title: ['title', 'titles'], heading: ['heading', 'headings'], paragraph: ['paragraph', 'paragraphs'], table: ['table', 'tables'], list: ['list', 'lists'], image: ['image', 'images'] };
 
 /** A page's kept blocks in words, such as "1 title, 2 headings, 6 paragraphs". */

@@ -396,7 +396,7 @@ function PiecesUsed({ result }: { result: PlaygroundAnswer }) {
               key={c.chunkId}
               leading={<FileText className="size-4 text-muted-foreground" />}
               title={
-                <Link href={documentHref(c.documentId)} onClick={keepOpen} className="underline underline-offset-4" data-testid="pg-piece-link">
+                <Link href={documentHref(c.documentId, found(n)?.page ?? undefined, found(n)?.pieceNumber ?? undefined)} onClick={keepOpen} className="underline underline-offset-4" data-testid="pg-piece-link">
                   {c.documentTitle} <span className="text-muted-foreground">· {c.version}{c.location ? ` · ${c.location}` : ''}{c.readBy && c.readBy !== 'text' ? ` · ${readByWords(c.readBy)}` : ''}</span>
                 </Link>
               }
