@@ -51,12 +51,16 @@ NOT_RUN = "Not run:"
 @dataclass
 class Started:
     """A real workflow, and the kernel's tool port over it: a call of its tool starts the workflow and answers as a
-    chat's call does; any other tool answers at once."""
+    chat's call does; any other tool answers at once. `chat` is the conversation the calls are made in, when they are
+    made in one; `asked` holds each call's arguments, newest last, and `sent` the time each message was sent."""
 
     workflow: str
     start: Callable[[str], Awaitable[ToolOutcome]]
     statuses: list[str] = field(default_factory=list[str])
     others: list[str] = field(default_factory=list[str])
+    chat: str = "th_none"
+    asked: list[Json] = field(default_factory=list[Json])
+    sent: list[str] = field(default_factory=list[str])
 
     @property
     def tool(self) -> str:
@@ -70,8 +74,10 @@ class Started:
         if tool != self.tool:
             self.others.append(tool)
             return ToolOutcome(True, {"sent": True})
+        self.asked.append(arguments)
         outcome = await self.start(key)
-        self.statuses.append(str(outcome.output["status"]))
+        # A call refused before it ran names no run and no status.
+        self.statuses.append(str(outcome.output.get("status")))
         return outcome
 
 

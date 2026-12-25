@@ -11,7 +11,6 @@ from httpx import AsyncClient
 
 from ops_agent_kernel.ports import ToolOutcome
 from ops_agents.api import child_runs
-from ops_agents.api.auth import Principal
 from ops_agents.api.child_runs import ChildRuns, acting_for
 from ops_agents.api.deps import Runtime
 from ops_agents.api.engine_runs import start_run
@@ -21,23 +20,10 @@ from tests.api.test_engine_workflow_tool import (
     publish,
     stack,  # noqa: F401  # pyright: ignore[reportUnusedImport]
 )
-from tests.api.test_workflow_call_next_message import ENDS, worked
+from tests.api.test_workflow_call_next_message import ENDS, person, worked
 from tests.engine.test_wait_and_reminders import flow
 
 Stack = tuple[AsyncClient, Runtime]
-
-
-def person() -> Principal:
-    """Someone who may run the team's workflows, as the person of a chat turn."""
-    return Principal(
-        name="jane",
-        email="jane@harborpine.example",
-        team_id="local",
-        tenant_id=LOCAL_TENANT,
-        team_ids=("local",),
-        role="builder",
-        roles={"local": "builder"},
-    )
 
 
 def wait_seconds() -> float:

@@ -7,7 +7,7 @@ because the run goes on is stored as a failed call and drawn "The tool call fail
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import Any, cast
+from typing import Any
 
 import pytest
 from httpx import AsyncClient
@@ -22,9 +22,10 @@ from ops_agent_kernel.testing import ToolCall as Asked
 from ops_agent_kernel.types import TranscriptMessage, TurnRequest, TurnResult
 from ops_agents.activities.catalog import load_catalog
 from ops_agents.api import child_runs
+from ops_agents.api.auth import Principal
 from ops_agents.api.chat_history import history_entry
 from ops_agents.api.chat_threads import AssistantBuilder, MessageDraft
-from ops_agents.api.child_runs import ChildRuns
+from ops_agents.api.child_runs import ChildRuns, acting_for
 from ops_agents.api.deps import Runtime
 from ops_agents.api.engine_runs import WorkflowStarts
 from ops_agents.graphs.common import _call_data  # pyright: ignore[reportPrivateUsage]
@@ -33,7 +34,8 @@ from ops_agents.store.tenancy import LOCAL_TENANT, tenant_scope
 from ops_engine.store import DefinitionStore, RunStore
 from ops_engine.store.tables import engine_runs
 from ops_service_kit.http import Json
-from ops_service_kit.narrow import json_object
+from ops_service_kit.ids import now_iso
+from ops_service_kit.narrow import json_list, json_object
 from tests.api.test_engine_workflow_tool import (
     publish,
     stack,  # noqa: F401  # pyright: ignore[reportUnusedImport]
@@ -66,20 +68,45 @@ async def started_with_no_worker(
     stack: Stack,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
 ) -> Started:
-    """A workflow that ends as `ends` says the moment a worker takes its run, called with no worker and no wait: every
-    call answers with a run still queued, and the run goes on until `worked`."""
+    """A workflow that ends as `ends` says the moment a worker takes its run, called from a chat of the person's with
+    no worker and no wait: every call answers with a run still queued, and the run goes on until `worked`."""
     _, rt = stack
     report = flow("report", {"id": "made", "type": "ops.flow.end", "typeVersion": 1, "parameters": ENDS[ends]}, {})
     await publish(rt, report)
     monkeypatch.setattr(child_runs, "ENGINE_WAIT_SECONDS", 0.0)
+    return await called_from_a_chat(report.id, stack)
+
+
+def person() -> Principal:
+    """Someone who may run the team's workflows: the person of the chat's turns."""
+    return Principal(
+        name="jane",
+        email="jane@harborpine.example",
+        team_id="local",
+        tenant_id=LOCAL_TENANT,
+        team_ids=("local",),
+        role="builder",
+        roles={"local": "builder"},
+    )
+
+
+async def called_from_a_chat(workflow: str, stack: Stack, chat: str | None = None) -> Started:  # noqa: F811
+    """The tool port over the live `workflow`, its calls made with their own arguments in `chat`, else in a new
+    chat."""
+    client, rt = stack
+    if chat is None:
+        made = await client.post("/chat/threads", json={"agentId": "ag_fraud", "kbIds": ["kb_people"]})
+        assert made.status_code == 201, made.text
+        chat = str(made.json()["data"]["id"])
+    asked = list[Json]()
 
     async def unworked(key: str) -> ToolOutcome:
-        with tenant_scope(LOCAL_TENANT):
+        with tenant_scope(LOCAL_TENANT), acting_for(person()):
             return await ChildRuns(rt).run(
-                workflow=report.id, arguments={}, key=key, parent_thread_id="th_none", parent_run_id=None
+                workflow=workflow, arguments=asked[-1], key=key, parent_thread_id=chat, parent_run_id=None
             )
 
-    return Started(report.id, unworked)
+    return Started(workflow, unworked, chat=chat, asked=asked, sent=[now_iso()])
 
 
 async def worked(rt: Runtime) -> None:
@@ -102,16 +129,18 @@ async def next_message(
 ) -> TurnRequest:
     """The request of the message after the reply `result` to `after`, as the chat builds it: the reply is stored as
     a message from its call records and its running-skill record, and the next turn reads that message's history
-    entry, with each run that had not ended read again as it stands now."""
-    reply = AssistantBuilder(load_catalog(SEED), MessageDraft(id="m", role="assistant", content=result.text, at="t"))
+    entry and the chat's runs as they stand now: those not ended, those ended since the message before was sent, and
+    those the open plan's steps name."""
+    reply = AssistantBuilder(
+        load_catalog(SEED), MessageDraft(id="m", role="assistant", content=result.text, at=now_iso())
+    )
     for record in result.tool_calls:
         reply.apply("tool_call", _call_data(record))
     if result.run is not None:
         reply.apply("skill_run", result.run.model_dump(mode="json", by_alias=True))
     entry = history_entry(reply.message)
-    with tenant_scope(LOCAL_TENANT):
-        # Not on ChildRuns yet: read through Any so the missing method fails the test, not the type check.
-        earlier_runs = await cast(Any, ChildRuns(rt)).earlier(entry.get("runs", []))
+    earlier_runs = await runs_of_the_chat(called, rt, json_object(entry.get("plan")))
+    called.sent.append(now_iso())
     number = int(after.turn_id.removeprefix("t")) + 1
     said = [TranscriptMessage("user", after.user_turn or ""), TranscriptMessage("assistant", result.text)]
     changes: dict[str, Any] = {
@@ -125,6 +154,17 @@ async def next_message(
         "earlier_runs": earlier_runs,
     }
     return replace(after, **changes)
+
+
+async def runs_of_the_chat(called: Started, rt: Runtime, plan: Json) -> list[Any]:
+    """The chat's runs a turn is given, read as the turn's person: since the last message was sent, with the runs
+    `plan`'s steps name."""
+    named = [str(i) for step in json_list(plan.get("steps")) for i in json_list(json_object(step).get("runs"))]
+    # Not on ChildRuns yet: read by name so the missing method fails the test with why, not the type check.
+    read = getattr(ChildRuns(rt), "of_chat", None)
+    assert read is not None, "the next message reads the chat's runs from the runs table (ChildRuns.of_chat)"
+    with tenant_scope(LOCAL_TENANT), acting_for(person()):
+        return list(await read(called.chat, since=called.sent[-1], ids=named))
 
 
 async def replied(req: TurnRequest, model: ModelEndpoint, called: Started) -> TurnResult:
@@ -254,9 +294,14 @@ async def test_calling_the_workflow_again_in_the_next_message_starts_no_second_r
     called, first, result = await held_on_the_workflow("finishes", stack, monkeypatch)
     req = await next_message(result, called, rt, "Is it done?", after=first)
     again = await answered(req, Script((called.tool, inputs), "Not ready yet."), called)
-    assert called.statuses == ["queued"], f"the call reached the workflow again: {called.statuses}"
-    assert len(await runs_of(rt, called)) == 1, await runs_of(rt, called)
+    [(run, status)] = await runs_of(rt, called)
+    assert status == "queued", status
     assert_still_on_step_1(again, called)
+    if inputs:
+        return
+    # The same call reaches the workflow and is answered with the run the step already has.
+    [record] = [r for r in again.tool_calls if r.tool == called.tool]
+    assert (record.status, json_object(record.output).get("runId")) == ("ok", run), record
 
 
 async def test_a_call_refused_in_the_next_message_is_stored_as_a_call_that_was_not_run(

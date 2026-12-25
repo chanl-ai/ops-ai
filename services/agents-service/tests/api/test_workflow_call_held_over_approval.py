@@ -1,7 +1,7 @@
 """A plan whose first step calls a workflow that has not ended when, in the same reply, a write stops for approval, by
-failure mode: the call is dropped from the plan at the pause, or after the approved write, so no later message reads
-the run again; the approved reply closes the plan and ticks the step on a run still queued; the step that waits on
-its run is drawn as failed while the reply waits for the approval."""
+failure mode: the step's row loses the run it started at the pause, or after the approved write, so no later message
+reads that run for the step; the approved reply closes the plan and ticks the step on a run still queued; the step
+that waits on its run is drawn as failed while the reply waits for the approval."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from ops_agent_kernel.testing import ToolCall as Asked
 from ops_agent_kernel.types import Resume, TurnRequest, TurnResult
 from ops_agents.api.deps import Runtime
 from ops_service_kit.http import Json
-from ops_service_kit.narrow import json_object
+from ops_service_kit.narrow import json_list, json_object
 from tests.api.test_engine_workflow_tool import stack  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from tests.api.test_workflow_call_next_message import (
     assert_open,
@@ -24,7 +24,7 @@ from tests.api.test_workflow_call_next_message import (
     started_with_no_worker,
 )
 from tests.api.test_workflow_call_not_ended import SEND, Started
-from tests.unit.test_plan_tool import SETTINGS, hint_title, plan_call, scripted
+from tests.unit.test_plan_tool import SETTINGS, hint_title, plan_call, rows, scripted
 
 Stack = tuple[AsyncClient, Runtime]
 
@@ -70,26 +70,27 @@ async def approved(
     return after
 
 
-def held(part: Json) -> tuple[object, object] | None:
-    """The call the drawn plan keeps for the next message to read again, as (call id, tool)."""
-    kept = json_object(part["hint"]).get("heldBy")
-    if not isinstance(kept, dict):
-        return None
-    assert json_object((planner.from_part(part) or {}).get("held")) == kept, "the plan read back holds the same call"
-    return kept.get("callId"), kept.get("tool")
+def runs_named(part: Json) -> list[object]:
+    """The runs the drawn plan's first step points to, which the next message reads for that step."""
+    named = rows(part)[0].get("runIds")
+    return list(json_list(named)) if isinstance(named, list) else []
 
 
 @pytest.mark.parametrize("when", ["at the pause", "after the approved write"])
-async def test_the_plan_still_names_the_workflow_call_whose_run_goes_on(
+async def test_the_plan_step_still_names_the_run_that_goes_on(
     when: str,
     stack: Stack,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    _, rt = stack
     called, paused = await paused_for_the_send(stack, monkeypatch)
-    [call] = [r for r in paused.tool_calls if r.tool == called.tool]
+    [(run, _)] = await runs_of(rt, called)
     result = paused if when == "at the pause" else await approved(called, paused, stack)
     part = plan_part(result)
-    assert held(part) == (call.tool_call_id, called.tool), f"the run is read by no later message: {part['hint']}"
+    assert runs_named(part) == [run], f"step 1's row does not name its run: {rows(part)}"
+    back = planner.from_part(part)
+    assert back is not None, f"the next message has no plan to read the run for: {shown(part)}"
+    assert json_object(back["steps"][0]).get("runs") == [run], f"the plan read back lost the step's run: {back}"
 
 
 async def test_the_approved_reply_leaves_the_plan_open_while_the_run_is_still_queued(
