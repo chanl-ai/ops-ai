@@ -3588,6 +3588,7 @@ class KnowledgeService:
         serves current, whoever owns each source); `retry` rebuilds only the failed documents."""
         b = await self._changeable(who, kb_id)
         by_kb, _ = await self._joined(who.tenant_id)
+        failed: ApiError | None = None
         for s in await self.store.sources(who.tenant_id, by_kb.get(kb_id, [])):
             if s.status != "paused":
                 try:
@@ -3595,6 +3596,11 @@ class KnowledgeService:
                 except Conflict:
                     # Running now: that run brings it up to date.
                     continue
+                except ApiError as e:
+                    # One source that cannot start does not keep the ones after it from syncing.
+                    failed = failed or e
+        if failed is not None:
+            raise failed
         fresh = await self.store.base(who.tenant_id, kb_id) or b
         return self._base(
             fresh,
