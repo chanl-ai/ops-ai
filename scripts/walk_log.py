@@ -403,7 +403,7 @@ def _text_since_walk_cases() -> None:
             (Path(tmp) / name).parent.mkdir(parents=True, exist_ok=True)
             (Path(tmp) / name).write_text(text)
         g("add", "-A")
-        g("commit", "-q", "--no-verify", "-m", "c")
+        g("commit", "-q", "-m", "c")
         return g("rev-parse", "HEAD")
 
     def start(branch: str) -> None:
@@ -467,7 +467,7 @@ def _text_since_walk_cases() -> None:
                 g("update-ref", "refs/remotes/origin/develop", commit(path))
                 start(f"feat/merge-{name}")
                 commit("docs/g.md")
-                g("merge", "-q", "--no-verify", "--no-edit", f"develop-{name}")
+                g("merge", "-q", "--no-edit", f"develop-{name}")
                 assert gate(g("rev-parse", "HEAD"), f"feat/merge-{name}") == want, f"develop brought {name}"
             g("update-ref", "refs/remotes/origin/develop", base)
 
