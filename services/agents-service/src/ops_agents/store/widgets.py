@@ -261,6 +261,9 @@ class WidgetRegistry(VersionedRegistry[WidgetRow, WidgetVersion]):
             n = (await self.row(widget_id, c)).version
             newest = await self.newest(c, widget_id, n)
             values = {"content": content, "digest": digest_of(cast(Json, content)), "saved_at": at, "saved_by": by}
+            if newest.published_at is not None:
+                n += 1
+            changes = await self.change_list(c, widget_id, n, lambda v: changes_between(v.content, cast(Json, content)))
             if newest.published_at is None:
                 await c.execute(
                     registry_widget_versions.update()
@@ -269,15 +272,14 @@ class WidgetRegistry(VersionedRegistry[WidgetRow, WidgetVersion]):
                         registry_widget_versions.c.widget_id == widget_id,
                         registry_widget_versions.c.version == n,
                     )
-                    .values(**values, changes=changes_between(newest.content, cast(Json, content)) or ["No change"])
+                    .values(**values, changes=changes)
                 )
             else:
-                n += 1
                 await c.execute(
                     registry_widget_versions.insert().values(
                         widget_id=widget_id,
                         version=n,
-                        changes=changes_between(newest.content, cast(Json, content)),
+                        changes=changes,
                         **values,
                     )
                 )

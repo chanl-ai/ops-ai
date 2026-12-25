@@ -211,9 +211,7 @@ def slugify(name: str) -> str:
     return kit_slugify(name, width=120, reserve=SLUG_SUFFIX, fallback="agent")
 
 
-def changes_between(old: Json | None, new: Json) -> list[str]:
-    if old is None:
-        return ["Created"]
+def changes_between(old: Json, new: Json) -> list[str]:
     labels = {
         "toolIds": "tools",
         "collections": "knowledge bases",
@@ -242,7 +240,7 @@ def changes_between(old: Json | None, new: Json) -> list[str]:
         if before is not None and before.get("enabled", True) != p.get("enabled", True):
             state = "on" if p.get("enabled", True) else "off"
             out.append(f"Switched {p['name']} v{p['version']} {state}")
-    return out or ["No changes"]
+    return out
 
 
 def _mine() -> sa.ColumnElement[bool]:
@@ -722,8 +720,7 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
                 refuse_stale(base, n, digest_of(newest.spec), saved_by=newest.saved_by, saved_at=newest.saved_at)
             asked = await publish_requested(c, "agent", agent_id, n, newest.saved_at)
             if newest.published_at is None and not asked:
-                # The draft keeps every change made to it, so its history entry reads as one change set.
-                changes = list(dict.fromkeys([*newest.changes, *changes_between(newest.spec, spec)]))
+                changes = await self.change_list(c, agent_id, n, lambda v: changes_between(v.spec, spec))
                 await c.execute(
                     v.update()
                     .where(v.c.agent_id == agent_id, v.c.version == n)
@@ -745,7 +742,7 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
                         spec=spec,
                         digest=digest_of(spec),
                         note=note,
-                        changes=changes_between(newest.spec, spec),
+                        changes=await self.change_list(c, agent_id, n, lambda v: changes_between(v.spec, spec)),
                         saved_at=at,
                         saved_by=by,
                     )

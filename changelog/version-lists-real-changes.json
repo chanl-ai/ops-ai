@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-23",
+  "title": "Versions list what really changed",
+  "description": "Each agent, skill and widget version now lists every change since the version before it, however many times the draft was saved.",
+  "tag": "fix"
+}

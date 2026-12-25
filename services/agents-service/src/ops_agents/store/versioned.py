@@ -5,6 +5,7 @@ tables, the versions table's column naming the record, its row models and its no
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import ClassVar
 
 import sqlalchemy as sa
@@ -92,6 +93,17 @@ class VersionedRegistry[H: Out, V: Out](RuntimeStore):
         return await self._one(
             self._versions_of(record_id).where(self.history.c.version == version), self.version_row, c
         )
+
+    async def change_list(
+        self, c: AsyncConnection, record_id: str, version: int, changed_since: Callable[[V], list[str]]
+    ) -> list[str]:
+        """What a save lists as changed in `version`: `changed_since` the version before it, never the save before,
+        so a draft saved many times lists every change it still holds and none that was undone."""
+        q = self._versions_of(record_id).where(self.history.c.version == version - 1)
+        before = await self._one(q, self.version_row, c)
+        if before is None:
+            return ["Created"]
+        return changed_since(before) or ["No changes"]
 
     async def newest(self, c: AsyncConnection, record_id: str, version: int) -> V:
         """The version a save edits or builds on, inside the saver's transaction; it exists, as the row names it."""
