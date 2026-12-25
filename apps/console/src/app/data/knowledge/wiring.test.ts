@@ -34,3 +34,15 @@ test('both Add page dialogs look a title up through the one function that also a
 test('the source page writes a page under the name the service gives it, or the replaced page’s own', () => {
   assert.match(read('app', 'data', 'sources', '[id]', 'page.tsx'), /name: \(replaces && replacing\.current\?\.path\) \|\| pageName\(input\.title\)/);
 });
+
+test('the Add data source menu, its Connect an app dialog and the empty tabs all follow the one switch', () => {
+  const hook = read('components', 'knowledge', 'add-data-source.tsx');
+  assert.match(hook, /items=\{addChoices\(\)\.map\(/);
+  assert.match(hook, /\{offers\('apps'\) && \(\s*<AddSourceWizard/);
+  assert.match(hook, /if \(!offers\(c\)\) return;/);
+  assert.doesNotMatch(hook, /label: 'Connect an app'/);
+  const sources = read('components', 'knowledge', 'kb-sources-tab.tsx');
+  assert.match(sources, /const empty = emptySources\(\);/);
+  assert.doesNotMatch(sources, /add\.show\('apps'\)/);
+  assert.match(read('components', 'knowledge', 'kb-documents-tab.tsx'), /emptyDocumentsHint\(\)/);
+});

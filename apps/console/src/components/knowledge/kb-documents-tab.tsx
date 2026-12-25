@@ -11,6 +11,7 @@ import { DataTableColumnHeader } from '@/components/data-table-column-header';
 import { DataTableRowActions } from '@/components/data-table-row-actions';
 import { DataTableWithViews } from '@/components/data-table-with-views';
 import { DOC_TYPE_LABEL, FreshnessBadge, ITEM_STATUS_LABEL, ItemStatusBadge, ItemStatusReason, MimeIcon, SensitivityBadge } from '@/components/knowledge/knowledge-meta';
+import { emptyDocumentsHint } from '@/components/knowledge/add-choices';
 import { useAddDataSource } from '@/components/knowledge/add-data-source';
 import { DropZone, uploadRule } from '@/components/shared/file-upload';
 import { StopRowClick } from '@/components/shared/form-field';
@@ -293,7 +294,7 @@ export function KbDocumentsTab({ kb, canBuild }: { kb: KnowledgeBaseDetail; canB
             icon={FileText}
             noun="documents"
             filtered={list.isFiltered}
-            description={canBuild ? 'Drop files or a folder above, or choose Add data source to add a website, an app or typed text.' : 'A document is one item a source produced: a file, a page or a set of rows.'}
+            description={canBuild ? emptyDocumentsHint() : 'A document is one item a source produced: a file, a page or a set of rows.'}
           />
           )
         }

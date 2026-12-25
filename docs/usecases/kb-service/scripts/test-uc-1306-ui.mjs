@@ -1,7 +1,14 @@
 // uc-1306 add data in four ways without leaving the page, ui layer: docs/usecases/knowledge/add-data-in-four-ways.md.
 // Signed in through platform-service as James. Steps 1 to 6 and 12 walk the dialogs of Add data source; 7, 8 and 11
 // walk Connect an app as James and as Priya, a team admin; 9 and 10 (the source page) are added with their run.
+import { readFileSync } from 'node:fs';
+
 import { KB_PORT, PLATFORM_PORT, check, chromium, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
+
+// Connect an app is offered only while the console's one switch is on (components/knowledge/add-choices.ts); its steps
+// (7, 8, 11) run then, and while it is off the script checks the menu does not offer it.
+const CONNECT_APP = /export const CONNECT_APP_SHOWN = true;/.test(readFileSync(new URL('../../../../apps/console/src/components/knowledge/add-choices.ts', import.meta.url), 'utf8'));
+const MENU = ['Upload files', 'Write a page', ...(CONNECT_APP ? ['Connect an app'] : []), 'Use an existing source'];
 
 const kb = `http://127.0.0.1:${KB_PORT}`;
 const JAMES = 'j.richardson@harborpine.example';
@@ -40,10 +47,10 @@ await withUiStack(
       await page.goto(`${consoleUrl}/data/knowledge/${base.id}?tab=documents`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       const toastOf = async (title) => (await page.locator('[data-sonner-toast]').filter({ hasText: title }).first().innerText()).replace(/\s+/g, ' ');
 
-      // 1. The menu has four items and nothing else.
+      // 1. The menu has its items and nothing else: Connect an app among them only while its switch is on.
       await page.getByTestId('kb-add-source').first().click({ timeout: 120_000 });
       const items = (await page.getByRole('menuitem').allInnerTexts()).map((t) => t.split('\n')[0].trim());
-      check('1 Add data source offers Upload files, Write a page, Connect an app and Use an existing source, nothing else', JSON.stringify(items) === JSON.stringify(['Upload files', 'Write a page', 'Connect an app', 'Use an existing source']), items);
+      check(`1 Add data source offers ${MENU.join(', ')}, nothing else`, JSON.stringify(items) === JSON.stringify(MENU), items);
 
       // 2. Upload three files: the dialog is titled like the item and the message counts what became of them.
       await page.getByTestId('kb-add-files').click();
@@ -118,72 +125,79 @@ await withUiStack(
       check('6 the list shows the 25 sources with the two attached ones marked and locked, gives the total, and search finds the 25th', shown === 25 && marked.length === 2 && marked.every((t) => /Attached/.test(t)) && locked && /25 sources found/.test(count) && found === 1, { shown, marked, locked, count, found });
       await page.keyboard.press('Escape');
 
-      // 7. Connect an app: two steps, the apps that offer knowledge with one next step each, Pushed by API last.
-      await page.getByTestId('kb-add-source').first().click();
-      await page.getByTestId('kb-add-apps').click();
-      const connect = page.getByTestId('add-source-wizard');
-      const stepper = await connect.getByTestId('add-source-stepper').innerText();
-      await connect.getByTestId('connect-app-count').waitFor();
-      const rowIds = await connect.locator('[data-testid^="connect-app-row-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')));
-      const listText = await connect.innerText();
-      check('7 Connect an app has two steps and lists apps, never files or typed text, with Pushed by API last', /Choose an app/.test(stepper) && /Set it up/.test(stepper) && rowIds.at(-1) === 'connect-app-row-push' && !/Upload files|Typed text/.test(listText), { stepper, rowIds });
-      await connect.getByTestId('connect-app-search').fill(`zz${TAG}zz`);
-      const none = await connect.getByTestId('connect-app-no-match').waitFor().then(() => true, () => false);
-      await connect.getByRole('button', { name: 'Clear search' }).click();
-      const back = await connect.getByTestId('connect-app-row-push').waitFor().then(() => true, () => false);
-      check('7 a word no app has says so and Clear search brings the list back', none && back, { none, back });
-      // James does not manage the team's apps: no row offers him Turn on.
-      const jamesTurnOn = await connect.getByRole('button', { name: 'Turn on' }).count();
-      check('7 a builder who does not manage apps is never offered Turn on', jamesTurnOn === 0, { jamesTurnOn });
+      if (CONNECT_APP) {
+        // 7. Connect an app: two steps, the apps that offer knowledge with one next step each, Pushed by API last.
+        await page.getByTestId('kb-add-source').first().click();
+        await page.getByTestId('kb-add-apps').click();
+        const connect = page.getByTestId('add-source-wizard');
+        const stepper = await connect.getByTestId('add-source-stepper').innerText();
+        await connect.getByTestId('connect-app-count').waitFor();
+        const rowIds = await connect.locator('[data-testid^="connect-app-row-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')));
+        const listText = await connect.innerText();
+        check('7 Connect an app has two steps and lists apps, never files or typed text, with Pushed by API last', /Choose an app/.test(stepper) && /Set it up/.test(stepper) && rowIds.at(-1) === 'connect-app-row-push' && !/Upload files|Typed text/.test(listText), { stepper, rowIds });
+        await connect.getByTestId('connect-app-search').fill(`zz${TAG}zz`);
+        const none = await connect.getByTestId('connect-app-no-match').waitFor().then(() => true, () => false);
+        await connect.getByRole('button', { name: 'Clear search' }).click();
+        const back = await connect.getByTestId('connect-app-row-push').waitFor().then(() => true, () => false);
+        check('7 a word no app has says so and Clear search brings the list back', none && back, { none, back });
+        // James does not manage the team's apps: no row offers him Turn on.
+        const jamesTurnOn = await connect.getByRole('button', { name: 'Turn on' }).count();
+        check('7 a builder who does not manage apps is never offered Turn on', jamesTurnOn === 0, { jamesTurnOn });
 
-      // 11. Pushed by API: a name only, one line that says what is made, then a screen that says it is ready.
-      await connect.getByTestId('connect-app-choose-push').click();
-      const noLine = (await connect.getByTestId('add-source-summary').count()) === 0;
-      await connect.getByTestId('add-source-name').fill(`Exceptions ${TAG}`);
-      const line = await connect.getByTestId('add-source-summary').innerText();
-      const noSchedule = (await connect.locator('#as-schedule').count()) === 0;
-      const pushedMade = armed(page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/v1/sources')));
-      await connect.getByRole('button', { name: 'Create source' }).click();
-      const pushedSent = JSON.parse((await pushedMade).request().postData() ?? '{}');
-      const readyDialog = page.getByTestId('add-source-ready');
-      const readyTitle = await readyDialog.waitFor().then(() => readyDialog.innerText(), () => '');
-      await page.getByTestId('add-source-open-source').click();
-      const onSource = await page.waitForURL('**/data/sources/**').then(() => true, () => false);
-      check('11 a pushed source asks a name only, says what is made, and ends ready to receive items with its page one click away', noLine && /receives items your systems send/.test(line) && noSchedule && pushedSent.type === 'push' && pushedSent.kbIds?.[0] === base.id && /is ready to receive items/.test(readyTitle) && onSource, { noLine, line, noSchedule, pushedSent, readyTitle, url: page.url() });
+        // 11. Pushed by API: a name only, one line that says what is made, then a screen that says it is ready.
+        await connect.getByTestId('connect-app-choose-push').click();
+        const noLine = (await connect.getByTestId('add-source-summary').count()) === 0;
+        await connect.getByTestId('add-source-name').fill(`Exceptions ${TAG}`);
+        const line = await connect.getByTestId('add-source-summary').innerText();
+        const noSchedule = (await connect.locator('#as-schedule').count()) === 0;
+        const pushedMade = armed(page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/v1/sources')));
+        await connect.getByRole('button', { name: 'Create source' }).click();
+        const pushedSent = JSON.parse((await pushedMade).request().postData() ?? '{}');
+        const readyDialog = page.getByTestId('add-source-ready');
+        const readyTitle = await readyDialog.waitFor().then(() => readyDialog.innerText(), () => '');
+        await page.getByTestId('add-source-open-source').click();
+        const onSource = await page.waitForURL('**/data/sources/**').then(() => true, () => false);
+        check('11 a pushed source asks a name only, says what is made, and ends ready to receive items with its page one click away', noLine && /receives items your systems send/.test(line) && noSchedule && pushedSent.type === 'push' && pushedSent.kbIds?.[0] === base.id && /is ready to receive items/.test(readyTitle) && onSource, { noLine, line, noSchedule, pushedSent, readyTitle, url: page.url() });
 
-      // 7, 8. Priya manages the team's apps: an app that is off is turned on in the list and moves to its next step;
-      // Website is first and choosing it opens Set it up. Closing with nothing entered does not ask.
-      const adminPage = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
-      adminPage.setDefaultTimeout(60_000);
-      adminPage.on('pageerror', (e) => errors.push(e.message));
-      await adminPage.goto(`${consoleUrl}/login`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-      await adminPage.getByLabel('Email').fill('p.shah@harborpine.example');
-      await adminPage.getByLabel('Password').fill('northfield-demo');
-      await adminPage.getByRole('button', { name: /^Sign in/ }).first().click();
-      await adminPage.waitForURL((u) => !u.pathname.startsWith('/login'));
-      await adminPage.goto(`${consoleUrl}/data/knowledge/${base.id}?tab=sources`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-      await adminPage.getByTestId('kb-add-source').first().click({ timeout: 120_000 });
-      await adminPage.getByTestId('kb-add-apps').click();
-      const wide = adminPage.getByTestId('add-source-wizard');
-      await wide.getByTestId('connect-app-count').waitFor();
-      const off = wide.locator('[data-testid^="connect-app-row-"]').filter({ has: adminPage.getByRole('button', { name: 'Turn on' }) }).first();
-      const offId = await off.getAttribute('data-testid').catch(() => null);
-      await off.getByRole('button', { name: 'Turn on' }).click();
-      // Turned on, the row offers its next step, or the dialog has moved to Set it up with the app chosen.
-      const moved = await Promise.race([
-        wide.getByTestId(offId ?? 'none').getByRole('button', { name: /^(Choose|Sign in|Set up sign-in)$/ }).waitFor().then(() => 'next step'),
-        wide.getByTestId('add-source-name').waitFor().then(() => 'set it up'),
-      ]).catch(() => '');
-      check('7 an app that is off is turned on in the dialog and offers its next step there', !!offId && !!moved, { offId, moved });
-      if (moved === 'set it up') await wide.getByRole('button', { name: 'Back' }).click();
-      const first = wide.locator('[data-testid^="connect-app-row-"]').first();
-      const firstText = await first.innerText();
-      await first.getByRole('button', { name: /^(Choose|Turn on)$/ }).click();
-      const setUp = await wide.getByTestId('add-source-name').waitFor().then(() => true, () => false);
-      const createLabel = await wide.getByTestId('add-source-create').innerText().catch(() => '');
-      await adminPage.keyboard.press('Escape');
-      const closedQuietly = await wide.waitFor({ state: 'hidden', timeout: 10_000 }).then(() => true, () => false);
-      check('8 Website is first, choosing it opens Set it up with Create and sync, and closing with nothing entered does not ask', /website/i.test(firstText) && setUp && /Create and sync/.test(createLabel) && closedQuietly, { firstText, setUp, createLabel, closedQuietly });
+        // 7, 8. Priya manages the team's apps: an app that is off is turned on in the list and moves to its next step;
+        // Website is first and choosing it opens Set it up. Closing with nothing entered does not ask.
+        const adminPage = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
+        adminPage.setDefaultTimeout(60_000);
+        adminPage.on('pageerror', (e) => errors.push(e.message));
+        await adminPage.goto(`${consoleUrl}/login`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await adminPage.getByLabel('Email').fill('p.shah@harborpine.example');
+        await adminPage.getByLabel('Password').fill('northfield-demo');
+        await adminPage.getByRole('button', { name: /^Sign in/ }).first().click();
+        await adminPage.waitForURL((u) => !u.pathname.startsWith('/login'));
+        await adminPage.goto(`${consoleUrl}/data/knowledge/${base.id}?tab=sources`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await adminPage.getByTestId('kb-add-source').first().click({ timeout: 120_000 });
+        await adminPage.getByTestId('kb-add-apps').click();
+        const wide = adminPage.getByTestId('add-source-wizard');
+        await wide.getByTestId('connect-app-count').waitFor();
+        const off = wide.locator('[data-testid^="connect-app-row-"]').filter({ has: adminPage.getByRole('button', { name: 'Turn on' }) }).first();
+        const offId = await off.getAttribute('data-testid').catch(() => null);
+        await off.getByRole('button', { name: 'Turn on' }).click();
+        // Turned on, the row offers its next step, or the dialog has moved to Set it up with the app chosen.
+        const moved = await Promise.race([
+          wide.getByTestId(offId ?? 'none').getByRole('button', { name: /^(Choose|Sign in|Set up sign-in)$/ }).waitFor().then(() => 'next step'),
+          wide.getByTestId('add-source-name').waitFor().then(() => 'set it up'),
+        ]).catch(() => '');
+        check('7 an app that is off is turned on in the dialog and offers its next step there', !!offId && !!moved, { offId, moved });
+        if (moved === 'set it up') await wide.getByRole('button', { name: 'Back' }).click();
+        const first = wide.locator('[data-testid^="connect-app-row-"]').first();
+        const firstText = await first.innerText();
+        await first.getByRole('button', { name: /^(Choose|Turn on)$/ }).click();
+        const setUp = await wide.getByTestId('add-source-name').waitFor().then(() => true, () => false);
+        const createLabel = await wide.getByTestId('add-source-create').innerText().catch(() => '');
+        await adminPage.keyboard.press('Escape');
+        const closedQuietly = await wide.waitFor({ state: 'hidden', timeout: 10_000 }).then(() => true, () => false);
+        check('8 Website is first, choosing it opens Set it up with Create and sync, and closing with nothing entered does not ask', /website/i.test(firstText) && setUp && /Create and sync/.test(createLabel) && closedQuietly, { firstText, setUp, createLabel, closedQuietly });
+      } else {
+        await page.getByTestId('kb-add-source').first().click();
+        await page.getByTestId('kb-add-files').waitFor();
+        check('7 Connect an app is not offered while its switch is off', (await page.getByTestId('kb-add-apps').count()) === 0);
+        await page.keyboard.press('Escape');
+      }
 
       // 12. A new base with a file that cannot be read: the base opens and names it.
       await page.goto(`${consoleUrl}/data/knowledge`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
