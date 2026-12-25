@@ -448,6 +448,7 @@ async def sync_tool_source(
                 run_id=run_id,
                 tries=tries,
             )
+            parents.add(str(item["id"]))
             children = item.get("children")
             for child in (an_object(c, "child item") for c in (a_list(children, "children") if children else [])):
                 kid_id = str(child["id"])
@@ -464,6 +465,8 @@ async def sync_tool_source(
         # Attachments this run fetched, and whether one that failed is tried again by the next sync.
         tried: set[str] = set()
         again = False
+        # Items fetched whole by this run: each named its attachments, so one it no longer names is let go.
+        parents: set[str] = set()
 
         async def attached(kid_id: str, marker: str, title: str, parent: str) -> bool:
             """Fetches one attachment and keeps it under its parent; true when the run was asked to stop. One whose
@@ -518,7 +521,7 @@ async def sync_tool_source(
             parent = kept.get("parent")
             if not isinstance(parent, str) or kid_id in tried:
                 continue
-            if parent not in known or parent in tombstones or parent in removed_at_source:
+            if parent in parents or parent not in known or parent in tombstones or parent in removed_at_source:
                 place.failed_fetches.pop(kid_id)
                 continue
             seen.add(kid_id)
