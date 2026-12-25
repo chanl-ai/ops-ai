@@ -95,7 +95,8 @@ def run(item: str, timeout: int, cmd: list[str] | None = None) -> tuple[str, int
         marker = Path(tmp) / "started"
         env = {**os.environ, STARTED_ENV: str(marker)}
         began = time.monotonic()
-        started: float | None = None
+        # A story takes no slot (`make uc`), so no marker will appear.
+        started: float | None = began if uc.startswith("story-") else None
         with log.open("w") as out:
             proc = subprocess.Popen(cmd, cwd=ROOT, stdout=out, stderr=subprocess.STDOUT, env=env)
             code: int | None = None
