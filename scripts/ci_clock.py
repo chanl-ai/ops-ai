@@ -27,6 +27,8 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 FULL_EVERY = timedelta(hours=3)
+# How often `start` runs one commit, the push's own run counted; a commit red this often needs a fix, not another go.
+ATTEMPTS = 3
 MARK = "full-run"  # ci.yml's job that only a full run of develop has; keep the name
 TITLE = "develop is red"
 REPO = os.environ.get("GITHUB_REPOSITORY") or "{owner}/{repo}"
@@ -124,27 +126,28 @@ def report(read: Read, current: int, result: str, merges: Callable[[str], list[s
 def track(read: Read, issues: Issues, current: int, result: str, merges: Callable[[str], list[str]]) -> str:
     """The report of full run `current`, and its one issue: opened by any red with none open (nothing re-runs a red
     develop run by itself: GitHub runs main's copy of queue-retry.yml, which starts for the merge queue only),
-    commented on while open, closed by a green run unless a newer commit's full run is red. A run whose jobs cannot be
-    read opens it with what is known, and closes nothing."""
+    commented on while open, closed by a green run unless a newer commit's full run is red. A red run of an older
+    commit opens nothing when a newer full run is green. A run whose jobs cannot be read opens it with what is known,
+    and closes nothing."""
     try:
         text = report(read, current, result, merges)
         runs: list[dict[str, Any]] = read(RUNS)["workflow_runs"]
         made = next((r["created_at"] for r in runs if r["id"] == current), "")
         newer = full_runs(read, [r for r in runs if r["created_at"] > made], current)
-        red_since = next((verdict for _, verdict in newer if verdict != "going"), "") == "red"
+        since = next((verdict for _, verdict in newer if verdict != "going"), "")
     except UNREAD as error:
         url = f"{os.environ.get('GITHUB_SERVER_URL', 'https://github.com')}/{REPO}/actions/runs/{current}"
         text = f"Full run of develop: {result}. Its jobs and merges could not be read ({error}). See {url}"
-        red_since = True
+        since = "unread"
     # The repository is public: only an issue the workflow's own account opened is this one.
     mine = ["--state", "open", "--author", "app/github-actions", "--search", f'in:title "{TITLE}"']
     number = issues(["issue", "list", *mine, "--json", "number", "--jq", ".[0].number // empty"])
-    if result == "success" and not red_since:
+    if result == "success" and since not in ("red", "unread"):
         if number:
             issues(["issue", "close", number, "--comment", text])
     elif number:
         issues(["issue", "comment", number, "--body", text])
-    elif result != "success":
+    elif result != "success" and since != "success":
         issues(["issue", "create", "--title", TITLE, "--body", text])
     return text
 
@@ -167,6 +170,8 @@ def start(read: Read, rerun: Callable[[int], None], now: datetime) -> tuple[int,
             return 0, f"nothing started: {tip[:8]} has had its full run (a red one runs again after {FULL_EVERY})"
         else:
             why = "its full run is red"
+        if run.get("run_attempt", 1) >= ATTEMPTS:
+            return 0, f"nothing started: {tip[:8]} has had {ATTEMPTS} attempts"
         rerun(run["id"])
     except UNREAD as error:
         if "already running" in str(error):
