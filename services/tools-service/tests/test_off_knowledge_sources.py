@@ -50,7 +50,10 @@ async def test_an_app_that_is_off_is_listed_as_off_and_not_among_the_readable_so
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://tools") as c:
         readable = (await c.get("/v1/knowledge-sources", headers=kb)).json()["data"]
         off = await c.get("/v1/knowledge-sources/off", headers=as_james)
+        # A caller with no right to view connections: a service token scoped to tools alone.
+        refused = await c.get("/v1/knowledge-sources/off", headers=kb)
     assert off.status_code == 200, off.text
     listed = {(s["plugin"], s["source"]): s["appState"] for s in off.json()["data"]}
     assert listed.get(("test.desk", "pages")) in ("off", "needs_auth_config"), listed
     assert "test.desk" not in {s["plugin"] for s in readable}, readable
+    assert refused.status_code == 403 and "data" not in refused.json(), refused.text

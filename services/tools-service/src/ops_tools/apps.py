@@ -22,7 +22,7 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import JSONResponse
 from pydantic import Field
 
-from ops_access import tool_waits
+from ops_access import reader_of, tool_waits
 from ops_identity import ActingPerson
 from ops_identity.fastapi import Tx
 from ops_plugin_sdk import Plugin
@@ -2472,7 +2472,10 @@ def apps_router(apps: Apps, directory: Directory) -> APIRouter:
     r = APIRouter(tags=["apps"], responses=ERRORS)
 
     @r.get(
-        "/v1/knowledge-sources/off", name="off_knowledge_sources", response_model=Envelope[list[KnowledgeSourceView]]
+        "/v1/knowledge-sources/off",
+        name="off_knowledge_sources",
+        response_model=Envelope[list[KnowledgeSourceView]],
+        dependencies=[Depends(reader_of("connections"))],
     )
     async def list_off_knowledge_sources(who: Annotated[Caller, Depends(caller)], _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """The knowledge sources of the team's apps that are off, as `GET /v1/knowledge-sources` shapes them, each
