@@ -24,6 +24,7 @@ import contextlib
 import json
 import re
 import time
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from html.parser import HTMLParser
@@ -35,8 +36,8 @@ from xml.etree import ElementTree
 from ops_plugin_sdk import BadInput, Context, NotFound, PluginError, RateLimited, Response, tool
 
 AGENT = "OpsAI-Knowledge"
-DEPTH, MAX_DEPTH = 2, 5
-MAX_PAGES, MAX_PAGES_CAP = 500, 5000
+DEPTH, MAX_DEPTH = 3, 5
+MAX_PAGES, MAX_PAGES_CAP = 1000, 5000
 RATE, MIN_RATE, MAX_RATE = 1.0, 0.2, 5.0
 # Each call stops in time to answer well inside the gateway's 30-second deadline; the cursor carries on from there.
 BUDGET_S = 20.0
@@ -86,8 +87,9 @@ def site_of(source: dict[str, Any]) -> Site:
     scheme, host = next(iter(hosts))
     if scheme not in ("https", "http"):
         raise BadInput("A start address is a web address beginning https://.")
-    include = [str(p) for p in cast(list[Any], source.get("include") or [])]
-    exclude = [str(p) for p in cast(list[Any], source.get("exclude") or [])]
+    # A blank rule is no rule: left in, a blank include would match the home page only and leave every other out.
+    include = [str(p).strip() for p in cast(list[Any], source.get("include") or []) if str(p).strip()]
+    exclude = [str(p).strip() for p in cast(list[Any], source.get("exclude") or []) if str(p).strip()]
     # An include written as !pattern is an exclude, as the console's rule list writes it.
     exclude += [p[1:] for p in include if p.startswith("!")]
     include = [p for p in include if not p.startswith("!")]
@@ -346,7 +348,7 @@ def walk(
     rows: list[dict[str, Any]] = []
 
     def take(url: str, lastmod: str | None) -> bool:
-        """Lists a page once; False when the page cap is reached."""
+        """Lists a page once; False when the source's page limit is reached."""
         url = normal(url)
         if url in seen or not site.same_site(url):
             return True
@@ -365,6 +367,14 @@ def walk(
         rows.append({"id": address, "title": "Sitemap", "updated_at": state.started, "skipped": why})
     state.refused = []
     capped = False
+    # Pages found past the limit, and whether more may lie where the listing did not look.
+    left: set[str] = set()
+
+    def leave(found: Iterable[str]) -> None:
+        for u in map(normal, found):
+            if u not in seen and site.same_site(u) and not rule_says(site, u) and robots.can_fetch(AGENT, u):
+                left.add(u)
+
     while state.sitemaps and fetch.time_left():
         address, level = state.sitemaps.pop(0)
         try:
@@ -387,13 +397,14 @@ def walk(
                 capped = True
                 break
         if capped:
-            state.sitemaps = []
+            leave(loc for loc, _ in pages)
     while state.queue and not capped and fetch.time_left():
         address, depth = state.queue.pop(0)
         url = normal(str(address))
         listed = url in seen
         if not listed and not take(url, None):
             capped = True
+            leave([url])
             break
         if not site.follow or int(depth) >= site.depth or not rows or rows[-1]["id"] != url or "skipped" in rows[-1]:
             continue
@@ -412,8 +423,12 @@ def walk(
     state.seen = sorted(seen)
     done = not state.sitemaps and not state.queue
     if capped:
-        rows.append({"id": f"{site.root}#capped", "title": "Page cap", "updated_at": state.started,
-                     "skipped": f"Stopped at {site.max_pages} pages, the source's cap."})  # fmt: skip
+        leave(str(address) for address, _ in state.queue)
+        # A sitemap not read, or a page whose links were not followed, may hold more than was counted.
+        more = "at least " if state.sitemaps or (site.follow and (state.queue or left)) else ""
+        rows.append({"id": f"{site.root}#capped", "title": "Page limit", "updated_at": state.started,
+                     "skipped": f"Stopped at {site.max_pages} pages, the source's limit; "
+                                f"{more}{len(left)} more were found and left out."})  # fmt: skip
     return rows, None if done or capped else state, fetch.interval
 
 
