@@ -16,7 +16,7 @@ SLOTS_CSV = b"Dock,Window,Carrier\nD4,06:00-08:00,Harbour Line\nD7,09:30-11:00,R
 
 CLINIC_HTML = """<html><head><script>trackOpen("reminder-pixel");</script></head><body>
 <h1>Before your visit</h1>
-<p>Please arrive <b>fifteen minutes</b> early and bring your <em>referral letter</em>.</p>
+<p>Please arrive <b>fifteen minutes</b> early and bring your <em>referral letter</em> with you.</p>
 </body></html>
 """
 
@@ -73,6 +73,6 @@ def test_an_html_only_email_reads_its_body_through_the_html_reader(monkeypatch: 
     [html_body] = calls
     assert b"<h1>Before your visit</h1>" in html_body
     text = doc.plain_text()
-    assert "Please arrive fifteen minutes early and bring your referral letter." in text
+    assert "Please arrive fifteen minutes early and bring your referral letter with you." in text
     assert "<" not in text.replace("<frontdesk@willowbrook-clinic.example>", "")
     assert "trackOpen" not in text
