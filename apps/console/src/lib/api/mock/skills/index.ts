@@ -594,7 +594,7 @@ export function createSkillsMock(deps: SkillsDeps) {
 
   function decide(r: Review, input: ReviewDecisionInput): Review {
     const sp = r.skillPublish!;
-    if (!isOpen(r)) throw new ApiError(`${r.id} was already decided.`, 409);
+    if (!isOpen(r)) throw new ApiError(`${r.id} was already decided.`, 409, undefined, 'already_decided');
     if (input.decision !== 'approved' && !input.reason?.trim()) throw new ApiError('A reason is required to reject or return.', 400);
     const sk = skills.find((x) => x.id === sp.skillId) ?? notFound('Skill');
     const v = sk.versions.find((x) => x.version === sp.toVersion) ?? notFound('Version');

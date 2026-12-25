@@ -27,8 +27,15 @@ async def test_a_snapshot_counts_its_30_days_from_release_not_from_upload(
     engine: AsyncEngine, tmp_path: Path, tenant: str
 ) -> None:
     config = FilesConfig(retention_classes=RETENTION_CLASSES, default_retention_class="standard")
+    # One instant for files-service and the test: a run over midnight would otherwise date the release a day later.
+    # UTC, as files-service dates retention: a local date is a day off in the hours between local and UTC midnight.
+    now = datetime.now(UTC)
     files = TenantFiles(
-        LocalObjectStore(tmp_path / "o", signing_key=b"k" * 32), FilesStore(engine), config, scanning="off"
+        LocalObjectStore(tmp_path / "o", signing_key=b"k" * 32),
+        FilesStore(engine),
+        config,
+        scanning="off",
+        clock=lambda: now,
     )
     auth = Auth.for_dev(Settings(), audience="files", name="dev", email="dev@harborpine.example", tenant_id=tenant)
     app = create_files_app(files, engine=engine, auth=auth)
@@ -43,9 +50,7 @@ async def test_a_snapshot_counts_its_30_days_from_release_not_from_upload(
         assert retention["classId"] == "knowledge-snapshot", retention
         return retention.get("deleteAfter")
 
-    # files-service dates retention by its UTC clock, so the test does too: a local date is a day off in the hours
-    # between local and UTC midnight.
-    today = datetime.now(UTC).date()
+    today = now.date()
     stored = await client.write(
         tenant, "team_ops", PAGE, name="late.html", mime="text/html", purpose="knowledge_snapshot", uploaded_by="kb"
     )

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .store.knowledge import ItemChanges, ItemRow, ItemWrite, RunError
+from .store.knowledge import ItemChanges, ItemRow, ItemWrite, RunError, parse_line
 
 
 @dataclass(frozen=True)
@@ -51,10 +51,4 @@ def settled_new(item: ItemWrite) -> Settled:
 
 def parse_error(done: Settled) -> RunError:
     """The run's line for a document that could not be read or indexed."""
-    return {
-        "itemId": done.id,
-        "itemTitle": done.title,
-        "phase": "parse",
-        "errorClass": done.error_class,
-        "message": done.error,
-    }
+    return parse_line(done.id, done.title, done.error_class, done.error)

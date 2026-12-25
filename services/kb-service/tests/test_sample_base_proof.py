@@ -10,7 +10,9 @@ from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Any
 
+import httpx
 import pytest
+from ops_ai import OpsAI, OpsError
 
 FOLDER = Path(__file__).resolve().parents[1] / "experiments" / "sample_base"
 
@@ -420,15 +422,11 @@ def test_the_model_reader_defaults_to_an_account_the_stack_has(
 
 
 class _FakeFiles:
-    def __init__(self, refuse: frozenset[str] = frozenset(), fail_on: int = -1) -> None:
+    def __init__(self) -> None:
         self.deleted: list[str] = []
-        self.refuse = refuse
-        self.fail_on = fail_on
         self.keys: list[str] = []
 
     def files_delete(self, file_id: str) -> None:
-        if file_id in self.refuse:
-            raise RuntimeError("409 in use")
         self.deleted.append(file_id)
 
 
@@ -442,8 +440,6 @@ class _Signed:
 
     def upload(self, name: str, content: bytes, *, mime: str, purpose: str, idempotency_key: str) -> dict[str, Any]:
         self.files.keys.append(idempotency_key)
-        if len(self.files.keys) == self.files.fail_on:
-            raise RuntimeError("503 unavailable")
         return {"id": f"fil_{len(self.files.keys)}"}
 
     def __enter__(self) -> _Signed:
@@ -453,24 +449,76 @@ class _Signed:
         return None
 
 
+class _FilesOverHttp:
+    """The files service as the SDK's own upload reaches it, over the wire: a ticket, the bytes, then the complete step.
+    The complete step of the file named in `fail_complete` is refused, after its ticket and bytes were taken; a file in
+    `refuse_delete` is refused its delete."""
+
+    def __init__(self, *, fail_complete: str = "", refuse_delete: frozenset[str] = frozenset()) -> None:
+        self.fail_complete, self.refuse_delete = fail_complete, refuse_delete
+        self.keys: list[str] = []
+        self.deleted: list[str] = []
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if request.method == "POST" and path.endswith("/v1/files/uploads"):
+            self.keys.append(request.headers["idempotency-key"])
+            file_id = f"fil_{len(self.keys)}"
+            ticket: dict[str, Any] = {
+                "fileId": file_id,
+                "uploadUrl": f"https://blobs.test/{file_id}",
+                "method": "PUT",
+                "headers": {},
+            }
+            return self._ok(ticket)
+        if request.method == "PUT":
+            return httpx.Response(200)
+        if request.method == "POST" and path.endswith("/complete"):
+            file_id = path.rsplit("/", 2)[-2]
+            if file_id == self.fail_complete:
+                return self._refused(503, "unavailable")
+            return self._ok({"deduplicated": False, "file": {"id": file_id}})
+        if request.method == "DELETE":
+            file_id = path.rsplit("/", 1)[-1]
+            if file_id in self.refuse_delete:
+                return self._refused(409, "in_use")
+            self.deleted.append(file_id)
+            return httpx.Response(204)
+        raise AssertionError(f"the runner called {request.method} {request.url}")
+
+    @staticmethod
+    def _ok(data: dict[str, Any]) -> httpx.Response:
+        return httpx.Response(200, json={"success": True, "data": data})
+
+    @staticmethod
+    def _refused(status: int, code: str) -> httpx.Response:
+        return httpx.Response(status, json={"success": False, "error": {"code": code, "message": f"{code} (test)"}})
+
+    def signed_in(self) -> OpsAI:
+        """A new client per sign-in, as the runner makes one: a `with` block closes the one it was given."""
+        http = httpx.Client(transport=httpx.MockTransport(self))
+        return OpsAI(api_key="ok_test", base_url="https://ops.test", team="team_a", max_retries=0, http=http)
+
+
 def test_a_run_that_fails_partway_deletes_what_it_uploaded_and_names_a_file_left(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    """The third upload is ticketed and its bytes stored when its complete step fails, so the files service holds it
+    and nothing the runner was handed names it: cleanup must still delete it."""
     for n in range(3):
         (tmp_path / f"d{n}.md").write_text(f"document {n}")
-    files = _FakeFiles(refuse=frozenset({"fil_1"}), fail_on=3)
+    files = _FilesOverHttp(fail_complete="fil_3", refuse_delete=frozenset({"fil_1"}))
     ids: list[str] = []
-    with pytest.raises(RuntimeError):
-        proof._upload(_Signed(files), sorted(tmp_path.iterdir()), ids)
-    assert ids == ["fil_1", "fil_2"]
-    proof._delete_files(lambda: _Signed(files), ids)
-    assert files.deleted == ["fil_2"]
+    with pytest.raises(OpsError):
+        proof._upload(files.signed_in(), sorted(tmp_path.iterdir()), ids)
+    proof._delete_files(files.signed_in, ids)
+    assert sorted(files.deleted) == ["fil_2", "fil_3"], files.deleted
     assert "fil_1" in capsys.readouterr().out
     # Each run uploads under keys of its own, so a second run is not answered with the files the first one deleted.
     first = set(files.keys)
-    proof._upload(_Signed(_FakeFiles()), sorted(tmp_path.iterdir()), [])
-    again = _FakeFiles()
-    proof._upload(_Signed(again), sorted(tmp_path.iterdir()), [])
+    proof._upload(_FilesOverHttp().signed_in(), sorted(tmp_path.iterdir()), [])
+    again = _FilesOverHttp()
+    proof._upload(again.signed_in(), sorted(tmp_path.iterdir()), [])
     assert all(k.startswith("kb-proof-") for k in first) and first.isdisjoint(again.keys)
 
 

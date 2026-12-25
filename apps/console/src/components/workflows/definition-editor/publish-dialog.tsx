@@ -1,14 +1,20 @@
 'use client';
 
-import { PublishDialog } from '@/components/shared/publish-dialog';
+import Link from 'next/link';
+
+import { type BlockerRow, PublishDialog } from '@/components/shared/publish-dialog';
 import { QueryError } from '@/components/shared/query-states';
 import { Section } from '@/components/shared/surface';
+import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useWorkflowPublishPreview } from '@/hooks/engine-queries';
 import type { WorkflowPublishPreview } from '@/lib/types/engine';
 
 import { ChangesList } from './changes-list';
 import { canSubmitPublish } from './publish-state';
+
+/** A paused agent is resumed on its own page, so its row opens the agent instead of the step. */
+const isPausedAgent = (b: BlockerRow) => b.code === 'agent_paused';
 
 /** What happens once Publish is pressed, from the team's publish policy as the server read it. */
 function nextStep(p: WorkflowPublishPreview): string {
@@ -27,6 +33,7 @@ export function PublishDefinitionDialog({
   onOpenChange,
   workflowId,
   nodeName,
+  agentOf,
   onFix,
   onRequest,
 }: {
@@ -34,6 +41,8 @@ export function PublishDefinitionDialog({
   onOpenChange: (open: boolean) => void;
   workflowId: string;
   nodeName: (id: string) => string;
+  /** The agent an agent step runs. */
+  agentOf: (nodeId: string) => string | null;
   /** Opens a step's settings, closing the dialog. */
   onFix: (nodeId: string) => void;
   onRequest: (note: string) => Promise<unknown>;
@@ -49,8 +58,21 @@ export function PublishDefinitionDialog({
       title="Publish your changes"
       description={p ? (p.liveVersion ? `Makes the next version from your changes, to replace version ${p.liveVersion} for new runs. Runs under way keep their version.` : 'Makes the first version from your changes.') : undefined}
       blockers={p?.blockers ?? []}
-      where={(b) => (b.node ? nodeName(b.node) : 'Whole workflow')}
+      where={(b) => (!b.node ? 'Whole workflow' : isPausedAgent(b) ? `Used by step ${nodeName(b.node)}` : nodeName(b.node))}
       onJump={(b) => b.node && onFix(b.node)}
+      canJump={(b) => !isPausedAgent(b)}
+      rowAction={(b) => {
+        const agent = isPausedAgent(b) && b.node ? agentOf(b.node) : null;
+        return (
+          agent && (
+            <Button asChild size="sm" variant="outline">
+              <Link href={`/build/agents/${agent}`} data-testid="definition-publish-open-agent">
+                Open agent
+              </Link>
+            </Button>
+          )
+        );
+      }}
       loading={
         preview.isPending ? (
           <div className="flex flex-col gap-2" data-testid="definition-publish-loading">

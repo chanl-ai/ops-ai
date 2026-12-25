@@ -28,7 +28,7 @@ class Paragraph(_Model):
     kind: Literal["paragraph"] = "paragraph"
     text: str
     page: int | None = None
-    #: Inside page furniture (navigation, banners, footers), kept so cleaning decides; set by the HTML reader.
+    #: Inside page furniture (navigation, banners, footers), kept so cleaning decides; set by the HTML and deck readers.
     furniture: bool = False
     #: Inside the page's main or article element; set by the HTML reader.
     main: bool = False

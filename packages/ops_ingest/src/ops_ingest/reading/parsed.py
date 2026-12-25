@@ -134,7 +134,7 @@ def to_parsed_document(
                 case "title" | "heading":
                     builder.heading(block.text, block.level or 1, at)
                 case "paragraph":
-                    builder.paragraph(block.text, at)
+                    builder.paragraph(block.text, at, furniture=paged and block.furniture)
                 case "table":
                     rows = [r for r in _rows(block.cells) if any(t.strip() for t in r)]
                     if rows:
