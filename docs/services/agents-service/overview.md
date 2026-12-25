@@ -385,7 +385,7 @@ The last line of an agent's instructions names the day, for example `Today is Th
 | Turn | Date and zone | Where |
 |---|---|---|
 | A chat message | The person's time zone, sent by the console and the chat widget as `timeZone`; a zone this install does not know counts as none, which is UTC | `api/routers/chat.py`, `graphs/common.py` (`today`) |
-| A helper agent asked from a chat | The zone of the chat that asked | `api/agent_calls.py`, `graphs/common.py` (`TURN_ZONE`) |
+| A helper agent asked from a chat | The zone and send time of the turn that asked | `api/agent_calls.py`, `graphs/common.py` (`TURN_TIME`) |
 | An agent step of a workflow, an agent test, a mailbox message | UTC, also when a schedule in another time zone started the workflow | `api/engine_agents.py`, `api/agent_test.py`, `graphs/common.py` (`kernel_turn`) |
 | An agent step that is retried, redriven or continued after an approval | The day the step first began, so a write it repeats is the same write: not run twice, and not held for approval again | `ops_engine/ports.py` (`AgentRequest.started_at`) |
 
