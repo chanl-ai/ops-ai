@@ -25,14 +25,28 @@ UPDATE engine_runs SET created_by = started_via, started_via = NULL
 WHERE started_via = '{VIA}' AND status NOT IN ('succeeded', 'failed', 'cancelled')
 """
 EVENTS = "UPDATE service_events SET actor = NULL WHERE source = 'tools' AND name = 'tool_access.requested'"
+POLICIES = ("ops_security.engine_runs_isolation", "ops_security.service_events_tenant")
 
 
 def upgrade() -> None:
-    if op.get_context().dialect.name == "postgresql":
+    dialect = op.get_context().dialect.name
+    if dialect == "postgresql":
         # The migrating role may own the tables; FORCE row-level security would otherwise hide every row from it.
         op.execute("SET LOCAL row_security = off")
+    # SQL Server applies a policy to every user, the owner too, so both are off inside this transaction only.
+    _policies(dialect, "OFF")
     op.execute(RUNS)
     op.execute(EVENTS)
+    _policies(dialect, "ON")
+
+
+def _policies(dialect: str, state: str) -> None:
+    if dialect != "mssql":
+        return
+    for name in POLICIES:
+        # In EXEC: SQL Server resolves the name when it compiles the batch, and an absent policy would fail it.
+        alter = f"EXEC (N'ALTER SECURITY POLICY {name} WITH (STATE = {state})')"
+        op.execute(f"IF OBJECT_ID(N'{name}', N'SP') IS NOT NULL {alter}")
 
 
 def downgrade() -> None:
