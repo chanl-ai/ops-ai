@@ -35,9 +35,8 @@ import { selectColumn } from '@/components/shared/select-column';
 import { serverPagination } from '@/components/shared/server-pagination';
 
 type Row = KnowledgeBaseRow & { onRowClick: (k: KnowledgeBaseRow) => void };
-const ACCESS: { value: 'members' | 'selected' | 'api' | 'mcp' | 'public'; label: string; icon: typeof Users; flag?: FlagName }[] = [
+const ACCESS: { value: 'members' | 'api' | 'mcp' | 'public'; label: string; icon: typeof Users; flag?: FlagName }[] = [
   { value: 'members', label: 'All members', icon: Users },
-  { value: 'selected', label: 'Selected members', icon: Users },
   { value: 'api', label: 'API keys', icon: KeyRound },
   // Offered to outside assistants over MCP, so shown only while the install turns that address on.
   { value: 'mcp', label: 'MCP', icon: Server, flag: 'mcp_gateway' },
@@ -138,7 +137,7 @@ function columns(actions: { open: (k: KnowledgeBaseRow, tab?: string) => void; r
       header: () => <span className="text-xs">Access</span>,
       cell: ({ row }) => {
         const a = row.original.access;
-        const on = { members: a.members.mode === 'all', selected: a.members.mode === 'named', api: a.anyApiKey, mcp: a.mcp.enabled, public: a.publicLink.enabled };
+        const on = { members: a.members.mode === 'all', api: a.anyApiKey, mcp: a.mcp.enabled, public: a.publicLink.enabled };
         return (
           <div className="flex items-center gap-1.5">
             {actions.access.filter((x) => on[x.value]).map((x) => (
@@ -146,7 +145,7 @@ function columns(actions: { open: (k: KnowledgeBaseRow, tab?: string) => void; r
                 <TooltipTrigger asChild>
                   <x.icon className="size-3.5 text-muted-foreground" aria-label={x.label} />
                 </TooltipTrigger>
-                <TooltipContent>{x.value === 'mcp' ? `MCP tool ${a.mcp.toolName}` : x.value === 'selected' ? plural(a.members.principals.length, 'person', 'people') : x.label}</TooltipContent>
+                <TooltipContent>{x.value === 'mcp' ? `MCP tool ${a.mcp.toolName}` : x.label}</TooltipContent>
               </Tooltip>
             ))}
           </div>
