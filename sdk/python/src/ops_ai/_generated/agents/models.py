@@ -596,6 +596,7 @@ class Citation(TypedDict, closed=True):
 
 
 class CitationView(TypedDict, closed=True):
+    documentId: NotRequired[str | None]
     kbId: NotRequired[str | None]
     kbName: NotRequired[str | None]
     page: NotRequired[int | None]
@@ -603,6 +604,7 @@ class CitationView(TypedDict, closed=True):
     quote: NotRequired[str | None]
     section: str
     source: str
+    version: NotRequired[str | None]
 
 
 class CitationsEvent(TypedDict, closed=True):

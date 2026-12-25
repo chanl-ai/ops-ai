@@ -7,6 +7,7 @@ import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 
 import { SearchTrace, stepReason } from '@/components/knowledge/search-trace';
+import { ChatResponse } from '@/components/shared/chat-blocks';
 import { ConfirmActionDialog } from '@/components/shared/confirm-action-dialog';
 import { EmptyState } from '@/components/shared/empty-state';
 import { FormField } from '@/components/shared/form-field';
@@ -22,7 +23,10 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import type { OpenDocument } from '@/components/chat/citation-popover';
 import { follow, isLive, keepOpen as markOpen, useKeptTurns } from '@/components/knowledge/ask-memory';
+import { citedPassage } from '@/components/knowledge/cited-passage';
+import { DocumentPanel, useOpenDocument } from '@/components/knowledge/document-panel';
 import { documentHref } from '@/components/knowledge/document-sheet';
 import { noAnswerReason } from '@/components/knowledge/no-answer-reason';
 import { plainFailure } from '@/components/knowledge/plain-failure';
@@ -103,6 +107,8 @@ function TestPanel({ kb, initial = '', canSave }: { kb: KnowledgeBaseDetail; ini
   const [input, setInput] = React.useState(initial);
   const [more, setMore] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
+  // A citation opens its document over this sheet, at the cited passage.
+  const document = useOpenDocument();
   const citing = canTest ? (agents.data ?? []) : [];
   const agent = citing.find((a) => a.id === options.agentId);
   const changed = testOptions.changed(options, saved);
@@ -205,7 +211,7 @@ function TestPanel({ kb, initial = '', canSave }: { kb: KnowledgeBaseDetail; ini
           </Section>
         )}
         {/* When the agent said the same as the base, the base's copy is left out so one answer is not read twice. */}
-        {answered && !sameAnswer(t.answer?.reply, r.answer) && <WrittenAnswer result={r} />}
+        {answered && !sameAnswer(t.answer?.reply, r.answer) && <WrittenAnswer result={r} onOpen={document.open} />}
         {!r.noAnswer && r.answerSkipped && (
           <Alert data-testid="pg-answer-skipped">
             <AlertDescription>No answer was written, so the passages are shown: {stepReason(r.answerSkipped)}.</AlertDescription>
@@ -369,7 +375,7 @@ function TestPanel({ kb, initial = '', canSave }: { kb: KnowledgeBaseDetail; ini
                   ) : !shown.answer ? (
                     <Working>{shown.agent.name} is answering…</Working>
                   ) : (
-                    <AgentAnswer answer={shown.answer} />
+                    <AgentAnswer answer={shown.answer} onOpen={document.open} />
                   )}
                 </Section>
                 {shown.answer && (
@@ -385,6 +391,7 @@ function TestPanel({ kb, initial = '', canSave }: { kb: KnowledgeBaseDetail; ini
         </div>
       )}
 
+      <DocumentPanel {...document.panel} />
       <ConfirmActionDialog
         open={saving}
         onOpenChange={setSaving}
@@ -424,22 +431,66 @@ export function Working({ children }: { children: React.ReactNode }) {
   );
 }
 
+/** What a citation of a test answer needs to be opened and named: the base's own citations and an agent's both give it. */
+interface Opens {
+  n: number;
+  title: string;
+  documentId?: string | null;
+  page?: number | null;
+  pieceNumber?: number | null;
+  version?: string | null;
+}
+
+const openLabel = (c: Opens) => `Citation ${c.n}: open the passage in ${c.title}`;
+const press = (c: Opens, onOpen: OpenDocument) => () => {
+  const at = citedPassage(c);
+  if (at) onOpen(at.id, at.page, at.piece);
+};
+
+/** A marker in an answer: a control that opens the cited passage in place, or the marker as text when it names no document. */
+function Marker({ citation: c, n, onOpen }: { citation: Opens | undefined; n: number; onOpen: OpenDocument }) {
+  if (!c || !citedPassage(c)) return <span className="font-mono text-xs">[{n}]</span>;
+  return (
+    <Badge asChild variant="secondary" className="mx-0.5 cursor-pointer align-baseline font-mono tabular-nums hover:bg-secondary/70 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+      <button type="button" aria-label={openLabel(c)} data-testid="pg-marker" onClick={press(c, onOpen)}>
+        {c.n}
+      </button>
+    </Badge>
+  );
+}
+
+/** An answer's words with each marker drawn as its citation's control, by the renderer chat answers use. */
+function AnswerText({ text, citations, onOpen }: { text: string; citations: Opens[]; onOpen: OpenDocument }) {
+  const marker = React.useCallback((n: number) => <Marker citation={citations.find((c) => c.n === n)} n={n} onOpen={onOpen} />, [citations, onOpen]);
+  return <ChatResponse text={text} renderCitation={marker} citations={citations.length} />;
+}
+
+/** One entry of the list under an answer: its number and where it is, opening the passage when it names a document. */
+function Entry({ citation: c, onOpen, children }: { citation: Opens; onOpen: OpenDocument; children: React.ReactNode }) {
+  if (!citedPassage(c)) return <span>{children}</span>;
+  return (
+    <Button type="button" variant="link" size="sm" className="whitespace-normal text-left" aria-label={openLabel(c)} data-testid="pg-citation-link" onClick={press(c, onOpen)}>
+      {children}
+    </Button>
+  );
+}
+
 /** The answer the base itself writes from the pieces (shape answer_with_citations), as the query route returns it. */
-function WrittenAnswer({ result: r }: { result: PlaygroundAnswer }) {
+export function WrittenAnswer({ result: r, onOpen }: { result: PlaygroundAnswer; onOpen: OpenDocument }) {
   const cited = new Set([...r.answer.matchAll(/\[(\d{1,2})\]/g)].map((m) => Number(m[1])));
   const shown = r.citations.filter((c) => cited.has(c.n));
   return (
     <Section title="Answer · written by this base" description={`${shown.length ? `${plural(shown.length, 'citation')} · ` : ''}${ms(r.synthesisMs)}`}>
       <div className="flex flex-col gap-3" data-testid="pg-base-answer">
-        <p className="text-sm leading-relaxed whitespace-pre-wrap">{r.answer}</p>
+        <AnswerText text={r.answer} citations={r.citations} onOpen={onOpen} />
         {shown.length > 0 && (
           <ol className="flex flex-col gap-1.5 text-xs">
             {shown.map((c) => (
               <li key={c.n}>
-                <Link href={documentHref(c.documentId, c.page)} onClick={keepOpen} className="underline underline-offset-4" data-testid="pg-citation-link">
+                <Entry citation={c} onOpen={onOpen}>
                   <span className="font-mono">[{c.n}]</span> {c.title} › {c.section}
                   {c.page ? ` · page ${c.page}` : ''}
-                </Link>
+                </Entry>
                 {c.readBy && <span className="text-muted-foreground" data-testid="pg-read-by"> · {readByWords(c.readBy)}</span>}
               </li>
             ))}
@@ -468,7 +519,8 @@ function Quote({ text, source }: { text: string; source: string }) {
   );
 }
 
-function AgentAnswer({ answer: a }: { answer: AgentTestTurn }) {
+export function AgentAnswer({ answer: a, onOpen }: { answer: AgentTestTurn; onOpen: OpenDocument }) {
+  const citations: (Opens & AgentTestTurn['citations'][number])[] = a.citations.map((c, i) => ({ ...c, n: i + 1, title: c.source }));
   return (
     <div className="flex flex-col gap-3" data-testid="pg-answer">
       {a.wouldPause && (
@@ -476,14 +528,16 @@ function AgentAnswer({ answer: a }: { answer: AgentTestTurn }) {
           <AlertDescription>In production this turn would pause at {a.wouldPause.gate} for {a.wouldPause.reviewers}.</AlertDescription>
         </Alert>
       )}
-      <p className="text-sm leading-relaxed whitespace-pre-wrap">{a.reply}</p>
-      {a.citations.length > 0 && (
+      <AnswerText text={a.reply} citations={citations} onOpen={onOpen} />
+      {citations.length > 0 && (
         <ol className="flex flex-col gap-1.5 text-xs">
-          {a.citations.map((c, i) => (
-            <li key={i} className="flex flex-col gap-0.5">
+          {citations.map((c) => (
+            <li key={c.n} className="flex flex-col items-start gap-0.5">
               <span>
-                <span className="font-mono">[{i + 1}]</span> {c.source} › {c.section}
-                {c.page ? ` · page ${c.page}` : ''}
+                <Entry citation={c} onOpen={onOpen}>
+                  <span className="font-mono">[{c.n}]</span> {c.source} › {c.section}
+                  {c.page ? ` · page ${c.page}` : ''}
+                </Entry>
                 {c.kbName ? <span className="text-muted-foreground"> · {c.kbName}</span> : null}
               </span>
               {c.quote && <span className="text-muted-foreground italic">“{c.quote}”</span>}

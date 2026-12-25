@@ -42,20 +42,19 @@ The console steps run at 1440 wide as both people and at 390 wide as the owner, 
 | 6 | On Fees: raise the meaning floor, keep the collection, Save as this base's settings | asked once; the base's settings have the new floor and no collection filter; closing and opening the panel shows both | api, ui |
 | 7 | Mode Keywords, limit 1, document `limits.md` | one passage, from that document; the base's settings are as before | waits |
 | 8 | Raise the floor again | Left out lists the passages with "below the lowest score" | waits |
-| 9 | Press a citation of the agent's answer | the document opens at the passage | waits |
+| 9 | Press a citation marker of the agent's answer, by keyboard | the document opens over the Test panel at the cited passage, which is marked; the panel stays open behind it | ui |
 | 10 | Give the agent base Trips as well, ask again | one line says it also searched Trips | waits |
 | 11 | As the reader: raise a floor and run | works; there is no way to save and no agent to choose | ui |
 
-Steps 7 to 10 wait for fields the query and agent test routes do not return yet: the search mode, limit and document
-filter for one run, the passages left out with their reason, the cited document's id on an agent's answer, and the
-other bases an agent searched. A floor can only be raised for one run until the route takes a lower one.
+Steps 7, 8 and 10 wait for fields the query and agent test routes do not return yet: the search mode, limit and
+document filter for one run, the passages left out with their reason, and the other bases an agent searched. A floor can only be raised for one run until the route takes a lower one.
 
 ## Acceptance layers
 
 | Layer | Script | State |
 |---|---|---|
 | api | `kb-service/scripts/test-uc-1307-api.py` | steps 1, 2, 3, 5 and 6 |
-| ui | `kb-service/scripts/test-uc-1307-ui.mjs` | steps 1 to 6 and 11, at 1440 and 390; written, not run yet |
+| ui | `kb-service/scripts/test-uc-1307-ui.mjs` | steps 1 to 6, 9 and 11, at 1440 and 390; written, not run yet, so the ui layer is not claimed |
 
 ## Non-vacuous check
 

@@ -7395,6 +7395,8 @@ export interface components {
         };
         /** CitationView */
         CitationView: {
+            /** Documentid */
+            documentId?: string | null;
             /** Kbid */
             kbId?: string | null;
             /** Kbname */
@@ -7409,6 +7411,8 @@ export interface components {
             section: string;
             /** Source */
             source: string;
+            /** Version */
+            version?: string | null;
         };
         /** CitationsEvent */
         CitationsEvent: {

@@ -1,5 +1,5 @@
 // uc-1307 try a search with other options before saving them, ui layer: docs/usecases/knowledge/try-a-search-with-other-options.md,
-// steps 1 to 6 and 11. James, a builder, opens Test on a base with three pages in two collections, narrows a run, raises a
+// steps 1 to 6, 9 and 11. James, a builder, opens Test on a base with three pages in two collections, narrows a run, raises a
 // floor, adds an agent's answer and saves the raised floor; Ravi, a viewer, tries options and is offered no save.
 import { AGENTS_PORT, KB_PORT, PLATFORM_PORT, check, chromium, consoleSignIn, finish, shootBothWidths, withUiStack } from '@ops-ai/usecase-runner/harness';
 import { saveAgent } from '../../lib/agent_save.mjs';
@@ -116,6 +116,15 @@ await withUiStack(
       await page.getByTestId('pg-tab-agent').click();
       const answered = await drawn(page.getByTestId('pg-answer'), 90_000);
       check('4 the agent’s answer is in the second tab and the search’s passages stay in the first', searchTab && answered && !('agentId' in withAgent.body) && agentCalls.length > 0, { searchTab, answered, body: withAgent.body });
+      // 4b A marker of the agent's answer is a named control; pressed, the document opens over the sheet at the cited passage.
+      const marker = page.getByTestId('pg-marker').first();
+      const named = /^Citation \d+: open the passage in /.test((await marker.getAttribute('aria-label').catch(() => '')) ?? '');
+      await marker.focus();
+      await page.keyboard.press('Enter');
+      const openedAt = await drawn(page.getByTestId('cited-piece').or(page.getByTestId('cited-page-chunk')), 60_000);
+      check('4b a citation marker is a named control that opens the cited passage over the Test sheet', named && openedAt && (await page.getByTestId('kb-test-sheet').count()) === 1 && /\/data\/knowledge\/[^/]+$/.test(new URL(page.url()).pathname), { named, openedAt, url: page.url() });
+      await shootBothWidths(page, 'knowledge', 'uc-1307-cited-passage', async () => page.waitForTimeout(400));
+      await page.keyboard.press('Escape');
       await shootBothWidths(page, 'knowledge', 'uc-1307-agent-tab', async () => page.waitForTimeout(400));
       await page.setViewportSize({ width: 1440, height: 900 });
 

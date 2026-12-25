@@ -8598,6 +8598,17 @@
       "CitationView": {
         "additionalProperties": false,
         "properties": {
+          "documentId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Documentid"
+          },
           "kbId": {
             "anyOf": [
               {
@@ -8660,6 +8671,17 @@
           "source": {
             "title": "Source",
             "type": "string"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
           }
         },
         "required": [

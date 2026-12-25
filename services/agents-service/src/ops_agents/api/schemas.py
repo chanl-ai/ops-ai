@@ -328,6 +328,9 @@ class ToolCallView(Out):
 class CitationView(Out):
     source: str
     section: str
+    # The cited document and the version the passage was read from.
+    document_id: str | None = None
+    version: str | None = None
     # Which knowledge base, page and words the reply cited.
     kb_id: str | None = None
     kb_name: str | None = None
