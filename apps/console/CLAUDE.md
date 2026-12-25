@@ -75,6 +75,7 @@ because the route returns it is fixed in the service, never in the hook or compo
 - Items in a bounded flex column that are `overflow-hidden` (the viewer's page places) shrink to fit the frame, so a 300-page column renders blank => give each `shrink-0`; and a `h-full` frame whose parent has no height of its own is auto, so cap it (`max-h-[85vh]`) or every page of a long document counts as in view
 - A number box that saves `Number(text)` turns a space into 0 => treat `text.trim() === ''` as empty before converting
 - A button in a step sheet that changes nothing (a retry) is dead for a viewer, because the sheet's disabled `<fieldset>` locks it => draw it as `Button asChild` over a `span` with `role="button"`, `tabIndex={0}` and a key handler
+- A step sheet control that is replaced or disabled while it has focus drops focus to the page, where Backspace deletes the step => move focus in a layout effect to the new control or a named wrapper, and give a wrapper that is no text box the `nokey` class, which React Flow's keys skip (`useKeptFocus` in `tool-inputs-field.tsx`)
 
 ## Reference docs
 
