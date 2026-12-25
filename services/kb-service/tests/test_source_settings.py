@@ -206,11 +206,11 @@ async def test_a_rewrite_of_passage_details_leaves_another_teams_passages_alone(
     store = KnowledgeStore(engine)
     moved = {item_id: {"department": "underwriting", "sensitivity": "confidential"}}
     with acting_as("team_lending"):
-        by_another_team = await store.set_passage_details(tenant, src["id"], moved)
+        await store.update_source(tenant, src["id"], {"collection": "claims"}, details=moved)
     with acting_as(DEV_TEAM):
         kept = [str((c.metadata or {}).get("department")) for c in await store.chunks(tenant, item_id)]
-        assert kept and (by_another_team, set(kept)) == (0, {"claims"}), (by_another_team, kept)
-        assert await store.set_passage_details(tenant, src["id"], moved) == len(kept)
+        assert kept and set(kept) == {"claims"}, kept
+        await store.update_source(tenant, src["id"], {"collection": "claims"}, details=moved)
         after = [str((c.metadata or {}).get("department")) for c in await store.chunks(tenant, item_id)]
         assert set(after) == {"underwriting"}, after
 

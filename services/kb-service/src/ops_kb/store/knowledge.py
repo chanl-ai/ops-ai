@@ -10,7 +10,6 @@ team of the base, source or document they belong to.
 from __future__ import annotations
 
 import hashlib
-import json
 from collections.abc import AsyncGenerator, Mapping
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
@@ -768,6 +767,37 @@ async def _keep_unchanged(
         await c.execute(withdraw, [{"gone_id": x} for x in gone])
     ids = {str(r["id"]) for r in insert}
     return insert, [x for x in units if str(x["chunk_id"]) in ids]
+
+
+async def _write_passage_details(
+    c: AsyncConnection, tenant: str, source_id: str, details: Mapping[str, Mapping[str, str]]
+) -> None:
+    """Rewrites the `department` and `sensitivity` details held on the passages of the source's items, from
+    `details` by item id, and leaves every other detail of a passage as it is."""
+    moved = ("department", "sensitivity")
+    i, ch = kb_items, kb_chunks
+    q = (
+        sa.select(ch.c.id, ch.c.item_id, ch.c.metadata)
+        .join(i, sa.and_(i.c.tenant_id == ch.c.tenant_id, i.c.id == ch.c.item_id))
+        .where(ch.c.tenant_id == tenant, i.c.source_id == source_id, team_visible(ch), team_visible(i))
+        .order_by(ch.c.id)
+    )
+    documents = sa.select(i.c.id).where(i.c.tenant_id == tenant, i.c.source_id == source_id, team_visible(i))
+    hold = sa.update(i).where(i.c.tenant_id == tenant, i.c.id == sa.bindparam("held_id")).values(title=i.c.title)
+    write = sa.update(ch).where(ch.c.tenant_id == tenant, ch.c.id == sa.bindparam("piece_id"))
+    write = in_one_trip(write.values(metadata=sa.bindparam("details")))
+    # The document rows first, in id order, as every write of a document takes them, then each passage by its own key
+    # (`_keep_unchanged`): taken passages first, this and a rebuild wait for each other.
+    if held_ids := sorted((await c.execute(documents)).scalars().all()):
+        await c.execute(hold, [{"held_id": x} for x in held_ids])
+    writes: list[dict[str, object]] = []
+    for chunk_id, item_id, held in (await c.execute(q)).all():
+        now = dict(held or {})
+        new = {**now, **{k: v for k, v in details.get(item_id, {}).items() if k in moved}}
+        if new != now:
+            writes.append({"piece_id": chunk_id, "details": new})
+    if writes:
+        await c.execute(write, writes)
 
 
 # A draft's statuses that still wait for its knowledge owner; every other status is resolved.
@@ -2432,10 +2462,18 @@ class KnowledgeStore(Store):
             await c.execute(sa.update(r).where(r.c.tenant_id == tenant, r.c.id == run_id).values(counts=counts))
 
     async def update_source(
-        self, tenant: str, source_id: str, values: SourceChanges, *, audit: AuditEntry | None = None
+        self,
+        tenant: str,
+        source_id: str,
+        values: SourceChanges,
+        *,
+        audit: AuditEntry | None = None,
+        details: Mapping[str, Mapping[str, str]] | None = None,
     ) -> None:
-        """`audit` is the change's entry for the account's audit log, written in the same transaction. A new `config`
-        keeps the addresses waiting on the source, which only `change_addresses` writes."""
+        """`audit` is the change's entry for the account's audit log, written in the same transaction, as are
+        `details`, the passage details by item id that the change gives the source's documents: a source never says one
+        thing and its passages another. A new `config` keeps the addresses waiting on the source, which only
+        `change_addresses` writes."""
         async with self.tx() as c:
             if "config" in values:
                 key = (kb_sources.c.tenant_id == tenant, kb_sources.c.id == source_id, team_visible(kb_sources))
@@ -2450,44 +2488,11 @@ class KnowledgeStore(Store):
                 .where(kb_sources.c.tenant_id == tenant, kb_sources.c.id == source_id)
                 .values(**values)
             )
+            if details is not None:
+                await _write_passage_details(c, tenant, source_id, details)
             if audit is not None:
                 team = await self._team_of(c, kb_sources, tenant, source_id)
                 await record_audit(c, kb_outbox, tenant_id=tenant, team_id=team, **audit)
-
-    async def set_passage_details(self, tenant: str, source_id: str, details: Mapping[str, Mapping[str, str]]) -> int:
-        """Rewrites the `department` and `sensitivity` details held on the passages of the source's items, from
-        `details` by item id, and leaves every other detail of a passage as it is. Returns the passages changed."""
-        moved = ("department", "sensitivity")
-        q = (
-            sa.select(kb_chunks.c.id, kb_chunks.c.item_id, kb_chunks.c.metadata)
-            .join(
-                kb_items, sa.and_(kb_items.c.tenant_id == kb_chunks.c.tenant_id, kb_items.c.id == kb_chunks.c.item_id)
-            )
-            .where(
-                kb_chunks.c.tenant_id == tenant,
-                kb_items.c.source_id == source_id,
-                team_visible(kb_chunks),
-                team_visible(kb_items),
-            )
-            .order_by(kb_chunks.c.id)
-        )
-        # Passages of one document mostly hold the same details, so they are written together: one statement for each
-        # distinct set of details, by primary key in sorted order, 500 passages at a time.
-        writes: dict[str, list[str]] = {}
-        async with self.tx() as c:
-            for chunk_id, item_id, held in (await c.execute(q)).all():
-                now = dict(held or {})
-                new = {**now, **{k: v for k, v in details.get(item_id, {}).items() if k in moved}}
-                if new != now:
-                    writes.setdefault(json.dumps(new, sort_keys=True), []).append(chunk_id)
-            for new_json, ids in writes.items():
-                for at in range(0, len(ids), 500):
-                    await c.execute(
-                        sa.update(kb_chunks)
-                        .where(kb_chunks.c.tenant_id == tenant, kb_chunks.c.id.in_(ids[at : at + 500]))
-                        .values(metadata=json.loads(new_json))
-                    )
-        return sum(len(ids) for ids in writes.values())
 
     async def detach(self, tenant: str, kb_id: str, source_id: str) -> None:
         async with self.tx() as c:

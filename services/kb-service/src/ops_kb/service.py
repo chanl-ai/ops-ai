@@ -3786,19 +3786,19 @@ class KnowledgeService:
         before = self.settings_of(s)
         if given:
             values["settings"] = wire(self._merged(before, given))
+        after = s.model_copy(update=values)
+        details = None
+        if "collection" in values or "sensitivity" in values:
+            # A passage holds its own copy of both, which a condition on document details reads: they follow the
+            # source in the same write, with no new split. Given again unchanged, they are compared again.
+            items = await self.store.items(who.tenant_id, source_ids=[source_id])
+            details = {i.id: self._metadata(after, i.fields) for i in items}
         if values:
             entry = audit_entry(
                 who, "knowledge.source.settings", "knowledge_source", source_id, s.name, s.model_dump(), values
             )
-            await self.store.update_source(who.tenant_id, source_id, values, audit=entry)
+            await self.store.update_source(who.tenant_id, source_id, values, audit=entry, details=details)
         _, by_source = await self._joined(who.tenant_id)
-        after = s.model_copy(update=values)
-        if (after.collection, after.sensitivity) != (s.collection, s.sensitivity):
-            # A passage holds its own copy of both, which a condition on document details reads: they follow the
-            # source now, with no new split.
-            items = await self.store.items(who.tenant_id, source_ids=[source_id])
-            details = {i.id: self._metadata(after, i.fields) for i in items}
-            await self.store.set_passage_details(who.tenant_id, source_id, details)
         rebuild = None
         if given and rebuild_for(before, self.settings_of(after)) != "none":
             if self.settings_of(after).cleaning.site_repeats and not before.cleaning.site_repeats:

@@ -1025,3 +1025,88 @@ async def test_a_rebuild_sends_its_withdrawals_to_sql_server_together(engine: As
     finally:
         event.remove(engine.sync_engine, "after_cursor_execute", seen)
     assert sent == [(True, engine.dialect.name == "mssql")]
+
+
+async def test_a_change_of_collection_while_a_document_is_rebuilt_waits_for_it_and_both_finish(
+    engine: AsyncEngine, tenant: str
+) -> None:
+    """A change of a source's collection rewrites the passages of its documents. It takes each document's row before
+    its passages, as a rebuild does; taking passages first, the two hold one passage each and wait for the other."""
+    store = KnowledgeStore(engine)
+    keeps = [f"keeps {k}" for k in range(DROPPED)]
+    async with kb_client(engine, tenant) as client:
+        kb_id = await base(client, "Wire fees")
+        source = (await fee_source(client, kb_id))["id"]
+        item = data(await client.get(f"/v1/sources/{source}/items"))["data"][0]["id"]
+        with acting_as(DEV_TEAM):
+            await _rebuild(store, tenant, source, item, [*keeps, *(f"drops {k}" for k in range(DROPPED))])
+        moving, started = asyncio.Event(), asyncio.Event()
+        moved = 0
+
+        def hold(_c: object, _cur: object, statement: str, *_: object) -> None:
+            if re.match(r"UPDATE kb_chunks\b", statement) and "metadata" in statement and "section" not in statement:
+                moving.set()
+
+        def after(_c: object, _cur: object, statement: str, *_: object) -> None:
+            nonlocal moved
+            if re.match(r"UPDATE kb_chunks\b", statement) and "section" in statement:
+                moved += 1
+                if moved == 1:
+                    started.set()
+                    # The rebuild holds one kept passage; the change starts and takes what it can.
+                    with contextlib.suppress(TimeoutError):
+                        await_only(asyncio.wait_for(moving.wait(), timeout=5))
+                    await_only(asyncio.sleep(0.5))
+
+        async def rebuild() -> None:
+            with acting_as(DEV_TEAM):
+                await _rebuild(store, tenant, source, item, list(reversed(keeps)))
+
+        async def change() -> int:
+            await started.wait()
+            return (await client.patch(f"/v1/sources/{source}", json={"collection": "Lending"})).status_code
+
+        event.listen(engine.sync_engine, "before_cursor_execute", hold)
+        event.listen(engine.sync_engine, "after_cursor_execute", after)
+        try:
+            done = await asyncio.gather(rebuild(), change(), return_exceptions=True)
+        finally:
+            event.remove(engine.sync_engine, "before_cursor_execute", hold)
+            event.remove(engine.sync_engine, "after_cursor_execute", after)
+    assert done == [None, 200], done
+
+
+async def test_a_sensitivity_change_whose_passages_could_not_be_written_is_not_half_saved(
+    engine: AsyncEngine, tenant: str
+) -> None:
+    """A source and its passages each hold the sensitivity a condition reads. When writing the passages fails, the
+    source keeps the old value with them, and saving again changes both."""
+    failing = True
+
+    def fail(_c: object, _cur: object, statement: str, *_: object) -> None:
+        if failing and re.match(r"UPDATE kb_chunks\b", statement) and "metadata" in statement:
+            raise RuntimeError("the passages could not be written")
+
+    async with kb_client(engine, tenant) as client:
+        src = await fee_source(client, await base(client, "Wire fees"))
+        item = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"][0]["id"]
+        change = {"sensitivity": "confidential"}
+
+        async def held() -> tuple[str, set[str]]:
+            with acting_as(DEV_TEAM):
+                pieces = await KnowledgeStore(engine).chunks(tenant, item)
+            shown = str(data(await client.get(f"/v1/sources/{src['id']}"))["sensitivity"])
+            return shown, {str((p.metadata or {}).get("sensitivity")) for p in pieces}
+
+        before = await held()
+        event.listen(engine.sync_engine, "before_cursor_execute", fail)
+        try:
+            with contextlib.suppress(RuntimeError):
+                assert (await client.patch(f"/v1/sources/{src['id']}", json=change)).status_code == 500
+            failed = await held()
+            failing = False
+            assert (await client.patch(f"/v1/sources/{src['id']}", json=change)).status_code == 200
+            again = await held()
+        finally:
+            event.remove(engine.sync_engine, "before_cursor_execute", fail)
+    assert (failed, again) == (before, ("confidential", {"confidential"})), before
