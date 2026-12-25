@@ -116,7 +116,7 @@ Checked against the `ops-ai` repository on 2026-12-05; code paths are relative t
 | Built-in plugin with a Python function tool | Templates only | A function runs in tools-service (`services/tools-service/src/ops_tools/plugins/executor.py:230`, `:237`) with a context that only holds settings and an egress-filtered HTTP client (`executor.py:3-5`), so it cannot write to Files. Plugins and team packs are the right carrier for template files, through the same route as document-type templates (`services/documents-service/src/ops_documents/templates.py:1-12`) |
 | New workflow step "Render document" | Not needed first | "Call a tool" already runs any granted tool (`packages/ops_engine/src/ops_engine/node_types.py:1144`), and a review step then a send tool is the path for anything that must wait for a person (`node_types.py:1217-1230`, `:1607`) |
 | Files-service action | No | files-service stores, scans and serves bytes (`services/files-service/src/ops_files/app.py:3-4`). Templates and rendering belong with documents-service, which owns document types and the converter client (`services/documents-service/src/ops_documents/renditions.py:1-8`) |
-| Platform tool beside `read_file` and `read_document`, rendering in documents-service | Recommended | Same seam the design page names. Declared with the file tools (`services/tools-service/src/ops_tools/modules/seed.py:140-171`), dispatched at `services/tools-service/src/ops_tools/tools.py:130-133`, behind the gateway so grants, call log and write rules apply (`file_tools.py:1-8`). The FilesClient there holds only `files:view` (`__main__.py:270`); it needs `files:create` or the render route in documents-service does the write |
+| Platform tool beside `read_file` and `read_document`, rendering in documents-service | Recommended | Same seam the design page names. Declared with the file tools (`services/tools-service/src/ops_tools/modules/seed.py:140-171`), dispatched at `services/tools-service/src/ops_tools/tools.py:130-133`, behind the gateway so grants, call log and write rules apply (`file_tools.py:1-8`). The FilesClient there holds only `files:view` (`__main__.py:295`); it needs `files:create` or the render route in documents-service does the write |
 
 Recommended shape: `make_document(template, data)` as an `access: write` platform tool. It calls a new
 documents-service route that loads the live template version, validates the data against the template's fields
@@ -129,7 +129,7 @@ in tools-service or the sandbox.
 
 - Files has no purpose for a made document (`services/files-service/src/ops_files/models.py:16-32`; `export` exists
   but defaults to the strictest sensitivity, `tenant_files.py:126`). Add `generated_document` at `confidential`,
-  allow docx, pdf and pptx, and give it a retention class (`services/files-service/src/ops_files/__main__.py:40-59`).
+  allow docx, pdf and pptx, and give it a retention class (`services/files-service/src/ops_files/__main__.py:44-67`).
 - The write route takes the person as `uploadedBy` for a service caller (`files-service/.../app.py:503-526`), which
   the email trigger and forms already use. Download is `POST /v1/files/{id}/download-url` (`app.py:475`) or the
   proxy `GET /{id}/content` (`app.py:485`). A file that is not scanned clean is refused with 423 (`app.py:314`), so

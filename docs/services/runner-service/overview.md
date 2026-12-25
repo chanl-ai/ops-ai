@@ -17,10 +17,10 @@ workflow that started the run, so every rule a direct call meets still applies.
 | Database | None |
 | Isolation | Each run gets its own WASI store and its own `/app` directory with an empty environment; the tenant and team come from the caller's service token and go back on every `ops.call` (`services/runner-service/tests/test_app.py::test_each_call_goes_to_tools_service_as_the_runs_tenant_and_team`) |
 | Secrets it holds | Its own service signing key only. `ops.secret(NAME)` leaves the sandbox as a handle, `{"$secret": NAME}`, which tools-service fills (`services/runner-service/tests/test_sandbox.py::test_a_secret_leaves_the_sandbox_as_a_handle`) |
-| Calls out to | tools-service `POST /v1/code-runs/calls`, with its own service token (scope `tools:run`) and the run's call token (`services/runner-service/src/ops_runner/__main__.py:28`) |
+| Calls out to | tools-service `POST /v1/code-runs/calls`, with its own service token (scope `tools:run`) and the run's call token (`services/runner-service/src/ops_runner/__main__.py:27`) |
 | Called by | tools-service only, for an operation of a code module (`services/tools-service/src/ops_tools/code_runs.py:66`) |
 | Events | None sent or received |
-| When something is down | Without a tools address the runner refuses to start (`services/runner-service/src/ops_runner/__main__.py:19`). Without a runner, tools-service fails every code operation with `runner_unavailable` (`services/tools-service/src/ops_tools/code_runs.py:116`) |
+| When something is down | Without a tools address the runner refuses to start (`services/runner-service/src/ops_runner/__main__.py:36`). Without a runner, tools-service fails every code operation with `runner_unavailable` (`services/tools-service/src/ops_tools/code_runs.py:116`) |
 | Routes | `POST /v1/runs` (service token only) and `GET /health`. The typed contract is `services/runner-service/openapi.json`; it is not shown in the API reference tab, since no person or SDK calls it |
 
 ```mermaid

@@ -29,7 +29,7 @@ with the right account, and sent only to an address the workspace allowed.
 > [!WARNING]
 > **Known coupling.** tools-service imports agents-service code: the seed catalogue and the local executor
 > (`services/tools-service/src/ops_tools/registry.py:15`, `services/tools-service/src/ops_tools/tools.py:11-12`,
-> `services/tools-service/src/ops_tools/__main__.py:16`), and it lists `ops-agents-service` as a dependency (`services/tools-service/pyproject.toml:6-8`). Its gateway tests still
+> `services/tools-service/src/ops_tools/__main__.py:17`), and it lists `ops-agents-service` as a dependency (`services/tools-service/pyproject.toml:6-8`). Its gateway tests still
 > live in `services/agents-service/tests/gateway`. A change to `ops_agents.activities` can therefore break
 > tools-service, and tools-service cannot be installed or tested without agents-service's code until the catalogue
 > moves out. The move is listed in the
