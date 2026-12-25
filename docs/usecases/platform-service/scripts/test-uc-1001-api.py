@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import secrets
 
-from usecase_harness import check, client, data, finish, require_risk_stack, scratch
+from usecase_harness import check, client, data, decide_risk_reviews, finish, require_risk_stack, scratch
 
 ANSWERS = {
     "decides": "person",
@@ -85,6 +85,54 @@ with scratch() as run, client("platform", "admin") as admin, client("platform", 
 
         seen = {"read": member.get(f"{path}/assessment").status_code, "answer": member.post(f"{path}/assessments", json={"answers": ANSWERS}).status_code}
         check("10 a builder of the team is refused reading and answering the assessment (403 each)", set(seen.values()) == {403}, seen)
+
+        def waiting() -> tuple[int, int, int]:
+            stats = data(admin.get(f"{path}/hub")).get("stats", {})
+            overall = data(admin.get("/v1/risk/portfolio")).get("summary", {}).get("openQuestions", -1)
+            return (overall, stats.get("openQuestions", -1), stats.get("questionsWaitingOnProject", -1))
+
+        none_yet = waiting()
+        aid = data(admin.get(f"{path}/assessment")).get("id")
+        made_draft = admin.post(f"/v1/risk/assessments/{aid}/draft", json={"id": "rd_" + new_id()[3:]})
+        items = data(made_draft).get("questions", []) if made_draft.status_code in (200, 201) else []
+        asked = admin.post(f"/v1/risk/assessments/{aid}/draft/items/{items[0].get('id') if items else 'di_none'}/ask", json={"question": "Who reads every flagged claim?"})
+        one = waiting()
+        check(
+            "12 one question sent to the project team: the portfolio reads one more waiting, the hub reads 1 and 1 waiting on the project",
+            made_draft.status_code in (200, 201) and asked.status_code == 200 and (one[0] - none_yet[0], one[1], one[2]) == (1, 1, 1),
+            {"draft": made_draft.status_code, "ask": asked.status_code, "before": none_yet, "after": one},
+        )
+
+        retaken = admin.post(f"{path}/assessments", json={"answers": ANSWERS})
+        ended = waiting()
+        check(
+            "13 a retake ends the waiting question: the hub reads 0 and 0, and the portfolio is back to where it was",
+            retaken.status_code == 201 and (ended[0], ended[1], ended[2]) == (none_yet[0], 0, 0),
+            {"retake": retaken.status_code, "before": none_yet, "ended": ended},
+        )
+
+        def portfolio_sign_off() -> tuple[list[object], bool, object]:
+            shown = data(admin.get("/v1/risk/portfolio"))
+            approved = [p.get("id") for p in shown.get("projects", []) if p.get("status") == "approved"]
+            listed = "medianDaysToSignOff" in (shown.get("notTracked") or [])
+            return approved, listed, shown.get("summary", {}).get("medianDaysToSignOff")
+
+        # Approved the way the Reviews queue's tool does it (harness): each waiting review decided, the sign-off asked for
+        # once the intake's own reviews are approved.
+        first = decide_risk_reviews(admin, pid)
+        asked_off = admin.post(f"{path}/sign-off", json={"id": "rr_" + new_id()[3:]})
+        second = decide_risk_reviews(admin, pid)
+        approved_now, listed_now, median_now = portfolio_sign_off()
+        check(
+            "14 the project is approved through the Reviews queue's tool, so the Portfolio has an approved project",
+            asked_off.is_success and set(first + second) == {200} and pid in approved_now,
+            {"first": first, "sign_off": asked_off.status_code, "second": second, "approved": approved_now},
+        )
+        check(
+            "15 with a project approved the sign-off time is a whole number (a same-day approval reads 0) and is not listed as not tracked",
+            listed_now is False and isinstance(median_now, int),
+            {"listed": listed_now, "median": median_now},
+        )
     finally:
         gone = admin.delete(path)
         check("the project this run made is deleted", gone.status_code in (200, 204), gone.text[:200])

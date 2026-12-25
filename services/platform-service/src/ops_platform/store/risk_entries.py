@@ -95,7 +95,8 @@ def _entry_key(tenant_id: str, team_id: str, project_id: str, entry_id: str) -> 
 
 async def _touch_project(c: AsyncConnection, key: tuple[Any, ...], at: str) -> str | None:
     """Locks the project for this write and moves an approved one to changes_needed; its name, or None when the team
-    holds no such project."""
+    holds no such project. The approval time is cleared, as a rejection clears it, so a reopened project leaves the
+    Portfolio's sign-off time until it is approved again."""
     row = (await c.execute(locked(sa.select(_P.name, _P.status).where(*key), risk_projects))).first()
     if row is None:
         return None
@@ -144,17 +145,23 @@ class RiskEntries(TenantDb):
             )  # fmt: skip
         return {**page, "data": [EntryRecord(**r) for r in page["data"]]}
 
-    async def open_of_team(self, tenant_id: str, team_id: str) -> list[OpenEntry]:
-        """Every open risk of the team's projects, scored as the register shows it: residual when rated, else
-        inherent."""
+    async def open_of_team(self, tenant_id: str, team_id: str, project_id: str | None = None) -> list[OpenEntry]:
+        """Every open risk of the team's projects, or of one project (the hub reads only its own), scored as the
+        register shows it: residual when rated, else inherent."""
+        where = [_E.tenant_id == tenant_id, _E.team_id == team_id, _E.status == "open", team_visible(risk_entries)]
+        if project_id is not None:
+            where.append(_E.project_id == project_id)
         async with self.team_tx(tenant_id, team_id) as c:
             rows = await c.execute(
                 sa.select(_E.project_id, _E.category, _E.origin,
                           sa.func.coalesce(_E.residual_score, _E.inherent_score), _E.due_on)
-                .where(_E.tenant_id == tenant_id, _E.team_id == team_id, _E.status == "open",
-                       team_visible(risk_entries))
+                .where(*where)
             )  # fmt: skip
         return [OpenEntry(*r) for r in rows]
+
+    async def open_of_project(self, tenant_id: str, team_id: str, project_id: str) -> list[OpenEntry]:
+        """The open risks of one project, read by open_of_team so both score alike."""
+        return await self.open_of_team(tenant_id, team_id, project_id)
 
     async def create(
         self, tenant_id: str, team_id: str, e: EntryRecord, *, actor: str, request_id: str

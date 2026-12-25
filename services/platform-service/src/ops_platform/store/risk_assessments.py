@@ -9,7 +9,7 @@ keep their own level and leave the hand-set one in place until an admin sets ano
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any, Literal, TypedDict
 
 import sqlalchemy as sa
 from pydantic import JsonValue
@@ -34,6 +34,14 @@ REVIEW_REQUESTED = "risk_review.requested"
 SignOff = Literal["created", "same", "missing", "no_assessment", "waiting", "approved"]
 Decided = Literal["applied", "not_needed"]
 _OPEN = {"waiting", "approved", "rejected"}
+
+
+class _HeldReview(TypedDict, total=False):
+    """The fields the waiting-questions read takes from one review kept in an assessment's reviews list."""
+
+    kind: str
+    status: str
+    requestedAt: str | None
 
 
 class AssessmentIdTaken(Exception):
@@ -150,6 +158,25 @@ class RiskAssessments(TenantDb):
                 detail=detail | ({"keptLevel": level} if kept else {}),
             )
         return LatestAssessment(a, level, source, reason)
+
+    async def waiting_questions(
+        self, tenant_id: str, team_id: str, project_id: str | None = None
+    ) -> list[tuple[str, str | None]]:
+        """The project id and requestedAt of each question review still waiting, over the team's assessments or one
+        project's. A retake ends the earlier assessments' waiting reviews, so they drop out here."""
+        where = [_A.tenant_id == tenant_id, _A.team_id == team_id, team_visible(risk_assessments)]
+        if project_id is not None:
+            where.append(_A.project_id == project_id)
+        async with self.team_tx(tenant_id, team_id) as c:
+            rows = (await c.execute(sa.select(_A.project_id, _A.reviews).where(*where))).all()
+        waiting: list[tuple[str, str | None]] = []
+        for pid, reviews in rows:
+            held: list[_HeldReview] = list(reviews or [])
+            for r in held:
+                if r.get("kind") == "question" and r.get("status") == "waiting":
+                    at = r.get("requestedAt")
+                    waiting.append((str(pid), at if isinstance(at, str) else None))
+        return waiting
 
     async def latest(self, tenant_id: str, team_id: str, project_id: str) -> LatestAssessment | None:
         """The project's newest intake, or None when the team holds no such project. The join starts from the project,
