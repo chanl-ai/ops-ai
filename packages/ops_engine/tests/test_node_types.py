@@ -36,6 +36,16 @@ def test_every_built_type_has_a_form_for_each_of_its_parameters() -> None:
         assert view["ui"]["order"], t.id
 
 
+def test_the_tool_steps_input_names_the_setting_whose_choice_gives_its_inputs() -> None:
+    """The editor lists a tool step's inputs from the operation picked in the setting `schemaOf` names. Without the
+    key, or under another name, it falls back to rows a builder names by hand."""
+    view: dict[str, Any] = default_registry().get("ops.action.tool", 1).view()
+    fields: dict[str, Any] = view["ui"]["fields"]
+    assert fields["input"].get("schemaOf") == "operation"
+    # The setting it names is the step's own picker of tools, so its choice is a tool id the editor can read.
+    assert fields["operation"]["source"] == "tools"
+
+
 def test_a_form_that_misses_or_invents_a_setting_is_refused() -> None:
     end = default_registry().get("ops.flow.end", 1)
     end_fields: dict[str, Any] = cast(dict[str, Any], end.ui["fields"])

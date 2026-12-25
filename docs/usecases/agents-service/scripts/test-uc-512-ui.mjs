@@ -458,6 +458,75 @@ await withUiStack(
       check('22 the review does not say it gives up after seconds or tries once, and Classify categories offer no Authorises choice',
         !/Gives up after \d+ seconds/.test(reviewText) && !/It tries once/.test(reviewText) && !/Authorises/.test(classifyText), { review: reviewText.slice(reviewText.indexOf('When it fails'), reviewText.indexOf('When it fails') + 300), classify: /Authorises[^|]*/.exec(classifyText)?.[0] });
 
+      // 23-25. Picking a tool action lists its inputs. D's working copy holds a Call a tool step with no action picked
+      // and one saved input no action has. The action and its inputs are read from the stack, as the editor reads
+      // them, so the script names no input from memory.
+      H = await as(JAMES);
+      const get = async (url) => (await (await fetch(`${agents}${url}`, { headers: H })).json()).data;
+      const offered = (await get('/v1/workflows/option-sources?source=tools')) ?? [];
+      const known = [];
+      for (const o of offered.slice(0, 40)) {
+        const tool = await get(`/v1/tools/${encodeURIComponent(o.value)}`);
+        const props = tool?.inputSchema?.properties ?? {};
+        const need = (tool?.inputSchema?.required ?? []).filter((n) => props[n]?.type === 'string' || props[n]?.type === 'number' || props[n]?.type === 'integer');
+        if (need.length) known.push({ id: o.value, label: o.label, props, need, optional: Object.keys(props).filter((n) => !(tool.inputSchema.required ?? []).includes(n)) });
+      }
+      // The action with both a required and an optional input, when the stack offers one.
+      const action = known.sort((x, y) => Math.min(y.optional.length, 1) - Math.min(x.optional.length, 1))[0];
+      if (!action) throw new Error(`setup: no offered tool declares a required input (${offered.length} offered)`);
+      // An input's label as the form words it: its title, or its name in words.
+      const labelOf = (name) => action.props[name].title ?? name.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').toLowerCase().replace(/\bid\b/g, 'ID').replace(/^\w/, (ch) => ch.toUpperCase());
+      const D = `uc512_inputs_${TAG}`;
+      const d = await saveAndPublish(H, refund(D));
+      const dv = await get(`/v1/workflows/definitions/${D}`);
+      const withCall = refund(D);
+      withCall.nodes.push(node('call', 'ops.action.tool', 'Call the app', { input: { legacy_note: 'Keep me' } }));
+      withCall.connections = [wire('start', 'payload', 'fields'), wire('fields', 'out', 'call'), ...['ok', 'refused', 'error'].map((p) => wire('call', p, 'done'))];
+      const putCall = await fetch(`${agents}/v1/workflows/definitions/${D}/working-copy`, { method: 'PUT', headers: H, body: JSON.stringify({ definition: withCall, baseVersion: dv.saveBase.version, baseDigest: dv.saveBase.digest }) });
+      // A run gives the picker Fields' sample values.
+      const dRun = await settled(H, await start(H, D, { amount: 42, customer: 'kim@harborpine.example' }));
+      if (!d.live || !putCall.ok || dRun?.status !== 'succeeded') throw new Error(`setup: D ${d.live} ${putCall.status} ${dRun?.status}`);
+      const exact = (text) => new RegExp(`^\\s*${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*(\\(optional\\)|\\*|\\(required\\))*\\s*$`);
+      // An input's row: its label and the control under it.
+      const rowOf = (on, name) => on.getByTestId('step-settings').locator('label').filter({ hasText: exact(labelOf(name)) }).first().locator('xpath=..');
+      const labelsOn = async (on) => Object.fromEntries(await Promise.all(Object.keys(action.props).map(async (n) => [n, (await rowOf(on, n).locator('label').first().innerText({ timeout: 3000 }).catch(() => '')).replace(/\s+/g, ' ').trim()])));
+      const marked = (labels) => Object.keys(action.props).every((n) => labels[n] && /\(optional\)/.test(labels[n]) === action.optional.includes(n));
+
+      await openEditor(page, consoleUrl, D);
+      await openStep(page, 'call');
+      const callSettings = page.getByTestId('step-settings');
+      // No action picked yet: the rows a builder names by hand, with the saved one in them.
+      const freeFirst = (await callSettings.getByRole('button', { name: 'Add field' }).isVisible().catch(() => false)) && (await callSettings.getByLabel('Name').first().inputValue().catch(() => '')) === 'legacy_note';
+      await callSettings.getByLabel('Operation', { exact: true }).click();
+      await page.getByRole('option').filter({ hasText: action.label }).first().click();
+      await rowOf(page, action.need[0]).waitFor({ timeout: 30_000 }).catch(() => undefined);
+      const listed = await labelsOn(page);
+      const stale = await callSettings.getByText('Not an input of this action').first().isVisible().catch(() => false);
+      const staleShown = (await callSettings.innerText()).includes('legacy_note') || (await callSettings.locator('input').evaluateAll((els) => els.some((el) => el.value === 'legacy_note')));
+      const inputWidths = await atWidths(page, 'tool-inputs');
+      check(`23 picking ${action.label} lists its ${Object.keys(action.props).length} inputs by name with the optional ones marked, and the saved input it does not have stays, marked Not an input of this action, at 1440 and 390`,
+        freeFirst && marked(listed) && stale && staleShown && inputWidths.ok, { freeFirst, listed, required: action.need, optional: action.optional, stale, staleShown, inputWidths });
+
+      // 24. A required input takes a field of an earlier step; it is saved as that field and reopens as its chip.
+      await rowOf(page, action.need[0]).getByRole('button', { name: /Use a field/ }).click();
+      const inputPicker = page.getByTestId('field-picker');
+      await inputPicker.getByPlaceholder('Search fields…').fill('amou');
+      await inputPicker.locator('[cmdk-group]').filter({ hasText: 'Fields' }).getByRole('option').first().click();
+      const savedCall = await until(async () => {
+        const v = await get(`/v1/workflows/definitions/${D}`);
+        const call = v?.workingCopy?.definition?.nodes?.find((n) => n.id === 'call');
+        return call?.parameters?.input?.[action.need[0]] === '$.nodes.fields.out.amount' ? { view: v, parameters: call.parameters } : undefined;
+      }, 60);
+      await openEditor(page, consoleUrl, D);
+      await openStep(page, 'call');
+      await rowOf(page, action.need[0]).waitFor({ timeout: 30_000 }).catch(() => undefined);
+      const reopened = (await rowOf(page, action.need[0]).innerText().catch(() => '')).replace(/\s+/g, ' ');
+      const staleAgain = await page.getByTestId('step-settings').getByText('Not an input of this action').first().isVisible().catch(() => false);
+      await shot(page, 'tool-inputs-reopened-1440.png');
+      check('24 a field of an earlier step picked for a required input is saved as that field beside the action and the input the action lacks, and reopens as Fields → Amount',
+        savedCall?.parameters?.operation === action.id && savedCall?.parameters?.input?.legacy_note === 'Keep me' && reopened.includes('Fields → Amount') && staleAgain && marked(await labelsOn(page)),
+        { saved: savedCall?.parameters, reopened, staleAgain });
+
       // 16. Ravi, a viewer: no Delete, no picker, fields disabled.
       const viewer = await signIn(browser, consoleUrl, RAVI);
       await openEditor(viewer, consoleUrl, A);
@@ -480,6 +549,27 @@ await withUiStack(
       const viewerNarrow = await noSideScroll(viewer);
       await shot(viewer, 'viewer-390.png');
       check('16 a viewer sees no Delete and no field picker, and cannot change a field, with no sideways scroll at 390', del === 0 && pick === 0 && disabled && viewerNarrow.ok, { del, pick, disabled, viewerNarrow });
+
+      // 25. The published version, read by a viewer: the same inputs and marks, the picked field, and nothing to change.
+      H = await as(JAMES);
+      const callBase = (await get(`/v1/workflows/definitions/${D}`))?.saveBase ?? {};
+      const callPublished = await fetch(`${agents}/v1/workflows/definitions/${D}/publish-requests`, { method: 'POST', headers: H, body: JSON.stringify({ note: 'Call the app', baseVersion: callBase.version, baseDigest: callBase.digest }) });
+      await viewer.setViewportSize({ width: 1440, height: 1000 });
+      await openEditor(viewer, consoleUrl, D);
+      await openStep(viewer, 'call');
+      await rowOf(viewer, action.need[0]).waitFor({ timeout: 30_000 }).catch(() => undefined);
+      const readLabels = await labelsOn(viewer);
+      const readRow = (await rowOf(viewer, action.need[0]).innerText().catch(() => '')).replace(/\s+/g, ' ');
+      const viewerSettings = viewer.getByTestId('step-settings');
+      const canChange = {
+        picker: await viewerSettings.getByRole('button', { name: /Use a field/ }).count(),
+        clear: await viewerSettings.getByRole('button', { name: 'Clear the field' }).count(),
+        remove: await viewerSettings.getByRole('button', { name: /^Remove/ }).filter({ visible: true }).evaluateAll((els) => els.filter((el) => !el.disabled && !el.closest('fieldset[disabled]')).length),
+        typed: await viewerSettings.locator('input:not([disabled])').evaluateAll((els) => els.filter((el) => !el.closest('fieldset[disabled]')).length),
+      };
+      await shot(viewer, 'tool-inputs-viewer-1440.png');
+      check('25 a viewer reading the published version sees the same inputs and marks and the picked field, with no field picker, nothing to clear or remove and no input to type in',
+        callPublished.ok && marked(readLabels) && readRow.includes('Fields → Amount') && Object.values(canChange).every((n) => n === 0), { publish: callPublished.status, readLabels, readRow, canChange });
       if (errors.length) console.log('page errors', errors.slice(0, 3));
     } finally {
       await browser.close();
