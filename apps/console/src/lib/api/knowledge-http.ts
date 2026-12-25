@@ -6,6 +6,10 @@ import { optionsQs } from './options';
 type Get = <T>(path: string) => Promise<T>;
 type Send = <T>(method: string, path: string, body?: unknown) => Promise<T>;
 
+/** The names of the files sent: kb-service refuses one for any other, such as an upload that failed. */
+const namesFor = (fileIds: string[], names?: Record<string, string>) =>
+  names && Object.fromEntries(Object.entries(names).filter(([id]) => fileIds.includes(id)));
+
 /** REST routes for knowledge; `get`, `send` and `qs` come from the main HTTP client so auth and envelopes match. */
 export function createKnowledgeHttp(get: Get, send: Send, qs: (p: ListParams) => string): KnowledgeApi {
   return {
@@ -26,7 +30,7 @@ export function createKnowledgeHttp(get: Get, send: Send, qs: (p: ListParams) =>
       documents: (id, p) => get(`/knowledge-bases/${id}/documents?${qs(p)}`),
       query: (id, i) => send('POST', `/knowledge-bases/${id}/query`, i),
       addPage: (id, i) => send('POST', `/knowledge-bases/${id}/pages`, i),
-      addDocuments: (id, fileIds, names) => send('POST', `/knowledge-bases/${id}/documents`, { fileIds, names }),
+      addDocuments: (id, fileIds, names) => send('POST', `/knowledge-bases/${id}/documents`, { fileIds, names: namesFor(fileIds, names) }),
       bulkRefresh: (ids) => send('POST', '/knowledge-bases/bulk-refresh', { ids }),
       bulkRemove: (ids) => send('POST', '/knowledge-bases/bulk-delete', { ids }),
     },
@@ -37,7 +41,7 @@ export function createKnowledgeHttp(get: Get, send: Send, qs: (p: ListParams) =>
       update: (id, patch) => send('PATCH', `/sources/${id}`, patch),
       remove: (id) => send('DELETE', `/sources/${id}`),
       sync: (id, opts) => send('POST', `/sources/${id}/sync`, opts),
-      addFiles: (id, fileIds, names) => send('POST', `/sources/${id}/files`, { fileIds, names }),
+      addFiles: (id, fileIds, names) => send('POST', `/sources/${id}/files`, { fileIds, names: namesFor(fileIds, names) }),
       putItem: (id, input) => send('POST', `/sources/${id}/items`, input),
       cancelRun: (runId) => send('POST', `/sync-runs/${runId}/cancel`),
       setPaused: (id, paused) => send('POST', `/sources/${id}/${paused ? 'pause' : 'resume'}`),

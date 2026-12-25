@@ -1307,8 +1307,8 @@ class KnowledgeService:
             given["ingest"] = {**dict(given.get("ingest") or {}), "strategies": [*steps, "card"]}
         row = row.model_copy(update={"settings": wire(self._merged(self.settings_of(row), given))})
         # Files named at creation are checked and referenced like any added later, before the source exists.
+        as_names = _names_of(i.get("names"), i.get("fileIds") or [])
         used = [await self._use_file(who, row, f) for f in dict.fromkeys(i.get("fileIds") or [])]
-        as_names: dict[str, str] = i.get("names") or {}
         newest: dict[str | None, str] = {}
         added = [_added(f, as_names.get(f, filed), newest) for f, filed in used]
         row = row.model_copy(
@@ -1524,6 +1524,7 @@ class KnowledgeService:
         came before it in this add: the newer one takes that document's place. `as_names` gives the name to keep a
         file under in place of the one Files holds."""
         s = await self._changeable_source(who, source_id)
+        as_names = _names_of(as_names, file_ids)
         held = set(s.file_ids)
         names = {(s.file_names or {}).get(f): f for f in s.file_ids}
         used: list[tuple[str, str]] = []
@@ -1536,7 +1537,7 @@ class KnowledgeService:
             raise
         added: list[AddedFileView] = []
         for file_id, filed in used:
-            name = await self.store.add_file(who.tenant_id, source_id, file_id, (as_names or {}).get(file_id, filed))
+            name = await self.store.add_file(who.tenant_id, source_id, file_id, as_names.get(file_id, filed))
             added.append(_added(file_id, name, names))
         return added
 
@@ -5211,6 +5212,16 @@ def _added(file_id: str, name: str, newest: dict[str | None, str]) -> AddedFileV
     if folder and newest.get(base, file_id) != file_id:
         added["beside"] = base
     return added
+
+
+def _names_of(names: dict[str, str] | None, file_ids: list[str]) -> dict[str, str]:
+    """The names given with an add, refused when one is for a file that is not being added or cannot be stored."""
+    names = names or {}
+    if others := sorted(set(names) - set(file_ids)):
+        raise ValidationFailed(f"names has ids that are not in this add: {', '.join(others[:5])}.")
+    if any("\x00" in n for n in names.values()):
+        raise ValidationFailed("A file name cannot hold a NUL character.")
+    return names
 
 
 class AddedDocumentsView(TypedDict):
