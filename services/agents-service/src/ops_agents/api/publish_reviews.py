@@ -21,11 +21,12 @@ from . import (
     egress_host_reviews,
     engine_lifecycle,
     eval_gate,
+    owner_gate,
     service_events,
     tool_access_reviews,
     tool_module_reviews,
 )
-from .agent_registry import ReviewView, go_live, registry, review_view
+from .agent_registry import PLATFORM_CHANGE, ReviewView, go_live, registry, review_view
 from .auth import Principal, require_asker, require_not_own, require_reviews_decide, review_teams
 from .deps import Runtime
 from .guardrails import guardrails
@@ -308,10 +309,12 @@ async def decide(
 async def _require_evals_pass(rt: Runtime, req: PublishRequestRow) -> None:
     """A run that failed after the request opened stops the approval with the refusal the publish request gives:
     422 `cannot_publish`, the same `PublishBlocker` list in `details.problems`, and the request stays pending. Read as
-    the agent's team, as the publish itself is."""
+    the agent's team, as the publish itself is. The agent's owner is checked again too, since they may have been
+    cleared or left the team; not on the platform's own change (`PLATFORM_CHANGE`), which is held to its evals only."""
     with isolation.scope(isolation.tenant(), await subject_team(rt, req) or isolation.team()):
         row = await registry(rt).row(req.subject_id)
-        if found := await eval_gate.problems(rt, row, int(req.version)):
+        owner = [] if req.body.get(PLATFORM_CHANGE) is True else await owner_gate.problems(rt, row)
+        if found := [*await eval_gate.problems(rt, row, int(req.version)), *owner]:
             raise Unprocessable(
                 "This version cannot be approved yet: " + " ".join(str(p["message"]) for p in found),
                 code="cannot_publish",
