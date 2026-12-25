@@ -19,6 +19,7 @@
       "tests/engine/test_fair_claim.py",
       "tests/engine/test_chat_turns.py",
       "tests/api/test_workflow_publish_agent_steps.py",
+      "tests/api/test_agent_changes_every_field.py",
       "tests/api/test_publish_requests_left_behind.py"
     ],
     "models-service": [

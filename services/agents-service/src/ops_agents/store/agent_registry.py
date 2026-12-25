@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field, JsonValue, TypeAdapter
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from ops_contracts.agent_settings import DOCUMENT_KEY, settings_of
 from ops_service_kit import narrow
 from ops_service_kit.errors import Conflict, NotFound
 from ops_service_kit.http import Json, JsonList, Out
@@ -34,7 +35,7 @@ from .evals import eval_runs
 from .graphs import graph_threads, mine
 from .outbox import agents_outbox
 from .tenancy import HELPER_VIEWS, OWNER, SERVE_PUBLISHED, UNIQUE_KEY, current_tenant
-from .versioned import VersionedRegistry
+from .versioned import VersionedRegistry, change_list, changed_fields
 
 registry_agents = sa.Table(
     "registry_agents",
@@ -144,6 +145,7 @@ REQUEST_PREFIXES = {
     "egress_host": "EGH",
 }
 
+# The fields a template update merges (api/routers/templates.py). A change list compares every stored field instead.
 SPEC_FIELDS = (
     "name",
     "role",
@@ -164,17 +166,33 @@ SPEC_FIELDS = (
     "tools",
     "modelSettings",
 )
-# What a key a version was saved without reads as: a version from before `modelSettings` runs on the model's
-# defaults, the same as one saved with no settings, so saving it with `{}` is no change.
-# What a version without the key reads as: a spec save writes each of these, a version saved before it may not.
-ABSENT_AS: dict[str, JsonValue] = {
-    "modelSettings": {},
-    "skillPins": [],
-    "guardrailPins": [],
-    "widgetPins": [],
-    "skillMenu": "team",
-    "allTeamKnowledgeBases": False,
-    "patterns": {"thinking": "default", "parallelReads": True},
+ALL_TEAM = "allTeamKnowledgeBases"
+# A version's settings as its change list words them, in the order it lists them.
+CHANGE_LABELS = {
+    **{k: k for k in SPEC_FIELDS},
+    "toolIds": "tools",
+    "collections": "knowledge bases",
+    "guardrailPins": "guardrail pins",
+    "skillPins": "skill pins",
+    "limits": "caller limits",
+    "widgetPins": "widgets",
+    "widgets": "widget settings",
+    "promptMode": "prompt mode",
+    "patterns": "thinking and parallel reads",
+    "tools": "pinned tools, discovery cap and knowledge search",
+    "modelSettings": "model settings",
+    "modelFallback": "model fallback",
+    "accounts": "accounts",
+    "memory": "memory",
+    "skillMenu": "skill menu",
+    "suggestions": "suggested questions",
+    "neverHeading": "never rules heading",
+    f"{DOCUMENT_KEY}.loop": "loop",
+    f"{DOCUMENT_KEY}.agents": "helper agents",
+    f"{DOCUMENT_KEY}.sandbox": "sandbox",
+    f"{DOCUMENT_KEY}.hooks": "hooks",
+    f"{DOCUMENT_KEY}.output": "output format",
+    f"{DOCUMENT_KEY}.evals": "evals",
 }
 
 
@@ -218,27 +236,13 @@ def slugify(name: str) -> str:
     return kit_slugify(name, width=120, reserve=SLUG_SUFFIX, fallback="agent")
 
 
-def changes_between(old: Json | None, new: Json) -> list[str]:
-    if old is None:
-        return ["Created"]
-    labels = {
-        "toolIds": "tools",
-        "collections": "knowledge bases",
-        "guardrailPins": "guardrail pins",
-        "skillPins": "skill pins",
-        "limits": "caller limits",
-        "widgetPins": "widgets",
-        "widgets": "widget settings",
-        "promptMode": "prompt mode",
-        "patterns": "thinking and parallel reads",
-        "tools": "pinned tools, discovery cap and knowledge search",
-        "modelSettings": "model settings",
-    }
-    out = [
-        f"Changed {labels.get(k, k)}"
-        for k in SPEC_FIELDS
-        if old.get(k, ABSENT_AS.get(k)) != new.get(k, ABSENT_AS.get(k))
-    ]
+def changes_between(old: Json, new: Json) -> list[str]:
+    was_set, now_set = settings_of(old), settings_of(new)
+    # The widest knowledge grant says which way it went, as its audit entry does.
+    had, has = was_set.pop(ALL_TEAM, False), now_set.pop(ALL_TEAM, False)
+    out = changed_fields(was_set, now_set, CHANGE_LABELS)
+    if bool(had) != bool(has):
+        out.append(f"Switched all of the team's knowledge bases {'on' if has else 'off'}")
     # A guardrail switched off or on names itself, so the review says what stopped (or started) being checked.
     # A pin without an id, or a list of something else, raises as indexing it did.
     pins = [narrow.an_object(p, "guardrail pin") for p in narrow.a_list(new.get("guardrailPins") or [], "pins")]
@@ -249,7 +253,7 @@ def changes_between(old: Json | None, new: Json) -> list[str]:
         if before is not None and before.get("enabled", True) != p.get("enabled", True):
             state = "on" if p.get("enabled", True) else "off"
             out.append(f"Switched {p['name']} v{p['version']} {state}")
-    return out or ["No changes"]
+    return out
 
 
 def _mine() -> sa.ColumnElement[bool]:
@@ -697,7 +701,7 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
                 spec=spec,
                 digest=digest_of(spec),
                 note="Seeded" if published else "",
-                changes=["Created"],
+                changes=change_list(None),
                 saved_at=at,
                 saved_by=by,
                 published_at=at if published else None,
@@ -756,8 +760,7 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
                 refuse_stale(base, n, digest_of(newest.spec), saved_by=newest.saved_by, saved_at=newest.saved_at)
             asked = await publish_requested(c, "agent", agent_id, n, newest.saved_at)
             if newest.published_at is None and not asked:
-                # The draft keeps every change made to it, so its history entry reads as one change set.
-                changes = list(dict.fromkeys([*newest.changes, *changes_between(newest.spec, spec)]))
+                changes = await self.changed_in(c, agent_id, n, lambda v: changes_between(v.spec, spec))
                 await c.execute(
                     v.update()
                     .where(v.c.agent_id == agent_id, v.c.version == n)
@@ -779,7 +782,7 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
                         spec=spec,
                         digest=digest_of(spec),
                         note=note,
-                        changes=changes_between(newest.spec, spec),
+                        changes=await self.changed_in(c, agent_id, n, lambda v: changes_between(v.spec, spec)),
                         saved_at=at,
                         saved_by=by,
                     )

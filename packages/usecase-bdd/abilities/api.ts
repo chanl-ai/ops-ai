@@ -6,6 +6,9 @@ export class Http {
   private tokens = new Map<Persona, string>();
   constructor(private t: Target) {}
 
+  /** Drops every held sign-in, for a step that changes what a token carries. */
+  forget() { this.tokens.clear(); }
+
   async signIn(who: Persona) {
     const { email, password } = this.t.people[who];
     const r = await fetch(`${this.t.services.platform}/v1/auth/sign-in`, {

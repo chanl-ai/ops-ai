@@ -118,7 +118,7 @@ async function walk(consoleUrl, browser, errors, mode) {
       [WANJIRU]: { has: ['Policies', 'Reviews', 'Activity', 'Evals', 'Access', 'Settings'], lacks: [] },
       [JAMES]: { has: ['Reviews', 'Activity', 'Evals', 'Access'], lacks: ['Policies', 'Settings', 'Background'] },
       [MAYA]: { has: ['Reviews', 'Activity', 'Evals', 'Access'], lacks: ['Audit log', 'Policies', 'Settings', 'Background'] },
-      [RAVI]: { has: ['Access'], lacks: ['Activity', 'Tool calls', 'Audit log', 'Evals', 'Policies', 'Settings', 'Background'] },
+      [RAVI]: { has: ['Evals', 'Access'], lacks: ['Activity', 'Tool calls', 'Audit log', 'Policies', 'Settings', 'Background'] },
     };
     let ok = true;
     for (const [email, w] of Object.entries(want)) {
