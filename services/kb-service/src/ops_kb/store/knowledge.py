@@ -30,7 +30,7 @@ from ops_store import Guarantee, isolation
 from ops_store.audit import AUDIT_EVENT, AUDIT_ROUTE
 from ops_store.audit import record as record_audit
 from ops_store.database import open_database, reachable
-from ops_store.dialect import Vector, db_after, db_now, insert_ignore, locked
+from ops_store.dialect import Vector, db_after, db_now, in_one_trip, insert_ignore, locked
 from ops_store.listing import LISTED, ListPage, list_page
 from ops_store.outbox import Event, KbChanged, Poster, Relay, outbox_table, relay
 from ops_store.outbox import add as add_event
@@ -578,12 +578,21 @@ def _piece_key(text: str, units: list[tuple[str, str]]) -> str:
     return hashlib.sha256(body.encode()).hexdigest()
 
 
+# Ids in one statement, under SQL Server's 2100 parameters.
+IDS_PER_STATEMENT = 500
+
+
 async def _keep_unchanged(
     c: AsyncConnection, tenant: str, item_id: str, chunks: list[PieceStored], units: list[UnitStored]
 ) -> tuple[list[PieceStored], list[UnitStored]]:
     """Withdraws the item's live pieces a new split does not keep, and keeps those it does: a new piece with the same
     text and units as a live one takes over that row (its id, units and vectors), with its new place and version, so a
-    changed page re-embeds only the pieces that changed. Returns the pieces and units still to insert."""
+    changed page re-embeds only the pieces that changed. Returns the pieces and units still to insert.
+
+    The caller has updated the item's row in this transaction, so no other writer adds or withdraws its pieces between
+    the read here and the writes. Every write of a piece names one key, pieces withdrawn in key order: given a
+    predicate on the item, or a list of more than a few ids, SQL Server scans the key and waits on another item's rows,
+    so two rebuilds deadlock."""
     ch, u = kb_chunks, kb_units
     live = (
         await c.execute(
@@ -593,14 +602,15 @@ async def _keep_unchanged(
         )
     ).all()
     held: dict[str, list[tuple[str, str]]] = {}
-    for chunk_id, kind, text in (
-        await c.execute(
-            sa.select(u.c.chunk_id, u.c.kind, u.c.text).where(
-                u.c.tenant_id == tenant, u.c.chunk_id.in_([r[0] for r in live]), team_visible(u)
+    for some in batched(sorted(str(r[0]) for r in live), IDS_PER_STATEMENT):
+        for chunk_id, kind, text in (
+            await c.execute(
+                sa.select(u.c.chunk_id, u.c.kind, u.c.text).where(
+                    u.c.tenant_id == tenant, u.c.chunk_id.in_(some), team_visible(u)
+                )
             )
-        )
-    ).all():
-        held.setdefault(str(chunk_id), []).append((str(kind), str(text)))
+        ).all():
+            held.setdefault(str(chunk_id), []).append((str(kind), str(text)))
     free: dict[str, list[str]] = {}
     for chunk_id, text in live:
         free.setdefault(_piece_key(str(text), held.get(str(chunk_id), [])), []).append(str(chunk_id))
@@ -619,11 +629,10 @@ async def _keep_unchanged(
             await c.execute(sa.update(ch).where(ch.c.tenant_id == tenant, ch.c.id == old).values(**moved))
         else:
             insert.append(row)
-    await c.execute(
-        sa.update(ch)
-        .where(ch.c.tenant_id == tenant, ch.c.item_id == item_id, ch.c.withdrawn_at.is_(None), ch.c.id.notin_(kept))
-        .values(withdrawn_at=db_now())
-    )
+    if gone := sorted(str(r[0]) for r in live if str(r[0]) not in kept):
+        withdraw = sa.update(ch).where(ch.c.tenant_id == tenant, ch.c.id == sa.bindparam("gone_id"))
+        withdraw = in_one_trip(withdraw.values(withdrawn_at=db_now()))
+        await c.execute(withdraw, [{"gone_id": x} for x in gone])
     ids = {str(r["id"]) for r in insert}
     return insert, [x for x in units if str(x["chunk_id"]) in ids]
 
@@ -874,10 +883,6 @@ class SameText(Out):
     title: str
     source_id: str
     processed_at: datetime | None
-
-
-# Ids in one statement, under SQL Server's 2100 parameters.
-IDS_PER_STATEMENT = 500
 
 
 class TextCopy(Out):
@@ -1995,6 +2000,13 @@ class KnowledgeStore(Store):
         if not item_ids:
             return 0
         async with self.tx() as c:
+            # The item rows first, as a write of a document takes them (`index_version`, `reindex`), so a delete and a
+            # write of one document wait in turn and do not deadlock. One key at a time, in id order.
+            i = kb_items
+            hold = (
+                sa.update(i).where(i.c.tenant_id == tenant, i.c.id == sa.bindparam("held_id")).values(title=i.c.title)
+            )
+            await c.execute(hold, [{"held_id": x} for x in sorted(item_ids)])
             for table, column in (
                 (kb_units, kb_units.c.item_id),
                 (kb_chunks, kb_chunks.c.item_id),
