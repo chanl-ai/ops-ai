@@ -124,3 +124,15 @@ def test_prune_drops_an_idle_old_database_and_keeps_one_with_a_session(made: lis
     assert names == [idle] and freed > 0
     assert not asyncio.run(exists(idle)) and asyncio.run(exists(busy))
     assert asyncio.run(sweep.prune(ADMIN, hours=3, prefixes=(prefix,), dry_run=True)) == ([], 0)
+
+
+def test_a_database_dropped_after_the_sweep_listed_it_is_skipped_not_an_error() -> None:
+    async def look() -> float | None:
+        c = await asyncpg.connect(ADMIN)
+        try:
+            # No database has this oid, as when another run drops one between the list and the file times.
+            return await sweep.last_write(c, DEAD)
+        finally:
+            await c.close()
+
+    assert asyncio.run(look()) is None

@@ -3,23 +3,59 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import sys
 from pathlib import Path
+from types import ModuleType
 
+import asyncpg  # pyright: ignore[reportMissingTypeStubs]
 import pytest
 
 SCRIPTS = Path(__file__).resolve().parents[1]
 
 
-def test_no_stack_database_is_taken_for_a_test_database() -> None:
+def load() -> ModuleType:
     sys.path.insert(0, str(SCRIPTS))
     try:
         import test_db  # noqa: PLC0415  # the script's own module, found beside it
     finally:
         sys.path.remove(str(SCRIPTS))
+    return test_db
+
+
+def test_no_stack_database_is_taken_for_a_test_database() -> None:
+    test_db = load()
     # Port 1: a refusal fires before any connection, and a miss would fail on the connection instead.
     for name in ("ops_runtime", "ops_runtime_400"):
         url = f"postgresql+asyncpg://ops:ops@localhost:1/{name}"
-        for call in (test_db.create(url), test_db.clone(url, None)):
+        for call in (test_db.create(url), test_db.clone(url, None), test_db.reuse_or_drop(url)):
             with pytest.raises(SystemExit, match="refusing"):
                 asyncio.run(call)
+
+
+def test_an_existing_test_database_is_said_to_be_reused_and_is_dropped_only_when_asked(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    test_db = load()
+    server = f"ops:ops@localhost:{os.environ.get('OPS_PG_PORT', '5477')}"
+    name = f"ops_test_reuse_{os.getpid()}"
+
+    async def admin(sql: str) -> object:
+        c = await asyncpg.connect(f"postgresql://{server}/postgres")  # pyright: ignore[reportUnknownMemberType]
+        try:
+            return await c.fetchval(sql)  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+        finally:
+            await c.close()
+
+    exists = f"SELECT 1 FROM pg_database WHERE datname = '{name}'"  # noqa: S608
+    asyncio.run(admin(f'CREATE DATABASE "{name}"'))
+    try:
+        url = f"postgresql+asyncpg://{server}/{name}"
+        monkeypatch.delenv("OPS_TEST_FRESH", raising=False)
+        asyncio.run(test_db.reuse_or_drop(url))
+        assert f"reusing {name}" in capsys.readouterr().err and asyncio.run(admin(exists)) == 1
+        monkeypatch.setenv("OPS_TEST_FRESH", "1")
+        asyncio.run(test_db.reuse_or_drop(url))
+        assert asyncio.run(admin(exists)) is None
+    finally:
+        asyncio.run(admin(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
