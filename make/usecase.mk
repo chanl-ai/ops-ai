@@ -2,7 +2,7 @@
 # tests; these targets only call scripts/usecase.mjs, which runs one script per use case and layer. Scripts start the
 # agents service on the scripted model on their own ports, so no target here makes a real model call unless
 # APPROVED_REAL_CALLS=<n> is set.
-.PHONY: usecase-pick quarantine usecase-extract usecase-add usecase-update usecase-run usecase-index usecase-test usecase-report usecase-list usecase-show usecase-coverage usecase-new usecase-runner-test usecase-reset usecase-lint
+.PHONY: usecase-watch usecase-pick quarantine usecase-extract usecase-add usecase-update usecase-run usecase-index usecase-test usecase-report usecase-list usecase-show usecase-coverage usecase-new usecase-runner-test usecase-reset usecase-lint
 
 # Each run picks free ports and creates its own database (ops_usecase_r<pid>_<hex>), dropped when it ends, so runs
 # from different sessions never collide. OPS_USECASE_{AGENTS,TOOLS,MODELS,CONSOLE}_PORT and OPS_USECASE_DB set in the
@@ -33,6 +33,16 @@ usecase-fresh = $(if $(filter staging,$(ENV)),,bash $(STACK) head-fresh && )
 usecase-test: ## Run use cases: make usecase-test UC=<id> LAYER=api|sdk|cli|ui (both optional; needs make db-up); a script on client()/scratch() runs against the stack `make up` started (ENV=local, default); ENV=staging runs one marked safe, on any layer it lists, against staging as its role accounts, creating and deleting its own data
 	@$(call files_only_refuse,box-uc)
 	@$(usecase-fresh)$(usecase-env)$(usecase-test-run) test $(if $(UC),--uc $(UC)) $${LAYER:+--layer "$$LAYER"}
+
+# A watched run: the use case's own fresh stack listens where the standing stack does at this OPS_PORT_OFFSET, so the
+# port mapping a person already has carries it. Every stack port make/env.mk defines is handed to the runner under its
+# own name (OPS_AGENTS_PORT as OPS_USECASE_AGENTS_PORT); there is no list of ports here. The runner refuses while
+# anything holds one of them (packages/usecase-runner/src/watch.ts) and never stops a stack itself.
+usecase-watch-ports = $(foreach v,$(filter-out OPS_USECASE_%,$(filter OPS_%_PORT,$(.VARIABLES))),$(patsubst OPS_%,OPS_USECASE_%,$(v))='$($(v))')
+usecase-watch: ## Watch one ui use case from another machine: its own stack on the standing stack's ports, in the Chrome already running at OPS_USECASE_CHROME_URL (default http://127.0.0.1:<3022 + offset>): make usecase-watch UC=<id> LAYER=ui [KEEP=1 holds stack, database and page until Ctrl-C, 30 minutes at most]
+	@$(usecase-watch-ports) OPS_USECASE_CHROME_URL="$${OPS_USECASE_CHROME_URL:-http://127.0.0.1:$(call port,3022)}" \
+	  OPS_USECASE_KEEP='$(filter 1,$(KEEP))' OPS_USECASE_WATCH_LOCK='$(OPS_RUN_DIR)/usecase-watch.pid' \
+	  $(usecase-test-run) watch --uc '$(UC)' --layer "$${LAYER:-ui}"
 
 usecase-batch: ## Run a list of use cases in parallel, USECASE_SLOTS at a time: make usecase-batch UCS="uc-013:ui uc-607:api uc-590" (id or id:layer; one log each under .logs/usecases/batch/)
 	@$(call files_only_refuse,box-uc)

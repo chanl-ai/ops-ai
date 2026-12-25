@@ -5,7 +5,6 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { networkInterfaces, tmpdir } from 'node:os';
-import { createConnection } from 'node:net';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -13,6 +12,7 @@ import { ensureConsoleBuild, materializeConsoleBuild, processAlive } from './con
 import { caseDir } from './evidence.ts';
 import { BASE_URL_VAR, pgUrl } from './isolation.ts';
 import { commandFor } from './run.ts';
+import { CHROME_URL_VAR, isHolding, keepFrom, keeping, portBusy } from './watch.ts';
 export { requireStagingOrigin } from './deployed.ts';
 
 import { chromium as playwrightChromium, type Browser, type BrowserContext, type Page } from 'playwright';
@@ -454,12 +454,21 @@ export function ownPage(browser: Browser): Page | undefined {
   return (ownPages.get(browser) ?? []).findLast((page) => !page.isClosed());
 }
 
+/** Set while a kept ui stack runs its body: takes what closes a browser, to call when the hold ends. */
+let deferClose: ((close: () => Promise<void>) => void) | undefined;
+
 function watchBrowser(browser: Browser): Browser {
   const newContext = browser.newContext.bind(browser);
   const newPage = browser.newPage.bind(browser);
   const opened: Page[] = [];
   const own = (page: Page) => void (opened.includes(page) || opened.push(page));
   ownPages.set(browser, opened);
+  if (deferClose) {
+    // A kept run's page stays until the hold ends (watch.ts, keeping); the script's own close waits for that.
+    const close = browser.close.bind(browser);
+    const defer = deferClose;
+    browser.close = async () => defer(() => close());
+  }
   browser.newContext = async (...args) => {
     const context = await newContext(...args);
     context.on('page', own);
@@ -531,13 +540,7 @@ export function finish(): never {
   process.exit(!checked || failed ? 1 : 0);
 }
 
-export function portBusy(port: number): Promise<boolean> {
-  return new Promise((done) => {
-    const s = createConnection({ port, host: '127.0.0.1' });
-    s.once('connect', () => (s.destroy(), done(true)));
-    s.once('error', () => done(false));
-  });
-}
+export { portBusy };
 
 async function waitFor(url: string, child: ChildProcess, timeoutMs: number): Promise<void> {
   const deadline = Date.now() + timeoutMs;
@@ -607,7 +610,11 @@ function trapEnd(): void {
   process.on('exit', killLeft);
   const codes: Partial<Record<NodeJS.Signals, number>> = { SIGHUP: 129, SIGINT: 130, SIGTERM: 143 };
   for (const [signal, code] of Object.entries(codes) as [NodeJS.Signals, number][]) {
-    process.once(signal, () => {
+    let ending = false;
+    process.on(signal, () => {
+      // A kept run waiting (watch.ts) ends its hold on this signal and stops its stack the way any run does.
+      if (isHolding() || ending) return;
+      ending = true;
       for (const pgid of groups) signalGroup(pgid, 'SIGTERM');
       void settle(5_000).finally(() => process.exit(code));
     });
@@ -1419,8 +1426,17 @@ export async function withUiStack<T>(body: (consoleUrl: string, stack: Stack) =>
       signedInRole = signedInAs;
       unsignFetches = signBareFetches(signedInAs);
     }
-    return await timed('body', body(consoleUrl, stack));
+    const kept = keepFrom(process.env);
+    const links = [`app: ${consoleUrl}`, ...(process.env[CHROME_URL_VAR] ? [`Chrome: ${process.env[CHROME_URL_VAR]}`] : [])];
+    return await keeping(
+      (defer) => {
+        deferClose = kept.keep ? defer : undefined;
+        return timed('body', body(consoleUrl, stack));
+      },
+      { ...kept, signals: process, say: console.log, links },
+    );
   } finally {
+    deferClose = undefined;
     signedInRole = null;
     unsignFetches?.();
     for (const w of workers) if (w.exitCode === null) stop(w);

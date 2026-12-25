@@ -1,4 +1,4 @@
-// Entry for scripts/usecase.mjs: list [area] | index | extract <id> | add <area> "<title>" | update <id> | run <id> [layer] | show <id> | test [--uc <id>] [--layer <layer>] | report [--uc <id>] |
+// Entry for scripts/usecase.mjs: list [area] | index | extract <id> | add <area> "<title>" | update <id> | run <id> [layer] | show <id> | test [--uc <id>] [--layer <layer>] | watch --uc <id> | report [--uc <id>] |
 // coverage <service> | new <service> "<title>". Exit codes are in report.ts (EXIT).
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -16,6 +16,7 @@ import { extract, parsePage, runPage } from './page.ts';
 import { execFileSync } from 'node:child_process';
 import { buildIndex, formatList, inArea, writeIndex } from './usecase-index.ts';
 import { updateReport } from './update.ts';
+import { KEEP_VAR, watch, WATCH_DEPS } from './watch.ts';
 import { findDoc, formatSteps, formatStories, loadRun, logPath, parseSteps, saveGreen, saveLog, saveRun, storiesOf, StoryError, type SavedRun } from './stories.ts';
 
 function flag(args: string[], name: string): string | undefined {
@@ -97,11 +98,11 @@ export async function test(
     : (run: (env: NodeJS.ProcessEnv) => Promise<Outcome>) => run(env);
   // A run stopped with Ctrl-C, a kill or a closed terminal still drops the database it made; the sweep catches a run killed harder.
   const stop = (signal: NodeJS.Signals) => {
+    // A kept run's script got the signal too (run.ts): it stops its stack, and the database is dropped after it.
+    if (env[KEEP_VAR] === '1') return;
     void (current ? deps.drop(root, env, current) : Promise.resolve(true)).finally(() => process.exit({ SIGHUP: 129, SIGINT: 130 }[signal as string] ?? 143));
   };
-  process.once('SIGHUP', stop);
-  process.once('SIGINT', stop);
-  process.once('SIGTERM', stop);
+  for (const signal of ['SIGHUP', 'SIGINT', 'SIGTERM'] as const) process.on(signal, stop);
   if (!deployed) console.log(`database ${ownedDb ? 'one per use case, each dropped after it' : env.OPS_USECASE_DB}; ports agents ${env.OPS_USECASE_AGENTS_PORT}, tools ${env.OPS_USECASE_TOOLS_PORT}, models ${env.OPS_USECASE_MODELS_PORT}, kb ${env.OPS_USECASE_KB_PORT}, files ${env.OPS_USECASE_FILES_PORT}, fake openai ${env.OPS_USECASE_FAKE_OPENAI_PORT}, platform ${env.OPS_USECASE_PLATFORM_PORT}, console ${env.OPS_USECASE_CONSOLE_PORT}`);
   const code = await runAll(root, targets, layerArg, databaseFor, base);
   return code === EXIT.ok && dropFailed ? EXIT.failed : code;
@@ -313,6 +314,15 @@ export async function main(argv: string[], root: string): Promise<number> {
       return EXIT.ok;
     }
     if (cmd === 'test') return await test(root, registry, flag(rest, 'uc'), flag(rest, 'layer'));
+    if (cmd === 'watch') {
+      // One ui use case on the ports and in the Chrome make usecase-watch names; refused before anything starts.
+      const uc = flag(rest, 'uc');
+      if (!uc || (flag(rest, 'layer') ?? 'ui') !== 'ui') {
+        console.error('usage: make usecase-watch UC=<id> LAYER=ui [KEEP=1]');
+        return EXIT.usage;
+      }
+      return await watch(process.env, WATCH_DEPS, () => test(root, registry, uc, 'ui'));
+    }
     if (cmd === 'report') {
       const ucId = flag(rest, 'uc');
       const targets = ucId ? [findUseCase(registry, ucId)] : registry.filter((uc) => storiesOf(root, uc).stories.length);

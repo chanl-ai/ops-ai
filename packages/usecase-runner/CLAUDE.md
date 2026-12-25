@@ -35,6 +35,13 @@ build pointed at them. Package rules: [../CLAUDE.md](../CLAUDE.md); repo-wide ru
   and confirm boxes in every tab. Scripts launch only through the harness's `chromium`, never Playwright's own, and a
   failing script prints `ownPage(browser)`, never the browser's first tab. The stories in `packages/usecase-bdd`
   start their own browser and do not read the variable.
+- `make usecase-watch UC=<id> LAYER=ui` runs one ui use case for a person watching from another machine: its own
+  fresh stack listens on the standing stack's ports at this `OPS_PORT_OFFSET` (read from `make/env.mk`), in the
+  Chrome at `OPS_USECASE_CHROME_URL` (default `http://127.0.0.1:<3022 + offset>`). It refuses before starting
+  anything while those ports are held, a watched run is going or the Chrome does not answer, and prints the command
+  that frees them; it never stops a stack itself (`src/watch.ts`). `KEEP=1` holds the stack, its database and the
+  page after a pass or a failure, prints the app and Chrome links, and ends on Ctrl-C, a lost session or after 30
+  minutes, removing what any run removes. A use case's identity provider has no standing port and takes a free one.
 
 Called by `scripts/usecase.mjs` and every `docs/usecases/*/scripts/*.mjs` script.
 
@@ -46,6 +53,7 @@ Called by `scripts/usecase.mjs` and every `docs/usecases/*/scripts/*.mjs` script
 | Tests only, from this folder | `pnpm test` |
 | Types only, from this folder | `pnpm typecheck` |
 | Run a use case through the runner | `make usecase-test UC=uc-021 LAYER=api` |
+| Watch a ui use case on the standing ports | `make usecase-watch UC=uc-959 LAYER=ui [KEEP=1]` |
 | Registry, one entry, coverage | `make usecase-list`, `make usecase-show UC=<id>`, `make usecase-coverage SERVICE=<service>` |
 
 A change here is skipped by `scripts/verify-changed.sh` (`packages/usecase-runner/*` is matched and ignored), so run
