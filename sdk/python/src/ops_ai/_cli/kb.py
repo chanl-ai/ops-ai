@@ -115,6 +115,7 @@ def main(argv: list[str]) -> int:
     push.add_argument("--name", required=True, help="the item's name in the source, e.g. fees/overdraft")
     push.add_argument("--title", required=True)
     push.add_argument("--text", required=True, help="the item's text, or @file to read it from a file")
+    push.add_argument("--url", help="the page the item came from, which an answer that cites it links to")
     add_file = sub.add_parser("add-file", parents=common, help="upload files into a knowledge base and sync them")
     add_file.add_argument("kb")
     add_file.add_argument(
@@ -211,7 +212,8 @@ def _dispatch(ns: argparse.Namespace, ops: OpsAI) -> int:
         return emit(ns, kb.knowledge_bases_update(ns.kb, {"retrieval": _retrieval(ns)}))
     if ns.verb == "push":
         text = Path(ns.text[1:]).read_text() if ns.text.startswith("@") else ns.text
-        return emit(ns, ops.knowledge.push(ns.source, ns.name, title=ns.title, text=text))
+        link = {"url": ns.url} if ns.url else {}
+        return emit(ns, ops.knowledge.push(ns.source, ns.name, title=ns.title, text=text, **link))
     if ns.verb == "add-file":
         if not ns.paths and not ns.file_id:
             return refuse(ValueError("name files on disk, or --file-id for a file already in Files"))

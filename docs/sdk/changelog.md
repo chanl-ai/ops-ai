@@ -18,6 +18,7 @@ Not released yet. Upgrade from 1.0.0 or later.
 - `OpsAI.from_login()` in Python and `OpsAI.fromLogin()` in TypeScript read the sign-in `opsai login` saved, by profile name or the current one.
 - `opsai kb set` sets every search setting of a base: `--mode`, `--meaning-weight`, `--keyword-floor`, `--meaning-floor` and `--passages`, beside rerank, the query model and rewrite.
 - `opsai kb set-source` changes a source's settings from the command line, and `opsai kb add-source` takes the same options: collection, owner, sensitivity, tags, OCR, the cleaning switches, the split steps, and `--settings @file.json` for rules and metadata mapping.
+- `opsai kb push --url` stores the address of the page an item came from, and an answer that cites the item links to it. `ops.knowledge.push` takes `url` in both SDKs.
 - `opsai kb search` narrows one question: `--collection`, `--filter key=value` (repeat it, with `--match any` for either), `--keyword-floor` and `--meaning-floor`. With none of them it sends the question alone, as before.
 
 **Breaking changes and required actions**

@@ -99,7 +99,7 @@ and no `usage.every`. `workflows` has no `resume`, `batch`, `schedule` or `test`
 |---|---|
 | `agents` | `apply` of a plain definition creates a new agent each time in TypeScript, so call it once and keep the id, then change a draft with `update(id, fields)`. A `brief` in `fields` with one field per heading (`purpose`, `goal`, `howToAnswer`, `handOff`, `examples`, `never`, `success`) is saved as the spec's sections. A definition with `apiVersion: ops.ai/v2` is created, or saved on the agent with the same id or name |
 | `caseTypes`, `taskTypes` | The Python names are `case_types` and `task_types` |
-| `knowledge.push(sourceId, name, { title, text })` | The item goes in as an object |
+| `knowledge.push(sourceId, name, { title, text, url })` | The item goes in as an object. `url` is optional: the page the item came from, which an answer that cites it links to |
 | `knowledge.text(itemId, page?)`, `knowledge.card(itemId)` | An item's text one page at a time, and its document card. The page is a positional argument, as in `text(itemId, 3)`, not a keyword ([Read the text from code](../guide/knowledge.md#read-the-text-from-code)) |
 | `workflows.run(id, { input, mode, wait })` | Defaults to a test run; `wait: true` waits for the run |
 
@@ -125,7 +125,11 @@ The same words as the [Python SDK](python.md#knowledge-templates-and-connectors)
 ```ts
 const base = await ops.knowledge.addBase('Branch procedures', { owner: 'branch.ops@harborpine.example' });
 const source = await ops.knowledge.addSource('Policies', [base.id]);
-await ops.knowledge.push(source.id, 'fees/overdraft', { title: 'Overdraft fees', text: 'Fees are waived on the first day.' });
+await ops.knowledge.push(source.id, 'fees/overdraft', {
+  title: 'Overdraft fees',
+  text: 'Fees are waived on the first day.',
+  url: 'https://intranet.harborpine.example/fees/overdraft',
+});
 
 const made = await ops.templates.install('plugin:opsai.starters:doc-coauthoring');
 

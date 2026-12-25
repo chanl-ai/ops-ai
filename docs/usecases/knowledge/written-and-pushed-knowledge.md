@@ -319,6 +319,43 @@ opsai kb search "$CLAIMS" "payout within days" --collection motor --json | jq -e
 Expected: the source shows the collection `claims` and text recognition off under its old name; the search kept to
 `claims` returns the page and the search kept to `motor` returns no passage.
 
+### 9. A pushed item keeps the address of its page
+
+The policy system pushes a page with the address it has on the insurer's site. A passage of it carries that address,
+so an answer that cites the passage links back to the page.
+
+```python tab="Python" tab-group="language"
+address = "https://insurer.example/claims/contact"
+contact = "## Contact\n\nPhone the claims desk on 0800 555 0100 before a repair starts."
+ops.knowledge.push(claims_feed["id"], "claims-contact.md", title="Claims contact", text=contact, url=address)
+
+# The passage is the pushed page, and it names the address the push gave.
+linked = ops.knowledge.search({"kbIds": [claims["id"]], "question": "phone the claims desk"})
+assert (linked["passages"][0]["title"], linked["passages"][0]["url"]) == ("Claims contact", address)
+```
+
+```ts tab="TypeScript"
+const address = 'https://insurer.example/claims/contact';
+const contact = '## Contact\n\nPhone the claims desk on 0800 555 0100 before a repair starts.';
+await ops.knowledge.push(claimsFeed.id, 'claims-contact.md', { title: 'Claims contact', text: contact, url: address });
+
+// The passage is the pushed page, and it names the address the push gave.
+const linked = await ops.knowledge.search({ kbIds: [claims.id], question: 'phone the claims desk' });
+assert.deepEqual([linked.passages[0].title, linked.passages[0].url], ['Claims contact', address]);
+```
+
+```bash tab="CLI"
+ADDRESS=https://insurer.example/claims/contact
+CONTACT=$'## Contact\n\nPhone the claims desk on 0800 555 0100 before a repair starts.'
+opsai kb push "$CLAIMS_FEED" --name claims-contact.md --title "Claims contact" --text "$CONTACT" --url "$ADDRESS" --json > /dev/null
+
+# The passage is the pushed page, and it names the address the push gave.
+opsai kb search "$CLAIMS" "phone the claims desk" --json \
+  | jq -e --arg address "$ADDRESS" '.passages[0].title == "Claims contact" and .passages[0].url == $address'
+```
+
+Expected: the first passage is Claims contact and its `url` is the address the push gave.
+
 ## Gaps
 
 No product gap is open for this page's steps: the named knowledge calls, `opsai kb create`, `add-source`, `set-source` and `push`, and the
@@ -338,6 +375,8 @@ extracts these tabs and runs them (`make usecase-extract`), so the registry keep
 > reply made by hand. Both fail with the command's search view put back to the one that ignores passages.
 
 > Step 7 fails if `opsai kb add-source` drops `--access`: the command makes a team source and exits 0.
+>
+> Step 9 fails if `opsai kb push` drops `--url`: the passage's `url` is empty.
 >
 > Step 8 fails if `opsai kb set-source` sends a setting that was not named, or if `opsai kb search` drops
 > `--collection`: the source's name changes, or the search kept to `motor` returns the claims page.

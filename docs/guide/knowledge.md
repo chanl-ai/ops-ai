@@ -325,6 +325,22 @@ command line, run `opsai kb delete-document <id>` with the id `opsai kb document
 | Push | Items another system sends one at a time with `opsai kb push`, each with an optional link that search cites | built |
 | Website, SharePoint, Confluence | Pages read through an installed plugin, picked in **Add source** | built, not yet run against a customer's own tenant |
 
+### Push an item with its link
+
+A push source takes one item at a time from another system. `--url` stores the address of the page the item came
+from, and a passage of the item carries it, so an answer that cites the passage links back to that page:
+
+```bash
+opsai kb add-source "Depot notices" --kb <kb-id>
+opsai kb push <source-id> --name notices/gate-hours --title "Gate hours" \
+  --text "The Hull depot gate is open from 06:00 to 20:00." --url https://intranet.example/depots/hull/gate-hours
+```
+
+The same name with the same text again answers `unchanged`, and new text under the same name is the item's next
+version. An item pushed without `--url` has no link until it is pushed again with one. From code, pass `url` to
+`ops.knowledge.push` ([Python SDK](../sdk/python.md#knowledge-templates-and-connectors),
+[TypeScript SDK](../sdk/typescript.md#knowledge-templates-and-connectors)).
+
 ### Add a website source
 
 A source read through an installed app is made with `--plugin`, `--source` and one `--value` for each of its inputs:
