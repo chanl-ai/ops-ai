@@ -11,10 +11,10 @@ import { toastSync } from '@/components/knowledge/sync-toast';
 import { DataTableColumnHeader } from '@/components/data-table-column-header';
 import { DataTableRowActions } from '@/components/data-table-row-actions';
 import { DataTableWithViews } from '@/components/data-table-with-views';
-import { scheduleLabel, SourceHealthText, SourceKindIcon } from '@/components/knowledge/knowledge-meta';
+import { retryLine, RUN_LABEL, scheduleLabel, SourceHealthText, SourceKindIcon, waitingWords } from '@/components/knowledge/knowledge-meta';
 import { useAddDataSource } from '@/components/knowledge/add-data-source';
 import { DialogShell } from '@/components/shared/dialog-shell';
-import { ListCell } from '@/components/shared/table-cells';
+import { ListCell, TextCell } from '@/components/shared/table-cells';
 import { EmptyState } from '@/components/shared/empty-state';
 import { StopRowClick } from '@/components/shared/form-field';
 import { LoadingButton } from '@/components/shared/loading-button';
@@ -48,6 +48,9 @@ function runProgress(run: SyncRun) {
   const done = run.counts.checked ?? run.counts.upserted ?? 0;
   return run.counts.total ? `Syncing ${count(done)} of ${count(run.counts.total)}` : 'Syncing';
 }
+
+/** The words the source's Runs give a run nothing is working on: queued, or due another try. */
+const notWorking = (run: SyncRun) => retryLine(run) ?? waitingWords(run) ?? (run.status === 'queued' ? RUN_LABEL.queued : undefined);
 
 /**
  * The run this tab started, with its progress, read from the source's own detail while it runs; the base is refetched
@@ -129,7 +132,11 @@ export function KbSourcesTab({ kb, canBuild }: { kb: KnowledgeBaseDetail; canBui
         id: 'sync',
         header: 'Last sync',
         cell: ({ row }) =>
-          watched.run && watched.sourceId === row.original.sourceId ? (
+          watched.run && watched.sourceId === row.original.sourceId && notWorking(watched.run) ? (
+            <div data-testid="kb-source-syncing">
+              <TextCell className="text-muted-foreground">{notWorking(watched.run)!}</TextCell>
+            </div>
+          ) : watched.run && watched.sourceId === row.original.sourceId ? (
             <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-primary" data-testid="kb-source-syncing">
               <Loader2 className="size-3.5 animate-spin" /> {runProgress(watched.run)}
             </span>
