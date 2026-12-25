@@ -1,7 +1,7 @@
 """Whom a tool call acts for, as tools-service receives it (the X-Acting-For token on each call and each approval), by
 failure mode: a turn on an agent's own thread that goes on after a review acts for somebody other than the person who
 sent its message; a helper asked after the review does, or a workflow started then; the approvals of a workflow an
-agent started name nobody as the person who asked; an agent's test or an eval run acts
+agent started name nobody as the person who asked; an agent's test, an eval run or a workflow's test acts
 for nobody; a thread an API key started acts for a person, or the workflow its turn starts does; and a turn acts for
 whoever answered its pause. tools-service is the one thing faked, at its HTTP edge, and keeps what it was sent."""
 
@@ -251,6 +251,42 @@ async def test_a_call_made_while_trying_an_agent_acts_for_the_person_who_asked(d
     res = await c.post(url, json=body, headers=BUILDER)
     assert res.status_code in (200, 201), res.text
     assert tools.seen == [("lookup_customer", JAMES)], f"{ask}: {tools.seen}"
+
+
+def _lookup_step(step: str) -> dict[str, Any]:
+    call = {"kind": "tool", "config": {"tool": "lookup_customer", "input": {"query": "C-1042"}, "result": step}}
+    return {"id": step, "type": "tool", "data": {"label": step, "definition": call}}
+
+
+async def test_a_workflow_test_acts_for_the_person_who_ran_it_before_and_after_its_review(desk: Desk) -> None:
+    c, tools, _ = desk
+    made = await c.post("/v1/workflows", json={"name": "Customer check", "trigger": "Email"}, headers=BUILDER)
+    assert made.status_code == 201, made.text
+    plain = [("t", "trigger"), ("review", "review"), ("done", "end"), ("stopped", "end")]
+    graph = {
+        "nodes": [
+            *({"id": step, "type": kind, "data": {"label": step}} for step, kind in plain),
+            _lookup_step("before"),
+            _lookup_step("after"),
+        ],
+        "edges": [
+            {"id": "1", "source": "t", "target": "before"},
+            {"id": "2", "source": "before", "target": "review"},
+            {"id": "3", "source": "review", "target": "after", "sourceHandle": "approved"},
+            {"id": "4", "source": "review", "target": "stopped", "sourceHandle": "rejected"},
+            {"id": "5", "source": "after", "target": "done"},
+        ],
+    }
+    email = {"sender": "ana@example.com", "subject": "Payee", "body": "Is the new payee fine?", "attachments": []}
+    url = f"/v1/workflows/{made.json()['data']['id']}/test"
+    res = await c.post(url, json={"graph": graph, "email": email}, headers=BUILDER)
+    assert res.status_code == 200, res.text
+    ran = res.json()["data"]
+    assert (ran["pausesApproved"], ran["visited"]) == (
+        1,
+        ["t", "before", "review", "review__decide", "after", "done"],
+    ), ran
+    assert tools.seen == [("lookup_customer", JAMES), ("lookup_customer", JAMES)], tools.seen
 
 
 async def test_a_thread_an_api_key_started_acts_for_nobody_before_and_after_its_review(desk: Desk) -> None:
