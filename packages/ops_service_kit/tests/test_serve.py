@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import signal
 import socket
 import subprocess
@@ -23,6 +24,7 @@ import pytest
 from fastapi import FastAPI, Request
 from pydantic import BaseModel, Field, HttpUrl, ValidationError
 
+from ops_service_kit.logging import captured_logging
 from ops_service_kit.serve import Listener, Member, Parts, Service, StartFailed, prepare, prepare_all, serve
 from ops_service_kit.settings import ENDPOINTS, Settings, require_keys
 
@@ -885,3 +887,182 @@ def test_a_service_whose_stop_hangs_still_ends_inside_the_one_stop_deadline(tmp_
     # The deadline, and the short wait the closing loop gives what it cancels.
     assert took < STOP_WAIT_S + 3, f"the stop took {took:.1f} s against a deadline of {STOP_WAIT_S} s"
     assert "hanging: closed" in said and "hanging-service" in said, said
+
+
+# One service's whole process, whose schema check fails: with a library's error, whose text holds the database's
+# address and password, or with a refusal in the start's own words.
+UNCHECKED = """
+import sys
+from contextlib import asynccontextmanager
+
+from ops_service_kit.serve import Parts, Service, main
+
+how = sys.argv[1]
+
+
+def schema(_):
+    if how == "exits":
+        raise SystemExit("The database is behind this build: run the migrations.")
+    raise ConnectionError("cannot reach postgresql://user:pw-7c1e@db.internal:5432/ops")
+
+
+@asynccontextmanager
+async def build(_):
+    yield Parts(listeners=())
+
+
+main(Service(name="ledger-service", build=build, schema=schema))
+"""
+
+
+@pytest.mark.parametrize(
+    ("how", "named"),
+    [
+        pytest.param("raises", ("ledger-service", "ConnectionError"), id="a library's error: its type alone"),
+        pytest.param("exits", ("run the migrations",), id="a refusal in the start's own words: kept"),
+    ],
+)
+def test_a_schema_check_that_fails_in_a_one_service_process_is_named_and_its_text_never_printed(
+    tmp_path: Path, how: str, named: tuple[str, ...]
+) -> None:
+    script = tmp_path / "ledger_service.py"
+    script.write_text(UNCHECKED)
+    try:
+        done = subprocess.run(
+            [sys.executable, str(script), how], capture_output=True, text=True, timeout=WAIT_S, check=False
+        )
+    except subprocess.TimeoutExpired as e:
+        pytest.fail(f"the process was still running {WAIT_S} s after its schema check failed\n{e.stderr}")
+    said = done.stdout + done.stderr
+    leaked = [line for line in said.splitlines() if "pw-7c1e" in line or "db.internal" in line]
+    assert not leaked, f"the start prints the error's text: {leaked[-1]}"
+    assert "Traceback" not in said, "the start ends with a Python traceback"
+    assert done.returncode != 0, said
+    assert all(name in said for name in named), said
+    for line in done.stdout.splitlines():
+        if line.strip():
+            assert isinstance(json.loads(line), dict), f"a line on stdout is not a JSON log line: {line}"
+
+
+async def test_a_background_job_that_escapes_is_logged_by_its_type_and_place_and_never_its_text() -> None:
+    port = free_port()
+
+    async def job(_: asyncio.Event) -> None:
+        # No dot in the host: nothing that hides an address by its shape would hide this one.
+        raise ConnectionError("cannot connect to postgresql://user:pw-7c1e@postgres:5432/ops")
+
+    parts = Parts(listeners=(Listener(app("/ledger", []), port),), jobs=(job,))
+    with captured_logging("ledger-service") as stream:
+        async with serving(service("ledger-service", parts, []), settings=Settings(bind_host=HOST), ports=(port,)):
+            pass
+    lines = [json.loads(line) for line in stream.getvalue().splitlines() if line.strip()]
+    stopped = [line for line in lines if line["event"] == "service_job_stopped"]
+    assert len(stopped) == 1, lines
+    line = json.dumps(stopped[0])
+    assert "pw-7c1e" not in line and "user:" not in line, (
+        f"the job's log line prints the password: {stopped[0]['error']}"
+    )
+    assert "ConnectionError" in line, line
+    assert re.fullmatch(r".+:\d+", str(stopped[0].get("raised_at", ""))), f"the line does not say where: {line}"
+
+
+# A service whose stop hangs twice over: its app's lifespan shutdown waits for ever, and its job ignores its stop
+# event and swallows every cancellation.
+HANGING_TWICE = """
+import asyncio
+import sys
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+
+from ops_service_kit.serve import Listener, Parts, Service, main
+
+
+@asynccontextmanager
+async def lifespan(_):
+    yield
+    await asyncio.Event().wait()
+
+
+async def job(stop):
+    while True:
+        try:
+            await asyncio.sleep(3600)
+        except asyncio.CancelledError:
+            pass
+
+
+@asynccontextmanager
+async def build(_):
+    try:
+        yield Parts(listeners=(Listener(FastAPI(lifespan=lifespan), int(sys.argv[1])),), jobs=(job,))
+    finally:
+        print("hanging: closed", file=sys.stderr, flush=True)
+
+
+main(Service(name="hanging-service", build=build))
+"""
+# What the closing loop gives a task that swallowed its cancellation, after the stop deadline.
+EXIT_WAIT_S = 0.5
+
+
+def test_a_lifespan_and_a_job_that_both_hang_share_the_one_stop_deadline(tmp_path: Path) -> None:
+    port = free_port()
+    script = tmp_path / "hanging_service.py"
+    script.write_text(HANGING_TWICE)
+    process = subprocess.Popen(
+        [sys.executable, str(script), str(port)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        env={
+            **os.environ,
+            "OPS_BIND_HOST": HOST,
+            "OPS_STOP_WAIT_S": str(STOP_WAIT_S),
+            "OPS_STOP_EXIT_WAIT_S": str(EXIT_WAIT_S),
+        },
+    )
+    deadline = time.monotonic() + WAIT_S
+    while True:
+        try:
+            socket.create_connection((HOST, port), timeout=1).close()
+            break
+        except OSError:
+            if process.poll() is not None or time.monotonic() > deadline:
+                process.kill()
+                pytest.fail(f"the process never listened\n{process.communicate()[0]}")
+            time.sleep(POLL_S)
+    began = time.monotonic()
+    process.send_signal(signal.SIGTERM)
+    try:
+        said, _ = process.communicate(timeout=WAIT_S)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        pytest.fail(f"still running {WAIT_S} s after SIGTERM with a stop deadline of {STOP_WAIT_S} s")
+    took = time.monotonic() - began
+    # Each step given the whole deadline in turn would take two of them or more; the same allowance as one hang.
+    assert took < min(2 * STOP_WAIT_S, STOP_WAIT_S + 3), (
+        f"the stop took {took:.1f} s against one deadline of {STOP_WAIT_S} s: each step waited its own"
+    )
+    assert "hanging: closed" in said and "service_job_abandoned" in said, said
+
+
+def test_a_schema_check_that_fails_in_a_shared_process_is_logged_without_its_traceback_or_its_text() -> None:
+    def connect() -> None:
+        raise ConnectionError("cannot reach postgresql://user:pw-7c1e@postgres:5432/ops")
+
+    def schema(_: Settings) -> None:
+        connect()
+
+    ledger = Service(name="ledger-service", build=service("ledger", Parts(listeners=()), []).build, schema=schema)
+    with captured_logging("both") as stream, pytest.raises(SystemExit):
+        prepare_all([Member(ledger, {"OPS_ENVIRONMENT": "dev"})])
+    printed = stream.getvalue()
+    lines = [json.loads(line) for line in printed.splitlines() if line.strip()]
+    logged = [line for line in lines if line["event"] == "service_not_prepared"]
+    assert len(logged) == 1, printed
+    assert "pw-7c1e" not in printed and "user:" not in printed, f"the log prints the password: {printed}"
+    assert "Traceback" not in printed, f"the log prints a traceback: {printed}"
+    assert not {"exc_info", "exception", "stack"} & set(logged[0]), f"the line carries the error itself: {logged[0]}"
+    assert logged[0]["error"] == "ConnectionError", logged[0]
+    assert re.fullmatch(r".+:\d+", str(logged[0].get("raised_at", ""))), f"the line does not say where: {logged[0]}"
