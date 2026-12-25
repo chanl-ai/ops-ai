@@ -66,12 +66,14 @@ SIGNIN, STORE = "packages/ops_signin/src/ops_signin/__init__.py", "packages/ops_
             "plan: packages [] services [tools-service]",
         ),
         # A job list built from a failing substitution started nothing, and the run still ended green.
-        ("services/tools-service/src/ops_tools/app.py", "", "jobs", "jobs: tools-service"),
+        ("services/tools-service/src/ops_tools/app.py", "", "jobs", "jobs: mono tools-service"),
+        # services/mono starts every Python service's entry module but the runner's.
+        ("services/runner-service/src/ops_runner/app.py", "", "jobs", "jobs: runner-service"),
         (SIGNIN, "direct", "jobs", "jobs: platform-service ops_signin"),
         # A package that is no workspace member still runs everything.
         ("packages/ops_not_a_member/src/x.py", "", "1", "plan: full"),
     ],
-    ids=["package", "service-only", "jobs", "jobs-direct", "unknown-package"],
+    ids=["package", "service-only", "service-source", "runner-source", "jobs-direct", "unknown-package"],
 )
 def test_a_change_plans_and_starts_exactly_the_suites_that_depend_on_it(
     tmp_path: Path, changed: str, depth: str, show: str, expected: str
