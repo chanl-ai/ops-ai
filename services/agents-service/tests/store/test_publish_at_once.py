@@ -218,7 +218,8 @@ async def test_a_publish_beside_another_write_to_the_same_versions_ends_neither_
         for connection in opened:
             await connection.close()
         async with store.tx.tenant_tx() as c:
-            await c.execute(locked(sa.select(t.c.version).where(t.c.workflow_id == wid, t.c.version == 1), t))
+            # The whole row: SQL Server can answer a key column from an index and lock only that entry.
+            await c.execute(locked(sa.select(t).where(t.c.workflow_id == wid, t.c.version == 1), t))
             # A publish that locks the versions' rows waits here on version 1. One that locks the workflow instead
             # runs to its end and is held there, before its commit, still holding that lock.
             held_open = DefinitionStore(Held(engine, at_commit, commit))

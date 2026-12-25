@@ -195,8 +195,9 @@ async def test_a_pause_that_arrives_while_an_approve_is_under_way_still_holds_af
     reg = AgentRegistry(engine)
     with tenant_scope(TENANT):
         async with reg.tx() as held:
-            mine = sa.select(publish_requests.c.id).where(publish_requests.c.id == request_id)
-            assert (await held.execute(locked(mine, publish_requests))).scalars().all() == [request_id]
+            # The whole row: SQL Server can answer a key column from an index and lock only that entry.
+            mine = sa.select(publish_requests).where(publish_requests.c.id == request_id)
+            assert [r.id for r in await held.execute(locked(mine, publish_requests))] == [request_id]
             approving = asyncio.create_task(decide(c, request_id, "approved"))
             assert await queued(engine, 1), "the approve waited on nothing, so the pause could not arrive during it"
             pause = c.post(f"/v1/agents/{agent_id}/paused", json={"paused": True}, headers=ADMIN_A)
@@ -469,8 +470,9 @@ async def test_an_approve_beside_a_delete_of_the_same_workflow_leaves_no_open_re
         await connection.close()
     with isolation.scope(TENANT, "team_a"):
         async with EngineTransactions(engine).tenant_tx() as held:
-            row = await held.execute(locked(sa.select(t.c.version).where(t.c.workflow_id == wid), t))
-            assert row.scalars().all() == [1]
+            # The whole row, as above.
+            row = await held.execute(locked(sa.select(t).where(t.c.workflow_id == wid), t))
+            assert [r.version for r in row] == [1]
             sent = {first: asyncio.create_task(send[first]())}
             assert await queued(engine, 1), f"the {first} waited on nothing"
             sent[second] = asyncio.create_task(send[second]())
