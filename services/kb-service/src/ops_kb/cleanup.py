@@ -10,12 +10,13 @@ from __future__ import annotations
 
 import csv
 import io
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable
 from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING, NotRequired, TypedDict
 
 from ops_service_kit import narrow
 from ops_service_kit.errors import ApiError, Conflict, ValidationFailed
+from ops_service_kit.http import JsonValue
 from ops_service_kit.listing import ListParams
 from ops_service_kit.settings import Settings
 
@@ -54,7 +55,7 @@ class Bulk(TypedDict):
     skipped: int
 
 
-def leaves_out_outdated(settings: Mapping[str, object] | None) -> bool:
+def leaves_out_outdated(settings: dict[str, JsonValue] | None) -> bool:
     """Whether a base's search leaves outdated documents out: it does unless the base turned that off."""
     return narrow.an_object((settings or {}).get("sync") or {}, "sync").get("leaveOutOutdated") is not False
 

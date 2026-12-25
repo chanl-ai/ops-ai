@@ -172,14 +172,8 @@ def _condition(field: str, op: str, value: str, bind: Callable[[str], str], list
     return f"{field} = {bind(value)}"
 
 
-# Every index unit of a live piece of a document that answers (`knowledge.ANSWERS`) in a source the knowledge base
-# reads, scored against the question's lexemes. A piece is returned by its best unit (its own text, a child, a
-# question).
-_SEARCH = """
-    WITH q AS (
-        SELECT array(SELECT DISTINCT unnest(tsvector_to_array(to_tsvector('english', :question)))) AS terms
-    ),
-    hits AS (
+# What a hit carries: the piece, its document and the file of the version that answers.
+_COLUMNS = """\
         SELECT l.kb_id, c.id AS chunk_id, c.item_id, c.version, c.title, c.section, c.page, c.position, c.text,
                u.kind AS unit_kind, u.text AS unit_text, i.url, i.verified,
                CASE WHEN cv.file_id = '' THEN NULL WHEN i.status = 'indexed' THEN i.file_id ELSE cv.file_id END
@@ -192,7 +186,16 @@ _SEARCH = """
                cardinality(q.terms) AS total,
                ts_rank_cd(u.tsv, to_tsquery('english', array_to_string(
                    array(SELECT quote_literal(t) FROM unnest(q.terms) t), ' | '))) AS rank
-        FROM q, kb_units u
+"""
+# Every index unit of a live piece of a document that answers (`knowledge.ANSWERS`) in a source the knowledge base
+# reads, scored against the question's lexemes. A piece is returned by its best unit (its own text, a child, a
+# question).
+_SEARCH = """
+    WITH q AS (
+        SELECT array(SELECT DISTINCT unnest(tsvector_to_array(to_tsvector('english', :question)))) AS terms
+    ),
+    hits AS (
+{columns}        FROM q, kb_units u
         JOIN kb_chunks c ON c.tenant_id = u.tenant_id AND c.id = u.chunk_id AND c.withdrawn_at IS NULL
         JOIN kb_items i ON i.tenant_id = c.tenant_id AND i.id = c.item_id AND {answers}
         LEFT JOIN kb_item_versions cv ON cv.tenant_id = i.tenant_id AND cv.item_id = i.id AND cv.status = 'current'
@@ -212,7 +215,7 @@ _SEARCH = """
     WHERE {last_copy}
     ORDER BY shared DESC, rank DESC
     LIMIT :limit
-    """.replace("{share}", _SHARE)
+    """.replace("{share}", _SHARE).replace("{columns}", _COLUMNS)
 # Units read per piece asked for: a piece's own text, a child and a question can all match, and each piece is
 # returned once.
 OVERFETCH = 4
