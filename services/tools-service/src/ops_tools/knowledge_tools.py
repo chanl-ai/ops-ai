@@ -105,4 +105,9 @@ class KnowledgeSearch:
         ]
         # Whether the passages were reranked, or why not, so a trace of this call says so.
         rerank = {"rerank": found["rerank"]} if found.get("rerank") else {}
-        return ToolOutcome(True, {"passages": passages, **rerank, **({"refused": refused} if refused else {})})
+        # Each searched base's answer settings by id, which the kernel applies to the answer written from the passages:
+        # an uncited answer withheld and replaced by the base's own no-answer message.
+        answers = {"answers": found["answers"]} if found.get("answers") else {}
+        return ToolOutcome(
+            True, {"passages": passages, **rerank, **answers, **({"refused": refused} if refused else {})}
+        )
