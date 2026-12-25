@@ -379,3 +379,27 @@ async def test_an_article_whose_fetch_failed_once_is_fetched_again_on_the_next_s
     assert (again["status"], tools.got()) == ("success", ["ka2"]), again
     found = {i["title"]: i for i in data(await kb.get(f"/v1/sources/{src['id']}/items"))["data"]}
     assert found["Report a lost card"]["version"] == "v2"
+
+
+async def test_refreshing_a_base_syncs_its_app_sources(kb: httpx.AsyncClient, tools: FakeTools) -> None:
+    """Refresh index on a base that reads an app's source: the articles are fetched and indexed, as a sync of that one
+    source does, and no run is recorded as a success with nothing read."""
+    src = await source(kb)
+    body = {"name": "Card help", "owner": "james@harborpine.example", "sourceIds": [src["id"]]}
+    base = data(await kb.post("/v1/knowledge-bases", json=body), 201)
+    data(await kb.post(f"/v1/knowledge-bases/{base['id']}/refresh"))
+    runs = data(await kb.get(f"/v1/sources/{src['id']}/runs"))["data"]
+    seen = (sorted(tools.got()), len(await items(kb, src["id"])), [r["counts"]["upserted"] for r in runs])
+    assert seen == (["ka1", "ka1a", "ka2", "ka3"], 4, [4]), (
+        f"articles fetched, documents the source holds, and what each recorded run indexed: {seen}"
+    )
+
+
+async def test_an_exclude_rule_on_an_app_source_keeps_its_article_out(kb: httpx.AsyncClient, tools: FakeTools) -> None:
+    """A rule saved on an app's source is read by its sync: the excluded article is not indexed."""
+    src = await source(kb)
+    rule = {"id": "r1", "kind": "exclude", "field": "title", "value": "Travel"}
+    data(await kb.patch(f"/v1/sources/{src['id']}", json={"rules": [rule]}))
+    run = await sync(kb, src["id"])
+    held = sorted(await items(kb, src["id"]))
+    assert (run["counts"].get("excluded"), "Travel notices" in held, len(held)) == (1, False, 3), (run["counts"], held)
