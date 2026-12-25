@@ -2622,7 +2622,14 @@
             "verified": false,
             "version": "v2"
           }
-        ]
+        ],
+        "rerank": {
+          "model": "bank-standard",
+          "ms": 0,
+          "ran": false,
+          "scored": 0,
+          "skipped": "no_query_model"
+        }
       },
       "success": true
     },
@@ -2678,7 +2685,14 @@
             "verified": false,
             "version": "v2"
           }
-        ]
+        ],
+        "rerank": {
+          "model": "bank-standard",
+          "ms": 0,
+          "ran": false,
+          "scored": 0,
+          "skipped": "no_query_model"
+        }
       },
       "success": true
     },

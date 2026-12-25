@@ -118,6 +118,7 @@ restart: ## Restart the services `make up` started (SVC=agents|worker|tools|kb|f
 	@# Each service's chain is applied between stop and start, as make up does, so a restart of newer code never
 	@# meets a table without its new columns. The console, the embed app, the API docs page, the runner and the fakes
 	@# have no database; the worker uses agents-service's.
+	@$(call files_only_refuse,box-dev)
 	@if [ -n "$(SVC)" ]; then \
 		$(STACK) stop $(SVC) && \
 		{ case "$(SVC)" in console|worker|embed|apidocs|runner|fakeai|fakebank) ;; *) $(BEGIN_REVISIONS) && { $(call MIGRATE_NOTING,-s,$(SVC_DIR_$(SVC))); };; esac; } && \
@@ -207,7 +208,13 @@ ports: ## Print the ports this stack uses
 port-list: ## Print NAME=port for every port this stack binds at OPS_PORT_OFFSET (what the preview picker and the offset guard read)
 	@$(foreach v,$(sort $(filter OPS_%_PORT,$(.VARIABLES))),printf '%s=%s\n' $(v) '$($(v))';)
 
+# A files-only lane tree (make lane FILES_ONLY=1) has nothing installed and runs nothing: its stack, previews and use
+# cases are its lane box's. $(call files_only_refuse,<box command>) is the first line of each recipe that would start one.
+files_only_refuse = d=$$(git -C "$(ROOT)" rev-parse --absolute-git-dir 2>/dev/null) || d=; \
+	if [ -n "$$d" ] && [ -e "$$d/lane-files-only" ]; then echo "make: this is a files-only lane tree and nothing is installed in it; use make $(1) NAME=<the lane's box> (docs/architecture/cloud-boxes.md)" >&2; exit 2; fi
+
 stack-guard:
+	@$(call files_only_refuse,box-dev)
 	@python3 $(ROOT)/scripts/stack_guard.py check --tree $(ROOT) --run-dir $(OPS_RUN_DIR)
 
 offset-guard:

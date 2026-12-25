@@ -451,8 +451,9 @@ jobs:
     name: store-mssql ${{ matrix.unit }}
     runs-on: ubuntu-24.04
     # The three retried steps (scripts/retry-network.sh header) take up to 1120 s when an outage clears late; the job's
-    # limit must stay past that, or the cancel prints no ::error:: line.
-    timeout-minutes: 30
+    # limit must stay past that, or the cancel prints no ::error:: line. platform-service's tests alone take about
+    # 20 minutes.
+    timeout-minutes: 45
     services:
       postgres:
         # PostgreSQL 17 with pgvector, which knowledge search by meaning needs (kb_0021).
@@ -519,6 +520,16 @@ jobs:
             echo "::error title=SQL Server not tested::$SERVICE passed no SQL Server case, or skipped one."; failed=1
           fi
           exit $failed
+      - name: Where the tests were when the job was cancelled
+        # The step above keeps pytest's output in a file, which a cancelled job never prints. The last line names the
+        # test that was running, and its percentage tells a slow run from a stuck one.
+        if: cancelled() && matrix.unit != 'packages'
+        shell: bash
+        env:
+          SERVICE: ${{ matrix.unit }}
+        run: |
+          log="$RUNNER_TEMP/mssql-$SERVICE.log"
+          if [ -f "$log" ]; then tail -n 60 "$log"; else echo "the tests had not started"; fi
 
   release-proof:
     # An rc or hotfix branch: its version file matches its name, the upgrade from the offline floor and from the
@@ -663,11 +674,6 @@ jobs:
           browser: "true"
           infra: "true"
           usecase_tools: "true"
-      - if: contains(steps.pick.outputs.ids, 'uc-957')
-        # uc-957 opens decks through the converter worker (LibreOffice in a container with no network out); the image is
-        # built only when that use case is in the pick.
-        name: Start the converter worker
-        run: make converter-up
       - if: steps.pick.outputs.ids != ''
         uses: ./.github/actions/usecase-stack
         with:

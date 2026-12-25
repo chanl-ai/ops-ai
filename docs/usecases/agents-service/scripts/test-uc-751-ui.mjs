@@ -4,7 +4,10 @@
 // Evals tab a builder adds a judge case, runs it and reads the result and its cost; a viewer sees the tab without Add case or Run evals.
 // S10: with a failing case run on the newest version, Request publish names the failing step and Publish is disabled; once the case
 // is fixed and run again, it is enabled.
-import { AGENTS_PORT, asRole, check, chromium, consoleSignIn, finish, shootBothWidths, withUiStack } from '@ops-ai/usecase-runner/harness';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { AGENTS_PORT, asRole, check, chromium, consoleSignIn, finish, shootBothWidths, videoToGif, withUiStack } from '@ops-ai/usecase-runner/harness';
 
 const agents = `http://127.0.0.1:${AGENTS_PORT}`;
 const PASSWORD = 'northfield-demo';
@@ -42,6 +45,85 @@ await withUiStack(
         check(`4 the ${who}'s Runs tab lists both runs and its count says 2`, runRows === 2 && /Runs 2/.test((await page.getByTestId('assurance-tab-runs').innerText()).replace(/\s+/g, ' ')), runRows);
         const stat = (await page.getByText('Live without a passing run').count()) > 0;
         check(`5 the ${who} reads the renamed stat and no sample-data banner`, stat && (await page.getByText(/sample data/i).count()) === 0, stat);
+      }
+      // S12: a draft saved over the live agent and run once, then discarded on the Versions tab. The draft's run leaves the
+      // Evals tab, the live version's two runs stay, and a viewer is never offered the button. Each step reads the agent and
+      // its runs from the API before and after, so a screen that merely hides a row cannot pass.
+      {
+        const own = `${agents}/v1/agents/ag_branch`;
+        const state = async () => {
+          const agent = (await (await fetch(own, { headers: builder })).json()).data;
+          const rows = (await (await fetch(`${own}/eval-runs`, { headers: builder })).json()).data.data;
+          return { version: agent.version, runs: rows.map((r) => r.id) };
+        };
+        const live = await state();
+        const seen = (await (await fetch(`${own}/spec`, { headers: builder })).json()).data;
+        const saved = await fetch(`${own}/spec`, {
+          method: 'PUT',
+          headers: builder,
+          body: JSON.stringify({ spec: { ...seen.spec, role: 'Answers branch questions, reworded' }, baseVersion: seen.version, baseDigest: seen.digest }),
+        });
+        const drafted = await state();
+        check('39 a builder saves a draft over the live agent: a newer version, the same two live runs', saved.status === 200 && drafted.version > live.version && drafted.runs.join() === live.runs.join() && live.runs.length === 2, { live, drafted, status: saved.status });
+        const ranDraft = await fetch(`${own}/eval-runs`, { method: 'POST', headers: builder });
+        const draftRun = (await ranDraft.json()).data.id;
+        const withRun = await state();
+        check('40 running its evals keeps a third run, on the draft', ranDraft.status === 200 && withRun.runs.length === 3 && withRun.runs.includes(draftRun), { draftRun, withRun });
+
+        const videos = mkdtempSync(join(tmpdir(), 'uc-751-video-'));
+        const recording = Date.now();
+        const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, recordVideo: { dir: videos, size: { width: 1440, height: 1000 } } });
+        const jp = await context.newPage();
+        jp.on('pageerror', (e) => errors.push(`${BUILDER}: ${e.message}`));
+        await jp.goto(`${consoleUrl}/login`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await jp.getByLabel('Work email').fill(BUILDER);
+        await jp.getByLabel('Password').fill(PASSWORD);
+        await jp.getByTestId('login-submit').click();
+        await jp.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 60_000 });
+        const started = Date.now();
+        const runIdsShown = async (page) => {
+          await page.goto(`${consoleUrl}/build/agents/ag_branch/evals`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+          await page.getByTestId('evals-view-runs').click({ timeout: 90_000 });
+          await page.getByTestId('agent-evals-tab').locator('tbody tr').first().waitFor({ timeout: 60_000 });
+          return (await page.locator('[data-testid^="eval-run-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid').slice('eval-run-'.length)))).filter((id) => /^[A-Za-z0-9_-]+$/.test(id) && !['summary', 'cost', 'pass-rate'].includes(id));
+        };
+        const before = await runIdsShown(jp);
+        check('41 the Evals tab lists the draft run beside the live two before the discard', before.includes(draftRun) && live.runs.every((id) => before.includes(id)), before);
+
+        await jp.goto(`${consoleUrl}/build/agents/ag_branch/versions`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await jp.getByTestId(`version-row-v${drafted.version}`).getByRole('button').click({ timeout: 90_000 });
+        await jp.getByTestId('versions-discard-draft').waitFor({ timeout: 60_000 });
+        for (const width of [1440, 390]) {
+          const viewer = await consoleSignIn(browser, consoleUrl, VIEWER, PASSWORD, errors);
+          await viewer.setViewportSize({ width, height: width === 390 ? 844 : 1000 });
+          await viewer.goto(`${consoleUrl}/build/agents/ag_branch/versions`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+          await viewer.getByTestId('agent-versions-view').waitFor({ timeout: 90_000 });
+          await viewer.getByTestId(`version-row-v${drafted.version}`).waitFor({ timeout: 60_000 });
+          check(`42 a viewer reads the draft's version at ${width} wide and is offered no Discard draft`, (await viewer.getByTestId('versions-discard-draft').count()) === 0 && (await viewer.getByRole('button', { name: 'Discard draft' }).count()) === 0, null);
+          await viewer.context().close();
+        }
+
+        const gone = jp.waitForResponse((r) => r.request().method() === 'DELETE' && r.url().endsWith('/v1/agents/ag_branch/draft'), { timeout: 60_000 });
+        await jp.getByTestId('versions-discard-draft').click();
+        await jp.getByRole('dialog').getByRole('button', { name: 'Discard draft' }).click();
+        const dropped = await gone;
+        const after = await state();
+        check('43 pressing Discard draft and confirming returns to the live version and keeps only its two runs', dropped.status() < 300 && after.version === live.version && after.runs.join() === live.runs.join(), { status: dropped.status(), after });
+        await jp.getByTestId(`version-row-v${drafted.version}`).waitFor({ state: 'detached', timeout: 60_000 }).catch(() => undefined);
+        check('44 the Versions tab no longer lists the draft and offers no Discard draft', (await jp.getByTestId(`version-row-v${drafted.version}`).count()) === 0 && (await jp.getByTestId('versions-discard-draft').count()) === 0, null);
+
+        const clipMs = Math.min(Date.now() - started, 14_000);
+        for (const width of [1440, 390]) {
+          await jp.setViewportSize({ width, height: width === 390 ? 844 : 1000 });
+          const shown = await runIdsShown(jp);
+          check(`45 at ${width} wide the Evals tab lists the live two runs and not the draft's`, !shown.includes(draftRun) && live.runs.every((id) => shown.includes(id)), shown);
+        }
+        await shootBothWidths(jp, 'agents-service', 'uc-751-discard-draft', async () => {
+          await jp.waitForTimeout(300);
+        });
+        await context.close();
+        videoToGif(videos, 'agents-service', 'uc-751-discard-draft', started - recording, clipMs);
+        rmSync(videos, { recursive: true, force: true });
       }
       // S6: the agent's own Evals tab, on real saved cases and runs.
       const tab = `${consoleUrl}/build/agents/ag_branch?tab=evals`;

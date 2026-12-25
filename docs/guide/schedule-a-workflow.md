@@ -25,7 +25,7 @@ not know. A scheduled run carries only the time it was due, so the trigger's inp
 | You see | It means |
 |---|---|
 | Saved. Not running yet | The workflow has no live version. The schedule starts at its next time once one is published. |
-| Paused: no scheduled runs | The workflow is paused. Pause in the header stops the whole workflow, not only the schedule. Resume waits for the next time on the schedule. |
+| Paused: no scheduled runs | The workflow is paused. Pause, in the header’s **More actions** (…) menu, stops the whole workflow, not only the schedule. Resume waits for the next time on the schedule. |
 | Last scheduled run | When the last time came and what happened, in one of six words: ran, ran late, skipped (the run before it was still going), refused (the run could not start), missed (the clock was down) or seen (the clock noted the schedule at that time and started nothing). A reason follows the word when there is one, and a run that started links to it with Open the run. |
 | A saved schedule is not running (above the canvas) | A newer version removed the Schedule trigger, so there is no step to run. The notice says why and offers Clear schedule. |
 

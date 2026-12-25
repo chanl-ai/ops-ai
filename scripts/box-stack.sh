@@ -10,6 +10,11 @@
 #                                  (box-walk)
 #   bash -s browser <folder> <box-stack.sh   install the Chromium the checkout in <folder> (relative to the box's home)
 #                                            asks for; box-usecases runs it for uc. It never starts the stack.
+#   BOX_LOCAL_PORT=5N00 bash -s dev <box-stack.sh   serve the console from the dev server with a polling file watcher at
+#                                            the local address (a second routing proxy on that port; the Mac forwards the
+#                                            port, make box-open); restarts only the console (make box-dev)
+#   bash -s prod <box-stack.sh               undo dev: the production console, the public address, the second proxy
+#                                            stopped; box-setup.sh (box-branch, box-reset) leaves the box in this mode too
 
 # Up means every row of `make health` that has a port answers ok, the app answers 200, and the worker's process is
 # running (its row has no port: `worker - - running`). `make health` itself also fails on a background loop whose first
@@ -114,8 +119,7 @@ box_stack_up() {
 # every make run. An empty value removes the line an earlier run wrote, so each run gets the flags it asks for and a
 # box keeps no flag nobody typed. Returns 0 when the file changed (the stack reads .env at start, so the caller
 # restarts it then and only then), 1 when it did not, and 2 for a value make would misread (a newline, `#`, `$(`):
-# the file is then left as it was. BOX_FLAGS_BEFORE keeps the old lines for box_env_flags_restore.
-BOX_FLAGS_BEFORE=
+# the file is then left as it was.BOX_FLAGS_BEFORE=
 box_env_flags() {
   local flag after
   for flag in OPS_FLAGS OPS_RISK_SOURCE; do
@@ -135,11 +139,77 @@ box_env_flags() {
   [ "$BOX_FLAGS_BEFORE" != "$after" ] || return 1
 }
 
-# Puts back the lines box_env_flags replaced, so a start that failed on the new flags is retried by the next run that
-# asks for them instead of being read as nothing changed.
-box_env_flags_restore() {
-  sed -i '/^OPS_FLAGS=/d;/^OPS_RISK_SOURCE=/d' .env
-  [ -z "$BOX_FLAGS_BEFORE" ] || printf '%s\n' "$BOX_FLAGS_BEFORE" >>.env
+# The lines of .env that decide how the console is served, rewritten without sed -i (GNU and BSD sed disagree on it).
+box_env_drop() { # <extended regex of the lines to drop>
+  local tmp=.env.$$
+  sed -E "/$1/d" .env >"$tmp" && mv -f "$tmp" .env
+}
+
+# The second routing proxy of dev mode: the box's own Caddyfile (deploy/fly/Caddyfile) on the local port, beside the
+# public one on 8082. The page's API calls go to OPS_PUBLIC_ORIGIN/api/<service>, which in dev mode is
+# http://localhost:<port>, the Mac's end of the forwarded port. A box without sprite-env (the tests) has no services.
+BOX_DEV_PROXY=0
+box_dev_proxy() { # up <port> | down
+  command -v sprite-env >/dev/null 2>&1 || return 0
+  local file=$HOME/box/svc/dev-proxy.sh
+  if [ "$1" = down ]; then
+    sprite-env services stop dev-proxy >/dev/null 2>&1 || true
+    return 0
+  fi
+  mkdir -p "$HOME/box/svc"
+  printf '#!/usr/bin/env bash\nset -e\nexport PATH="%s"\nexport OPS_PUBLIC_PORT=%s\nexec caddy run --config %s/ops-ai/deploy/fly/Caddyfile --adapter caddyfile\n' \
+    "$PATH" "$2" "$HOME" >"$file"
+  chmod +x "$file"
+  if sprite-env services get dev-proxy >/dev/null 2>&1; then
+    sprite-env services restart dev-proxy >/dev/null 2>&1 || sprite-env services start dev-proxy >/dev/null 2>&1 || true
+  else
+    sprite-env services create dev-proxy --cmd bash --args "$file" --no-stream >/dev/null 2>&1 || return 1
+  fi
+  BOX_DEV_PROXY=1
+}
+
+# dev: the dev console with a polling watcher (a Sprite's file system does not tell next dev about a saved file) behind
+# the local address; prod: what box-setup.sh leaves, the production build behind the public one. The public address a
+# dev run replaced is kept in ~/box/public-origin, so prod finds it again without being told. Called from ~/ops-ai.
+box_console_mode() { # dev|prod
+  local mode=$1 port=${BOX_LOCAL_PORT:-} old origin
+  if [ "$mode" = dev ]; then
+    case "$port" in
+      '' | *[!0-9]*)
+        echo "box-stack: dev needs BOX_LOCAL_PORT, the port the Mac forwards (5N00)" >&2
+        return 2
+        ;;
+    esac
+  fi
+  touch .env
+  mkdir -p "$HOME/box"
+  if [ "$mode" = dev ]; then
+    old=$(sed -n 's/^OPS_PUBLIC_ORIGIN=//p' .env | tail -1)
+    case "$old" in '' | http://localhost:*) ;; *) printf '%s\n' "$old" >"$HOME/box/public-origin" ;; esac
+  fi
+  box_env_drop '^(OPS_CONSOLE_MODE|OPS_CONSOLE_POLL|OPS_PUBLIC_ORIGIN)='
+  if [ "$mode" = dev ]; then
+    printf 'OPS_CONSOLE_MODE=dev\nOPS_CONSOLE_POLL=1\nOPS_PUBLIC_ORIGIN=http://localhost:%s\n' "$port" >>.env
+    box_dev_proxy up "$port" || { echo "box-stack: could not define the second routing proxy" >&2; return 1; }
+  else
+    origin=${OPS_PUBLIC_ORIGIN:-$(cat "$HOME/box/public-origin" 2>/dev/null || true)}
+    printf 'OPS_CONSOLE_MODE=prod\n' >>.env
+    [ -z "$origin" ] || printf 'OPS_PUBLIC_ORIGIN=%s\n' "$origin" >>.env
+    box_dev_proxy down
+  fi
+  # The services keep running; only the console is served the other way, so its start reads the lines above.
+  box_stack_up ensure >/dev/null || return 1
+  make -s restart SVC=console >"$HOME/box/console-mode.log" 2>&1 || { tail -15 "$HOME/box/console-mode.log" >&2; return 1; }
+  # next dev compiles a page when it is first asked for; the first answer of the local address is the proof it serves.
+  if [ "$mode" = dev ] && [ "$BOX_DEV_PROXY" = 1 ]; then
+    for _ in $(seq "${BOX_DEV_WAIT:-240}"); do
+      curl -fs -o /dev/null "http://127.0.0.1:$port/login" && { echo "console: dev mode at http://localhost:$port (polling watcher)"; return 0; }
+      sleep 1
+    done
+    echo "box-stack: the local address did not answer within ${BOX_DEV_WAIT:-240}s (log $HOME/box/console-mode.log)" >&2
+    return 1
+  fi
+  echo "console: $mode mode"
 }
 
 # Sent on its own (not in front of box-setup.sh): act on the mode given.
@@ -153,11 +223,14 @@ if [ -n "${1:-}" ]; then
       box_browser "$PWD"
       exit $?
       ;;
-    ensure | start | side | flags) ;;
+    ensure | start | side | flags | dev | prod) ;;
     # An unknown word would otherwise reach box_stack_up and start the stack.
-    *) echo "box-stack.sh: unknown mode '$1' (ensure, start, side, flags or browser)" >&2; exit 2 ;;
+    *) echo "box-stack.sh: unknown mode '$1' (ensure, start, side, flags, dev, prod or browser)" >&2; exit 2 ;;
   esac
   cd ~/ops-ai || exit 1
+  # A caller that names the flags (even empty) wants them in .env before the stack is checked: ensure becomes flags,
+  # which checks the stack too.
+  if [ "$1" = ensure ] && [ -n "${OPS_FLAGS+x}${OPS_RISK_SOURCE+x}" ]; then set -- flags; fi
   if [ "$1" = side ]; then box_side_up; exit $?; fi
   if [ "$1" = flags ]; then
     rc=0
@@ -168,9 +241,26 @@ if [ -n "${1:-}" ]; then
     echo "stack: install flags changed, restarting it"
     make -s down KEEP_DB=1 >/dev/null 2>&1 || true
     if box_stack_up start; then exit 0; fi
-    box_env_flags_restore
-    echo "stack: did not start with the new install flags; .env holds the old ones again" >&2
+    # The flags stay written: putting the old ones back left .env and the running stack disagreeing (a console that is
+    # slow to build with the new flags fails make up's check while the stack comes up behind it). Wait for the stack
+    # as box-dev waits for its console.
+    for _ in $(seq "${BOX_DEV_WAIT:-240}"); do
+      if box_stack_healthy; then echo "stack: up with the new install flags"; exit 0; fi
+      sleep 1
+    done
+    echo "stack: not healthy ${BOX_DEV_WAIT:-240}s after starting with the install flags; the flags stay in .env (health: $HOME/box/health.log, start: $HOME/box/up.log)" >&2
     exit 1
+  fi
+  if [ "$1" = prod ]; then box_console_mode prod; exit $?; fi
+  if [ "$1" = dev ]; then
+    rc=0
+    box_console_mode dev || rc=$?
+    [ "$rc" = 0 ] && exit 0
+    # A dev run that failed after it rewrote .env would leave the box serving a console that never came up, and the next
+    # run's preview with it: the production lines go back (the console build behind them is the box's usual start).
+    echo "box-stack: dev mode failed (exit $rc); putting the production console back" >&2
+    box_console_mode prod >&2 || echo "box-stack: the production console did not come back; run make box-prod" >&2
+    exit "$rc"
   fi
   [ "$1" != ensure ] || box_db_unsynced
   box_stack_up "$1"

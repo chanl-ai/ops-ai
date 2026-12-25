@@ -32,7 +32,7 @@ def stack(
     is stopped."""
     bin_dir, calls, state = tmp_path / "bin", tmp_path / "calls", tmp_path / "state"
     for d in (bin_dir, tmp_path / "ops-ai", tmp_path / "box"):
-        d.mkdir(parents=True)
+        d.mkdir(parents=True, exist_ok=True)
     state.write_text(before)
     (tmp_path / "after-up").write_text(after_up)
     pg, ready = tmp_path / "running-postgres", tmp_path / "postgres-ready"
@@ -364,7 +364,7 @@ def flags_box(
     (bin_dir / "make").chmod(0o755)
     gnu_sed(bin_dir)
     env = {k: v for k, v in os.environ.items() if k not in FLAG_INPUTS}
-    env.update(HOME=str(home), PATH=f"{bin_dir}{os.pathsep}{SYSTEM_PATH}", BOX_STACK_SETTLE="0")
+    env.update(HOME=str(home), PATH=f"{bin_dir}{os.pathsep}{SYSTEM_PATH}", BOX_STACK_SETTLE="0", BOX_DEV_WAIT="1")
     env.update(OPS_FLAGS=flags, OPS_RISK_SOURCE=source)
     with SCRIPT.open() as script:
         done = subprocess.run(
@@ -447,6 +447,9 @@ def test_a_walk_whose_flags_restart_fails_ends_failed_and_the_next_walk_does_not
     the next walk with the same flags saw no change, restarted nothing and walked a stack that was still down."""
     first, _ = flags_box(tmp_path, "risk_area", up_fails=True)
     assert first.returncode != 0, first.stdout + first.stderr
+    # The file and the stack must not disagree: a failed start leaves the flags written, never the old lines back.
+    assert "OPS_FLAGS=risk_area" in (tmp_path / "home" / "ops-ai" / ".env").read_text().split()
+    assert "stays in .env" in first.stderr or "stay in .env" in first.stderr, first.stderr
     assert (tmp_path / "stack-state").read_text().strip() == "down", "the failed start should leave the stack down"
     second, calls = flags_box(tmp_path, "risk_area")
     assert second.returncode == 0, second.stdout + second.stderr

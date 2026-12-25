@@ -703,7 +703,7 @@ async def discard_draft(rt: Rt, me: Me, agent_id: str) -> JSONResponse:
     draft is the only copy), `no_draft` when there is nothing newer than the live version, and `review_open` while
     a publish request for the draft is pending."""
     await changeable(rt, me, agent_id, "discard the draft of")
-    await registry(rt).discard_draft(agent_id)
+    await registry(rt).discard_draft(agent_id, by=me.email)
     return ok(await _view(rt, agent_id))
 
 

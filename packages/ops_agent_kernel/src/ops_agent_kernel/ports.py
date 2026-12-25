@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Generator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -31,6 +33,28 @@ class ToolOutcome:
     # With `needs_review`: the pause belongs to another turn this call ran (a helper agent's, on its own thread), so the
     # asking turn's interrupt names it ({threadId, interruptId}) and its decision is that turn's.
     nested: Json | None = None
+
+
+@dataclass(frozen=True)
+class SearchGrant:
+    """The knowledge bases whoever makes a tool call was given (ids or names), or every base of its team. It travels
+    beside the call's arguments, which the model writes, and search_knowledge reads nothing outside it."""
+
+    bases: tuple[str, ...] = ()
+    all_team: bool = False
+
+
+SEARCH_GRANT: ContextVar[SearchGrant | None] = ContextVar("ops_search_grant", default=None)
+
+
+@contextmanager
+def searching(grant: SearchGrant | None) -> Generator[None]:
+    """Tool calls made inside carry `grant`; None carries none, whatever an outer call was given."""
+    token = SEARCH_GRANT.set(grant)
+    try:
+        yield
+    finally:
+        SEARCH_GRANT.reset(token)
 
 
 class ToolExecutor(Protocol):

@@ -42,6 +42,7 @@ from .routers.tool_catalog import directory_tools, known_tools
 from .schedule_clock import required_beyond_due
 
 KIND = "engine"
+AGENT_PAUSED = "agent_paused"
 REGISTRY = default_registry()
 
 
@@ -182,15 +183,57 @@ async def _missing_tools(rt: Runtime, definition: Json) -> list[Blocker]:
     return out
 
 
+async def _agent_problems(rt: Runtime, definition: Json, team_id: str | None) -> list[Blocker]:
+    """An agent step whose agent the run could not start, in step order: not published, not in the team the run enters
+    (the workflow's own, `team_id`; a workflow no team owns runs across the account), or paused. Another team's agent is
+    refused in the same words as one that does not exist, so the refusal never tells which ids other teams hold: on a
+    workflow no team owns, only the acting team's paused agent, or one no team owns, is said to be paused."""
+    steps = [
+        (nid, str(cast(Json, n.get("parameters") or {}).get("agent") or ""))
+        for nid, n in nodes_of(definition).items()
+        if n.get("type") == "ops.ai.agent"
+    ]
+    held = await registry(rt).helpers({agent for _, agent in steps if agent})
+    out: list[Blocker] = []
+    for nid, agent in steps:
+        if not agent:
+            continue
+        found = held.get(agent)
+        err: ApiError
+        if (
+            found is None
+            or found.published_version is None
+            or (team_id and found.team_id != team_id)
+            or (found.paused and found.team_id not in (team_id or current_team(), ""))
+        ):
+            err = Unprocessable(
+                f"Step {nid} runs agent {agent}, which is not a published agent of this team; publish the agent or "
+                "choose another.",
+                code="agent_not_available",
+                details={"node": nid, "field": "agent"},
+            )
+        elif found.paused:
+            err = Conflict(
+                f"{found.name} is paused. Resume it to publish.",
+                code=AGENT_PAUSED,
+                details={"node": nid, "field": "agent"},
+            )
+        else:
+            continue
+        check: Json = {"node": nid, "level": "error", "code": err.code, "message": err.message, "field": "agent"}
+        out.append(Blocker(check, err))
+    return out
+
+
 async def blockers(
     rt: Runtime, me: Principal, row: DefinitionRow, definition: Json, *, digest: str | None = None
 ) -> list[Blocker]:
     """Every reason publishing `definition` as a version of `row`'s workflow is refused: a publish request already
-    open, its error checks, AI steps while the team has them off, an email trigger on a mailbox the publisher may not
-    bind, accounts the team does not have, and with `digest` (the definition as its version would store it) a stored
-    version it equals that is no draft. The publish dialog lists them all and the publish refuses on the first, before
-    any version is made, so the two cannot differ. Asks platform-service and tools-service, so it runs with no
-    transaction open."""
+    open, its error checks, a tool or an agent its steps cannot run, AI steps while the team has them off, an email
+    trigger on a mailbox the publisher may not bind, accounts the team does not have, and with
+    `digest` (the definition as its version would store it) a stored version it equals that is no draft. The publish
+    dialog lists them all and the publish refuses on the first, before any version is made, so the two cannot differ.
+    Asks platform-service and tools-service, so it runs with no transaction open."""
     out: list[Blocker] = []
     if (request := await pending(rt, row.workflow_id)) is not None:
         message = f"Version {request.version} is waiting for review ({request.id}); decide it in Reviews first."
@@ -228,6 +271,7 @@ async def blockers(
         )
         out += [Blocker(c, failing) for c in checks]
     out += await _missing_tools(rt, definition)
+    out += await _agent_problems(rt, definition, row.team_id)
     team = current_team() or (row.team_id or "")
     # The owning team's policy, as a version is stored under (`_store_version`): a workflow no team owns runs none.
     if (uses := ai_steps_gate.ai_nodes(d, REGISTRY)) and not await ai_steps_gate.allowed(rt, row.team_id):
@@ -366,6 +410,14 @@ async def view(rt: Runtime, req: PublishRequestRow, *, name: str | None = None) 
         row = await definitions(rt).row(str(req.subject_id), int(req.version))
         name = row.name if row else str(req.subject_id)
     return review_view(req, name=name, slug="", sla_hours=await sla_hours(rt))
+
+
+async def require_agents_running(rt: Runtime, req: PublishRequestRow) -> None:
+    """Refuses to approve a request whose version runs an agent it could not start, one paused or gone since it was
+    asked, as the publish itself would be (409 `agent_paused`, 422 `agent_not_available`)."""
+    row = await definitions(rt).row(str(req.subject_id), int(req.version))
+    if row is not None:
+        refuse(await _agent_problems(rt, row.definition, row.team_id))
 
 
 async def approve(rt: Runtime, req: PublishRequestRow) -> None:

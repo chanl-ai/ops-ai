@@ -538,3 +538,21 @@ async def test_a_fetched_item_whose_reading_fails_after_the_sync_is_counted_when
     assert (synced["counts"]["reading"], looked, waiting["counts"]["reading"]) == (1, 0, 1), (synced, looked, waiting)
     assert (settled, item["status"]) == (1, "failed"), (settled, item)
     assert (run["counts"]["failed"], run["counts"]["reading"]) == (1, 0), run["counts"]
+
+
+async def test_a_reading_that_fails_after_the_sync_is_listed_in_that_run_s_errors_with_no_text(
+    engine: AsyncEngine, tenant: str, tmp_path: Any
+) -> None:
+    """fails-when: a late unreadable file moves the run to Failed 1 and leaves the run's errors empty, so the run sheet
+    says "No errors in this run" and never says "No readable text", as the document's own page does."""
+    intake = KnowledgeFiles(tmp_path)
+    readings = LocalReadings(intake)
+    async with kb_client(engine, tenant, files=intake, readings=readings) as client:
+        src, fid = await waiting_scan(client, readings)
+        assert await reading_failed(client, tenant, fid) == 1
+        [run, *_] = await newest_runs(client, src["id"])
+        sheet = data(await client.get(f"/v1/sync-runs/{run['id']}"))
+        [item] = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"]
+    assert sheet["counts"]["failed"] == 1 and item["errorClass"] == "no_text", (sheet["counts"], item)
+    listed = [(e.get("itemId"), e.get("errorClass")) for e in sheet["errors"]]
+    assert listed == [(item["id"], "no_text")], sheet["errors"]

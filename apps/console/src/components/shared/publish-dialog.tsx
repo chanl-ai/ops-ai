@@ -32,6 +32,7 @@ export function PublishDialog({
   blockers,
   where,
   onJump,
+  canJump,
   rowAction,
   loading,
   loadError,
@@ -56,6 +57,8 @@ export function PublishDialog({
   where?: (b: BlockerRow) => string | null;
   /** Jumps to the step or field a blocker names. Not offered for a blocker that names neither. */
   onJump?: (b: BlockerRow) => void;
+  /** False for a blocker the step or field cannot fix, so its row offers only `rowAction`. */
+  canJump?: (b: BlockerRow) => boolean;
   /** Anything else a blocker's row offers, such as Add it back. */
   rowAction?: (b: BlockerRow, index: number) => React.ReactNode;
   loading?: React.ReactNode;
@@ -139,12 +142,13 @@ export function PublishDialog({
                         <Row
                           key={`${b.code}-${b.node ?? ''}-${b.field ?? ''}-${i}`}
                           wrap
+                          testId={`${testId}-problem-row`}
                           title={b.message}
                           description={at ?? undefined}
                           trailing={
                             <>
                               {rowAction?.(b, i)}
-                              {onJump && (b.node || b.field) && (
+                              {onJump && (b.node || b.field) && (canJump?.(b) ?? true) && (
                                 <Button type="button" size="sm" variant="outline" onClick={() => onJump(b)} data-testid={`${testId}-fix`}>
                                   Fix
                                 </Button>

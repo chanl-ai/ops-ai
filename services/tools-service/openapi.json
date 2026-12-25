@@ -2957,6 +2957,27 @@
         "title": "CallApproval",
         "type": "object"
       },
+      "CallContext": {
+        "additionalProperties": false,
+        "description": "What the calling service says about a call that the model's arguments cannot.",
+        "properties": {
+          "allTeamKnowledgeBases": {
+            "default": false,
+            "title": "Allteamknowledgebases",
+            "type": "boolean"
+          },
+          "knowledgeBases": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "Knowledgebases",
+            "type": "array"
+          }
+        },
+        "title": "CallContext",
+        "type": "object"
+      },
       "CallIdentity": {
         "additionalProperties": false,
         "properties": {
@@ -2994,6 +3015,16 @@
               }
             ],
             "title": "Approvaltoken"
+          },
+          "context": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CallContext"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "input": {
             "additionalProperties": true,
@@ -7443,6 +7474,14 @@
             "title": "Environment",
             "type": "string"
           },
+          "knowledgeBases": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "Knowledgebases",
+            "type": "array"
+          },
           "name": {
             "maxLength": 120,
             "minLength": 1,
@@ -7499,6 +7538,13 @@
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "knowledgeBases": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Knowledgebases",
+            "type": "array"
           },
           "lastCall": {
             "anyOf": [
@@ -7558,6 +7604,7 @@
           "url",
           "tools",
           "toolCount",
+          "knowledgeBases",
           "paused",
           "createdBy",
           "createdAt",

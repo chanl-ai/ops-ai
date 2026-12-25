@@ -476,7 +476,7 @@ export function DocumentSheet({
         onOpenChange={setOwnerOpen}
         size="sm"
         title="Set owner"
-        description="The owner is asked to review this document when it goes stale."
+        description="The owner answers for what this document says."
         footer={
           <div className="flex w-full justify-end gap-2">
             <Button variant="outline" onClick={() => setOwnerOpen(false)} disabled={busy}>

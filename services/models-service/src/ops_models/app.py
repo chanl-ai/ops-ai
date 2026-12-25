@@ -938,7 +938,7 @@ def create_models_app(
             # Saving a key value is an account admin's, whoever calls: the rule PUT /v1/provider-keys/{name} holds to.
             account_admin(p)
             # New secrets under a name another connection signs in with would change that connection's key unseen.
-            using = [r.name for r in (await providers.page(ListParams(), key_ref=body.key_ref)).data]
+            using = await providers.using_key(str(body.key_ref))
             if using:
                 raise Conflict(
                     f"Provider connection {', '.join(using)} signs in with key {body.key_ref}; name another key, or "
@@ -1058,6 +1058,52 @@ def create_models_app(
             summary=f"Changed where the install's shared connection {row.name} calls",
         )
         return typed(_provider_view(row.model_copy(update={**fields, "observed_region": None})))
+
+    @app.delete(
+        "/v1/models/providers/{provider_id}",
+        name="delete",
+        dependencies=[Depends(connections_caller)],
+        tags=["providers"],
+        status_code=204,
+        response_class=Response,
+        responses=error_responses(
+            {
+                403: "Not an account admin",
+                404: "No such connection",
+                409: "An alias is served from the connection",
+            }
+        ),
+    )
+    async def delete_provider(  # pyright: ignore[reportUnusedFunction]
+        provider_id: str, p: CurrentTenantCaller, _: Tx, tenant: ActingScope
+    ) -> Response:
+        """Deletes a connection, the retired alias versions bound to it, and its saved key when no other
+        connection signs in with that key. 409 `connection_in_use` naming the aliases served from it, and nothing
+        is deleted."""
+        with isolation.scope(tenant, None):
+            gone = await providers.delete(provider_id)
+            if gone is None:
+                raise refusal(404, "provider_not_found", f"No provider connection {provider_id}.")
+            if gone.serving:
+                raise Conflict(
+                    f"Connection {gone.name} serves {', '.join(gone.serving)}; point each at another connection "
+                    "or delete it first.",
+                    code="connection_in_use",
+                )
+            await shared_change(
+                tenant,
+                p,
+                action="shared_default.connection_deleted",
+                kind="model_connection",
+                target=provider_id,
+                summary=f"Deleted the install's shared connection {gone.name}",
+            )
+            # Last, so a delete that failed above leaves the key's value where it was.
+            if gone.unused_key is not None:
+                await key_vault.delete(tenant, gone.unused_key)
+        if gone.unused_key is not None:
+            keys.forget(tenant, gone.unused_key)
+        return Response(status_code=204)
 
     def account_admin(p: CurrentPrincipal) -> str:
         """settings.manage, held in the Security team: an account admin. Returns the actor."""
@@ -1356,7 +1402,7 @@ def create_models_app(
         """Deletes a key no provider connection names; 409 naming the connection that still does."""
         account_admin(p)
         with isolation.scope(tenant, None):
-            using = [r.name for r in (await providers.page(ListParams(), key_ref=name)).data]
+            using = await providers.using_key(name)
             if using:
                 raise Conflict(f"Provider connection {', '.join(using)} signs in with {name}.", code="key_in_use")
             if not await key_vault.delete(tenant, name):

@@ -88,8 +88,8 @@ function SkillView({ skill: s }: { skill: SkillDetail }) {
     saveCtl.current = st;
     setSaveView((v) => (v && v.status === st.status && v.detail === st.detail && v.canSave === st.canSave ? v : { status: st.status, detail: st.detail, canSave: st.canSave }));
   }, []);
-  // The editor is drawn again for each saved version; after a save someone else made first, it hands its unsaved text
-  // here so the form drawn on their version starts with it.
+  // The editor is drawn again for a copy it did not save itself; after a save someone else made first, it hands its
+  // unsaved text here so the form drawn on their version starts with it.
   const carried = React.useRef<Carried<SkillForm> | null>(null);
   // The person's own text after that reload, kept read-only beside theirs.
   const keptText = React.useRef<KeptText | null>(null);
@@ -104,6 +104,12 @@ function SkillView({ skill: s }: { skill: SkillDetail }) {
   const canBuild = useCanBuild('skills');
   const [dialog, setDialog] = React.useState<'review' | 'deprecate' | 'delete' | null>(null);
   const newest = s.versions[0];
+  // The editor's own save keeps it as it is, so a dialog or menu opened while the save was on its way stays open.
+  const ownSave = React.useRef<string | null>(null);
+  const onStored = React.useCallback((digest: string) => void (ownSave.current = digest), []);
+  const copy = `${newest.version}-${newest.savedAt}`;
+  const [drawn, setDrawn] = React.useState({ copy, key: copy });
+  if (drawn.copy !== copy) setDrawn({ copy, key: s.digest === ownSave.current ? drawn.key : copy });
   const live = s.usage.filter((u) => u.agentAvailability === 'published');
   const reviewReason = s.publishCheck.canRequest ? undefined : s.publishCheck.blockers.map((b) => b.message).join(' ');
 
@@ -271,7 +277,8 @@ function SkillView({ skill: s }: { skill: SkillDetail }) {
             )}
             <BuilderFieldset area="skills">
             <SkillEditor
-              key={`${newest.version}-${newest.savedAt}`}
+              key={drawn.key}
+              onStored={onStored}
               skill={s}
               tab={tab === 'settings' ? 'settings' : 'instructions'}
               hidden={tab === 'tests'}

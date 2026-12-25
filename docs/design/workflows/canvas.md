@@ -18,7 +18,7 @@ schema ([workflow nodes](workflow-nodes.md)).
 
 | Part | Where | What it does |
 |---|---|---|
-| Canvas | Edge to edge under the page header | Holds the graph; the page header keeps the workflow's name, version and stage, Test run and Save version |
+| Canvas | Edge to edge under the page header | Holds the graph. The page header is one row from 1024px and two below: name, what is live, tabs, problems, save state, Start run and Publish. Pause, the version and About are in its More actions menu |
 | Add a step | Floating, top left | A searchable list of step types grouped by kind, triggers first; collapses to an "Add a step" button (N) |
 | Controls | Floating, top right | Keyboard shortcuts, zoom in and out, fit, fullscreen |
 | Checks | Floating, bottom left | "No problems", or the count of errors and warnings; opens the list of findings |
@@ -28,6 +28,9 @@ schema ([workflow nodes](workflow-nodes.md)).
 Each step is a card with a coloured icon tile per step group and its labelled ports. The trigger is drawn dashed and
 marked "Starts here". AI steps get their own tile colour rather than a taller card, so every card keeps one height.
 Colours come from theme tokens only.
+
+A step follows the pointer from the first pixel. A press that never goes 4px from where it started is a click: the step
+goes back, its sheet opens and nothing is saved. Selected steps move together, in one save and one undo.
 
 ## The canvas and the step list
 
@@ -72,6 +75,8 @@ and Save version is disabled until it is fixed. The checks list names each findi
 | N | Add a step |
 | Enter | Open the selected step |
 | Delete | Remove the selected step |
+| Command and click (Control on Windows) | Add a step to the selection, or take it out |
+| Shift and drag on empty canvas | Select the steps in the box |
 | S | Go to the trigger |
 | 1 | Fit the workflow |
 | 0 | Reset the zoom |
@@ -87,7 +92,7 @@ and Save version is disabled until it is fixed. The checks list names each findi
 | A floating step list top left with search, on the command component, with groups as headings, collapsing to a button | A category icon rail |
 | Floating zoom, fit and fullscreen top right, on the console's existing canvas controls, plus a shortcuts popover | |
 | A coloured icon tile per step group and a dashed trigger, with theme tokens only and labelled ports | A glow and an "AI" header band on AI steps; the AI group gets its own tile colour instead, so every card keeps one height |
-| Version and stage in the page header | A template picker and an Active status on the canvas; templates belong to the create dialog |
+| What is live in the page header, the version in its menu | A template picker and an Active status on the canvas; templates belong to the create dialog |
 | Step and trigger sheets from the side, the checks count and the minimap | |
 
 ## Where the build differs

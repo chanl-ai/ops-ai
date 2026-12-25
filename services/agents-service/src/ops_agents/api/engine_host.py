@@ -19,6 +19,7 @@ from contextlib import AsyncExitStack
 from dataclasses import dataclass
 from typing import Any, cast
 
+from ops_agent_kernel.ports import searching
 from ops_agents.activities.gateway import (
     RUN_CONTEXT,
     ApprovalAsk,
@@ -28,6 +29,7 @@ from ops_agents.activities.gateway import (
     TokenMinter,
     current_run_context,
     gateway_error,
+    step_grant,
 )
 from ops_checkpointer import LeaseSupersededError
 from ops_engine.ports import (
@@ -155,7 +157,7 @@ class GatewayTools:
             )
         )
         try:
-            with outside_call():
+            with outside_call(), searching(step_grant(operation, input)):
                 data = await self._gw().call(operation, input, key=key, approval_token=token)
         except GatewayRefused as e:
             # The gateway's own codes for a write under a key it already holds, read for what they say:

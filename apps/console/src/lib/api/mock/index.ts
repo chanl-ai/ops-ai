@@ -90,7 +90,7 @@ function pushVersion(list: Version[], version: number, note: string, changes: st
 export function createMockApi(): OpsApi {
   const mockKeys = createMockProviderKeys();
   // The shared default reads the aliases at call time, so an own alias made later is seen.
-  const mockConnections = createMockProviderConnections(mockKeys, () => mockAliases.rows().map((r) => r.name));
+  const mockConnections = createMockProviderConnections(mockKeys, () => mockAliases.rows());
   const mockAliases = createMockModelAliases(mockConnections.catalogModels);
   // The workspace's saved agent instruction list; none means the default.
   let savedSections: InstructionSectionList | null = null;
@@ -1213,7 +1213,7 @@ export function createMockApi(): OpsApi {
       decide: (rid, input) =>
         respond(() => {
           const r = reviews.find((x) => x.id === rid) ?? notFound('Review');
-          if (!isOpen(r)) throw new ApiError(`${rid} was already decided.`, 409);
+          if (!isOpen(r)) throw new ApiError(`${rid} was already decided.`, 409, undefined, 'already_decided');
           if (input.decision !== 'approved' && !input.reason?.trim()) throw new ApiError('A reason is required to reject or return.', 400);
           if (input.decision === 'approved' && r.approvals.includes(me)) throw new ApiError('You already approved this. A second reviewer must approve it.', 409);
           if (r.kind === 'publish_request' && r.publish) {

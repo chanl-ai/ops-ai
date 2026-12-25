@@ -466,9 +466,10 @@ def create_kb_app(
     async def search_knowledge(body: SearchIn, caller: KnowledgeReader) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """Passages for an agent's turn (agents-service sends only the bases the agent is granted) or for a person, who
         searches only bases they may read."""
-        return ok(
-            await service.search(caller, body.kb_ids, body.question, limit=body.limit, collection=body.collection)
+        found = await service.search(
+            caller, body.kb_ids, body.question, limit=body.limit, asked=body, deadline_ms=body.deadline_ms
         )
+        return ok(found)
 
     # A person's question only (AI Risk asks it as the person): a service token is refused 403 `scope_required`.
     @kbs.post("/answers", name="answer", response_model=Envelope[BasesAnswer], dependencies=[Depends(person)])
@@ -540,7 +541,7 @@ def create_kb_app(
 
     @kbs.post("/{kb_id}/query", name="query", response_model=Envelope[PlaygroundAnswer], dependencies=SEARCHERS)
     async def query_knowledge_base(kb_id: str, body: QueryIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
-        return ok(await service.query(who, kb_id, body.question, collection=body.collection))
+        return ok(await service.query(who, kb_id, body.question, asked=body))
 
     @kbs.delete("/{kb_id}/sources/{source_id}", response_model=Envelope[KnowledgeBase])
     async def detach_source(kb_id: str, source_id: str, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
