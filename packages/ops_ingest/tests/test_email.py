@@ -249,6 +249,35 @@ def test_an_attached_office_file_saved_with_a_password_says_it_needs_the_passwor
     assert "password" in warning, warning
 
 
+def test_an_attached_file_its_reader_reports_as_locked_says_it_needs_the_password(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class Locked(ValueError):
+        code = "locked_file"
+
+    def locked_terms(data: bytes, *, filename: str, **kwargs: Any) -> ParsedDocument:
+        if filename == "terms.docx":
+            raise Locked("terms.docx is locked with a password")
+        return parse(data, filename=filename, **kwargs)
+
+    monkeypatch.setattr(importlib.import_module("ops_ingest.parsers"), "parse", locked_terms)
+    terms = io.BytesIO()
+    Document().save(terms)
+    message = _message()
+    message.add_attachment(
+        terms.getvalue(),
+        maintype="application",
+        subtype="vnd.openxmlformats-officedocument.wordprocessingml.document",
+        filename="terms.docx",
+    )
+
+    doc = parse(message.as_bytes(), filename="terms.eml")
+
+    assert BODY in _paragraph_texts(doc)
+    [warning] = _not_read(doc, "terms.docx")
+    assert "password" in warning, warning
+
+
 # ---------------------------------------------------------------------------------------------------------
 # An attachment whose name does not say what it is: its content type does
 # ---------------------------------------------------------------------------------------------------------
