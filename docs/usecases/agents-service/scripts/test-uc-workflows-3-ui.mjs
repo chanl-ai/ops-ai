@@ -79,17 +79,35 @@ await withUiStack(
       if ((await header.getAttribute('aria-expanded', { timeout: 15_000 }).catch(() => null)) === 'false') await header.click();
       const drawn = summary ? await cardOf(page).filter({ hasText: JSON.stringify(summary).slice(1, -1) }).waitFor({ timeout: 15_000 }).then(() => true, () => false) : false;
       check('9 the opened card shows the result the run ended with', drawn, { summary, card: (await cardOf(page).innerText().catch(() => '')).slice(0, 400) });
+      // On a phone the opened card holds its blocks: what a block draws ends where its nearest clipping box inside the
+      // card ends, so a block that scrolls in place passes and one that pushes the card or the page wider does not.
+      await page.setViewportSize({ width: 390, height: 844 });
+      await cardOf(page).scrollIntoViewIfNeeded({ timeout: 15_000 }).catch(() => undefined);
+      const phone = await cardOf(page).evaluate((card) => {
+        const edge = (el) => Math.round(el.getBoundingClientRect().right * 10) / 10;
+        const drawnTo = (el) => {
+          let right = edge(el);
+          for (let box = el.parentElement; box && box !== card; box = box.parentElement) if (getComputedStyle(box).overflowX !== 'visible') right = Math.min(right, edge(box));
+          return right;
+        };
+        const blocks = [...card.querySelectorAll('pre')].filter((pre) => pre.getBoundingClientRect().width > 0);
+        return { card: edge(card), blocks: blocks.map(drawnTo), headings: [...card.querySelectorAll('h4')].map((h) => h.textContent.trim()), page: document.scrollingElement.scrollWidth, window: window.innerWidth };
+      });
+      const held = phone.blocks.length >= 2 && phone.blocks.every((right) => right <= phone.card + 1) && phone.card <= phone.window && phone.page <= phone.window;
+      check('10 at 390 the opened card holds its parameters and result, and the page does not scroll sideways', held && phone.headings.includes('Parameters') && phone.headings.includes('Result'), phone);
+      await page.setViewportSize({ width: 1440, height: 1000 });
+
       // TODO: the link from a run that waits for a person to its task, once a seeded workflow of ag_advisor holds a
       // review step (apps/console/src/lib/chat-run-card.test.ts proves the address until then).
 
       await ask();
       const second = await stateOf(page, 'running');
       const secondId = await runIdOnCard();
-      check('10 a second conversation has its own run, shown as running', second === 'running' && secondId !== '' && secondId !== runId, { state: second, secondId, runId });
+      check('11 a second conversation has its own run, shown as running', second === 'running' && secondId !== '' && secondId !== runId, { state: second, secondId, runId });
 
       const cancelled = await fetch(`${agents}/v1/runs/${secondId}/cancel`, { method: 'POST', headers: J });
       const failed = await stateOf(page, 'failed');
-      check('11 the card of a cancelled run says failed, without a reload', cancelled.ok && failed === 'failed', { cancel: cancelled.status, state: failed });
+      check('12 the card of a cancelled run says failed, without a reload', cancelled.ok && failed === 'failed', { cancel: cancelled.status, state: failed });
 
       check('no page errors', errors.length === 0, errors);
     } finally {

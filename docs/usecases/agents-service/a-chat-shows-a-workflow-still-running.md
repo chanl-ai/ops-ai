@@ -14,7 +14,8 @@ failed.
 | S2 | The run the chat named goes on and ends, and only one run was made | api | 4-5 | 4 |
 | S3 | The chat card says running, also after a reload, then success once the run ends | ui | 6-8 | 8 |
 | S4 | The card of a run that ended after the reply shows the run's own result | ui | 9 | 9 |
-| S5 | The card of a run that ends without succeeding says failed | ui | 10-11 | 11 |
+| S5 | On a phone the opened card keeps its parameters and result inside it | ui | 10 | 10 |
+| S6 | The card of a run that ends without succeeding says failed | ui | 11-12 | 12 |
 
 ## Preconditions
 
@@ -40,8 +41,9 @@ long as the case needs.
 | 7 | Reload the conversation | The card still says running |
 | 8 | Start a worker and stay on the page | The card says success |
 | 9 | Open the card | The customer's summary, as the run read returns it |
-| 10 | Stop the worker and ask in a new conversation | The card says running |
-| 11 | Cancel that run and stay on the page | The card says failed |
+| 10 | Make the window 390 wide with the card open | The Parameters and Result blocks end inside the card, the card inside the window, and the page does not scroll sideways |
+| 11 | Stop the worker and ask in a new conversation | The card says running |
+| 12 | Cancel that run and stay on the page | The card says failed |
 
 ## Acceptance layers
 
@@ -54,4 +56,6 @@ long as the case needs.
 
 `2 the call carries the run id and the run's own status` and `8 the card says success once the run ends` fail when the
 call records a run still going as failed, or when the card draws only what the call recorded. `9 the opened card shows
-the result the run ended with` fails when the card has the run's state but not its output.
+the result the run ended with` fails when the card has the run's state but not its output. `10 at 390 the opened card holds its parameters and result, and the page
+does not scroll sideways` fails when a block of the card is drawn past the card's right edge, or the card past the
+window's.
