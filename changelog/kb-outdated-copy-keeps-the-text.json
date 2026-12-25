@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-25",
+  "title": "Outdated documents no longer hide their copies",
+  "description": "A copy skipped for a document marked outdated is read again.",
+  "tag": "fix"
+}

@@ -512,6 +512,8 @@ export interface SendInput {
   edit?: string;
   /** A skill, or one of its parts, picked from the / menu for this reply, with its inputs. */
   skill?: SkillPick;
+  /** The person's time zone, for the date the agent is told; the chat hook sets it on every send. */
+  timeZone?: string;
 }
 
 /** A published skill of the team picked for one reply; 422 when the agent's skill menu setting does not offer it. */

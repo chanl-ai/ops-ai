@@ -15,7 +15,7 @@ from ops_agents.activities.catalog import AgentDefinition
 from ops_agents.activities.overrides import limits_for
 from ops_agents.activities.tool_directory import grants_for
 from ops_agents.activities.tools import fill
-from ops_agents.graphs.common import needs_step_up
+from ops_agents.graphs.common import needs_step_up, today
 from ops_agents.graphs.handovers import Handovers, HandoverTools
 from ops_agents.graphs.handovers import grants as handover_grants
 from ops_contracts.chat import StepUsage
@@ -116,6 +116,7 @@ async def defined_turn(
         user_turn=message,
         kb_ids=_given(collections, defn, rt.settings.model_alias) if collections else defn.default_kb_ids,
         all_team_knowledge=defn.all_team_knowledge,
+        today=today(),
     )
     started = time.perf_counter()
     result: TurnResult | None = None

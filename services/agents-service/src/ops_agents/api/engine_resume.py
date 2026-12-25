@@ -40,6 +40,10 @@ def resume_key(run_id: str, waiting: Json) -> str:
     return f"resume:{run_id}:{waiting['node']}:{waiting['iteration']}" + (f":{pause}" if pause else "")
 
 
+# The cancel reason of a run whose request was taken back: a decision on it is refused with why.
+REQUEST_REVOKED = "request_revoked"
+
+
 async def enqueue_resume(
     db: AsyncEngine, run_id: str, waiting: dict[str, Any], resume: dict[str, Any]
 ) -> tuple[dict[str, Any], bool]:

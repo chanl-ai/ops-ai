@@ -32,7 +32,7 @@ const EXTRA_PAGES: (PalettePage & { flag?: FlagName; needs?: NavNeed })[] = [
  * The ⌘K palette and its top-bar button. ⌘K / Ctrl+K opens it from anywhere, including inside chat, where
  * "New chat" is offered first.
  */
-export function HeaderSearch() {
+export function HeaderSearch({ iconOnly }: { iconOnly?: boolean }) {
   const router = useRouter();
   const allows = useNavAllows();
   const pathname = usePathname();
@@ -44,6 +44,14 @@ export function HeaderSearch() {
   const { teamId, switchTeam } = useTeam();
   const extraPages = useFlagged(EXTRA_PAGES);
   const pageShortcuts = usePageShortcuts();
+  // The palette has no trigger of its own to give focus back to, so closing it without a choice returns to where the
+  // person was.
+  const from = React.useRef<HTMLElement | null>(null);
+  const toggle = React.useCallback((next: boolean) => {
+    if (next) from.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    else requestAnimationFrame(() => from.current?.focus());
+    setOpen(next);
+  }, []);
 
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -51,11 +59,11 @@ export function HeaderSearch() {
       e.preventDefault();
       // Capture phase plus stopPropagation keeps page-level ⌘K handlers from also firing.
       e.stopPropagation();
-      setOpen((o) => !o);
+      toggle(!open);
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, []);
+  }, [open, toggle]);
   React.useEffect(() => {
     if (!open) setQuery('');
   }, [open]);
@@ -96,10 +104,10 @@ export function HeaderSearch() {
 
   return (
     <>
-      <SearchButton onClick={() => setOpen(true)} />
+      <SearchButton onClick={() => toggle(true)} iconOnly={iconOnly} />
       <CommandPalette
         open={open}
-        onOpenChange={setOpen}
+        onOpenChange={toggle}
         query={query}
         onQueryChange={setQuery}
         pages={pages}

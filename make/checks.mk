@@ -29,7 +29,7 @@ CHECKS = \
   typed-boundaries typed-boundaries-commits \
   console-baselines console-baselines-commits \
   tests-typecheck-self-test tests-typecheck-commits \
-  isolation-markings isolation-sites \
+  isolation-markings isolation-sites team-reads \
   store-inventory roles-matrix sbom k8s-base caddyfile \
   ratchet-history lint-imports sdk-drift api-changelog api-changes-gap changelog-entries console-standards known-traps \
   downgrades owner-fills migration-heads migration-parents token-lifetime cross-service standards service-standards service-standards-self-test list-routes gateway-routes \
@@ -83,10 +83,10 @@ check-paths.isolation-markings = ^deploy/database/|^(services|packages)/[^/]+/(s
 check-run.isolation-sites = $(PYTEST) packages/ops_store/tests/test_isolation_sites.py packages/ops_store/tests/test_relay_sites.py packages/ops_store/tests/test_loop_health.py
 check-paths.isolation-sites = ^packages/ops_store/|^(services|packages)/[^/]+/(src|tests)/.*\.py$$
 
-# A read of a team-owned table that names no team. Not in CHECKS (CI runs it with the ops_store tests): checks-push
-# names it, so a store change meets it before the push.
+# A read of a team-owned table that names no team, and a team table with no marker. It reads source only, so it takes
+# seconds; its test reads every service's and package's source, store folder or not.
 check-run.team-reads = $(PYTEST) packages/ops_store/tests/test_team_reads.py
-check-paths.team-reads = ^services/[^/]+/src/[^/]+/store/|^packages/ops_store/tests/test_team_reads\.py$$
+check-paths.team-reads = ^(services|packages)/[^/]+/src/.*\.py$$|^packages/ops_store/tests/test_team_reads\.py$$
 
 # The waiting lists of the pytest ratchets only fall, by their history (scripts/baseline_history.py).
 check-run.ratchet-history = $(PYTEST) packages/ops_store/tests deploy/database/tests -k falls_in_the_history

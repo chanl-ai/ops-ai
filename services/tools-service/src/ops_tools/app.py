@@ -18,6 +18,7 @@ from pydantic import Field
 from starlette.types import Receive, Scope, Send
 
 from ops_access import Access, can
+from ops_contracts.data_class import DataClass
 from ops_identity import ACTING_FOR_NO_PERSON, Auth, CurrentService, Principal, install_auth
 from ops_identity.fastapi import Tx
 from ops_policy import input_hash
@@ -55,7 +56,7 @@ from .approvals import (
     require_approve_scope,
 )
 from .auth import Authenticator
-from .code_runs import CodeExecutor, resolve_handles, run_acting_for, run_caller, run_claims, run_grant
+from .code_runs import CodeExecutor, resolve_handles, run_acting_for, run_caller, run_claims, run_grant, run_reader
 from .connections.account_events import connected_key_parts
 from .egress import EgressPolicy, egress_client
 from .environments import RunKind
@@ -196,6 +197,8 @@ class GrantableOperation(Out):
     # The caller's team has a test account of the app: a test run's write signs in there and changes nothing real, so
     # it never asks (gateway_calls holds no write on a test account either).
     test_account: bool = False
+    # The class of data its module holds, which an agent's class is read from; none for a tool with no module.
+    data_classification: DataClass | None = None
     # False for a tool the team turned off in its app's catalog: listed so a run can call it and be refused with the
     # fix (Turn on <tool>, or Ask an admin), never offered to agents to pick.
     added: bool = True
@@ -538,9 +541,13 @@ def create_gateway_app(
             rows = [{**r, "added": False} if str(r["name"]) in off else r for r in rows]
         mods = (
             {str(m["id"]): m for m in await registry.modules.all_teams(caller.tenant_id)}
-            if registry.modules and write_approvals is not None and any(r["access"] in WRITES for r in rows)
+            if registry.modules and any(r["module_id"] for r in rows)
             else {}
         )
+        rows = [
+            {**r, "data_classification": m["data_classification"]} if (m := mods.get(r["module_id"] or "")) else r
+            for r in rows
+        ]
 
         if write_approvals is not None:
             # The one rule behind the gateway's wait: each write's answer from its own setting, its app and the team.
@@ -747,6 +754,7 @@ def create_gateway_app(
             run_context={"act": f"code:{claims['operation']}", "environment": claims.get("environment")},
             acting_for=run_acting_for(claims),
             grant=run_grant(claims),
+            reader=run_reader(claims),
         )
 
         async def prepare(resolved: Resolved | None, args: Json) -> tuple[Json, list[str]]:

@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-25",
+  "title": "A page served again keeps its new details",
+  "description": "New details from a source reach search at once, also when only the page's markup changed.",
+  "tag": "fix"
+}

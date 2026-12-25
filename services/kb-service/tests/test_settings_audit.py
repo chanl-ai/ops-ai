@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from ops_identity import ServiceClient, dev_service_signer
 from ops_kb.store.knowledge import outbox_relay
 from ops_store.audit import AUDIT_ROUTE
+from ops_store.outbox import Relay
 
 from .test_bases_and_sources import data
 from .test_sync import file_source
@@ -38,6 +39,13 @@ class AuditLog:
         return [b for b in self.posted if b["payload"]["targetId"] == target_id]
 
 
+async def hand_off_all(relay: Relay) -> None:
+    """Every due event. One pass takes the oldest batch of the whole outbox, and the tests that ran before this one in
+    the same database leave theirs in it."""
+    while await relay.once():
+        pass
+
+
 async def test_a_source_settings_change_is_one_entry_naming_each_field_before_and_after(
     engine: AsyncEngine, client: httpx.AsyncClient
 ) -> None:
@@ -45,7 +53,7 @@ async def test_a_source_settings_change_is_one_entry_naming_each_field_before_an
     patched = await client.patch(f"/v1/sources/{src['id']}", json={"name": "Lending policy PDFs", "tags": ["policy"]})
     assert patched.status_code == 200, patched.text
     log = AuditLog()
-    await outbox_relay(engine, {"platform": log.client()}).once()
+    await hand_off_all(outbox_relay(engine, {"platform": log.client()}))
     [entry] = log.about(src["id"])
     assert (entry["name"], entry["payload"]["action"]) == ("audit.recorded", "knowledge.source.settings")
     assert entry["actor"] and "teamId" not in entry
@@ -65,7 +73,7 @@ async def test_a_base_retrieval_change_names_only_the_keys_that_moved(
     patch = {"retrieval": {"threshold": 0.6, "chunkLimit": 8}}
     assert (await client.patch(f"/v1/knowledge-bases/{kb['id']}", json=patch)).status_code == 200
     log = AuditLog()
-    await outbox_relay(engine, {"platform": log.client()}).once()
+    await hand_off_all(outbox_relay(engine, {"platform": log.client()}))
     [entry] = log.about(kb["id"])
     assert entry["payload"]["detail"]["changes"] == {"retrieval": {"threshold": {"from": 0.5, "to": 0.6}}}
 
@@ -79,7 +87,7 @@ async def test_a_save_that_changes_nothing_logs_nothing_and_a_sent_entry_is_not_
     await client.patch(f"/v1/sources/{src['id']}", json={"collection": "Retail lending"})
     log = AuditLog()
     hand_off = outbox_relay(engine, {"platform": log.client()})
-    await hand_off.once()
+    await hand_off_all(hand_off)
     await hand_off.once()
     assert [e["payload"]["detail"]["changes"] for e in log.about(src["id"])] == [
         {"collection": {"from": "Lending", "to": "Retail lending"}}

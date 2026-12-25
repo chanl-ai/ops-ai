@@ -129,7 +129,7 @@ def owner_columns(
         (flagged, "check_requested"),
         (sa.and_(overdue, i.verified), "verification_expired"),
         (sa.or_(overdue, behind), "stale"),
-        (i.verified, "verified"),
+        (i.verified == sa.true(), "verified"),
         else_="unverified",
     )
     return {

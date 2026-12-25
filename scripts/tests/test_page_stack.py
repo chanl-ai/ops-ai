@@ -5,12 +5,16 @@ any step ran. Real PostgreSQL and the real services, on free ports and a throwaw
 
 from __future__ import annotations
 
+import importlib
 import json
 import os
 import socket
 import subprocess
+import sys
 import time
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 PG_PORT = os.environ.get("OPS_PG_PORT", "5477")
@@ -65,3 +69,25 @@ def test_a_page_naming_platform_services_gets_them_with_its_people_signed_in(tmp
         subprocess.run(
             ["psql", f"postgresql://ops:ops@localhost:{PG_PORT}/postgres", "-c", drop], capture_output=True, check=False
         )
+
+
+def test_the_stack_removes_its_settings_file_when_its_runner_has_gone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A runner stopped while the stack is starting is gone before the file exists, so only the writer can remove it."""
+    monkeypatch.syspath_prepend(str(ROOT / "docs/usecases/lib"))
+    page_stack = importlib.import_module("page_stack")
+
+    config = tmp_path / "ops-config.json"
+    written: list[bool] = []
+
+    class ClosedByTheRunner:
+        def read(self) -> str:
+            written.append(config.exists())
+            return ""
+
+    monkeypatch.setattr(page_stack, "_platform_stack", lambda *_: {"builder": {}})
+    monkeypatch.setattr(sys, "stdin", ClosedByTheRunner())
+    monkeypatch.setattr(sys, "argv", ["page_stack.py", "--config", str(config), "--profiles", "builder"])
+    page_stack.main()
+    assert written == [True] and not config.exists()

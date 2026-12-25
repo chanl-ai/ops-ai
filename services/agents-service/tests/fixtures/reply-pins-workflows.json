@@ -1387,6 +1387,7 @@
         "output": "Here is what I found.",
         "pausesApproved": 1,
         "status": "completed",
+        "toolError": null,
         "visited": [
           "t",
           "agent",

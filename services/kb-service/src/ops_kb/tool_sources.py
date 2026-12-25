@@ -51,7 +51,7 @@ from .files import FileNotScanned, Stored
 from .origin import Origin, source_team
 from .schemas import PreviewPage, Scope, ScopesPage, SourcePreview
 from .settled import parse_error
-from .store.knowledge import ItemFetched, ItemRow, RunError, RunWrite, SourceRow, next_run_id
+from .store.knowledge import ItemChanges, ItemFetched, ItemRow, RunError, RunWrite, SourceRow, next_run_id
 
 if TYPE_CHECKING:
     from .service import KnowledgeService, Who
@@ -630,6 +630,11 @@ async def sync_tool_source(
     return await service.store.add_run(run)
 
 
+def _fields_of(item: Json) -> dict[str, str] | None:
+    """What the system says of an item, which the source's mapping reads."""
+    return {str(k): str(v) for k, v in json_object(item.get("metadata")).items()} or None
+
+
 async def _put(
     service: KnowledgeService,
     who: Who,
@@ -685,7 +690,10 @@ async def _put(
         )
         return True
     if ex is not None and ex.digest == stored.digest and ex.status == "indexed":
-        await service.store.update_item(tenant, ex.id, {"marker": marker})
+        kept: ItemChanges = {"marker": marker}
+        if (fields := _fields_of(item)) != ex.fields:
+            kept["fields"] = fields
+        await service.store.update_item(tenant, ex.id, kept)
         counts["unchanged"] += 1
         return True
     extra: ItemFetched = {
@@ -693,7 +701,7 @@ async def _put(
         "parent_id": None,
         "url": _as_given(item.get("url")),
         "folder": str(item["folder"])[:400] if item.get("folder") else None,
-        "fields": {str(k): str(v) for k, v in json_object(item.get("metadata")).items()} or None,
+        "fields": _fields_of(item),
         "tag": str(item["marker"])[:200] if item.get("marker") else None,
         "gone_count": 0,
     }

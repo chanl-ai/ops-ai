@@ -28,8 +28,9 @@ from ops_identity.fastapi import DEV_TEAM
 from ops_kb.agents import StaticAgents
 from ops_kb.app import create_kb_app
 from ops_kb.files import FilesServiceIntake, KnowledgeFiles
-from ops_kb.store.knowledge import KnowledgeStore
+from ops_kb.store.knowledge import KnowledgeStore, kb_items
 from ops_service_kit.settings import Settings
+from ops_store import isolation
 
 from . import test_tool_sources as tool_source
 from .conftest import Serving, kb_client
@@ -60,6 +61,17 @@ CHANGED_HELP = policy_pdf(
 CHANGED_RATES = policy_pdf(
     "Rate Sheet", [("1 Fixed rates", "The five-year fixed mortgage rate is now 5.19 percent for insured borrowers.")]
 )
+
+
+@pytest.fixture(autouse=True)
+async def nothing_left_reading(engine: AsyncEngine, tenant: str) -> AsyncIterator[None]:
+    """Ends what a case leaves waiting for its reading: the knowledge schedule's tests share this database, ask every
+    tenant's waiting items again and count what they settle."""
+    yield
+    left = sa.update(kb_items).where(kb_items.c.tenant_id == tenant, kb_items.c.status == "reading")
+    with isolation.tenant_wide("test teardown: no item of this test's tenant stays waiting", tenant_id=tenant):
+        async with isolation.isolated_tx(engine) as conn:
+            await conn.execute(left.values(status="failed"))
 
 
 async def indexed_help(stack: Stack, **source: Any) -> tuple[dict[str, Any], dict[str, Any], str]:
@@ -186,6 +198,7 @@ async def connected(engine: AsyncEngine, tenant: str) -> AsyncIterator[tuple[_Co
         yield _Connected(client, fake, readings), tools
 
 
+@pytest.mark.postgresql_only("asks the keyword lane, which SQL Server does not have")
 async def test_a_connected_source_keeps_the_answering_versions_file_until_the_new_version_is_indexed(
     connected: tuple[_Connected, tool_source.FakeTools], tenant: str
 ) -> None:
@@ -237,6 +250,7 @@ class _DrawnWhenAsked(Drawn):
         return got
 
 
+@pytest.mark.postgresql_only("asks the keyword lane, which SQL Server does not have")
 async def test_a_change_held_after_a_late_reading_then_rejected_leaves_the_current_version_answering_and_shown(
     engine: AsyncEngine, tenant: str
 ) -> None:
@@ -293,7 +307,7 @@ async def test_a_change_held_after_a_late_reading_then_rejected_leaves_the_curre
 
 
 async def test_a_skipped_copy_that_changes_stays_out_of_search_while_its_new_version_is_read(
-    engine: AsyncEngine, tenant: str, tmp_path: Path
+    engine: AsyncEngine, tenant: str, tmp_path: Path, searches: bool
 ) -> None:
     """A document left out of search as a copy of another keeps the text it was skipped for; when it changes and its
     new version waits for a reading, that text still answers once, from the document that was kept. Neither the copy
@@ -321,8 +335,9 @@ async def test_a_skipped_copy_that_changes_stays_out_of_search_while_its_new_ver
         changed, never = rows[copy["path"]], rows["fees.html"]
         waiting = (changed["id"], changed["status"], changed["chunkCount"] > 0, never["status"], never["version"])
         assert waiting == (copy["id"], "processing", True, "processing", "v0"), rows
-        found = data(await client.post("/v1/knowledge-bases/search", json={"kbIds": [kb["id"]], **question}))
-    assert [p["itemId"] for p in found["passages"]] == [kept["id"]], found["passages"]
+        if searches:
+            found = data(await client.post("/v1/knowledge-bases/search", json={"kbIds": [kb["id"]], **question}))
+            assert [p["itemId"] for p in found["passages"]] == [kept["id"]], found["passages"]
     named = (changed.get("answeringVersion"), never.get("answeringVersion"))
     assert named == (None, None), "version named as still answering: the changed copy, the first version"
 
@@ -356,6 +371,7 @@ async def _rate_answers(client: httpx.AsyncClient, kb_id: str) -> list[dict[str,
     return data(await client.post("/v1/knowledge-bases/search", json=body))["passages"]
 
 
+@pytest.mark.postgresql_only("asks the keyword lane, which SQL Server does not have")
 async def test_a_change_approved_while_a_sync_reads_the_document_is_cited_by_its_own_file(
     engine: AsyncEngine, tenant: str
 ) -> None:
@@ -395,7 +411,7 @@ class _FilesWithOutage(FakeFilesService):
 
 
 async def test_an_approval_while_files_cannot_be_reached_is_recorded_once_as_approved(
-    engine: AsyncEngine, tenant: str
+    engine: AsyncEngine, tenant: str, searches: bool
 ) -> None:
     """Approving a held change to a document shown with a page picture while files-service, which holds that picture
     for the source, cannot be reached: the approval succeeds, the change reads approved, the new text answers, and
@@ -413,9 +429,11 @@ async def test_an_approval_while_files_cannot_be_reached_is_recorded_once_as_app
         again = await client.post("/v1/knowledge-changes/decide", json=body)
         listed = data(await client.get("/v1/knowledge-changes", params={"view": "all"}))["data"]
         [status] = [c["status"] for c in listed if c["id"] == held["id"]]
-        seen = (first.status_code, status, _rates(await _rate_answers(client, kb["id"])), again.status_code)
-    assert seen == (200, "approved", ["5.19"], 409), (
-        f"the approval, the change's status, what answers, approving again: {seen}; {first.text}; {again.text}"
+        if searches:
+            assert _rates(await _rate_answers(client, kb["id"])) == ["5.19"], first.text
+        seen = (first.status_code, status, again.status_code)
+    assert seen == (200, "approved", 409), (
+        f"the approval, the change's status, approving again: {seen}; {first.text}; {again.text}"
     )
 
 
@@ -432,7 +450,7 @@ class _ReaderThatCanBreak(LocalReadings):
 
 
 async def test_a_retry_of_an_unchanged_document_that_failed_a_rebuild_keeps_its_version(
-    engine: AsyncEngine, tenant: str, tmp_path: Path
+    engine: AsyncEngine, tenant: str, tmp_path: Path, searches: bool
 ) -> None:
     """An indexed document whose unchanged file is read again by a full sync and fails, then is retried with the
     reader working: it is indexed as the version it was, with no change recorded, and it answers."""
@@ -454,7 +472,7 @@ async def test_a_retry_of_an_unchanged_document_that_failed_a_rebuild_keeps_its_
             return item["status"], item["version"], [c["id"] for c in changes if c["documentId"] == item["id"]], answers
 
         before = await shown()
-        assert before[:2] == ("indexed", "v1") and before[3], before
+        assert before[:2] == ("indexed", "v1") and (before[3] or not searches), before
         readings.broken = True
         run = data(await client.post(f"/v1/sources/{src['id']}/sync", json={"full": True}))
         readings.broken = False
@@ -465,6 +483,7 @@ async def test_a_retry_of_an_unchanged_document_that_failed_a_rebuild_keeps_its_
     assert after == before, f"status, version, changes recorded, answering documents: {after}, before: {before}"
 
 
+@pytest.mark.postgresql_only("asks the keyword lane, which SQL Server does not have")
 async def test_a_document_first_read_on_a_retry_is_version_one_and_answers_while_its_next_file_is_unread(
     engine: AsyncEngine, tenant: str
 ) -> None:
@@ -495,6 +514,7 @@ async def test_a_document_first_read_on_a_retry_is_version_one_and_answers_while
     )
 
 
+@pytest.mark.postgresql_only("asks the keyword lane, which SQL Server does not have")
 @pytest.mark.parametrize("then", ["its next file cannot be read", "its next file waits for review"])
 async def test_a_document_indexed_with_no_version_recorded_keeps_answering_until_its_change_is_live(
     engine: AsyncEngine, tenant: str, then: str
@@ -569,6 +589,7 @@ async def _cited(client: httpx.AsyncClient, kb_id: str) -> list[tuple[str, str |
     return list(zip(_rates(found), [p.get("fileId") for p in found], strict=True))
 
 
+@pytest.mark.postgresql_only("asks the keyword lane, which SQL Server does not have")
 async def test_a_change_approved_while_a_sync_reads_the_same_text_saved_again_is_cited_by_its_own_file(
     engine: AsyncEngine, tenant: str
 ) -> None:
@@ -630,7 +651,7 @@ async def test_a_document_with_no_version_recorded_and_an_unread_newest_file_nev
 
 
 async def test_text_approved_earlier_and_since_replaced_is_offered_for_review_when_it_returns(
-    engine: AsyncEngine, tenant: str
+    engine: AsyncEngine, tenant: str, searches: bool
 ) -> None:
     """Text that was approved, then replaced by a later approved version, and is found again at the source is held for
     review once more. While that change waits, and after it is rejected, later syncs do not offer that text twice."""
@@ -644,7 +665,8 @@ async def test_text_approved_earlier_and_since_replaced_is_offered_for_review_wh
         data(await client.post(f"/v1/sources/{src['id']}/sync"))
         [third] = data(await client.get("/v1/knowledge-changes", params={"view": "open"}))["data"]
         assert await _approve(client, third["id"]) == ["approved"]
-        assert _rates(await _rate_answers(client, kb["id"])) == ["other"]
+        if searches:
+            assert _rates(await _rate_answers(client, kb["id"])) == ["other"]
         data(await add(client, src["id"], second))
 
         async def offered() -> list[str]:
@@ -665,7 +687,7 @@ async def test_text_approved_earlier_and_since_replaced_is_offered_for_review_wh
 
 @pytest.mark.parametrize("other", ["approve", "reject"])
 async def test_two_decisions_on_one_change_at_once_record_one_and_refuse_the_other(
-    engine: AsyncEngine, tenant: str, other: str, monkeypatch: pytest.MonkeyPatch
+    engine: AsyncEngine, tenant: str, other: str, monkeypatch: pytest.MonkeyPatch, searches: bool
 ) -> None:
     """Two decisions on one held change that overlap: one succeeds and the other is refused as already decided. Two
     approvals make one new version; an approval and a rejection leave the change's status matching what answers.
@@ -714,10 +736,13 @@ async def test_two_decisions_on_one_change_at_once_record_one_and_refuse_the_oth
         listed = data(await client.get("/v1/knowledge-changes", params={"view": "all"}))["data"]
         [status] = [c["status"] for c in listed if c["id"] == held["id"]]
         version = (await only_item(client, src["id"]))["version"]
-        seen = (answered, status, version, _rates(await _rate_answers(client, kb["id"])))
-    approved, rejected = ([200, 409], "approved", "v2", ["5.19"]), ([200, 409], "rejected", "v1", ["4.89"])
+        if searches:
+            rates = ["5.19" if version == "v2" else "4.89"]
+            assert _rates(await _rate_answers(client, kb["id"])) == rates, (status, version)
+        seen = (answered, status, version)
+    approved, rejected = ([200, 409], "approved", "v2"), ([200, 409], "rejected", "v1")
     allowed = (approved,) if other == "approve" else (approved, rejected)
-    assert seen in allowed, f"the two answers, the change's status, the document's version, what answers: {seen}"
+    assert seen in allowed, f"the two answers, the change's status, the document's version: {seen}"
 
 
 class _MidRead(LocalReadings):
@@ -732,6 +757,7 @@ class _MidRead(LocalReadings):
         return await super().reading(tenant, team, file_id, ocr=ocr, pictures=pictures)
 
 
+@pytest.mark.postgresql_only("asks the keyword lane, which SQL Server does not have")
 async def test_a_rebuild_that_listed_a_document_before_its_change_was_approved_leaves_the_approved_version(
     engine: AsyncEngine, tenant: str
 ) -> None:
@@ -839,6 +865,7 @@ async def test_a_change_decided_as_a_sync_replaces_it_keeps_its_decision(
     assert (decided, status) == ([200], want), f"the decision's answer, then the change's status: {(decided, status)}"
 
 
+@pytest.mark.postgresql_only("asks the keyword lane, which SQL Server does not have")
 @pytest.mark.parametrize("then", ["a newer file waits to be read", "the answering text is saved again", "a full sync"])
 async def test_a_document_whose_answering_version_names_no_file_never_cites_a_file_that_does_not_answer(
     engine: AsyncEngine, tenant: str, then: str
@@ -899,3 +926,80 @@ async def test_a_retired_document_names_no_version_that_still_answers(stack: Sta
     restored = data(await stack.client.delete(f"/v1/items/{waiting['id']}/retired"))
     named = (waiting.get("answeringVersion"), retired.get("answeringVersion"), restored.get("answeringVersion"))
     assert named == ("v1", None, "v1"), named
+
+
+async def two_copies(stack: Stack) -> tuple[str, tuple[str, str, str], tuple[str, str, str]]:
+    """A base that reads one text in two sources: the base, then for the older and the newer copy the source, the item
+    and the file."""
+    src, kb, first = await indexed_help(stack)
+    body = {"type": "file", "name": "Branch PDFs", "collection": "Help", "owner": OWNER, "kbIds": [kb["id"]]}
+    other = data(await stack.client.post("/v1/sources", json=body), 201)
+    second = await upload(stack.client, other["id"], "help-copy.pdf", HELP)
+    assert data(await stack.client.post(f"/v1/sources/{other['id']}/sync"))["counts"]["upserted"] == 1
+    older = (src["id"], (await only_item(stack.client, src["id"]))["id"], first)
+    newer = (other["id"], (await only_item(stack.client, other["id"]))["id"], second["fileId"])
+    return kb["id"], older, newer
+
+
+async def every_answer(stack: Stack, kb_id: str) -> dict[str, list[tuple[str, str | None]]]:
+    """For each search lane, every passage of the early repayment section it answers with: the document and the file."""
+    out: dict[str, list[tuple[str, str | None]]] = {}
+    for lane, question in (("keyword", IN_ITS_WORDS), ("meaning", PARAPHRASE)):
+        found = await stack.search(kb_id, question)
+        out[lane] = [
+            (p["itemId"], p.get("fileId"))
+            for p in found["passages"]
+            if lane in p["lanes"] and p["section"].endswith("Early repayment")
+        ]
+    return out
+
+
+def once(item_id: str, file_id: str) -> dict[str, list[tuple[str, str | None]]]:
+    return {lane: [(item_id, file_id)] for lane in ("keyword", "meaning")}
+
+
+async def test_of_two_copies_one_retired_and_one_being_read_the_one_being_read_answers_once(stack: Stack) -> None:
+    """The newer copy is retired and the older one waits for its new version's reading: each lane finds the text once,
+    from the document being read, at its last indexed version."""
+    kb_id, older, newer = await two_copies(stack)
+    data(await stack.client.put(f"/v1/items/{newer[1]}/retired", json={}))
+    changed = (await upload(stack.client, older[0], "help.pdf", CHANGED_HELP))["fileId"]
+    stack.readings.pending[changed] = 1
+    data(await stack.client.post(f"/v1/sources/{older[0]}/sync"))
+    assert (await only_item(stack.client, older[0]))["status"] == "processing"
+    assert await every_answer(stack, kb_id) == once(older[1], older[2])
+
+
+async def test_a_copy_whose_new_version_failed_does_not_win_over_a_copy_indexed_after_its_answering_version(
+    stack: Stack,
+) -> None:
+    """The copies are ordered by when the version that answers was indexed. A failed reading of a newer file is not
+    that, so the copy indexed last goes on answering, once."""
+    kb_id, older, newer = await two_copies(stack)
+    assert await every_answer(stack, kb_id) == once(newer[1], newer[2])
+    await upload(stack.client, older[0], "help.pdf", DAMAGED_PDF)
+    data(await stack.client.post(f"/v1/sources/{older[0]}/sync"))
+    assert (await only_item(stack.client, older[0]))["status"] == "failed"
+    assert await every_answer(stack, kb_id) == once(newer[1], newer[2])
+
+
+async def test_an_outdated_copy_neither_hides_the_other_nor_is_the_other_said_to_be_left_out(stack: Stack) -> None:
+    """A base leaves outdated documents out, so the newer copy marked outdated answers nothing: the older one is found,
+    and its page does not say search leaves it out for that copy."""
+    kb_id, older, newer = await two_copies(stack)
+    data(await stack.client.put(f"/v1/items/{newer[1]}/outdated", json={"note": "Superseded."}))
+    assert await every_answer(stack, kb_id) == once(older[1], older[2])
+    shown = await only_item(stack.client, older[0])
+    assert ("duplicateOf" in shown, shown.get("warning")) == (False, None), shown
+
+
+async def test_a_copy_left_out_of_search_does_not_say_its_last_version_answers(stack: Stack) -> None:
+    """Of two copies the older is left out, so while its new version waits for a reading nothing of it answers and its
+    page does not say an earlier version does."""
+    kb_id, older, newer = await two_copies(stack)
+    changed = (await upload(stack.client, older[0], "help.pdf", CHANGED_HELP))["fileId"]
+    stack.readings.pending[changed] = 1
+    data(await stack.client.post(f"/v1/sources/{older[0]}/sync"))
+    assert await every_answer(stack, kb_id) == once(newer[1], newer[2])
+    shown = await only_item(stack.client, older[0])
+    assert ("duplicateOf" in shown, shown.get("answeringVersion")) == (True, None), shown

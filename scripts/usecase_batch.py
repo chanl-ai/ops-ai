@@ -29,7 +29,9 @@ GONE = (ProcessLookupError, PermissionError)
 
 
 def process_tree(root: int) -> list[int]:
-    """root and every process under it, from one snapshot of the process table; only root when `ps` fails."""
+    """root and every process under it, each parent before its children, from one snapshot of the process table;
+    only root when `ps` fails. Signals go out in this order: a child stopped first lets its parent go on to its
+    failure path before the parent's own TERM arrives."""
     # scripts/at-most.py and the runner start their own sessions, so a process group does not hold them, but their
     # parent pids still link them (scripts/qa-batch-box.sh kill_tree walks them the same way).
     try:
@@ -40,14 +42,14 @@ def process_tree(root: int) -> list[int]:
             children.setdefault(ppid, []).append(pid)
     except (OSError, subprocess.SubprocessError, ValueError):
         return [root]
-    seen: set[int] = set()
-    todo = [root]
-    while todo:
-        pid = todo.pop()
-        if pid not in seen:
-            seen.add(pid)
-            todo.extend(children.get(pid, []))
-    return list(seen)
+    tree = [root]
+    seen = {root}
+    for pid in tree:  # grows as it is read: one generation after another
+        for child in children.get(pid, []):
+            if child not in seen:
+                seen.add(child)
+                tree.append(child)
+    return tree
 
 
 def alive(pid: int) -> bool:

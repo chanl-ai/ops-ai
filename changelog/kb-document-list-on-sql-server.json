@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-25",
+  "title": "Document list opens on SQL Server",
+  "description": "A base's documents list and export no longer fail on SQL Server.",
+  "tag": "fix"
+}

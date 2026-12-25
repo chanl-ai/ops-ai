@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-25",
+  "title": "A skipped copy being updated still answers",
+  "description": "Retiring the kept copy frees a skipped one even while its new file waits.",
+  "tag": "fix"
+}

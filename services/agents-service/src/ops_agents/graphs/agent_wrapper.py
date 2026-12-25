@@ -45,11 +45,14 @@ from .common import (
     agent_grants,
     approval_token,
     emit,
+    in_turn_time,
     interrupt_from_state,
     interrupt_to_state,
     kernel_turn,
     needs_step_up,
     ports_with_workflows,
+    today,
+    turn_time,
     with_apps,
     with_memory,
 )
@@ -135,6 +138,11 @@ class AgentState(TypedDict):
     # Set by a chat run only: the person in the conversation, who the agent may ask a question (kernel ask.py). A
     # helper's run, a schedule or a workflow step has none, so it is offered no question tool.
     asker: NotRequired[str]
+    # The person's time zone, and when the message was sent (ISO). The time is kept so a failed reply run
+    # again on a later day repeats the same model calls, which are then not paid for twice; the turn after an
+    # approval may come days later and is told the day it runs on.
+    time_zone: NotRequired[str | None]
+    sent_at: NotRequired[str]
     # The apps the person answered "Allow for this chat" for (module id, else server name): kept by the thread's
     # checkpoint, so later turns of this chat only stop asking before their changes.
     writes_allowed: NotRequired[list[str]]
@@ -281,6 +289,7 @@ def build(
             for p in state.get("attached_passages") or []
         ]
         ids = turn_ids("agent")
+        at = turn_time(state.get("sent_at"))
         req = TurnRequest(
             run_id=ids[0],
             turn_id=ids[1],
@@ -312,10 +321,14 @@ def build(
             # A conversation that named knowledge bases, or attached a file, asked for knowledge; one that named none
             # gets the agent's passages when they match, and finding none is not a no-answer.
             knowledge_asked=bool(chosen.get("kb_ids")) or bool(attached),
+            today=today(state.get("time_zone"), at),
         )
         # The agent is the actor of every call its turn makes, in the gateway's log, on the accounts it and the chat
         # chose.
-        with acting_as(f"agent:{a.id}", turn_environment(state), turn_accounts(a, state)):
+        with (
+            acting_as(f"agent:{a.id}", turn_environment(state), turn_accounts(a, state)),
+            in_turn_time(state.get("time_zone"), at),
+        ):
             return await kernel_turn("agent", req, ports, deps.meter, deps.model_alias)
 
     async def operations() -> list[OperationRef]:
@@ -384,6 +397,7 @@ def build(
         now = await allowed_now(state, d)
         effective = _effective(state)
         resume_ids = turn_ids("resume")
+        at = turn_time()
         req = TurnRequest(
             run_id=resume_ids[0],
             turn_id=resume_ids[1],
@@ -411,8 +425,12 @@ def build(
                 if approved
                 else None,
             ),
+            today=today(state.get("time_zone"), at),
         )
-        with acting_as(f"agent:{a.id}", turn_environment(state), turn_accounts(a, state)):
+        with (
+            acting_as(f"agent:{a.id}", turn_environment(state), turn_accounts(a, state)),
+            in_turn_time(state.get("time_zone"), at),
+        ):
             result = await kernel_turn("resume", req, ports, deps.meter, deps.model_alias)
         out: Json = {
             "messages": [{"role": "assistant", "content": result.text}],

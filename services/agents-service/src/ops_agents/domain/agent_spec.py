@@ -357,6 +357,14 @@ class AgentSpec(In):
     hooks: Hooks | None = None
     output: Output | None = None
     evals: Evals | None = None
+    # Any object: it is never read, so a file from another install applies whatever its block holds.
+    governance: dict[str, JsonValue] | None = Field(
+        default=None,
+        description=(
+            "Read only: the agent's owner, sponsor and data class when the file was exported. A save, a check and a "
+            "comparison ignore it; change them with PUT /v1/agents/{id}/governance."
+        ),
+    )
 
 
 def guardrail_refs(spec: AgentSpec) -> list[GuardrailRef]:
@@ -592,8 +600,9 @@ def _eval_problems(spec: AgentSpec) -> list[Problem]:
 
 
 def written(raw: Json) -> Json:
-    """The document as it is kept: without `apiVersion` and `id`, which export sets."""
-    return {k: v for k, v in raw.items() if k not in ("apiVersion", "id")}
+    """The document as it is kept: without `apiVersion` and `id`, which export sets, and `governance`, which export
+    adds to read and no save takes."""
+    return {k: v for k, v in raw.items() if k not in ("apiVersion", "id", "governance")}
 
 
 @dataclass(frozen=True)

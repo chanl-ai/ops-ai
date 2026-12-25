@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-25",
+  "title": "Left-out copies no longer show an answering version",
+  "description": "A copy left out of search no longer says an earlier version answers while its newer file is read.",
+  "tag": "fix"
+}

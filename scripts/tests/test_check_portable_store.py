@@ -45,6 +45,7 @@ U = select(t).where(t.c.on.is_(True), t.c.off.isnot(False), t.c.x.is_not(True), 
 V = text("SELECT id FROM roles WHERE builtin IS FALSE AND hidden IS NOT TRUE")
 W = select(t).where(t.c.on == sa.true(), t.c.z.is_(None), t.c.n.is_(other))
 X = select(sa.func.count().filter(t.c.a == 1), sa.funcfilter(sa.func.max(t.c.n), t.c.b), q.filter(t.c.a == 1))
+Y = sa.case((t.c.on, "a"), (t.c.on == sa.true(), "b"), (flagged, "c"), else_="d")
 '''
 
 
@@ -76,6 +77,7 @@ def test_each_postgres_only_construct_in_code_is_found() -> None:
         27: {"boolean IS"},
         # `q.filter(...)` on a query is not an aggregate's.
         29: {"aggregate FILTER"},
+        30: {"boolean column in CASE"},
         4: {"dialect insert"},
     }, found
 
