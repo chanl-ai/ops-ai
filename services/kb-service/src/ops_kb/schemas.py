@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal, cast
 
-from pydantic import Field, model_validator
+from pydantic import Field, StringConstraints, model_validator
 
 from ops_service_kit.errors import ValidationFailed
 from ops_service_kit.http import In, Json, JsonValue, ListResult, Out
@@ -1266,9 +1266,19 @@ class FileIdsIn(In):
     file_ids: list[str] = Field(min_length=1, max_length=50)
 
 
+class AddDocumentsIn(FileIdsIn):
+    # The name to keep a file's document under, by file id, such as its path inside an added folder. Files keeps
+    # base names only.
+    names: dict[str, Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=400)]] | None = (
+        None
+    )
+
+
 class AddedFile(Out):
     file_id: str
     name: str
+    # Another file already had this name in the source: this one takes that document's place.
+    replaced: bool
 
 
 class AddedDocuments(Out):

@@ -676,7 +676,7 @@ class Operations:
             None,
         )  # type: ignore[no-any-return]
 
-    def knowledge_bases_add_documents(self, kb_id: str, body: FileIdsIn) -> AddedDocuments:
+    def knowledge_bases_add_documents(self, kb_id: str, body: AddDocumentsIn) -> AddedDocuments:
         "Add Documents"
         return self._t.call(SERVICE, OPERATIONS["knowledge_bases_add_documents"], {"kb_id": kb_id}, {}, {}, body)  # type: ignore[no-any-return]
 
@@ -1077,7 +1077,7 @@ class AsyncOperations:
             None,
         )  # type: ignore[no-any-return]
 
-    async def knowledge_bases_add_documents(self, kb_id: str, body: FileIdsIn) -> AddedDocuments:
+    async def knowledge_bases_add_documents(self, kb_id: str, body: AddDocumentsIn) -> AddedDocuments:
         "Add Documents"
         return await self._t.call(SERVICE, OPERATIONS["knowledge_bases_add_documents"], {"kb_id": kb_id}, {}, {}, body)  # type: ignore[no-any-return]
 

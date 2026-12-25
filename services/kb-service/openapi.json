@@ -23,6 +23,41 @@
         "title": "AccessMembers",
         "type": "object"
       },
+      "AddDocumentsIn": {
+        "additionalProperties": false,
+        "properties": {
+          "fileIds": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Fileids",
+            "type": "array"
+          },
+          "names": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "maxLength": 400,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Names"
+          }
+        },
+        "required": [
+          "fileIds"
+        ],
+        "title": "AddDocumentsIn",
+        "type": "object"
+      },
       "AddedDocuments": {
         "additionalProperties": false,
         "properties": {
@@ -59,11 +94,16 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "replaced": {
+            "title": "Replaced",
+            "type": "boolean"
           }
         },
         "required": [
           "fileId",
-          "name"
+          "name",
+          "replaced"
         ],
         "title": "AddedFile",
         "type": "object"
@@ -12870,7 +12910,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/FileIdsIn"
+                "$ref": "#/components/schemas/AddDocumentsIn"
               }
             }
           },

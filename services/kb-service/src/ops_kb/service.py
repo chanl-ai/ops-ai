@@ -1550,12 +1550,17 @@ class KnowledgeService:
             ) from e
         return file_id, name
 
-    async def add_files(self, who: Who, source_id: str, file_ids: list[str]) -> list[dict[str, str]]:
+    async def add_files(
+        self, who: Who, source_id: str, file_ids: list[str], as_names: dict[str, str] | None = None
+    ) -> list[AddedFileView]:
         """Adds files already in Files to the source by id. Every id is checked before any is added, so a refused id
         leaves the source as it was, and the references Files took for the ids before it are released; an id the
-        source holds is added once."""
+        source holds is added once. A file is `replaced` when another file already has its name in the source, or
+        came before it in this add: the newer one takes that document's place. `as_names` gives the name to keep a
+        file under in place of the one Files holds."""
         s = await self._changeable_source(who, source_id)
         held = set(s.file_ids)
+        names = {(s.file_names or {}).get(f): f for f in s.file_ids}
         used: list[tuple[str, str]] = []
         try:
             for f in dict.fromkeys(file_ids):
@@ -1564,9 +1569,12 @@ class KnowledgeService:
             # Every reference taken is let go, a refused release only logged, so the caller learns the first refusal.
             await self._let_go(who, s, {f for f, _ in used if f not in held})
             raise
-        for file_id, name in used:
-            await self.store.add_file(who.tenant_id, source_id, file_id, name)
-        return [{"fileId": f, "name": n} for f, n in used]
+        added: list[AddedFileView] = []
+        for file_id, filed in used:
+            name = await self.store.add_file(who.tenant_id, source_id, file_id, (as_names or {}).get(file_id, filed))
+            added.append({"fileId": file_id, "name": name, "replaced": names.get(name, file_id) != file_id})
+            names[name] = file_id
+        return added
 
     async def sync(self, who: Who, source_id: str, *, full: bool = False, retry: bool = False) -> RunView:
         s = await self._changeable_source(who, source_id)
@@ -3942,7 +3950,9 @@ class KnowledgeService:
         named = await self._owner_names(who, [item.owner])
         return {"outcome": outcome, "item": self._item(item, found, await self._copies(who, [item]), named)}
 
-    async def add_documents(self, who: Who, kb_id: str, file_ids: list[str]) -> AddedDocumentsView:
+    async def add_documents(
+        self, who: Who, kb_id: str, file_ids: list[str], names: dict[str, str] | None = None
+    ) -> AddedDocumentsView:
         """Files from Files added to the base: into its own documents source, made and attached the first
         time, then synced at once, which also activates the source. Returns the source id, the files and the run."""
         b = await self._changeable(who, kb_id)
@@ -3967,7 +3977,7 @@ class KnowledgeService:
             )
             source_id = str(created["id"])
         try:
-            added = await self.add_files(who, source_id, file_ids)
+            added = await self.add_files(who, source_id, file_ids, names)
         except (UnknownFile, Conflict, ServiceUnavailable):
             # Files records a reference against the source, so it is made before the check; a refused first add must
             # not leave the base an empty documents source.
@@ -5318,9 +5328,15 @@ class WrittenItemView(TypedDict):
     item: ItemView
 
 
+class AddedFileView(TypedDict):
+    fileId: str
+    name: str
+    replaced: bool
+
+
 class AddedDocumentsView(TypedDict):
     sourceId: str
-    files: list[dict[str, str]]
+    files: list[AddedFileView]
     run: RunView
 
 

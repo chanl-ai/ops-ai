@@ -866,6 +866,15 @@ export interface components {
             /** Principals */
             principals: string[];
         };
+        /** AddDocumentsIn */
+        AddDocumentsIn: {
+            /** Fileids */
+            fileIds: string[];
+            /** Names */
+            names?: {
+                [key: string]: string;
+            } | null;
+        };
         /** AddedDocuments */
         AddedDocuments: {
             /** Files */
@@ -880,6 +889,8 @@ export interface components {
             fileId: string;
             /** Name */
             name: string;
+            /** Replaced */
+            replaced: boolean;
         };
         /** AiApprovalIn */
         AiApprovalIn: {
@@ -5738,7 +5749,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["FileIdsIn"];
+                "application/json": components["schemas"]["AddDocumentsIn"];
             };
         };
         responses: {
