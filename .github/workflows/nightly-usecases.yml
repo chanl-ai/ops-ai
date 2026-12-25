@@ -106,6 +106,8 @@ jobs:
       - name: Run this shard
         env:
           IDS: ${{ steps.shard.outputs.ids }}
+          # The stack is started on the scripted model (usecase-stack), so @model stories run too.
+          UC_MODEL: stand-in
         run: |
           scripts/ensure-sdk-ts-built.sh
           read -ra ids <<< "$IDS"

@@ -86,6 +86,8 @@ def run(item: str, timeout: int, cmd: list[str] | None = None) -> tuple[str, int
     timed from its start.
     """
     uc, _, layer = item.partition(":")
+    if uc.startswith("story-"):  # a Gherkin story (scripts/ci_usecases.py), on the stack that is already up
+        cmd = cmd or ["make", "-s", "uc", f"UC=@{uc.removeprefix('story-')}", "TARGET=local", "LAYER=all"]
     cmd = cmd or ["make", "-s", "usecase-test", f"UC={uc}"] + ([f"LAYER={layer}"] if layer else [])
     log = LOGS / f"{item.replace(':', '-')}.log"
     log.parent.mkdir(parents=True, exist_ok=True)

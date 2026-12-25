@@ -28,6 +28,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
@@ -149,6 +150,40 @@ def own_cases(paths: list[str], known: list[str], root: Path = ROOT) -> list[str
     return list(own_layers(paths, known, root))
 
 
+# The Gherkin stories (packages/usecase-bdd) are not registry rows: each is named `story-<tag>` after the tag
+# `make uc` selects it by, its use case id, or else `sanity`.
+STORIES = "packages/usecase-bdd/"
+STORY_UC = re.compile(r"@uc-[a-z0-9]+(?:-[a-z0-9]+)*")
+
+
+def story_files(root: Path) -> dict[str, list[str]]:
+    """Each feature file with the ids that run it; none means no job can select it."""
+    found: dict[str, list[str]] = {}
+    for path in sorted((root / STORIES / "features").glob("**/*.feature")):
+        lines = path.read_text(encoding="utf-8").splitlines()
+        tags = {tag for line in lines if line.lstrip().startswith("@") for tag in line.split()}
+        names = sorted(t[1:] for t in tags if STORY_UC.fullmatch(t)) or (["sanity"] if "@sanity" in tags else [])
+        found[path.relative_to(root).as_posix()] = [f"story-{n}" for n in names]
+    return found
+
+
+def own_stories(paths: list[str], root: Path) -> list[str]:
+    """The stories a diff adds or reaches. A step, an ability or the runner may serve any story, so a change there
+    picks every one; a changed feature file picks its own."""
+    mine = [p for p in paths if p.startswith(STORIES) and not p.endswith((".md", ".test.mjs"))]
+    shared = any(not p.startswith(f"{STORIES}features/") for p in mine)
+    files = story_files(root)
+    return sorted({i for path, ids in files.items() if shared or path in mine for i in ids})
+
+
+def loose_stories(root: Path) -> int:
+    """1, naming each, when a feature file has no tag a job can select it by."""
+    loose = [path for path, ids in story_files(root).items() if not ids]
+    for path in loose:
+        print(f"ci_usecases: {path} has no @uc-<n> or @sanity tag, so no job can run it", file=sys.stderr)
+    return 1 if loose else 0
+
+
 def cap(chosen: list[str], own: list[str] | None = None, limit: int = MAX_PICK) -> tuple[list[str], str]:
     """The pick when it fits. Over the limit: the diff's own use cases (all of them, even past the limit), then a sample
     of the rest in a fixed order (by hash of the id, so it does not shift when ids are added) up to the limit, and the
@@ -186,6 +221,8 @@ def needs_stack(ids: list[str], root: Path = ROOT) -> bool:
     stack `make up` started, so a CI job starts that stack first and skips it when no id needs it. `uc-1:api` names
     one layer, `uc-1` every layer."""
     for item in ids:
+        if item.startswith("story-"):
+            return True  # `make uc` starts nothing
         uc, _, layer = item.partition(":")
         for path in (root / "docs/usecases").glob(f"**/scripts/test-{uc}-{layer or '*'}.*"):
             if SHARED_STACK.search(path.read_text(encoding="utf-8", errors="replace")):
@@ -284,8 +321,12 @@ def run_ids(
     still leaves every result so far."""
     usecase_batch.LOGS.mkdir(parents=True, exist_ok=True)
 
+    # A story run writes fixed paths (result.json, the generated specs), so stories take turns.
+    turn = threading.Lock()
+
     def one(item: str) -> dict[str, Any]:
-        _, code, waited, ran, log = usecase_batch.run(item, timeout)
+        with turn if item.startswith("story-") else contextlib.nullcontext():
+            _, code, waited, ran, log = usecase_batch.run(item, timeout)
         return {"id": item, "code": code, "seconds": round(waited + ran), "log": usecase_batch.shown(log)}
 
     done: list[dict[str, Any]] = []
@@ -589,6 +630,7 @@ def main(argv: list[str]) -> int:
         "--no-gate", action="store_true", help="exit 0 whatever failed (the nightly records, it does not gate)"
     )
     r.add_argument("ids", nargs="*")
+    sub.add_parser("stories", help="red when a feature file has no tag a job can select it by")
     ns = sub.add_parser("needs-stack")
     ns.add_argument("ids", nargs="*")
     n = sub.add_parser("report")
@@ -598,12 +640,17 @@ def main(argv: list[str]) -> int:
     args = ap.parse_args(argv)
     if args.cmd == "needs-stack":
         return 0 if needs_stack(args.ids) else 1
+    if args.cmd == "stories":
+        return loose_stories(ROOT)
     known = runnable(REGISTRY.read_text(encoding="utf-8"))
     if args.cmd == "pick":
         paths = git_changed(args.base, args.head)
         chosen = pick(paths, affected_usecases.load_map(), known)
         freed, re_rowed_ids = reopened_between(args.base, args.head, known)
-        own = list(merge_own(own_layers(paths, known), freed))
+        stories = own_stories(paths, ROOT)
+        if any(p.startswith(STORIES) for p in paths) and loose_stories(ROOT):
+            return 1
+        own = list(merge_own(own_layers(paths, known), freed)) + stories
         chosen = sorted(set(chosen) | set(own) | set(re_rowed_ids), key=_order)
         print(
             f"ci_usecases: {len(paths)} files changed, {len(chosen)} use cases, {len(own)} of them the diff's own",
@@ -617,7 +664,8 @@ def main(argv: list[str]) -> int:
             print("\n".join(chosen))
         return 0
     if args.cmd == "all":
-        print("\n".join(shard(known, args.shard)))
+        every = known + sorted({i for ids in story_files(ROOT).values() for i in ids})
+        print("\n".join(shard(every, args.shard)))
         return 0
     if args.cmd == "report":
         files = sorted(Path(args.dir).glob("**/shard.json"))

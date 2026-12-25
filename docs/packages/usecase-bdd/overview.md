@@ -47,6 +47,13 @@ password in `UC_PW_<PERSONA>` and its arguments on standard input, and redacts t
 | `@model` | needs the scripted stand-in model, so it runs only where the target uses one (no paid calls) |
 | `@uc-<n>` | the use case id |
 
+## In CI
+
+The use-case jobs run a story as `story-<tag>` (`scripts/ci_usecases.py`): its `@uc-<n>` tag, or `sanity` for a story
+with no id. A changed feature file picks its own stories; a changed step, ability or runner file picks every story.
+The nightly runs them all. Stories run one at a time, at every layer, on the job's stack. A pull request runs them
+only with `ci:full`, like every use case. A feature file with neither tag fails the `usecase-stories` check.
+
 ## Where this differs from the use-case design
 
 The design is `docs/plans/ops-ai/workflows/usecase-redesign.md` in the platform hub.
