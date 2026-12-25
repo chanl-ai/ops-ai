@@ -558,7 +558,6 @@ await withUiStack(
         await page.goto(`${consoleUrl}/build/agents/${noted.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
         await brief.waitFor({ timeout: 120_000 });
         await sectionOf(page, 'How to answer').waitFor({ timeout: 60_000 }).catch(() => undefined);
-        const notedSaved = armed(page.waitForResponse(async (r) => r.request().method() === 'PUT' && r.url() === `${agents}/v1/agents/${noted.id}/spec` && r.ok() && ((await r.json().catch(() => ({}))).data?.spec?.brief?.sections ?? []).some((x) => x.heading === 'Compliance notes' && x.text), { timeout: 30_000 }));
         await addSection(page).click({ timeout: 10_000 }).catch(() => undefined);
         // The menu can open on the browser's saved copy of the list: read the groups once the added section is in it.
         await menuItem(page, 'Compliance notes').waitFor({ timeout: 30_000 }).catch(() => undefined);
@@ -571,6 +570,7 @@ await withUiStack(
           ownGroups.length === 1 && ['Compliance notes', 'Add custom section'].every((label) => ownGroups[0].includes(label)),
           { ownGroups },
         );
+        const notedSaved = armed(page.waitForResponse(async (r) => r.request().method() === 'PUT' && r.url() === `${agents}/v1/agents/${noted.id}/spec` && r.ok() && ((await r.json().catch(() => ({}))).data?.spec?.brief?.sections ?? []).some((x) => x.heading === 'Compliance notes' && x.text), { timeout: 30_000 }));
         await menuItem(page, 'Compliance notes').click({ timeout: 10_000 }).catch(() => undefined);
         const drawn = await write('Compliance notes', 'Say the call is recorded.');
         const stored = Boolean(await notedSaved.catch(() => null));
