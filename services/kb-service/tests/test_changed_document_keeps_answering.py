@@ -976,3 +976,15 @@ async def test_an_outdated_copy_neither_hides_the_other_nor_is_the_other_said_to
     assert await every_answer(stack, kb_id) == once(older[1], older[2])
     shown = await only_item(stack.client, older[0])
     assert ("duplicateOf" in shown, shown.get("warning")) == (False, None), shown
+
+
+async def test_a_copy_left_out_of_search_does_not_say_its_last_version_answers(stack: Stack) -> None:
+    """Of two copies the older is left out, so while its new version waits for a reading nothing of it answers and its
+    page does not say an earlier version does."""
+    kb_id, older, newer = await two_copies(stack)
+    changed = (await upload(stack.client, older[0], "help.pdf", CHANGED_HELP))["fileId"]
+    stack.readings.pending[changed] = 1
+    data(await stack.client.post(f"/v1/sources/{older[0]}/sync"))
+    assert await every_answer(stack, kb_id) == once(newer[1], newer[2])
+    shown = await only_item(stack.client, older[0])
+    assert ("duplicateOf" in shown, shown.get("answeringVersion")) == (True, None), shown

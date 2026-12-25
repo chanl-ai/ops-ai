@@ -4443,7 +4443,10 @@ class KnowledgeService:
             # document has.
             **(
                 ItemParts(answeringVersion=f"v{i.version}")
-                if i.status in NEWEST_NOT_INDEXED and i.answers and i.answering_file_id != i.file_id
+                if i.status in NEWEST_NOT_INDEXED
+                and i.answers
+                and not shown.duplicate_of
+                and i.answering_file_id != i.file_id
                 else ItemParts()
             ),
             "effectiveDate": (i.processed_at or i.created_at).date().isoformat(),
