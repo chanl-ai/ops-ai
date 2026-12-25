@@ -256,3 +256,19 @@ def test_cli_update_prints_each_rule_a_refused_spec_breaks(monkeypatch: Any, cap
     monkeypatch.setattr("ops_ai._cli.agents.client", lambda ns: client(handler))
     assert main(["agents", "update", "ag_2", "--set", "model=gpt-x"]) == 2
     assert "/model: No model is named gpt-x." in capsys.readouterr().err
+
+
+def test_set_governance_sends_only_what_was_named_and_null_only_when_asked() -> None:
+    sent: list[Any] = []
+
+    def handler(r: httpx.Request) -> httpx.Response:
+        sent.append((r.method, r.url.path, json.loads(r.content)))
+        return ok({"id": "ag_2"})
+
+    agents = client(handler).agents
+    agents.set_governance("ag_2", data_class="restricted")
+    agents.set_governance("ag_2", owner=None, sponsor="a@example.com")
+    assert sent == [
+        ("PUT", "/api/agents/v1/agents/ag_2/governance", {"dataClass": "restricted"}),
+        ("PUT", "/api/agents/v1/agents/ag_2/governance", {"owner": None, "sponsor": "a@example.com"}),
+    ], "changing the class must not clear the owner and sponsor; None clears"
