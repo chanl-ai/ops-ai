@@ -56,11 +56,16 @@ export function jobSubjectHref(job: Job): string | null {
   return path ? `${path}/${encodeURIComponent(job.subject.id)}` : null;
 }
 
-/** From the start to the finish, or to `now` while the job has not finished; null for a job no worker has taken. */
+/**
+ * From the start to the finish, or to `now` while the job has not finished; null for a job no worker has taken, and for
+ * one whose start and end are the same instant, which was never timed.
+ */
 export function jobTimeTaken(job: Job, now: number): string | null {
   if (!job.startedAt) return null;
+  const start = Date.parse(job.startedAt);
   const end = job.finishedAt ? Date.parse(job.finishedAt) : now;
-  return duration(Math.max(0, Math.floor((end - Date.parse(job.startedAt)) / 1000)));
+  if (job.finishedAt && end === start) return null;
+  return duration(Math.max(0, Math.floor((end - start) / 1000)));
 }
 
 export function jobProgressLabel(job: Job): string | null {

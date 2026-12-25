@@ -9,6 +9,7 @@ as lost workers leave it, and the job is read back through `/v1/jobs`."""
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Annotated, Any
 
 import httpx
@@ -115,6 +116,20 @@ async def test_a_failed_reading_shows_its_code_and_none_of_its_text(
     assert len(found["error"]["message"]) > 10 and found["error"]["message"] != UNKNOWN_ERROR_MESSAGE, found
     for part in RAW_PARTS:
         assert part not in one.text and part not in many.text, part
+
+
+async def test_a_reading_made_at_once_shows_how_long_it_took(make: Make) -> None:
+    svc = make()
+    async with svc.client as c:
+        with isolation.tenant_wide("test: keep a reading made at once", tenant_id=svc.tenant):
+            await readings_of(svc).store.put_done(
+                "d" * 64, "v1", "text", facts={}, pages=[], file_id="file_quick", team="team_ops",
+                actor="usr_priya", duration_ms=4200, at=datetime(2026, 12, 25, 12, 0, tzinfo=UTC),
+            )  # fmt: skip
+        [found] = (await listed(c, since="2026-12-01T00:00:00Z"))["data"]
+    taken = datetime.fromisoformat(found["finishedAt"]) - datetime.fromisoformat(found["startedAt"])
+    assert taken.total_seconds() == 4.2, found
+    assert found["queuedAt"] == found["startedAt"], found
 
 
 async def test_another_teams_reading_is_not_listed(

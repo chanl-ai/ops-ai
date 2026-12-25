@@ -96,10 +96,17 @@ test('time taken runs from the start, not from the queue, to the finish, or to n
   assert.equal(jobTimeTaken(job(), now), '6 min 52 s');
   assert.equal(jobTimeTaken(job({ state: 'running', startedAt: '2026-10-28T11:59:15.000Z', finishedAt: null }), now), '45 s');
   // A browser clock behind the server's never shows a negative time.
-  assert.equal(jobTimeTaken(job({ state: 'running', startedAt: '2026-10-28T12:00:03.000Z', finishedAt: null }), now), '0 s');
+  assert.equal(jobTimeTaken(job({ state: 'running', startedAt: '2026-10-28T12:00:03.000Z', finishedAt: null }), now), 'under 1 s');
   assert.equal(jobTimeTaken(job({ state: 'waiting', startedAt: null, finishedAt: null }), now), null);
   // Cancelled before a worker took it: a finish time alone is not a time taken.
   assert.equal(jobTimeTaken(job({ state: 'cancelled', startedAt: null }), now), null);
+});
+
+test('a job shorter than a second reads "under 1 s", and one with one instant for its start and end has no time taken', async () => {
+  const { jobTimeTaken } = await load();
+  const now = Date.parse('2026-10-28T12:00:00Z');
+  assert.equal(jobTimeTaken(job({ startedAt: '2026-10-28T11:50:00.052Z', finishedAt: '2026-10-28T11:50:00.142Z' }), now), 'under 1 s');
+  assert.equal(jobTimeTaken(job({ startedAt: '2026-10-28T11:50:00.000Z', finishedAt: '2026-10-28T11:50:00.000Z' }), now), null);
 });
 
 test('progress with no known total reads as a count alone', async () => {

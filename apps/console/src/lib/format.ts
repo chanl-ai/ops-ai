@@ -77,8 +77,9 @@ export function bytes(n: number) {
 /** Milliseconds as `412 ms` or `1.9 s`. */
 export const ms = (n: number) => (n < 1000 ? `${Math.round(n)} ms` : `${(n / 1000).toFixed(1)} s`);
 
-/** Seconds as `45 s`, `6 min 52 s` or `1 h 4 min`. */
+/** Seconds as `under 1 s`, `45 s`, `6 min 52 s` or `1 h 4 min`. */
 export function duration(sec: number) {
+  if (sec < 1) return 'under 1 s';
   if (sec < 60) return `${sec} s`;
   const m = Math.floor(sec / 60);
   const s = sec % 60;

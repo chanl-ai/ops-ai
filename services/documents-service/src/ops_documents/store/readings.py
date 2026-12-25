@@ -16,7 +16,7 @@ import gzip
 import hashlib
 import json
 from collections.abc import Mapping
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Annotated, Any, Literal, cast
 
 import sqlalchemy as sa
@@ -582,6 +582,8 @@ class ReadingsStore(Store):
     ) -> None:
         """A reading made at once, kept whole in one transaction; two readers of the same bytes racing keep one."""
         t, p = documents_readings, documents_reading_pages
+        # `at` is when it finished. It was asked for and started `duration_ms` earlier.
+        started = at - timedelta(milliseconds=duration_ms)
         async with self.tx() as c:
             try:
                 async with self.attempt(c):
@@ -593,7 +595,7 @@ class ReadingsStore(Store):
                             settings_key=stored_key(key), settings_full=full_key(key), status="done",
                             pages_total=len(pages), pages_done=len(pages),
                             facts=json.dumps(facts), attempts=1, file_id=file_id, actor=actor,
-                            duration_ms=duration_ms, created_at=at, started_at=at, finished_at=at,
+                            duration_ms=duration_ms, created_at=started, started_at=started, finished_at=at,
                         )
                     )  # fmt: skip
                     for page in pages:
