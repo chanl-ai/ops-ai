@@ -46,6 +46,14 @@ log = get_logger("ops_agents.api.child_runs")
 TURN_PERSON: ContextVar[Principal | None] = ContextVar("ops_turn_person", default=None)
 
 
+def turn_email() -> str:
+    """The email of the person the running turn acts for, empty when it acts for nobody. The one answer for its
+    tool calls, the approvals they ask for, and the workflows and helpers it starts: the thread's person
+    (RUN_PERSON), else the person whose request runs it."""
+    person = TURN_PERSON.get()
+    return run_email() or (person_email(person) if person is not None else "")
+
+
 def refused_with_no_person(parent: StoredThread | None, team: str | None, what: str) -> ApiError | None:
     """Why a turn with no person, on thread `parent`, may not reach `what` (a workflow or an agent owned by `team`);
     None when it may. The one rule for such a turn, whatever it reaches: a chat turn whose person is not known (one
@@ -253,8 +261,8 @@ def workflow_tool_description(row: Mapping[str, JsonValue]) -> str:
 
 def _started_by(parent_meta: Json) -> str:
     agent = f"agent:{parent_meta.get('agentId') or parent_meta.get('agentName') or 'agent'}"
-    person = TURN_PERSON.get()
-    return f"{person.email} via {agent}" if person is not None else agent
+    email = turn_email()
+    return f"{email} via {agent}" if email else agent
 
 
 async def run_child(rt: Runtime, thread_id: str, graph_input: Json, *, run_id: str) -> None:
@@ -377,8 +385,7 @@ class ChildRuns:
             return ToolOutcome(ok=False, output={"error": message, "code": why.code if why else "not_published"})
         parent = await store.thread_row(parent_thread_id)
         assert parent is not None, "a tool runs inside its parent's run"
-        person = TURN_PERSON.get()
-        started_for = run_email() or (person_email(person) if person is not None else "")
+        started_for = turn_email()
         thread_meta: Json = {
             "startedBy": "agent",
             # The person the asking turn acts for, beside the agent that started it.
