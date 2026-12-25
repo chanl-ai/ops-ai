@@ -9,8 +9,12 @@ import contextlib
 
 import httpx
 import pytest
+import sqlalchemy as sa
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_kb.store import KnowledgeStore
+from ops_kb.store.knowledge import kb_items
+from ops_store import isolation
 
 from .conftest import sync_run
 from .test_bases_and_sources import data
@@ -143,3 +147,36 @@ async def test_a_retire_that_fails_while_freeing_copies_retires_nothing(
     after = await _only_item(client, new)
     assert after["status"] == "indexed" and not after.get("retiredAt"), after
     assert await _answering(client, kb_id) == [kept["id"]]
+
+
+HANDBOOK = b"""<html><head><title>Carrier handbook</title></head><body>
+<main><h1>Carrier handbook</h1><p>Drivers show their booking number at the gate before they unload.</p></main>
+</body></html>"""
+
+
+async def test_an_attachment_retired_with_its_document_frees_the_copy_left_out_for_it(
+    engine: AsyncEngine, tenant: str, client: httpx.AsyncClient
+) -> None:
+    """The depot page is an attachment of the handbook and the copy kept; another source's copy is left out for it.
+    Retiring the handbook retires the attachment with it, and the other source's copy answers again."""
+    kb = data(await client.post("/v1/knowledge-bases", json={"name": "Logistics", "owner": OWNER}), 201)
+    first = await source_in(client, [kb["id"]], "Depot pages")
+    second = await source_in(client, [kb["id"]], "Carrier handbook")
+    await html_file(client, first["id"], "depot.html", DEPOT)
+    await sync_run(client, first["id"])
+    await html_file(client, second["id"], "handbook.html", HANDBOOK)
+    await html_file(client, second["id"], "depot.html", DEPOT)
+    await sync_run(client, second["id"])
+    by_title = {i["title"]: i for i in data(await client.get(f"/v1/sources/{second['id']}/items"))["data"]}
+    handbook, attached = by_title["Carrier handbook"], by_title["Depot opening"]
+    left_out = await _only_item(client, first["id"])
+    assert left_out.get("duplicateOf") == attached["id"], left_out
+    with isolation.tenant_wide("test: make an attachment", tenant_id=tenant):
+        async with engine.begin() as c:
+            mine = (kb_items.c.tenant_id == tenant, kb_items.c.id == attached["id"])
+            await c.execute(sa.update(kb_items).where(*mine).values(parent_id=handbook["id"]))
+
+    data(await client.put(f"/v1/items/{handbook['id']}/retired"))
+    freed = await _only_item(client, first["id"])
+    assert freed.get("duplicateOf") is None, freed
+    assert await _answering(client, kb["id"]) == [freed["id"]]
