@@ -928,6 +928,54 @@ def _change_body(name: str | None, values: dict[str, Any] | None) -> dict[str, A
     return {k: v for k, v in (("name", name), ("values", values)) if v is not None}
 
 
+class Written:
+    """Documents written section by section (a client letter), stored in Files. Only a signed-in person
+    writes one; an API key and a service token are refused."""
+
+    def __init__(self, raw: Any) -> None:
+        self._raw = raw
+
+    def start(
+        self, title: str, sections: list[dict[str, str]], *, idempotency_key: str | None = None, **fields: Any
+    ) -> dict[str, Any]:
+        """A new document with empty sections, each `{"key", "title"}`. With `idempotency_key` a repeat answers the
+        same document, and the call is retried."""
+        body = {"title": title, "sections": sections, **fields}
+        return cast(dict[str, Any], self._raw.files.files_start_written(body, idempotency_key=idempotency_key))
+
+    def get(self, document_id: str, *, revision: int | None = None) -> dict[str, Any]:
+        return cast(dict[str, Any], self._raw.files.files_get_written(document_id, revision=revision))
+
+    def write_section(
+        self, document_id: str, key: str, text: str, *, base_revision: int, **fields: Any
+    ) -> dict[str, Any]:
+        """Writes one section over the revision last read; `stale_revision` when someone wrote since."""
+        body = {"baseRevision": base_revision, "text": text, **fields}
+        return cast(dict[str, Any], self._raw.files.files_write_section(document_id, key, body))
+
+
+class AsyncWritten:
+    """Documents written section by section; see `Written`."""
+
+    def __init__(self, raw: Any) -> None:
+        self._raw = raw
+
+    async def start(
+        self, title: str, sections: list[dict[str, str]], *, idempotency_key: str | None = None, **fields: Any
+    ) -> dict[str, Any]:
+        body = {"title": title, "sections": sections, **fields}
+        return cast(dict[str, Any], await self._raw.files.files_start_written(body, idempotency_key=idempotency_key))
+
+    async def get(self, document_id: str, *, revision: int | None = None) -> dict[str, Any]:
+        return cast(dict[str, Any], await self._raw.files.files_get_written(document_id, revision=revision))
+
+    async def write_section(
+        self, document_id: str, key: str, text: str, *, base_revision: int, **fields: Any
+    ) -> dict[str, Any]:
+        body = {"baseRevision": base_revision, "text": text, **fields}
+        return cast(dict[str, Any], await self._raw.files.files_write_section(document_id, key, body))
+
+
 class Watches:
     """The team's watched folders (Files > Watched folders): an app's folders a team copies into Files, one entry per
     source file with a version per change. Adding, changing, checking and deleting one needs watches.manage (Admin

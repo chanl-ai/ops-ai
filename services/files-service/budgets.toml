@@ -29,6 +29,10 @@ queries = 4
 ["GET /v1/files/{file_id}/read-requests/{key}"]
 queries = 5
 
+# The file's rows and the revision's, in a transaction closed before the text is read from storage.
+["GET /v1/files/written/{document_id}"]
+queries = 5
+
 # The saved settings document, kept by StorageSettings after its first read.
 ["GET /v1/settings/storage"]
 queries = 0

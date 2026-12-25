@@ -77,6 +77,7 @@ export const SUGGESTED: Record<FilePurpose, FileSensitivity> = {
   avatar: 'public',
   skill_resource: 'internal',
   idp_metadata: 'internal',
+  written_document: 'confidential',
 };
 
 export interface FileSeed {

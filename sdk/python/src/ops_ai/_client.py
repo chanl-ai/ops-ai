@@ -54,6 +54,7 @@ from ._words import (
     AsyncTools,
     AsyncUsage,
     AsyncWatches,
+    AsyncWritten,
     Credentials,
     Egress,
     Me,
@@ -63,6 +64,7 @@ from ._words import (
     Tools,
     Usage,
     Watches,
+    Written,
 )
 from ._workflows import AsyncWorkflows, Workflows
 from .errors import OpsError, RunFailed
@@ -391,6 +393,7 @@ class Files(Resource):
     def __init__(self, raw: Raw, noun: Noun) -> None:
         super().__init__(raw, noun)
         self.watches = Watches(raw)
+        self.written = Written(raw)
 
     def upload(
         self,
@@ -424,6 +427,7 @@ class AsyncFiles(AsyncResource):
     def __init__(self, raw: AsyncRaw, noun: Noun) -> None:
         super().__init__(raw, noun)
         self.watches = AsyncWatches(raw)
+        self.written = AsyncWritten(raw)
 
     async def upload(
         self,

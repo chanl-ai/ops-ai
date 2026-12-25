@@ -100,6 +100,15 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "files_get_written": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/files/written/{document_id}",
+        "pathParams": ["document_id"],
+        "query": ["revision"],
+        "stream": False,
+    },
     "files_list": {
         "body": None,
         "headers": [],
@@ -172,6 +181,15 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "files_start_written": {
+        "body": "json",
+        "headers": ["Idempotency-Key"],
+        "method": "POST",
+        "path": "/v1/files/written",
+        "pathParams": [],
+        "query": [],
+        "stream": False,
+    },
     "files_upload_limits": {
         "body": None,
         "headers": [],
@@ -188,6 +206,15 @@ OPERATIONS: dict[str, Operation] = {
         "path": "/v1/files",
         "pathParams": [],
         "query": ["name", "purpose", "uploadedBy", "sensitivity"],
+        "stream": False,
+    },
+    "files_write_section": {
+        "body": "json",
+        "headers": [],
+        "method": "PUT",
+        "path": "/v1/files/written/{document_id}/sections/{key}",
+        "pathParams": ["document_id", "key"],
+        "query": [],
         "stream": False,
     },
     "health_background": {
@@ -465,6 +492,24 @@ class Operations:
         "Put Content"
         return self._t.call(
             SERVICE, OPERATIONS["files_put_content"], {"file_id": file_id}, {}, {"content-type": content_type}, None
+        )  # type: ignore[no-any-return]
+
+    def files_start_written(self, body: WrittenIn, *, idempotency_key: str | None = None) -> WrittenDocument:
+        "Start Written"
+        return self._t.call(
+            SERVICE, OPERATIONS["files_start_written"], {}, {}, {"Idempotency-Key": idempotency_key}, body
+        )  # type: ignore[no-any-return]
+
+    def files_get_written(self, document_id: str, *, revision: int | None = None) -> WrittenDocument:
+        "Get Written"
+        return self._t.call(
+            SERVICE, OPERATIONS["files_get_written"], {"document_id": document_id}, {"revision": revision}, {}, None
+        )  # type: ignore[no-any-return]
+
+    def files_write_section(self, document_id: str, key: str, body: WrittenSectionWrite) -> WrittenDocument:
+        "Write Section"
+        return self._t.call(
+            SERVICE, OPERATIONS["files_write_section"], {"document_id": document_id, "key": key}, {}, {}, body
         )  # type: ignore[no-any-return]
 
     def files_get(self, file_id: str) -> FileDetail:
@@ -752,6 +797,24 @@ class AsyncOperations:
         "Put Content"
         return await self._t.call(
             SERVICE, OPERATIONS["files_put_content"], {"file_id": file_id}, {}, {"content-type": content_type}, None
+        )  # type: ignore[no-any-return]
+
+    async def files_start_written(self, body: WrittenIn, *, idempotency_key: str | None = None) -> WrittenDocument:
+        "Start Written"
+        return await self._t.call(
+            SERVICE, OPERATIONS["files_start_written"], {}, {}, {"Idempotency-Key": idempotency_key}, body
+        )  # type: ignore[no-any-return]
+
+    async def files_get_written(self, document_id: str, *, revision: int | None = None) -> WrittenDocument:
+        "Get Written"
+        return await self._t.call(
+            SERVICE, OPERATIONS["files_get_written"], {"document_id": document_id}, {"revision": revision}, {}, None
+        )  # type: ignore[no-any-return]
+
+    async def files_write_section(self, document_id: str, key: str, body: WrittenSectionWrite) -> WrittenDocument:
+        "Write Section"
+        return await self._t.call(
+            SERVICE, OPERATIONS["files_write_section"], {"document_id": document_id, "key": key}, {}, {}, body
         )  # type: ignore[no-any-return]
 
     async def files_get(self, file_id: str) -> FileDetail:

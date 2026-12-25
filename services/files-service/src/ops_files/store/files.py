@@ -100,6 +100,14 @@ class UploadClaim(TypedDict):
     request_hash: str
 
 
+async def held_claim(c: AsyncConnection, key_hash: str) -> tuple[str, str] | None:
+    """(file id, request hash) an Idempotency-Key of the caller's tenant holds, or None."""
+    t = file_idempotency
+    q = sa.select(t.c.file_id, t.c.request_hash).where(t.c.tenant_id == isolation.tenant(), t.c.key_hash == key_hash)
+    row = (await c.execute(q)).first()
+    return (str(row[0]), str(row[1])) if row is not None else None
+
+
 class UploadCompleted(TypedDict):
     """The columns a completed upload sets: its proven type and digest, and the scan result when scanning ran inline."""
 
@@ -385,6 +393,33 @@ file_legal_holds = sa.Table(
     sa.Column("release_reason", sa.String(500)),
     sa.Index("ix_file_legal_holds_file", "file_id", "released_at"),
     sa.Column("team", sa.String(64), nullable=False),
+    info={**TENANT_SCOPED, **team_owned("team")},
+)
+
+
+# One row per revision of a written document, beside its file_versions row (`version` is that row's): the number
+# people see, who wrote it, and where each section sits in the stored text. The JSON is stored, never queried.
+written_revisions = sa.Table(
+    "written_revisions",
+    metadata,
+    sa.Column("file_id", sa.String(64), primary_key=True),
+    sa.Column("version", sa.Integer, primary_key=True, autoincrement=False),
+    sa.Column("tenant_id", sa.String(64), nullable=False),
+    sa.Column("team", sa.String(64), nullable=False),
+    sa.Column("number", sa.Integer, nullable=False),
+    sa.Column("turn_id", sa.String(128)),
+    sa.Column("run_id", sa.String(128)),
+    sa.Column("thread_id", sa.String(128)),
+    sa.Column("author", sa.String(320), nullable=False),
+    sa.Column("author_kind", sa.String(16), nullable=False),
+    sa.Column("title", sa.Text, nullable=False),
+    sa.Column("section_key", sa.String(64)),
+    sa.Column("type_id", sa.String(64)),
+    sa.Column("type_version", sa.Integer),
+    sa.Column("sections", sa.JSON, nullable=False),
+    sa.Column("sources", sa.JSON, nullable=False),
+    sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+    sa.Index("ix_written_revisions_thread", "tenant_id", "thread_id"),
     info={**TENANT_SCOPED, **team_owned("team")},
 )
 
@@ -767,7 +802,7 @@ class FilesStore(Store):
             except IntegrityError:
                 if idempotency is None:
                     raise
-                held = await self._idempotent(c, idempotency["key_hash"])
+                held = await held_claim(c, idempotency["key_hash"])
                 if held is None:
                     raise
                 return held
@@ -776,16 +811,7 @@ class FilesStore(Store):
     async def idempotent_upload(self, key_hash: str) -> tuple[str, str] | None:
         """(file id, request hash) an Idempotency-Key already holds, or None."""
         async with self.tx() as c:
-            return await self._idempotent(c, key_hash)
-
-    @staticmethod
-    async def _idempotent(c: AsyncConnection, key_hash: str) -> tuple[str, str] | None:
-        t = file_idempotency
-        q = sa.select(t.c.file_id, t.c.request_hash).where(
-            t.c.tenant_id == isolation.tenant(), t.c.key_hash == key_hash
-        )
-        row = (await c.execute(q)).first()
-        return (str(row[0]), str(row[1])) if row is not None else None
+            return await held_claim(c, key_hash)
 
     async def repoint_idempotency(self, from_file: str, to_file: str) -> None:
         """A deduplicated upload's keys now name the file it was folded into, so a retry finds that file."""
@@ -1008,12 +1034,22 @@ class FilesStore(Store):
         async with isolation.system_tx(self.engine, RETENTION_DUE, role=SYSTEM_ROLE) as c:
             return [(str(r[0]), str(r[1]), str(r[2])) for r in await c.execute(q)]
 
-    async def remove(self, file_id: str, *, event: FileDeleted | None = None) -> None:
-        """Deletes the file's rows; the digest is free again for its team. Hold history stays. `event` (team and
+    async def remove(self, file_id: str, *, event: FileDeleted | None = None) -> list[str]:
+        """Deletes the file's rows and answers the storage keys they named, read under the row lock, so a version
+        committed since the caller last looked is not left behind.
+
+        The digest is free again for its team. Hold history stays. `event` (team and
         payload) is written to the outbox in the same transaction, so the deletion and its file.deleted event commit
         together and a relay delivers it however long agents-service is down."""
         tenant = isolation.tenant()
         async with self.tx() as c:
+            # Held first, so a section write committing meanwhile cannot leave its rows behind this delete.
+            held = sa.select(files.c.id).where(files.c.tenant_id == tenant, files.c.id == file_id)
+            await c.execute(locked(held, files))
+            v = file_versions
+            named = sa.select(files.c.storage_key).where(files.c.tenant_id == tenant, files.c.id == file_id)
+            versions = sa.select(v.c.storage_key).where(v.c.tenant_id == tenant, v.c.file_id == file_id)
+            keys = [str(r[0]) for q in (named, versions) for r in await c.execute(q)]
             if event is not None:
                 await add_event(
                     c,
@@ -1035,7 +1071,10 @@ class FilesStore(Store):
                     file_references.c.tenant_id == tenant, file_references.c.file_id == file_id
                 )
             )
+            w = written_revisions
+            await c.execute(sa.delete(w).where(w.c.tenant_id == tenant, w.c.file_id == file_id))
             await c.execute(sa.delete(files).where(files.c.tenant_id == tenant, files.c.id == file_id))
+        return list(dict.fromkeys(keys))
 
     async def place_hold(self, file_id: str, hold_id: str, *, by: str, at: datetime, reason: str) -> None:
         tenant = isolation.tenant()

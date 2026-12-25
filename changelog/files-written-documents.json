@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-25",
+  "title": "Files can hold documents written section by section",
+  "description": "The API and SDKs can write a document section by section, keep every revision, and never overwrite a newer one.",
+  "tag": "new"
+}

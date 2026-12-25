@@ -1,7 +1,7 @@
 import type { FilePurpose } from '@/lib/types/files';
 
 /** The purposes files-service stores (the files contract's purpose enum); the Storage page sets a target for each. */
-export const STORED_PURPOSES: FilePurpose[] = ['knowledge_source', 'chat_attachment', 'case_attachment', 'document_type_sample', 'email_body', 'knowledge_snapshot', 'knowledge_rendition', 'source_file', 'test_import', 'evidence_bundle', 'export', 'tool_spec', 'avatar'];
+export const STORED_PURPOSES: FilePurpose[] = ['knowledge_source', 'chat_attachment', 'case_attachment', 'document_type_sample', 'email_body', 'knowledge_snapshot', 'knowledge_rendition', 'source_file', 'test_import', 'evidence_bundle', 'export', 'tool_spec', 'avatar', 'written_document'];
 
 export const PURPOSE_LABEL: Record<FilePurpose, string> = {
   knowledge_source: 'Knowledge source',
@@ -17,6 +17,7 @@ export const PURPOSE_LABEL: Record<FilePurpose, string> = {
   export: 'Export',
   tool_spec: 'Tool spec',
   avatar: 'Logo or avatar',
+  written_document: 'Written document',
   skill_resource: 'Skill resource',
   idp_metadata: 'SSO metadata',
 };

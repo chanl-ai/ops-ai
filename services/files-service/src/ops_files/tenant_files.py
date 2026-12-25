@@ -15,10 +15,12 @@ import contextlib
 import hashlib
 import re
 import uuid
-from collections.abc import AsyncIterable, AsyncIterator, Callable
+from collections.abc import AsyncIterable, AsyncIterator, Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING, Literal, cast, get_args
+
+from pydantic import BaseModel
 
 from ops_access import can
 from ops_files.models import (
@@ -40,6 +42,7 @@ from ops_files.models import (
     LegalHold,
     ReadRequest,
     ReadRequestIn,
+    RetentionClass,
     ScanStatus,
     Skipped,
     StorageBackendName,
@@ -120,9 +123,12 @@ ScanningMode = Literal["off", "inline", "hook"]
 # The purpose of a file a document type is tested against; it gives way to any other on dedupe.
 SAMPLE_PURPOSE = "document_type_sample"
 
+# A document written section by section (written.py): the team's work, so every by-id read of one asks files.view.
+WRITTEN_PURPOSE = "written_document"
+
 # Suggested from purpose until a person confirms it (files 5.5.1).
 # Least to most protected; bytes stored again at a stricter level raise the kept file to it on dedupe.
-_LEVELS = ("public", "internal", "confidential", "restricted")
+LEVELS = ("public", "internal", "confidential", "restricted")
 _SENSITIVITY: dict[str, str] = {
     "evidence_bundle": "restricted",
     "export": "restricted",
@@ -282,7 +288,38 @@ class TenantFiles:
             raise FileMissingError(file_id)
         if who.person is not None and _knowledge_file(row):
             can(who.person, "knowledge", "view", team=who.team, what="knowledge")
+        if who.person is not None and row.file.purpose == WRITTEN_PURPOSE:
+            can(who.person, "files", "view", team=who.team, what="files")
         return row
+
+    # What written.py shares with the other use cases.
+    owned = _owned
+    placement = _placement
+    upload_placement = _upload_placement
+    config_for = _config_for
+
+    async def owned_row(self, file_id: str) -> FileRow:
+        """The rows read again, for a caller `owned` already answered."""
+        row = await self._files.get(file_id)
+        if row is None:
+            raise FileMissingError(file_id)
+        return row
+
+    def now(self) -> datetime:
+        return self._clock()
+
+    def new_id(self) -> str:
+        return self._new_id()
+
+    async def retention_chosen(self, tenant: str, purpose: str) -> str | None:
+        """The retention class an admin chose for the purpose, if any."""
+        return await self._settings.retention_for(tenant, purpose) if self._settings else None
+
+    def delete_after(self, retention: RetentionClass) -> date | None:
+        """A class counted from release starts counting when the last reference goes (remove_reference)."""
+        if retention.days is None or retention.after_release:
+            return None
+        return self._clock().date() + timedelta(days=retention.days)
 
     async def request_read(self, who: Who, file_id: str, body: ReadRequestIn, *, key: str | None) -> ReadRequest:
         """Asks for a clean file of the caller's team to be read with a document type: the request and its
@@ -459,6 +496,20 @@ class TenantFiles:
             store, proxy, file_id=file_id, key=row.file.storage_key, mime=row.file.mime, size=row.file.declared_size
         )
 
+    def claim_for(self, who: Who, key: str, request: BaseModel) -> UploadClaim:
+        """An Idempotency-Key as the caller's claim on one request. Outside text is indexed only through its hash
+        (database portability D7)."""
+        if not 0 < len(key) <= 255:
+            raise InvalidUploadError("Idempotency-Key is 1 to 255 characters")
+        scope = "\n".join([who.tenant_id, who.team, who.actor, key])
+        return {
+            "key_hash": hashlib.sha256(scope.encode()).hexdigest(),
+            "request_hash": hashlib.sha256(request.model_dump_json().encode()).hexdigest(),
+        }
+
+    async def held_claim(self, claim: UploadClaim) -> tuple[str, str] | None:
+        return await self._files.idempotent_upload(claim["key_hash"])
+
     async def create_upload(
         self, who: Who, request: UploadRequest, *, idempotency_key: str | None = None
     ) -> UploadTicket:
@@ -468,6 +519,9 @@ class TenantFiles:
             raise InvalidUploadError(f"invalid team {who.team!r}")
         if request.team is not None and request.team != who.team:
             raise InvalidUploadError("the owning team comes from the caller's context")
+        if request.purpose == WRITTEN_PURPOSE:
+            # Uploaded bytes would skip the escaping and have no revision rows.
+            raise InvalidUploadError("A written document is made through /v1/files/written.")
         # The gate reads in one transaction, closed before the URL is signed; the row is written after it.
         held: tuple[str, str] | None = None
         async with isolation.request_transaction():
@@ -479,16 +533,9 @@ class TenantFiles:
             claim: UploadClaim | None = None
             request_hash = ""
             if idempotency_key is not None:
-                if not 0 < len(idempotency_key) <= 255:
-                    raise InvalidUploadError("Idempotency-Key is 1 to 255 characters")
-                # Outside text is indexed only through its hash (database portability D7).
-                scope = "\n".join([who.tenant_id, who.team, who.actor, idempotency_key])
-                request_hash = hashlib.sha256(request.model_dump_json().encode()).hexdigest()
-                claim = {
-                    "key_hash": hashlib.sha256(scope.encode()).hexdigest(),
-                    "request_hash": request_hash,
-                }
-                held = await self._files.idempotent_upload(claim["key_hash"])
+                claim = self.claim_for(who, idempotency_key, request)
+                request_hash = claim["request_hash"]
+                held = await self.held_claim(claim)
             now = self._clock()
             file_id = self._new_id()
             key = f"{who.tenant_id}/{who.team}/{request.purpose}/{now:%Y}/{now:%m}/{file_id}"
@@ -512,9 +559,7 @@ class TenantFiles:
             "sensitivity_suggested": "sensitivity" not in request.model_fields_set,
             "retention_class_id": retention.id,
             # A class counted from release starts counting when the last reference goes (remove_reference).
-            "delete_after": now.date() + timedelta(days=retention.days)
-            if retention.days is not None and not retention.after_release
-            else None,
+            "delete_after": self.delete_after(retention),
             "immutable": False,
             "storage_backend": store.backend,
             "storage_container": store.container,
@@ -644,7 +689,7 @@ class TenantFiles:
                 await self._files.update(existing, {"purpose": row.file.purpose})
                 first = await self._files.get(existing)
                 assert first is not None
-            if _LEVELS.index(row.file.sensitivity) > _LEVELS.index(first.file.sensitivity):
+            if LEVELS.index(row.file.sensitivity) > LEVELS.index(first.file.sensitivity):
                 # The same bytes are never less protected than their strictest upload says.
                 await self._files.update(
                     existing, {"sensitivity": row.file.sensitivity, "sensitivity_suggested": False}
@@ -808,16 +853,17 @@ class TenantFiles:
         if (blocked := self.delete_blocked_by(row)) is not None:
             raise FileRetainedError(f"{file_id}: {blocked}")
         store, _ = await self._placement(row)
-        for key in _object_keys(row):
-            if await asyncio.to_thread(store.head, key) is not None:
-                await asyncio.to_thread(store.delete, key)
+        gone = _object_keys(row)
+        await _drop(store, gone)
         payload: FileDeletedPayload = {
             "fileId": file_id,
             "digest": row.file.digest,
             "name": row.file.name,
             "deletedBy": who.actor,
         }
-        await self._files.remove(file_id, event={"team": row.file.team, "payload": payload})
+        named = await self._files.remove(file_id, event={"team": row.file.team, "payload": payload})
+        # A version committed after `row` was read.
+        await _drop(store, [key for key in named if key not in gone])
 
     async def purge_released(self, today: date | None = None) -> int:
         """Deletes every file of a class counted from release (knowledge snapshots) whose days have passed, each as
@@ -1062,6 +1108,12 @@ def _object_keys(row: FileRow) -> list[str]:
     """Every stored object of the file: its own and each version's (a watched file keeps one per version), so a delete
     or a legal hold reaches every version's bytes."""
     return list(dict.fromkeys([row.file.storage_key, *(v.storage_key for v in row.versions)]))
+
+
+async def _drop(store: StreamingObjectStore, keys: Sequence[str]) -> None:
+    for key in keys:
+        if await asyncio.to_thread(store.head, key) is not None:
+            await asyncio.to_thread(store.delete, key)
 
 
 def _source(row: FileRow) -> FileSource | None:

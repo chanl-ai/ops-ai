@@ -14,7 +14,7 @@ its retention class or a legal hold requires.
 | Owns | File metadata, the blobs behind them, references from other records, legal holds, read requests, the tenant's storage settings and their credentials, and the objects in the configured bucket or container |
 | Port | 8750 (`OPS_FILES_PORT`) |
 | Code | `services/files-service` (`ops_files`), with the storage adapters in `packages/ops_storage` and the client other services use in `packages/ops_files_client` |
-| Database | Own migration chain (`alembic_version_files`, `services/files-service/migrations`). Tables: `files`, `file_blobs`, `file_versions`, `file_references`, `file_legal_holds`, `file_idempotency`, `file_read_requests`, `storage_settings`, `storage_settings_audit`, `storage_credentials`, `file_watches`, `file_watch_events`, `files_outbox` |
+| Database | Own migration chain (`alembic_version_files`, `services/files-service/migrations`). Tables: `files`, `file_blobs`, `file_versions`, `file_references`, `file_legal_holds`, `file_idempotency`, `file_read_requests`, `storage_settings`, `storage_settings_audit`, `storage_credentials`, `file_watches`, `file_watch_events`, `written_revisions`, `files_outbox` |
 | Isolation | Every transaction runs as `ops_files_tenant` (`services/files-service/src/ops_files/store/files.py:175`); a file of another team is reported as missing. Tests: `services/files-service/tests/test_isolation.py`; use case uc-094 |
 | Secrets it holds | Storage credentials, sealed with AES-256-GCM under `OPS_SECRETS_KEY` and never returned (`services/files-service/src/ops_files/secrets.py`); a per-process key that signs local download addresses |
 | Calls out to | The object store a tenant's storage settings name (local disk, Amazon S3 or S3-compatible with Object Lock, Azure Blob Storage with version-level immutability); agents-service for its events; tools-service (`tools:view`, `tools:run`) for a watched folder's check, with the team's sign-in; platform-service's internal port (`audit:create`) for the audit entries of changes to watched folders. A malware scanner reports back on the scan hook |
@@ -62,6 +62,27 @@ docker run -d --name ops-files-azurite -p 10000:10000 mcr.microsoft.com/azure-st
 ```
 
 The failure modes the tests guard, and which backend runs each, are on the [files tests](tests.md) page.
+
+## Written documents
+
+A written document (a client letter) is a file of purpose `written_document`: titled sections stored as one Markdown
+file. Each section write adds a file version and a `written_revisions` row holding where each section sits, its
+sources and the turn and run that wrote it. It is made only through these routes; an upload with that purpose is 400.
+
+| Route | What it does |
+|---|---|
+| `POST /v1/files/written` | `{title, sections: [{key, title}], threadId?, turnId?, runId?, typeId?, typeVersion?}` (up to 20 sections): 201 with empty sections, `revision` 1 and `version` 1. With `Idempotency-Key`, the same key and body answer that document as it is now, and the key with another body is 409. A document holds at most 200 sources |
+| `PUT /v1/files/written/{id}/sections/{key}` | `{baseRevision, text, sources[], turnId?, runId?}`. 409 `stale_revision`, with the outline now and that section in `error.details`, when anyone but this turn wrote after `baseRevision`; nothing changes. The same text and sources again store nothing |
+| `GET /v1/files/written/{id}?revision=` | The document at a revision, the newest when none is named |
+
+| Rule | Detail |
+|---|---|
+| Two numbers | `revision` moves on every stored write; `version` is the one people see, one for all the writes of a turn. A write with no `turnId` is a person typing and is a version of its own |
+| Who | Reading asks `files.view`, by every by-id route too. Writing needs a signed-in person with `files.view` and `files.create`; an API key and a service token are refused |
+| Safe text | Raw HTML is escaped where it is stored (`<` and `>` become entities; a quote's `>` markers stay, and escaped text shows literally inside code). A link whose destination does not start with `http:`, `https:` or `mailto:`, and any image, is refused (400) with the refused text in the message, not rewritten. `[word]: text` at the start of a line is a link definition and is refused, so write `\[word]:`. Footnotes are refused for the same reason |
+| Sensitivity | Starts `confidential` and only rises: the level of every file a source names (`fileId`, whatever the source's kind; one the writer may not read is 404), and `restricted` for a knowledge source |
+| Two writers | The revision is inserted only when the one before is still the newest, in the transaction that holds the file's row; the other writer composes again or gets 409 |
+| Bytes | Stored before the row commits, under a key of their own, so a stop between the two leaves an unused object and no unreadable version. No digest claim, so two documents with the same text stay two files. Scanned `clean` by engine `server`, as this service rendered the text |
 
 ## What each route enforces
 

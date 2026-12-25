@@ -20,6 +20,16 @@ uv run pytest -rs
 
 Without the two containers the LocalStack and Azurite cases skip and say why.
 
+## Written documents
+
+| # | Failure mode | Test |
+|---|---|---|
+| W1-W9 | Read without `files.view`, another team, a stale overwrite, a disturbed neighbour, raw HTML, a stopped draft, a repeated write, two documents merged into one file, a version number per section | `test_written.py` |
+| W10 | Two writers who read the same revision both commit | `test_written_guards.py::test_two_writers_of_one_revision_cannot_both_commit` |
+| W11 | A service with nobody behind it writes a document | `test_written_guards.py::test_a_service_with_nobody_behind_it_writes_no_document` |
+| W12 | A link that runs code is kept in the text | `test_written_guards.py::test_a_link_that_is_not_web_or_mail_is_refused` |
+| W13 | A delete leaves section rows or stored text | `test_written_guards.py::test_deleting_a_document_leaves_no_section_row_and_no_stored_text` |
+
 ## Upload
 
 | # | Failure mode | Test |
