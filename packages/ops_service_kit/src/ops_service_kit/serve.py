@@ -452,8 +452,7 @@ async def _work(
 ) -> tuple[bool, Exception | None]:
     """The servers, and beside them the work that is the service itself: when either ends the other is told to, and
     under a limited deadline work still running at SERVED of it is cancelled. Answers whether every server started,
-    and the
-    error the work ended with."""
+    and the error the work ended with."""
     work = parts.run
     if work is None:
         return await _listen(name, parts.listeners, host, stop, deadline)
@@ -463,6 +462,8 @@ async def _work(
     async def run() -> None:
         try:
             await work(ending)
+            if not (ending.is_set() or stop.is_set()):
+                failed.append(EndedByItself(f"{name}: its work ended by itself"))
         except asyncio.CancelledError:
             if _cancelled_by_us():
                 raise
