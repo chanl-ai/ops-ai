@@ -51,6 +51,9 @@ def upgrade() -> None:
         sa.Column("run_id", sa.String(128)),
         sa.Column("thread_id", sa.String(128)),
         sa.Column("author", sa.String(320), nullable=False),
+        sa.Column("author_kind", sa.String(16), nullable=False),
+        # Text: escaping widens a 200 character title.
+        sa.Column("title", sa.Text, nullable=False),
         sa.Column("section_key", sa.String(64)),
         sa.Column("type_id", sa.String(64)),
         sa.Column("type_version", sa.Integer),

@@ -3,7 +3,8 @@
 """Written documents: a document made of sections, stored as one Markdown file that gets a new version on every
 section write. Sections are ranges of that text, so holds, deletes and downloads cover them as they do any file.
 
-Only a signed-in person writes one, and reading one needs files.view. Text is made safe where it is stored, so every
+A signed-in person or an API key writes one with their own grants, and reading one needs files.view.
+Text is made safe where it is stored, so every
 reader of the bytes (the pane, a download, a PDF) gets the same inert text."""
 
 from __future__ import annotations
@@ -12,8 +13,8 @@ import asyncio
 import hashlib
 import re
 from collections.abc import AsyncIterator, Sequence
-from dataclasses import dataclass
-from typing import cast
+from dataclasses import dataclass, field
+from typing import Literal, cast
 
 from pydantic import JsonValue
 
@@ -38,28 +39,46 @@ from ops_files.service import (
     display_name,
     retain_until,
 )
-from ops_files.store import FileRow, NewUpload, NewVersion, RevisionRow, WrittenStore
-from ops_files.tenant_files import LEVELS, WRITTEN_PURPOSE, TenantFiles, Who
-from ops_service_kit.errors import Conflict
-from ops_storage.base import StreamingObjectStore
+from ops_files.store import FileRow, NewUpload, NewVersion, RevisionRow, UploadClaim, WrittenStore
+from ops_files.tenant_files import LEVELS, WRITTEN_PURPOSE, IdempotencyConflictError, TenantFiles, Who
+from ops_service_kit.errors import Conflict, Forbidden
+from ops_storage.base import ObjectNotFoundError, StreamingObjectStore
 from ops_store import isolation
 
 MIME = "text/markdown"
 # Writers that keep committing between a compose and its commit; a turn's own writes arrive one after another.
 _ATTEMPTS = 10
+# Across all of a document's sections.
+MAX_SOURCES = 200
+# What this service writes on a stored section; any other key is carried through each write as it was.
+_STORED = frozenset({"key", "title", "start", "end", "changedRevision"})
 
 _ALLOWED = r"(?!\s*(?:<|&lt;)?(?:https?:|mailto:))"
 # An inline link or image, or a link definition at the start of a line (also inside a quote or a list). The destination
 # must open with an allowed scheme as written, so no entity or escape can spell another one.
 _OTHER_LINK = re.compile(rf"(?:\]\(|^[ \t>*+\-0-9.)]*\[(?:\\.|[^\[\]\\])*\]:){_ALLOWED}", re.IGNORECASE | re.MULTILINE)
 
+# An image, unless its "!" is escaped.
+_IMAGE = re.compile(r"(?<!\\)(?:\\\\)*(!\[[^\n]{0,80})")
+_DESTINATION = re.compile(r"\s*\S{0,80}")
+
 
 def safe_text(text: str) -> str:
-    """Markdown with raw HTML escaped; refused when it links anywhere but http, https or mailto. Escaping text a
+    """Markdown with raw HTML escaped; refused when it holds an image or links anywhere but http, https or mailto,
+    naming what was refused. Escaping text a
     second time changes nothing, so what is read back can be written again."""
     text = text.replace("\r\n", "\n").replace("\r", "\n").replace("\x00", "")
-    if _OTHER_LINK.search(text):
-        raise InvalidUploadError("A link in a written document starts with http:, https: or mailto:.")
+    if image := _IMAGE.search(text):
+        raise InvalidUploadError(f'A written document holds no images. Refused: "{image[1]}".')
+    if found := _OTHER_LINK.search(text):
+        # An inline link is matched from its "](", so its label is read back from before the match.
+        start = max(text.rfind("[", 0, found.start()), found.start() - 80, 0) if found[0] == "](" else found.start()
+        tail = _DESTINATION.match(text, found.end())
+        shown = text[start : tail.end() if tail else found.end()].strip()
+        raise InvalidUploadError(
+            f'A link in a written document starts with http:, https: or mailto:. Refused: "{shown}". '
+            'To keep "[word]:" at the start of a line as words, write it as "\\[word]:".'
+        )
     # A quote's own ">" markers stay; with every "<" escaped they cannot close a tag.
     lines: list[str] = []
     for line in text.replace("<", "&lt;").split("\n"):
@@ -84,6 +103,7 @@ class _Section:
     text: str
     changed: int
     sources: list[dict[str, JsonValue]]
+    extra: dict[str, JsonValue] = field(default_factory=dict[str, JsonValue])
 
 
 def _compose(title: str, sections: Sequence[_Section]) -> tuple[bytes, list[dict[str, JsonValue]]]:
@@ -93,13 +113,10 @@ def _compose(title: str, sections: Sequence[_Section]) -> tuple[bytes, list[dict
     for s in sections:
         text += f"\n## {s.title}\n\n"
         start, end = len(text), len(text) + len(s.text)
-        ranges.append({"key": s.key, "title": s.title, "start": start, "end": end, "changedRevision": s.changed})
+        ours: dict[str, JsonValue] = {"key": s.key, "title": s.title, "start": start, "end": end}
+        ranges.append({**s.extra, **ours, "changedRevision": s.changed})
         text += f"{s.text}\n"
     return text.encode(), ranges
-
-
-def _title(row: FileRow) -> str:
-    return row.file.name.removesuffix(".md")
 
 
 class WrittenDocuments:
@@ -107,12 +124,18 @@ class WrittenDocuments:
         self._files = files
         self._rows = WrittenStore(files.engine)
 
-    async def start(self, who: Who, body: WrittenIn) -> WrittenDocument:
-        self._may_write(who)
-        title = " ".join(body.title.split())
-        name = f"{display_name(title.replace('/', '-').replace(chr(92), '-'))[:250]}.md"
+    async def start(self, who: Who, body: WrittenIn, *, idempotency_key: str | None = None) -> WrittenDocument:
+        kind = self._may_write(who)
+        claim: UploadClaim | None = None
+        if idempotency_key is not None:
+            claim = self._files.claim_for(who, idempotency_key, body)
+            if (held := await self._files.held_claim(claim)) is not None:
+                return await self._replay(who, held, claim)
+        # The document keeps the title as typed, made safe; only the file's name is cleaned.
+        title = _line(body.title)
+        name = f"{display_name(body.title.replace('/', '-').replace(chr(92), '-'))[:250]}.md"
         sections = [_Section(s.key, _line(s.title), "", 1, []) for s in body.sections]
-        data, ranges = _compose(_line(name.removesuffix(".md")), sections)
+        data, ranges = _compose(title, sections)
         config = await self._files.config_for(who.tenant_id)
         upload = UploadRequest(name=name, size=len(data), mime=MIME, purpose=WRITTEN_PURPOSE)
         check_limits(config, upload)
@@ -139,6 +162,8 @@ class WrittenDocuments:
             run_id=body.run_id,
             thread_id=body.thread_id,
             author=who.actor,
+            author_kind=kind,
+            title=title,
             section_key=None,
             type_id=body.type_id,
             type_version=body.type_version,
@@ -146,9 +171,27 @@ class WrittenDocuments:
             sources={},
             created_at=now,
         )
-        await self._rows.create(new, self._version(1, data, key, who), revision)
+        try:
+            winner = await self._rows.create(new, self._version(1, data, key, who), revision, claim=claim)
+        except BaseException:
+            await asyncio.to_thread(store.delete, key)
+            raise
+        if winner is not None and claim is not None:
+            # A concurrent start with the same key committed first; nothing of this one was written.
+            await asyncio.to_thread(store.delete, key)
+            return await self._replay(who, winner, claim)
         await self._keep(who, store, file_id, key)
-        return self._document(name.removesuffix(".md"), revision, sections)
+        return self._document(revision, sections)
+
+    async def _replay(self, who: Who, held: tuple[str, str], claim: UploadClaim) -> WrittenDocument:
+        """The document an Idempotency-Key already made, at its newest revision; refused as an upload's is."""
+        file_id, request_hash = held
+        if request_hash != claim["request_hash"]:
+            raise IdempotencyConflictError("this Idempotency-Key was used for a different request")
+        try:
+            return await self.get(who, file_id)
+        except FileMissingError:
+            raise IdempotencyConflictError("the document this Idempotency-Key created has been deleted") from None
 
     async def get(self, who: Who, file_id: str, *, revision: int | None = None) -> WrittenDocument:
         # The rows are read in one transaction, closed before the bytes are read from storage.
@@ -158,14 +201,16 @@ class WrittenDocuments:
             if found is None:
                 raise FileMissingError(f"{file_id} revision {revision}")
             store, _ = await self._files.placement(row)
-        return self._document(_title(row), found, await self._sections(store, row, found))
+        return self._document(found, await self._sections(store, row, found))
 
     async def write_section(self, who: Who, file_id: str, key: str, body: WrittenSectionWrite) -> WrittenDocument:
         """One section's new text as the next revision. The same text and sources again store nothing."""
         for _ in range(_ATTEMPTS):
-            row = await self._written(who, file_id)
-            self._may_write(who)
+            # The newest revision is read before the file's row, so the sensitivity raised from the row is never
+            # older than the revision this write follows.
             newest = await self._rows.revision(file_id)
+            row = await self._written(who, file_id)
+            kind = self._may_write(who)
             if newest is None:
                 raise FileMissingError(file_id)
             store, _proxy = await self._files.placement(row)
@@ -176,15 +221,20 @@ class WrittenDocuments:
             text = safe_text(body.text)
             sources = [s.model_dump(mode="json", by_alias=True, exclude_none=True) for s in body.sources]
             if (text, sources) == (target.text, target.sources):
-                return self._document(_title(row), newest, sections)
+                return self._document(newest, sections)
             later = await self._rows.later(file_id, body.base_revision)
             own = body.turn_id is not None and all(r.turn_id == body.turn_id and r.author == who.actor for r in later)
             if body.base_revision > newest.version or (later and not own):
                 raise self._stale(newest, sections, target)
+            total = len(sources) + sum(len(s.sources) for s in sections if s is not target)
+            if total > MAX_SOURCES:
+                raise InvalidUploadError(
+                    f"A written document holds at most {MAX_SOURCES} sources; this write would make {total}."
+                )
             sensitivity = await self._sensitivity(who, row, body.sources)
             number = newest.version + 1
             target.text, target.sources, target.changed = text, sources, number
-            data, ranges = _compose(_line(_title(row)), sections)
+            data, ranges = _compose(newest.title, sections)
             config = await self._files.config_for(who.tenant_id)
             check_limits(config, UploadRequest(name=row.file.name, size=len(data), mime=MIME, purpose=WRITTEN_PURPOSE))
             stored = await self._put(store, who, file_id, data)
@@ -196,15 +246,22 @@ class WrittenDocuments:
                     "turn_id": body.turn_id,
                     "run_id": body.run_id,
                     "author": who.actor,
+                    "author_kind": kind,
                     "section_key": key,
                     "sections": ranges,
                     "sources": {s.key: s.sources for s in sections if s.sources},
                     "created_at": self._files.now(),
                 }
             )
-            if await self._rows.append(self._version(number, data, stored, who), revision, sensitivity=sensitivity):
+            try:
+                version = self._version(number, data, stored, who)
+                committed = await self._rows.append(version, revision, sensitivity=sensitivity)
+            except BaseException:
+                await asyncio.to_thread(store.delete, stored)
+                raise
+            if committed:
                 await self._keep(who, store, file_id, stored)
-                return self._document(_title(row), revision, sections)
+                return self._document(revision, sections)
             # Another writer committed first: these bytes are no version's. Compose again from theirs.
             await asyncio.to_thread(store.delete, stored)
         raise Conflict("This document is being written by others. Read it again.", code="stale_revision")
@@ -216,22 +273,26 @@ class WrittenDocuments:
         return row
 
     @staticmethod
-    def _may_write(who: Who) -> None:
-        """A person who may read and create the team's files. A service with nobody behind it writes none."""
+    def _may_write(who: Who) -> Literal["person", "api_key"]:
+        """A person or an API key that may read and create the team's files, and which of the two it is. A service
+        with nobody behind it writes none."""
         if who.person is None:
-            raise InvalidUploadError("A written document is written for a signed-in person.")
+            raise InvalidUploadError("A written document is written by a signed-in person or an API key.")
         can(who.person, "files", "view", team=who.team, what="files")
         can(who.person, "files", "create", team=who.team, what="files")
+        return "api_key" if who.person.kind == "api_key" else "person"
 
     async def _sensitivity(self, who: Who, row: FileRow, sources: Sequence[WrittenSourceIn]) -> str:
-        """The file's level raised to its sources': a file source's own, looked up here as this person; restricted
-        for knowledge, whose level is not known to this service; the baseline for an app's record."""
+        """The file's level raised to its sources': every file a source names, whatever its kind, looked up here as
+        this caller; restricted for knowledge, whose level is not known to this service; the baseline for an app's
+        record. A file the caller may not read is missing, as another team's is."""
         levels = [row.file.sensitivity]
-        for source in sources:
-            if source.kind == "knowledge":
-                levels.append("restricted")
-            elif source.kind == "file" and source.file_id:
-                levels.append((await self._files.owned(who, source.file_id)).file.sensitivity)
+        levels += ["restricted" for source in sources if source.kind == "knowledge"]
+        for file_id in dict.fromkeys(source.file_id for source in sources if source.file_id):
+            try:
+                levels.append((await self._files.owned(who, file_id)).file.sensitivity)
+            except Forbidden:
+                raise FileMissingError(file_id) from None
         return max(levels, key=LEVELS.index)
 
     async def _sections(self, store: StreamingObjectStore, row: FileRow, revision: RevisionRow) -> list[_Section]:
@@ -244,12 +305,18 @@ class WrittenDocuments:
             raise FileMissingError(f"{row.file.id} revision {revision.version}")
         if held.scan_status != "clean":
             raise NotScannedError(f"{row.file.id} version {held.version} scan is {held.scan_status}")
-        text = b"".join([chunk async for chunk in store.open_read(held.storage_key)]).decode()
+        try:
+            text = b"".join([chunk async for chunk in store.open_read(held.storage_key)]).decode()
+        except ObjectNotFoundError:
+            # A delete removes the bytes before the rows.
+            raise FileMissingError(row.file.id) from None
         out: list[_Section] = []
         for s in revision.sections:
             key, start, end = str(s["key"]), cast(int, s["start"]), cast(int, s["end"])
             sources = revision.sources.get(key, [])
-            out.append(_Section(key, str(s["title"]), text[start:end], cast(int, s["changedRevision"]), sources))
+            extra = {name: value for name, value in s.items() if name not in _STORED}
+            changed = cast(int, s["changedRevision"])
+            out.append(_Section(key, str(s["title"]), text[start:end], changed, sources, extra))
         return out
 
     async def _put(self, store: StreamingObjectStore, who: Who, file_id: str, data: bytes) -> str:
@@ -277,11 +344,14 @@ class WrittenDocuments:
         """Puts a committed version's object under the file's hold and write-once retention, read after the commit so
         a hold placed while it was written is seen."""
         row = await self._files.owned(who, file_id)
-        if row.hold is not None:
-            await asyncio.to_thread(store.set_legal_hold, key, True)
         config = await self._files.config_for(who.tenant_id)
-        if config.retention_class(row.file.retention_class_id).worm and row.file.delete_after is not None:
-            await asyncio.to_thread(store.set_retention, key, retain_until(row.file.delete_after), "compliance")
+        try:
+            if row.hold is not None:
+                await asyncio.to_thread(store.set_legal_hold, key, True)
+            if config.retention_class(row.file.retention_class_id).worm and row.file.delete_after is not None:
+                await asyncio.to_thread(store.set_retention, key, retain_until(row.file.delete_after), "compliance")
+        except ObjectNotFoundError:
+            raise FileMissingError(file_id) from None
 
     def _stale(self, newest: RevisionRow, sections: Sequence[_Section], target: _Section) -> Conflict:
         details = WrittenConflict(
@@ -297,10 +367,10 @@ class WrittenDocuments:
         )
 
     @staticmethod
-    def _document(title: str, revision: RevisionRow, sections: Sequence[_Section]) -> WrittenDocument:
+    def _document(revision: RevisionRow, sections: Sequence[_Section]) -> WrittenDocument:
         return WrittenDocument(
             id=revision.file_id,
-            title=title,
+            title=revision.title,
             revision=revision.version,
             version=revision.number,
             thread_id=revision.thread_id,

@@ -166,6 +166,8 @@ CREATE TABLE written_revisions (
 	run_id VARCHAR(128) NULL, 
 	thread_id VARCHAR(128) NULL, 
 	author VARCHAR(320) NOT NULL, 
+	author_kind VARCHAR(16) NOT NULL, 
+	title VARCHAR(max) NOT NULL, 
 	section_key VARCHAR(64) NULL, 
 	type_id VARCHAR(64) NULL, 
 	type_version INTEGER NULL, 

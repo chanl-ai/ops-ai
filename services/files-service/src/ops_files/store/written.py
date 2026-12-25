@@ -7,6 +7,7 @@ the file's row is held while the newest number is read again, and (file_id, vers
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 
 import sqlalchemy as sa
 from pydantic import JsonValue
@@ -18,8 +19,11 @@ from ops_files.store.files import (
     SYSTEM_ROLE,
     NewUpload,
     NewVersion,
+    UploadClaim,
+    file_idempotency,
     file_versions,
     files,
+    held_claim,
     written_revisions,
 )
 from ops_service_kit.http import Out
@@ -42,12 +46,21 @@ class RevisionRow(Out):
     run_id: str | None
     thread_id: str | None
     author: str
+    author_kind: Literal["person", "api_key"]
+    title: str
     section_key: str | None
     type_id: str | None
     type_version: int | None
     sections: list[dict[str, JsonValue]]
     sources: dict[str, list[dict[str, JsonValue]]]
     created_at: datetime
+
+
+class Writer(Out):
+    """Who wrote a revision, and in which turn."""
+
+    turn_id: str | None
+    author: str
 
 
 class WrittenStore(Store):
@@ -64,22 +77,46 @@ class WrittenStore(Store):
             found = await rows(c, sa.select(t).where(*where).order_by(t.c.version.desc()).limit(1), RevisionRow)
         return found[0] if found else None
 
-    async def later(self, file_id: str, after: int) -> list[RevisionRow]:
-        """The revisions written after revision `after`."""
+    async def later(self, file_id: str, after: int) -> list[Writer]:
+        """The turn and author of each revision written after revision `after`."""
         t = written_revisions
-        q = sa.select(t).where(
+        q = sa.select(t.c.turn_id, t.c.author).where(
             t.c.tenant_id == isolation.tenant(), t.c.file_id == file_id, t.c.version > after, team_visible(t)
         )
         async with self.tx() as c:
-            return await rows(c, q, RevisionRow)
+            return await rows(c, q, Writer)
 
-    async def create(self, new: NewUpload, version: NewVersion, revision: RevisionRow) -> None:
+    async def create(
+        self, new: NewUpload, version: NewVersion, revision: RevisionRow, *, claim: UploadClaim | None = None
+    ) -> tuple[str, str] | None:
         """A new document: the file, already scanned clean since this service rendered its text, and revision 1. Its
-        source key is its own id and it claims no digest, so two with the same text stay two files."""
+        source key is its own id and it claims no digest, so two with the same text stay two files. `claim` is its
+        Idempotency-Key: when another file holds it, nothing is written and (that file's id, its request hash) is
+        answered."""
         row = {**new, "source_scope": "written", "source_key_hash": new["id"], "digest": version["digest"]}
         async with self.tx() as c:
-            await c.execute(sa.insert(files).values(scan_engine="server", scan_at=version["uploaded_at"], **row))
-            await self._insert(c, version, revision)
+            try:
+                async with self.attempt(c):
+                    if claim is not None:
+                        await c.execute(
+                            sa.insert(file_idempotency).values(
+                                tenant_id=new["tenant_id"],
+                                key_hash=claim["key_hash"],
+                                request_hash=claim["request_hash"],
+                                file_id=new["id"],
+                                created_at=new["uploaded_at"],
+                            )
+                        )
+                    await c.execute(
+                        sa.insert(files).values(scan_engine="server", scan_at=version["uploaded_at"], **row)
+                    )
+                    await self._insert(c, version, revision)
+            except IntegrityError:
+                held = await held_claim(c, claim["key_hash"]) if claim is not None else None
+                if held is None:
+                    raise
+                return held
+        return None
 
     async def append(self, version: NewVersion, revision: RevisionRow, *, sensitivity: str) -> bool:
         """Writes `revision` when the one before it is still the newest; False, writing nothing, when another writer

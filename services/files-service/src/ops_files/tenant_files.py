@@ -15,10 +15,12 @@ import contextlib
 import hashlib
 import re
 import uuid
-from collections.abc import AsyncIterable, AsyncIterator, Callable
+from collections.abc import AsyncIterable, AsyncIterator, Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING, Literal, cast, get_args
+
+from pydantic import BaseModel
 
 from ops_access import can
 from ops_files.models import (
@@ -494,6 +496,20 @@ class TenantFiles:
             store, proxy, file_id=file_id, key=row.file.storage_key, mime=row.file.mime, size=row.file.declared_size
         )
 
+    def claim_for(self, who: Who, key: str, request: BaseModel) -> UploadClaim:
+        """An Idempotency-Key as the caller's claim on one request. Outside text is indexed only through its hash
+        (database portability D7)."""
+        if not 0 < len(key) <= 255:
+            raise InvalidUploadError("Idempotency-Key is 1 to 255 characters")
+        scope = "\n".join([who.tenant_id, who.team, who.actor, key])
+        return {
+            "key_hash": hashlib.sha256(scope.encode()).hexdigest(),
+            "request_hash": hashlib.sha256(request.model_dump_json().encode()).hexdigest(),
+        }
+
+    async def held_claim(self, claim: UploadClaim) -> tuple[str, str] | None:
+        return await self._files.idempotent_upload(claim["key_hash"])
+
     async def create_upload(
         self, who: Who, request: UploadRequest, *, idempotency_key: str | None = None
     ) -> UploadTicket:
@@ -517,16 +533,9 @@ class TenantFiles:
             claim: UploadClaim | None = None
             request_hash = ""
             if idempotency_key is not None:
-                if not 0 < len(idempotency_key) <= 255:
-                    raise InvalidUploadError("Idempotency-Key is 1 to 255 characters")
-                # Outside text is indexed only through its hash (database portability D7).
-                scope = "\n".join([who.tenant_id, who.team, who.actor, idempotency_key])
-                request_hash = hashlib.sha256(request.model_dump_json().encode()).hexdigest()
-                claim = {
-                    "key_hash": hashlib.sha256(scope.encode()).hexdigest(),
-                    "request_hash": request_hash,
-                }
-                held = await self._files.idempotent_upload(claim["key_hash"])
+                claim = self.claim_for(who, idempotency_key, request)
+                request_hash = claim["request_hash"]
+                held = await self.held_claim(claim)
             now = self._clock()
             file_id = self._new_id()
             key = f"{who.tenant_id}/{who.team}/{request.purpose}/{now:%Y}/{now:%m}/{file_id}"
@@ -844,16 +853,17 @@ class TenantFiles:
         if (blocked := self.delete_blocked_by(row)) is not None:
             raise FileRetainedError(f"{file_id}: {blocked}")
         store, _ = await self._placement(row)
-        for key in _object_keys(row):
-            if await asyncio.to_thread(store.head, key) is not None:
-                await asyncio.to_thread(store.delete, key)
+        gone = _object_keys(row)
+        await _drop(store, gone)
         payload: FileDeletedPayload = {
             "fileId": file_id,
             "digest": row.file.digest,
             "name": row.file.name,
             "deletedBy": who.actor,
         }
-        await self._files.remove(file_id, event={"team": row.file.team, "payload": payload})
+        named = await self._files.remove(file_id, event={"team": row.file.team, "payload": payload})
+        # A version committed after `row` was read.
+        await _drop(store, [key for key in named if key not in gone])
 
     async def purge_released(self, today: date | None = None) -> int:
         """Deletes every file of a class counted from release (knowledge snapshots) whose days have passed, each as
@@ -1098,6 +1108,12 @@ def _object_keys(row: FileRow) -> list[str]:
     """Every stored object of the file: its own and each version's (a watched file keeps one per version), so a delete
     or a legal hold reaches every version's bytes."""
     return list(dict.fromkeys([row.file.storage_key, *(v.storage_key for v in row.versions)]))
+
+
+async def _drop(store: StreamingObjectStore, keys: Sequence[str]) -> None:
+    for key in keys:
+        if await asyncio.to_thread(store.head, key) is not None:
+            await asyncio.to_thread(store.delete, key)
 
 
 def _source(row: FileRow) -> FileSource | None:

@@ -71,16 +71,16 @@ sources and the turn and run that wrote it. It is made only through these routes
 
 | Route | What it does |
 |---|---|
-| `POST /v1/files/written` | `{title, sections: [{key, title}], threadId?, turnId?, runId?, typeId?, typeVersion?}` (up to 20 sections): 201 with empty sections, `revision` 1 and `version` 1 |
+| `POST /v1/files/written` | `{title, sections: [{key, title}], threadId?, turnId?, runId?, typeId?, typeVersion?}` (up to 20 sections): 201 with empty sections, `revision` 1 and `version` 1. With `Idempotency-Key`, the same key and body answer that document as it is now, and the key with another body is 409. A document holds at most 200 sources |
 | `PUT /v1/files/written/{id}/sections/{key}` | `{baseRevision, text, sources[], turnId?, runId?}`. 409 `stale_revision`, with the outline now and that section in `error.details`, when anyone but this turn wrote after `baseRevision`; nothing changes. The same text and sources again store nothing |
 | `GET /v1/files/written/{id}?revision=` | The document at a revision, the newest when none is named |
 
 | Rule | Detail |
 |---|---|
 | Two numbers | `revision` moves on every stored write; `version` is the one people see, one for all the writes of a turn. A write with no `turnId` is a person typing and is a version of its own |
-| Who | Reading asks `files.view`, by every by-id route too. Writing needs a signed-in person with `files.view` and `files.create`; service tokens are refused |
-| Safe text | Raw HTML is escaped where it is stored (`<` and `>` become entities; a quote's `>` markers stay, and escaped text shows literally inside code). A link or image whose destination does not start with `http:`, `https:` or `mailto:` is refused (400), not rewritten |
-| Sensitivity | Starts `confidential` and only rises: a file source's own level, `restricted` for a knowledge source |
+| Who | Reading asks `files.view`, by every by-id route too. Writing needs `files.view` and `files.create`, held by a signed-in person or granted to an API key; each revision records which (`author_kind`). Service tokens are refused |
+| Safe text | Raw HTML is escaped where it is stored (`<` and `>` become entities; a quote's `>` markers stay, and escaped text shows literally inside code). A link whose destination does not start with `http:`, `https:` or `mailto:`, and any image, is refused (400) with the refused text in the message, not rewritten. `[word]: text` at the start of a line is a link definition and is refused, so write `\[word]:`. Footnotes are refused for the same reason |
+| Sensitivity | Starts `confidential` and only rises: the level of every file a source names (`fileId`, whatever the source's kind; one the writer may not read is 404), and `restricted` for a knowledge source |
 | Two writers | The revision is inserted only when the one before is still the newest, in the transaction that holds the file's row; the other writer composes again or gets 409 |
 | Bytes | Stored before the row commits, under a key of their own, so a stop between the two leaves an unused object and no unreadable version. No digest claim, so two documents with the same text stay two files. Scanned `clean` by engine `server`, as this service rendered the text |
 

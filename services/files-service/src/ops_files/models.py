@@ -324,26 +324,30 @@ class UploadLimits(Out):
 
 
 SectionKey = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,63}$")]
-RecordId = Annotated[str, Field(min_length=1, max_length=128)]
+# A NUL or another control character in an id is refused here, not by the database.
+NO_CONTROL = r"^[^\x00-\x1f\x7f]*$"
+# The widest number an integer column holds.
+MAX_NUMBER = 2_147_483_647
+RecordId = Annotated[str, Field(min_length=1, max_length=128, pattern=NO_CONTROL)]
 
 
 class _Source(BaseModel):
     """Where one fact of a section came from: an app's record, a knowledge item or a file."""
 
-    id: str = Field(min_length=1, max_length=64)
+    id: str = Field(min_length=1, max_length=64, pattern=NO_CONTROL)
     kind: Literal["app", "knowledge", "file"]
     label: str | None = Field(default=None, max_length=300)
     quote: str | None = Field(default=None, max_length=2000)
     page: int | None = Field(default=None, ge=1)
     section: str | None = Field(default=None, max_length=300)
-    file_id: str | None = Field(default=None, max_length=64)
-    item_id: str | None = Field(default=None, max_length=128)
+    file_id: str | None = Field(default=None, max_length=64, pattern=NO_CONTROL)
+    item_id: str | None = Field(default=None, max_length=128, pattern=NO_CONTROL)
     version: int | None = Field(default=None, ge=1)
-    app: str | None = Field(default=None, max_length=120)
-    tool: str | None = Field(default=None, max_length=120)
-    record_id: str | None = Field(default=None, max_length=200)
-    call_key: str | None = Field(default=None, max_length=200)
-    signed_in_as: str | None = Field(default=None, max_length=320)
+    app: str | None = Field(default=None, max_length=120, pattern=NO_CONTROL)
+    tool: str | None = Field(default=None, max_length=120, pattern=NO_CONTROL)
+    record_id: str | None = Field(default=None, max_length=200, pattern=NO_CONTROL)
+    call_key: str | None = Field(default=None, max_length=200, pattern=NO_CONTROL)
+    signed_in_as: str | None = Field(default=None, max_length=320, pattern=NO_CONTROL)
     read_at: datetime | None = None
 
 
@@ -373,8 +377,8 @@ class WrittenIn(In):
     # The turn that writes: every write naming it shows people one version. Left out, a person is typing.
     turn_id: RecordId | None = None
     run_id: RecordId | None = None
-    type_id: str | None = Field(default=None, min_length=1, max_length=64)
-    type_version: int | None = Field(default=None, ge=1)
+    type_id: str | None = Field(default=None, min_length=1, max_length=64, pattern=NO_CONTROL)
+    type_version: int | None = Field(default=None, ge=1, le=MAX_NUMBER)
 
     @model_validator(mode="after")
     def _one_each(self) -> WrittenIn:
@@ -385,7 +389,7 @@ class WrittenIn(In):
 
 class WrittenSectionWrite(In):
     # The revision the writer last read; a write after it by anyone but this turn refuses this one.
-    base_revision: int = Field(ge=1)
+    base_revision: int = Field(ge=1, le=MAX_NUMBER)
     text: str = Field(max_length=100_000)
     sources: list[WrittenSourceIn] = Field(default_factory=list[WrittenSourceIn], max_length=100)
     turn_id: RecordId | None = None
