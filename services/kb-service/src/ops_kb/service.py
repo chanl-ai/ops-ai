@@ -4300,12 +4300,14 @@ class KnowledgeService:
             "owner": i.owner,
             "ownerName": (named or {}).get(i.owner, i.owner),
             "version": f"v{i.version}",
-            # A duplicate left out of search (a skipped copy too) has live pieces that answer nothing.
+            # A duplicate left out of search (a skipped copy too) has live pieces that answer nothing, as a retired
+            # document has.
             **(
                 ItemParts(answeringVersion=f"v{i.version}")
                 if i.status in NEWEST_NOT_INDEXED
                 and i.chunk_count
                 and i.duplicate_of is None
+                and i.retired_at is None
                 and i.answering_file_id != i.file_id
                 else ItemParts()
             ),
