@@ -643,3 +643,20 @@ async def test_a_saved_owner_reaches_the_passages(client: httpx.AsyncClient, eng
     url, _, item = await push_source(client)
     data(await client.patch(url, json={"owner": "ana@harborpine.example"}))
     assert await details_of(engine, tenant, item, "owner") == {("ana@harborpine.example",)}
+
+
+async def test_a_save_rewrites_passages_holding_long_and_short_details(
+    tool_client: httpx.AsyncClient, tools: FakeTools, engine: AsyncEngine, tenant: str
+) -> None:
+    """One batch writes them all, and a database's driver sizes a batch from what it is given."""
+    long = "regional desk " * 400
+    described(tools, {x: {"Notes": long if x == "ka2" else "short"} for x in tools.articles})
+    source_id = await mapped_source(tool_client, ("notes", "Notes"))
+    titles = {a["title"] for a in tools.articles.values()}  # an attachment has no details of its own
+    found = await tool_source.items(tool_client, source_id)
+    ids = [row["id"] for title, row in found.items() if title in titles]
+
+    data(await tool_client.patch(f"/v1/sources/{source_id}", json={"sensitivity": "confidential"}))
+
+    held = {d for x in ids for d in await details_of(engine, tenant, x, "sensitivity", "notes")}
+    assert held == {("confidential", "short"), ("confidential", long.strip())}, {(s, len(n)) for s, n in held}
