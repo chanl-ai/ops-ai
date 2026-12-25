@@ -498,3 +498,26 @@ async def test_a_documents_pieces_are_searched_and_paged_on_the_server(
     second = await _page(kb, f"/v1/items/{item}/chunks", search="refund", pageSize=1, page=2)
     assert [c["index"] for c in second["data"]] == [2]
     assert (await kb.get("/v1/items/item_missing/chunks")).status_code == 404
+
+
+async def test_sources_not_in_a_base_leave_out_the_attached_ones_and_count_the_rest(
+    kb: httpx.AsyncClient,  # noqa: F811
+    engine: AsyncEngine,
+    tenant: str,
+) -> None:
+    """Choosing an existing source for a base: the list leaves out what the base already reads, and its total and
+    counts are of what is left. A base the person may not read, or that does not exist, answers 404."""
+    rates, hardship, mortgages = await _seed_sources(engine, tenant, "team_ops", "Rates", "Hardship", "Mortgages")
+    body = {"name": "Lending", "owner": "james@harborpine.example", "sourceIds": [rates, hardship]}
+    made = await kb.post("/v1/knowledge-bases", json=body)
+    assert made.status_code == 201, made.text
+    base = made.json()["data"]["id"]
+
+    left = await _page(kb, "/v1/sources", notInKb=base)
+    assert [r["id"] for r in left["data"]] == [mortgages]
+    assert (left["pagination"]["total"], left["facets"]["type"]) == (1, {"file": 1})
+    assert (await _page(kb, "/v1/sources"))["pagination"]["total"] == 3, "without the filter the list is whole"
+
+    unknown = await kb.get("/v1/sources", params={"notInKb": "kb_nothing"})
+    theirs = await kb.get("/v1/sources", params={"notInKb": base}, headers=outsider(tenant))
+    assert (unknown.status_code, theirs.status_code) == (404, 404), (unknown.text, theirs.text)
