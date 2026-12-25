@@ -8,8 +8,12 @@ from __future__ import annotations
 from typing import cast
 
 from ops_agents.graphs.definition import WorkflowDefinition
-from ops_agents.store.agent_registry import PublishRequestRow, registry_agents
+from ops_agents.store.agent_registry import PublishRequestRow
+from ops_agents.store.guardrails import registry_guardrails
 from ops_agents.store.review_sources import ReviewSources
+from ops_agents.store.skills import registry_skills
+from ops_agents.store.widgets import registry_widgets
+from ops_agents.store.workflow_registry import registry_workflows
 from ops_engine.store import DefinitionRow
 from ops_service_kit import narrow
 from ops_service_kit.errors import Conflict, NotFound, Unprocessable, ValidationFailed
@@ -25,7 +29,7 @@ from . import (
     tool_access_reviews,
     tool_module_reviews,
 )
-from .agent_registry import ReviewView, go_live, registry, review_view
+from .agent_registry import ReviewView, ServedAgent, build_agent, deleted_record, registry, review_view, serve
 from .auth import Principal, require_asker, require_not_own, require_reviews_decide, review_teams
 from .deps import Runtime
 from .guardrails import guardrails
@@ -35,7 +39,6 @@ from .skills import publish as publish_skill
 from .skills import review_body as skill_review_body
 from .skills import skills
 from .widgets import publish as publish_widget
-from .widgets import widgets
 from .workflow_registry import publish as publish_workflow
 from .workflow_registry import registry as workflow_registry
 
@@ -46,6 +49,16 @@ SAVED_KINDS = ("agent", "guardrail", "skill", "widget", deployment_reviews.KIND,
 # decision, so a withdraw here would leave tools-service holding a review nobody can decide.
 WITHDRAWABLE = ("agent", "guardrail", "skill", "widget", engine_lifecycle.KIND, "workflow")
 WITHDRAWN_EVENT = "publish_request.withdrawn"
+# Kinds that publish a record of a registry table, by the table that names its owning team.
+RECORDS = {
+    "guardrail": registry_guardrails,
+    "skill": registry_skills,
+    "widget": registry_widgets,
+    "workflow": registry_workflows,
+}
+# The owner of a request whose record is gone: no team's, unlike None, a record every team sees. No team id is
+# empty, so it matches none.
+GONE = ""
 
 
 def is_request_id(review_id: str) -> bool:
@@ -86,10 +99,9 @@ async def view(
             },
         )
     if req.kind == "skill":
-        row = await skills(rt).row(req.subject_id)
-        v = review_view(
-            req, name=narrow.required(req.body, "skillName", str), slug=row.slug, sla_hours=await sla_hours(rt)
-        )
+        kept = deleted_record(req)
+        slug = narrow.required(kept, "slug", str) if kept else (await skills(rt).row(req.subject_id)).slug
+        v = review_view(req, name=narrow.required(req.body, "skillName", str), slug=slug, sla_hours=await sla_hours(rt))
         v.pop("publish", None)
         policy = {**v["policy"], "id": "gp_skill_publish", "name": "Skill publish"}
         return cast(
@@ -105,9 +117,13 @@ async def view(
             },
         )
     if req.kind == "guardrail":
-        row = await guardrails(rt).row(req.subject_id)
+        if (kept := deleted_record(req)) is not None:
+            name, slug = narrow.required(kept, "name", str), narrow.required(kept, "slug", str)
+        else:
+            row = await guardrails(rt).row(req.subject_id)
+            name, slug = row.name, row.slug
         # A guardrail publish shows as a publish request; the topics it would block are its reasoning.
-        v = review_view(req, name=row.name, slug=row.slug, sla_hours=await sla_hours(rt))
+        v = review_view(req, name=name, slug=slug, sla_hours=await sla_hours(rt))
         v.pop("publish", None)
         topics = narrow.an_object(req.body["config"], "the guardrail's config")["topics"]
         policy = {**v["policy"], "id": "gp_guardrail_publish", "name": "Guardrail publish"}
@@ -152,31 +168,54 @@ async def in_acting_team(rt: Runtime, req: PublishRequestRow, *, asked_from: boo
     acting = isolation.team()
     if acting is None:
         return True
-    key = (str(req.subject_id), int(req.version))
-    versions = await engine_lifecycle.definitions(rt).pinned({key}) if req.kind == engine_lifecycle.KIND else {}
-    [owner] = await _owners(rt, [req], versions)
+    owner = await _owner(rt, req)
     asked = req.body.get("teamId") if asked_from else None
-    return owner is None or acting in (owner, asked)
+    return owner is None or (owner != GONE and acting in (owner, asked))
 
 
 async def _owners(
     rt: Runtime, requests: list[PublishRequestRow], versions: dict[tuple[str, int], DefinitionRow]
 ) -> list[str | None]:
-    """subject_team of each request, with agents read in one query and workflows from the versions already read
-    (`versions`, the requested versions), so a list's reads do not grow with its requests."""
-    reg, asked = registry(rt), {str(r.subject_id) for r in requests if r.kind == "agent"}
-    async with reg.tx() as c:
-        agents = await reg.owner_teams(c, registry_agents, asked, "the team each publish request is a task of")
+    """The team that owns what each request would ship: the team kept with a request whose record was deleted, else
+    the record's own, None when no team owns it and GONE when the record is no longer there. Agents are read in one
+    query and workflows from the versions already read (`versions`, the requested versions), so a list's reads do not
+    grow with its agents and workflows. Read whoever is acting: the owning team decides who may review."""
+    agents = await registry(rt).tenant_owners({str(r.subject_id) for r in requests if r.kind == "agent"})
     out: list[str | None] = []
     for r in requests:
-        if r.kind == "agent":
-            out.append(agents.get(str(r.subject_id)))
+        subject = str(r.subject_id)
+        if r.team_id:
+            out.append(r.team_id)
+        elif r.kind == "agent":
+            out.append(agents[subject] or None if subject in agents else GONE)
         elif r.kind == engine_lifecycle.KIND:
-            row = versions.get((str(r.subject_id), int(r.version)))
-            out.append((row.team_id if row else None) or None)
+            row = versions.get((subject, int(r.version)))
+            out.append(row.team_id or None if row and engine_lifecycle.is_asked(r, row) else GONE)
+        elif (table := RECORDS.get(r.kind)) is not None:
+            held = await registry(rt).tenant_owners({subject}, table)
+            out.append(held[subject] or None if subject in held else GONE)
         else:
-            out.append(await subject_team(rt, r))
+            out.append(await _named_team(rt, r))
     return out
+
+
+async def _owner(rt: Runtime, req: PublishRequestRow) -> str | None:
+    key = (str(req.subject_id), int(req.version))
+    versions = await engine_lifecycle.definitions(rt).pinned({key}) if req.kind == engine_lifecycle.KIND else {}
+    return (await _owners(rt, [req], versions))[0]
+
+
+async def _named_team(rt: Runtime, req: PublishRequestRow) -> str | None:
+    """The team of a request that publishes no registry record: the one it names, or the Security team."""
+    if req.kind == deployment_reviews.KIND:
+        return deployment_reviews.team(req)
+    if req.kind == tool_module_reviews.KIND:
+        return await tool_module_reviews.team(rt, req)
+    if req.kind == tool_access_reviews.KIND:
+        return tool_access_reviews.team(req)
+    if req.kind == egress_host_reviews.KIND:
+        return await egress_host_reviews.team(rt)
+    raise ValueError(f"unknown publish request kind {req.kind}")
 
 
 async def all_views(rt: Runtime) -> list[ReviewView]:
@@ -207,30 +246,11 @@ async def all_views(rt: Runtime) -> list[ReviewView]:
 
 async def subject_team(rt: Runtime, req: PublishRequestRow) -> str | None:
     """The team that owns what a publish request would ship, which is the team that reviews it; None when no team owns
-    it (a seeded record every team sees)."""
-    kind, subject = req.kind, str(req.subject_id)
-    # Read whoever is acting: the owning team decides who may review, so it must be found even from another team.
-    if kind == "agent":
-        return await registry(rt).owner_team(subject)
-    if kind == "guardrail":
-        return await guardrails(rt).owner_team(subject)
-    if kind == "skill":
-        return await skills(rt).owner_team(subject)
-    if kind == "widget":
-        return await widgets(rt).owner_team(subject)
-    if kind == deployment_reviews.KIND:
-        return deployment_reviews.team(req)
-    if kind == tool_module_reviews.KIND:
-        return await tool_module_reviews.team(rt, req)
-    if kind == tool_access_reviews.KIND:
-        return tool_access_reviews.team(req)
-    if kind == egress_host_reviews.KIND:
-        return await egress_host_reviews.team(rt)
-    if kind == engine_lifecycle.KIND:
-        # The requested version, as `_owners` reads it: before a first publish no version serves the workflow.
-        row = await engine_lifecycle.definitions(rt).row(subject, int(req.version))
-        return (row.team_id if row is not None else None) or None
-    return await workflow_registry(rt).owner_team(subject)
+    it (a seeded record every team sees). Not found when the record is gone: nobody opens or decides its request."""
+    team = await _owner(rt, req)
+    if team == GONE:
+        raise NotFound(f"Publish request {req.id}")
+    return team
 
 
 async def require_publish_reviewer(rt: Runtime, req: PublishRequestRow, approver_teams: list[str]) -> None:
@@ -288,26 +308,48 @@ async def decide(
     reason = (reason or "").strip() or None
     if decision != "approved" and reason is None:
         raise ValidationFailed("A reason is required to reject or return.", code="reason_required")
-    if req.kind == "agent" and decision == "approved":
-        await _require_evals_pass(rt, req)
-    if req.kind == engine_lifecycle.KIND and decision == "approved":
-        # Read as the owning team, as the publish below is; the request stays pending for after the resume.
-        with isolation.scope(isolation.tenant(), await subject_team(rt, req) or isolation.team()):
-            await engine_lifecycle.require_agents_running(rt, req)
-    if not await reg.decide_request(request_id, decision, approver.email, reason):
-        raise Conflict(f"{request_id} was decided by someone else first.", code="already_decided")
     # The reviewer holds reviews.decide in the owning team, which need not be the team they act in: the publish reads
     # and writes the record as that team, as the record's own page would.
     with isolation.scope(isolation.tenant(), await subject_team(rt, req) or isolation.team()):
         if req.kind == tool_module_reviews.KIND:
             # tools-service applies every decision, not only an approval: a no withdraws the version or returns it to
             # draft.
+            await _record(rt, req, decision, approver, reason)
             await tool_module_reviews.apply(rt, req)
         elif req.kind == egress_host_reviews.KIND:
+            await _record(rt, req, decision, approver, reason)
             await egress_host_reviews.apply(rt, req)
         elif decision == "approved":
-            await _publish(rt, req, approver.email)
+            await _approve(rt, req, approver, reason)
+        else:
+            await _record(rt, req, decision, approver, reason)
         return (await view(rt, await reg.request(request_id))).copy()
+
+
+async def _record(rt: Runtime, req: PublishRequestRow, decision: str, approver: Principal, reason: str | None) -> None:
+    if not await registry(rt).decide_request(req.id, decision, approver.email, reason):
+        raise Conflict(f"{req.id} was decided by someone else first.", code="already_decided")
+
+
+async def _approve(rt: Runtime, req: PublishRequestRow, approver: Principal, reason: str | None) -> None:
+    """The approval and the publish it runs, saved together or not at all, so a publish that fails leaves the request
+    pending. What asks another service or can fail without the database comes first, with no transaction open; the
+    agent is served only once its publish is committed."""
+    built: ServedAgent | None = None
+    if req.kind == "agent":
+        await _require_evals_pass(rt, req)
+        subject, version = str(req.subject_id), int(req.version)
+        built = build_agent(rt, subject, version, (await registry(rt).version(subject, version)).spec)
+    if req.kind == engine_lifecycle.KIND:
+        await engine_lifecycle.require_agents_running(rt, req)
+    async with isolation.request_transaction():
+        # The request's row is locked before the record's, the order a delete takes (`withdraw_for_delete`).
+        await _record(rt, req, "approved", approver, reason)
+        await _publish(rt, req, approver.email)
+        # Read after the publish has locked the agent's row: a pause either shows here or waits for this commit.
+        paused = built is not None and (await registry(rt).row(str(req.subject_id))).paused
+    if built is not None and not paused:
+        serve(rt, built)
 
 
 async def _require_evals_pass(rt: Runtime, req: PublishRequestRow) -> None:
@@ -342,10 +384,7 @@ async def _publish(rt: Runtime, req: PublishRequestRow, by: str) -> None:
         await engine_lifecycle.approve(rt, req)
         return
     if req.kind == "agent":
-        reg = registry(rt)
-        await reg.publish(subject, version, by=by, review_id=req.id)
-        if not (await reg.row(subject)).paused:
-            go_live(rt, subject, version, (await reg.version(subject, version)).spec)
+        await registry(rt).publish(subject, version, by=by, review_id=req.id)
         return
     d = WorkflowDefinition.model_validate(req.body["definition"])
     await publish_workflow(
@@ -375,9 +414,9 @@ async def withdraw(rt: Runtime, me: Principal, request_id: str) -> ReviewView:
     require_asker(me, req.requested_by, what=f"the withdraw of {request_id}")
     if req.status != "pending":
         raise Conflict(f"{request_id} was already {req.status}.", code="already_decided")
+    team = await subject_team(rt, req) or isolation.team() or ""
     if not await reg.withdraw_request(request_id, me.email):
         raise Conflict(f"{request_id} was decided before it could be withdrawn.", code="already_decided")
-    team = await subject_team(rt, req) or isolation.team() or ""
     await service_events.emit(
         rt,
         name=WITHDRAWN_EVENT,

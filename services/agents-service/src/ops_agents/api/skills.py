@@ -33,7 +33,7 @@ from ..store.agent_registry import PublishRequestRow
 from ..store.skill_list import pinning_agents, published_pinning
 from ..store.skills import SkillRegistry, SkillRow, SkillVersionRow, slug_of
 from ..store.tenancy import NoTenantError
-from .agent_registry import SEED_BY, SEED_TEAM, AgentSpec, SkillPin, seed_agent_version
+from .agent_registry import SEED_BY, SEED_TEAM, AgentSpec, SkillPin, deleted_record, seed_agent_version
 from .agent_registry import registry as agent_registry
 from .child_runs import published_workflows
 from .deps import Runtime
@@ -1058,14 +1058,18 @@ def review_record(live: SkillVersionRow | None, v: SkillVersionRow, warnings: Se
 async def review_body(rt: Runtime, req: PublishRequestRow) -> Json:
     """A skill publish request as the console's `skillPublish`: the record kept when it opened, with the skill's
     owning team and the agents that pin the skill now."""
-    body, row = req.body, await skills(rt).row(req.subject_id)
+    body, kept = req.body, deleted_record(req)
+    if kept is not None:
+        owner = narrow.required(kept, "ownerTeam", str)
+    else:
+        owner = (await skills(rt).row(req.subject_id)).owner_team
     v = await skills(rt).version(req.subject_id, int(req.version))
     users = await pinning_agents(rt.db, req.subject_id)
     return {
         "skillId": req.subject_id,
         "skillName": body["skillName"],
-        "ownerTeam": row.owner_team,
-        "ownerTeamName": (await team_name(rt, row.owner_team))["teamName"],
+        "ownerTeam": owner,
+        "ownerTeamName": (await team_name(rt, owner))["teamName"],
         "fromVersion": body.get("fromVersion"),
         "toVersion": int(req.version),
         "editClass": "re_test",

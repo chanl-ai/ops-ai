@@ -376,6 +376,9 @@ async def publish(
     console graph beside it and points the workflow at it."""
     assert rt.graph_store is not None
     reg = registry(rt)
+    row = await reg.find(workflow_id)
+    if row is not None and row.status == "deleted":
+        raise Conflict(f"Workflow {workflow_id} was deleted before it was published.", code="workflow_deleted")
     previous = await reg.versions(workflow_id)
     version = await rt.graph_store.publish(workflow_id, d.model_dump(mode="json"), d.digest(), now_iso())
     changes = ["First version"] if not previous else _graph_changes(previous[0].graph, graph)

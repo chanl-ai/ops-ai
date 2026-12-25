@@ -4,6 +4,7 @@ workflows. `api/agent_registry.py` decides what is live and builds the console's
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Mapping
 from typing import ClassVar
 
 import sqlalchemy as sa
@@ -20,7 +21,7 @@ from ops_service_kit.names import SLUG_SUFFIX
 from ops_service_kit.names import slugify as kit_slugify
 from ops_store import Guarantee, isolation
 from ops_store.audit import record as record_audit
-from ops_store.dialect import json_text
+from ops_store.dialect import json_text, locked
 from ops_store.listing import LISTED, ListPage, list_page
 from ops_store.rows import one
 from ops_store.rows import rows as read_rows
@@ -117,7 +118,8 @@ publish_requests = sa.Table(
     sa.Column("decided_by", sa.String(200)),
     sa.Column("decision_reason", sa.Text),
     sa.Column("body", sa.JSON, nullable=False),
-    # The team of the agent or workflow the request publishes (agents 0106); empty until the stores write it.
+    # The team of the record the request publishes (agents 0106), written when that record is deleted; empty
+    # while it exists, since the record itself names its team.
     sa.Column("team_id", sa.String(64), nullable=False, server_default=""),
     sa.Index("ix_registry_publish_requests_team", "tenant_id", "team_id"),
     # The primary key leads with tenant_id, so this adds nothing; it stays until a migration drops it.
@@ -127,6 +129,9 @@ publish_requests = sa.Table(
 sa.Index("ix_registry_publish_requests_subject", publish_requests.c.kind, publish_requests.c.subject_id)
 # Whether one workflow's request is pending, within the tenant (agents 0112).
 sa.Index("ix_registry_publish_requests_tenant_subject", publish_requests.c.tenant_id, publish_requests.c.subject_id)
+# What a request keeps of its record once that is deleted (`withdraw_for_delete`): its name, slug and owner team,
+# so the request still opens for the team that owned it.
+DELETED_RECORD = "deletedRecord"
 # A request id's prefix by kind; workflow kinds take WFP.
 REQUEST_PREFIXES = {
     "agent": "AGP",
@@ -422,15 +427,15 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
         refusal by the owning team, never for showing the agent."""
         return (await self.owner_teams(conn, registry_agents, {agent_id}, OWNER)).get(agent_id)
 
-    async def tenant_owners(self, ids: set[str]) -> dict[str, str]:
-        """Of `ids`, the agents the caller's tenant holds, each with its owning team ('' for none), whoever is acting.
-        The serving catalogue holds every tenant's agents by id, so a route asks this before it serves one from it;
-        only for deciding a refusal, never for showing the agent."""
+    async def tenant_owners(self, ids: set[str], table: sa.Table = registry_agents) -> dict[str, str]:
+        """Of `ids`, the agents (or the records of `table`) the caller's tenant holds, each with its owning team (''
+        for none), whoever is acting. The serving catalogue holds every tenant's agents by id, so a route asks this
+        before it serves one from it; only for deciding a refusal, never for showing the record."""
         if not ids:
             return {}
-        named = registry_agents.c.id.in_(sorted(ids)) if len(ids) <= OWNER_IDS_PER_QUERY else sa.true()
-        q = sa.select(registry_agents.c.id, registry_agents.c.team_id).where(
-            registry_agents.c.tenant_id == current_tenant(), named, any_team(registry_agents, OWNER)
+        named = table.c.id.in_(sorted(ids)) if len(ids) <= OWNER_IDS_PER_QUERY else sa.true()
+        q = sa.select(table.c.id, table.c.team_id).where(
+            table.c.tenant_id == current_tenant(), named, any_team(table, OWNER)
         )
         with isolation.tenant_wide(OWNER):
             async with self.tx() as c:
@@ -862,16 +867,17 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
     async def delete(self, agent_id: str) -> None:
         async with self.tx() as c:
             await self.row(agent_id, c)
-            await c.execute(
-                agent_skill_pins.delete().where(mine(agent_skill_pins), agent_skill_pins.c.agent_id == agent_id)
-            )
-            await c.execute(registry_agent_versions.delete().where(registry_agent_versions.c.agent_id == agent_id))
-            await c.execute(registry_agents.delete().where(registry_agents.c.id == agent_id))
+            # Before the agent's own rows, the order an approval locks them in, so the two never deadlock.
             await c.execute(
                 publish_requests.delete().where(
                     _mine(), publish_requests.c.kind == "agent", publish_requests.c.subject_id == agent_id
                 )
             )
+            await c.execute(
+                agent_skill_pins.delete().where(mine(agent_skill_pins), agent_skill_pins.c.agent_id == agent_id)
+            )
+            await c.execute(registry_agent_versions.delete().where(registry_agent_versions.c.agent_id == agent_id))
+            await c.execute(registry_agents.delete().where(registry_agents.c.id == agent_id))
 
     async def open_request(
         self,
@@ -1000,6 +1006,42 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
         )
         async with self.tx() as c:
             return (await c.execute(q)).rowcount == 1
+
+    async def withdraw_for_delete(
+        self,
+        kind: str,
+        subject_id: str,
+        *,
+        team: str,
+        name: str,
+        slug: str = "",
+        owner_team: str = "",
+        by: str,
+        digests: Mapping[int, str] | None = None,
+    ) -> None:
+        """Called first in the transaction that deletes a record: its pending requests are withdrawn, with no decider,
+        and every request of it, decided ones too, keeps the record's team, name and slug, so only that team opens it
+        after and a record saved later under the same id never lends it another. The request rows are locked before
+        the record's, the order an approval takes, so a delete beside an approval waits instead of deadlocking.
+        `digests`: the record's versions, for a kind whose id can be saved again after a delete; a request that kept
+        another digest asked for the earlier record, so it is not given this one's team."""
+        r = publish_requests
+        mine_of = sa.select(r).where(_mine(), r.c.kind == kind, r.c.subject_id == subject_id).order_by(r.c.id)
+        record: Json = {"name": name, "slug": slug, "ownerTeam": owner_team}
+        async with self.tx() as c:
+            for req in await read_rows(c, locked(mine_of, r), PublishRequestRow):
+                asked = req.body.get("digest")
+                other = digests is not None and asked is not None and digests.get(req.version) != asked
+                if req.team_id or other:
+                    continue  # an earlier record's, deleted before this one was saved under its id
+                values: Json = {"team_id": team, "body": {**req.body, DELETED_RECORD: record}}
+                if req.status == "pending":
+                    values |= {
+                        "status": "withdrawn",
+                        "decided_at": now_iso(),
+                        "decision_reason": f"Withdrawn when {by} deleted what it asked to publish",
+                    }
+                await c.execute(r.update().where(_mine(), r.c.id == req.id).values(**values))
 
     async def decide_request(self, request_id: str, status: str, by: str, reason: str | None) -> bool:
         """Records the decision on a pending request; False when another decision got there first."""
