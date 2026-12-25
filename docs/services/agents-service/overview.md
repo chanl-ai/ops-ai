@@ -416,7 +416,7 @@ An agent's reply carries `governance`: its `owner`, its `sponsor` and its `dataC
 | Part | Detail |
 |---|---|
 | `PUT /v1/agents/{id}/governance` | Sets `owner`, `sponsor` (an email) or `dataClass`; a field left out stays, null clears it. Needs `agents.edit`. 422 `not_in_team` when the person is not an active member of the agent's team, 422 `class_below_tools` with the lowest class allowed in `details.minimum`, 503 `dependency_unavailable` when the team's people or the tools' classes cannot be read |
-| A new agent | The person who creates it is its owner; the team's admin is its sponsor when the team has exactly one. An agent a service creates has neither |
+| A new agent | The person who creates it, also through the assistant or an MCP link, is its owner when they are an active member of its team; the team's admin is its sponsor when the team has exactly one. An agent no person creates has neither, and neither is set while the team's people cannot be read |
 | Data class | The higher of the declared class and the highest its granted tools declare. Grants that declare none are listed in `notCounted`; a class nobody can tell has the status `unknown` and is never public |
 | People | Names, roles and membership come from platform-service (`GET /v1/team-people`), kept a minute for reads and asked live for a write or a publish. A caller without `access.view` gets the role without the name and email. The agents list does not look people up: `name`, `role` and `inTeam` are null there |
 | Publish | With the team's `ownerRequired` policy on, the check, the request and the approval refuse with `owner_missing`, `owner_left` or `owner_setting_unread` (`api/owner_gate.py`) |

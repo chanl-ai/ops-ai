@@ -113,18 +113,18 @@ def exported_governance(me: Principal, row: AgentRow, tool_ids: list[str], direc
 
 
 async def starting_people(rt: Runtime, me: Principal, team: str) -> tuple[str | None, str | None]:
-    """A new agent's owner and sponsor: the person who creates it, and the team's admin when it has exactly one. An
-    agent a service or a key makes has neither; platform-service being down leaves the sponsor empty."""
-    if caller_of(me).kind != "person" and not me.for_person:
+    """A new agent's owner and sponsor: the person who makes it, themselves or through a service that acts for them,
+    when they are an active member of its team (an admin may make one in a team they are not in), and the team's admin
+    when it has exactly one. An agent no person makes has neither, and neither is set while who is in the team cannot
+    be read."""
+    if (caller_of(me).kind != "person" and not me.for_person) or rt.team_people is None:
         return None, None
-    owner = me.email.strip().lower() or None
-    if rt.team_people is None:
-        return owner, None
     try:
-        admins = (await rt.team_people.live(team, set())).admins
+        found = await rt.team_people.live(team, {me.email.strip()} - {""})
     except PeopleUnread:
-        return owner, None
-    return owner, admins[0].email.lower() if len(admins) == 1 else None
+        return None, None
+    owner = found.people[0].email.lower() if found.people else None
+    return owner, found.admins[0].email.lower() if len(found.admins) == 1 else None
 
 
 def _unavailable(what: str) -> ServiceUnavailable:

@@ -43293,7 +43293,7 @@
         "x-ops-public": "sdk"
       },
       "post": {
-        "description": "Creates a draft at version 1. With `spec`, the document is checked as a spec save checks it: 422 `spec_invalid`\nnaming each broken rule, 503 `dependency_unavailable` when a lookup cannot answer, and nothing is created. The\nperson creating it is its owner, and the team's admin its sponsor when the team has exactly one.",
+        "description": "Creates a draft at version 1. With `spec`, the document is checked as a spec save checks it: 422 `spec_invalid`\nnaming each broken rule, 503 `dependency_unavailable` when a lookup cannot answer, and nothing is created. The\nperson creating it is its owner when they are an active member of the team, and the team's admin its sponsor when\nthe team has exactly one; neither is set when who is in the team cannot be read.",
         "operationId": "agents_create",
         "parameters": [
           {

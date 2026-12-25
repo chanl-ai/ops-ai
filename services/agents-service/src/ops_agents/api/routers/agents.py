@@ -440,7 +440,8 @@ async def changeable(rt: Runtime, me: Principal, agent_id: str, action: str) -> 
 async def create_agent(rt: Rt, me: Mk, body: AgentInput) -> JSONResponse:
     """Creates a draft at version 1. With `spec`, the document is checked as a spec save checks it: 422 `spec_invalid`
     naming each broken rule, 503 `dependency_unavailable` when a lookup cannot answer, and nothing is created. The
-    person creating it is its owner, and the team's admin its sponsor when the team has exactly one."""
+    person creating it is its owner when they are an active member of the team, and the team's admin its sponsor when
+    the team has exactly one; neither is set when who is in the team cannot be read."""
     if not me.team_id:
         # A dev session naming no team acts across teams; an agent belongs to exactly one.
         raise ValidationFailed(
