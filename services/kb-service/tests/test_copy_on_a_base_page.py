@@ -6,6 +6,7 @@ from __future__ import annotations
 from typing import Any
 
 import httpx
+import pytest
 import sqlalchemy as sa
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -89,6 +90,7 @@ def rows_visited(plan: dict[str, Any]) -> int:
     return max(1, round(read)) * round(plan["Actual Loops"]) + sum(rows_visited(p) for p in plan.get("Plans", []))
 
 
+@pytest.mark.postgresql_only("reads PostgreSQL's query plan (EXPLAIN, ANALYZE)")
 async def test_a_sources_copies_are_read_without_pairing_every_text_with_every_document(
     engine: AsyncEngine, tenant: str
 ) -> None:
