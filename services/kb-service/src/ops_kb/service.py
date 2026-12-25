@@ -2170,20 +2170,25 @@ class KnowledgeService:
                     values["status"] = "superseded"
                 else:
                     values["status"] = "rejected"
-                await self.store.update_change(who.tenant_id, change_id, values)
+                await self._decide(who, change_id, values)
                 continue
             if decision == "edit":
                 detail: dict[str, JsonValue] = {**detail_of(d), **(edit or {})}
                 values = {"detail": detail, "after": f"Q: {detail['question']}\nA: {detail['answer']}"}
             else:
                 values["status"] = "approved" if decision == "approve" else "rejected"
-            await self.store.update_change(who.tenant_id, change_id, values)
+            await self._decide(who, change_id, values)
             items.add(str(d.item_id))
         for item_id in items:
             await self._faq_units(who, item_id)
         await self.embed_now(who.tenant_id)
         decided = {c["id"]: c for c in await self._changes_out(who, await self.store.changes(who.tenant_id, ids=ids))}
         return [decided[i] for i in ids]
+
+    async def _decide(self, who: Who, change_id: str, values: ChangeChanges) -> None:
+        """Records a decision or an edit; refused when another one reached the change first."""
+        if not await self.store.update_change(who.tenant_id, change_id, values):
+            raise Conflict("That draft was just decided; there is nothing to decide.", code="draft_decided")
 
     async def _known_questions(self, tenant: str, item_id: str) -> dict[str, list[str]]:
         """The questions the item's live pieces have, by piece_digest of their text: a piece split again with the same
@@ -2208,6 +2213,8 @@ class KnowledgeService:
     async def _is_own_file(self, who: Who, existing: ItemRow, digest: str) -> bool:
         """Whether `digest` is that of the file the item's current version was built from. While a newer file is
         waited for or has failed, the item holds that file's digest and the version row holds its own."""
+        if existing.current_file_id == "":
+            return False
         if existing.status not in NEWEST_NOT_INDEXED:
             return existing.digest == digest
         rows = await self.store.versions(who.tenant_id, existing.id)
@@ -2468,9 +2475,11 @@ class KnowledgeService:
         """Before `values` mark an item as waiting for, or failed on, a newer file: what answers now is recorded."""
         if existing.status not in ("indexed", "skipped"):
             return
-        await self.store.keep_current_version(
-            who.tenant_id, existing.id, version=existing.version, file_id=existing.file_id, digest=existing.digest
-        )
+        # A version that names no file stays so: the item's file is not the one that answers.
+        if existing.current_file_id != "":
+            await self.store.keep_current_version(
+                who.tenant_id, existing.id, version=existing.version, file_id=existing.file_id, digest=existing.digest
+            )
         if existing.status == "skipped":
             values["duplicate_of"] = SKIPPED_COPY
 
@@ -2589,7 +2598,14 @@ class KnowledgeService:
                 kept["tag"] = fetched["tag"]
             if "gone_count" in fetched:
                 kept["gone_count"] = fetched["gone_count"]
-            await self.store.update_item(who.tenant_id, existing.id, kept)
+            if not await self.store.update_item(who.tenant_id, existing.id, kept, version=existing.version):
+                # A version approved since this read keeps its own file.
+                return replace(settled_row(existing, {}, unchanged=True), set_aside=True)
+            if existing.current_file_id == "":
+                # The newest file holds the text that answers, so it is the one to cite again.
+                await self.store.keep_current_version(
+                    who.tenant_id, existing.id, version=existing.version, file_id=file_id, digest=digest
+                )
             return settled_row(existing, kept, unchanged=True)
         item_id = existing.id if existing else new_id("itm")
         version = (existing.version + 1) if existing else 1
@@ -2759,7 +2775,8 @@ class KnowledgeService:
         found again (still waiting, or rejected) is not held twice."""
         held = [c for c in await self.store.changes(who.tenant_id) if c.item_id == existing.id]
         digest = str(item.get("content_digest"))
-        if any(c.origin == "sync" and detail_of(c).get("digest") == digest for c in held):
+        offered = (c for c in held if c.origin == "sync" and c.status in ("pending", "rejected"))
+        if any(detail_of(c).get("digest") == digest for c in offered):
             return await self._put_back(who, s, existing, late=late)
         for c in held:
             if c.origin == "sync" and c.status == "pending":
@@ -2793,13 +2810,14 @@ class KnowledgeService:
             return unchanged
         rows = await self.store.versions(who.tenant_id, existing.id)
         current = next((v for v in rows if v.status == "current"), None)
-        # A document left waiting with no version row has no earlier file to go back to.
+        # A document left waiting with no version row has no earlier file to go back to. It keeps the newest one,
+        # and a row naming no file records that this is not the file that answers.
         file_id = existing.current_file_id or existing.file_id
         skipped = existing.duplicate_of == SKIPPED_COPY
         values: ItemChanges = {
             "status": "skipped" if skipped else "indexed",
             "file_id": file_id,
-            "digest": current.digest if current else existing.digest,
+            "digest": current.digest if current and existing.current_file_id else existing.digest,
             "error_class": None,
             "error": None,
         }
@@ -2809,10 +2827,15 @@ class KnowledgeService:
             found = await self.files.describe(who.tenant_id, source_team(s), file_id)
             values["mime"], values["size"] = found.mime, found.size
         waiting = existing.status == "reading"
-        if not await self.store.update_item(
-            who.tenant_id, existing.id, values, only_if=existing.status, late=late and waiting
-        ):
-            return unchanged
+        async with isolation.request_transaction():
+            if not await self.store.update_item(
+                who.tenant_id, existing.id, values, only_if=existing.status, late=late and waiting
+            ):
+                return unchanged
+            if current is None:
+                await self.store.keep_current_version(
+                    who.tenant_id, existing.id, version=existing.version, file_id="", digest=""
+                )
         return replace(settled_row(existing, values, unchanged=True), set_aside=True)
 
     async def _apply_held(self, who: Who, change: ChangeRow, decided: ChangeChanges) -> bool:
@@ -2825,10 +2848,11 @@ class KnowledgeService:
         if now is None or now.version != change.from_version:
             return False
         async with isolation.request_transaction():
+            # First: a second decision waits on this row and then finds it decided, before anything is indexed.
+            await self._decide(who, change.id, {**decided, "status": "approved"})
             await self.store.index_version(
                 who.tenant_id, held["item"], held["version"], held["chunks"], new=False, change=None
             )
-            await self.store.update_change(who.tenant_id, change.id, {**decided, "status": "approved"})
         [s] = await self.store.sources(who.tenant_id, [change.source_id])
         try:
             await self._let_go_unused(who, s, [now.answering_file_id])

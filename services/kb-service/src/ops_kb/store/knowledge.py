@@ -862,9 +862,12 @@ class ItemRow(Out):
     @property
     def answering_file_id(self) -> str:
         """The file of the version that answers. `file_id` is the newest one; while that is being read or has failed,
-        an earlier version's pieces stay live and its file is the current version's."""
-        if self.status in NEWEST_NOT_INDEXED and self.chunk_count and self.current_file_id:
-            return self.current_file_id
+        an earlier version's pieces stay live and its file is the current version's. Empty when that file is not
+        known: the current version names none, or none is recorded and the newest file was never indexed."""
+        if self.current_file_id == "":
+            return ""
+        if self.status in NEWEST_NOT_INDEXED and self.chunk_count:
+            return self.current_file_id or ""
         return self.file_id
 
 
@@ -1952,15 +1955,25 @@ class KnowledgeStore(Store):
             return await rows(c, q.order_by(kb_items.c.created_at, kb_items.c.id), ItemRow)
 
     async def update_item(
-        self, tenant: str, item_id: str, values: ItemChanges, *, only_if: str | None = None, late: bool = False
+        self,
+        tenant: str,
+        item_id: str,
+        values: ItemChanges,
+        *,
+        only_if: str | None = None,
+        version: int | None = None,
+        late: bool = False,
     ) -> bool:
         """With `only_if`, written only while the item still has that status, so of two workers settling one reading
-        the second writes nothing; whether a row was written. `late` marks a reading that ended after the run that
+        the second writes nothing; `version` does the same for an item approved at a newer version since it was read.
+        Whether a row was written. `late` marks a reading that ended after the run that
         counted it: that run's counts move with the write, in its transaction."""
         i = kb_items
         q = sa.update(i).where(i.c.tenant_id == tenant, i.c.id == item_id)
         if only_if is not None:
             q = q.where(i.c.status == only_if)
+        if version is not None:
+            q = q.where(i.c.version == version)
         async with self.tx() as c:
             if late:
                 source = sa.select(i.c.source_id).where(
@@ -2258,12 +2271,15 @@ class KnowledgeStore(Store):
             team = await self._team_of(conn, kb_items, tenant, str(rows[0]["item_id"]))
             await conn.execute(sa.insert(kb_changes), [{**r, "tenant_id": tenant, "team_id": team} for r in rows])
 
-    async def update_change(self, tenant: str, change_id: str, values: ChangeChanges) -> None:
+    async def update_change(self, tenant: str, change_id: str, values: ChangeChanges) -> bool:
+        """Whether a row was written. A person's decision or edit (`decided_by` or `detail`) is written only while
+        the change can still be decided, so of two made at once the second writes nothing."""
         c = kb_changes
+        q = sa.update(c).where(c.c.tenant_id == tenant, c.c.id == change_id, team_visible(c))
+        if "decided_by" in values or "detail" in values:
+            q = q.where(c.c.status.in_(DECIDABLE))
         async with self.tx() as conn:
-            await conn.execute(
-                sa.update(c).where(c.c.tenant_id == tenant, c.c.id == change_id, team_visible(c)).values(**values)
-            )
+            return (await conn.execute(q.values(**values))).rowcount > 0
 
     async def replace_faq_units(self, tenant: str, item_id: str, units: list[FaqUnitWrite]) -> None:
         """The item's approved FAQ pairs as units of its live pieces, in place of the ones it had."""

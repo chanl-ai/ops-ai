@@ -138,7 +138,8 @@ _SEARCH = """
     hits AS (
         SELECT l.kb_id, c.id AS chunk_id, c.item_id, c.version, c.title, c.section, c.page, c.position, c.text,
                u.kind AS unit_kind, u.text AS unit_text, i.url, i.verified,
-               CASE WHEN i.status = 'indexed' THEN i.file_id ELSE COALESCE(cv.file_id, i.file_id) END AS file_id,
+               CASE WHEN cv.file_id = '' THEN NULL WHEN i.status = 'indexed' THEN i.file_id ELSE cv.file_id END
+                   AS file_id,
                (SELECT count(*) FROM unnest(q.terms) t WHERE u.tsv @@ to_tsquery('english', quote_literal(t)))
                    AS shared,
                cardinality(q.terms) AS total,
