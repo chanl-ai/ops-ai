@@ -15,6 +15,7 @@ const VIEWER = 'r.menon@harborpine.example';
 const platform = `http://127.0.0.1:${PLATFORM_PORT}`;
 const RULE = 'ownerRequired';
 const SHEET = 'Owner, sponsor and data class';
+// The button reads Edit; this is how its spoken name starts, before the agent's name.
 const EDIT = 'Edit owner and class';
 const NOTE = 'Ask for the card number before opening a dispute';
 const SHOTS = evidenceDir('uc-agents-8', 'ui');
@@ -105,7 +106,7 @@ await withUiStack(
       const listed = (await seen(options)) ? (await options.allInnerTexts()).map((t) => t.split('\n')[0].trim()) : [];
       const strangers = listed.filter((name) => !members.includes(name));
       await page.keyboard.press('Escape');
-      check('12 Edit owner and class opens the sheet, and its owner picker lists people of the team and nobody else', opened && listed.includes(people.owner?.name) && strangers.length === 0, { opened, listed, strangers, members });
+      check('12 Edit opens the sheet, and its owner picker lists people of the team and nobody else', opened && listed.includes(people.owner?.name) && strangers.length === 0, { opened, listed, strangers, members });
 
       // 13 Clearing the owner is one save of who answers for the agent: no rename and no new version of the agent.
       const before = sent.length;
@@ -180,10 +181,10 @@ await withUiStack(
       await vpage.goto(`${consoleUrl}/build/agents/${agent.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       const vgroup = vpage.getByTestId('agent-governance');
       const locked = vgroup.getByTestId('locked-agents-edit');
-      const lockedShown = (await seen(locked, 120_000)) && (await locked.isDisabled());
+      const lockedShown = (await seen(locked, 120_000)) && (await locked.isDisabled()) && (await locked.innerText()).trim() === 'Edit';
       const noEdit = await absentAfter(locked, vgroup.getByRole('button', { name: new RegExp(`^${EDIT} of `) }), '18 a viewer is offered no button that opens the owner sheet');
       const refused = await call('PUT', `/v1/agents/${agent.id}/governance`, { owner: null }, await asRole('viewer', 'team_ops'));
-      check('18 a viewer sees Edit owner and class locked with the reason one tap away, and PUT governance as them answers 403', lockedShown && noEdit && (await vgroup.getByTestId('locked-why').count()) === 1 && refused.status === 403, { lockedShown, noEdit, status: refused.status });
+      check('18 a viewer sees Edit locked with the reason one tap away, and PUT governance as them answers 403', lockedShown && noEdit && (await vgroup.getByTestId('locked-why').count()) === 1 && refused.status === 403, { lockedShown, noEdit, status: refused.status });
 
       check('no page error was thrown', errors.length === 0, errors);
     } finally {
