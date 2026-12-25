@@ -16,27 +16,34 @@ from test_ci_plan import plan
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import ci_clock  # pyright: ignore[reportMissingImports]
+
 ROOT = Path(__file__).resolve().parents[2]
 NOW = datetime(2026, 12, 25, 12, 0, tzinfo=UTC)
 
 
-def api(*runs: tuple[int, int, dict[str, str]], tip: int = 0, going: int = 0):
+def api(*runs: tuple[int, int, dict[str, str]], tip: int = 0, going: int = 0, rerun: int = 0):
     """The Actions API reads the clock makes, for develop push runs given as (id, minutes ago, job conclusions). The tip
-    of develop is run `tip`'s commit; run `going` is not finished."""
+    of develop is run `tip`'s commit; run `going` is not finished; run `rerun` was re-run just now."""
 
     def read(path: str) -> dict[str, Any]:
         if path.endswith("/commits/develop"):
             return {"sha": f"sha{tip}"}
         if "/jobs" in path:
-            run = int(path.split("actions/runs/")[1].split("/")[0])
+            run = int(path.split("actions/runs/")[1].split("/", maxsplit=1)[0])
             jobs = next(jobs for i, _, jobs in runs if i == run)
             return {"jobs": [{"name": n, "conclusion": c or None} for n, c in jobs.items()]}
         assert "branch=develop&event=push" in path, path
+
+        def at(ago: int) -> str:
+            return (NOW - timedelta(minutes=ago)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
         return {
             "workflow_runs": [
                 {
                     "id": i,
-                    "run_started_at": (NOW - timedelta(minutes=m)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    "created_at": at(m),
+                    "run_started_at": at(0 if i == rerun else m),
                     "head_sha": f"sha{i}",
                     "status": "in_progress" if i == going else "completed",
                 }
@@ -53,8 +60,6 @@ NOTHING = {"plan": "success", "full-run": "skipped", "ci-ok": "skipped"}
 
 
 def due(*runs: tuple[int, int, dict[str, str]], attempt: int = 1, read: Any = None) -> bool:
-    import ci_clock  # pyright: ignore[reportMissingImports]
-
     return ci_clock.due(read or api(*runs), current=99, attempt=attempt, now=NOW)[0]
 
 
@@ -73,13 +78,13 @@ def test_a_red_missing_or_unreadable_full_run_and_a_rerun_run_everything() -> No
         raise OSError("api.github.com: timed out")
 
     assert due(read=down)
+    # Re-running an older commit's run does not hide the newer red one.
+    assert due(read=api((2, 30, RED), (1, 100, GREEN), rerun=1))
     # "Re-run all jobs" on develop's newest run is how a person, or `make ci-full-run`, asks for the full run.
     assert due((1, 10, GREEN), attempt=2)
 
 
 def test_the_report_names_the_merges_since_the_last_green_full_run_and_the_failed_jobs() -> None:
-    import ci_clock  # pyright: ignore[reportMissingImports]
-
     read = api((99, 0, RED), (3, 60, NOTHING), (2, 200, RED), (1, 400, GREEN))
     asked: list[str] = []
 
@@ -105,16 +110,12 @@ def test_the_report_names_the_merges_since_the_last_green_full_run_and_the_faile
 def test_the_clock_command_starts_the_newest_commits_full_run_only_when_it_is_owed(
     runs: tuple[tuple[int, int, dict[str, str]], ...], going: int, starts: list[int]
 ) -> None:
-    import ci_clock  # pyright: ignore[reportMissingImports]
-
     started: list[int] = []
     code, said = ci_clock.start(api(*runs, tip=2, going=going), started.append, now=NOW)
     assert (code, started) == (0, starts), said
 
 
 def test_the_clock_command_run_twice_at_once_starts_one_run_and_both_end_well() -> None:
-    import ci_clock  # pyright: ignore[reportMissingImports]
-
     def refused(run: int) -> None:
         raise OSError("HTTP 403: This workflow is already running")
 
@@ -129,7 +130,9 @@ def test_the_clock_command_run_twice_at_once_starts_one_run_and_both_end_well() 
 
 def test_a_develop_push_that_is_not_due_plans_nothing_and_another_branch_ignores_the_clock(tmp_path: Path) -> None:
     env = {"CI_NOT_DUE": "true"}
-    idle = plan(tmp_path, "services/kb-service/src/ops_kb/app.py", ref="refs/heads/develop", event="push", extra_env=env)
+    idle = plan(
+        tmp_path, "services/kb-service/src/ops_kb/app.py", ref="refs/heads/develop", event="push", extra_env=env
+    )
     for key in ("full", "heavy", "checklist", "code", "console", "docs", "store", "usecases", "mssql"):
         assert idle[key] == "false", (key, idle)
     for key in ("service_jobs", "repo_jobs", "packages", "mssql_jobs"):

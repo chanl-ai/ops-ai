@@ -39,7 +39,7 @@ one elsewhere (scripts, tests, docs) is printed only.
 Pattern (`.github/workflows/ci.yml`): `ci-ok` is the one required job; `scripts/ci-plan.sh` picks what runs from the changed
 paths: a documents-only change (markdown or `docs/`) runs the docs job and the leak scan; a service's jobs run when
 it, its packages or a shared package changes; the console job on `apps/` or `sdk/`; `store-mssql` and the use-case
-shards on a push to develop only (a pull request and the merge queue plan neither); `golden-ddl` (the SQL Server DDL golden test) on a pull request that
+shards on a full run of develop only (a pull request and the merge queue plan neither); `golden-ddl` (the SQL Server DDL golden test) on a pull request that
 changes a service's `store/` or `migrations/`, `packages/ops_store`, `deploy/database/`, the engine's store, the
 checkpointer's tables or `deploy/images/chains` (what compiles into a golden file); the check list (`make checks`,
 which holds the import contracts and the gateway route test under the image's Caddy) runs in the `checks` job on a
@@ -68,12 +68,13 @@ Check: `pr_flow.py` (the queue's `ready` job) refuses a pull request whose newes
 
 ## DL4 Every merge reaches staging under the real migrations
 
-Rule: each merge to the trunk deploys to staging, which runs every migration chain, applies grants, checks every process
-and walks the console headless; a failed smoke stops promotion.
+Rule: each merge to the trunk reaches staging with the next full run, which the clock starts within hours. The deploy
+runs every migration chain, applies grants, checks every process and walks the console headless; a failed smoke stops
+promotion.
 Why: staging tests the real combination before people do.
 
-Today (`.github/workflows/deploy-staging.yml`): ci.yml's `staging` job calls it after `ci-ok` on every push to
-develop and on every push to a `hotfix/*` branch (`!cancelled()` keeps it from being skipped when the plan skipped a job), and it runs by hand for any ref; `make release-rc` runs it for a candidate's tag. A develop push is skipped while any `rc/*` or hotfix branch exists on origin, so a candidate under test is not overwritten.
+Today (`.github/workflows/deploy-staging.yml`): ci.yml's `staging` job calls it after `ci-ok` on each full run of
+develop (`scripts/ci_clock.py`; the delivery page's "Develop's full run") and on every push to a `hotfix/*` branch (`!cancelled()` keeps it from being skipped when the plan skipped a job), and it runs by hand for any ref; `make release-rc` runs it for a candidate's tag. A develop push is skipped while any `rc/*` or hotfix branch exists on origin, so a candidate under test is not overwritten.
 A push's deploy starts after that push's own full run, and runs finish out of order, so a deploy of a commit that staging already runs or has passed is skipped (`scripts/staging_order.py`; a hand-started run is exempt).
 `deploy/fly/stg_deploy.sh` does everything the rule asks; a failed check after the machine changed rolls back to the
 release before. Not yet run on GitHub.

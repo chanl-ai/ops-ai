@@ -17,7 +17,7 @@ There is no merge-back. A short `release/<version>` branch cut from an rc tag is
 | 4. Finish | Owner | Click merge on the pull request | `release-finish.yml` tags the merge commit `vX.Y.Z` (the version in `deploy/release/version` on `main`; it refuses when the branch name differs), starts `sdk-publish.yml` and `release-images.yml` on the tag and deletes `rc/X.Y.Z` |
 | 5. Hotfix into develop | Maintainer | a pull request into `develop` | Only after a hotfix: the same change, through the queue, the same day. `make release-doctor LIVE=1` names a change of `main` that `develop` lacks |
 
-Staging follows `develop` while a release candidate or hotfix is open: every merge to `develop` is deployed, so a hand-started
+Staging follows `develop` while a release candidate or hotfix is open: every full run of `develop` (within hours of a merge) is deployed, so a hand-started
 candidate deploy can be replaced by the next merge. To keep a candidate on staging, set `STAGING_HOLD` ([Staging](fly-staging.md)).
 
 ## Versions and tags
