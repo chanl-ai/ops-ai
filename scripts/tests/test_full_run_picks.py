@@ -80,6 +80,15 @@ def test_a_full_run_picks_what_every_merge_since_the_last_green_one_touched(tmp_
     assert out.read_text().strip() == "ids=uc-001 uc-003"
     assert step["env"]["USECASE_BASE"] == "${{ needs.plan.outputs.usecase_base }}"
     assert step["env"]["USECASE_OWED"] == "${{ needs.plan.outputs.usecase_owed }}"
+    assert step["env"]["FULL_RUN"] == "${{ needs.plan.outputs.clock }}"
+
+
+def test_the_newest_merges_cases_come_first(tmp_path: Path, monkeypatch) -> None:
+    green, *_ = develop(tmp_path)
+    monkeypatch.setattr(ci_usecases, "ROOT", tmp_path)
+    mapping = json.loads((tmp_path / "scripts/agents/usecase_map.json").read_text())
+    known = ["uc-001", "uc-002", "uc-003"]
+    assert ci_usecases.newest_merges(green, "HEAD", mapping, known) == ["uc-003", "uc-002", "uc-001"]
 
 
 def history(*runs: tuple[int, dict[str, str]]):
