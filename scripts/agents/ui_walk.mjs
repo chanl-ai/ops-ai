@@ -164,10 +164,11 @@ export function sharedChecks(opts) {
   // Layout: a paged list says where it is (uc-098).
   const pager = document.querySelector('[data-testid="table-pager"]');
   if (pager && !/Page \d+ of \d+/.test(pager.textContent ?? '')) add('pager', 'uc-098', 'a pager with no "Page n of m"');
-  // Layout: a text field sits in a form so Enter saves it (uc-097); search and filter boxes, pickers and the composer are exempt.
+  // Layout: a single-line field sits in a form so Enter saves it (uc-097); search and filter boxes, pickers and the composer
+  // are exempt. A textarea is not one: Enter adds a line there, and must not send what is being written.
   if (!shell) {
     // A dialog portals to the body, outside main, so both roots are searched.
-    const fields = ['input[type=text]', 'input:not([type])', 'input[type=email]', 'input[type=password]', 'textarea'];
+    const fields = ['input[type=text]', 'input:not([type])', 'input[type=email]', 'input[type=password]'];
     const loose = [...document.querySelectorAll(['main', '[role=dialog]'].flatMap((root) => fields.map((f) => `${root} ${f}`)).join(', '))].filter(visible).filter((el) => {
       const named = `${el.getAttribute('aria-label') ?? ''} ${el.getAttribute('placeholder') ?? ''} ${el.getAttribute('type') ?? ''}`;
       return !el.closest('form') && !el.readOnly && !el.disabled && !/search|filter|find/i.test(named) && !el.closest('[role=combobox], [role=listbox], [cmdk-root], [data-slot=select-content]') && !el.hasAttribute('role');
@@ -234,11 +235,14 @@ export function sharedChecks(opts) {
     }
   }
   // The member pass: a person who may not write is offered no create, delete, publish or invite (uc-099, uc-123).
-  // A tab trigger (role=tab) only switches what is shown, so a tab named "Publish checks" is not an offered write.
+  // A tab trigger (role=tab) only switches what is shown, so a tab named "Publish checks" is not an offered write. A
+  // button that is itself a list row (the Item primitive) opens its record and is named by the record's title, so it is
+  // none either; a button inside a row is still judged.
   if (opts.member && !shell) {
     const write = /^(new|create|add|delete|remove|publish|invite|import|run|start run|save)\b/i;
     const isTab = (el) => el.matches('[role=tab]');
-    const offered = [...document.querySelectorAll('main button, main a[role=button], [data-testid="page-header"] button, [data-testid="page-header"] a[role=button]')].filter((el) => visible(el) && el.matches(':enabled') && !isTab(el) && write.test(nameOf(el)));
+    const isRow = (el) => el.matches('[data-slot="item"]');
+    const offered = [...document.querySelectorAll('main button, main a[role=button], [data-testid="page-header"] button, [data-testid="page-header"] a[role=button]')].filter((el) => visible(el) && el.matches(':enabled') && !isTab(el) && !isRow(el) && write.test(nameOf(el)));
     if (offered.length) add('member-write', 'uc-099', `offered ${[...new Set(offered.map((el) => nameOf(el).slice(0, 24)))].slice(0, 4).join(', ')}`);
   }
   // The phone pass: tab labels stay in their tabs and the strip scrolls, and a list drops its Id column (uc-562, uc-127, uc-781).
