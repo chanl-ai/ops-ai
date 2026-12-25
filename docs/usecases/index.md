@@ -382,4 +382,4 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-1010 | platform-service | A risk admin keeps a risk register | api, sdk, cli | `platform-service/a-risk-admin-keeps-a-risk.md` |
 | uc-1011 | kb-service | Add Word forms and macro-enabled Office files | sdk | `kb-service/add-word-forms-and-macro-enabled.md` |
 | uc-1012 | agents-service | Fair run turns | api | `agents-service/fair-run-turns.md` |
-| uc-1013 | agents-service | A person reads more of a chat at once, and on a phone finds its controls in the more menu | ui | `agents-service/chat-gives-the-conversation-the-screen.md` |
+| uc-1014 | agents-service | A person reads more of a chat at once, and on a phone finds its controls in the more menu | ui | `agents-service/chat-gives-the-conversation-the-screen.md` |

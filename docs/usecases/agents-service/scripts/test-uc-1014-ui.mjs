@@ -1,4 +1,4 @@
-// uc-1013 chat gives the conversation the screen, ui layer:
+// uc-1014 chat gives the conversation the screen, ui layer:
 // docs/usecases/agents-service/chat-gives-the-conversation-the-screen.md. The demo stack: James chats with the advisor
 // in team_ops with the Retail products knowledge base chosen, at 1280x800 and then at 390 wide.
 import { mkdirSync } from 'node:fs';
@@ -10,7 +10,7 @@ const agents = `http://127.0.0.1:${AGENTS_PORT}`;
 const kb = `http://127.0.0.1:${KB_PORT}`;
 const AGENT = 'ag_advisor';
 const BASE = 'Retail products';
-const SHOTS = evidenceDir('uc-1013', 'screens');
+const SHOTS = evidenceDir('uc-1014', 'screens');
 
 await withUiStack(
   async (consoleUrl) => {
@@ -114,7 +114,7 @@ await withUiStack(
       check('3 Share copies the chat link from the more menu', copied && link === `${consoleUrl}/chat/${created.data.id}`, { link });
       await focusBack('3 after Share focus is back on the more button');
 
-      // Step 4: the phone bar draws no chip, so the knowledge dialog is the only way to take a base off the chat.
+      // Step 4: the phone bar draws no chip, so the chip in the knowledge dialog is where a base comes off the chat.
       await openMenu();
       await item(`Knowledge: ${BASE}`).click();
       const picker = page.getByRole('dialog', { name: 'Knowledge' });
@@ -123,7 +123,8 @@ await withUiStack(
       if (await waitOrFail('4 the knowledge list opens from the more menu', () => chosen.waitFor({ timeout: 30_000 }))) {
         check('4 the base chosen for the chat is ticked', (await chosen.getAttribute('aria-checked')) === 'true');
         const saved = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().includes(`/threads/${created.data.id}`), { timeout: 30_000 }).then((r) => r.status(), () => 'no request');
-        await chosen.click();
+        // The dialog shows the chosen bases as chips above the list; the chip's button is what a person taps to drop one.
+        await picker.getByRole('button', { name: `Remove ${BASE}` }).click({ timeout: 15_000 });
         const status = await saved;
         await page.keyboard.press('Escape');
         await picker.waitFor({ state: 'hidden', timeout: 15_000 });

@@ -785,4 +785,4 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/platform-service/a-risk-admin-keeps-a-risk.md` | uc-1010: A risk admin keeps a risk register |
 | `usecases/kb-service/add-word-forms-and-macro-enabled.md` | uc-1011: Add Word forms and macro-enabled Office files |
 | `usecases/agents-service/fair-run-turns.md` | uc-1012: Fair run turns |
-| `usecases/agents-service/chat-gives-the-conversation-the-screen.md` | uc-1013: Chat gives the conversation the screen, on a laptop and on a phone |
+| `usecases/agents-service/chat-gives-the-conversation-the-screen.md` | uc-1014: Chat gives the conversation the screen, on a laptop and on a phone |

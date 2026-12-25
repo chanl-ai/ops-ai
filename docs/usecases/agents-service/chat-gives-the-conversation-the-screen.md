@@ -1,6 +1,6 @@
 # Chat gives the conversation the screen, on a laptop and on a phone
 
-Status: draft. Id: `uc-1013`. Service: `agents-service`. Layers: ui.
+Status: draft. Id: `uc-1014`. Service: `agents-service`. Layers: ui.
 
 Short title: A person reads more of a chat at once, and on a phone finds its controls in the more menu
 
@@ -32,7 +32,7 @@ then use the same chat at 390 wide. It assumes the demo stack.
 
 | Needs | How |
 |---|---|
-| The demo stack | `make usecase-test UC=uc-1013 LAYER=ui` starts it |
+| The demo stack | `make usecase-test UC=uc-1014 LAYER=ui` starts it |
 | Sign-in as a builder | James Richardson, `j.richardson@harborpine.example` |
 
 ## Steps and expected results
@@ -42,14 +42,14 @@ then use the same chat at 390 wide. It assumes the demo stack.
 | 1 | James sends a message in the chat at 1280x800 | One bar, at most 48px, sits above the messages, and the messages take at least 75% of the screen height |
 | 2 | He opens the chat at 390 wide and opens the more menu, then closes it | It offers the agent, the chosen knowledge, Thread settings, Memory and Share, and focus returns to the more button |
 | 3 | He opens Thread settings and Memory from the menu and closes each, then picks Share | Each opens, closing it returns focus to the more button, and Share copies the chat link |
-| 4 | He opens Knowledge from the menu and unticks Retail products | The chat keeps no knowledge base after a reload, and the menu offers Add knowledge |
+| 4 | He opens Knowledge from the menu and removes Retail products with its chip | The chat keeps no knowledge base after a reload, and the menu offers Add knowledge |
 | 5 | He picks the agent in the menu | The agent's page opens |
 
 ## Acceptance layers
 
 | Layer | Script | State |
 |---|---|---|
-| ui | `agents-service/scripts/test-uc-1013-ui.mjs` | written, not run |
+| ui | `agents-service/scripts/test-uc-1014-ui.mjs` | written, not run |
 
 ## Non-vacuous check
 
