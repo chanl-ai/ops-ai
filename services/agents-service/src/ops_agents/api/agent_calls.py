@@ -28,7 +28,7 @@ from langgraph.config import get_config
 from ops_access import can
 from ops_agent_kernel.ports import ToolOutcome
 from ops_agent_kernel.types import ToolGrant
-from ops_agents.graphs.common import Asker
+from ops_agents.graphs.common import TURN_TIME, Asker
 from ops_contracts.chain import ChainRecord, ChainRefusedError
 from ops_contracts.skill_run import called_as
 from ops_identity import Principal as Caller
@@ -286,6 +286,8 @@ class AgentCalls:
                 "history": [],
                 # Who an approval's card names as the asker; a run with no person has none to name.
                 "requested_by": started_for if person is not None else "",
+                # The helper is told the same day as the agent that asks it.
+                **(TURN_TIME.get() or {}),
             }
             await run_child(self.rt, thread_id, graph_input, run_id=run_id)
         _, graph = await resolve(self.rt, thread_id)

@@ -885,6 +885,29 @@ class SameText(Out):
     processed_at: datetime | None
 
 
+class TextCopy(Out):
+    """A document that can answer with its text, in one of the bases that read it, with what that base's scope is
+    judged by."""
+
+    id: str
+    content_digest: str
+    title: str
+    source_id: str
+    source_name: str
+    collection: str
+    tags: list[str]
+    kb_id: str
+    retrieval: dict[str, JsonValue]
+    processed_at: datetime | None
+    created_at: datetime
+
+
+def copy_order(copy: TextCopy) -> tuple[datetime, str]:
+    """Which copy of a text answers in a base: the greatest, so the last one processed. Search orders them the same way
+    (`fulltext.last_copy_sql`)."""
+    return (copy.processed_at or copy.created_at, copy.id)
+
+
 class CopyName(Out):
     """The item a duplicate repeats, by the names a person knows it by."""
 
@@ -2058,6 +2081,87 @@ class KnowledgeStore(Store):
         )
         async with self.tx() as c:
             return await rows(c, q, SameText)
+
+    async def text_copies(
+        self, tenant: str, *, item_ids: list[str] | None = None, source_id: str | None = None
+    ) -> list[TextCopy]:
+        """Every document that can answer with the text of one of `item_ids`, or of a document of `source_id`, once per
+        base that reads it, in one statement. A source is named rather than its documents listed, since they can
+        outnumber a statement's parameters. An item, source or base outside the caller's team is left out, so its name
+        never reaches them.
+
+        Named items are few, and are matched on their digests. A source's documents are not: there the documents of the
+        bases it feeds are read once and grouped by text in a window, since a join on the digests leaves the planner to
+        guess how many match, and a low guess pairs every text with every document. The caller counts the rows, because
+        a base's scope is not judged in SQL that both databases run. A document with no live piece is one
+        with `chunk_count` 0: the same transaction writes both."""
+        i, s, link, b = kb_items, kb_sources, kb_base_sources, kb_bases
+        wanted = i.c.source_id == source_id if source_id else i.c.id.in_(item_ids or [])
+        # Each subquery has its own FROM: `correlate(None)` keeps it from reading the outer row's.
+        columns = (
+            i.c.id,
+            i.c.content_digest,
+            i.c.title,
+            i.c.source_id,
+            s.c.name.label("source_name"),
+            s.c.collection,
+            s.c.tags,
+            link.c.kb_id,
+            b.c.retrieval,
+            i.c.processed_at,
+            i.c.created_at,
+        )
+        q = (
+            sa.select(*columns)
+            .join(link, (link.c.tenant_id == i.c.tenant_id) & (link.c.source_id == i.c.source_id))
+            .join(s, (s.c.tenant_id == i.c.tenant_id) & (s.c.id == i.c.source_id))
+            .join(b, (b.c.tenant_id == link.c.tenant_id) & (b.c.id == link.c.kb_id))
+            .where(
+                i.c.tenant_id == tenant,
+                i.c.status == "indexed",
+                i.c.content_digest.is_not(None),
+                i.c.chunk_count > 0,
+                team_visible(i),
+                team_visible(s),
+                team_visible(link),
+                team_visible(b),
+            )
+        )
+        if source_id:
+            # Only the sources of the bases this one feeds can hold a copy that hides one of its documents.
+            shared = (link.c.tenant_id == tenant, team_visible(link))
+            own = sa.select(link.c.kb_id).where(*shared, link.c.source_id == source_id).correlate(None)
+            feeding = sa.select(link.c.source_id).where(*shared, link.c.kb_id.in_(own)).correlate(None)
+            q = q.where(i.c.source_id.in_(feeding))
+            asked = sa.func.max(sa.case((wanted, 1), else_=0)).over(partition_by=i.c.content_digest)
+            held = q.add_columns(asked.label("asked")).subquery("held")
+            q = sa.select(*(held.c[name] for name in TextCopy.model_fields)).where(held.c.asked == 1)
+        else:
+            digests = sa.select(i.c.content_digest).where(i.c.tenant_id == tenant, wanted, team_visible(i))
+            q = q.where(i.c.content_digest.in_(digests.correlate(None)))
+        async with self.tx() as c:
+            return await rows(c, q, TextCopy)
+
+    async def piece_metadata(self, tenant: str, source_ids: list[str]) -> dict[str, list[dict[str, JsonValue]]]:
+        """The metadata of each live piece of the sources' documents, by document, in one statement: what a base's
+        metadata conditions are judged on."""
+        ch, i = kb_chunks, kb_items
+        q = (
+            sa.select(ch.c.item_id, ch.c.metadata)
+            .join(i, (i.c.tenant_id == ch.c.tenant_id) & (i.c.id == ch.c.item_id))
+            .where(
+                ch.c.tenant_id == tenant,
+                i.c.source_id.in_(source_ids),
+                ch.c.withdrawn_at.is_(None),
+                team_visible(ch),
+                team_visible(i),
+            )
+        )
+        found: dict[str, list[dict[str, JsonValue]]] = {}
+        async with self.tx() as c:
+            for item_id, held in await c.execute(q):
+                found.setdefault(str(item_id), []).append(held or {})
+        return found
 
     async def copy_names(self, tenant: str, item_ids: list[str]) -> list[CopyName]:
         """The title and source name of each of `item_ids` the acting team may see, in one statement: the copy a

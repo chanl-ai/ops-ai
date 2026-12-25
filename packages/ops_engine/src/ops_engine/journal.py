@@ -125,8 +125,9 @@ class Journal(Protocol):
         """This step's attempts, first to last."""
         ...
 
-    async def begin(self, row: StepRow) -> None:
-        """Writes the attempt's row before the executor runs; RunCancelledError once the run is cancelled."""
+    async def begin(self, row: StepRow) -> StepRow:
+        """Writes the attempt's row before the executor runs and answers it with the start it was stored with;
+        RunCancelledError once the run is cancelled."""
         ...
 
     async def finish(
@@ -144,10 +145,11 @@ class MemoryJournal:
             key=lambda r: r.attempt,
         )
 
-    async def begin(self, row: StepRow) -> None:
+    async def begin(self, row: StepRow) -> StepRow:
         # Stamped as the store stamps it, so a deadline counted from the attempt's start reads the same here.
         stamped = row if row.started_at else replace(row, started_at=datetime.now(UTC).isoformat())
         self.rows[(row.run_id, row.node_id, row.iteration, row.attempt)] = stamped
+        return stamped
 
     async def finish(
         self, row: StepRow, *, status: StepStatus, port: str | None, output: Any, error: str | None
