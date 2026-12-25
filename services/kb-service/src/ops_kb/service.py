@@ -4611,7 +4611,16 @@ def _run(r: RunRow) -> RunView:
         "attempt": r.attempt or 0,
         "attempts": TRIES,
         **(RunParts(nextTryAt=_iso(r.next_try_at)) if r.next_try_at else RunParts()),
+        **(RunParts(waiting=r.waiting) if r.waiting else RunParts()),
+        **_retry_reason(r),
     }
+
+
+def _retry_reason(r: RunRow) -> RunParts:
+    """Why the run's last try failed, while it waits for the next: the line that try logged, without its number."""
+    if r.status != "queued" or r.next_try_at is None or not r.log:
+        return RunParts()
+    return RunParts(retryReason=str(r.log[-1]).removeprefix(f"Try {r.attempt} of {TRIES}: "))
 
 
 def health_of(s: SourceRow) -> SourceHealth:
@@ -5298,6 +5307,8 @@ class RunParts(TypedDict, total=False):
     finishedAt: str | None
     cancelledBy: str
     nextTryAt: str | None
+    waiting: str
+    retryReason: str
 
 
 class RunView(RunParts):

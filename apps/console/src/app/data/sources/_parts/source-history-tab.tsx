@@ -9,7 +9,8 @@ import { toast } from 'sonner';
 import { toastSync } from '@/components/knowledge/sync-toast';
 import { DataTableColumnHeader } from '@/components/data-table-column-header';
 import { DataTableWithViews } from '@/components/data-table-with-views';
-import { RunStatusBadge, triggerLabel } from '@/components/knowledge/knowledge-meta';
+import { retryLine, RunStatusBadge, triggerLabel, waitingWords } from '@/components/knowledge/knowledge-meta';
+import { TextCell } from '@/components/shared/table-cells';
 import { RunSheet, runChecked, runModelUse } from '@/components/sources/run-sheet';
 import { LoadingButton } from '@/components/shared/loading-button';
 import { PageSkeleton } from '@/components/shared/page-skeleton';
@@ -95,7 +96,8 @@ export function SourceHistoryTab({ source, onSync }: { source: SourceDetail; onS
         header: 'Status',
         cell: ({ row }) => (
           <div className="flex flex-col gap-1">
-            <RunStatusBadge status={row.original.status} />
+            <RunStatusBadge status={row.original.status} label={waitingWords(row.original)} />
+            {retryLine(row.original) && <TextCell className="text-xs text-muted-foreground">{retryLine(row.original)!}</TextCell>}
             {row.original.status === 'running' && <Progress value={100} className="h-1 w-20 animate-pulse" aria-label="Run in progress" />}
             {row.original.cancelledBy && <span className="text-xs whitespace-nowrap text-muted-foreground">by {row.original.cancelledBy}</span>}
           </div>

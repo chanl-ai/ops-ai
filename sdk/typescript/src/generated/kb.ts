@@ -4159,6 +4159,8 @@ export interface components {
             nextTryAt?: string | null;
             /** Phases */
             phases: components["schemas"]["RunPhase"][];
+            /** Retryreason */
+            retryReason?: string | null;
             /** Sourceid */
             sourceId: string;
             /** Startedat */
@@ -4167,6 +4169,8 @@ export interface components {
             status: string;
             /** Trigger */
             trigger: string;
+            /** Waiting */
+            waiting?: ("worker" | "run") | null;
         };
         /**
          * SyncSettings

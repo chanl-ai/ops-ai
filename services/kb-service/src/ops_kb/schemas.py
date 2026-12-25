@@ -417,6 +417,9 @@ class SyncRun(Out):
     attempt: int | None = None
     attempts: int | None = None
     next_try_at: str | None = None
+    # What a queued run waits for, and why its last try failed, while another is due.
+    waiting: Literal["worker", "run"] | None = None
+    retry_reason: str | None = None
 
 
 class FileSourceConfig(Out):

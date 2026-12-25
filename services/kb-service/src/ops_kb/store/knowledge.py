@@ -579,6 +579,8 @@ JOB_LEASE_S = 90.0
 # Columns of a run that are the job's, never shown.
 _HIDDEN = ("tenant_id", "team_id", "started_by", "job_kind", "queued_at", "job_options")
 WAITING = ("queued", "running")
+# A run queued longer than this with no run ahead of it is waiting for a worker.
+WORKER_WAIT = timedelta(seconds=60)
 
 
 def jobs_for(engine: AsyncEngine, owner: str, *, slots: int = 1) -> Jobs:
@@ -919,6 +921,8 @@ class RunRow(Out):
     cancelled_by: str | None = None
     attempt: int | None = None
     next_try_at: datetime | None = None
+    # What a queued run waits for: the source's running run, or a worker that has not taken it for a minute.
+    waiting: str | None = None
 
 
 class JobRun(Out):
@@ -1419,6 +1423,26 @@ async def _ends_job(c: AsyncConnection, run_id: str, status: str, errors: list[R
     error = str(errors[0].get("errorClass")) if status == "failed" and errors else None
     await held[0].finish(held[1], FAILED if status == "failed" else DONE, error, conn=c)
     return True
+
+
+def _shown_runs(tenant: str) -> sa.Select[Any]:
+    """The tenant's runs the caller's team sees, each with what it waits for while it is queued."""
+    r = kb_runs
+    ahead = r.alias("ahead")
+    running = sa.exists().where(
+        ahead.c.tenant_id == r.c.tenant_id,
+        ahead.c.source_id == r.c.source_id,
+        ahead.c.status == "running",
+        ahead.c.team_id == r.c.team_id,
+    )
+    queued = sa.and_(r.c.status == "queued", r.c.next_try_at.is_(None))
+    waiting = sa.case(
+        (sa.and_(queued, running), "run"),
+        (sa.and_(queued, r.c.queued_at < datetime.now(UTC) - WORKER_WAIT), "worker"),
+        else_=None,
+    )
+    shown = (col for col in r.c if col.name not in _HIDDEN)
+    return sa.select(*shown, waiting.label("waiting")).where(r.c.tenant_id == tenant, team_visible(r))
 
 
 class KnowledgeStore(Store):
@@ -2583,8 +2607,7 @@ class KnowledgeStore(Store):
         limit: int | None = None,
     ) -> list[RunRow]:
         """Runs newest first: of one source, of any of `source_ids`, or one run; `limit` keeps the newest."""
-        shown = (col for col in kb_runs.c if col.name not in _HIDDEN)
-        q = sa.select(*shown).where(kb_runs.c.tenant_id == tenant, team_visible(kb_runs))
+        q = _shown_runs(tenant)
         if source_id is not None:
             q = q.where(kb_runs.c.source_id == source_id)
         if source_ids is not None:
@@ -2599,8 +2622,7 @@ class KnowledgeStore(Store):
     async def run_page(self, tenant: str, source_id: str, params: ListParams) -> tuple[ListPage, list[RunRow]]:
         """One page of a source's runs, newest first, searched by who started it and how, counted by status in SQL."""
         r = kb_runs.c
-        shown = (col for col in kb_runs.c if col.name not in _HIDDEN)
-        q = sa.select(*shown).where(r.tenant_id == tenant, r.source_id == source_id, team_visible(kb_runs))
+        q = _shown_runs(tenant).where(r.source_id == source_id)
         async with self.tx() as c:
             page = await list_page(
                 c,

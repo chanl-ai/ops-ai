@@ -9314,6 +9314,17 @@
             "title": "Phases",
             "type": "array"
           },
+          "retryReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retryreason"
+          },
           "sourceId": {
             "title": "Sourceid",
             "type": "string"
@@ -9329,6 +9340,21 @@
           "trigger": {
             "title": "Trigger",
             "type": "string"
+          },
+          "waiting": {
+            "anyOf": [
+              {
+                "enum": [
+                  "worker",
+                  "run"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Waiting"
           }
         },
         "required": [

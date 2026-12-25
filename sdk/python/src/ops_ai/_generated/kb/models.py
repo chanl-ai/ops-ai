@@ -777,10 +777,12 @@ class SyncRun(TypedDict, closed=True):
     log: list[str]
     nextTryAt: NotRequired[str | None]
     phases: list[RunPhase]
+    retryReason: NotRequired[str | None]
     sourceId: str
     startedAt: str
     status: str
     trigger: str
+    waiting: NotRequired[Literal["worker", "run"] | None]
 
 
 class SyncSettings(TypedDict, closed=True):
