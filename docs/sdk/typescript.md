@@ -110,6 +110,10 @@ list's own filters, which take an array. The nouns' `list` passes them on and fo
 returns one page with `data`, `pagination` and `facets`, and you read `pagination.hasNext` to go on. The
 [HTTP API](../reference/http-api.md#how-a-call-is-shaped) page describes the query and the reply, including `facets`, the counts per filter value.
 
+A list's own filters are the ones its operation declares, and the knowledge lists declare none yet.
+`ops.knowledge.list(...)` and `ops.raw.kb.sources_list(...)` take the shared query only, so to keep the bases made from
+one template, or the sources of one type or status, list them and filter the rows in your code.
+
 ```ts
 const page = await ops.raw.agents.agents_list({ query: { page: 1, pageSize: 20, sortBy: 'name', sortOrder: 'asc', search: 'claims' } });
 for (const agent of page.data) console.log(agent.name);

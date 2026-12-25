@@ -116,6 +116,14 @@ A `raw` operation returns one page as a dictionary with `data`, `pagination` and
 `pagination["hasNext"]` to go on. The [HTTP API](../reference/http-api.md#how-a-call-is-shaped) page describes the query
 and the reply.
 
+A list's own filters are the ones its operation declares, and the knowledge lists declare none yet.
+`ops.knowledge.list(...)` and `ops.raw.kb.sources_list(...)` take the shared query only, so to keep the bases made from
+one template, or the sources of one type or status, list them and filter the rows in your code:
+
+```python
+paused = [s for s in ops.raw.kb.sources_list(page_size=50)["data"] if s["status"] == "paused"]
+```
+
 ```python
 page = ops.raw.agents.agents_list(page=1, page_size=20, sort_by="name", sort_order="asc", search="claims")
 for agent in page["data"]:
