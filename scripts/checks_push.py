@@ -4,6 +4,9 @@
 Each name is run as `make checks STAGED=1` on the files changed since BASE (committed, uncommitted and untracked),
 so make/checks.mk alone decides whether a change can affect it. JOBS of them run side by side (default 3: the Mac is
 shared). The generated pages are rewritten first; one that changed stops the push until it is committed.
+
+CHECKS_PUSH_FILES names a file of changed paths, one per line, and replaces the list from version control: the hook
+that guards a branch runs this in an export of the pushed commit, which has no git folder (scripts/hook-checks.sh).
 """
 
 from __future__ import annotations
@@ -38,6 +41,10 @@ NAMES = [
     "list-routes",
     "api-changes-gap",
     "changelog-entries",
+    "migration-heads",
+    "migration-parents",
+    "downgrades",
+    "owner-fills",
     "typecheck-packages",
     *(f"typecheck-{s}-service" for s in SERVICES),
 ]
@@ -80,12 +87,17 @@ def lint(files: list[str]) -> tuple[str, int, str]:
 
 
 def main() -> int:
-    os.chdir(git("rev-parse", "--show-toplevel").strip())
+    pushed = os.environ.get("CHECKS_PUSH_FILES")
     base = os.environ.get("BASE") or "origin/develop"
-    files = changed(base)
+    if pushed:
+        files = [f for f in Path(pushed).read_text().splitlines() if f]
+    else:
+        os.chdir(git("rev-parse", "--show-toplevel").strip())
+        files = changed(base)
     if not files:
         print(f"checks-push: nothing changed since {base}")
         return 0
+    before = {p: Path(p).read_bytes() for p in GENERATED.values() if Path(p).exists()}
     with tempfile.NamedTemporaryFile("w", suffix=".txt") as listed:
         listed.write("\n".join(files) + "\n")
         listed.flush()
@@ -99,11 +111,24 @@ def main() -> int:
         print(f"--- {name}\n" + "\n".join(out.rstrip().split("\n")[-40:]))
     print(f"checks-push: ran {', '.join(ran) or 'nothing'}")
     pages = [p for p in GENERATED.values() if Path(p).exists()]
-    stale = git("status", "--porcelain", "--", *pages).rstrip() if pages else ""
-    if stale:
+    if pushed:
+        stale = "\n".join(p for p in pages if Path(p).read_bytes() != before.get(p))
+    else:
+        stale = git("status", "--porcelain", "--", *pages).rstrip() if pages else ""
+    if stale and pushed:
+        # Rewritten in the copy only: the person's own tree has nothing to commit yet.
+        names = " ".join(name for name, page in GENERATED.items() if page in stale.split("\n"))
+        print(
+            f"checks-push: out of date in the pushed commit: {', '.join(stale.split())}. In your tree run "
+            f'`make checks CHECKS="{names}" CHECKS_WRITE=1`, commit the result and try again.'
+        )
+    elif stale:
         print(f"checks-push: these were regenerated or left uncommitted; commit these files:\n{stale}")
     if failed:
-        print(f"checks-push: failed: {', '.join(name for name, _ in failed)}")
+        alone = "; ".join(
+            "uv run ruff check <file>" if name == "python-lint" else f"make checks CHECKS={name}" for name, _ in failed
+        )
+        print(f"checks-push: failed: {', '.join(name for name, _ in failed)} (run alone: {alone})")
     return 1 if failed or stale else 0
 
 
