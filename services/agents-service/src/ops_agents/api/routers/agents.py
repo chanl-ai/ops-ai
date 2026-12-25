@@ -784,8 +784,8 @@ async def publish_preview(rt: Rt, me: Me, agent_id: str, version: Annotated[int,
     return ok(decision.record())
 
 
-# The one eval problem that holds a publish request for a reviewer instead of refusing it.
-HELD = "eval_setting_unread"
+# The problems that hold a publish request for a reviewer instead of refusing it: a rule that could not be read.
+HELD: Final = frozenset({eval_gate.SETTING_UNREAD, owner_gate.SETTING_UNREAD})
 
 
 async def _publish_problems(rt: Runtime, row: AgentRow, version: int, spec: Json) -> list[Json]:
@@ -820,33 +820,35 @@ async def agent_prompt(
 async def publish_check(rt: Rt, me: Me, _: Tx, agent_id: str, version: Annotated[int, Query()]) -> JSONResponse:
     """What stops the newest draft from being published, each with the field it is in (`position`): a reference the
     brief names that the agent does not hold, or no owner while the team requires one. Nothing is
-    opened or changed; the publish refuses the same list (422 `cannot_publish`). 422
-    `not_newest_draft` for any other version."""
+    opened or changed; the publish refuses the same list (422 `cannot_publish`). A rule that could not be read
+    (`eval_setting_unread`, `owner_setting_unread`) is a warning: `canRequest` stays true and the request waits for a
+    reviewer. 422 `not_newest_draft` for any other version."""
     row = await changeable(rt, me, agent_id, "publish")
     require_newest_draft(row, version)
     problems = await _publish_problems(rt, row, version, (await registry(rt).version(agent_id, version)).spec)
-    # An unread eval setting is listed but does not stop the request: it holds it for a reviewer (request_publish).
+    # An unread rule (HELD) is listed but does not stop the request: it holds it for a reviewer (request_publish).
     blockers = [blocker_of(cast(Problem, p)) for p in problems]
     for b in blockers:
-        if b["code"] == HELD:
+        if b["code"] in HELD:
             b["level"] = "warning"
-    return ok({"canRequest": all(p["kind"] == HELD for p in problems), "problems": problems, "blockers": blockers})
+    return ok({"canRequest": all(p["kind"] in HELD for p in problems), "problems": problems, "blockers": blockers})
 
 
 @router.post("/{agent_id}/publish-requests", response_model=Envelope[PublishReview], status_code=201)
 async def request_publish(rt: Rt, me: Me, agent_id: str, body: PublishRequestInput) -> JSONResponse:
     """Opens an `agent_publish` review for the newest draft, or publishes it at once when the team's publish policy
-    needs no review (`publish_preview` says which beforehand): its definition goes live and its graph compiles."""
+    needs no review (`publish_preview` says which beforehand): its definition goes live and its graph compiles. It
+    waits for a reviewer whatever the policy while the team's eval or owner rule cannot be read (`policy_unread`)."""
     reg = registry(rt)
     row = await changeable(rt, me, agent_id, "publish")
     require_newest_draft(row, body.version)
     v = await reg.version(agent_id, body.version)
     spec = v.spec
     problems = await _publish_problems(rt, row, body.version, spec)
-    # An unread eval setting holds the request for a reviewer, as an unread publishReview does; the approval reads the
-    # setting again and refuses while it is still unread (publish_reviews.decide), so nothing publishes unchecked.
-    unread = any(p["kind"] == HELD for p in problems)
-    problems = [p for p in problems if p["kind"] != HELD]
+    # An unread rule holds the request for a reviewer, as an unread publishReview does; the approval reads the rule
+    # again and refuses while it is still unread (publish_reviews.decide), so nothing publishes unchecked.
+    unread = any(p["kind"] in HELD for p in problems)
+    problems = [p for p in problems if p["kind"] not in HELD]
     if problems:
         raise Unprocessable(
             "This version cannot be published yet: " + " ".join(str(p["message"]) for p in problems),

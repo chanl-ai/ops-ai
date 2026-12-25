@@ -26,8 +26,10 @@ These belong to the agent, not to a version. `PUT /v1/agents/{id}/governance` ch
 changed field is one entry in the audit log. An exported agent file shows them to read; a save ignores them.
 
 With the team's `ownerRequired` policy on, an agent publishes only while its owner is an active member of its team.
-The publish check, the publish request and the approval each read this live, and refuse when it cannot be read
-(`services/agents-service/src/ops_agents/api/owner_gate.py`). A seed update or an app turned on is the platform's own
+The publish check, the publish request and the approval each read this live
+(`services/agents-service/src/ops_agents/api/owner_gate.py`). When it cannot be read, the check lists a warning, the
+request waits for a reviewer whatever the publish policy, and the approval is refused until it can be read, as for the
+team's eval setting. A seed update or an app turned on is the platform's own
 change and is not held to it.
 
 ### A workflow's working copy

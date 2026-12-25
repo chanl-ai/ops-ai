@@ -21,6 +21,7 @@ from .platform_policies import team_switch
 
 REQUIRED_KEY = "evalsRequired"
 STEP_LABELS = {"structural": "Structure checks", "pass_rate": "Pass rate", "regressions": "Regressions"}
+SETTING_UNREAD = "eval_setting_unread"
 UNREAD = "The team's eval setting could not be read just now"
 CHANGED = "The agent changed since its last eval run"
 
@@ -116,10 +117,11 @@ def _problem(kind: str, message: str, steps: list[GateStep]) -> Json:
 async def gate(rt: Runtime, row: AgentRow, version: int) -> tuple[list[Json], list[GateStep]]:
     """The eval problems (`PublishBlocker` rows) that stop `version` of the agent from publishing, and its steps.
     Read in the acting team; an approval reads it in the agent's own team (`publish_reviews`). Without evalsRequired,
-    no cases and no run add nothing; a setting that cannot be read refuses."""
+    no cases and no run add nothing; a setting that cannot be read is `SETTING_UNREAD`, which holds a request for a
+    reviewer and refuses an approval."""
     required = await evals_required(rt, row.team_id)
     if required is None:
-        return [_problem("eval_setting_unread", f"{UNREAD}; try the publish again in a moment.", [])], []
+        return [_problem(SETTING_UNREAD, f"{UNREAD}; try the publish again in a moment.", [])], []
     checks = checks_of(rt, required=required)
     # A version whose spec holds its cases is counted, and held to its own pass rate, from the spec.
     held = eval_set((await registry(rt).version(row.id, version)).spec)

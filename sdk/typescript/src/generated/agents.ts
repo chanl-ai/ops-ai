@@ -694,8 +694,9 @@ export interface paths {
          * Publish Check
          * @description What stops the newest draft from being published, each with the field it is in (`position`): a reference the
          *     brief names that the agent does not hold, or no owner while the team requires one. Nothing is
-         *     opened or changed; the publish refuses the same list (422 `cannot_publish`). 422
-         *     `not_newest_draft` for any other version.
+         *     opened or changed; the publish refuses the same list (422 `cannot_publish`). A rule that could not be read
+         *     (`eval_setting_unread`, `owner_setting_unread`) is a warning: `canRequest` stays true and the request waits for a
+         *     reviewer. 422 `not_newest_draft` for any other version.
          */
         get: operations["agents_publish_check"];
         put?: never;
@@ -738,7 +739,8 @@ export interface paths {
         /**
          * Request Publish
          * @description Opens an `agent_publish` review for the newest draft, or publishes it at once when the team's publish policy
-         *     needs no review (`publish_preview` says which beforehand): its definition goes live and its graph compiles.
+         *     needs no review (`publish_preview` says which beforehand): its definition goes live and its graph compiles. It
+         *     waits for a reviewer whatever the policy while the team's eval or owner rule cannot be read (`policy_unread`).
          */
         post: operations["agents_request_publish"];
         delete?: never;
