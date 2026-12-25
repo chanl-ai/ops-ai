@@ -24,7 +24,7 @@ import textwrap
 import types
 import uuid
 from collections.abc import Iterator
-from typing import Annotated, Any, Literal, Union, get_args, get_origin
+from typing import Annotated, Any, Literal, Union, cast, get_args, get_origin
 
 import httpx
 from fastapi import FastAPI, params
@@ -87,18 +87,37 @@ def typed(op: dict[str, Any]) -> bool:
 
 # One contract per distinct app for the whole test session. Every API test builds a fresh app, and building the
 # document (app.openapi(), then a pattern per route) took 1.1 s on agents-service's app, so a suite spent minutes on it.
+# Only tests fill it. A key holds nothing an app owns: a handler defined inside an app factory closes over the app,
+# so a key holding the handler kept every app of the session alive and never matched the next app's.
 _CONTRACTS: dict[tuple[Any, ...], Contract] = {}
 
 
+def _handler(endpoint: Any) -> tuple[str, str, int]:
+    """Where a route's handler is written: its module, its qualified name and its first line. Every app of one
+    factory gets a new function for the same handler, and this is the same for all of them."""
+    fn: Any = inspect.unwrap(getattr(endpoint, "func", endpoint))
+    code: Any = getattr(fn, "__code__", None)
+    # A callable object has no code of its own: its class says where it is written.
+    named: Any = fn
+    if code is None:
+        named = cast("Any", type(fn))
+    return (
+        str(getattr(named, "__module__", "")),
+        str(getattr(named, "__qualname__", "")),
+        int(getattr(code, "co_firstlineno", 0)),
+    )
+
+
 def app_shape(app: FastAPI) -> tuple[Any, ...]:
-    """What an app's response contract is built from: each API route's path, methods, handler, response model, status
-    code and extra documented responses. Two apps share a contract only when all of it matches; a model built per app
-    (a different class each time) makes the shapes differ, so that app gets its own contract."""
+    """What an app's response contract is built from: each API route's path, methods, handler (by where it is
+    written), response model, status code and extra documented responses. Two apps share a contract only when all of
+    it matches; a model built per app (a different class each time) makes the shapes differ, so that app gets its own
+    contract."""
     return tuple(
         (
             r.path,
             tuple(sorted(r.methods or ())),
-            r.endpoint,
+            _handler(r.endpoint),
             r.response_model,
             r.status_code,
             repr(sorted((str(k), repr(v)) for k, v in (r.responses or {}).items())),
