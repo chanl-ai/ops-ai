@@ -177,9 +177,10 @@ async def checked_changes(
     """What the body changes, once every check passes: a field left out is not in it, and null clears one."""
     changes: dict[GovernanceField, str | None] = {}
     named: dict[str, str] = {}
+    people = {"owner": body.owner, "sponsor": body.sponsor}
     for field in PEOPLE_FIELDS:
         if field in body.model_fields_set:
-            email = body.owner if field == "owner" else body.sponsor
+            email = people[field]
             changes[field] = email
             if email is not None:
                 named[field] = email
