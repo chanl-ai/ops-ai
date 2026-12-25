@@ -44,22 +44,22 @@ export interface KbOption {
  * only those on the server, and an agent that holds none offers none. Left out, the menu searches every knowledge base
  * the person can read.
  */
-export function KbChips({ kbs, within, value, onChange, disabled, agentName, oneLine = false }: { kbs: KbOption[]; within?: string[]; value: string[]; onChange: (ids: string[]) => void; disabled?: boolean; agentName?: string; oneLine?: boolean }) {
+export function KbChips({ kbs, within, value, onChange, disabled, agentName, oneLine = false, picker = true }: { kbs: KbOption[]; within?: string[]; value: string[]; onChange: (ids: string[]) => void; disabled?: boolean; agentName?: string; oneLine?: boolean; /** False where the search list is already open beside the chips. */ picker?: boolean }) {
   const selected = value.map((id) => kbs.find((k) => k.id === id) ?? { id, name: id, color: 'slate' });
   return (
     <div className={cn('flex items-center gap-1.5', oneLine ? 'min-w-0 overflow-x-auto [scrollbar-width:none] [&>*]:shrink-0' : 'flex-wrap')}>
       {selected.map((k) => (
-        <Badge key={k.id} variant="outline" className={cn('gap-1.5 rounded-full bg-background pl-2 font-normal', oneLine ? 'h-7 pr-0' : 'h-6 pr-1')}>
+        <Badge key={k.id} variant="outline" className="h-7 gap-1.5 rounded-full bg-background pr-0 pl-2 font-normal">
           <KbDot color={k.color} className="size-2" />
           <span className="max-w-40 truncate">{k.name}</span>
           {!disabled && (
-            <Button type="button" variant="ghost" size="icon" className={cn('rounded-full', oneLine ? 'size-6' : 'size-4')} onClick={() => onChange(value.filter((v) => v !== k.id))} aria-label={`Remove ${k.name}`}>
+            <Button type="button" variant="ghost" size="icon" className="size-6 rounded-full" onClick={() => onChange(value.filter((v) => v !== k.id))} aria-label={`Remove ${k.name}`}>
               <X className="size-3" />
             </Button>
           )}
         </Badge>
       ))}
-      {!disabled && (
+      {!disabled && picker && (
         <Popover>
           <PopoverTrigger asChild>
             <Button variant="outline" size="sm" className="h-6 gap-1 rounded-full px-2 text-xs" aria-label={value.length ? 'Knowledge' : 'Add knowledge'}>
@@ -161,6 +161,7 @@ export function Composer({
   draftKey,
   skillsFor,
   runningLine,
+  compact,
 }: {
   onSend: (text: string, attachments: ChatAttachment[], skill?: SkillPick) => void;
   streaming: boolean;
@@ -169,6 +170,8 @@ export function Composer({
   onStop: () => void;
   /** What the running reply is doing, beside Stop (see `runningLine` in thread-messages). */
   runningLine?: string;
+  /** The chat pages' shorter empty box (ChatPrompt). */
+  compact?: boolean;
   /** When set, the composer is read-only and says why. */
   disabledReason?: React.ReactNode;
   placeholder: string;
@@ -329,6 +332,7 @@ export function Composer({
       />
     )}
     <ChatPrompt
+      compact={compact}
       header={
         (skill || files.length > 0) && (
           <>

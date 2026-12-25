@@ -9,7 +9,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 
 import { AppSidebar } from '@/components/app-sidebar';
 import { ChatLoading } from '@/components/chat/chat-loading';
-import { chatListPlace, inChatWorkspace } from '@/app/chat/_parts/chat-list';
+import { chatOwnsHeader, inChatWorkspace } from '@/app/chat/_parts/chat-list';
 import { readSidebarOpen } from '@/components/shell/sidebar-open';
 import { resetChosenSignOut, signOutWasChosen } from '@/components/shell/session-end';
 import { SettingsSidebar } from '@/components/settings/settings-sidebar';
@@ -54,8 +54,9 @@ const PageLoading = () => (
  */
 function Loading() {
   const pathname = usePathname();
+  const areaTabs = useFlagState('area_tabs');
   if (inSignInWindow(pathname)) return <WindowLoading />;
-  return inChatWorkspace(pathname) ? <ChatLoading thread={pathname !== '/chat'} /> : <PageLoading />;
+  return inChatWorkspace(pathname) ? <ChatLoading thread={pathname !== '/chat'} siteHeader={!chatOwnsHeader(areaTabs, pathname)} /> : <PageLoading />;
 }
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -74,8 +75,7 @@ function Guarded({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const params = useSearchParams();
   const router = useRouter();
-  // The chat pages with their own list column draw one bar of their own in place of the site header.
-  const chatBar = chatListPlace(useFlagState('area_tabs'), pathname) === 'column';
+  const chatBar = chatOwnsHeader(useFlagState('area_tabs'), pathname);
   const { session, status } = useSession();
   const policy = useSignInPolicy();
   // `mock` selects a designed state for one load; carried into `next` it would sign the person out again on return.

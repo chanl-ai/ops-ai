@@ -119,6 +119,7 @@ export function ChatHome({
               </div>
             </div>
             <Composer
+              compact
               autoFocus
               draftKey="new"
               placeholder="Ask, find a case or customer, or start a workflow…"
