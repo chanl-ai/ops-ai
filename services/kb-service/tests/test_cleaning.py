@@ -133,3 +133,35 @@ async def test_a_page_cleaning_emptied_says_cleaning_removed_its_text_and_how_mu
     assert said != "The document has no text to index.", said
     assert "clean" in said.lower() and str(removed) in said, said
     assert data(await client.get(f"/v1/items/{item['id']}"))["error"] == said
+
+
+SIGN_UP_PAGE = b"""<html><head><title>Storm damage</title></head><body>
+<main><h1>Storm damage</h1>
+<p>Storm damage to a roof is covered when the wind reached 90 kilometres an hour.</p>
+<p>Subscribe to our newsletter</p>
+<p>Copyright 2026 Harbour Insurance</p></main></body></html>"""
+
+
+async def test_turning_page_furniture_off_keeps_the_boilerplate_lines_of_a_source_whose_steps_clean(
+    client: httpx.AsyncClient,
+) -> None:
+    """A source whose steps include cleaning, as a website's do, went on dropping sign-up and copyright lines after
+    "Remove page furniture" was turned off: the switch said the whole page was indexed and part of it was not."""
+    src = await source_in(
+        client,
+        [],
+        "Claims pages",
+        ingest={"strategies": ["clean", "structure", "context_headers"]},
+        cleaning={"furniture": True, "mainContent": True},
+    )
+    await html_file(client, src["id"], "storm.html", SIGN_UP_PAGE)
+    data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    cleaned = await texts(client, src["id"])
+    assert "90 kilometres an hour" in cleaned
+    assert "Subscribe to our newsletter" not in cleaned and "Copyright 2026" not in cleaned, cleaned
+    saved = data(
+        await client.patch(f"/v1/sources/{src['id']}", json={"cleaning": {"furniture": False, "mainContent": False}})
+    )
+    await finished(client, saved["rebuild"]["id"])
+    whole = await texts(client, src["id"])
+    assert "Subscribe to our newsletter" in whole and "Copyright 2026 Harbour Insurance" in whole, whole
