@@ -1,6 +1,7 @@
 """Whom a tool call acts for, as tools-service receives it (the X-Acting-For token on each call and each approval), by
 failure mode: a turn on an agent's own thread that goes on after a review acts for somebody other than the person who
-sent its message; a helper asked after the review does, or a workflow started then; an agent's test or an eval run acts
+sent its message; a helper asked after the review does, or a workflow started then; the approvals of a workflow an
+agent started name nobody as the person who asked; an agent's test or an eval run acts
 for nobody; a thread an API key started acts for a person, or the workflow its turn starts does; and a turn acts for
 whoever answered its pause. tools-service is the one thing faked, at its HTTP edge, and keeps what it was sent."""
 
@@ -36,6 +37,7 @@ from ops_identity import (
     Identity,
     ServiceAuth,
     dev_service_signer,
+    mint_service_token,
     service_verifiers,
 )
 from ops_policy import verify
@@ -56,6 +58,7 @@ WRITE = 'call request_document {"customerId": "C-1042", "document": "proof of ad
 WRITES = ("request_document",)
 CALLS, APPROVALS, DECIDE = "/v1/calls", "/v1/approvals", "/v1/calls/decide"
 REFUND_CHECK = Path(__file__).parents[1] / "fixtures" / "engine" / "basic.yaml"
+TEAM = "team_ops"
 
 
 def _operation(name: str) -> dict[str, Any]:
@@ -121,9 +124,12 @@ Desk = tuple[AsyncClient, Tools, FastAPI]
 
 
 def _auth(settings: Settings) -> Auth:
+    services = ServiceAuth(
+        audience="agents", verifiers=service_verifiers(settings, "agents"), scopes=settings.service_scopes
+    )
+    # A service's token is taken on the routes people call too, as a platform stack wires it.
     return Auth(
-        Identity(audience="agents", jwks=jwks, introspect=introspect, key_cache_s=0),
-        ServiceAuth(audience="agents", verifiers=service_verifiers(settings, "agents"), scopes=settings.service_scopes),
+        Identity(audience="agents", jwks=jwks, introspect=introspect, key_cache_s=0, services=services), services
     )
 
 
@@ -317,3 +323,24 @@ async def test_a_turn_goes_on_after_its_pause_for_who_sent_it_whoever_answers(
         answered = await c.post(f"/v1/threads/{thread}/runs/stream", json=raised, headers=ADMIN)
         assert answered.status_code == 200, answered.text
         assert tools.seen == [("lookup_customer", acts_for)], tools.seen
+
+
+async def test_the_approvals_of_a_workflow_an_agent_started_name_the_person_its_turn_acted_for(desk: Desk) -> None:
+    c, tools, app = desk
+    thread = await _thread(c, BUILDER)
+    ask = "Start workflow dispute_email: I was charged twice for order 4411 and want the second charge reversed."
+    assert await _send(c, thread, ask, BUILDER) == "done", tools.seen
+    started = [
+        t for t in await app.state.runtime.graph_store.thread_rows("dispute_email") if t.parent_thread_id == thread
+    ]
+    assert len(started) == 1, f"the workflow never started: {started}"
+    token = mint_service_token(
+        dev_service_signer(), service="tools", audience="agents", tenant_id=TENANT, scopes=["agents:view"], team_id=TEAM
+    )
+    asked = await c.get(
+        "/v1/review-approvals",
+        params={"thread": started[0].id, "step": "s1", "inputHash": "h"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert asked.status_code == 200, asked.text
+    assert asked.json()["data"]["askedBy"] == JAMES, asked.text
