@@ -17,20 +17,26 @@ from reportlab.pdfgen.canvas import Canvas
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_contracts import readings as readings_contract
+from ops_identity import Auth
 from ops_identity.fastapi import DEV_TEAM
 from ops_ingest.reading import READER_VERSION
+from ops_kb.agents import StaticAgents
+from ops_kb.app import create_kb_app
 from ops_kb.files import KnowledgeFiles
 from ops_kb.item_text import item_text
 from ops_kb.source_settings import Cleaning
 from ops_kb.store.knowledge import kb_items
 from ops_service_kit.http import Json, JsonValue
 from ops_service_kit.narrow import json_list, json_object
+from ops_service_kit.settings import Settings
 
 from .conftest import kb_client
 from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
 from .test_readings import base_with, documents
+from .test_rebuild import finished
 from .test_retrieval import ask
+from .test_web_source import SITE, WebPlugin, site_source
 
 PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
 DIAGRAM = "Three boxes, Mobile app, Intake service and Event queue, joined left to right by arrows."
@@ -289,3 +295,47 @@ def test_a_page_ending_in_a_number_link_or_label_does_not_run_into_the_next_page
     }  # fmt: skip
     got = _blocks(item_text("it1", "f1", "application/pdf", answer, Cleaning(), page=2))
     assert [b["text"] for b in got] == ["Adjusters reply the same day."], got
+
+
+REGULATED = "Harbour Insurance is authorised and regulated by the Financial Conduct Authority."
+NEWSLETTER = "Subscribe to our newsletter"
+LATE_CLAIM = "You can still claim after the 30 day window if the delay did not harm our assessment."
+
+
+def _site_page(title: str, *paragraphs: str) -> str:
+    """A page whose every line is a plain paragraph of its main element, so no tag marks any of it as furniture."""
+    body = "".join(f"<p>{p}</p>" for p in paragraphs)
+    return f"<html><head><title>{title}</title></head><body><main><h1>{title}</h1>{body}</main></body></html>"
+
+
+async def test_a_site_line_and_a_newsletter_line_cleaning_dropped_are_counted_and_left_out_of_the_text(
+    engine: AsyncEngine, tenant: str, tmp_path: Path
+) -> None:
+    """Search leaves out a line the site repeats on every page and a newsletter line; a document view that still shows
+    both and counts nothing removed tells a person the cleaning did nothing."""
+    web = WebPlugin()
+    web.pages = {
+        f"{SITE}/claims/step-{n}": _site_page(f"Step {n}", f"Adjuster {n} checks step {n} of a claim.", REGULATED)
+        for n in range(3)
+    }
+    late = f"{SITE}/claims/late"
+    web.pages[late] = _site_page("Telling us late", LATE_CLAIM, REGULATED, NEWSLETTER)
+    auth = Auth.for_dev(Settings(), audience="kb", name="james", email="james@harborpine.example", tenant_id=tenant)
+    files = KnowledgeFiles(tmp_path)
+    app = create_kb_app(engine, auth=auth, files=files, agents=StaticAgents(), tools=web,  # type: ignore[arg-type]
+                        readings=LocalReadings(files), schedule=False)  # fmt: skip
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://kb") as kb:
+        src, _ = await site_source(kb)
+        data(await kb.post(f"/v1/sources/{src['id']}/sync"))
+        runs = data(await kb.get(f"/v1/sources/{src['id']}/runs"))["data"]
+        await finished(kb, next(r for r in runs if r["trigger"] == "settings")["id"])
+        items = data(await kb.get(f"/v1/sources/{src['id']}/items"))["data"]
+        item = next(i for i in items if i["url"] == late)
+        detail = data(await kb.get(f"/v1/items/{item['id']}"))
+        text = data(await kb.get(f"/v1/items/{item['id']}/text"))
+    indexed = " ".join(c["text"] for c in detail["detail"]["chunks"])
+    assert LATE_CLAIM in indexed and REGULATED not in indexed and NEWSLETTER not in indexed, indexed
+    removed = sum(p["removedChars"] for p in detail["reading"]["pages"])
+    assert removed > 0, f"cleaning dropped two lines of this page and the document says it removed {removed} characters"
+    shown = [b["text"] for s in text["sections"] for b in s["blocks"]]
+    assert LATE_CLAIM in shown and REGULATED not in shown and NEWSLETTER not in shown, shown
