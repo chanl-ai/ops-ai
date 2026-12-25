@@ -183,9 +183,22 @@ await withUiStack(
         await page.goto(`${consoleUrl}/chat/${long.data.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
         if (!(await waitOrFail(`6 at ${at} the knowledge button is in the bar under a 190-character title`, () => knowledge.waitFor({ state: 'attached', timeout: 60_000 })))) continue;
         const sideMenu = bar.getByRole('button', { name: 'Toggle Sidebar' });
-        if (menuOpen) await waitOrFail(`6 at ${at} the side menu opens`, () => sideMenu.click({ timeout: 10_000 }));
         // The chip is in the page whether it is shown or folded away, so wait for it before asking which.
         await waitOrFail(`6 at ${at} the chosen base has its remove button`, () => bar.locator(`button[aria-label="Remove ${BASE}"]`).waitFor({ state: 'attached', timeout: 30_000 }));
+        // The menu may already be open, so it is clicked only while the chips still show.
+        const opensMenu = menuOpen && (await remove.isVisible());
+        if (opensMenu) {
+          await waitOrFail(`6 at ${at} the side menu opens`, () => sideMenu.click({ timeout: 10_000 }));
+          // The menu slides open, so the bar is measured once its width has stopped changing.
+          await page.evaluate(() => delete window.barWidth);
+          const settled = () => {
+            const width = document.querySelector('[data-testid="chat-bar"]').getBoundingClientRect().width;
+            const same = width === window.barWidth;
+            window.barWidth = width;
+            return same;
+          };
+          await waitOrFail(`6 at ${at} the bar stops resizing`, () => page.waitForFunction(settled, undefined, { polling: 250, timeout: 10_000 }));
+        }
         // Measured before any click: a click scrolls its target into view, which would hide a cut button.
         const box = { ...(await measure(knowledge)), longTitle: (await title.count()) === 1 };
         await page.screenshot({ path: join(SHOTS, `long-title-${width}${menuOpen ? '-menu' : ''}.png`) });
@@ -219,11 +232,18 @@ await withUiStack(
           if (await waitOrFail(`6 at ${at} the folded list holds the remove button`, () => listed.waitFor({ timeout: 5_000 }))) {
             const dropped = await measure(listed);
             check(`6 at ${at} Remove ${BASE} in the folded list is whole inside the window and on top`, whole(dropped), dropped);
+            // Last, since it takes the base off this chat: the button leaves with its chip, so focus has to move.
+            const kept = await listed
+              .click({ timeout: 10_000 })
+              .then(() => listed.waitFor({ state: 'detached', timeout: 10_000 }))
+              .then(() => page.waitForFunction(() => document.activeElement?.hasAttribute('cmdk-input'), undefined, { timeout: 5_000 }))
+              .then(() => true, () => false);
+            check(`6 at ${at} removing ${BASE} in the list leaves focus on its search box`, kept);
           }
         }
         await page.keyboard.press('Escape');
         // The console keeps the side menu open across visits, so put it back for the steps that follow.
-        if (menuOpen) await sideMenu.click({ timeout: 10_000 }).catch(() => undefined);
+        if (opensMenu) await sideMenu.click({ timeout: 10_000 }).catch(() => undefined);
       }
 
       // Step 7: the search has no button of its own to hand focus back to, so closing it returns to the message box.
