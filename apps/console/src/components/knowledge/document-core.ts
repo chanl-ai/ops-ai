@@ -6,7 +6,7 @@ import { ERROR_CLASS_LABEL } from './error-class-label.ts';
  * why it is not searched, and what a refusal says. One model, drawn by `DocumentNotices`, so one document reads the
  * same in either view. */
 export type CoreNotice = {
-  kind: 'failed' | 'held' | 'excluded' | 'duplicate' | 'warning' | 'superseded';
+  kind: 'failed' | 'answering' | 'held' | 'excluded' | 'duplicate' | 'warning' | 'superseded';
   title: string;
   body: string;
   /** Whether the notice offers a retry (a read that failed is tried again by syncing its source). */
@@ -14,7 +14,7 @@ export type CoreNotice = {
 };
 
 type CoreItem = Pick<ItemWithDetail, 'status' | 'versionStatus'> &
-  Partial<Pick<ItemWithDetail, 'error' | 'errorClass' | 'held' | 'excludedBy' | 'duplicateOf' | 'duplicateCopy' | 'supersededBy' | 'warning'>>;
+  Partial<Pick<ItemWithDetail, 'error' | 'errorClass' | 'held' | 'excludedBy' | 'duplicateOf' | 'duplicateCopy' | 'supersededBy' | 'warning' | 'answeringVersion'>>;
 
 export function documentCore(item: CoreItem): { notices: CoreNotice[] } {
   const notices: CoreNotice[] = [];
@@ -22,6 +22,10 @@ export function documentCore(item: CoreItem): { notices: CoreNotice[] } {
     // "No readable text" already says what was wrong; the other labels name the step that failed and take "error".
     const kind = item.errorClass ? `${ERROR_CLASS_LABEL[item.errorClass]}${item.errorClass === 'no_text' ? '' : ' error'}. ` : '';
     notices.push({ kind: 'failed', title: item.error || 'This document could not be read.', body: `${kind}Fix the file at the source or upload an unlocked copy, then sync the source.`, retry: true });
+  }
+  if (item.answeringVersion) {
+    const why = item.status === 'failed' ? 'The newest version could not be read, for the reason above.' : 'The newest version is still being read.';
+    notices.push({ kind: 'answering', title: `Version ${item.answeringVersion.replace(/^v/, '')} still answers`, body: why, retry: false });
   }
   if (item.status === 'held' && item.held) {
     const names = item.held.kbNames.join(', ');

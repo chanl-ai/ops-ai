@@ -14,6 +14,7 @@ import { FreshnessBadge, ItemStatusBadge, SensitivityBadge } from './knowledge-m
 
 const ICON: Record<CoreNotice['kind'], React.ReactNode> = {
   failed: <AlertTriangle className="size-4" />,
+  answering: <History className="size-4" />,
   held: <PauseCircle className="size-4" />,
   excluded: <MinusCircle className="size-4" />,
   duplicate: <Copy className="size-4" />,

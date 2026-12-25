@@ -1,6 +1,6 @@
 {
   "date": "2026-12-24",
   "title": "A changed document keeps answering",
-  "description": "While a new version is being read, or cannot be read, agents keep answering from the last indexed version.",
+  "description": "While a new version is being read, or cannot be read, agents keep answering from the last indexed version. The document page says so.",
   "tag": "fix"
 }
