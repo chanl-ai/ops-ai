@@ -875,6 +875,24 @@ class SameText(Out):
     processed_at: datetime | None
 
 
+class TextCopy(Out):
+    """A document that can answer with its text, in one of the bases that read it."""
+
+    id: str
+    content_digest: str
+    title: str
+    source_name: str
+    kb_id: str
+    processed_at: datetime | None
+    created_at: datetime
+
+
+def copy_order(copy: TextCopy) -> tuple[datetime, str]:
+    """Which copy of a text answers in a base: the greatest, so the last one processed. Search orders them the same way
+    (`fulltext.last_copy_sql`)."""
+    return (copy.processed_at or copy.created_at, copy.id)
+
+
 class CopyName(Out):
     """The item a duplicate repeats, by the names a person knows it by."""
 
@@ -2041,6 +2059,46 @@ class KnowledgeStore(Store):
         )
         async with self.tx() as c:
             return await rows(c, q, SameText)
+
+    async def text_copies(
+        self, tenant: str, *, item_ids: list[str] | None = None, source_id: str | None = None
+    ) -> list[TextCopy]:
+        """Every document that can answer with the text of one of `item_ids`, or of a document of `source_id`, once per
+        base that reads it, in one statement. A source is named rather than its documents listed, since they can
+        outnumber a statement's parameters. An item, source or base outside the caller's team is left out, so its name
+        never reaches them."""
+        i, s, link, piece = kb_items, kb_sources, kb_base_sources, kb_chunks
+        wanted = i.c.source_id == source_id if source_id else i.c.id.in_(item_ids or [])
+        # Its own FROM of the items: `correlate(None)` keeps it from reading the outer row's.
+        digests = sa.select(i.c.content_digest).where(i.c.tenant_id == tenant, wanted, team_visible(i)).correlate(None)
+        live = sa.exists().where(
+            piece.c.tenant_id == i.c.tenant_id, piece.c.item_id == i.c.id, piece.c.withdrawn_at.is_(None)
+        )
+        q = (
+            sa.select(
+                i.c.id,
+                i.c.content_digest,
+                i.c.title,
+                s.c.name.label("source_name"),
+                link.c.kb_id,
+                i.c.processed_at,
+                i.c.created_at,
+            )
+            .join(link, (link.c.tenant_id == i.c.tenant_id) & (link.c.source_id == i.c.source_id))
+            .join(s, (s.c.tenant_id == i.c.tenant_id) & (s.c.id == i.c.source_id))
+            .where(
+                i.c.tenant_id == tenant,
+                i.c.content_digest.in_(digests),
+                i.c.status == "indexed",
+                sa.or_(i.c.duplicate_of.is_(None), i.c.duplicate_of != ""),
+                live,
+                team_visible(i),
+                team_visible(s),
+                team_visible(link),
+            )
+        )
+        async with self.tx() as c:
+            return await rows(c, q, TextCopy)
 
     async def copy_names(self, tenant: str, item_ids: list[str]) -> list[CopyName]:
         """The title and source name of each of `item_ids` the acting team may see, in one statement: the copy a

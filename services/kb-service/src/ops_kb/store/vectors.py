@@ -14,30 +14,38 @@ from ops_store.dialect import upsert, vector_distance_sql, vector_search_setup, 
 from ops_store.store import Store
 from ops_store.team_scope import team_visible
 
-from .fulltext import Narrowing, PieceHit, piece_of, scope_sql
+from .fulltext import ANSWERS, Narrowing, PieceHit, last_copy_sql, piece_of, scope_sql
 from .knowledge import ROLE, kb_chunks, kb_unit_vectors, kb_units
 
 # Units read per piece asked for, as the keyword lane reads them: a piece's text, children and questions can all be
 # near, and each piece is returned once.
 OVERFETCH = 4
+# Nearest units read for each one returned, before the copies that do not answer are dropped: a text's copies are
+# equally near. The HNSW index serves a plain nearest-first read with a limit, so the drop happens outside it.
+COPY_OVERFETCH = 4
 
 
-def _search_sql(width: int, scope: str = "TRUE") -> sa.TextClause:
+def _search_sql(width: int, scope: str = "TRUE", last_copy: str = "TRUE") -> sa.TextClause:
     distance = vector_distance_sql("postgresql", "v.embedding", "query", width)
     return sa.text(
         f"""
+        SELECT h.*, 1 - h.distance AS similarity
+        FROM (
         SELECT l.kb_id, c.id AS chunk_id, c.item_id, c.version, c.title, c.section, c.page, c.position, c.text,
                u.kind AS unit_kind, u.text AS unit_text, i.file_id, i.url, i.verified,
-               1 - {distance} AS similarity
+               i.content_digest, COALESCE(i.processed_at, i.created_at) AS settled_at, {distance} AS distance
         FROM kb_unit_vectors v
         JOIN kb_units u ON u.tenant_id = v.tenant_id AND u.id = v.unit_id
         JOIN kb_chunks c ON c.tenant_id = u.tenant_id AND c.id = u.chunk_id AND c.withdrawn_at IS NULL
-        JOIN kb_items i ON i.tenant_id = c.tenant_id AND i.id = c.item_id AND i.status = 'indexed'
-             AND i.duplicate_of IS NULL
+        JOIN kb_items i ON i.tenant_id = c.tenant_id AND i.id = c.item_id AND {ANSWERS.format(i="i")}
         JOIN kb_base_sources l ON l.tenant_id = i.tenant_id AND l.source_id = i.source_id
         JOIN kb_sources s ON s.tenant_id = i.tenant_id AND s.id = i.source_id
         WHERE v.tenant_id = :tenant AND l.kb_id IN :kb_ids AND v.model = :model AND v.width = :width AND {scope}
         ORDER BY {distance}
+        LIMIT :candidates
+        ) h
+        WHERE {last_copy}
+        ORDER BY h.distance
         LIMIT :limit
         """  # noqa: S608
     ).bindparams(sa.bindparam("kb_ids", expanding=True))
@@ -221,11 +229,12 @@ class PgVectorStore(Store):
             "model": model,
             "width": width,
             "limit": limit * OVERFETCH,
+            "candidates": limit * OVERFETCH * COPY_OVERFETCH,
         }
         async with self.tx() as conn:
             for statement in vector_search_setup(conn.dialect.name):
                 await conn.execute(sa.text(statement))
             return [
                 VectorHit(**piece_of(r), similarity=r["similarity"])
-                for r in (await conn.execute(_search_sql(width, scope), params)).mappings()
+                for r in (await conn.execute(_search_sql(width, scope, last_copy_sql(kb_ids, how)), params)).mappings()
             ]

@@ -20,7 +20,7 @@ from collections.abc import Coroutine, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import PurePosixPath
-from typing import Any, NotRequired, TypedDict, cast
+from typing import Any, NamedTuple, NotRequired, TypedDict, cast
 
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
@@ -120,7 +120,6 @@ from .store.knowledge import (
     ChangeRow,
     ChangeWrite,
     ChunkRow,
-    CopyName,
     DraftWrite,
     FaqUnitWrite,
     ItemChanges,
@@ -137,9 +136,11 @@ from .store.knowledge import (
     RunWrite,
     SourceChanges,
     SourceRow,
+    TextCopy,
     UnitWrite,
     VersionWrite,
     base_health,
+    copy_order,
     run_status,
 )
 from .store.vectors import PgVectorStore
@@ -452,6 +453,42 @@ READING_FAILED = {
     "converter_busy": "The document converter was busy, so the file was not read. Sync the source again in a while.",
 }
 READING_FAILED_OTHERWISE = "The file could not be read."
+
+# How an item's warning about copies of its text starts: it is left out for one, or leaves others out. Said from the
+# copies that answer now; a stored warning that starts so may name a document that is gone.
+LEFT_OUT_NOTE = "Left out of search:"
+LEAVES_OUT_NOTE = "Same text as "
+
+
+class Shown(NamedTuple):
+    """What an item's page says about copies of its text."""
+
+    duplicate_of: str | None
+    warning: str | None
+    copy: CopyView | None
+
+
+def _standing(found: list[TextCopy]) -> tuple[dict[str, TextCopy], dict[str, list[str]]]:
+    """From the copies of some texts, as search picks among them: each item that answers in none of its bases, with a
+    copy that does, and for each item that answers, the titles of the copies left out in its favour."""
+    answering: dict[tuple[str, str], TextCopy] = {}
+    for c in found:
+        key = (c.kb_id, c.content_digest)
+        if key not in answering or copy_order(c) > copy_order(answering[key]):
+            answering[key] = c
+    winners: dict[str, list[TextCopy]] = {}
+    titles: dict[str, str] = {}
+    for c in found:
+        winners.setdefault(c.id, []).append(answering[c.kb_id, c.content_digest])
+        titles[c.id] = c.title
+    left_out = {
+        item_id: max(won, key=copy_order) for item_id, won in winners.items() if all(w.id != item_id for w in won)
+    }
+    leaves_out: dict[str, list[str]] = {}
+    for item_id in left_out:
+        for winner_id in {w.id for w in winners[item_id]}:
+            leaves_out.setdefault(winner_id, []).append(titles[item_id])
+    return left_out, leaves_out
 
 
 def _reading_failed(answer: ReadingAnswer) -> tuple[str, str]:
@@ -1216,6 +1253,7 @@ class KnowledgeService:
         recent = [_run(r) for r in (await self.store.runs(who.tenant_id, source_id=source_id))[:5]]
         items = await self.store.items(who.tenant_id, source_ids=[source_id])
         rules = await self.sync_rules(who.tenant_id, source_id)
+        copies = await self._copies(who, items, source_id=source_id)
         return {
             **self._source(s, by_source.get(source_id, [])),
             # What its syncs apply, from the bases it feeds (the strictest wins).
@@ -1245,7 +1283,7 @@ class KnowledgeService:
             "governance": {
                 "excluded": 0,
                 "held": 0,
-                "duplicates": sum(1 for i in items if i.duplicate_of or i.status == "skipped"),
+                "duplicates": sum(1 for i in items if copies[i.id].duplicate_of or i.status == "skipped"),
                 "superseded": 0,
             },
         }
@@ -2734,32 +2772,19 @@ class KnowledgeService:
         return True
 
     async def _duplicates(self, who: Who, s: SourceRow, item: Settled) -> Settled:
-        """An item whose cleaned text another indexed item in the same knowledge base already holds. Flagged (the
-        default): the older one names the newer and leaves search, and both say so. Skipped: the newer one is kept out
-        of search and says which item holds the text."""
+        """A source set to skip copies keeps out an item whose cleaned text another indexed item in the same knowledge
+        base already holds, and says which holds it. Flagged (the default) writes nothing: which copy answers is
+        decided at each search (`fulltext.last_copy_sql`), so it stays right when a copy goes."""
         digest = item.content_digest
-        if item.status != "indexed" or not digest:
+        if item.status != "indexed" or not digest or self.settings_of(s).cleaning.duplicates != "skip":
             return item
         same = await self.store.same_content(who.tenant_id, item.id, digest)
         if not same:
             return item
         names = ", ".join(sorted(d.title for d in same))
-        if self.settings_of(s).cleaning.duplicates == "skip":
-            skipped: ItemChanges = {
-                "status": "skipped",
-                "warning": f"Not indexed: the same text is already in {names}.",
-            }
-            await self.store.update_item(who.tenant_id, item.id, skipped)
-            return replace(item, status="skipped")
-        for d in same:
-            await self.store.update_item(
-                who.tenant_id,
-                d.id,
-                {"duplicate_of": item.id, "warning": f"Left out of search: {item.title} has the same text."},
-            )
-        flagged: ItemChanges = {"warning": f"Same text as {names}, which search now leaves out."}
-        await self.store.update_item(who.tenant_id, item.id, flagged)
-        return item
+        skipped: ItemChanges = {"status": "skipped", "warning": f"Not indexed: the same text is already in {names}."}
+        await self.store.update_item(who.tenant_id, item.id, skipped)
+        return replace(item, status="skipped")
 
     # ── Retrieval ────────────────────────────────────────────────────────
 
@@ -3594,21 +3619,46 @@ class KnowledgeService:
 
     # ── Items and documents ──────────────────────────────────────────────
 
-    async def _copies(self, who: Who, items: list[ItemRow]) -> dict[str, CopyName]:
-        """The copies the page's duplicates repeat, by id, read in one statement and only when a row is a
-        duplicate; a copy the caller's team cannot see is not in it."""
-        ids = sorted({i.duplicate_of for i in items if i.duplicate_of})
-        return {c.id: c for c in await self.store.copy_names(who.tenant_id, ids)} if ids else {}
+    async def _copies(self, who: Who, items: list[ItemRow], *, source_id: str | None = None) -> dict[str, Shown]:
+        """What each of `items` says about copies of its text, agreeing with what search returns, read in one statement.
+        `source_id` says they are all of that source's. An item with no text to compare (not indexed, or no digest)
+        keeps what is stored on it, and a copy the caller's team cannot see is not named."""
+        judged = {i.id for i in items if i.status == "indexed" and i.content_digest and i.duplicate_of != ""}
+        found: list[TextCopy] = []
+        if judged:
+            ids = None if source_id else sorted(judged)
+            found = await self.store.text_copies(who.tenant_id, item_ids=ids, source_id=source_id)
+        left_out, leaves_out = _standing(found)
+        marked = sorted({i.duplicate_of for i in items if i.duplicate_of and i.id not in judged})
+        named = {c.id: c for c in await self.store.copy_names(who.tenant_id, marked)} if marked else {}
+        shown: dict[str, Shown] = {}
+        for i in items:
+            if i.id not in judged:
+                c = named.get(i.duplicate_of or "")
+                copy: CopyView | None = {"title": c.title, "sourceName": c.source_name} if c else None
+                shown[i.id] = Shown(i.duplicate_of, i.warning, copy)
+            elif winner := left_out.get(i.id):
+                warning = f"{LEFT_OUT_NOTE} {winner.title} has the same text."
+                shown[i.id] = Shown(winner.id, warning, {"title": winner.title, "sourceName": winner.source_name})
+            else:
+                stored = i.warning
+                if stored and stored.startswith((LEFT_OUT_NOTE, LEAVES_OUT_NOTE)):
+                    stored = None
+                names = ", ".join(sorted(leaves_out.get(i.id, [])))
+                note = f"{LEAVES_OUT_NOTE}{names}, which search now leaves out." if names else None
+                shown[i.id] = Shown(None, stored or note, None)
+        return shown
 
     def _item(
         self,
         i: ItemRow,
         s: SourceRow,
-        copies: dict[str, CopyName] | None = None,
+        copies: dict[str, Shown] | None = None,
         named: Mapping[str, str] | None = None,
     ) -> ItemView:
-        """`named` is `_owner_names` of the page's owners; an owner it does not hold is shown as stored."""
-        copy = (copies or {}).get(i.duplicate_of) if i.duplicate_of else None
+        """`copies` is `_copies` of the page's items. `named` is `_owner_names` of the page's owners; an owner it does
+        not hold is shown as stored."""
+        shown = (copies or {}).get(i.id) or Shown(i.duplicate_of, i.warning, None)
         return {
             "id": i.id,
             "sourceId": i.source_id,
@@ -3623,9 +3673,9 @@ class KnowledgeService:
             # The console's word for a document being read is processing.
             "status": SHOWN_STATUS.get(i.status, i.status),
             **(ItemParts(errorClass=i.error_class, error=i.error) if i.error_class else ItemParts()),
-            **(ItemParts(warning=i.warning) if i.warning else ItemParts()),
-            **(ItemParts(duplicateOf=i.duplicate_of) if i.duplicate_of else ItemParts()),
-            **(ItemParts(duplicateCopy={"title": copy.title, "sourceName": copy.source_name}) if copy else ItemParts()),
+            **(ItemParts(warning=shown.warning) if shown.warning else ItemParts()),
+            **(ItemParts(duplicateOf=shown.duplicate_of) if shown.duplicate_of else ItemParts()),
+            **(ItemParts(duplicateCopy=shown.copy) if shown.copy else ItemParts()),
             **(ItemParts(folder=i.folder) if i.folder else ItemParts()),
             "chunkCount": i.chunk_count,
             "tags": s.tags,

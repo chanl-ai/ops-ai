@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-25",
+  "title": "Search keeps the copy that stays",
+  "description": "Deleting or detaching one copy of a page no longer hides the other from search.",
+  "tag": "fix"
+}
