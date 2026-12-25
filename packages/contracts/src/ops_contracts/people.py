@@ -9,7 +9,9 @@ from __future__ import annotations
 from .wire import ReplyShape, ServiceShape
 
 
-class TeamPerson(ServiceShape):
+# Not a `ServiceShape` itself, only part of one: the shared-shape scan compares field names, and a public reply that
+# names a person with their role (an agent's owner) would read as this shape declared twice.
+class TeamPerson(ReplyShape):
     """An active member of the team."""
 
     email: str
@@ -20,8 +22,7 @@ class TeamPerson(ServiceShape):
     admin: bool
 
 
-# Not a `ServiceShape` itself, only part of one: the shared-shape scan compares field names, and any reply with an
-# email, a name and one more field would read as this shape declared twice.
+# Part of one too: any reply with an email, a name and one more field would read as this shape declared twice.
 class TeamAdminName(ReplyShape):
     """An admin of the team."""
 
