@@ -4,13 +4,17 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { AGENTS_PORT, KB_PORT, asRole, check, chromium, consoleSignIn, evidenceDir, finish, replyDone, waitOrFail, withUiStack } from '@ops-ai/usecase-runner/harness';
+import { AGENTS_PORT, KB_PORT, asRole, check, chromium, consoleSignIn, evidenceDir, expectSampleDataOn, finish, replyDone, waitOrFail, withUiStack } from '@ops-ai/usecase-runner/harness';
 
 const agents = `http://127.0.0.1:${AGENTS_PORT}`;
 const kb = `http://127.0.0.1:${KB_PORT}`;
 const AGENT = 'ag_advisor';
 const BASE = 'Retail products';
 const SHOTS = evidenceDir('uc-1014', 'screens');
+// 190 characters with spaces, so it is cut by the bar's width and never by one unbreakable word.
+const LONG_TITLE = 'Quarterly review of the retail product range for the northern branches '.repeat(3).slice(0, 190).trim().padEnd(190, 'x');
+// Step 7 opens the header search on the new chat page; no service answers its recent and query reads yet.
+expectSampleDataOn('/chat');
 
 await withUiStack(
   async (consoleUrl) => {
@@ -20,6 +24,12 @@ await withUiStack(
     if (!retail) throw new Error(`setup: no "${BASE}" knowledge base in ${JSON.stringify(bases.map((b) => b.name))}`);
     const created = await (await fetch(`${agents}/chat/threads`, { method: 'POST', headers: J, body: JSON.stringify({ agentId: AGENT, kbIds: [retail.id] }) })).json();
     if (!created.data) throw new Error(`setup: thread create answered ${JSON.stringify(created).slice(0, 300)}`);
+    // A second chat for steps 6 and 8, with a title of 190 characters; step 8 deletes it.
+    const long = await (await fetch(`${agents}/chat/threads`, { method: 'POST', headers: J, body: JSON.stringify({ agentId: AGENT, kbIds: [retail.id] }) })).json();
+    if (!long.data) throw new Error(`setup: second thread create answered ${JSON.stringify(long).slice(0, 300)}`);
+    const titled = await fetch(`${agents}/v1/threads/${long.data.id}`, { method: 'PATCH', headers: J, body: JSON.stringify({ title: LONG_TITLE }) });
+    if (!titled.ok) throw new Error(`setup: a 190-character title answered ${titled.status} ${(await titled.text()).slice(0, 300)}`);
+    let deleted = false;
 
     const browser = await chromium.launch();
     const errors = [];
@@ -143,9 +153,83 @@ await withUiStack(
       await menu.locator(`a[href="/build/agents/${AGENT}"]`).click({ timeout: 15_000 });
       const there = await page.waitForURL((u) => u.pathname.startsWith(`/build/agents/${AGENT}`), { timeout: 60_000 }).then(() => true, () => false);
       check('5 the agent opens from the more menu', there, page.url());
+
+      // Step 6: a title as long as the service keeps must not push the knowledge button out of the bar. 768 is the
+      // narrowest width that still draws the button in the bar; below it the more menu holds it (step 2).
+      const knowledge = page.getByTestId('chat-bar').locator('button[aria-label="Knowledge"], button[aria-label="Add knowledge"]');
+      for (const width of [1280, 1000, 768]) {
+        await page.setViewportSize({ width, height: 800 });
+        await page.goto(`${consoleUrl}/chat/${long.data.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        if (!(await waitOrFail(`6 at ${width} the knowledge button is in the bar under a 190-character title`, () => knowledge.waitFor({ state: 'attached', timeout: 60_000 })))) continue;
+        // Measured before any click: a click scrolls its target into view, which would hide a cut button.
+        const box = await page.evaluate((title) => {
+          const bar = document.querySelector('[data-testid="chat-bar"]');
+          const button = bar.querySelector('button[aria-label="Knowledge"], button[aria-label="Add knowledge"]');
+          const r = button.getBoundingClientRect();
+          const inside = (o) => r.width > 0 && r.left >= o.left - 1 && r.right <= o.right + 1 && r.top >= o.top - 1 && r.bottom <= o.bottom + 1;
+          // The bar, and every box between the button and the bar that cuts what overflows it.
+          const cutBy = [];
+          for (let el = button.parentElement; el && el !== bar.parentElement; el = el.parentElement) {
+            const s = getComputedStyle(el);
+            if ((el === bar || s.overflowX !== 'visible' || s.overflowY !== 'visible') && !inside(el.getBoundingClientRect())) cutBy.push(`${el.tagName.toLowerCase()}.${String(el.className).split(' ').slice(0, 3).join('.')}`);
+          }
+          const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          return { button: [Math.round(r.left), Math.round(r.right)], bar: [Math.round(bar.getBoundingClientRect().left), Math.round(bar.getBoundingClientRect().right)], cutBy, onTop: !!at && button.contains(at), longTitle: [...bar.querySelectorAll('button')].some((b) => b.textContent.trim() === title) };
+        }, LONG_TITLE);
+        await page.screenshot({ path: join(SHOTS, `long-title-${width}.png`) });
+        check(`6 at ${width} the knowledge button is whole inside the bar under a 190-character title`, box.longTitle && box.cutBy.length === 0 && box.onTop, box);
+        const opened = await knowledge
+          .click({ timeout: 10_000 })
+          .then(() => page.getByTestId('chat-bar').locator('button[aria-label="Knowledge"][data-state="open"], button[aria-label="Add knowledge"][data-state="open"]').waitFor({ timeout: 10_000 }))
+          .then(() => true, () => false);
+        check(`6 at ${width} the knowledge button opens its list when clicked`, opened);
+        await page.keyboard.press('Escape');
+      }
+
+      // Step 7: the search has no button of its own to hand focus back to, so closing it returns to the message box.
+      // On the new chat page, where the search's sample reads are expected.
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.goto(`${consoleUrl}/chat`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      const message = page.getByRole('textbox', { name: 'Message' });
+      await message.waitFor({ timeout: 120_000 });
+      await message.click();
+      const focused = () => message.evaluate((el) => el === document.activeElement);
+      const before = await focused();
+      await page.keyboard.press('ControlOrMeta+k');
+      const search = page.getByPlaceholder(/^Search /).first();
+      if (await waitOrFail('7 Cmd/Ctrl+K opens the search from the message box', () => search.waitFor({ timeout: 15_000 }))) {
+        await page.keyboard.press('Escape');
+        await search.waitFor({ state: 'hidden', timeout: 15_000 });
+        const back = await page.waitForFunction((el) => el === document.activeElement, await message.elementHandle(), { timeout: 5_000 }).then(() => true, () => false);
+        const on = await page.evaluate(() => `${document.activeElement?.tagName} ${document.activeElement?.getAttribute('aria-label') ?? ''}`);
+        check('7 closing the search with Escape returns focus to the message box', before && back, { focusedBefore: before, focusOn: on });
+      }
+
+      // Step 8: the page still shows the deleted chat until it moves on; asking for that chat again would answer 404.
+      await page.goto(`${consoleUrl}/chat/${long.data.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      if (await waitOrFail('8 the chat to delete opens', () => actions.waitFor({ timeout: 60_000 }))) {
+        await page.waitForLoadState('networkidle');
+        const notFound = [];
+        const note = (r) => {
+          if (r.status() === 404) notFound.push(`${r.request().method()} ${new URL(r.url()).pathname}`);
+        };
+        page.on('response', note);
+        await openMenu();
+        await item('Delete').click();
+        const gone = page.waitForResponse((r) => r.request().method() === 'DELETE' && r.url().includes(`/threads/${long.data.id}`), { timeout: 30_000 }).then((r) => r.status(), () => 'no request');
+        await page.getByTestId('delete-chat-confirm-btn').click({ timeout: 15_000 });
+        const status = await gone;
+        const left = await page.waitForURL((u) => u.pathname === '/chat', { timeout: 30_000 }).then(() => true, () => false);
+        // Every read the delete set off has answered, the deleted chat's own included had one been asked.
+        await page.waitForLoadState('networkidle');
+        page.off('response', note);
+        deleted = typeof status === 'number' && status < 300;
+        check('8 deleting the open chat asks for nothing that answers 404 and opens a new chat', deleted && left && notFound.length === 0, { status, left, notFound });
+      }
       check('no page errors', errors.length === 0, errors.slice(0, 3));
     } finally {
       await browser.close();
+      if (!deleted) await fetch(`${agents}/v1/threads/${long.data.id}`, { method: 'DELETE', headers: J }).catch(() => undefined);
     }
   },
   { demo: true, platform: true },

@@ -44,6 +44,9 @@ then use the same chat at 390 wide. It assumes the demo stack.
 | 3 | He opens Thread settings and Memory from the menu and closes each, then picks Share | Each opens, closing it returns focus to the more button, and Share copies the chat link |
 | 4 | He opens Knowledge from the menu and removes Retail products with its chip | The chat keeps no knowledge base after a reload, and the menu offers Add knowledge |
 | 5 | He picks the agent in the menu | The agent's page opens |
+| 6 | He opens a chat with a 190-character title at 1280, 1000 and 768 wide and selects the knowledge button in the bar | At each width the button is whole inside the bar, nothing covers it, and it opens its list |
+| 7 | On a new chat he presses Cmd/Ctrl+K from the message box, then Escape | The search opens, and closing it returns focus to the message box |
+| 8 | He deletes the chat he has open | A new chat opens and no request answers 404 |
 
 ## Acceptance layers
 
