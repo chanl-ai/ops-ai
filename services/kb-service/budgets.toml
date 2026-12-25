@@ -64,8 +64,9 @@ queries = 7
 not_budgeted = "requires the plugin query parameter, which the budget's call by path cannot send"
 
 ["GET /v1/sources/{source_id}"]
-# One of these asks which copy of each of the source's texts answers, for the count of copies left out.
-queries = 9
+# Two of these ask which copy of each of the source's texts answers, for the count of copies left out: who reads what,
+# then the documents from their own table alone, so no row estimate can pair every document with every link.
+queries = 10
 
 # Two transactions, one per store read (the source, its items); the sampled files are read from storage with none open.
 ["GET /v1/sources/{source_id}/ai-estimate"]

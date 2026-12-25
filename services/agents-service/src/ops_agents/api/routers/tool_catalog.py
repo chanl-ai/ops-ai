@@ -13,6 +13,7 @@ from typing import Annotated, NotRequired, TypeAlias, TypedDict, cast
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import JSONResponse
 
+from ops_contracts.data_class import DataClass
 from ops_service_kit.errors import NotFound
 from ops_service_kit.http import Envelope, Json, options_page, options_window, page_window, pagination
 from ops_store import isolation
@@ -38,7 +39,8 @@ Rt: TypeAlias = Annotated[Runtime, Depends(runtime)]  # noqa: UP040 - FastAPI re
 
 
 class ToolEntry(TypedDict):
-    """A tool as the catalogue lists it; `title` only on a registry operation."""
+    """A tool as the catalogue lists it; `title` and `dataClass` only on a registry operation. `dataClass` is read by
+    this service (api/agent_governance.py) and is in no reply."""
 
     id: str
     name: str
@@ -50,6 +52,7 @@ class ToolEntry(TypedDict):
     inputSchema: Json
     requiresApproval: bool
     approval: str | None
+    dataClass: NotRequired[DataClass | None]
 
 
 ToolRows = list[ToolEntry]
@@ -117,9 +120,18 @@ async def directory_tools(rt: Runtime, *, fresh: bool = False) -> ToolRows:
                 "inputSchema": op.input_schema,
                 "requiresApproval": op.requires_approval,
                 "approval": template.title if template else None,
+                "dataClass": getattr(op, "data_class", None),
             }
         )
     return rows
+
+
+async def directory_if_read(rt: Runtime) -> ToolRows | None:
+    """What tools-service offers now, asked with nothing open; None when it cannot answer."""
+    try:
+        return await directory_tools(rt)
+    except ToolsUnavailable:
+        return None
 
 
 async def known_tools(rt: Runtime, *, fresh: bool = False, listed: ToolRows | None = None) -> ToolRows:
@@ -233,8 +245,16 @@ async def tool_rows(rt: Runtime, person: str | None, team: str | None) -> list[C
         }
         rows.append(
             {
-                **t,
+                "id": t["id"],
+                "name": t["name"],
                 "title": t.get("title") or t["name"],
+                "server": t["server"],
+                "moduleId": t["moduleId"],
+                "description": t["description"],
+                "access": t["access"],
+                "inputSchema": t["inputSchema"],
+                "requiresApproval": t["requiresApproval"],
+                "approval": t["approval"],
                 "app": app,
                 "kind": _kind_of(t, card),
                 "status": _status_of(t, card),

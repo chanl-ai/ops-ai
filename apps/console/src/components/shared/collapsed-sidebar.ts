@@ -66,6 +66,6 @@ export function useCollapsedSidebar() {
  * pages with a side rail (chat, RecordLayout) give their middle column priority on a 13-inch laptop, and the side rails
  * collapse before it does.
  */
-export function useSidebarFoldsWhenNarrow(px = FOLD_BELOW) {
-  useFold(useNarrowerThan(px));
+export function useSidebarFoldsWhenNarrow(px = FOLD_BELOW, active = true) {
+  useFold(useNarrowerThan(px) && active);
 }

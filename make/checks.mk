@@ -309,6 +309,9 @@ checks-push: ## Before a push: the checks that turn most pull requests red, on w
 checks-list: ## Print each check on the list with the command it runs
 	@$(foreach c,$(CHECKS),printf '%s\t%s\n' '$(c)' '$(check-run.$(c))';)
 
+ci-full-run: ## Start develop's full run when one is owed and nothing has merged to start it (the newest commit has none, the last is over 3 hours old or red); safe to repeat
+	@python3 $(ROOT)/scripts/ci_clock.py start
+
 gha-verify: ## The full `make verify` on GitHub for BRANCH (verify-full.yml): start it, watch it, print the first error line of each failed job; exit 1 when red
 	@test -n "$(BRANCH)" || { echo "usage: make gha-verify BRANCH=<branch>"; exit 2; }
 	@python3 $(ROOT)/scripts/pr_flow.py verify --branch "$(BRANCH)"
@@ -316,3 +319,6 @@ gha-verify: ## The full `make verify` on GitHub for BRANCH (verify-full.yml): st
 requeue: ## Pull request PR=N: out of the merge queue, then back in at the end once its checks pass (after a fix pushed to a queued branch)
 	@test -n "$$PR" || { echo "usage: make requeue PR=<number>"; exit 2; }
 	@env -u BASH_ENV -u ENV bash $(ROOT)/scripts/requeue.sh "$$PR"
+
+test-seconds: ## Refresh scripts/test_seconds.json (the shards' weights) from the newest green develop run; needs gh
+	@uv run --quiet --project $(ROOT) python $(ROOT)/scripts/test_seconds.py

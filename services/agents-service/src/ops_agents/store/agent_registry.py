@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Mapping
-from typing import ClassVar
+from typing import ClassVar, Final, Literal
 
 import sqlalchemy as sa
 from pydantic import BaseModel, Field, JsonValue, TypeAdapter
@@ -56,6 +56,11 @@ registry_agents = sa.Table(
     # changed by a person, `managed` can, and the template's fields come back on the next provisioning run.
     sa.Column("template_id", sa.String(120), index=True, info=LISTED),
     sa.Column("protection", sa.String(16)),
+    # Who answers for the agent, and the class of data a builder declared for it; null is not set. They are the
+    # agent's, not a version's, so changing one saves no version.
+    sa.Column("owner_email", sa.String(200)),
+    sa.Column("sponsor_email", sa.String(200)),
+    sa.Column("declared_data_class", sa.String(16)),
     # A slug is unique within its tenant only.
     sa.UniqueConstraint("tenant_id", "slug", name="uq_registry_agents_tenant_slug"),
     # The agents list, one team's page by update time or version.
@@ -205,6 +210,16 @@ OWNER_IDS_PER_QUERY = 1000
 _TRUE = ("true", "1")
 
 
+# What `set_governance` changes: each field as the API and the audit log name it, with its column and its words.
+type GovernanceField = Literal["owner", "sponsor", "dataClass"]
+GOVERNANCE_COLUMNS: Final[dict[GovernanceField, tuple[str, str]]] = {
+    "owner": ("owner_email", "owner"),
+    "sponsor": ("sponsor_email", "sponsor"),
+    "dataClass": ("declared_data_class", "data class"),
+}
+GOVERNANCE_CHANGED = "agent.governance.changed"
+
+
 def _word(word: str) -> sa.ColumnClause[str]:
     """A fixed word written into the statement, not bound: a GROUP BY must name the same expression the select does,
     and two bound copies of one value are two parameters to SQL Server."""
@@ -314,7 +329,8 @@ async def publish_requested(c: AsyncConnection, kind: str, subject_id: str, vers
 
 
 class AgentRow(Out):
-    """An agent's row: its slug, owning team, newest and served version, and the template that made it."""
+    """An agent's row: its slug, owning team, newest and served version, the template that made it, and who answers
+    for it."""
 
     tenant_id: str
     id: str
@@ -327,6 +343,9 @@ class AgentRow(Out):
     updated_at: str
     template_id: str | None
     protection: str | None
+    owner_email: str | None
+    sponsor_email: str | None
+    declared_data_class: str | None
 
 
 class AgentVersionRow(Out):
@@ -661,6 +680,8 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
         published: bool = False,
         template_id: str | None = None,
         protection: str | None = None,
+        owner: str | None = None,
+        sponsor: str | None = None,
         conn: AsyncConnection | None = None,
     ) -> str:
         if conn is None:
@@ -674,6 +695,8 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
                     published=published,
                     template_id=template_id,
                     protection=protection,
+                    owner=owner,
+                    sponsor=sponsor,
                     conn=c,
                 )
         c = conn
@@ -692,6 +715,8 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
                 updated_at=at,
                 template_id=template_id,
                 protection=protection,
+                owner_email=owner,
+                sponsor_email=sponsor,
             )
         )
         await c.execute(
@@ -866,6 +891,43 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
                 .where(registry_agents.c.id == agent_id)
                 .values(paused=paused, updated_at=now_iso())
             )
+
+    async def set_governance(
+        self, agent_id: str, changes: Mapping[GovernanceField, str | None], *, by: str
+    ) -> AgentRow:
+        """Sets who answers for the agent and its declared data class: a field left out of `changes` stays, None clears
+        it. Each field whose value differs leaves one audit entry in the same transaction; when none differs nothing
+        is written. No version is saved and `updated_at` stays, as the agent's content did not change.
+
+        Raises:
+            NotFound: when the acting team has no such agent.
+        """
+        async with self.tx() as c:
+            # Locked so two changes at once take turns, and each entry's `before` is what the change replaced.
+            row = await self.row(agent_id, c, lock=True)
+            held = row.model_dump()
+            changed: dict[GovernanceField, str | None] = {
+                f: new for f, new in changes.items() if held[GOVERNANCE_COLUMNS[f][0]] != new
+            }
+            if not changed:
+                return row
+            values = {GOVERNANCE_COLUMNS[f][0]: new for f, new in changed.items()}
+            await c.execute(registry_agents.update().where(registry_agents.c.id == agent_id).values(**values))
+            for field, new in changed.items():
+                column, words = GOVERNANCE_COLUMNS[field]
+                await record_audit(
+                    c,
+                    agents_outbox,
+                    tenant_id=current_tenant(),
+                    team_id=row.team_id,
+                    actor=by,
+                    action=GOVERNANCE_CHANGED,
+                    target_kind="agent",
+                    target_id=agent_id,
+                    summary=f"Changed the {words} of agent {row.slug}",
+                    detail={"field": field, "before": held[column], "after": new},
+                )
+            return row.model_copy(update=values)
 
     async def delete(self, agent_id: str) -> None:
         async with self.tx() as c:

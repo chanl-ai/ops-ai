@@ -7,8 +7,11 @@ from __future__ import annotations
 
 from typing import Any, Protocol, cast
 
+from ops_access import team_on
 from ops_identity import ServiceCallError, ServiceClient, ServiceUnreachable
 from ops_service_kit.http import Json
+
+from ..store.tenancy import NoTenantError
 
 
 class PolicyUnread(Exception):
@@ -33,3 +36,16 @@ class PlatformPolicies:
         except (ServiceCallError, ServiceUnreachable) as e:
             raise PolicyUnread(f"{key}: {e}") from e
         return cast(Json, data or {}).get("value")
+
+
+async def team_switch(policies: PolicySource | None, key: str, team: str | None) -> bool | None:
+    """Whether `team` turned the per-team switch `key` on, read live; None when it could not be read. Off with no
+    platform configured or no tenant yet (the start-up seed)."""
+    if team is None or policies is None:
+        return False
+    try:
+        return team_on(await policies.value(key), team)
+    except NoTenantError:
+        return False
+    except PolicyUnread:
+        return None

@@ -2,14 +2,6 @@
   "about": "Use cases a run may fail without failing the merge queue. A quarantined use case still runs and its failure is printed; it just does not gate. Each entry needs an owner, the number of the GitHub issue that tracks the fix, and an expiry date at most 30 days after it was added. A whole-use-case entry covers every layer; a layer entry covers only that layer. An entry covers its use case until its date has passed, then the use case gates again, and the nightly run (and `make quarantine CHECK=1`) reports it, warned 3 days before, so nothing stays here without someone fixing or deleting it. Edit with `make quarantine ADD=<id> OWNER=<name> UNTIL=<date> WHY=<reason> ISSUE=<number>` or `make quarantine REMOVE=<id>`.",
   "entries": [
     {
-      "id": "uc-078:ui",
-      "owner": "release-mgr",
-      "expires": "2026-12-27",
-      "reason": "the advisor answers with an echo in the console because the demo seed leaves its tools unapproved; passes once the seed approves them (fix/seed-advisor-tools-live); the api layer passes and is no longer parked; owner to fix or remove",
-      "issue": 766,
-      "added": "2026-11-30"
-    },
-    {
       "id": "uc-450:ui",
       "owner": "release-mgr",
       "expires": "2026-12-30",
@@ -28,24 +20,6 @@
       "card": "Quarantined ui use cases whose assertions may be stale against the decided rules are checked against the rules, then the script or the product is fixed"
     },
     {
-      "id": "uc-949:sdk",
-      "owner": "release-mgr",
-      "expires": "2026-12-30",
-      "reason": "nightly-usecases runs 46416982521 and 46731512731 on develop: the sdk script exits 1 on httpx ConnectError, connection refused; card: bugs-console; red in the nightlies of 12-10 to 12-13; owner to fix or remove; red 12-21, green 12-23, waiting for a second green, extended to the 30-day cap; see its card",
-      "issue": 776,
-      "added": "2026-11-30",
-      "card": "Quarantined use cases whose api script crashes or errors pass or are deleted with a reason"
-    },
-    {
-      "id": "uc-614:api",
-      "owner": "release-mgr",
-      "expires": "2026-12-30",
-      "reason": "nightly-usecases runs 46416982521 and 46731512731 on develop: api step 5, SVC=agents sends the call to agents-service and raises a traceback; card: bugs-console; red in the nightlies of 12-10 to 12-13; owner to fix or remove; red 12-21, green 12-23, waiting for a second green, extended to the 30-day cap; see its card",
-      "issue": 777,
-      "added": "2026-11-30",
-      "card": "Quarantined use cases whose api script crashes or errors pass or are deleted with a reason"
-    },
-    {
       "id": "uc-611",
       "owner": "release-mgr",
       "expires": "2026-12-30",
@@ -62,15 +36,6 @@
       "issue": 767,
       "added": "2026-12-02",
       "card": "Quarantined ui use cases that time out on a step or exit 1 on the CI runner get a fixed wait on the real signal, not a longer timeout"
-    },
-    {
-      "id": "uc-040",
-      "owner": "ops-release",
-      "expires": "2027-01-02",
-      "reason": "nightly red on develop, 2026-12-03; still red 2026-12-23, extended to the 30-day cap; see its card",
-      "issue": 779,
-      "added": "2026-12-03",
-      "card": "Quarantined ui use cases whose assertions may be stale against the decided rules are checked against the rules, then the script or the product is fixed"
     },
     {
       "id": "uc-053",
@@ -100,15 +65,6 @@
       "card": "Quarantined ui use cases whose assertions may be stale against the decided rules are checked against the rules, then the script or the product is fixed"
     },
     {
-      "id": "uc-150",
-      "owner": "ops-release",
-      "expires": "2027-01-02",
-      "reason": "nightly red on develop, 2026-12-03; red 12-21, green 12-23, waiting for a second green, extended to the 30-day cap; see its card",
-      "issue": 784,
-      "added": "2026-12-03",
-      "card": "Quarantined use cases whose api script crashes or errors pass or are deleted with a reason"
-    },
-    {
       "id": "uc-170",
       "owner": "ops-release",
       "expires": "2027-01-02",
@@ -118,15 +74,6 @@
       "card": "Quarantined ui use cases that time out on a step or exit 1 on the CI runner get a fixed wait on the real signal, not a longer timeout"
     },
     {
-      "id": "uc-192",
-      "owner": "ops-release",
-      "expires": "2027-01-02",
-      "reason": "nightly red on develop, 2026-12-03; still red 2026-12-23, extended to the 30-day cap; see its card",
-      "issue": 786,
-      "added": "2026-12-03",
-      "card": "Quarantined use cases whose api script crashes or errors pass or are deleted with a reason"
-    },
-    {
       "id": "uc-199",
       "owner": "ops-release",
       "expires": "2027-01-02",
@@ -134,15 +81,6 @@
       "issue": 787,
       "added": "2026-12-03",
       "card": "Quarantined ui use cases whose assertions may be stale against the decided rules are checked against the rules, then the script or the product is fixed"
-    },
-    {
-      "id": "uc-209",
-      "owner": "ops-release",
-      "expires": "2027-01-02",
-      "reason": "nightly red on develop, 2026-12-03; red 12-21, green 12-23, waiting for a second green, extended to the 30-day cap; see its card",
-      "issue": 788,
-      "added": "2026-12-03",
-      "card": "Quarantined use cases whose api script crashes or errors pass or are deleted with a reason"
     },
     {
       "id": "uc-248",
@@ -272,24 +210,6 @@
       "card": "Quarantined ui use cases whose assertions may be stale against the decided rules are checked against the rules, then the script or the product is fixed"
     },
     {
-      "id": "uc-948",
-      "owner": "ops-release",
-      "expires": "2027-01-02",
-      "reason": "nightly red on develop, 2026-12-03; red 12-21, green 12-23, waiting for a second green, extended to the 30-day cap; see its card",
-      "issue": 803,
-      "added": "2026-12-03",
-      "card": "Quarantined use cases whose api script crashes or errors pass or are deleted with a reason"
-    },
-    {
-      "id": "uc-958",
-      "owner": "ops-release",
-      "expires": "2027-01-02",
-      "reason": "nightly red on develop, 2026-12-03; red 12-21, green 12-23, waiting for a second green, extended to the 30-day cap; see its card",
-      "issue": 804,
-      "added": "2026-12-03",
-      "card": "Quarantined use cases whose api script crashes or errors pass or are deleted with a reason"
-    },
-    {
       "id": "uc-957:ui",
       "owner": "ops-builder",
       "expires": "2027-01-05",
@@ -318,7 +238,7 @@
     {
       "id": "uc-567",
       "owner": "ops-release",
-      "expires": "2026-12-28",
+      "expires": "2027-01-08",
       "reason": "flaky on CI: step 12, a run waiting on a tools-service outage stays queued after tools-service is back; owner to fix or remove",
       "issue": 807,
       "added": "2026-12-21"

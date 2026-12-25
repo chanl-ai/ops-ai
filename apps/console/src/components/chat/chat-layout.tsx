@@ -9,7 +9,7 @@ import * as React from 'react';
  */
 export function ChatLayout({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex h-[calc(100svh-1rem-var(--header-height))] min-h-[480px] overflow-hidden border-t">
+    <div className="flex h-[calc(100svh-1rem-var(--header-height))] min-h-[480px] overflow-hidden">
       <section className="flex min-w-0 flex-1 flex-col" data-middle-column>
         {children}
       </section>

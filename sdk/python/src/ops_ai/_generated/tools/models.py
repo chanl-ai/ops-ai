@@ -1807,6 +1807,7 @@ class GrantableOperation(TypedDict, closed=True):
     added: NotRequired[bool]
     answer: NotRequired[str]
     approvers: int
+    dataClassification: NotRequired[Literal["public", "internal", "confidential", "restricted"] | None]
     description: str
     inputSchema: dict[str, JsonValue]
     moduleId: str | None

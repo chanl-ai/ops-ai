@@ -473,6 +473,24 @@ stale_why() {
 }
 stale() { [[ -n "$(stale_why "$1")" ]]; }
 
+# What process <pid> was started with for setting <name>; fails when its environment does not name it.
+setting_of() { local out; out=$(pid_env "$1" | grep -o "$2=[^ ]*") || return 1; out=${out%%$'\n'*}; echo "${out#*=}"; }
+
+# Why a running service holds other settings than this make run hands out, or nothing: a service reads them once, at
+# start. Only `make up` asks (stop-stale), since `make migrate` may name another database on purpose.
+settings_why() {
+  local svc=$1 pid had want=${OPS_DATABASE_URL:-}
+  [[ -n "$want" ]] || return 0 # not run through make: nothing to compare with
+  pid=$(cat "$(pidfile "$svc")")
+  if [[ -n "$(migrations_of "$svc")" ]] && had=$(setting_of "$pid" OPS_DATABASE_URL) && [[ "$had" != "$want" ]]; then
+    echo "runs on database ${had##*@}, not ${want##*@}"
+    return 0
+  fi
+  [[ "$svc" == files ]] || return 0
+  had=$(setting_of "$pid" OPS_FILES_PUBLIC_URL) || had=
+  [[ "$had" == "${OPS_FILES_PUBLIC_URL:-}" ]] || echo "was started with another OPS_FILES_PUBLIC_URL"
+}
+
 # Run after every migrate: each chain's recorded revision, kept in $RUN_DIR/db-heads. When any differs from the last
 # record, migrations landed, and $RUN_DIR/migrated-at marks when; every process started before it is stale.
 note_migrations() {
@@ -524,6 +542,7 @@ stop_stale() {
   for svc in "${CHECKED[@]}"; do
     if alive "$svc"; then
       why=$(stale_why "$svc")
+      [[ -n "$why" ]] || why=$(settings_why "$svc")
       [[ -n "$why" ]] || continue
       echo "$svc: $why; restarting"
       stop "$svc"
@@ -638,6 +657,10 @@ for p in processes:
     ago = f"{int(time.time() - p['lastRunAt'])} s ago" if p.get("lastRunAt") else "never"
     state = p["state"].replace("_", " ")
     print(f"  {svc:<8} {p['key']:<18} {state:<14} {ago}" + (f" ({p['lastError']})" if p.get("lastError") else ""))
+    # document_jobs reports the worst server of the last hour, so a dead one reads stopped beside a fresh beat.
+    beating = time.time() - (p.get("lastRunAt") or 0) < 60
+    if p["key"] == "document_jobs" and state == "stopped" and beating and not p.get("lastError"):
+        print("           a server that was killed shows for up to an hour, the new one is running")
     failed = failed or p["state"] in ("late", "stopped")
 sys.exit(1 if failed else 0)
 PY

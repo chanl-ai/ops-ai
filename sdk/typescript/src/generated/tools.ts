@@ -3978,6 +3978,8 @@ export interface components {
             answer: string;
             /** Approvers */
             approvers: number;
+            /** Dataclassification */
+            dataClassification?: ("public" | "internal" | "confidential" | "restricted") | null;
             /** Description */
             description: string;
             /** Inputschema */
