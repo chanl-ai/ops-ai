@@ -1,6 +1,7 @@
 """Workflow runs as jobs (`/v1/jobs`), by failure mode: try again on a failed run starts it over or is refused; an API
 key scoped to one workflow lists another workflow's runs; a person of another team lists, opens or tries again this
-team's run; a failed run's job shows the raw error text; a run that waits for a person reads as work in progress."""
+team's run; a failed run's job shows the raw error text; a run that waits for a person reads as work in progress; a
+member of one team lists every team's runs."""
 
 from __future__ import annotations
 
@@ -12,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_engine.store.tables import engine_runs, engine_steps, engine_work
 from tests.api.test_action_roles import OUTSIDER, live_run, stack  # noqa: F401  # pyright: ignore[reportUnusedImport]
+from tests.api.test_background import account_admin
 from tests.api.test_run_redrive import ended
 from tests.engine.test_lifecycle_rights import BUILDER, TENANT, unowned_live
 
@@ -148,3 +150,22 @@ async def test_a_run_waiting_for_a_person_says_so(stack: Stack) -> None:  # noqa
     assert (at_review.status_code, not_started.status_code) == (200, 200), (at_review.text, not_started.text)
     assert (at_review.json()["data"]["state"], at_review.json()["data"]["stateReason"]) == ("waiting", "person")
     assert not_started.json()["data"]["stateReason"] != "person", not_started.text
+
+
+async def test_every_teams_jobs_are_listed_only_by_who_reads_activity_in_every_team(stack: Stack) -> None:  # noqa: F811
+    # A builder holds activity.view in their own team only; the workspace's admin holds it in every team.
+    c, engine = stack
+    await unowned_live(engine, "refunds", by="seed")
+    ours = (await c.post("/v1/runs", json=live_run(1), headers=BUILDER)).json()["data"]["runId"]
+    theirs = (await c.post("/v1/runs", json=live_run(2), headers=OUTSIDER)).json()["data"]["runId"]
+    refused = await c.get("/v1/jobs", params={"team": "all"}, headers=BUILDER)
+    assert refused.status_code == 403, refused.text
+    assert refused.json()["error"]["code"] == "role_required", refused.text
+    assert refused.json().get("data") is None and ours not in refused.text and theirs not in refused.text, refused.text
+    every = await c.get("/v1/jobs", params={"team": "all"}, headers=account_admin())
+    assert every.status_code == 200, every.text
+    page = every.json()["data"]
+    assert {(j["id"], j["teamId"]) for j in page["data"]} == {(job(ours), "team_ops"), (job(theirs), "team_fraud")}, (
+        page
+    )
+    assert page["pagination"]["total"] == 2, page
