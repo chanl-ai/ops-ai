@@ -348,7 +348,6 @@ def pick(changed: list[str], root: Path = ROOT) -> tuple[dict[str, list[str]], l
     # Changes that pick every Python test (a shared file, a file nothing places), files a test may read by a bare
     # name, and scripts the build runs: what none of them shows is the tests outside the pick.
     shared: list[str] = []
-    cannot: list[int] = []
     by_name: list[str] = []
     data: list[str] = []
     run_by: dict[str, list[str]] = {}
@@ -373,7 +372,6 @@ def pick(changed: list[str], root: Path = ROOT) -> tuple[dict[str, list[str]], l
         return read_builds[0]
 
     def unplaced(f: str) -> None:
-        cannot.append(len(notes))
         notes.append(f"unsure: {f} has no test and no dependant that selection can find; every Python test is picked")
         for t in all_tests:
             add(t, f"{f} cannot be placed")
@@ -404,7 +402,7 @@ def pick(changed: list[str], root: Path = ROOT) -> tuple[dict[str, list[str]], l
                         add(t, f"imports {Path(f).stem}")
                         named.append(t)
             home = member_of(f)
-            if named and not gone and not f.endswith(".md"):
+            if named and not gone:
                 by_name.append(f)
             if named or gone or Path(f).name in GUIDES or (f.endswith(".md") and home is None):
                 continue
@@ -575,15 +573,21 @@ def pick(changed: list[str], root: Path = ROOT) -> tuple[dict[str, list[str]], l
                     never,
                 )
             )
-    if not (build or shared or cannot or by_name or data or run_by):
+    bare = [at for at, n in enumerate(notes) if n.startswith("unsure:") and not isinstance(n, LeftOut)]
+    if not (build or shared or bare or by_name or data or run_by):
         return py, node, notes
     picked = set(py) | node_files(node, root)
     left = [t for t in every_test(root) if t not in picked]
     if not left:
         return py, node, notes
     rest = f"the {len(left)} test files outside them (the console, deploy/, the SDKs) are not run"
-    for at in cannot:
-        notes[at] = LeftOut(f"{notes[at]}; {rest}", left)
+    # Every doubt carries its count: a note written where the doubt arose gets the test files the pick left out.
+    # A file whose tests the pick never runs already has its counted note below the bare one.
+    counted = [n for n in notes if isinstance(n, LeftOut)]
+    for at in bare:
+        about = notes[at].split()[1]
+        if not any(about in n for n in counted):
+            notes[at] = LeftOut(f"{notes[at]}; the {len(left)} test files not picked are not run", left)
     if shared:
         notes.append(
             LeftOut(
