@@ -16,13 +16,14 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from ops_tools.store.modules import ModuleStore, module_operations, service_outbox, tool_modules
 from ops_tools.store.relay import tools_relay
 
+from .conftest import setup_tx
 from .service_clients import claims, fake_service
 from .test_module_roles import ACCESS, MODULES
 from .test_review_decisions import signed_in  # noqa: F401  # pyright: ignore[reportUnusedImport]
 
 
 async def _events(engine: AsyncEngine, tenant: str) -> list[dict[str, Any]]:
-    async with engine.connect() as c:
+    async with setup_tx(engine, tenant, "team_ops") as c:
         # The access events only: loading the seed reports each module to the catalogue copy (`tool.` events).
         o = service_outbox.c
         q = sa.select(service_outbox).where(o.tenant_id == tenant, o.name.not_like("tool.%")).order_by(o.created_at)
@@ -129,70 +130,93 @@ async def test_a_request_for_a_module_no_team_owns_is_refused_plainly(
     assert await _events(engine, tenant) == []
 
 
-@pytest.mark.parametrize("how", ["one", "several"])
-async def test_removing_a_module_reports_its_open_requests_as_revoked(
-    signed_in: tuple[httpx.AsyncClient, dict[str, dict[str, str]]],  # noqa: F811
-    engine: AsyncEngine,
-    tenant: str,
-    how: str,
-) -> None:
-    c, people = signed_in
-    url = f"{MODULES}/mod_core_banking"
-    asked = (await c.post(f"{url}/approvals", json=ACCESS, headers=people["james"])).json()["data"]
-    seeded = (await c.get(url, headers=people["maya"])).json()["data"]["approvals"]
-    body = {"ids": [a["id"] for a in seeded if a["status"] == "approved"], "reason": "Module is being removed"}
-    assert (await c.post(f"{url}/approvals/revoke", json=body, headers=people["maya"])).is_success
-    if how == "one":
-        r = await c.delete(url, headers=people["james"])
-    else:
-        r = await c.post(f"{MODULES}/bulk-delete", json={"ids": ["mod_core_banking"]}, headers=people["james"])
-    assert r.is_success, r.text
-    assert (await c.get(url, headers=people["james"])).status_code == 404, r.text
-    revoked = [e for e in await _events(engine, tenant) if e["name"] == "tool_access.revoked"]
-    assert [(e["event_key"], e["team_id"]) for e in revoked] == [(asked["id"], asked["deciderTeam"])], revoked
+class TestRemovalOnBothDatabases:
+    """A removal and the requests around it, on PostgreSQL and SQL Server (conftest.database_url)."""
 
+    @pytest.fixture
+    def engine(self, both_engine: AsyncEngine) -> AsyncEngine:
+        return both_engine
 
-@pytest.mark.parametrize("lands", ["before the delete reads", "after the delete reads"])
-async def test_a_request_filed_while_its_module_is_removed_is_not_left_open(
-    signed_in: tuple[httpx.AsyncClient, dict[str, dict[str, str]]],  # noqa: F811
-    engine: AsyncEngine,
-    tenant: str,
-    monkeypatch: pytest.MonkeyPatch,
-    lands: str,
-) -> None:
-    c, people = signed_in
-    url = f"{MODULES}/mod_core_banking"
-    seeded = (await c.get(url, headers=people["maya"])).json()["data"]["approvals"]
-    body = {"ids": [a["id"] for a in seeded if a["status"] == "approved"], "reason": "Module is being removed"}
-    assert (await c.post(f"{url}/approvals/revoke", json=body, headers=people["maya"])).is_success
-    asked: list[dict[str, Any]] = []
-    seen: list[str] = []
+    @pytest.mark.parametrize("how", ["one", "several"])
+    async def test_removing_a_module_reports_its_open_requests_as_revoked(
+        self,
+        signed_in: tuple[httpx.AsyncClient, dict[str, dict[str, str]]],  # noqa: F811
+        engine: AsyncEngine,
+        tenant: str,
+        how: str,
+    ) -> None:
+        c, people = signed_in
+        url = f"{MODULES}/mod_core_banking"
+        asked = (await c.post(f"{url}/approvals", json=ACCESS, headers=people["james"])).json()["data"]
+        seeded = (await c.get(url, headers=people["maya"])).json()["data"]["approvals"]
+        body = {"ids": [a["id"] for a in seeded if a["status"] == "approved"], "reason": "Module is being removed"}
+        assert (await c.post(f"{url}/approvals/revoke", json=body, headers=people["maya"])).is_success
+        if how == "one":
+            r = await c.delete(url, headers=people["james"])
+        else:
+            r = await c.post(f"{MODULES}/bulk-delete", json={"ids": ["mod_core_banking"]}, headers=people["james"])
+        assert r.is_success, r.text
+        assert (await c.get(url, headers=people["james"])).status_code == 404, r.text
+        revoked = [e for e in await _events(engine, tenant) if e["name"] == "tool_access.revoked"]
+        assert [(e["event_key"], e["team_id"]) for e in revoked] == [(asked["id"], asked["deciderTeam"])], revoked
+        # A request that comes after the removal finds no module and leaves no event.
+        before = await _events(engine, tenant)
+        late = await c.post(f"{url}/approvals", json=ACCESS, headers=people["james"])
+        assert late.status_code == 404, late.text
+        assert await _events(engine, tenant) == before
 
-    async def file_one() -> None:
-        seen.append("filed")
-        asked.append((await c.post(f"{url}/approvals", json=ACCESS, headers=people["james"])).json()["data"])
+    @pytest.mark.parametrize(
+        "case", [(lands, how) for lands in ("before", "after") for how in ("one", "several")], ids="-".join
+    )
+    async def test_a_request_filed_while_its_module_is_removed_is_not_left_open(
+        self,
+        signed_in: tuple[httpx.AsyncClient, dict[str, dict[str, str]]],  # noqa: F811
+        engine: AsyncEngine,
+        tenant: str,
+        monkeypatch: pytest.MonkeyPatch,
+        case: tuple[str, str],
+    ) -> None:
+        lands, how = case
+        c, people = signed_in
+        url = f"{MODULES}/mod_core_banking"
+        seeded = (await c.get(url, headers=people["maya"])).json()["data"]["approvals"]
+        body = {"ids": [a["id"] for a in seeded if a["status"] == "approved"], "reason": "Module is being removed"}
+        assert (await c.post(f"{url}/approvals/revoke", json=body, headers=people["maya"])).is_success
+        asked: list[dict[str, Any]] = []
+        seen: list[str] = []
 
-    delete, held = ModuleStore.delete, ModuleStore._held  # pyright: ignore[reportPrivateUsage]
+        async def file_one() -> None:
+            seen.append("filed")
+            asked.append((await c.post(f"{url}/approvals", json=ACCESS, headers=people["james"])).json()["data"])
 
-    async def filed_first(*args: Any, **kwargs: Any) -> Any:
-        await file_one()
-        return await delete(*args, **kwargs)
+        delete, held = ModuleStore.delete, ModuleStore._held  # pyright: ignore[reportPrivateUsage]
 
-    async def filed_after_the_read(*args: Any) -> Any:
-        found = await held(*args)
-        if not seen:
+        async def filed_first(*args: Any, **kwargs: Any) -> Any:
             await file_one()
-        return found
+            return await delete(*args, **kwargs)
 
-    if lands == "before the delete reads":
-        monkeypatch.setattr(ModuleStore, "delete", filed_first)
-    else:
-        monkeypatch.setattr(ModuleStore, "_held", filed_after_the_read)
-    r = await c.delete(url, headers=people["james"])
-    assert asked, r.text
-    revoked = [e["event_key"] for e in await _events(engine, tenant) if e["name"] == "tool_access.revoked"]
-    if lands == "before the delete reads":
-        assert r.is_success and asked[0]["id"] in revoked, (r.text, revoked)
-    else:  # the delete gives way: the module and its open request stay
-        assert r.status_code == 409 and asked[0]["id"] not in revoked, (r.text, revoked)
-        assert (await c.get(url, headers=people["james"])).is_success
+        async def filed_after_the_read(*args: Any) -> Any:
+            found = await held(*args)
+            if not seen:
+                await file_one()
+            return found
+
+        if lands == "before":
+            monkeypatch.setattr(ModuleStore, "delete", filed_first)
+        else:
+            monkeypatch.setattr(ModuleStore, "_held", filed_after_the_read)
+        if how == "one":
+            r = await c.delete(url, headers=people["james"])
+        else:
+            r = await c.post(f"{MODULES}/bulk-delete", json={"ids": ["mod_core_banking"]}, headers=people["james"])
+        assert asked, r.text
+        revoked = [e["event_key"] for e in await _events(engine, tenant) if e["name"] == "tool_access.revoked"]
+        if lands == "before":
+            assert r.is_success and asked[0]["id"] in revoked, (r.text, revoked)
+        else:  # the delete gives way: the module and its open request stay
+            if how == "one":
+                assert r.status_code == 409, r.text
+            else:
+                assert [s["id"] for s in r.json()["data"]["skipped"]] == ["mod_core_banking"], r.text
+            assert asked[0]["id"] not in revoked, revoked
+            assert (await c.get(url, headers=people["james"])).is_success

@@ -17,7 +17,8 @@
       "tests/store/test_type_seeds_race.py",
       "tests/api/test_workflow_publish_agent_steps.py",
       "tests/api/test_agent_changes_every_field.py",
-      "tests/api/test_tool_access_revoked.py"
+      "tests/api/test_tool_access_revoked.py",
+      "tests/store/test_access_run_starter_migration.py"
     ],
     "models-service": [
       "tests/test_call_log_isolation_migration.py",
@@ -98,7 +99,8 @@
       "tests/test_registry_store.py",
       "tests/test_background_two_tenants.py",
       "tests/test_gateway_fences.py",
-      "tests/test_statement_budget.py"
+      "tests/test_statement_budget.py",
+      "tests/test_access_events.py"
     ]
   }
 }
