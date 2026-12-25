@@ -425,6 +425,10 @@ TABLE_ROWS_REVERTED = "tableRowsReverted"
 # are also what every base saved before rows existed, so the list alone cannot tell the two apart; a save that names
 # exactly them sets this, and a base without it reads that list as the default. The API never shows it.
 TABLE_ROWS_OFF = "tableRowsOff"
+# Its mirror for an install whose default is off: a person turned Table rows on for the base. The steps with rows are
+# also what every base made while rows were the default saved, so the list alone cannot tell the two apart; a save
+# that names exactly them while the default is off sets this. The API never shows it.
+TABLE_ROWS_ON = "tableRowsOn"
 # The service event a source raises when it keeps failing, so a workflow can tell its owner.
 FAILING_EVENT = "knowledge.source.failing"
 FAILING_AFTER_RUNS = 2
@@ -1013,6 +1017,8 @@ class KnowledgeService:
         kept: dict[str, JsonValue] = {k: v for k, v in narrow.an_object(chosen, "settings").items() if k != "retrieval"}
         if rows_turned_off(None, i.get("sourceDefaults"), table_rows=self.table_rows):
             kept[TABLE_ROWS_OFF] = True
+        if rows_turned_on(None, i.get("sourceDefaults"), table_rows=self.table_rows):
+            kept[TABLE_ROWS_ON] = True
         row: NewBase = {
             "tenant_id": who.tenant_id,
             "id": i.get("id") or new_id("kb"),
@@ -1110,6 +1116,8 @@ class KnowledgeService:
             rest = {k: v for k, v in narrow.an_object(after, "settings").items() if k != "retrieval"}
             if rows_turned_off(b.settings, sections["sourceDefaults"], table_rows=self.table_rows):
                 rest[TABLE_ROWS_OFF] = True
+            if rows_turned_on(b.settings, sections["sourceDefaults"], table_rows=self.table_rows):
+                rest[TABLE_ROWS_ON] = True
             if rest != dict(b.settings or {}):
                 values["settings"] = rest
         if values:
@@ -5488,11 +5496,25 @@ def rows_turned_off(saved: Json | None, sent: JsonValue, *, table_rows: bool) ->
     return old if table_rows else held and old
 
 
+def rows_turned_on(saved: Json | None, sent: JsonValue, *, table_rows: bool) -> bool:
+    """The mirror of `rows_turned_off`, for an install whose default is off: whether a base keeps Table rows on after
+    a save that sends `sent` over the `saved` settings. A save naming exactly the steps with rows while the default is
+    off is a person turning them on, one naming other steps turns that off, and one naming no steps keeps what the base
+    had. While rows are the default those steps are what every base reads, so a save of them then is no one's choice."""
+    held = bool((saved or {}).get(TABLE_ROWS_ON))
+    steps = sent.get("strategies") if isinstance(sent, dict) else None
+    if steps is None:
+        return held
+    chosen = steps == FILE_SPLIT
+    return held and chosen if table_rows else chosen
+
+
 def sections_of(slug: str, retrieval: Json, saved: Json | None, *, table_rows: bool = True) -> Sections:
     """Every settings section of a base as it applies: the defaults under what the base stored, with keys it no longer
     keeps left out. A base saved before the answer section existed keeps the answer shape and no-answer message it held
     in its retrieval settings. `table_rows` is the kill switch (settings.kb_table_rows_default): while it is off the
-    default source steps are the old ones, and a base holding other steps, table rows among them, reads its own."""
+    default source steps are the old ones, and a base holding either default list reads them, unless a person turned
+    Table rows on for it (`tableRowsOn`, set by `rows_turned_on`)."""
     held = dict(retrieval)
     out: Json = {
         "retrieval": {
@@ -5512,9 +5534,12 @@ def sections_of(slug: str, retrieval: Json, saved: Json | None, *, table_rows: b
         if name == "sourceDefaults":
             steps = given.get("strategies")
             if not table_rows:
-                # The old steps are the default here, whether the base holds them or nothing. Steps with rows are kept:
-                # the switch sets what a base starts on, and a person who turns Table rows on for one base has it.
+                # The old steps are the default here. A base made while rows were the default saved the steps with
+                # rows as its default, so they are read as unset too, unless a person's turning them on is on record.
                 floor["strategies"] = [*LEGACY_DOCUMENTS_SPLIT]
+                chose_rows = steps == FILE_SPLIT and bool((saved or {}).get(TABLE_ROWS_ON))
+                if steps in (LEGACY_DOCUMENTS_SPLIT, FILE_SPLIT) and not chose_rows:
+                    del given["strategies"]
             elif steps == LEGACY_DOCUMENTS_SPLIT and not (saved or {}).get(TABLE_ROWS_OFF):
                 # Every base saved its default steps with the rest of its settings, so one holding the steps from
                 # before table rows, with no person's turning them off on record, never chose them: it reads the
