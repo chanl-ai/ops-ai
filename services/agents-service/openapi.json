@@ -7780,6 +7780,18 @@
             "default": null,
             "title": "Stopped"
           },
+          "stopping": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Stopping"
+          },
           "toolCalls": {
             "anyOf": [
               {
@@ -7909,7 +7921,8 @@
           "turn",
           "runId",
           "canRetry",
-          "running"
+          "running",
+          "stopping"
         ],
         "title": "ChatMessage",
         "type": "object"

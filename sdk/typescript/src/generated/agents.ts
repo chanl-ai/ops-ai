@@ -7159,6 +7159,11 @@ export interface components {
              */
             stopped: boolean | null;
             /**
+             * Stopping
+             * @default null
+             */
+            stopping: boolean | null;
+            /**
              * Toolcalls
              * @default null
              */

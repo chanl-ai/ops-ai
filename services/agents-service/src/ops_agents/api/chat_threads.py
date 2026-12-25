@@ -92,6 +92,7 @@ from .memory import fill_remembered
 from .review_text import call_label, input_rows, tool_titles
 from .run_person import person_of_thread
 from .runs import graph_store
+from .turn_stop import stop_of
 
 CHAT_GRAPH = "agent_wrapper"
 NEW_TITLE = "New chat"
@@ -685,6 +686,8 @@ async def _thread_messages(
             # Still being written. A reader follows the run's frames; a run continued after its process died writes
             # none under this id, so a stream that closes with no ending frame means read the thread again.
             reply.running = True
+            if stop_of(await graph_store(rt).meta(thread_id), run.id) is not None:
+                reply.stopping = True
         # A reply a person stopped is kept though it said nothing, so the thread shows where it stopped.
         stopped_by_person = bool(reply.stopped and builder.ended)
         shown = reply.content or reply.tool_calls or reply.widgets or reply.error or reply.budget or stopped_by_person

@@ -497,6 +497,9 @@ class ChatMessage(ReplyShape):
     # the run's frames by `run_id`. A stream that closes with neither chat.done nor chat.error says nothing about the
     # reply (a run continued after its process died writes no frames under this id): read the thread again.
     running: bool | None = None
+    # True on the running reply a stop was already asked for, so a page opened after the stop shows it as stopping
+    # instead of offering Stop again.
+    stopping: bool | None = None
 
 
 class ChatThreadBase(ReplyShape):

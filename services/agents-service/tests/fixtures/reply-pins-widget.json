@@ -447,6 +447,7 @@
           "skillRun": null,
           "skills": null,
           "stopped": null,
+          "stopping": null,
           "toolCalls": null,
           "trace": null,
           "turn": null,
@@ -570,6 +571,7 @@
           "skillRun": null,
           "skills": null,
           "stopped": null,
+          "stopping": null,
           "toolCalls": null,
           "trace": null,
           "turn": {

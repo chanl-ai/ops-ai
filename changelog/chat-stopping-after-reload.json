@@ -1,0 +1,1 @@
+{"date": "2026-12-25", "title": "A stopped reply still shows as stopping after a reload", "description": "Reloading a chat after pressing Stop shows the reply as stopping instead of offering Stop again.", "tag": "improved"}

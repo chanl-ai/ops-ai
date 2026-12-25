@@ -6615,6 +6615,7 @@ class ChatMessage(TypedDict, closed=True):
     skillRun: SkillRunState | None
     skills: list[LoadedSkill] | None
     stopped: bool | None
+    stopping: bool | None
     toolCalls: list[ToolCall] | None
     trace: dict[str, JsonValue] | None
     turn: TurnBlocks | None
