@@ -56,6 +56,8 @@ _HEADINGS = {"h1": 1, "h2": 2, "h3": 3, "h4": 4, "h5": 5, "h6": 6}
 _BLOCK_TEXT = {"p", "li", "pre", "blockquote", "dt", "dd", "figcaption", "address"}
 # Set on a form that holds the page instead of a few fields, so it is walked as layout.
 _PAGE_FORM = "data-ops-page-form"
+# Set on each element that holds the page's main content: its main elements, or its articles when they are the page.
+_MAIN = "data-ops-main"
 # The share of the page's text above which the element holding it is the page, not a part of it.
 _MOST = 0.5
 
@@ -108,6 +110,25 @@ def _mark_page_forms(root: Tag) -> None:
             form.attrs[_PAGE_FORM] = "1"
 
 
+def _mark_main(root: Tag) -> None:
+    """A page's main elements are its main content. A page without one is its articles only when they hold most of
+    its text outside furniture: a news teaser or a comment beside the text is a part of the page, not the page."""
+    mains = root.find_all("main")
+    if not mains:
+        furniture = {id(t): t for t in root.find_all(True) if _is_furniture(t)}
+        outer = [t for t in furniture.values() if not any(id(p) in furniture for p in t.parents)]
+        page = len(_text(root)) - sum(len(_text(t)) for t in outer)
+        articles = [
+            a
+            for a in root.find_all("article")
+            if id(a) not in furniture and not any(p.name == "article" or id(p) in furniture for p in a.parents)
+        ]
+        if sum(len(_text(a)) for a in articles) > page * _MOST:
+            mains = articles
+    for tag in mains:
+        tag.attrs[_MAIN] = "1"
+
+
 def _remove(tags: list[Tag]) -> int:
     removed = 0
     for tag in tags:
@@ -140,7 +161,7 @@ def _walk(node: Tag, builder: DocumentBuilder, keep_tables: bool, *, mark: bool 
     or in the main element, so cleaning can decide later without reading the page again."""
     loose: list[str] = []
     furniture = mark and any(_is_furniture(t) for t in (node, *node.parents))
-    main = mark and any(t.name in ("main", "article") for t in (node, *node.parents))
+    main = mark and any(_MAIN in t.attrs for t in (node, *node.parents))
     flags = {"furniture": furniture, "main": main} if mark else {}
 
     def flush() -> None:
@@ -204,13 +225,15 @@ def parse_html(
 
     root: Tag = soup.body or soup
     _mark_page_forms(root)
+    _mark_main(root)
     if clean:
         removed = _remove([t for t in root.find_all(True) if _is_furniture(t)])
-        main = root.find("main") or root.find("article")
-        if isinstance(main, Tag):
-            outside = len(_text(root)) - len(_text(main))
+        mains = [t for t in root.find_all(True) if _MAIN in t.attrs]
+        # Several articles are walked from the page's root, so none of them is dropped for the first.
+        if len(mains) == 1:
+            outside = len(_text(root)) - len(_text(mains[0]))
             removed += max(0, outside)
-            root = main
+            root = mains[0]
         builder.removed_chars = removed
 
     _walk(root, builder, parsing.tables, mark=mark and not clean)
