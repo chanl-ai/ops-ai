@@ -212,6 +212,31 @@ async def test_a_revoke_that_lands_while_a_decision_is_being_taken_refuses_it(
     assert (await stack.run(run_id))["status"] == "cancelled"
 
 
+@pytest.mark.parametrize("revoke_lands", ["after the first is recorded", "before the first is recorded"])
+async def test_the_second_of_two_approvals_is_told_of_a_revoke_between_them(
+    stack: Stack, monkeypatch: pytest.MonkeyPatch, revoke_lands: str
+) -> None:
+    key, run_id = await stack.requested()
+    queue_decision = engine_reviews.enqueue_resume
+    arrivals: list[str] = []
+
+    async def other_approval_first(*args: Any) -> Any:
+        arrivals.append("approve")
+        if len(arrivals) == 1:  # the second approval, held here while the first one and the revoke go through
+            await stack.approve(run_id)
+            if revoke_lands == "after the first is recorded":
+                await stack.revoke(key)
+        elif revoke_lands == "before the first is recorded":
+            await stack.revoke(key)
+        return await queue_decision(*args)
+
+    monkeypatch.setattr(engine_reviews, "enqueue_resume", other_approval_first)
+    r = await stack.approve(run_id)
+    assert (r.status_code, r.json().get("error", {}).get("message")) == (409, REFUSAL), r.text
+    await stack.work()
+    assert (await stack.run(run_id))["status"] == "cancelled"
+
+
 async def test_a_request_delivered_after_its_revoke_opens_no_task(stack: Stack) -> None:
     key = f"apr_{uuid4().hex[:10]}"
     await stack.revoke(key)
