@@ -115,7 +115,8 @@ def test_the_long_suites_run_as_shards_beside_their_checks(tmp_path: Path) -> No
 def test_a_service_change_runs_that_service_and_no_repo_job(tmp_path: Path) -> None:
     p = plan(tmp_path, "services/documents-service/src/ops_documents/app.py")
     assert (p["full"], p["repo_pool"]) == ("false", ""), p
-    assert json.loads(p["service_jobs"]) == [{"service": "documents-service", "part": "verify"}], p
+    jobs = [{"service": "documents-service", "part": "verify"}, {"service": "mono", "part": "verify"}]
+    assert json.loads(p["service_jobs"]) == jobs, p
 
 
 def test_a_documents_only_change_runs_only_the_docs_job_and_a_service_change_runs_sql_server(tmp_path: Path) -> None:
