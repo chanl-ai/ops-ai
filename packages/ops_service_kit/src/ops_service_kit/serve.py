@@ -114,6 +114,26 @@ def _refused(error: ValidationError, *, prefix: str = "OPS_") -> str:
     )
 
 
+def _said(error: BaseException) -> str:
+    """What an exit message or a log line says of a failed start: a value a model refused by its variable alone."""
+    if isinstance(error, ValidationError):
+        return _refused(error, prefix="")
+    return f"{type(error).__name__}: {error}"
+
+
+def _log_failed(event: str, error: Exception) -> None:
+    """Logs a failed start with its traceback, except a refused value's: pydantic's error text holds the value."""
+    if isinstance(error, ValidationError):
+        log.error(event, error=_said(error))
+    else:
+        log.error(event, exc_info=error)
+
+
+def _cause(error: Exception) -> Exception | None:
+    """What an exit made from `error` may carry as its cause: nothing when the error holds a refused value."""
+    return None if isinstance(error, ValidationError) else error
+
+
 async def serve(service: Service, settings: Settings, stop: asyncio.Event) -> None:
     """Seeds, builds and serves `service` until `stop` is set; raises StartFailed when a server cannot start."""
     if service.seed is not None and not await _unless_stopped(service.seed(settings), stop):
@@ -202,8 +222,8 @@ def prepare_all(members: Sequence[Member]) -> list[Ready]:
         except SystemExit as e:
             raise SystemExit(_named(name, e.code)) from e
         except Exception as e:
-            context.run(log.exception, "service_not_prepared")
-            raise SystemExit(_named(name, f"{type(e).__name__}: {e}")) from e
+            context.run(_log_failed, "service_not_prepared", e)
+            raise SystemExit(_named(name, _said(e))) from _cause(e)
         ready.append(Ready(member.service, settings, context, member.hold))
     return ready
 
@@ -225,9 +245,13 @@ async def serve_all(ready: Sequence[Ready], stop: asyncio.Event) -> None:
                 failed.append(StartFailed(f"{name}: ended by itself"))
         except StartFailed as e:
             failed.append(StartFailed(_named(name, e)))
+        except SystemExit as e:
+            # A build or a seed that ends the process by itself (a file it needs is missing): the exit is this
+            # member's, named, and the others stop in order.
+            failed.append(StartFailed(_named(name, e.code)))
         except Exception as e:
-            log.exception("service_failed")
-            failed.append(StartFailed(f"{name}: {type(e).__name__}: {e}"))
+            _log_failed("service_failed", e)
+            failed.append(StartFailed(_named(name, _said(e))))
         finally:
             ending.set()
 
@@ -431,6 +455,9 @@ def main(service: Service) -> None:
         _run(lambda stop: serve(service, settings, stop))
     except StartFailed as e:
         raise SystemExit(STARTUP_FAILURE) from e
+    except ValidationError as e:
+        # A seed or a build refused a value: named by its variable, and `from None` as in `prepare`.
+        raise SystemExit(f"{service.name}: {_said(e)}") from None
 
 
 def main_all(

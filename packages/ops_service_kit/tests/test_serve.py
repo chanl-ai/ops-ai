@@ -23,7 +23,7 @@ import pytest
 from fastapi import FastAPI, Request
 from pydantic import BaseModel, Field, HttpUrl, ValidationError
 
-from ops_service_kit.serve import Listener, Parts, Service, StartFailed, prepare, serve
+from ops_service_kit.serve import Listener, Member, Parts, Service, StartFailed, prepare, prepare_all, serve
 from ops_service_kit.settings import ENDPOINTS, Settings, require_keys
 
 HOST = "127.0.0.1"
@@ -694,3 +694,105 @@ def test_a_member_that_fails_stops_the_process_while_another_members_stream_is_o
     status, said, _ = stop_with_an_open_stream(tmp_path, "/body", mode="all", stop_wait_s=0.5)
     assert status != 0 and "other-service" in said, said
     assert "streams: closed" in said and "other: closed" in said, said
+
+
+# A service whose seed or build refuses a value that holds a password, or whose build exits by itself, alone or
+# beside a second service that says when it closed.
+REFUSING = """
+import asyncio
+import sys
+from contextlib import asynccontextmanager
+
+from pydantic import BaseModel, HttpUrl
+
+from ops_service_kit.serve import Member, Parts, Service, main, main_all
+from ops_service_kit.settings import environment
+
+mode, where, how = sys.argv[1:4]
+
+
+class Connection(BaseModel):
+    LEDGER_API_BASE: HttpUrl
+
+
+def refuse():
+    if how == "exits":
+        raise SystemExit("The ledger's build is missing: run the fetch.")
+    Connection.model_validate({"LEDGER_API_BASE": "user:pw-7c1e@not a host"})
+
+
+async def seed(_):
+    if where == "seed":
+        refuse()
+
+
+@asynccontextmanager
+async def build(_):
+    if where == "build":
+        refuse()
+    yield Parts(listeners=())
+
+
+async def until_stopped(stop):
+    await stop.wait()
+
+
+@asynccontextmanager
+async def build_other(_):
+    try:
+        yield Parts(listeners=(), run=until_stopped)
+    finally:
+        print("other: closed", file=sys.stderr, flush=True)
+
+
+LEDGER = Service(name="ledger-service", build=build, seed=seed)
+if mode == "one":
+    main(LEDGER)
+else:
+    OTHER = Service(name="other-service", build=build_other)
+    main_all("both", [Member(each, dict(environment())) for each in (OTHER, LEDGER)])
+"""
+
+
+def refusing(tmp_path: Path, mode: str, where: str, how: str) -> tuple[int, str]:
+    script = tmp_path / "ledger_service.py"
+    script.write_text(REFUSING)
+    try:
+        done = subprocess.run(
+            [sys.executable, str(script), mode, where, how], capture_output=True, text=True, timeout=WAIT_S, check=False
+        )
+    except subprocess.TimeoutExpired as e:
+        pytest.fail(f"the process was still running {WAIT_S} s after its service could not start\n{e.stderr}")
+    return done.returncode, done.stdout + done.stderr
+
+
+@pytest.mark.parametrize("mode", ["one", "all"])
+@pytest.mark.parametrize("where", ["seed", "build"])
+def test_a_value_a_seed_or_a_build_refuses_is_named_and_never_printed(tmp_path: Path, mode: str, where: str) -> None:
+    status, said = refusing(tmp_path, mode, where, "refuses")
+    assert status != 0, said
+    assert "ledger-service: " in said and "LEDGER_API_BASE" in said, said
+    assert "pw-7c1e" not in said and "not a host" not in said, said
+
+
+def test_a_value_a_schema_check_refuses_in_a_shared_process_is_named_and_never_printed() -> None:
+    def schema(_: Settings) -> None:
+        Connection.model_validate({"LEDGER_API_BASE": "user:pw-7c1e@not a host"})
+
+    events: list[str] = []
+    ledger = Service(name="ledger-service", build=service("ledger", Parts(listeners=()), events).build, schema=schema)
+    with pytest.raises(SystemExit) as stopped:
+        prepare_all([Member(ledger, {"OPS_ENVIRONMENT": "dev"})])
+    said = str(stopped.value)
+    assert said.startswith("ledger-service: ") and "LEDGER_API_BASE" in said, said
+    assert "pw-7c1e" not in said and "not a host" not in said, said
+    assert stopped.value.__suppress_context__, "the refused value still travels with the exit"
+
+
+def test_a_build_that_exits_by_itself_in_a_shared_process_is_named_and_the_others_close_in_order(
+    tmp_path: Path,
+) -> None:
+    status, said = refusing(tmp_path, "all", "build", "exits")
+    assert status != 0, said
+    assert "ledger-service: The ledger's build is missing" in said, said
+    assert "other: closed" in said, said
