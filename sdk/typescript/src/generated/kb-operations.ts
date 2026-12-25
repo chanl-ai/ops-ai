@@ -409,6 +409,19 @@ export const kbOperations = {
     ],
     "stream": false
   },
+  "knowledge_bases_page_lookup": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/knowledge-bases/{kb_id}/pages/lookup",
+    "pathParams": [
+      "kb_id"
+    ],
+    "query": [
+      "title"
+    ],
+    "stream": false
+  },
   "knowledge_bases_query": {
     "body": "json",
     "headers": [],
@@ -555,6 +568,19 @@ export const kbOperations = {
       "run_id"
     ],
     "query": [],
+    "stream": false
+  },
+  "sources_item_lookup": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/sources/{source_id}/items/lookup",
+    "pathParams": [
+      "source_id"
+    ],
+    "query": [
+      "title"
+    ],
     "stream": false
   },
   "sources_kinds": {

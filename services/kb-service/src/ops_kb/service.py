@@ -436,6 +436,16 @@ def _slug(name: str) -> str:
     return slugify(name, width=200, sep="_")
 
 
+def page_name(title: str) -> str:
+    """The name a page written under `title` is stored by: the one rule, so two spellings of a title that give the
+    same name are the same page."""
+    return f"{_slug(title) or 'page'}.md"
+
+
+# How many documents of the same title a lookup lists.
+SAME_TITLE_MAX = 20
+
+
 def pagination(total: int, page: int, page_size: int) -> PageJSON:
     """The pagination block for `total` rows, `page` held to the pages there are (a store pages the same way)."""
     total_pages = max(1, -(-total // page_size))
@@ -4475,9 +4485,50 @@ class KnowledgeService:
                 # A base's pages source made before typed text existed holds its pages as files; it becomes the typed
                 # text source it always was, keeping its files and versions, so the next page is written into it.
                 await self.store.update_source(who.tenant_id, source_id, {"type": "text"})
-        page: ItemInput = {"name": f"{_slug(title) or 'page'}.md", "title": title, "text": text}
+        page: ItemInput = {"name": page_name(title), "title": title, "text": text}
         put = await self.put_item(who, source_id, page)
         return cast(Json, put) if put["outcome"] == "queued" else json_object(put["item"])
+
+    async def page_lookup(self, who: Who, kb_id: str, title: str) -> Json:
+        """What a page written into the base under `title` would meet (`add_page`): the page it would replace, in
+        the base's own pages source, and the base's other documents that carry the title."""
+        b = await self.store.base(who.tenant_id, kb_id)
+        if b is None or not who.reads(b.team_id):
+            raise NotFound("No knowledge base with that id.")
+        by_kb, _ = await self._joined(who.tenant_id)
+        sources = by_kb.get(kb_id, [])
+        own = b.pages_source_id if b.pages_source_id in sources else None
+        return await self._title_lookup(who, title, sources, written_to=own)
+
+    async def item_lookup(self, who: Who, source_id: str, title: str) -> Json:
+        """What an item written into the source under `title` would meet, named as a page is."""
+        s = await self._source_row(who, source_id)
+        if not who.reads(s.team_id):
+            raise NotFound("No source with that id.")
+        return await self._title_lookup(who, title, [source_id], written_to=source_id)
+
+    async def _title_lookup(self, who: Who, title: str, source_ids: list[str], *, written_to: str | None) -> Json:
+        title = title.strip()
+        if not title or not source_ids:
+            return {"replaces": None, "sameTitle": []}
+        name = page_name(title)
+        async with isolation.request_transaction():
+            items = await self.store.titled(
+                who.tenant_id, source_ids, title=title, written_to=written_to, name=name, limit=SAME_TITLE_MAX + 1
+            )
+            by_id = {s.id: s for s in await self.store.sources(who.tenant_id, sorted({i.source_id for i in items}))}
+            copies = await self._copies(who, items)
+            flags = await self._open_flags(who, items)
+        named = await self._item_people(who, items, flags)
+        replaces: ItemView | None = None
+        same: list[JsonValue] = []
+        for i in items:
+            view = self._item(i, by_id[i.source_id], copies, named, flags)
+            if replaces is None and i.source_id == written_to and i.path == name:
+                replaces = view
+            else:
+                same.append(as_json(view))
+        return {"replaces": as_json(replaces) if replaces else None, "sameTitle": same[:SAME_TITLE_MAX]}
 
     async def put_item(self, who: Who, source_id: str, i: ItemInput) -> WrittenItemView:
         """One item written into a typed text or push source, by its `name`: stored as a file through files-service

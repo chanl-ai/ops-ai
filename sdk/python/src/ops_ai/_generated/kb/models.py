@@ -1507,6 +1507,11 @@ class TextSection(TypedDict, closed=True):
     page: int | None
 
 
+class TitleLookup(TypedDict, closed=True):
+    replaces: Item | None
+    sameTitle: list[Item]
+
+
 class WrittenItem(TypedDict, closed=True):
     item: Item | None
     outcome: Literal["created", "updated", "unchanged", "queued"]
@@ -1594,6 +1599,11 @@ class EnvelopeSourceDetail(TypedDict, closed=True):
 
 class EnvelopeSource(TypedDict, closed=True):
     data: Source
+    success: Literal[True]
+
+
+class EnvelopeTitleLookup(TypedDict, closed=True):
+    data: TitleLookup
     success: Literal[True]
 
 

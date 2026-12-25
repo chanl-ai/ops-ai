@@ -79,6 +79,12 @@ queries = 3
 transactions = 2
 connections = 2
 
+["GET /v1/knowledge-bases/{kb_id}/pages/lookup"]
+not_budgeted = "requires the title query parameter, which the budget's call by path cannot send"
+
+["GET /v1/sources/{source_id}/items/lookup"]
+not_budgeted = "requires the title query parameter, which the budget's call by path cannot send"
+
 ["GET /v1/sources/{source_id}/items"]
 queries = 5
 

@@ -335,6 +335,15 @@ OPERATIONS: dict[str, Operation] = {
         "query": ["search", "cursor", "limit", "ids"],
         "stream": False,
     },
+    "knowledge_bases_page_lookup": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/knowledge-bases/{kb_id}/pages/lookup",
+        "pathParams": ["kb_id"],
+        "query": ["title"],
+        "stream": False,
+    },
     "knowledge_bases_query": {
         "body": "json",
         "headers": [],
@@ -459,6 +468,15 @@ OPERATIONS: dict[str, Operation] = {
         "path": "/v1/sync-runs/{run_id}",
         "pathParams": ["run_id"],
         "query": [],
+        "stream": False,
+    },
+    "sources_item_lookup": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/sources/{source_id}/items/lookup",
+        "pathParams": ["source_id"],
+        "query": ["title"],
         "stream": False,
     },
     "sources_kinds": {
@@ -826,6 +844,12 @@ class Operations:
         "Add Page"
         return self._t.call(SERVICE, OPERATIONS["knowledge_bases_add_page"], {"kb_id": kb_id}, {}, {}, body)  # type: ignore[no-any-return]
 
+    def knowledge_bases_page_lookup(self, kb_id: str, *, title: str | None = None) -> TitleLookup:
+        "Page Lookup"
+        return self._t.call(
+            SERVICE, OPERATIONS["knowledge_bases_page_lookup"], {"kb_id": kb_id}, {"title": title}, {}, None
+        )  # type: ignore[no-any-return]
+
     def knowledge_bases_query(self, kb_id: str, body: QueryIn) -> PlaygroundAnswer:
         "Query"
         return self._t.call(SERVICE, OPERATIONS["knowledge_bases_query"], {"kb_id": kb_id}, {}, {}, body)  # type: ignore[no-any-return]
@@ -1024,6 +1048,12 @@ class Operations:
     def sources_put_item(self, source_id: str, body: WrittenItemIn) -> WrittenItem:
         "Put Item"
         return self._t.call(SERVICE, OPERATIONS["sources_put_item"], {"source_id": source_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    def sources_item_lookup(self, source_id: str, *, title: str | None = None) -> TitleLookup:
+        "Item Lookup"
+        return self._t.call(
+            SERVICE, OPERATIONS["sources_item_lookup"], {"source_id": source_id}, {"title": title}, {}, None
+        )  # type: ignore[no-any-return]
 
     def sources_pause(self, source_id: str) -> Source:
         "Pause"
@@ -1309,6 +1339,12 @@ class AsyncOperations:
         "Add Page"
         return await self._t.call(SERVICE, OPERATIONS["knowledge_bases_add_page"], {"kb_id": kb_id}, {}, {}, body)  # type: ignore[no-any-return]
 
+    async def knowledge_bases_page_lookup(self, kb_id: str, *, title: str | None = None) -> TitleLookup:
+        "Page Lookup"
+        return await self._t.call(
+            SERVICE, OPERATIONS["knowledge_bases_page_lookup"], {"kb_id": kb_id}, {"title": title}, {}, None
+        )  # type: ignore[no-any-return]
+
     async def knowledge_bases_query(self, kb_id: str, body: QueryIn) -> PlaygroundAnswer:
         "Query"
         return await self._t.call(SERVICE, OPERATIONS["knowledge_bases_query"], {"kb_id": kb_id}, {}, {}, body)  # type: ignore[no-any-return]
@@ -1513,6 +1549,12 @@ class AsyncOperations:
     async def sources_put_item(self, source_id: str, body: WrittenItemIn) -> WrittenItem:
         "Put Item"
         return await self._t.call(SERVICE, OPERATIONS["sources_put_item"], {"source_id": source_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    async def sources_item_lookup(self, source_id: str, *, title: str | None = None) -> TitleLookup:
+        "Item Lookup"
+        return await self._t.call(
+            SERVICE, OPERATIONS["sources_item_lookup"], {"source_id": source_id}, {"title": title}, {}, None
+        )  # type: ignore[no-any-return]
 
     async def sources_pause(self, source_id: str) -> Source:
         "Pause"

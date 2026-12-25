@@ -2609,6 +2609,21 @@ class KnowledgeStore(Store):
                     ended.append(str(row.source_id))
         return ended
 
+    async def titled(
+        self, tenant: str, source_ids: list[str], *, title: str, written_to: str | None, name: str, limit: int
+    ) -> list[ItemRow]:
+        """The documents of `source_ids` a write under `title` would meet: the one stored as `name` in the source it
+        is written to, and those that carry the title, whatever its case. At most `limit`, oldest first."""
+        i = kb_items
+        met = sa.func.lower(i.c.title) == title.lower()
+        if written_to is not None:
+            met = sa.or_(met, sa.and_(i.c.source_id == written_to, i.c.path == name))
+        q = sa.select(*ITEM_COLUMNS, _has_flags(tenant)).where(
+            i.c.tenant_id == tenant, i.c.source_id.in_(source_ids), met, team_visible(i)
+        )
+        async with self.tx() as c:
+            return await rows(c, q.order_by(i.c.created_at, i.c.id).limit(limit), ItemRow)
+
     async def copies_of(self, tenant: str, item_id: str, digest: str | None) -> list[ItemRow]:
         """The documents left out of search for `item_id`, and the live ones never indexed because another document
         held the cleaned content `digest`."""

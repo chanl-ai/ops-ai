@@ -933,6 +933,14 @@ class PageIn(In):
     text: str = Field(max_length=100_000)
 
 
+class TitleLookup(Out):
+    """What writing a page or item under a title would meet: the document it would replace, since the stored name
+    is made from the title, and the other documents that already carry the title."""
+
+    replaces: Item | None
+    same_title: list[Item]
+
+
 class WrittenItemIn(In):
     """One item written into a typed text or push source. `name` is its key: sent again with the same content it is
     unchanged, with new content it is the item's next version."""
