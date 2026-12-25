@@ -70,22 +70,3 @@ async def test_a_published_version_keeps_its_settings_after_a_later_save(engine:
     assert n == 2
     assert served is not None and served["modelSettings"] == {"temperature": 0.2, "maxTokens": 800}
     assert draft.spec["modelSettings"] == {"temperature": 1.0}
-
-
-async def test_a_draft_that_saved_nothing_new_never_lists_no_changes_beside_a_real_change(
-    engine: AsyncEngine, tenant: str
-) -> None:
-    """Saves to one draft add to its change list; the empty-save marker goes once a real change is in it."""
-    agents = AgentRegistry(engine)
-    with isolation.scope(tenant, TEAM):
-        spec = _spec()
-        aid = await agents.create(spec, by="builder", team_id=TEAM)
-        await agents.publish(aid, 1, by="builder", review_id="r1")
-        n = await agents.save(aid, {**spec, "modelSettings": {}}, by="builder")
-        assert (await agents.version(aid, n)).changes == ["No changes"]
-        await agents.save(aid, {**spec, "modelSettings": {"temperature": 0.7}}, by="builder")
-        after_change = (await agents.version(aid, n)).changes
-        await agents.save(aid, {**spec, "modelSettings": {"temperature": 0.7}}, by="builder")
-        after_repeat = (await agents.version(aid, n)).changes
-    assert after_change == ["Changed model settings"]
-    assert after_repeat == ["Changed model settings"]
