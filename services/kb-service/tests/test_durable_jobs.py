@@ -40,6 +40,7 @@ from .pdfs import HARDSHIP, RATES, policy_pdf
 from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
 from .test_schedule_health import WebPlugin
+from .test_source_contract import Wiki, space
 from .test_sync import file_source, upload
 
 # Longer than a worker's poll (5 s) with room for a loaded machine.
@@ -480,37 +481,65 @@ async def test_removing_a_source_removes_its_jobs(engine: AsyncEngine, tenant: s
         assert await jobs(engine, tenant) == []
 
 
-async def test_a_fault_after_a_run_ended_leaves_it_ended_and_the_schedule_runs_on(
-    engine: AsyncEngine, tenant: str, tmp_path: Path, monkeypatch: Any
-) -> None:
-    monkeypatch.setenv("OPS_KB_SYNC_WAIT_S", "0")
-    files = _files(tmp_path)
-    faulted, workers = asyncio.Event(), list[JobRunner]()
-    make = kb_job_module.worker
+async def queued_writes(engine: AsyncEngine, tenant: str, client: httpx.AsyncClient, *names: str) -> tuple[str, str]:
+    """A push source and the run that reads `names`, each written with its web address while another run held the
+    source; that hold lapses by itself."""
+    src = data(await client.post("/v1/sources", json={"type": "push", "name": "Pushed"}), 201)["id"]
+    with isolation.tenant_wide("test: another run holds the source", tenant_id=tenant):
+        assert await KnowledgeStore(engine).claim(tenant, src, owner="lease_other", seconds=3)
+    runs = set[str]()
+    for name in names:
+        item = {"name": f"{name}.md", "text": f"The {name} fee is 25 dollars.", "url": f"https://bank.example/{name}"}
+        runs.add(data(await client.post(f"/v1/sources/{src}/items", json=item), 202)["run"]["id"])
+    assert len(runs) == 1, "writes waiting together share one run"
+    return str(src), str(runs.pop())
+
+
+async def addresses(client: httpx.AsyncClient, source_id: str) -> dict[str, tuple[str, str | None]]:
+    held = data(await client.get(f"/v1/sources/{source_id}/items"))["data"]
+    return {i["path"]: (i["status"], i.get("url")) for i in held}
+
+
+def written(*names: str) -> dict[str, tuple[str, str | None]]:
+    return {f"{n}.md": ("indexed", f"https://bank.example/{n}") for n in names}
+
+
+def kept_workers(monkeypatch: Any) -> list[JobRunner]:
+    """The job runners that servers started from here on make, so a test can wait for one to be done."""
+    workers, make = list[JobRunner](), kb_job_module.worker
 
     def kept(service: KnowledgeService, **options: Any) -> JobRunner:
         workers.append(make(service, **options))
         return workers[-1]
 
-    async def dropped(*_: Any) -> None:
-        faulted.set()
-        raise ConnectionError("the database dropped the connection")
-
     monkeypatch.setattr(kb_job_module, "worker", kept)
+    return workers
+
+
+async def test_a_queued_writes_address_survives_a_fault_while_it_is_saved(
+    engine: AsyncEngine, tenant: str, tmp_path: Path, monkeypatch: Any
+) -> None:
+    monkeypatch.setenv("OPS_KB_SYNC_WAIT_S", "0")
+    monkeypatch.setattr(kb_job_module, "BACKOFF_S", (0.0, 0.0, 0.0))
+    workers, files = kept_workers(monkeypatch), _files(tmp_path)
+    save, faults = KnowledgeStore.update_item, list[str]()
+
+    async def once(self: KnowledgeStore, tenant_id: str, item_id: str, values: Any, **options: Any) -> bool:
+        if "url" in values and not faults:
+            faults.append(item_id)
+            raise ConnectionError("the database dropped the connection")
+        return await save(self, tenant_id, item_id, values, **options)
+
+    monkeypatch.setattr(KnowledgeStore, "update_item", once)
     async with server(engine, tenant, files, Gate(files)) as c:
-        src = await two_files(c)
-        data(await c.patch(f"/v1/sources/{src}", json={"schedule": {"kind": "hourly"}}))
-        monkeypatch.setattr(KnowledgeService, "write_urls", dropped)
-        run_id = data(await c.post(f"/v1/sources/{src}/sync"), 202)["id"]
-        await asyncio.wait_for(faulted.wait(), WAIT_S)
-        # The worker has finished with the job, so the run shows what the fault left.
+        src, run_id = await queued_writes(engine, tenant, c, "wire")
+        await ended(c, run_id)
+        # The worker has finished with the job, so nothing more will save the address.
         await asyncio.wait_for(workers[-1].drain(), WAIT_S)
-        run = await run_of(c, run_id)
-        assert run["status"] == "success", f"a fault after the run ended put it back to {run['status']}"
-        with isolation.tenant_wide("test: the next day's minute pass", tenant_id=tenant):
-            ran = await run_due(_store_client(engine, tenant, files), datetime.now(UTC) + timedelta(hours=30))
-        assert src in ran, "the source's schedule queued nothing"
-        assert (await ended(c, (await runs_of(c, src))[0]["id"]))["status"] == "success"
+        run = await ended(c, run_id)
+        assert faults, "no store write saved an address, so the fault was never raised"
+        assert await addresses(c, src) == written("wire"), f"the address sent with the write is lost: {run['status']}"
+        assert run["status"] == "success", run
 
 
 async def test_cancelling_a_running_file_sync_ends_it_after_the_current_file(
@@ -601,3 +630,128 @@ async def test_what_queued_behind_a_run_starts_when_that_run_ends(
         await until("the job finds the source held and waits", put_back)
         gate.opened.set()
         assert (await ended(c, run_id))["status"] == "success"
+
+
+async def test_cancelling_a_sync_keeps_the_addresses_of_what_it_had_not_read(
+    engine: AsyncEngine, tenant: str, tmp_path: Path, monkeypatch: Any
+) -> None:
+    monkeypatch.setenv("OPS_KB_SYNC_WAIT_S", "0")
+    files = _files(tmp_path)
+    gate = Gate(files)
+    gate.shut()
+    async with server(engine, tenant, files, gate) as c:
+        src, run_id = await queued_writes(engine, tenant, c, "wire", "card")
+        await asyncio.wait_for(gate.held.wait(), WAIT_S)
+        data(await c.post(f"/v1/sync-runs/{run_id}/cancel"))
+        gate.opened.set()
+        assert (await ended(c, run_id))["status"] == "cancelled"
+        await ended(c, data(await c.post(f"/v1/sources/{src}/sync"), 202)["id"])
+        assert await addresses(c, src) == written("wire", "card"), "an unread document lost its address"
+
+
+async def test_a_cancelled_run_that_then_hits_a_passing_fault_ends_cancelled(
+    engine: AsyncEngine, tenant: str, tmp_path: Path, monkeypatch: Any
+) -> None:
+    monkeypatch.setenv("OPS_KB_SYNC_WAIT_S", "0")
+    workers, files = kept_workers(monkeypatch), _files(tmp_path)
+    gate = Gate(files)
+    reading = gate.reading
+
+    async def drops(*args: Any, **options: Any) -> Any:
+        await reading(*args, **options)
+        raise ConnectionError("documents-service dropped the connection")
+
+    async with server(engine, tenant, files, gate) as c:
+        src = await two_files(c)
+        monkeypatch.setattr(gate, "reading", drops)
+        gate.shut()
+        run_id = data(await c.post(f"/v1/sources/{src}/sync", json={"full": True}), 202)["id"]
+        await asyncio.wait_for(gate.held.wait(), WAIT_S)
+        data(await c.post(f"/v1/sync-runs/{run_id}/cancel"))
+        gate.opened.set()
+        await asyncio.wait_for(workers[-1].drain(), WAIT_S)
+        run = await run_of(c, run_id)
+        assert (run["status"], run.get("nextTryAt")) == ("cancelled", None), run
+
+
+class MovingWiki(Wiki):
+    """The wiki with a changes cursor that moves: a change is listed only to a cursor older than it."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        for key, title in (("p3", "Wires"), ("p4", "Cards")):
+            self.pages[key] = {"title": title, "body": f"<h1>{title}</h1><p>{title} cost 25 dollars.</p>", "v": 1}
+        self.now = 1
+        self.changed: dict[str, int] = {}
+        self.unlisted: set[str] = set()
+        self.down = False
+        self.held, self.opened = asyncio.Event(), asyncio.Event()
+        self.opened.set()
+
+    def change(self, *edited: str, deleted: str) -> None:
+        self.now += 1
+        for key in edited:
+            self.pages[key]["v"] = self.now
+            self.pages[key]["body"] += "<p>Revised.</p>"
+        self.deleted.append(deleted)
+        self.changed |= dict.fromkeys((*edited, deleted), self.now)
+
+    def _listed(self, key: str) -> dict[str, Any]:
+        gone = {"id": key, "updated_at": "2026-11-09T00:00:00Z", "deleted": True}
+        return gone if key in self.deleted else self._row(key)
+
+    async def call(self, tenant_id: str, team_id: str, tool: str, args: dict[str, Any], *, act: str) -> Answer:
+        if tool == "wiki_get_page":
+            self.held.set()
+            await self.opened.wait()
+            return await super().call(tenant_id, team_id, tool, args, act=act)
+        if self.down:
+            return Answer(False, code="NOT_FOUND", message="the space did not answer")
+        if tool == "wiki_list_pages":
+            keys = [k for k in self.pages if k not in self.unlisted]
+        else:
+            since = int(str(args["cursor"]).removeprefix("c"))
+            keys = [k for k, at in self.changed.items() if at > since]
+        return Answer(True, {"items": [self._listed(k) for k in keys], "cursor": f"c{self.now}"})
+
+
+async def test_a_cancelled_full_sync_removes_nothing_keeps_its_place_and_its_failing_streak(
+    engine: AsyncEngine, tenant: str, tmp_path: Path, monkeypatch: Any
+) -> None:
+    monkeypatch.setenv("OPS_KB_SYNC_WAIT_S", "0")
+    monkeypatch.setattr(kb_job_module, "BACKOFF_S", (0.0, 0.0, 0.0))
+    files, wiki = _files(tmp_path), MovingWiki()
+    async with server(engine, tenant, files, Gate(files), wiki) as c:  # type: ignore[arg-type]
+        src = data(await space(c), 201)["id"]
+
+        async def synced() -> str:
+            run_id = data(await c.post(f"/v1/sources/{src}/sync"), 202)["id"]
+            return str((await ended(c, run_id))["status"])
+
+        async def pages() -> dict[str, str]:
+            held = data(await c.get(f"/v1/sources/{src}/items"))["data"]
+            return {i["title"]: i["version"] for i in held}
+
+        async def failed_in_a_row() -> int:
+            return data(await c.get(f"/v1/sources/{src}"))["health"]["failedRuns"]
+
+        assert await synced() == "success"
+        wiki.down = True
+        assert (await synced(), await failed_in_a_row()) == ("failed", 1)
+        wiki.down = False
+        # Two pages edited, one reported deleted, and one the next full listing leaves out.
+        wiki.change("p2", "p3", deleted="p1")
+        wiki.unlisted = {"p4"}
+        wiki.held.clear()
+        wiki.opened.clear()
+        run_id = data(await c.post(f"/v1/sources/{src}/sync", json={"full": True}), 202)["id"]
+        await asyncio.wait_for(wiki.held.wait(), WAIT_S)
+        data(await c.post(f"/v1/sync-runs/{run_id}/cancel"))
+        wiki.opened.set()
+        assert (await ended(c, run_id))["status"] == "cancelled"
+        held = await pages()
+        assert "Escrow" in held, "a cancelled sync removed a page the system reported deleted"
+        assert "Cards" in held, "a cancelled sync removed a page it did not see listed"
+        assert await failed_in_a_row() == 1, "a cancelled sync changed the failing streak"
+        assert await synced() == "success"
+        assert await pages() == {"Late fees": "v2", "Wires": "v2", "Cards": "v1"}, "the next sync missed changes"
