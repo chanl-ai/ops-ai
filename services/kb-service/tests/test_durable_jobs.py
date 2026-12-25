@@ -42,6 +42,7 @@ from .test_bases_and_sources import data
 from .test_schedule_health import WebPlugin
 from .test_source_contract import Wiki, space
 from .test_sync import file_source, upload
+from .test_web_source import SITE, html
 
 # Longer than a worker's poll (5 s) with room for a loaded machine.
 WAIT_S = 40.0
@@ -540,6 +541,44 @@ async def test_a_queued_writes_address_survives_a_fault_while_it_is_saved(
         assert faults, "no store write saved an address, so the fault was never raised"
         assert await addresses(c, src) == written("wire"), f"the address sent with the write is lost: {run['status']}"
         assert run["status"] == "success", run
+
+
+async def test_a_fault_after_a_run_ended_leaves_it_ended_and_the_schedule_runs_on(
+    engine: AsyncEngine, tenant: str, tmp_path: Path, monkeypatch: Any
+) -> None:
+    monkeypatch.setenv("OPS_KB_SYNC_WAIT_S", "0")
+    workers, files, web = kept_workers(monkeypatch), _files(tmp_path), WebPlugin()
+    # A third page and a footer on all of them: the step after a website's sync then saves the repeated line.
+    footer = "</p><p>Northbank Lending is authorised and regulated.</p>"
+    web.pages[f"{SITE}/lending/holidays"] = html("Holidays", "A payment holiday may be agreed for three months.")
+    web.pages = {url: page.replace("</p>", footer, 1) for url, page in web.pages.items()}
+    save, faulted = KnowledgeStore.update_source, asyncio.Event()
+
+    async def once(self: KnowledgeStore, tenant_id: str, source_id: str, values: Any, **options: Any) -> None:
+        config: dict[str, Any] = values.get("config") or {}
+        if config.get("repeats") and not faulted.is_set():
+            faulted.set()
+            raise ConnectionError("the database dropped the connection")
+        await save(self, tenant_id, source_id, values, **options)
+
+    monkeypatch.setattr(KnowledgeStore, "update_source", once)
+    async with server(engine, tenant, files, Gate(files), web) as c:  # type: ignore[arg-type]
+        body = {"type": "tool", "name": "Help", "config": {"plugin": "opsai.web", "source": "site",
+                "values": {"start": [f"{SITE}/"]}}}  # fmt: skip
+        src = str(data(await c.post("/v1/sources", json=body), 201)["id"])
+        data(await c.patch(f"/v1/sources/{src}", json={"schedule": {"kind": "hourly"}}))
+        run_id = data(await c.post(f"/v1/sources/{src}/sync"), 202)["id"]
+        # The step after the sync has failed and the worker is done with the job, so the run shows what was left.
+        await asyncio.wait_for(faulted.wait(), WAIT_S)
+        await asyncio.wait_for(workers[-1].drain(), WAIT_S)
+        run = await run_of(c, run_id)
+        assert (run["status"], run.get("nextTryAt")) == ("success", None), "an ended run was put back"
+        with isolation.tenant_wide("test: the next day's minute pass", tenant_id=tenant):
+            minute = _store_client(engine, tenant, files)
+            minute.tools = web  # type: ignore[assignment]
+            ran = await run_due(minute, datetime.now(UTC) + timedelta(hours=30))
+        assert src in ran, "the source's schedule queued nothing"
+        assert (await ended(c, (await runs_of(c, src))[0]["id"]))["status"] == "success"
 
 
 async def test_cancelling_a_running_file_sync_ends_it_after_the_current_file(
