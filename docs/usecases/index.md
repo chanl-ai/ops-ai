@@ -403,6 +403,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-1262 | kb-service | A filled PDF form is found by a condition on one of its fields | api | `knowledge/form-field-as-a-search-condition.md` |
 | uc-1263 | kb-service | An email with an attached price list answers from the attachment and cites the email | api | `knowledge/email-with-an-attached-price-list.md` |
 | uc-1306 | kb-service | Add data in four ways without leaving the page | api, ui | `knowledge/add-data-in-four-ways.md` |
+| uc-1400 | kb-service | See how far a sync is, what failed and try it again | api | `knowledge/sync-progress-and-failures.md` |
 | uc-kb-1 | kb-service | A knowledge sync survives a stopped server | api, ui | `(no doc)` |
 | uc-kb-2 | kb-service | Keep a document's trust current | api, cli, ui | `(no doc)` |
 | uc-kb-3 | kb-service | Clean up a knowledge base's documents | api, cli, ui | `(no doc)` |

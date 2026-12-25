@@ -1,22 +1,22 @@
 'use client';
 
 import Link from 'next/link';
-import { AlertTriangle, CheckCircle2, Database, RefreshCw, RotateCcw } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Database, RefreshCw } from 'lucide-react';
 
 import { KbDot, KbHealthBadge, RunStatusBadge, triggerLabel, waitingWords } from '@/components/knowledge/knowledge-meta';
 import { runChecked } from '@/components/sources/run-sheet';
+import { SourceSyncProgress } from '@/components/sources/source-sync-progress';
 import { CopyButton } from '@/components/shared/copy-button';
 import { LoadingButton } from '@/components/shared/loading-button';
 import { Row, Rows, Section, StatTile } from '@/components/shared/surface';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { Progress } from '@/components/ui/progress';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { count, dateTime, duration, plural, relativeTime } from '@/lib/format';
 import { pushSample } from '@/lib/push-request';
 import type { SourceDetail } from '@/lib/types/knowledge';
 
-/** A source at a glance: item counts, the run in progress, who reads it, what is failing, and recent runs. */
+/** A source at a glance: item counts, where its sync stands, who reads it, what is failing, and recent runs. */
 export function SourceOverview({
   source: s,
   busy,
@@ -85,18 +85,8 @@ export function SourceOverview({
         />
       </div>
 
-      {run && (
-        <Section title="Current run" description={`${triggerLabel(run.trigger)} · started ${relativeTime(run.startedAt)}`}>
-          <div className="flex flex-col gap-1.5">
-            <span className="text-sm tabular-nums">
-              {run.counts.total !== undefined
-                ? `${count(run.counts.checked ?? 0)} of ${plural(run.counts.total, 'item')} checked, ${count(run.counts.failed ?? 0)} failed`
-                : `${plural(run.counts.listed ?? 0, 'item')} listed so far, ${count(run.counts.failed ?? 0)} failed`}
-            </span>
-            {run.counts.total ? <Progress value={((run.counts.checked ?? 0) / run.counts.total) * 100} /> : <Progress value={100} className="animate-pulse" aria-label="Run in progress" />}
-          </div>
-        </Section>
-      )}
+      {/* A source written into has no sync of its own until something was written and read. */}
+      {!(written && neverSynced) && <SourceSyncProgress source={s} busy={busy} onTryAgain={onRetryFailed} tabHref={tabHref} />}
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Section title="Used by" description={s.readers.length ? `${plural(s.readers.length, 'knowledge base')} read this source` : undefined} flush>
@@ -121,14 +111,9 @@ export function SourceOverview({
           description={s.errorGroups.length ? 'Most common failure messages across failed items' : undefined}
           actions={
             s.errorGroups.length ? (
-              <>
-                <Button size="sm" variant="outline" disabled={busy || !!run || blocked} onClick={onRetryFailed}>
-                  <RotateCcw className="size-3.5" /> Retry failed
-                </Button>
-                <Button asChild size="sm" variant="ghost">
-                  <Link href={tabHref('items', 'status=failed')}>View items</Link>
-                </Button>
-              </>
+              <Button asChild size="sm" variant="ghost">
+                <Link href={tabHref('items', 'status=failed')}>View items</Link>
+              </Button>
             ) : undefined
           }
           flush

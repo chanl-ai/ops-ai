@@ -476,6 +476,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/kb-service/knowledge-cited-answers.md` | uc-080: uploaded PDFs indexed by page and section; a granted agent cites them in chat; a replaced document leaves a change row |
 | `usecases/knowledge/add-documents-from-files.md` | uc-129: Add documents on a base uploads to Files or picks from it; both index and Files keeps them referenced |
 | `usecases/knowledge/add-data-in-four-ways.md` | uc-1306: Add data source offers four ways, each dialog says what became of what was added, and a new base opens when a file fails |
+| `usecases/knowledge/sync-progress-and-failures.md` | uc-1400: a source's page says what is running, which files failed and why, and Try again reads only those; a viewer sees it without the button |
 | `usecases/kb-service/people-and-services-read-knowledge-usage.md` | uc-399: People and services read knowledge usage, refs, search and workflow refs on one route each |
 | `usecases/files-service/file-lifecycle.md` | uc-093: James stores a PDF through files-service's proxy route; download waits for the scan hook; Priya holds it and delete is refused; released, it deletes |
 | `usecases/files-service/file-team-boundary.md` | uc-094: another team's admin gets 404 on every files-service route for a file it does not own; another tenant's service gets 404 |
