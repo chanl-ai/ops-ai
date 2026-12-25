@@ -26,12 +26,12 @@ A files source holds `fees.md` and `broken.pdf`, a PDF that asks for a password 
 
 | # | Story | Layer | Steps | Proved by |
 |---|---|---|---|---|
-| S1 | The newest run says one file failed and names it | api | 1, 2 | 1, 2 |
+| S1 | The newest run says one file failed and names it | api | 1, 2 | 2 |
 | S2 | The run names each failed file with a reason, and the source counts them | api | 3 | 3 |
-| S3 | A viewer sees the progress, is told they may not change the source, and Try again is refused | api | 4 | 4a, 4b |
+| S3 | A viewer sees the progress, is told they may not change the source, and Try again is refused (checks 4a and 4b) | api | 4 | 4 |
 | S4 | Another team's person sees no run and cannot try again | api | 5 | 5 |
-| S5 | Try again queues a run that reads only the failed file | api | 6 | 6a, 6b |
-| S6 | The Sync panel draws each state and shows Try again only to a person who may change the source | ui | 7 to 9 | not run |
+| S5 | Try again queues a run that reads only the failed file (checks 6a and 6b) | api | 6 | 6 |
+| S6 | The Sync panel draws each state and shows Try again only to a person who may change the source (not run) | ui | 7-9 | 9 |
 
 ## Preconditions
 
