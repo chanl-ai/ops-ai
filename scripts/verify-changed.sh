@@ -42,6 +42,10 @@ if [ "${#pkgs[@]}" -gt 0 ]; then
   done <<<"$deps"
   for d in "${!reached[@]}"; do pkgs[$d]=1; done
 fi
+# services/mono starts the entry module of every Python service but the runner's, so their source changes run its tests.
+if [ "${VERIFY_CHANGED_DEPTH:-}" != self ]; then
+  for f in "${changed[@]}"; do [[ "$f" == services/*/src/* && "$f" != services/runner-service/* ]] && svcs[mono]=1; done
+fi
 echo "verify-changed since $base: packages [${!pkgs[*]}] services [${!svcs[*]}] console=$console docs=$docs"
 # What runs, in the order it starts: each service's verify, sorted, so agents-service (the longest) starts first, then
 # each reached package's tests. Arrays, not a command substitution: a substitution that fails starts nothing and the run
