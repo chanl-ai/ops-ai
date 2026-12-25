@@ -2592,7 +2592,7 @@ class KnowledgeService:
                 known.setdefault(piece_digest(texts[u.chunk_id]), []).append(u.text)
         return known
 
-    def _metadata(self, s: SourceRow, fields: Mapping[str, object] | None) -> dict[str, str]:
+    def _metadata(self, s: SourceRow, fields: Mapping[str, JsonValue] | None) -> dict[str, str]:
         """The details an item's passages carry: the source's mapping over the item's `fields`, with the source's
         collection as `department` and the higher of the source's and the mapped sensitivity."""
         mapped = resolve_metadata(
