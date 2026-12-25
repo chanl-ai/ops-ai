@@ -39,7 +39,9 @@ export const JOB_STATE_LABEL: Record<JobState, string> = {
 /** What a waiting job waits for, where the panel says more than the list's "Waiting". */
 export const JOB_WAITS_FOR: Partial<Record<JobStateReason, string>> = { worker: 'A free worker', next_try: 'Its next try' };
 
-export const jobStateLabel = (job: Job): string => (job.state === 'waiting' && job.stateReason === 'person' ? 'Waiting for a person' : JOB_STATE_LABEL[job.state]);
+const waitsForPerson = (job: Job): boolean => job.state === 'waiting' && job.stateReason === 'person';
+
+export const jobStateLabel = (job: Job): string => (waitsForPerson(job) ? 'Waiting for a person' : JOB_STATE_LABEL[job.state]);
 
 /** "model_download" → "Model download": a kind a newer service sends still reads as words. */
 const asWords = (value: string) => value.replaceAll('_', ' ').replace(/^./, (c) => c.toUpperCase());
@@ -67,8 +69,23 @@ export function jobProgressLabel(job: Job): string | null {
   return total === null ? `${count(done)} ${unit}` : `${count(done)} of ${count(total)} ${unit}`;
 }
 
-/** A job that changes on its own, so the screens showing it ask again. */
-export const jobIsMoving = (job: Job): boolean => job.state === 'waiting' || job.state === 'running';
+/** A job that has not finished, so the screens showing it ask again. */
+const jobIsMoving = (job: Job): boolean => job.state === 'waiting' || job.state === 'running';
+
+/** How often jobs a worker moves are read again; React Query pauses it while the window is hidden. */
+export const JOBS_POLL_FAST_MS = 3_000;
+/** How often what changes rarely is read again: jobs that only wait for a person, and the sidebar's counts. */
+export const JOBS_POLL_SLOW_MS = 30_000;
+
+/** A 403 or 404 is an answer that asking again only repeats. */
+export const jobsReadRefused = (error: unknown): boolean => [403, 404].includes((error as { status?: number } | null)?.status ?? 0);
+
+/** When the shown jobs are read again, or false: none can still change, or the read was refused. */
+export function poll(jobs: Job[] | undefined, error: unknown): number | false {
+  const moving = jobsReadRefused(error) ? [] : (jobs ?? []).filter(jobIsMoving);
+  if (!moving.length) return false;
+  return moving.every(waitsForPerson) ? JOBS_POLL_SLOW_MS : JOBS_POLL_FAST_MS;
+}
 
 /** What a person calls the jobs of each service the list asks. */
 const SERVICE_LABEL: Record<string, string> = { agents: 'Workflows', documents: 'Documents', kb: 'Knowledge' };
