@@ -9,7 +9,7 @@ as lost workers leave it, and the job is read back through `/v1/jobs`."""
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
 
 import httpx
@@ -150,6 +150,15 @@ async def test_a_finished_reading_never_serves_one_instant_for_its_start_and_end
                 t = documents_readings
                 await conn.execute(sa.update(t).where(t.c.file_digest == "f" * 64).values(started_at=t.c.finished_at))
         found = (await listed(c, since="2026-12-01T00:00:00Z"))["data"]
+        # Read again: the new start is after the finish the earlier attempt left, and is served as it is.
+        again = at + timedelta(hours=1)
+        with isolation.tenant_wide("test: start a kept reading again", tenant_id=svc.tenant):
+            async with isolation.isolated_tx(engine) as conn:
+                t = documents_readings
+                changed = sa.update(t).where(t.c.file_digest == "e" * 64).values(status="reading", started_at=again)
+                await conn.execute(changed)
+        running = next(job for job in (await listed(c))["data"] if job["subject"]["id"] == "file_0")
+    assert datetime.fromisoformat(running["startedAt"]) == again, running
     taken = {
         job["subject"]["id"]: datetime.fromisoformat(job["finishedAt"]) - datetime.fromisoformat(job["startedAt"])
         for job in found

@@ -302,7 +302,11 @@ def _is_person(row: WorkRow) -> bool:
 def _started(row: WorkRow) -> datetime | None:
     """When the work started. A finished reading kept with one instant for its start and end has its start worked
     out from its duration, at least 1 ms: one instant reads as never timed, and a short text is read in under that."""
-    if row.started_at is None or row.finished_at is None or row.finished_at - row.started_at >= _INSTANT:
+    if (
+        row.started_at is None
+        or row.finished_at is None
+        or not timedelta(0) <= row.finished_at - row.started_at < _INSTANT
+    ):
         return row.started_at
     return row.finished_at - max(timedelta(milliseconds=row.duration_ms or 0), _INSTANT)
 
