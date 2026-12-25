@@ -111,6 +111,20 @@ def test_every_job_that_runs_the_list_has_the_browser_the_list_needs() -> None:
         assert browser == "true" or "'checks'" in browser, f"job {name} runs the check list with browser {browser}"
 
 
+def test_every_run_of_the_documents_suite_installs_its_reading_tools_the_same_way() -> None:
+    """verify-full ran `make verify` without pandoc and Tesseract, so 21 documents-service tests failed every night and
+    on every release tag."""
+    full = yaml.safe_load((ROOT / ".github/workflows/verify-full.yml").read_text())
+    for name, job in (("verify-full", full["jobs"]["verify"]), ("ci service", CI["jobs"]["service"])):
+        setup = next(s for s in job["steps"] if s.get("uses") == "./.github/actions/setup")
+        asked = str(setup.get("with", {}).get("document_tools", "false"))
+        assert asked == "true" or "documents-service" in asked, f"job {name} installs no reading tools: {asked}"
+    for workflow in sorted((ROOT / ".github/workflows").glob("*.yml")):
+        assert "tesseract-ocr" not in workflow.read_text(), (
+            f"{workflow.name} installs them itself: use the setup action"
+        )
+
+
 def staged_names(tmp_path: Path, *paths: str) -> list[str]:
     """The checks `make checks STAGED=1` starts for these staged paths, with every tool replaced by `echo`."""
     staged = tmp_path / "staged.txt"
@@ -138,6 +152,8 @@ def test_staged_runs_a_check_only_when_a_staged_path_can_change_it(tmp_path: Pat
     assert "usecase-runner" in staged_names(tmp_path, "docs/usecases/lib/deployed_guard.py")
     names = staged_names(tmp_path, "services/kb-service/src/ops_kb/app.py")
     assert {"typed-boundaries", "config-literals", "access-exceptions", "lint-imports"} <= set(names), names
+    # A read of a team's table can sit outside a store folder.
+    assert "team-reads" in names, names
     assert "sdk-drift" not in names and "changelog-entries" not in names, names
     # A migration, a test, a service module: each stages the checks that moved onto the list from verify-staged.sh.
     assert "downgrades" in staged_names(tmp_path, "services/kb-service/migrations/versions/0010_x.py")
