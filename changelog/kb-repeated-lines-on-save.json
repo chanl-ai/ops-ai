@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-25",
+  "title": "Repeated-lines setting applies when saved",
+  "description": "Removing lines repeated across a site now applies as soon as it is saved. Sources changed earlier are corrected by their next sync.",
+  "tag": "fix"
+}

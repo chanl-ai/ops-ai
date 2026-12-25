@@ -1669,20 +1669,25 @@ class KnowledgeService:
         await self.settle_repeats(who, str(s.id))
         return run
 
-    async def settle_repeats(self, who: Who, source_id: str) -> None:
-        """Counts the lines repeated across a website source's pages after a sync; when the set changed, the pages
-        built under the old set are rebuilt in the background from their snapshots, with nothing fetched."""
+    async def settle_repeats(self, who: Who, source_id: str, *, rebuild: bool = True) -> SourceRow:
+        """Counts the lines repeated across a website source's pages, after a sync or a save that turns the setting
+        on (a sync made while it was off counted none); when the set changed, the pages built under the old set are
+        rebuilt in the background from their snapshots, with nothing fetched. With `rebuild` False the caller starts
+        that rebuild from the source this returns, which holds the lines as now counted."""
         s = await self._source_row(who, source_id)
         if not self.settings_of(s).cleaning.site_repeats:
-            return
+            return s
         items = [i for i in await self.store.items(who.tenant_id, source_ids=[source_id]) if i.status == "indexed"]
         found = repeated([str(x) for x in i.lines] if i.lines is not None else None for i in items)
         cfg: Json = dict(s.config or {})
         if found == list(json_list(cfg.get("repeats"))):
-            return
+            return s
         cfg["repeats"] = [*found]
         await self.store.update_source(who.tenant_id, source_id, {"config": cfg})
-        await self.start_rebuild(who, s.model_copy(update={"config": cfg}))
+        s = s.model_copy(update={"config": cfg})
+        if rebuild:
+            await self.start_rebuild(who, s)
+        return s
 
     async def settle_run(self, who: Who, s: SourceRow, status: str, *, activate: bool) -> None:
         """Records a run's outcome on the source; the second failure in a row, or a failure a day into a failing
@@ -3357,6 +3362,9 @@ class KnowledgeService:
             await self.store.set_passage_details(who.tenant_id, source_id, details)
         rebuild = None
         if given and rebuild_for(before, self.settings_of(after)) != "none":
+            if self.settings_of(after).cleaning.site_repeats and not before.cleaning.site_repeats:
+                # Just turned on: the lines are counted now, from the pages as last read, so this rebuild drops them.
+                after = await self.settle_repeats(who, source_id, rebuild=False)
             rebuild = await self.start_rebuild(who, after)
         return {**self._source(after, by_source.get(source_id, [])), "rebuild": rebuild}
 
