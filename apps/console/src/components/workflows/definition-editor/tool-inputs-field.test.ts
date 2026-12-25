@@ -41,6 +41,7 @@ registerHooks({
 
 const { MappingInput } = await import('./node-form');
 const { ToolInputsField } = await import('./tool-inputs-field');
+const { missingRequired } = await import('../run-input-form');
 const { FieldSourceContext } = await import('./field-picker');
 const { teamKey } = await import('@/hooks/team-query');
 const { teamStore } = await import('@/lib/api/team-context');
@@ -51,12 +52,17 @@ const draw = (element: React.ReactElement): string => {
   return renderToStaticMarkup(element).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
 };
 
+/** The console's cached read of one action, by the key its query hook uses. */
+const rowKey = (action: string) => teamKey(['tools', 'one', action], teamStore.getServer());
+const drawInput = (client: QueryClient, action: string, value: Props) =>
+  draw(React.createElement(QueryClientProvider, { client }, React.createElement(ToolInputsField, { id: 'input', label: 'Input', action, value, onChange: () => undefined })));
+
 test('an empty required input shows its own description beside the line asking to fill it in', () => {
   const description = 'The number printed on the wire receipt.';
   const inputSchema = { type: 'object', required: ['wireId'], properties: { wireId: { type: 'string', description } } };
   const client = new QueryClient();
-  client.setQueryData(teamKey(['tools', 'one', 'place_wire_hold'], teamStore.getServer()), { id: 'place_wire_hold', inputSchema });
-  const field = (value: Props) => draw(React.createElement(QueryClientProvider, { client }, React.createElement(ToolInputsField, { id: 'input', label: 'Input', action: 'place_wire_hold', value, onChange: () => undefined })));
+  client.setQueryData(rowKey('place_wire_hold'), { id: 'place_wire_hold', inputSchema });
+  const field = (value: Props) => drawInput(client, 'place_wire_hold', value);
   const times = (text: string) => text.split(description).length - 1;
   const empty = field({});
   assert.match(empty, /Fill in wire id\./);
@@ -89,4 +95,40 @@ test('a saved list or object names the step and field it reads, never the stored
   assert.match(text, /Draft reply → body/);
   assert.doesNotMatch(text, /\$\./);
   assert.match(text, /Harbor Pine.*Thanks/, 'the fixed values still show');
+});
+
+test('after a failed read the hand-named rows stay while the console asks again, and the inputs replace them once a read works', async () => {
+  const client = new QueryClient();
+  const queryKey = rowKey('get_customer');
+  const value = { customerId: 'C-1042', legacy_note: 'Keep me' };
+  const screen = () => {
+    drawInput(client, 'get_customer', value);
+    const boxes = drawn.filter((e) => e.type === 'input').map((e) => e.props.value);
+    return { loading: drawn.some((e) => e.props['data-testid'] === 'input-loading'), boxes };
+  };
+  const asking = () => void client.fetchQuery({ queryKey, queryFn: () => new Promise<never>(() => undefined) });
+  const rows = { loading: false, boxes: ['customerId', 'C-1042', 'legacy_note', 'Keep me'] };
+
+  await assert.rejects(client.fetchQuery({ queryKey, queryFn: () => Promise.reject(Object.assign(new Error('unavailable'), { status: 503 })) }));
+  assert.deepEqual(screen(), rows, 'the read failed');
+  asking();
+  assert.deepEqual(screen(), rows, 'the console asks again');
+  client.setQueryData(queryKey, { id: 'get_customer', inputSchema: { type: 'object', required: ['customerId'], properties: { customerId: { type: 'string' } } } });
+  assert.deepEqual(screen(), { loading: false, boxes: ['C-1042', 'Keep me'] }, 'a read worked');
+
+  const first = new QueryClient();
+  void first.fetchQuery({ queryKey, queryFn: () => new Promise<never>(() => undefined) });
+  drawInput(first, 'get_customer', value);
+  assert.ok(drawn.some((e) => e.props['data-testid'] === 'input-loading'), 'the first read still shows loading bars');
+});
+
+test('a required list saved empty is not asked for in a step, and still is in a hosted form', () => {
+  const inputSchema = { type: 'object', required: ['tags', 'wireId'], properties: { tags: { type: 'array' }, wireId: { type: 'string' } } };
+  const client = new QueryClient();
+  client.setQueryData(rowKey('tag_wire'), { id: 'tag_wire', inputSchema });
+  // The gateway takes [] for a required list and refuses only a missing, null or blank value.
+  const text = drawInput(client, 'tag_wire', { tags: [] });
+  assert.match(text, /Fill in wire id\./i, 'an input with no value is still asked for');
+  assert.doesNotMatch(text, /Fill in tags\./i);
+  assert.deepEqual(Object.keys(missingRequired(inputSchema, { tags: [], wireId: 'W-88213' })), ['tags']);
 });

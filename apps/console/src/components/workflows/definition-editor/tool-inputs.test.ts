@@ -98,6 +98,11 @@ test('when the inputs cannot be read the step keeps its free rows and one plain 
   }
   // The same answer covers an action the team never had, so it does not say the team lost it.
   assert.match(reasons['the tool is gone'], /does not have/);
+  // The gateway refuses every saved name of an action that takes none, so the line says what to do about them.
+  assert.match(reasons['the action declares no inputs'], /remove/i, 'says to remove what is saved');
+  assert.match(reasons['the action declares no inputs'], /refuse/i, 'says the step is refused otherwise');
+  const nothingSaved = toolInputs('get_customer', read('get_customer', null), {});
+  assert.equal(nothingSaved.mode === 'free' && nothingSaved.reason, 'This action lists no inputs.');
   // A builder who has not picked yet, one who may not see the tool and one whose read failed each do something different next.
   assert.equal(new Set([reasons['no action picked'], reasons['not allowed to see the tool'], reasons['the read failed']]).size, 3);
 });
