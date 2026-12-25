@@ -76,6 +76,9 @@ WRAP_GAP = 0.4
 MARGIN_SHARE = 0.08
 #: The most two parts of one table differ in where a column starts or ends, in points.
 COLUMN_DRIFT = 2.0
+#: How far down its page a table must reach to go on over the page break, as a share of the page height: a table that
+#: stops with room left under it has ended.
+TABLE_FOOT_SHARE = 0.75
 #: A column of prose holds at least this many lines, is at least this share of the text's width, and its typical line
 #: fills this share of it with at least this many characters. Labels beside their values and the cells of a table
 #: drawn without rules are short, so they stay in rows.
@@ -113,6 +116,9 @@ class _Table:
     cells: list[Cell]
     #: Where its columns start and end across the page, in points, left to right.
     edges: list[float] = field(default_factory=list[float])
+    #: Whether its first row looks like a heading row of its own: set in bold over rows that are not, or words over
+    #: rows with numbers. The rows a table goes on with after a page break do not.
+    titled: bool = False
 
     @property
     def headings(self) -> list[Cell]:
@@ -255,8 +261,33 @@ def _tables(page: Any, number: int) -> list[_Table]:
         sides = {
             float(v) for row in found.rows for cell in cast(list[Any], row.cells) if cell for v in (cell[0], cell[2])
         }
-        out.append(_Table(top=top, x0=x0, box=(x0, top, x1, bottom), cells=cells, edges=sorted(sides)))
+        titled = _titled(page, found, header_row, cells)
+        out.append(_Table(top=top, x0=x0, box=(x0, top, x1, bottom), cells=cells, edges=sorted(sides), titled=titled))
     return out
+
+
+def _bold(page: Any, row: Any) -> bool | None:
+    """Whether the row's letters are all set in a bold font; None for a row with no letters."""
+    x0, top, x1, bottom = (float(v) for v in row.bbox)
+    fonts = [
+        str(c.get("fontname", ""))
+        for c in cast(list[dict[str, Any]], page.chars)
+        if str(c.get("text", "")).strip()
+        and x0 <= (float(c["x0"]) + float(c["x1"])) / 2 <= x1
+        and top <= (float(c["top"]) + float(c["bottom"])) / 2 <= bottom
+    ]
+    return all("bold" in f.lower() for f in fonts) if fonts else None
+
+
+def _titled(page: Any, found: Any, header_row: int, cells: list[Cell]) -> bool:
+    rows = cast(list[Any], found.rows)
+    below = [c for c in cells if c.row > header_row and c.text]
+    if not below:
+        return False
+    if _bold(page, rows[header_row]) and any(_bold(page, r) is False for r in rows[header_row + 1 :]):
+        return True
+    first = [c.text for c in cells if c.row == header_row and c.text]
+    return not any(ch.isdigit() for text in first for ch in text) and any(ch.isdigit() for c in below for ch in c.text)
 
 
 def _in_margin(segment: _Segment, height: float) -> bool:
@@ -549,11 +580,11 @@ class PdfFile:
                 height = float(page.height)
                 marked = _furniture(layer, height, furniture)
                 first, last = _opens(layer, height, marked), _closes(layer, height, marked)
-                if open_table and first and _same_columns(open_table[0], first):
+                if open_table and first and not first.titled and _same_columns(open_table[0], first):
                     before = [h.text for h in open_table[1]]
                     # A part that draws the headings again already reads under them.
                     continued.update({} if [h.text for h in first.headings] == before else {number: open_table[1]})
-                if last is None:
+                if last is None or last.box[3] < TABLE_FOOT_SHARE * height:
                     open_table = None
                 else:
                     open_table = (last, continued[number] if last is first and number in continued else last.headings)
