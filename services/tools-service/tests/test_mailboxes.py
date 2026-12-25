@@ -24,6 +24,7 @@ from sqlalchemy.pool import QueuePool
 
 from ops_email import ImapMailSource
 from ops_identity import Auth, dev_service_signer, install_auth, mint_service_token
+from ops_identity.testing import TEST_TOKEN_TTL_S
 from ops_policy import context_of
 from ops_service_kit.http import install_error_handlers
 from ops_service_kit.settings import Settings
@@ -66,6 +67,7 @@ def headers(tenant: str, *, team: str | None = TEAM, scopes: list[str] | None = 
         tenant_id=tenant,
         scopes=["deployments:run"] if scopes is None else scopes,
         team_id=team,
+        ttl_s=TEST_TOKEN_TTL_S,
     )
     return {"Authorization": f"Bearer {token}"}
 

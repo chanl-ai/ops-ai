@@ -95,7 +95,13 @@ def service(
     scopes: tuple[str, ...] = ("events:emit",), name: str = "files", team: str | None = "team_ops"
 ) -> dict[str, str]:
     token = mint_service_token(
-        dev_service_signer(), service=name, audience="agents", tenant_id=TENANT, scopes=list(scopes), team_id=team
+        dev_service_signer(),
+        service=name,
+        audience="agents",
+        tenant_id=TENANT,
+        scopes=list(scopes),
+        team_id=team,
+        ttl_s=TEST_TOKEN_TTL_S,
     )
     return {"Authorization": f"Bearer {token}"}
 

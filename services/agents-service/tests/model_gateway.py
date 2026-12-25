@@ -33,6 +33,7 @@ from ops_identity import (
     service_verifiers,
 )
 from ops_identity.fastapi import current_tenant_caller
+from ops_identity.testing import TEST_TOKEN_TTL_S
 from ops_models.app import create_models_app
 from ops_service_kit.settings import Settings
 from ops_store import isolation
@@ -44,7 +45,12 @@ ALIAS = "bank-standard"
 
 def _service() -> dict[str, str]:
     token = mint_service_token(
-        dev_service_signer(), service="agents", audience="models", tenant_id="local", scopes=["models:budgets"]
+        dev_service_signer(),
+        service="agents",
+        audience="models",
+        tenant_id="local",
+        scopes=["models:budgets"],
+        ttl_s=TEST_TOKEN_TTL_S,
     )
     return {"Authorization": f"Bearer {token}"}
 

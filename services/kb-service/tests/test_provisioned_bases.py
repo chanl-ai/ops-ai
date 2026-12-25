@@ -29,7 +29,13 @@ SCOPES = ["knowledge:view", "knowledge:create", "knowledge:edit", "knowledge:del
 
 def provisioner(tenant: str, scopes: list[str] = SCOPES) -> dict[str, str]:
     token = mint_service_token(
-        dev_service_signer(), service="platform", audience="kb", tenant_id=tenant, scopes=scopes, team_id="team_ops"
+        dev_service_signer(),
+        service="platform",
+        audience="kb",
+        tenant_id=tenant,
+        scopes=scopes,
+        team_id="team_ops",
+        ttl_s=TEST_TOKEN_TTL_S,
     )
     return {"Authorization": f"Bearer {token}"}
 

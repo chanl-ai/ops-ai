@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_documents.store.extractions import service_outbox
 from ops_identity import dev_service_signer, mint_service_token
+from ops_identity.testing import TEST_TOKEN_TTL_S
 
 from .conftest import OPS, Make, tenant_outbox
 from .test_extractions import NOTICE, Floor
@@ -26,6 +27,7 @@ def agents(tenant: str, *scopes: str) -> dict[str, str]:
         tenant_id=tenant,
         scopes=list(scopes),
         team_id="team_ops",
+        ttl_s=TEST_TOKEN_TTL_S,
     )
     return {"Authorization": f"Bearer {token}"}
 

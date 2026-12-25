@@ -7,6 +7,7 @@ from __future__ import annotations
 from httpx import AsyncClient
 
 from ops_identity import dev_service_signer, mint_service_token
+from ops_identity.testing import TEST_TOKEN_TTL_S
 from ops_service_kit.ids import new_id
 
 URL = "/v1/workflow-refs"
@@ -14,7 +15,12 @@ URL = "/v1/workflow-refs"
 
 def service(tenant: str | None = "local", scopes: tuple[str, ...] = ("workflows:view",)) -> dict[str, str]:
     token = mint_service_token(
-        dev_service_signer(), service="tools", audience="agents", tenant_id=tenant, scopes=list(scopes)
+        dev_service_signer(),
+        service="tools",
+        audience="agents",
+        tenant_id=tenant,
+        scopes=list(scopes),
+        ttl_s=TEST_TOKEN_TTL_S,
     )
     return {"Authorization": f"Bearer {token}"}
 

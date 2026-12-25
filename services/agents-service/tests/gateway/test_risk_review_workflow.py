@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_engine.worker import Worker
 from ops_identity import ServiceClient, dev_service_signer, mint_service_token
+from ops_identity.testing import TEST_TOKEN_TTL_S
 from ops_service_kit.settings import Settings
 
 from ..conftest import signed_in
@@ -79,6 +80,7 @@ def platform_service() -> dict[str, str]:
         tenant_id="local",
         scopes=["events:emit"],
         team_id="team_ops",  # the event's team, as platform-service's relay mints it
+        ttl_s=TEST_TOKEN_TTL_S,
     )
     return {"Authorization": f"Bearer {token}"}
 

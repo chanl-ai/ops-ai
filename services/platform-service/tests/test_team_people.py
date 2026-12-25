@@ -6,6 +6,7 @@ or a service without the settings:view scope, reads it."""
 from __future__ import annotations
 
 from ops_identity import dev_service_signer, mint_service_token
+from ops_identity.testing import TEST_TOKEN_TTL_S
 from ops_platform.store.roles import mirror_membership
 from ops_platform.store.tables import members, users
 from ops_service_kit.ids import new_id, now_iso
@@ -16,7 +17,12 @@ from .test_policies import _team_admin  # pyright: ignore[reportPrivateUsage]
 
 def service(scopes: list[str], tenant: str) -> dict[str, str]:
     token = mint_service_token(
-        dev_service_signer(), service="agents", audience="platform", tenant_id=tenant, scopes=scopes
+        dev_service_signer(),
+        service="agents",
+        audience="platform",
+        tenant_id=tenant,
+        scopes=scopes,
+        ttl_s=TEST_TOKEN_TTL_S,
     )
     return {"Authorization": f"Bearer {token}"}
 

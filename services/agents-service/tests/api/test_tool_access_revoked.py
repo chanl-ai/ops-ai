@@ -32,6 +32,7 @@ from ops_engine.ports import EnginePorts
 from ops_engine.store import RunStore
 from ops_engine.worker import Worker, WorkerHost
 from ops_identity import ActingForTokens, ServiceClient, dev_service_signer, mint_service_token
+from ops_identity.testing import TEST_TOKEN_TTL_S
 from ops_service_kit.settings import Settings
 from ops_store.testing import DATABASES, NO_SQL_SERVER, sql_server_schema
 from tests.conftest import SEED, FakeGraphModels, emptied, fixture_knowledge, scripted_model, with_sign_in
@@ -67,6 +68,7 @@ class Stack:
             tenant_id="local",
             scopes=["events:emit"],
             team_id="team_ops",
+            ttl_s=TEST_TOKEN_TTL_S,
         )
         body = {"name": name, "key": key, "teamId": "team_ops", "payload": payload}
         r = await self.client.post("/v1/events", json=body, headers={"Authorization": f"Bearer {token}"})

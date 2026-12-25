@@ -20,6 +20,7 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_identity import dev_service_signer, mint_service_token
+from ops_identity.testing import TEST_TOKEN_TTL_S
 from ops_tools.modules.policy import WriteApprovals
 from ops_tools.modules.seed import load
 from ops_tools.store.calls import gateway_calls
@@ -36,7 +37,13 @@ CASE = {"subject": "Card stopped working abroad"}
 
 def run_of(tenant: str, team: str | None) -> dict[str, str]:
     token = mint_service_token(
-        dev_service_signer(), service="agents", audience="tools", tenant_id=tenant, scopes=["tools:view"], team_id=team
+        dev_service_signer(),
+        service="agents",
+        audience="tools",
+        tenant_id=tenant,
+        scopes=["tools:view"],
+        team_id=team,
+        ttl_s=TEST_TOKEN_TTL_S,
     )
     return {"Authorization": f"Bearer {token}"}
 

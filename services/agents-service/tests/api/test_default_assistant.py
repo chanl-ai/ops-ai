@@ -18,6 +18,7 @@ from ops_agents.api.ops_tools import (
 from ops_agents.store.team_defaults import TeamDefaults
 from ops_agents.store.tenancy import tenant_scope
 from ops_identity import dev_service_signer, mint_service_token
+from ops_identity.testing import TEST_TOKEN_TTL_S
 from tests.api.test_action_roles import VIEWER
 from tests.api.test_team_default_agent import Stack, stack, start  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from tests.engine.test_lifecycle_rights import TENANT
@@ -89,7 +90,13 @@ async def test_an_assistant_a_person_changed_is_left_as_it_is(stack: Stack) -> N
 
 def platform_token(team: str, scopes: list[str]) -> dict[str, str]:
     token = mint_service_token(
-        dev_service_signer(), service="platform", audience="agents", tenant_id=TENANT, scopes=scopes, team_id=team
+        dev_service_signer(),
+        service="platform",
+        audience="agents",
+        tenant_id=TENANT,
+        scopes=scopes,
+        team_id=team,
+        ttl_s=TEST_TOKEN_TTL_S,
     )
     return {"Authorization": f"Bearer {token}"}
 

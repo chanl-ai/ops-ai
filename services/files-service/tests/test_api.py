@@ -26,6 +26,7 @@ from ops_files.tenant_files import ScanningMode, TenantFiles
 from ops_files.watch_uses import WatchUses
 from ops_identity import Auth, Principal, dev_service_signer, mint_service_token
 from ops_identity.fastapi import current_caller, current_principal
+from ops_identity.testing import TEST_TOKEN_TTL_S
 from ops_service_kit.contract import response_checker
 from ops_service_kit.settings import Settings
 from ops_sources import Reader
@@ -286,7 +287,13 @@ async def test_a_file_is_unreadable_until_the_scan_hook_says_clean(client: Clien
 
 def _kb(tenant: str, team: str, scopes: list[str]) -> dict[str, str]:
     token = mint_service_token(
-        dev_service_signer(), service="kb", audience="files", tenant_id=tenant, scopes=scopes, team_id=team
+        dev_service_signer(),
+        service="kb",
+        audience="files",
+        tenant_id=tenant,
+        scopes=scopes,
+        team_id=team,
+        ttl_s=TEST_TOKEN_TTL_S,
     )
     return {"Authorization": f"Bearer {token}"}
 
